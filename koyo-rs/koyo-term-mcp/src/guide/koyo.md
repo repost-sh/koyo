@@ -24,6 +24,10 @@ Koyo only through them: never edit its settings, data or other files.
 - `claude_accounts_list` lists the Claude Code accounts Koyo shows in the sidebar: which is
   the Mac's login, each one's 7-day and per-model usage with when it resets, and what keeps
   a reading from being taken. Switching accounts stays with the person.
+- `google_accounts_list` lists the Google Antigravity accounts Koyo shows in the sidebar:
+  each profile's label, email, subscription tier (`plan`), whether it is active, and any
+  passively observed quota windows (`7 days`, `5 hours`). Use this (not `claude_accounts_list`)
+  for Google, Antigravity, or Gemini usage. Switching accounts stays with the person.
 
 The same reads are resources: `koyo://app`, `koyo://projects`, `koyo://tabs` and
 `koyo://settings`. Each can be subscribed to; an update says only that it changed, so

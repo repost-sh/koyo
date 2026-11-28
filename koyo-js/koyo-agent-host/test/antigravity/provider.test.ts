@@ -8,6 +8,7 @@ import {
   ANTIGRAVITY_NAME,
   ANTIGRAVITY_SIGN_IN,
   antigravityExtractLimits,
+  extractAntigravityMeta,
 } from "../../src/providers/antigravity/meta";
 import {
   type AntigravityDeps,
@@ -338,5 +339,20 @@ describe("AntigravityProvider", () => {
     expect(provider.entryBefore()).rejects.toThrow(HostError);
     expect(provider.filesAt()).rejects.toThrow(HostError);
     expect(provider.restoreFiles()).rejects.toThrow(HostError);
+  });
+
+  test("extractAntigravityMeta parses agy 1.5.19 boolean init tier and object session tier", () => {
+    expect(extractAntigravityMeta({
+      antigravity: { tier: true, systemPrompt: { append: true } },
+    })).toEqual({ tier: undefined, email: undefined, systemPromptAppend: true });
+    expect(extractAntigravityMeta({
+      antigravity: {
+        tier: {
+          name: "Google AI Ultra",
+          id: "g1-ultra-lite-tier",
+          upgradeUri: "https://antigravity.google/g1-upgrade",
+        },
+      },
+    })).toEqual({ tier: "Google AI Ultra", email: undefined, systemPromptAppend: false });
   });
 });

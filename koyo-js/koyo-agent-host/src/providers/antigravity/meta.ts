@@ -19,8 +19,15 @@ export const ANTIGRAVITY_SIGN_IN = "agy acp --login";
 export const ANTIGRAVITY_APPEAL_URL = "https://support.google.com/accounts/contact/disabled2";
 const UPDATE_MESSAGE = "Update Antigravity CLI (agy update) to 1.5.1+ for full model access.";
 
+const AntigravityTierObject = z.object({
+  name: z.string().min(1).optional(),
+  id: z.string().min(1).optional(),
+});
+
+const AntigravityTier = z.union([z.string().min(1), AntigravityTierObject, z.boolean()]);
+
 const AntigravityMetaSection = z.object({
-  tier: z.string().min(1).optional(),
+  tier: AntigravityTier.optional(),
   email: z.string().min(1).optional(),
   systemPrompt: z.object({ append: z.boolean().optional() }).optional(),
   quota: z.unknown().optional(),
@@ -64,10 +71,20 @@ export function extractAntigravityMeta(meta: Meta | undefined): AntigravityMetaI
     return EMPTY_META;
   }
   return {
-    tier: parsed.data.tier,
+    tier: tierName(parsed.data.tier),
     email: parsed.data.email,
     systemPromptAppend: parsed.data.systemPrompt?.append === true,
   };
+}
+
+function tierName(tier: z.infer<typeof AntigravityTier> | undefined): string | undefined {
+  if (typeof tier === "string") {
+    return tier;
+  }
+  if (typeof tier === "object") {
+    return tier.name ?? tier.id;
+  }
+  return undefined;
 }
 
 /** Builds `_meta.antigravity.systemPrompt.append` when the `agy` server advertises support. */

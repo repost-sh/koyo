@@ -6,29 +6,48 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::Context;
 use koyo_agent::protocol::limits::AccountLimits;
-use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderStatus};
+use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderState, ProviderStatus};
 use serde::Serialize;
 
 use super::google::{self, GoogleAccount, GooglePaths, GoogleUsageCache};
-use super::google_statusline::set_statusline_enabled;
+use super::google_statusline::{is_statusline_current, set_statusline_enabled};
 use super::model::Provider;
 use super::{Accounts, AntigravityProfileChanged, now};
-use crate::blocking;
+use crate::blocking::{self, Blocking};
 use crate::kept_file;
+use crate::settings;
 
 impl Accounts {
-    /// Loads Google profiles + passive usage off-thread; starts watching only if used.
+    /// Loads Google profiles + passive usage off-thread; auto-enables `statusLine` when desired.
     pub(crate) fn start_google(&mut self, paths: GooglePaths, cx: &mut Context<Self>) {
         self.google.paths = Some(paths.clone());
+        let want_statusline = settings::get(cx).accounts.track_google_quota;
         let bg = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
-            let loaded = blocking::spawn(&bg, move |may| google::load(&paths, may)).await;
+            let loaded = blocking::spawn(&bg, move |may| {
+                let mut loaded = google::load(&paths, may);
+                if want_statusline
+                    && let Some(settings_path) = paths.agy_settings.as_deref()
+                    && agy_installed_dir(settings_path, may)
+                    && let Ok(exe) = std::env::current_exe()
+                    && !is_statusline_current(settings_path, &exe, may)
+                    && set_statusline_enabled(true, Some(&exe), settings_path, &paths.chain, may)
+                        .is_ok()
+                {
+                    loaded.statusline_enabled = true;
+                }
+                loaded
+            })
+            .await;
             let _ = this.update(cx, |accounts, cx| {
                 let prev_profile = accounts.google.active_profile();
                 let has_data = !loaded.store.accounts.is_empty()
                     || !loaded.usage.accounts.is_empty()
                     || loaded.statusline_enabled;
-                accounts.google.store = loaded.store;
+                accounts.google.loaded = true;
+                if accounts.google.store.accounts.is_empty() {
+                    accounts.google.store = loaded.store;
+                }
                 accounts.google.statusline_enabled = loaded.statusline_enabled;
                 accounts.google.apply_usage(loaded.usage);
                 if accounts.google.statusline_enabled || !accounts.google.usage.accounts.is_empty()
@@ -45,6 +64,13 @@ impl Accounts {
             });
         })
         .detach();
+    }
+
+    /// Syncs `agy`'s passive `statusLine` hook with `settings.accounts.track_google_quota`.
+    pub(super) fn follow_google_quota(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.google.loaded && self.google.statusline_enabled != enabled {
+            self.set_statusline_enabled(enabled, cx);
+        }
     }
 
     /// Manually activates Google profile `id` and persists the selection.
@@ -158,18 +184,28 @@ impl Accounts {
         statuses: &[ProviderStatus],
         cx: &mut Context<Self>,
     ) {
-        let Some(account) = statuses
+        let Some(status) = statuses
             .iter()
             .find(|status| status.provider == "antigravity")
-            .and_then(|status| status.account.as_ref())
         else {
             return;
         };
-        let prev = self.google.active_profile();
-        if self
-            .google
-            .note_status(account.email.clone(), account.plan.clone())
+        if status.state == ProviderState::Missing {
+            return;
+        }
+        if self.google.loaded
+            && settings::get(cx).accounts.track_google_quota
+            && !self.google.statusline_enabled
         {
+            self.set_statusline_enabled(true, cx);
+        }
+        if status.state != ProviderState::Ready && status.account.is_none() {
+            return;
+        }
+        let email = status.account.as_ref().and_then(|a| a.email.clone());
+        let plan = status.account.as_ref().and_then(|a| a.plan.clone());
+        let prev = self.google.active_profile();
+        if self.google.note_status(email, plan) {
             self.commit_google_store(prev.as_ref(), cx);
         }
     }
@@ -231,6 +267,14 @@ impl Accounts {
 
     #[cfg(not(target_os = "macos"))]
     fn ensure_google_watch(&mut self, _: Option<SystemTime>, _: &mut Context<Self>) {}
+}
+
+fn agy_installed_dir(settings_path: &std::path::Path, _: Blocking<'_>) -> bool {
+    settings_path.exists()
+        || settings_path
+            .parent()
+            .and_then(std::path::Path::parent)
+            .is_some_and(std::path::Path::is_dir)
 }
 
 fn save_kept<T: Serialize>(path: Option<PathBuf>, value: &T, cx: &mut Context<Accounts>) {

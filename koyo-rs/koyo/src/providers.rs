@@ -38,11 +38,6 @@ static CLAUDE_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
 });
 
-static ANTIGRAVITY_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    let svg = include_bytes!("chat/antigravity.svg").to_vec();
-    Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
-});
-
 static GEMINI_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     let svg = include_bytes!("chat/gemini.svg").to_vec();
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
@@ -51,8 +46,7 @@ static GEMINI_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 /// Brand SVG favicon for `provider`, falling back to Claude for unknown or test providers.
 pub fn favicon(provider: &str) -> Arc<Image> {
     match provider {
-        ANTIGRAVITY => Arc::clone(&ANTIGRAVITY_ICON),
-        GEMINI => Arc::clone(&GEMINI_ICON),
+        ANTIGRAVITY | GEMINI => Arc::clone(&GEMINI_ICON),
         _ => Arc::clone(&CLAUDE_ICON),
     }
 }

@@ -102,6 +102,7 @@ pub(crate) fn run(caller: &Caller, command: Command, cx: &mut App) -> Exec {
         C::SettingsSet(input) => Exec::Ready(settings::set(input, cx)),
         C::ActivityList(input) => Exec::Ready(activity::list(caller, &input, cx)),
         C::ClaudeAccountsList(_) => Exec::Ready(accounts::list(cx)),
+        C::GoogleAccountsList(_) => Exec::Ready(accounts::list_google(cx)),
         C::BrowserList(_) => Exec::Ready(browser::list(caller, cx)),
         C::BrowserClaim(input) => browser::claim(caller, &input, cx).into(),
         C::BrowserRelease(input) => Exec::Ready(browser::release(caller, input.pane, cx)),

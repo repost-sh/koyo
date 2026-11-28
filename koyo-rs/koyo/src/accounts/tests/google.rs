@@ -9,6 +9,7 @@ use koyo_agent::protocol::ids::Time;
 use koyo_agent::protocol::limits::{AccountLimits, LimitStatus, LimitWindow, LimitWindowName};
 use serde_json::{Value, json};
 
+use super::super::button::AccountsButton;
 use super::super::google::{GooglePaths, GoogleUsageCache};
 use super::super::google_statusline::{
     is_statusline_enabled, parse_statusline_payload, record_statusline_payload,
@@ -16,11 +17,13 @@ use super::super::google_statusline::{
 };
 use super::super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, WEEKLY};
 use super::{USAGE, on, open_panel, two_kept, usage};
-use crate::accounts::{active_antigravity_profile, limits_heard};
+use crate::accounts::{Accounts, active_antigravity_profile, limits_heard};
 use crate::blocking::in_test;
 use crate::kept_file;
-use crate::settings;
-use crate::test_support::scratch;
+use crate::navigation::SettingsPage;
+use crate::providers;
+use crate::settings::{self, AccountSettings};
+use crate::test_support::{draw, scratch, shell_on};
 
 fn google_paths(name: &str) -> GooglePaths {
     let root = scratch(name);
@@ -158,7 +161,7 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
     assert_eq!(cx.read(active_antigravity_profile), None);
 
     let (work, work_dir) = accounts
-        .update(cx, crate::accounts::Accounts::add_google_account)
+        .update(cx, Accounts::add_google_account)
         .unwrap();
     cx.run_until_parked();
     let active = cx.read(active_antigravity_profile).unwrap();
@@ -221,7 +224,7 @@ fn claude_auto_switch_never_switches_or_touches_google_accounts(cx: &mut TestApp
     accounts.update(cx, |accounts, cx| accounts.start_google(paths, cx));
     cx.run_until_parked();
     let (work, _) = accounts
-        .update(cx, crate::accounts::Accounts::add_google_account)
+        .update(cx, Accounts::add_google_account)
         .unwrap();
     cx.run_until_parked();
     assert_eq!(
@@ -248,4 +251,84 @@ fn claude_auto_switch_never_switches_or_touches_google_accounts(cx: &mut TestApp
     );
     let live = sandbox.security.get(CLAUDE_CODE_KEYCHAIN_SERVICE, "tester");
     assert!(live.unwrap().contains("sk-ant-oat01-bob@example.com"));
+}
+
+#[test]
+fn google_models_use_gemini_icon_and_quota_tracking_defaults_on() {
+    assert!(AccountSettings::default().track_google_quota);
+    assert!(std::sync::Arc::ptr_eq(
+        &providers::favicon(providers::ANTIGRAVITY),
+        &providers::favicon(providers::GEMINI),
+    ));
+}
+
+#[gpui_kit::test]
+fn track_google_quota_auto_enables_statusline_and_multi_provider_button_shows_both_gauges(
+    cx: &mut TestAppContext,
+) {
+    let sandbox = two_kept();
+    let root = scratch("google-auto-statusline");
+    let agy_dir = root.join(".gemini/antigravity-cli");
+    std::fs::create_dir_all(&agy_dir).unwrap();
+    let mut paths = GooglePaths::from_data_dir(&root);
+    paths.agy_settings = Some(agy_dir.join("settings.json"));
+
+    let accounts = on(&sandbox, cx);
+    accounts.update(cx, |accounts, cx| accounts.start_google(paths.clone(), cx));
+    cx.run_until_parked();
+
+    in_test(|may| {
+        assert!(
+            is_statusline_enabled(paths.agy_settings.as_deref().unwrap(), may),
+            "track_google_quota defaults on and configures agy statusLine"
+        );
+    });
+
+    accounts
+        .update(cx, Accounts::add_google_account)
+        .unwrap();
+    cx.run_until_parked();
+
+    let window = cx.add_window(|_, _| AccountsButton::new(accounts.clone()));
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("accounts-gauge-Anthropic").is_some());
+    assert!(visual.debug_bounds("accounts-gauge-Google").is_some());
+
+    visual.update(|_, cx| {
+        settings::update(cx, |s| s.accounts.track_google_quota = false);
+    });
+    visual.run_until_parked();
+    in_test(|may| {
+        assert!(!is_statusline_enabled(
+            paths.agy_settings.as_deref().unwrap(),
+            may
+        ));
+    });
+}
+
+#[gpui_kit::test]
+fn clicking_add_google_account_in_settings_creates_profile_without_panicking(
+    cx: &mut TestAppContext,
+) {
+    let (window, shell, _) = shell_on("google-add-btn", cx);
+    let paths = google_paths("google-add-btn-paths");
+    cx.update(|cx| settings::update(cx, |s| s.accounts.manage = false));
+    let accounts = cx.read(crate::accounts::accounts);
+    accounts.update(cx, |accounts, cx| accounts.start_google(paths, cx));
+    cx.run_until_parked();
+    shell.update(cx, |shell, cx| {
+        shell.open_settings_page(Some(SettingsPage::Accounts), cx);
+    });
+    draw(window, cx);
+
+    let visual = &mut VisualTestContext::from_window(window, cx);
+    let add_btn = visual.debug_bounds("accounts-google-add").unwrap();
+    visual.simulate_click(add_btn.center(), Modifiers::none());
+    visual.run_until_parked();
+
+    assert!(
+        visual.read(active_antigravity_profile).is_some(),
+        "deferred click adds and activates an isolated Google profile without panicking"
+    );
 }

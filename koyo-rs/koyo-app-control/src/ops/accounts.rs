@@ -102,7 +102,7 @@ impl Operation for ClaudeAccountsList {
     const NAME: &'static str = "claude_accounts_list";
     const TITLE: &'static str = "List Claude accounts";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Claude Code accounts Koyo shows in the sidebar (Settings → Accounts): each one's email and organisation, whether it's the Mac's login now (`active`), and its usage as last read: the 7-day window and each model's own weekly window, in percent, with when each resets and when it was read, or what keeps it from being read (`problem.kind` with its remedy in `message`). `unreadable` says why the accounts couldn't be read at all; `overriddenBy` names a shell variable that makes Claude Code ignore the login. No tool changes the accounts: switching, adding, removing and auto-switch are the person's.";
+    const DESCRIPTION: &'static str = "The Claude Code accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email and organisation, whether it's the Mac's login now (`active`), and its usage as last read: the 7-day window and each model's own weekly window, in percent, with when each resets and when it was read, or what keeps it from being read (`problem.kind` with its remedy in `message`). `unreadable` says why the accounts couldn't be read at all; `overriddenBy` names a shell variable that makes Claude Code ignore the login. No tool changes the accounts: switching, adding, removing and auto-switch are the person's.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = ClaudeAccountsListOutput;
@@ -114,6 +114,63 @@ impl Operation for ClaudeAccountsList {
         let listed = count(output.accounts.len(), "Claude account", "Claude accounts");
         match output.accounts.iter().find(|account| account.active) {
             Some(active) => format!("{listed}, {} active", active.email),
+            None => listed,
+        }
+    }
+}
+
+/// One Google Antigravity account profile Koyo shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleAccountInfo {
+    /// Profile identifier (`"system"` for `~/.gemini`, or an isolated profile id).
+    pub id: String,
+    /// Email if known, otherwise the profile's display label (e.g. `"Default (~/.gemini)"`).
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Subscription tier reported by `agy` (e.g. `"Google AI Ultra"`, `"Google AI Pro"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// Whether this profile is active for Antigravity chats.
+    pub active: bool,
+    /// Passively observed quota windows (`"7 days"`, `"5 hours"`, etc.) as last read.
+    pub windows: Vec<AccountWindow>,
+    /// When passive quota was last read, in milliseconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_at: Option<u64>,
+}
+
+/// The Google Antigravity accounts and passive quota readings `google_accounts_list` found.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleAccountsListOutput {
+    /// Whether Koyo's passive `agy` `statusLine` quota tracking is enabled.
+    pub tracking_enabled: bool,
+    pub accounts: Vec<GoogleAccountInfo>,
+    /// Explains why quota windows may be empty (e.g. `agy acp` does not yet emit quota over ACP;
+    /// passive readings arrive from interactive `agy` CLI `statusLine` hooks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// `google_accounts_list`: the Google Antigravity accounts Koyo keeps and their passive quota.
+#[derive(Debug)]
+pub struct GoogleAccountsList;
+
+impl Operation for GoogleAccountsList {
+    const NAME: &'static str = "google_accounts_list";
+    const TITLE: &'static str = "List Google Antigravity accounts";
+    const SCOPE: Scope = Scope::Read;
+    const DESCRIPTION: &'static str = "The Google Antigravity accounts Koyo shows in the sidebar (Settings → Accounts): each profile's label, email, subscription tier (`plan`), whether it is active, and any passively observed quota windows (`7 days`, `5 hours`, etc.) captured from `agy`'s official `statusLine` hook or ACP metadata. Use this tool (not `claude_accounts_list`) when asked about Google, Gemini, or Antigravity usage. Switching and adding Google accounts stays manual with the person.";
+    const HINTS: Hints = Hints::READ;
+    type Input = NoInput;
+    type Output = GoogleAccountsListOutput;
+
+    fn summary(output: &GoogleAccountsListOutput) -> String {
+        let listed = count(output.accounts.len(), "Google account", "Google accounts");
+        match output.accounts.iter().find(|account| account.active) {
+            Some(active) => format!("{listed}, {} active", active.label),
             None => listed,
         }
     }

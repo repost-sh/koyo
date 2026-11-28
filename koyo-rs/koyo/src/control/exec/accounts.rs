@@ -4,7 +4,8 @@
 use gpui_kit::App;
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::accounts::{
-    AccountProblem, AccountWindow, ClaudeAccount, ClaudeAccountsListOutput, ProblemKind,
+    AccountProblem, AccountWindow, ClaudeAccount, ClaudeAccountsListOutput, GoogleAccountInfo,
+    GoogleAccountsListOutput, ProblemKind,
 };
 use serde_json::Value;
 
@@ -31,23 +32,65 @@ pub(crate) fn list(cx: &App) -> Result<Value, ControlError> {
     })
 }
 
+pub(crate) fn list_google(cx: &App) -> Result<Value, ControlError> {
+    let now = accounts::now();
+    let view = accounts::view(cx);
+    let saved = accounts::google_accounts(cx);
+    let tracking_enabled = settings::get(cx).accounts.track_google_quota;
+    let accounts: Vec<GoogleAccountInfo> = view
+        .rows_for(Provider::Google)
+        .map(|row| {
+            let email = saved
+                .iter()
+                .find(|entry| entry.id == row.number)
+                .and_then(|entry| entry.email.clone());
+            GoogleAccountInfo {
+                id: row.number.clone(),
+                label: row.email.to_string(),
+                email,
+                plan: row.plan.as_ref().map(ToString::to_string),
+                active: row.active,
+                windows: windows(row, now),
+                read_at: row.measured_at.map(ms),
+            }
+        })
+        .collect();
+    let any_windows = accounts.iter().any(|entry| !entry.windows.is_empty());
+    let note = (!any_windows).then(|| {
+        "No Google Antigravity quota reading has been recorded yet. `agy acp` does not yet emit \
+         subscription quota over ACP; Koyo passively captures quota windows once an interactive \
+         `agy` CLI session triggers its `statusLine` hook (or when future ACP quota metadata \
+         arrives)."
+            .to_owned()
+    });
+    output(&GoogleAccountsListOutput {
+        tracking_enabled,
+        accounts,
+        note,
+    })
+}
+
+fn windows(row: &Row, now: f64) -> Vec<AccountWindow> {
+    (row.bars.iter())
+        .map(|bar| {
+            let bar = bar.as_of(now);
+            AccountWindow {
+                name: bar.label.to_string(),
+                percent: bar.percent,
+                resets_at: bar.resets_at.map(ms),
+                ahead_of_pace: bar.ahead_of_pace(),
+            }
+        })
+        .collect()
+}
+
 /// `row` as agents read it, its windows as of `now`.
 fn account(row: &Row, now: f64) -> ClaudeAccount {
     ClaudeAccount {
         email: row.email.to_string(),
         organisation: row.organisation.as_ref().map(ToString::to_string),
         active: row.active,
-        windows: (row.bars.iter())
-            .map(|bar| {
-                let bar = bar.as_of(now);
-                AccountWindow {
-                    name: bar.label.to_string(),
-                    percent: bar.percent,
-                    resets_at: bar.resets_at.map(ms),
-                    ahead_of_pace: bar.ahead_of_pace(),
-                }
-            })
-            .collect(),
+        windows: windows(row, now),
         read_at: row.measured_at.map(ms),
         problem: row.problem.as_ref().map(|problem| AccountProblem {
             kind: kind(problem),

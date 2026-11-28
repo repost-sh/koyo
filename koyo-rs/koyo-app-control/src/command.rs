@@ -245,4 +245,5 @@ registry! {
     SettingsSet => ops::settings::SettingsSet,
     ActivityList => ops::activity::ActivityList,
     ClaudeAccountsList => ops::accounts::ClaudeAccountsList,
+    GoogleAccountsList => ops::accounts::GoogleAccountsList,
 }

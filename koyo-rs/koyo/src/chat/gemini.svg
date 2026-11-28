@@ -1,4 +1,11 @@
 <svg width="248" height="248" viewBox="0 0 248 248" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M124 14C129.6 74.8 173.2 118.4 234 124C173.2 129.6 129.6 173.2 124 234C118.4 173.2 74.8 129.6 14 124C74.8 118.4 118.4 74.8 124 14Z" fill="#4285F4"/>
-<path d="M124 58C127.6 93.8 154.2 120.4 190 124C154.2 127.6 127.6 154.2 124 190C120.4 154.2 93.8 127.6 58 124C93.8 120.4 120.4 93.8 124 58Z" fill="#8AB4F8"/>
+<defs>
+<linearGradient id="gemini-grad" x1="28" y1="28" x2="220" y2="220" gradientUnits="userSpaceOnUse">
+<stop offset="0%" stop-color="#1BA1E3"/>
+<stop offset="45%" stop-color="#5489D6"/>
+<stop offset="80%" stop-color="#9B72CB"/>
+<stop offset="100%" stop-color="#D96570"/>
+</linearGradient>
+</defs>
+<path d="M124 8C128.5 76 172 119.5 240 124C172 128.5 128.5 172 124 240C119.5 172 76 128.5 8 124C76 119.5 119.5 76 124 8Z" fill="url(#gemini-grad)"/>
 </svg>

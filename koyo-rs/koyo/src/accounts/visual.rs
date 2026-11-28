@@ -116,9 +116,15 @@ impl Render for Stage {
             .items_center()
             .rounded(px(10.))
             .bg(p.menu)
-            .child(div().w(px(24.)).child(button::drawn(&view, cx)))
             .child(
-                div().flex_1().flex().justify_center().child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .child(button::drawn(&view, cx)),
+            )
+            .child(
+                div().flex_shrink_0().flex().justify_center().child(
                     div()
                         .w(px(18.))
                         .h(px(6.))
@@ -126,7 +132,13 @@ impl Render for Stage {
                         .bg(p.text.opacity(0.9)),
                 ),
             )
-            .child(div().w(px(24.)).text_color(p.muted).child("+"));
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .justify_end()
+                    .child(div().w(px(24.)).flex().justify_center().text_color(p.muted).child("+")),
+            );
         div()
             .size_full()
             .bg(backdrop)

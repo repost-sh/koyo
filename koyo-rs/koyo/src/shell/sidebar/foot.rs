@@ -113,17 +113,31 @@ pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl 
         .flex_shrink_0()
         .flex()
         .items_center()
-        .child(div().w(px(PLUS)).children(crate::accounts::button(cx)))
         .child(
             div()
                 .flex_1()
+                .min_w(px(PLUS))
+                .flex()
+                .items_center()
+                .children(crate::accounts::button(cx)),
+        )
+        .child(
+            div()
                 .min_w_0()
+                .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(super::mark_drag::row(shell, marks, cx)),
         )
-        .child(plus)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(PLUS))
+                .flex()
+                .justify_end()
+                .child(plus),
+        )
 }
 
 /// What the mark of the space at `index`, known by `id`, says of its `activity`

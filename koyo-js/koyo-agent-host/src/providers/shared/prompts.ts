@@ -61,6 +61,7 @@ export const KOYO_READS: readonly string[] = [
   "settings_get",
   "activity_list",
   "claude_accounts_list",
+  "google_accounts_list",
   "browser_list",
   "browser_read",
   "browser_snapshot",

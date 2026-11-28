@@ -213,6 +213,29 @@ pub fn is_statusline_enabled(settings_path: &Path, may: Blocking<'_>) -> bool {
         .is_some_and(status_line_is_koyo)
 }
 
+/// Whether `settings_path`'s `statusLine` already matches the exact command for `koyo_exe`
+/// (including `KOYO_DATA_DIR` when overridden for side-by-side builds like Koyo Dev).
+pub fn is_statusline_current(settings_path: &Path, koyo_exe: &Path, may: Blocking<'_>) -> bool {
+    let Some(value): Option<Value> = kept_file::read(settings_path, may) else {
+        return false;
+    };
+    let expected = statusline_command(koyo_exe);
+    value
+        .get("statusLine")
+        .and_then(status_line_command)
+        .is_some_and(|command| command == expected)
+}
+
+fn statusline_command(koyo_exe: &Path) -> String {
+    let base = format!("{} {ANTIGRAVITY_STATUSLINE}", shell_quote(koyo_exe));
+    match std::env::var_os("KOYO_DATA_DIR") {
+        Some(dir) if !dir.is_empty() => {
+            format!("KOYO_DATA_DIR={} {base}", shell_quote(Path::new(&dir)))
+        }
+        _ => base,
+    }
+}
+
 fn status_line_command(value: &Value) -> Option<&str> {
     value
         .as_str()
@@ -239,7 +262,7 @@ pub fn set_statusline_enabled(
             let bytes = serde_json::to_vec_pretty(existing).map_err(|err| err.to_string())?;
             kept_file::try_write_atomic(chain_path, &bytes, may).map_err(|err| err.to_string())?;
         }
-        let command = format!("{} {ANTIGRAVITY_STATUSLINE}", shell_quote(exe));
+        let command = statusline_command(exe);
         root.insert(
             "statusLine".to_owned(),
             json!({ "command": command, "stack_with_default": true }),

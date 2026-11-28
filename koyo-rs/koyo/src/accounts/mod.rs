@@ -84,7 +84,9 @@ pub fn init(cx: &mut App) {
             running: None,
             google: google::GoogleState::default(),
         };
-        if let Some(data_dir) = settings::data_dir().filter(|_| !cfg!(test)) {
+        if let Some(data_dir) = settings::data_dir()
+            .filter(|_| !cfg!(test) && !cfg!(feature = "visual-check"))
+        {
             state.start_google(google::GooglePaths::from_data_dir(&data_dir), cx);
         }
         state
@@ -95,8 +97,12 @@ pub fn init(cx: &mut App) {
         button,
     });
     let follow = move |cx: &mut App| {
-        let manage = settings::get(cx).accounts.manage;
-        accounts.update(cx, |accounts, cx| accounts.follow(manage, cx));
+        let prefs = &settings::get(cx).accounts;
+        let (manage, track_google_quota) = (prefs.manage, prefs.track_google_quota);
+        accounts.update(cx, |accounts, cx| {
+            accounts.follow(manage, cx);
+            accounts.follow_google_quota(track_google_quota, cx);
+        });
     };
     follow(cx);
     settings::observe_app(cx, follow).detach();
@@ -159,15 +165,6 @@ pub(crate) fn google_said(cx: &App) -> Option<&str> {
         .google
         .said
         .as_deref()
-}
-
-/// Whether `agy`'s `statusLine` hook currently points at `koyo antigravity-statusline`.
-pub(crate) fn statusline_enabled(cx: &App) -> bool {
-    cx.global::<TheAccounts>()
-        .accounts
-        .read(cx)
-        .google
-        .statusline_enabled
 }
 
 /// A window of Koyo's came to the front: the login is read if its reading is old.

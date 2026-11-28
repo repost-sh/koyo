@@ -78,3 +78,36 @@ fn a_rate_limit_is_listed_as_its_kind_with_when_it_ends(cx: &mut TestAppContext)
     );
     assert!(problem["until"].is_u64());
 }
+
+#[gpui_kit::test]
+fn agents_list_google_accounts_and_note_when_no_quota_reading_yet(cx: &mut TestAppContext) {
+    let root = repo("control-google-accounts", &[("README.md", "hi\n")]);
+    let _rig = controlled("control-google-accounts", &[&root], cx);
+    cx.update(|cx| {
+        accounts::providers_status_heard(
+            &[koyo_agent::protocol::methods::ProviderStatus {
+                provider: "antigravity".into(),
+                name: "Google Antigravity".into(),
+                state: koyo_agent::protocol::methods::ProviderState::Ready,
+                executable: Some("/usr/local/bin/agy".into()),
+                version: Some("1.5.19".into()),
+                account: Some(koyo_agent::protocol::methods::Account {
+                    email: None,
+                    plan: Some("Google AI Ultra".into()),
+                }),
+                message: None,
+                capabilities: koyo_agent::protocol::methods::ProviderCapabilities::all(),
+                auth_method: Some("oauth-personal".into()),
+                install_command: None,
+                sign_in_command: None,
+            }],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let listed = call(&terminal("term_1"), "google_accounts_list", json!({}), cx).unwrap();
+    assert_eq!(listed["trackingEnabled"], json!(true));
+    assert_eq!(listed["accounts"][0]["plan"], json!("Google AI Ultra"));
+    assert_eq!(listed["accounts"][0]["active"], json!(true));
+    assert!(listed["note"].as_str().unwrap().contains("statusLine"));
+}

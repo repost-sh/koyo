@@ -171,6 +171,7 @@ pub struct GoogleLoaded {
 #[derive(Default)]
 pub struct GoogleState {
     pub paths: Option<GooglePaths>,
+    pub loaded: bool,
     pub store: GoogleStore,
     pub usage: GoogleUsageCache,
     pub statusline_enabled: bool,
@@ -260,11 +261,9 @@ impl GoogleState {
         true
     }
 
-    /// Updates the active Google account's email/plan from `providers.status` metadata.
+    /// Updates the active Google account's email/plan from `providers.status`, seeding the default
+    /// system profile when Antigravity is ready even before email or quota arrives.
     pub fn note_status(&mut self, email: Option<String>, plan: Option<String>) -> bool {
-        if email.is_none() && plan.is_none() {
-            return false;
-        }
         let was_empty = self.store.accounts.is_empty();
         let account = self.ensure_active_mut();
         let mut changed = was_empty;

@@ -10,7 +10,6 @@ use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, Job, Provider, Row, words};
 use crate::settings::{self, ProjectScript, SetAccountsThreshold, checked_menu};
-use crate::toggle::Toggle;
 
 /// The thresholds the menu offers, the range's ends among them.
 const THRESHOLDS: [f64; 11] = [
@@ -144,10 +143,9 @@ fn auto_switch(cx: &App) -> SettingsSection {
         )
 }
 
-/// Manual Google Antigravity profiles and opt-in passive `statusLine` quota tracking.
+/// Manual Google Antigravity profiles and passive `statusLine` quota tracking.
 fn google_section(cx: &App) -> SettingsSection {
     let saved = accounts::google_accounts(cx);
-    let statusline_on = accounts::statusline_enabled(cx);
     let statusline_note = accounts::google_said(cx).map_or_else(
         || {
             "Configures `agy`'s official `statusLine` hook with `stack_with_default: \
@@ -168,21 +166,17 @@ fn google_section(cx: &App) -> SettingsSection {
                 )
                 .control(
                     PillButton::new("accounts-google-add", "Add Google Account").on_click(
-                        |_, _, cx| add_google_account(cx),
+                        |_, _, cx| cx.defer(add_google_account),
                     ),
                 ),
         )
         .row(
             SettingRow::new("Track quota via Antigravity CLI status line")
                 .description(statusline_note)
-                .control(Toggle::new(
+                .control(NativeSwitch::new(
                     "accounts-google-statusline",
-                    statusline_on,
-                    |on, cx| {
-                        accounts::accounts(cx).update(cx, |accounts, cx| {
-                            accounts.set_statusline_enabled(on, cx);
-                        });
-                    },
+                    |settings| settings.accounts.track_google_quota,
+                    |settings, on| settings.accounts.track_google_quota = on,
                 )),
         )
 }
@@ -239,6 +233,7 @@ fn add_google_account(cx: &mut App) {
                     name: "Antigravity Sign In".to_owned(),
                     command: command.clone(),
                 };
+                shell.close_settings(cx);
                 shell.run_script(worktree, &script, cx);
                 launched = true;
             }

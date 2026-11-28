@@ -21,6 +21,8 @@ pub struct AccountSettings {
     pub auto_switch: bool,
     /// The usage, in percent, at which auto-switch moves on; read through [`Self::threshold`].
     pub threshold: f64,
+    /// Whether Koyo configures `agy`'s official `statusLine` hook to passively track Google quota.
+    pub track_google_quota: bool,
 }
 
 impl AccountSettings {
@@ -36,6 +38,7 @@ impl Default for AccountSettings {
             manage: true,
             auto_switch: false,
             threshold: DEFAULT_THRESHOLD,
+            track_google_quota: true,
         }
     }
 }
