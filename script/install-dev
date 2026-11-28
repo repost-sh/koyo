@@ -1,0 +1,83 @@
+#!/bin/sh
+# Builds and installs Koyo Dev.app into /Applications/Koyo Dev.app, completely separated from
+# an official channel /Applications/Koyo.app install:
+#
+#   script/install-dev [--open]
+#
+# Separation from /Applications/Koyo.app:
+# - Own app name and bundle id (`Koyo Dev`, `codes.koyo.desktop.dev`), signed with Koyo Local
+#   Signing so macOS remembers privacy grants across rebuilds.
+# - No update feed (never auto-updates or collides with official releases) and no default-browser
+#   URL/document handlers (never steals links from Koyo.app).
+# - Own data, settings, browser profiles, daemons and logs via LSEnvironment:
+#     ~/Library/Application Support/codes.koyo.desktop.dev
+#     ~/Library/Logs/Koyo Dev
+# - On first install only, seeds settings.json with `accounts.manage: false` (so Koyo Dev never
+#   fights Koyo.app over the Mac's Claude Keychain login) and MCP port 6273 (apart from 6272).
+#   Existing Koyo Dev settings, chats and profiles are preserved across rebuilds.
+set -eu
+cd "$(dirname "$0")/.."
+
+open_app=no
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --open) open_app=yes ;;
+    *) echo "script/install-dev: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+BUNDLE_ID=codes.koyo.desktop.dev
+APP_NAME="Koyo Dev"
+BUILT="koyo-rs/target/bundle-dev/$APP_NAME.app"
+DEST="/Applications/$APP_NAME.app"
+STAGED="/Applications/$APP_NAME.app.new"
+DATA_DIR="${KOYO_DEV_DATA_DIR:-$HOME/Library/Application Support/$BUNDLE_ID}"
+LOG_DIR="${KOYO_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
+
+script/bundle --dev
+
+# If an earlier Koyo Dev.app is running, quit it cleanly before replacing the bundle; never touch
+# the official /Applications/Koyo.app.
+if pgrep -f "^$DEST/Contents/MacOS/koyo" >/dev/null 2>&1; then
+  echo "Quitting running $APP_NAME..."
+  osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
+  waited=0
+  while pgrep -f "^$DEST/Contents/MacOS/koyo" >/dev/null 2>&1 && [ "$waited" -lt 20 ]; do
+    sleep 0.5
+    waited=$((waited + 1))
+  done
+  if pgrep -f "^$DEST/Contents/MacOS/koyo" >/dev/null 2>&1; then
+    echo "script/install-dev: $APP_NAME is still running; quit it and re-run." >&2
+    exit 1
+  fi
+fi
+
+rm -rf "$STAGED"
+ditto "$BUILT" "$STAGED"
+rm -rf "$DEST"
+mv "$STAGED" "$DEST"
+codesign --verify --strict "$DEST"
+
+mkdir -p "$DATA_DIR" "$LOG_DIR"
+if [ ! -f "$DATA_DIR/settings.json" ]; then
+  cat > "$DATA_DIR/settings.json" <<'JSON'
+{
+  "accounts": {
+    "manage": false
+  },
+  "externalControl": {
+    "port": 6273
+  }
+}
+JSON
+fi
+
+echo "Installed $DEST ($BUNDLE_ID)"
+echo "  data/config: $DATA_DIR"
+echo "  logs:        $LOG_DIR"
+echo "  re-run:      script/install-dev"
+
+if [ "$open_app" = yes ]; then
+  open -a "$DEST"
+fi

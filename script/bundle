@@ -26,6 +26,12 @@
 # names the feed the app updates itself from, in its Info.plist as KoyoUpdateFeed, which the
 # signature seals (docs/updates.md 2). A bundle without one never looks for an update: every
 # build but a release's (script/release).
+#
+#   script/bundle --dev
+#
+# builds a side-by-side dev bundle, Koyo Dev.app (codes.koyo.desktop.dev), at
+# koyo-rs/target/bundle-dev/Koyo Dev.app: no update feed, no default-browser handlers, and
+# LSEnvironment pointing its data, config and logs at their own folders apart from Koyo.app.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -35,19 +41,26 @@ export CARGO_HOME="${CARGO_HOME:-$PWD/.cargo-home}"
 # any site; the app checks for it at start (koyo-rs/koyo/src/browser/passkeys/mod.rs).
 PASSKEYS=com.apple.developer.web-browser.public-key-credential
 BUNDLE_ID=codes.koyo.desktop
+APP_NAME=Koyo
 
 identity=""
 profile=""
 feed=""
+dev=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --sign) identity="$2"; shift ;;
     --profile) profile="$2"; shift ;;
     --feed) feed="$2"; shift ;;
+    --dev) dev=yes ;;
     *) echo "script/bundle: unknown option $1" >&2; exit 2 ;;
   esac
   shift
 done
+if [ "$dev" = yes ] && { [ -n "$identity" ] || [ -n "$profile" ] || [ -n "$feed" ]; }; then
+  echo "script/bundle: --dev cannot be combined with --sign, --profile, or --feed" >&2
+  exit 2
+fi
 if [ -n "$profile" ] && [ -z "$identity" ]; then
   echo "script/bundle: --profile needs --sign: a profile is for a Developer ID signature" >&2
   exit 2
@@ -60,8 +73,14 @@ case "$feed" in
 esac
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/koyo/Cargo.toml | head -1)
-out=koyo-rs/target/bundle
-app="$out/Koyo.app"
+if [ "$dev" = yes ]; then
+  BUNDLE_ID=codes.koyo.desktop.dev
+  APP_NAME="Koyo Dev"
+  out=koyo-rs/target/bundle-dev
+else
+  out=koyo-rs/target/bundle
+fi
+app="$out/$APP_NAME.app"
 engine="$out/engine"
 mkdir -p "$out"
 
@@ -199,32 +218,9 @@ macos=$({
   vtool -show-build "$app/Contents/MacOS/koyo" | awk '$1 == "minos" { print $2 }'
   reason LSMinimumSystemVersion
 } | sort -V | tail -n 1)
-cat > "$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleDevelopmentRegion</key>
-  <string>en</string>
-  <key>CFBundleDisplayName</key>
-  <string>Koyo</string>
-  <key>CFBundleExecutable</key>
-  <string>koyo</string>
-  <key>CFBundleIconFile</key>
-  <string>Koyo</string>
-  <key>CFBundleIdentifier</key>
-  <string>$BUNDLE_ID</string>
-  <key>CFBundleInfoDictionaryVersion</key>
-  <string>6.0</string>
-  <key>CFBundleName</key>
-  <string>Koyo</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>$version</string>
-  <key>CFBundleVersion</key>
-  <string>$version</string>
-  <key>CFBundleURLTypes</key>
+browser_types=""
+if [ "$dev" != yes ]; then
+  browser_types='  <key>CFBundleURLTypes</key>
   <array>
     <dict>
       <key>CFBundleURLName</key>
@@ -260,7 +256,34 @@ cat > "$app/Contents/Info.plist" <<PLIST
         <string>public.xhtml</string>
       </array>
     </dict>
-  </array>
+  </array>'
+fi
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>$APP_NAME</string>
+  <key>CFBundleExecutable</key>
+  <string>koyo</string>
+  <key>CFBundleIconFile</key>
+  <string>Koyo</string>
+  <key>CFBundleIdentifier</key>
+  <string>$BUNDLE_ID</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>$APP_NAME</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$version</string>
+  <key>CFBundleVersion</key>
+  <string>$version</string>
+$browser_types
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key>
@@ -282,9 +305,18 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+if [ "$dev" = yes ]; then
+  dev_data="${KOYO_DEV_DATA_DIR:-$HOME/Library/Application Support/$BUNDLE_ID}"
+  dev_logs="${KOYO_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
+  plutil -insert LSEnvironment -dictionary "$app/Contents/Info.plist"
+  plutil -insert LSEnvironment.KOYO_DATA_DIR -string "$dev_data" "$app/Contents/Info.plist"
+  plutil -insert LSEnvironment.KOYO_CONFIG_DIR -string "$dev_data" "$app/Contents/Info.plist"
+  plutil -insert LSEnvironment.KOYO_LOG_DIR -string "$dev_logs" "$app/Contents/Info.plist"
+fi
 if [ -n "$feed" ]; then
   plutil -insert KoyoUpdateFeed -string "$feed" "$app/Contents/Info.plist"
 fi
+plutil -lint -s "$app/Contents/Info.plist"
 # The engine is signed already, inside out; this seals the app round it, the agent host first.
 if [ -n "$identity" ]; then
   set -- --force --timestamp --options runtime --sign "$identity"
