@@ -24,7 +24,7 @@ use gpui_kit::{
 
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
 
-use super::model::{AutoSwitch, Bar, Problem, Provider, Row, View, WEEKLY};
+use super::model::{AutoSwitch, Bar, FIVE_HOURS, FIVE_HOURS_S, Problem, Provider, Row, View, WEEKLY};
 use super::panel::AccountsPanel;
 use super::{Accounts, button};
 use crate::menu::MenuBody as _;
@@ -60,7 +60,7 @@ fn draw() -> Result<Vec<String>> {
             cx.notify();
         });
         let window = cx
-            .open_offscreen_window(size(px(380.), px(520.)), |window, cx| {
+            .open_offscreen_window(size(px(380.), px(680.)), |window, cx| {
                 let stage = cx.new(|cx| Stage::new(&accounts, view, cx));
                 cx.new(|cx| Root::new(stage, window, cx))
             })
@@ -211,8 +211,27 @@ fn kept(now: f64) -> View {
     limited.problem = Some(Problem::RateLimited {
         until: now + 40. * 60.,
     });
+    let mut google = account(
+        "google-default",
+        "dev@gmail.com",
+        "Google AI Pro",
+        vec![
+            window(WEEKLY, Some(18.), 5. * DAY, now),
+            Bar {
+                label: FIVE_HOURS.into(),
+                percent: Some(42.),
+                resets_at: Some(now + 3. * 3600.),
+                pace: Some((1. - 3. * 3600. / FIVE_HOURS_S) * 100.),
+                period_s: FIVE_HOURS_S,
+            },
+        ],
+        120.,
+        now,
+    );
+    google.provider = Provider::Google;
+    google.active = true;
     View {
-        rows: vec![active, team, limited],
+        rows: vec![active, team, limited, google],
         auto_switch: Some(AutoSwitch {
             threshold: 90.,
             said: Some(

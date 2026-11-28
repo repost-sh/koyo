@@ -43,7 +43,7 @@ fn row_label(model: &Model) -> SharedString {
 
 /// Builds the model menu items across borrowed `groups` (one group for a started chat, all ready
 /// providers for a new chat), each model preceded by its provider's icon, plus Fast when supported.
-pub(super) fn grouped_rows(
+pub(in crate::chat) fn grouped_rows(
     groups: &[(&str, &Catalog)],
     settings: &Settings,
 ) -> (Vec<MenuItem>, usize) {

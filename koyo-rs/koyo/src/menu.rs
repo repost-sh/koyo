@@ -257,6 +257,28 @@ pub(crate) fn row_center(index: usize) -> gpui_kit::Point<Pixels> {
     )
 }
 
+/// Builds a menu's rows view and its fitted size for off-screen visual checks.
+#[cfg(feature = "visual-check")]
+pub(crate) fn preview_rows(
+    items: Vec<MenuItem>,
+    highlighted: Option<usize>,
+    window: &mut Window,
+    cx: &mut App,
+) -> (gpui_kit::AnyView, Size<Pixels>) {
+    let items: Vec<_> = items.into_iter().map(|item| (item, None)).collect();
+    let extent = fitted(&items, window);
+    let target = cx.focus_handle();
+    let parent = window.window_handle();
+    let rows = cx.new(|_| Rows {
+        items,
+        extent,
+        highlighted,
+        target,
+        parent,
+    });
+    (rows.into(), extent)
+}
+
 /// Closes the open menu, if any.
 fn close(cx: &mut App) {
     popup::close(Kind::Menu, cx);

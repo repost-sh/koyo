@@ -32,6 +32,7 @@
 
 mod markdown;
 mod progress;
+mod providers;
 
 use std::time::{Duration, Instant};
 
@@ -91,6 +92,7 @@ pub fn check(arg: &str) -> Option<fn() -> Result<Vec<String>>> {
         "--visual-check-chat-theme" => Some(draw_theme),
         "--visual-check-chat-markdown" => Some(markdown::draw),
         "--visual-check-chat-progress" => Some(progress::draw),
+        "--visual-check-chat-providers" => Some(providers::draw),
         _ => None,
     }
 }

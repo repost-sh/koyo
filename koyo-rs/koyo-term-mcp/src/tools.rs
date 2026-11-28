@@ -146,13 +146,15 @@ mod tests {
     }
 
     /// A chat runs the tools that only read without asking (`KOYO_READS` in the agent host's
-    /// options.ts), so that list is exactly the read-only ones.
+    /// shared/prompts.ts), so that list is exactly the read-only ones.
     #[test]
     fn a_chat_runs_without_asking_exactly_the_tools_that_only_read() {
         let path = std::path::Path::new(env!("KOYO_CHECKOUT"))
-            .join("koyo-js/koyo-agent-host/src/providers/claude/options.ts");
+            .join("koyo-js/koyo-agent-host/src/providers/shared/prompts.ts");
         let source = std::fs::read_to_string(path).unwrap();
-        let (_, names) = source.split_once("const KOYO_READS = [").unwrap();
+        let (_, names) = source
+            .split_once("export const KOYO_READS: readonly string[] = [")
+            .unwrap();
         let (names, _) = names.split_once("];").unwrap();
         let mut allowed: Vec<&str> = (names.split(','))
             .map(|name| name.trim().trim_matches('"'))

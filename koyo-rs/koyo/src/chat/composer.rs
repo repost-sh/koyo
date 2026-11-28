@@ -17,6 +17,9 @@ mod draft;
 mod effort;
 mod footer;
 mod markdown;
+#[cfg(feature = "visual-check")]
+pub(super) mod model_menu;
+#[cfg(not(feature = "visual-check"))]
 mod model_menu;
 mod notes;
 mod provider;
