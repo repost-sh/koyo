@@ -17,7 +17,7 @@ use super::view::details::{OpenIn, ToggleDetails, Workplace};
 use super::view::{ChatView, ChatViewEvent};
 use super::{Chats, ChatsEvent};
 use crate::files::Place;
-use crate::model::{PaneKind, Workspace};
+use crate::model::{ChatPane, PaneKind, Workspace};
 use crate::native::notifications;
 use crate::shell::Shell;
 
@@ -160,7 +160,7 @@ impl Shell {
     /// work.
     pub(crate) fn make_chats(
         &mut self,
-        missing: Vec<(u64, Option<ThreadId>)>,
+        missing: Vec<(u64, ChatPane)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -174,8 +174,8 @@ impl Shell {
                 Some(project) => format!("{project} / {}", unit.name()).into(),
                 None => unit.name(),
             };
-            for (pane, thread) in missing {
-                self.make_chat_view(pane, thread, cwd.clone(), place.clone(), window, cx);
+            for (pane, chat) in missing {
+                self.make_chat_view(pane, chat, cwd.clone(), place.clone(), window, cx);
             }
         }
         self.tell_chats_where_they_work(cx);
@@ -213,19 +213,24 @@ impl Shell {
     fn make_chat_view(
         &mut self,
         pane: u64,
-        thread: Option<ThreadId>,
+        chat: ChatPane,
         cwd: PathBuf,
         place: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let chats = self.chat_tabs.chats.clone();
-        let view = cx.new(|cx| ChatView::new(chats, cwd, place, thread, window, cx));
+        let view = cx.new(|cx| ChatView::new(chats, cwd, place, chat.thread, chat.provider, window, cx));
         let events = cx.subscribe_in(
             &view,
             window,
             move |this, _, event, window, cx| match event {
                 ChatViewEvent::Created(id) => this.chat_created(pane, id.clone(), cx),
+                ChatViewEvent::ProviderChanged(provider) => {
+                    if this.workspace.set_chat_provider(pane, provider) {
+                        cx.notify();
+                    }
+                }
                 ChatViewEvent::OpenFile(path) => {
                     this.open_file(Place::file(path.clone()), true, true, window, cx);
                 }
@@ -281,20 +286,25 @@ impl Shell {
             self.pick_tab(at.0, at.1, at.2, cx);
             return Some(pane);
         }
-        let cwd = PathBuf::from(&self.chat_tabs.chats.read(cx).summary(id)?.cwd);
-        self.add_chat(&cwd, id.clone(), true, cx)
+        let (cwd, provider) = {
+            let chats = self.chat_tabs.chats.read(cx);
+            let summary = chats.summary(id)?;
+            (PathBuf::from(&summary.cwd), summary.provider.clone())
+        };
+        self.add_chat(&cwd, id.clone(), &provider, true, cx)
     }
 
-    /// Thread `id` in a new tab on the checkout at `cwd`, shown with the keyboard if `select`. The
-    /// pane that shows it; `None` if its checkout isn't listed.
+    /// Thread `id` on `provider` in a new tab on the checkout at `cwd`, shown with the keyboard if
+    /// `select`. The pane that shows it; `None` if its checkout isn't listed.
     pub(crate) fn add_chat(
         &mut self,
         cwd: &Path,
         id: ThreadId,
+        provider: &str,
         select: bool,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        let pane = self.workspace.add_chat_tab(cwd, id, select)?;
+        let pane = self.workspace.add_chat_tab(cwd, id, provider, select)?;
         self.follow_chats(cx);
         Some(pane)
     }
@@ -339,9 +349,10 @@ impl Shell {
     pub(crate) fn follow_chats(&mut self, cx: &mut Context<Self>) {
         self.restore_chats(cx);
         let chats = self.chat_tabs.chats.read(cx);
-        self.workspace.retitle_chats(|id| {
-            let title = chats.summary(id).map(|summary| summary.title.as_str());
-            title.filter(|title| !title.is_empty())
+        self.workspace.sync_chats(|id| {
+            chats
+                .summary(id)
+                .map(|summary| (summary.title.as_str(), summary.provider.as_str()))
         });
         cx.notify();
     }
@@ -364,18 +375,25 @@ impl Shell {
                 self.workspace.close_chat_panes(&id);
             }
         }
-        let waiting: Vec<(ThreadId, PathBuf)> = {
+        let waiting: Vec<(ThreadId, PathBuf, String)> = {
             let chats = chats.read(cx);
             (chats.to_restore().iter())
-                .filter_map(|id| Some((id.clone(), PathBuf::from(&chats.summary(id)?.cwd))))
+                .filter_map(|id| {
+                    let summary = chats.summary(id)?;
+                    Some((
+                        id.clone(),
+                        PathBuf::from(&summary.cwd),
+                        summary.provider.clone(),
+                    ))
+                })
                 .collect()
         };
-        for (id, cwd) in waiting {
+        for (id, cwd, provider) in waiting {
             let shown = (self.workspace.chat_panes()).any(|(_, thread)| thread == Some(&id));
             if shown
                 || self
                     .workspace
-                    .add_chat_tab(&cwd, id.clone(), false)
+                    .add_chat_tab(&cwd, id.clone(), &provider, false)
                     .is_some()
             {
                 chats.update(cx, |chats, _| chats.restored(&id));

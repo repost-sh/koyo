@@ -22,6 +22,7 @@ fn bar(label: &str, window: &Value, measured_at: f64) -> Bar {
         percent: window.get("pct").and_then(Value::as_f64),
         resets_at: poll_policy::parse_reset_ts(window.get("resets_at").and_then(Value::as_str)),
         pace: pace::compute_pace(Some(window), Some(measured_at)).map(|pace| pace.expected_pct),
+        period_s: pace::WEEKLY_PERIOD_S,
     }
 }
 

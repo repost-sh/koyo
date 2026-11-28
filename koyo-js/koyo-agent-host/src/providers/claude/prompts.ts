@@ -1,10 +1,10 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 import type { TurnInput } from "../provider";
+import { preparePrompt } from "../shared/prompts";
 
 /** A block of a prompt's content. */
 type Block = Exclude<SDKUserMessage["message"]["content"], string>[number];
-type ImageType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
 /**
  * `turn` as the CLI takes it: its text after its pictures, the other files named below it,
@@ -12,18 +12,12 @@ type ImageType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
  * that lands it at the turn's next step (4.5.2).
  */
 export async function userMessage(turn: TurnInput, priority?: "next"): Promise<SDKUserMessage> {
-  const pictures = turn.attachments.flatMap((attachment) => {
-    const type = imageType(attachment.mime);
-    return type === undefined ? [] : [{ path: attachment.path, type }];
-  });
-  const images = await Promise.all(pictures.map(async ({ path, type }): Promise<Block> => {
-    const data = Buffer.from(await Bun.file(path).arrayBuffer()).toString("base64");
-    return { type: "image", source: { type: "base64", media_type: type, data } };
+  const prepared = await preparePrompt(turn, true);
+  const images: Block[] = prepared.images.map(({ mime, data }) => ({
+    type: "image",
+    source: { type: "base64", media_type: mime, data },
   }));
-  const named = turn.attachments.filter((attachment) => imageType(attachment.mime) === undefined);
-  const files = named.map((attachment) => `\n[Attached file: ${attachment.path}]`).join("");
-  const text = `${turn.text}${files}`.trim();
-  const words: Block[] = text === "" ? [] : [{ type: "text", text }];
+  const words: Block[] = prepared.text === "" ? [] : [{ type: "text", text: prepared.text }];
   const content: Block[] = [...images, ...words];
   return {
     type: "user",
@@ -32,19 +26,4 @@ export async function userMessage(turn: TurnInput, priority?: "next"): Promise<S
     uuid: turn.promptId,
     ...(priority === undefined ? {} : { priority }),
   };
-}
-
-/** The picture types Claude takes as images. */
-function imageType(mime: string): ImageType | undefined {
-  switch (mime) {
-    case "image/png":
-    case "image/jpeg":
-    case "image/gif":
-    case "image/webp": {
-      return mime;
-    }
-    default: {
-      return undefined;
-    }
-  }
 }

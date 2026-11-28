@@ -19,7 +19,7 @@ use koyo_accounts::usage_store::UsageEntry;
 use koyo_accounts::{AccountsError, Env};
 
 use super::auto::Auto;
-use super::model::{Slot, View};
+use super::model::{Provider, Slot, View};
 use super::{Accounts, environment, reading};
 
 /// What the switcher is asked to do.
@@ -412,7 +412,10 @@ impl Accounts {
             None => {}
         }
         if let Some(entry) = done.active
-            && let Some(row) = view.rows.iter_mut().find(|row| row.active)
+            && let Some(row) = view
+                .rows
+                .iter_mut()
+                .find(|row| row.provider == Provider::Anthropic && row.active)
         {
             reading::take_entry(row, &entry, now);
             if let Some(running) = &mut self.running {
@@ -422,10 +425,16 @@ impl Accounts {
     }
 }
 
-/// `accounts` into `view` at `now`: a row each, and the Mac's login when Koyo doesn't keep it.
+/// Replaces Anthropic rows in `view` at `now`, preserving any rows belonging to other providers.
 fn take_accounts(view: &mut View, accounts: &AccountsSnapshot, now: f64) {
+    let others: Vec<_> = view
+        .rows
+        .drain(..)
+        .filter(|row| row.provider != Provider::Anthropic)
+        .collect();
     view.rows = (accounts.accounts.iter())
         .map(|account| reading::row(account, now))
+        .chain(others)
         .collect();
     view.unmanaged = (accounts.current.is_none())
         .then(|| accounts.live.as_ref().map(|live| live.email.clone().into()))

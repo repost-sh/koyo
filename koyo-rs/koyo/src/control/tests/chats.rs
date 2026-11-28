@@ -373,3 +373,44 @@ fn a_chat_dispatched_on_opus_xhigh_in_full_access_gets_it_without_asking(cx: &mu
         .any(|entry| matches!(entry.kind, ActivityKind::Confirmation { .. }));
     assert!(!confirmed, "the person wasn't asked");
 }
+
+#[gpui_kit::test]
+fn chat_create_and_cross_thread_send_work_across_providers(cx: &mut TestAppContext) {
+    let root = repo("control-chat-providers", &[("README.md", "hi\n")]);
+    let rig = controlled("control-chat-providers", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let heard = stand_in(&rig, cx);
+    let claude_chat = ThreadSummary {
+        provider: "claude".into(),
+        ..summary("claude-1", &root, "2026-11-04T10:00:00Z")
+    };
+    let agy_chat = ThreadSummary {
+        provider: "antigravity".into(),
+        ..summary("agy-1", &root, "2026-11-04T11:00:00Z")
+    };
+    hears(&rig, vec![claude_chat, agy_chat], cx);
+    let from_claude = chat("claude-1");
+
+    let listed = call(&from_claude, "chat_list", json!({}), cx).unwrap();
+    assert_eq!(listed["chats"][0]["provider"], json!("antigravity"));
+    assert_eq!(listed["chats"][1]["provider"], json!("claude"));
+
+    let created = call_through_host(
+        &from_claude,
+        "chat_create",
+        json!({ "provider": "antigravity", "text": "Hello from Claude." }),
+        cx,
+    )
+    .unwrap();
+    assert_eq!(heard.of("threads.create")[0]["provider"], json!("antigravity"));
+    assert_eq!(created["chat"], json!(MADE));
+
+    let sent = call_through_host(
+        &from_claude,
+        "chat_send",
+        json!({ "chat": "agy-1", "text": "Cross-provider ping." }),
+        cx,
+    )
+    .unwrap();
+    assert_eq!(sent["turn"], json!("run-1"));
+}

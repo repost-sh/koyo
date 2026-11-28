@@ -7,7 +7,7 @@ import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { newId, RunId } from "../src/protocol/ids";
 import { FakeProvider } from "../src/providers/fake";
-import type { Config } from "../src/providers/provider";
+import { type Config, DEFAULT_CONFIG } from "../src/providers/provider";
 import { serve, type Server } from "../src/server/server";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
@@ -41,22 +41,23 @@ afterEach(() => {
   removeScratch();
 });
 
-function host(): Running {
+function host(extraProviders: readonly FakeProvider[] = []): Running {
   const dir = scratch();
   const { socket, attachments, database } = folder(dir);
   mkdirSync(attachments);
   const store = Store.open(database);
   const provider = new FakeProvider();
+  const providers = [provider, ...extraProviders];
   const threads = new Threads({
     store,
-    providers: [provider],
+    providers,
     attachments,
     drafts: join(attachments, "no-drafts.json"),
     now: () => new Date().toISOString(),
   });
   const server = serve(socket, handlers({
     threads,
-    providers: [provider],
+    providers,
     attachments,
     shutdown: ignore,
   }));
@@ -111,6 +112,7 @@ describe("the host", () => {
     const chats = host();
     const app = await client(chats);
     const config: Config = {
+      ...DEFAULT_CONFIG,
       claudePath: "/Users/ana/bin/claude",
       defaultMode: "auto",
       koyoTools: "/Applications/Koyo.app/Contents/MacOS/koyo",
@@ -294,5 +296,46 @@ describe("the host", () => {
     });
     const refused = { line: { id: 1, error: { code: "thread_not_found" } } };
     expect(await app.next()).toMatchObject(refused);
+  });
+
+  test("routes status, catalog and threads across multiple providers", async () => {
+    const agy = new FakeProvider({
+      id: "antigravity",
+      name: "Google Antigravity",
+      capabilities: { plan: false, compact: false, rewind: false },
+      clientMintsSessionId: false,
+    });
+    agy.settingsModel = "gemini-4-neon";
+    const chats = host([agy]);
+    const app = await client(chats);
+    app.request(1, "providers.status", { refresh: false });
+    expect(await app.next()).toMatchObject({
+      line: {
+        id: 1,
+        result: [
+          { provider: "fake", name: "Fake", capabilities: { plan: true, rewind: true } },
+          {
+            provider: "antigravity",
+            name: "Google Antigravity",
+            capabilities: { plan: false, compact: false, rewind: false },
+          },
+        ],
+      },
+    });
+    app.request(2, "catalog", { provider: "antigravity", cwd: chats.dir });
+    expect(await app.next()).toMatchObject({
+      line: { id: 2, result: { defaultModel: "gemini-4-neon" } },
+    });
+    app.request(3, "threads.create", { ...CREATE, cwd: chats.dir, provider: "antigravity" });
+    const thread = createdThread(await until(app, "result"));
+    expect(thread.provider).toBe("antigravity");
+    app.request(4, "turns.send", {
+      threadId: thread.id,
+      prompt: prompt("Hello Gemini."),
+      delivery: "auto",
+    });
+    expect(await until(app, "result")).toMatchObject({ line: { id: 4, result: {} } });
+    expect(agy.session.spec.sessionId).toBeNull();
+    expect(chats.provider.sessions).toHaveLength(0);
   });
 });

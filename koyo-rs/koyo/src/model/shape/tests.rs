@@ -46,7 +46,10 @@ fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
     let before = workspace.tabs_shape();
 
     give_the_first_pane(&mut workspace, |pane| {
-        pane.content = Content::Chat(Some(ThreadId("thread".into())));
+        pane.content = Content::Chat(crate::model::ChatPane::of(
+            ThreadId("thread".into()),
+            "claude",
+        ));
     });
     assert_ne!(workspace.tabs_shape(), before);
 

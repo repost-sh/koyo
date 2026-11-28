@@ -25,7 +25,7 @@ mod tab;
 mod terminals;
 mod visits;
 pub use closed::{ClosedFrom, ClosedTab};
-pub use content::{Content, Device, Editor, EditorFile};
+pub use content::{ChatPane, Content, Device, Editor, EditorFile};
 pub use front::Front;
 pub use loose::Loose;
 pub use page::{Browser, Unloaded};

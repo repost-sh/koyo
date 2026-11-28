@@ -6,6 +6,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
+pub use super::providers::{
+    Account, AntigravityAuthMethod, AntigravityProfileConfig, Config, ProviderCapabilities,
+    ProviderState, ProviderStatus,
+};
 use super::requests::{Request, Response};
 
 /// A method of the host's: its name, and the shapes of its params and its result.
@@ -99,47 +103,8 @@ pub struct HelloResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Config {
-    pub claude_path: Option<String>,
-    pub default_mode: Option<Mode>,
-    /// The app's own `koyo`, which a chat's session starts as its `koyo` MCP server
-    /// (`koyo mcp`), so the chat drives Koyo; `None` while Koyo tools are off.
-    pub koyo_tools: Option<String>,
-    /// Whether a chat's agent keeps a plan with Koyo's progress tool, which the chat's details
-    /// card shows (`docs/chat.md` 5.5).
-    #[serde(default)]
-    pub progress: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusParams {
     pub refresh: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ProviderState {
-    Ready,
-    Missing,
-    SignedOut,
-    Error,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Account {
-    pub email: Option<String>,
-    pub plan: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProviderStatus {
-    pub provider: String,
-    pub state: ProviderState,
-    pub executable: Option<String>,
-    pub version: Option<String>,
-    pub account: Option<Account>,
-    pub message: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

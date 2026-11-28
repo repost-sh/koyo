@@ -368,7 +368,7 @@ fn unseen_chat(shell: &Entity<Shell>, cx: &mut TestAppContext) -> u64 {
         let thread = koyo_agent::protocol::ids::ThreadId("0001".into());
         let pane = Pane {
             title: "A chat".into(),
-            ..Pane::of(Content::Chat(Some(thread)))
+            ..Pane::of(Content::Chat(crate::model::ChatPane::of(thread, "claude")))
         };
         let id = pane.id;
         shell.workspace.push_tab(Tab::Single(pane));

@@ -9,7 +9,13 @@ import {
   type ThreadSummary,
 } from "../protocol/model";
 import { eventLine, HostError } from "../protocol/wire";
-import type { Config, Provider } from "../providers/provider";
+import {
+  type Config,
+  DEFAULT_CONFIG,
+  missingProvider,
+  noProvider,
+  type Provider,
+} from "../providers/provider";
 import type { Store } from "../store/store";
 import { ThreadActor } from "./actor";
 import { draftAttachments, removeAttachments, sweepAttachments } from "./attachments";
@@ -40,7 +46,7 @@ export class Threads {
   /** The actors with a session open, the least recently used first. */
   #sessions: ThreadActor[] = [];
   /** Koyo's settings for the agents, as the app last gave them. */
-  #config: Config = { claudePath: null, defaultMode: null, koyoTools: null, progress: false };
+  #config: Config = DEFAULT_CONFIG;
 
   constructor(options: Options) {
     this.#options = options;
@@ -197,7 +203,7 @@ export class Threads {
   }
 
   #providerOf(thread: Thread): Provider {
-    return this.#providers.get(thread.provider) ?? missing(thread.provider);
+    return this.#providers.get(thread.provider) ?? missingProvider(thread.provider);
   }
 
   #context(thread: Thread): Context {
@@ -244,37 +250,6 @@ export class Threads {
     }
     this.#sessions = kept;
   }
-}
-
-function noProvider(id: ProviderId | null): HostError {
-  const named = id === null ? "" : ` \`${id}\``;
-  return new HostError("provider_unavailable", `Koyo has no provider${named}.`);
-}
-
-/** The provider of a thread whose provider this host doesn't have: every turn fails. */
-function missing(id: ProviderId): Provider {
-  const refusal = noProvider(id);
-  return {
-    id,
-    capabilities: { steer: false, resume: false, images: false, compact: false, plan: false },
-    setConfig: () => {},
-    status: async () => await Promise.resolve({
-      provider: id,
-      state: "missing",
-      executable: null,
-      version: null,
-      account: null,
-      message: refusal.message,
-    }),
-    catalog: async () => await Promise.reject(refusal),
-    open: () => {
-      throw refusal;
-    },
-    entryBefore: async () => await Promise.reject(refusal),
-    filesAt: async () => await Promise.reject(refusal),
-    restoreFiles: async () => { await Promise.reject(refusal); },
-    title: async () => await Promise.reject(refusal),
-  };
 }
 
 /** `thread` as lists show it, summed up from the store as it is. */

@@ -1,0 +1,238 @@
+//! [`Accounts`] operations for manual Google Antigravity profiles and lazy `google-usage.json`
+//! watching through [`kept_file::watch`].
+
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use gpui_kit::Context;
+use koyo_agent::protocol::limits::AccountLimits;
+use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderStatus};
+use serde::Serialize;
+
+use super::google::{self, GoogleAccount, GooglePaths, GoogleUsageCache};
+use super::google_statusline::set_statusline_enabled;
+use super::model::Provider;
+use super::{Accounts, AntigravityProfileChanged, now};
+use crate::blocking;
+use crate::kept_file;
+
+impl Accounts {
+    /// Loads Google profiles + passive usage off-thread; starts watching only if used.
+    pub(crate) fn start_google(&mut self, paths: GooglePaths, cx: &mut Context<Self>) {
+        self.google.paths = Some(paths.clone());
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            let loaded = blocking::spawn(&bg, move |may| google::load(&paths, may)).await;
+            let _ = this.update(cx, |accounts, cx| {
+                let prev_profile = accounts.google.active_profile();
+                let has_data = !loaded.store.accounts.is_empty()
+                    || !loaded.usage.accounts.is_empty()
+                    || loaded.statusline_enabled;
+                accounts.google.store = loaded.store;
+                accounts.google.statusline_enabled = loaded.statusline_enabled;
+                accounts.google.apply_usage(loaded.usage);
+                if accounts.google.statusline_enabled || !accounts.google.usage.accounts.is_empty()
+                {
+                    accounts.ensure_google_watch(loaded.usage_modified, cx);
+                }
+                if has_data {
+                    accounts.sync_google_rows();
+                    if accounts.google.active_profile() != prev_profile {
+                        cx.emit(AntigravityProfileChanged);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Manually activates Google profile `id` and persists the selection.
+    pub(crate) fn switch_google(&mut self, id: &str, cx: &mut Context<Self>) {
+        let prev = self.google.active_profile();
+        if self.google.switch(id) {
+            self.commit_google_store(prev.as_ref(), cx);
+        }
+    }
+
+    /// Creates a new isolated manual Google profile, activates it, and returns its directory.
+    pub(crate) fn add_google_account(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<(GoogleAccount, PathBuf)> {
+        let prev = self.google.active_profile();
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let added = self.google.add_isolated(now_ms)?;
+        self.google.said = None;
+        self.commit_google_store(prev.as_ref(), cx);
+        Some(added)
+    }
+
+    /// Removes Google profile `id` from Koyo's manual list and persists.
+    pub(crate) fn remove_google(&mut self, id: &str, cx: &mut Context<Self>) {
+        let prev = self.google.active_profile();
+        if self.google.remove(id) {
+            self.commit_google_store(prev.as_ref(), cx);
+        }
+    }
+
+    /// Records a Google-specific hint or message (e.g. manual login command fallback).
+    pub(crate) fn say_google(&mut self, message: Option<String>, cx: &mut Context<Self>) {
+        if self.google.said != message {
+            self.google.said = message;
+            cx.notify();
+        }
+    }
+
+    /// Enables or disables `agy`'s passive `statusLine` hook off the main thread.
+    pub(crate) fn set_statusline_enabled(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let Some(paths) = self.google.paths.as_ref() else {
+            return;
+        };
+        let Some(settings_path) = paths.agy_settings.clone() else {
+            return;
+        };
+        let chain_path = paths.chain.clone();
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = blocking::spawn(&bg, move |may| {
+                let exe = if enabled {
+                    Some(std::env::current_exe().map_err(|err| err.to_string())?)
+                } else {
+                    None
+                };
+                set_statusline_enabled(enabled, exe.as_deref(), &settings_path, &chain_path, may)
+            })
+            .await;
+            let _ = this.update(cx, |accounts, cx| {
+                match outcome {
+                    Ok(()) => {
+                        accounts.google.statusline_enabled = enabled;
+                        accounts.google.said = None;
+                        if enabled {
+                            accounts.ensure_google_watch(None, cx);
+                        }
+                    }
+                    Err(error) => {
+                        accounts.google.said =
+                            Some(format!("Couldn't update Antigravity statusLine: {error}"));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn apply_google_usage(&mut self, cache: GoogleUsageCache, cx: &mut Context<Self>) {
+        let had_accounts = !self.google.store.accounts.is_empty();
+        if self.google.apply_usage(cache) {
+            self.sync_google_rows();
+            if !had_accounts && !self.google.store.accounts.is_empty() {
+                save_kept(
+                    self.google.paths.as_ref().map(|p| p.accounts.clone()),
+                    &self.google.store,
+                    cx,
+                );
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn heard_google_limits(&mut self, limits: &AccountLimits, cx: &mut Context<Self>) {
+        if self.google.record_live_limits(limits, now()) {
+            self.sync_google_rows();
+            save_kept(
+                self.google.paths.as_ref().map(|p| p.usage.clone()),
+                &self.google.usage,
+                cx,
+            );
+            cx.notify();
+        }
+    }
+
+    pub(super) fn providers_status_google(
+        &mut self,
+        statuses: &[ProviderStatus],
+        cx: &mut Context<Self>,
+    ) {
+        let Some(account) = statuses
+            .iter()
+            .find(|status| status.provider == "antigravity")
+            .and_then(|status| status.account.as_ref())
+        else {
+            return;
+        };
+        let prev = self.google.active_profile();
+        if self
+            .google
+            .note_status(account.email.clone(), account.plan.clone())
+        {
+            self.commit_google_store(prev.as_ref(), cx);
+        }
+    }
+
+    fn commit_google_store(
+        &mut self,
+        prev_profile: Option<&AntigravityProfileConfig>,
+        cx: &mut Context<Self>,
+    ) {
+        self.sync_google_rows();
+        save_kept(
+            self.google.paths.as_ref().map(|p| p.accounts.clone()),
+            &self.google.store,
+            cx,
+        );
+        if self.google.active_profile().as_ref() != prev_profile {
+            cx.emit(AntigravityProfileChanged);
+        }
+        cx.notify();
+    }
+
+    fn sync_google_rows(&mut self) {
+        self.view.rows.retain(|row| row.provider != Provider::Google);
+        self.view.rows.extend(self.google.rows());
+    }
+
+    #[cfg(target_os = "macos")]
+    fn ensure_google_watch(&mut self, seen: Option<SystemTime>, cx: &mut Context<Self>) {
+        if self.google.watching.is_some() {
+            return;
+        }
+        let Some(path) = self.google.paths.as_ref().map(|paths| paths.usage.clone()) else {
+            return;
+        };
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let started = blocking::thread("google usage watch", move |may| {
+            let initial = seen.or_else(|| kept_file::watch::modified(&path, may));
+            kept_file::watch::watch(&path, initial, may, |_, may| {
+                let cache: GoogleUsageCache = kept_file::read(&path, may).unwrap_or_default();
+                tx.unbounded_send(cache).is_ok()
+            });
+        });
+        if let Err(error) = started {
+            log::warn!("couldn't watch google-usage.json: {error}");
+            return;
+        }
+        self.google.watching = Some(cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while let Some(cache) = rx.next().await {
+                if this
+                    .update(cx, |accounts, cx| accounts.apply_google_usage(cache, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        }));
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn ensure_google_watch(&mut self, _: Option<SystemTime>, _: &mut Context<Self>) {}
+}
+
+fn save_kept<T: Serialize>(path: Option<PathBuf>, value: &T, cx: &mut Context<Accounts>) {
+    kept_file::write_due(path.zip(kept_file::encode(value)), cx);
+}

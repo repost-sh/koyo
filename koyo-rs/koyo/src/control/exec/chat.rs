@@ -56,22 +56,26 @@ pub(crate) fn list(
         .into_iter()
         .cloned()
         .collect();
-    let cwds: BTreeSet<String> = summaries
+    let keys: BTreeSet<(String, String)> = summaries
         .iter()
-        .map(|summary| summary.cwd.clone())
+        .map(|summary| (summary.provider.clone(), summary.cwd.clone()))
         .collect();
-    let asking: Vec<_> = (cwds.iter())
-        .map(|cwd| chats.update(cx, |chats, cx| chats.ask_catalog(Path::new(cwd), cx)))
+    let asking: Vec<_> = (keys.iter())
+        .map(|(provider, cwd)| {
+            chats.update(cx, |chats, cx| chats.ask_catalog(provider, Path::new(cwd), cx))
+        })
         .collect();
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.background_spawn(async move {
         let answers = join_all(asking).await.into_iter();
-        let catalogs: BTreeMap<String, Catalog> = cwds
+        let catalogs: BTreeMap<(String, String), Catalog> = keys
             .into_iter()
             .zip(answers.map(Result::unwrap_or_default))
             .collect();
-        let chats = (summaries.iter())
-            .map(|summary| chat_info(summary, &catalogs[&summary.cwd], chat_effort));
+        let chats = (summaries.iter()).map(|summary| {
+            let key = (summary.provider.clone(), summary.cwd.clone());
+            chat_info(summary, &catalogs[&key], chat_effort)
+        });
         output(&ChatListOutput {
             chats: chats.collect(),
         })
@@ -86,8 +90,9 @@ pub(crate) fn choices(
 ) -> Result<Exec, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let cwd = worktree_path(caller, shell.read(cx), input.worktree.as_deref())?;
+    let provider = resolve_provider(input.provider.as_deref(), cx);
     let chats = shell.read(cx).chats().clone();
-    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&cwd, cx));
+    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.background_spawn(async move {
         let catalog = asking.await.map_err(|error| refused(ASK_CHOICES, &error))?;
@@ -117,6 +122,7 @@ fn chat_info(summary: &ThreadSummary, catalog: &Catalog, chat_effort: Effort) ->
         runs_with: choices::runs_with(&chosen, catalog, chat_effort),
         id: summary.id.0.clone(),
         title: summary.title.clone(),
+        provider: Some(summary.provider.clone()),
         worktree: summary.cwd.clone(),
         status: status(summary.status),
         needs: summary.needs.map(|needs| match needs {
@@ -197,20 +203,23 @@ pub(crate) fn create(
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let cwd = worktree_path(caller, shell, input.worktree.as_deref())?;
+    let provider = resolve_provider(input.provider.as_deref(), cx);
     let chats = shell.chats().clone();
-    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&cwd, cx));
+    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
     let own = OptionFuture::from(caller_mode(caller, &chats, cx));
     let chat_effort = settings::get(cx).chat_effort;
     let select = policy::shows(input.select, cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let catalog = asking.await.map_err(|error| refused(ASK_CHOICES, &error))?;
-        let chosen = choices::chosen_for(&Asked::of(&input), &catalog, chat_effort, own.await)?;
+        let chosen =
+            choices::chosen_for(&provider, &Asked::of(&input), &catalog, chat_effort, own.await)?;
         let made =
             cx.update(|cx| chats.update(cx, |chats, cx| chats.create(chosen.to_create(&cwd), cx)));
         let thread = made
             .await
             .map_err(|error| refused("start a chat", &error))?;
         let runs_with = choices::runs_with(&Settings::of(&thread), &catalog, chat_effort);
+        let thread_provider = thread.provider;
         let id = thread.id;
         let sent = cx.update(|cx| chats.read(cx).send(&id, prompt, Delivery::Auto));
         sent.await
@@ -218,7 +227,7 @@ pub(crate) fn create(
         cx.update(|cx| {
             try_update_shell(cx, |shell, window, cx| {
                 let pane = shell
-                    .add_chat(&cwd, id.clone(), select, cx)
+                    .add_chat(&cwd, id.clone(), &thread_provider, select, cx)
                     .ok_or_else(|| {
                         ControlError::not_found("The worktree went before its chat could show.")
                     })?;
@@ -247,9 +256,7 @@ pub(crate) fn send(input: ChatSendInput, cx: &mut App) -> Result<Exec, ControlEr
         Delivery::Auto
     };
     let (chats, summary) = known(&id, cx)?;
-    let asking = chats.update(cx, |chats, cx| {
-        chats.ask_catalog(Path::new(&summary.cwd), cx)
-    });
+    let asking = catalog_of(&chats, &summary, cx);
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let chosen = Settings::of_summary(&summary);
@@ -291,9 +298,7 @@ pub(crate) fn set(
             "There's nothing to change: give a `model`, `effort`, `mode`, `fast` or `plan`.",
         ));
     }
-    let asking = chats.update(cx, |chats, cx| {
-        chats.ask_catalog(Path::new(&summary.cwd), cx)
-    });
+    let asking = catalog_of(&chats, &summary, cx);
     let own = OptionFuture::from(caller_mode(caller, &chats, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
@@ -328,11 +333,8 @@ fn caller_mode(
         .as_ref()
         .map(Settings::of_summary)
         .unwrap_or_default();
-    let asking = (summary.filter(|_| chosen.permission.is_none())).map(|summary| {
-        chats.update(cx, |chats, cx| {
-            chats.ask_catalog(Path::new(&summary.cwd), cx)
-        })
-    });
+    let asking = (summary.filter(|_| chosen.permission.is_none()))
+        .map(|summary| catalog_of(chats, &summary, cx));
     let asking = OptionFuture::from(asking);
     Some(async move {
         let default = (asking.await)
@@ -374,6 +376,23 @@ fn prompt(text: String) -> Result<Prompt, ControlError> {
         message_id: MessageId::fresh(),
         text,
         attachments: Vec::new(),
+    })
+}
+
+fn resolve_provider(asked: Option<&str>, cx: &App) -> String {
+    asked.map_or_else(
+        || settings::get(cx).default_chat_provider.clone(),
+        str::to_owned,
+    )
+}
+
+fn catalog_of(
+    chats: &Entity<Chats>,
+    summary: &ThreadSummary,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<Catalog, ClientError>> {
+    chats.update(cx, |chats, cx| {
+        chats.ask_catalog(&summary.provider, Path::new(&summary.cwd), cx)
     })
 }
 

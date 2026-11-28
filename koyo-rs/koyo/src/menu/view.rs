@@ -1,11 +1,14 @@
 //! What a menu's window shows: the surface every menu has, and the rows most of them hold.
 
+use std::sync::Arc;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, Div, ElementId, FocusHandle,
     InteractiveElement as _, IntoElement, MouseMoveEvent, ParentElement as _, Pixels, Render, Size,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, img, px,
 };
 
 use super::switch::row_switch;
@@ -242,9 +245,16 @@ impl Rows {
                 }
             }))
             .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
-            .child(match item.icon {
-                Some(mark) => icon(mark, ICON).text_color(p.muted).into_any_element(),
-                None => div().size(px(ICON)).flex_shrink_0().into_any_element(),
+            .child(if let Some(image) = &item.image {
+                img(Arc::clone(image))
+                    .size(px(ICON))
+                    .rounded(px(crate::providers::ICON_CORNERS))
+                    .flex_shrink_0()
+                    .into_any_element()
+            } else if let Some(mark) = item.icon {
+                icon(mark, ICON).text_color(p.muted).into_any_element()
+            } else {
+                div().size(px(ICON)).flex_shrink_0().into_any_element()
             })
             .child(
                 div()
@@ -265,6 +275,10 @@ impl Rows {
                         .child(trailing),
                 )
             })
+            .when(
+                item.checked && item.switch.is_none() && shortcut.is_none(),
+                |row| row.child(icon(IconName::Check, ICON).text_color(p.text)),
+            )
     }
 }
 

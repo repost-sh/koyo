@@ -20,13 +20,13 @@ import {
   type SessionSpec,
   type TurnInput,
 } from "../provider";
+import type { Env } from "../shared/environment";
+import { Groups } from "../shared/spawn";
 import { answerTool, type Asking } from "./approvals";
-import type { Env } from "./environment";
 import { Frames } from "./frames";
 import { asks, modeOf, PERMISSION, sessionOptions } from "./options";
 import { progressTools } from "./progress";
 import { userMessage } from "./prompts";
-import { Groups } from "./spawn";
 import { Lifecycle, Turns } from "./turns";
 
 /** What the driver uses of a query; the SDK's `Query` is one. */

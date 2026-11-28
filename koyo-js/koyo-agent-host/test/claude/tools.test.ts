@@ -2,15 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { PROGRESS_TOOL } from "../../src/progress/prompt";
 import type { Hunk } from "../../src/protocol/model";
-import {
-  bounded,
-  boundedPatch,
-  change,
-  detail,
-  family,
-  fieldsOf,
-  toolStarted,
-} from "../../src/providers/claude/tools";
+import { change, detail, family, toolStarted } from "../../src/providers/claude/tools";
+import { bounded, boundedPatch, fieldsOf } from "../../src/providers/shared/bounds";
 import {
   assistant,
   message,

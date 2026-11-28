@@ -4,14 +4,8 @@ import { z } from "zod";
 
 import { type Item, Todo } from "../../protocol/model";
 import type { ItemBody, ItemEvent } from "../provider";
-import {
-  canonical,
-  type Json,
-  type ToolBody,
-  type ToolResult,
-  toolSettled,
-  toolStarted,
-} from "./tools";
+import type { Json, ToolBody } from "../shared/bounds";
+import { canonical, type ToolResult, toolSettled, toolStarted } from "./tools";
 
 type Content = Exclude<SDKUserMessage["message"]["content"], string>;
 type ResultContent = Extract<Content[number], { type: "tool_result" }>["content"];

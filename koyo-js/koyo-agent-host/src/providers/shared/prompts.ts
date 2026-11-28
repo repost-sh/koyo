@@ -1,0 +1,136 @@
+import type { TurnInput } from "../provider";
+
+/**
+ * What an agent's system prompt is told of Koyo: the files a reply names are links,
+ * which Koyo opens in a tab of their own when they're clicked, at the line a link names.
+ */
+export const KOYO_PROMPT =
+  "Koyo shows your replies as Markdown, and opens a link to a file in a tab when it's "
+  + "clicked. When you name a file, or a line in one, write it as a Markdown link whose target "
+  + "is its path, relative to the working directory or absolute, with #L and the line number "
+  + "for a line: [viewer/mod.rs](src/viewer/mod.rs), [mod.rs:42](src/viewer/mod.rs#L42). "
+  + "Don't put these links in backticks.";
+
+/**
+ * What an agent is told while it has Koyo's tools (docs/chat.md O1): they show their work in
+ * the window the person looks at, so the person's other browsers and terminals wait to be named.
+ */
+export const KOYO_TOOLS_PROMPT =
+  "Koyo's own tools, the koyo MCP server, drive the window the person is looking at: use them "
+  + "rather than other tools unless the person names another.\n"
+  + "- A worktree: mcp__koyo__worktree_create, which makes it where Koyo keeps worktrees, on a "
+  + "branch of its name, as Koyo's New Worktree does. Never git worktree or EnterWorktree. Your "
+  + "working folder stays where it is: to work in the new worktree, start a chat there with "
+  + "mcp__koyo__chat_create.\n"
+  + "- A web page: mcp__koyo__tab_open with `kind: \"browser\"`, the `url`, and `select: true` "
+  + "when they asked to see it, then the mcp__koyo__browser_* tools.\n"
+  + "- A server, an app or a command the person asks you to run: mcp__koyo__terminal_open with a "
+  + "`name` and the `command`, then mcp__koyo__terminal_wait and mcp__koyo__terminal_read, not "
+  + "Bash in the background. Bash stays for your own short commands.";
+
+/** Joins Koyo's base prompt, optional Koyo-tools instructions, and any provider extras. */
+export function koyoSystemPrompt(
+  koyoTools: string | null,
+  ...extras: readonly (string | null | undefined)[]
+): string {
+  const parts: string[] = [KOYO_PROMPT];
+  if (koyoTools !== null) {
+    parts.push(KOYO_TOOLS_PROMPT);
+  }
+  for (const part of extras) {
+    if (part !== null && part !== undefined && part !== "") {
+      parts.push(part);
+    }
+  }
+  return parts.join("\n\n");
+}
+
+/**
+ * The tools of Koyo's MCP server that only read, its `read` and `terminal.read` scopes', which
+ * run without asking as the agent's own reads do.
+ */
+export const KOYO_READS: readonly string[] = [
+  "app_status",
+  "project_list",
+  "worktree_branches",
+  "worktree_list",
+  "tab_list",
+  "chat_list",
+  "chat_choices",
+  "chat_read",
+  "settings_get",
+  "activity_list",
+  "claude_accounts_list",
+  "browser_list",
+  "browser_read",
+  "browser_snapshot",
+  "browser_console",
+  "browser_network",
+  "browser_screenshot",
+  "browser_wait",
+  "desktop_windows",
+  "desktop_screenshot",
+  "desktop_snapshot",
+  "desktop_wait",
+  "device_list",
+  "device_screenshot",
+  "device_snapshot",
+  "device_wait",
+  "device_apps",
+  "terminal_list",
+  "terminal_read",
+  "terminal_wait",
+  "terminal_control",
+  "terminal_log",
+];
+
+/** Fast membership lookup for read-only Koyo MCP tools. */
+export const KOYO_READ_SET: ReadonlySet<string> = new Set(KOYO_READS);
+
+export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+
+/** The image MIME types sent inline as base64 content blocks across providers. */
+export function imageMime(mime: string): ImageMime | undefined {
+  switch (mime) {
+    case "image/png":
+    case "image/jpeg":
+    case "image/gif":
+    case "image/webp": {
+      return mime;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
+/** Provider-agnostic turn prompt: inline base64 images plus combined text and file paths. */
+export interface PreparedPrompt {
+  readonly images: readonly { readonly mime: ImageMime; readonly data: string }[];
+  readonly text: string;
+}
+
+/**
+ * Reads supported image attachments concurrently as base64 and appends remaining attachment paths
+ * to the prompt text using Koyo's `[Attached file: <path>]` convention.
+ */
+export async function preparePrompt(
+  turn: TurnInput,
+  supportsImages = true,
+): Promise<PreparedPrompt> {
+  const pictures: { readonly path: string; readonly mime: ImageMime }[] = [];
+  const otherFiles: string[] = [];
+  for (const attachment of turn.attachments) {
+    const mime = supportsImages ? imageMime(attachment.mime) : undefined;
+    if (mime === undefined) {
+      otherFiles.push(`\n[Attached file: ${attachment.path}]`);
+    } else {
+      pictures.push({ path: attachment.path, mime });
+    }
+  }
+  const images = await Promise.all(pictures.map(async ({ path, mime }) => {
+    const data = Buffer.from(await Bun.file(path).arrayBuffer()).toString("base64");
+    return { mime, data };
+  }));
+  return { images, text: `${turn.text}${otherFiles.join("")}`.trim() };
+}

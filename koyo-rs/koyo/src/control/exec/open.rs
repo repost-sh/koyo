@@ -315,12 +315,10 @@ fn open(
             cx.notify();
             Opened::Now(pane)
         }
-        PaneKind::Chat => Opened::Now(Ok(push(
-            shell,
-            Pane::new(model::PaneKind::Chat),
-            beside,
-            cx,
-        ))),
+        PaneKind::Chat => {
+            let provider = crate::settings::get(cx).default_chat_provider.clone();
+            Opened::Now(Ok(push(shell, Pane::new_chat(&provider), beside, cx)))
+        }
         PaneKind::Device => {
             let pane = shell.device_pane(None, shown, cx).ok_or_else(|| {
                 ControlError::not_found("No checkout is selected to open a device's tab on.")

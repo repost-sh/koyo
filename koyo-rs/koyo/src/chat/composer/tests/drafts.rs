@@ -70,9 +70,18 @@ impl Open {
         let (window, composer) = in_window(size(px(800.), px(400.)), cx, |window, cx| {
             let chats = place.chats.clone();
             let opened = thread.map(|id| chats.update(cx, |chats, cx| chats.thread(id, cx)));
-            let catalog = chats.update(cx, |chats, cx| chats.catalog(&place.cwd, cx));
             let cwd = place.cwd.clone();
-            cx.new(|cx| ChatComposer::new(chats, catalog, cwd, "here".into(), opened, window, cx))
+            cx.new(|cx| {
+                ChatComposer::new(
+                    chats,
+                    cwd,
+                    "here".into(),
+                    "claude".into(),
+                    opened,
+                    window,
+                    cx,
+                )
+            })
         });
         cx.run_until_parked();
         Open { window, composer }

@@ -14,13 +14,13 @@ import type {
 import { log } from "../../log";
 import type { Item, NoticeLevel, Usage } from "../../protocol/model";
 import type { DriverEvent, ItemBody, Outcome } from "../provider";
+import type { Fields, Json } from "../shared/bounds";
 import { Background } from "./background";
 import { accountLimits } from "./limits";
 import { classify, type Ending, LIMITED, resultUsage, type Signs } from "./results";
 import { settleResults, Steps } from "./steps";
 import { Subagents } from "./subagents";
 import { Texts } from "./text";
-import type { Fields, Json } from "./tools";
 import { Meter } from "./usage";
 
 type System = Extract<SDKMessage, { type: "system" }>;

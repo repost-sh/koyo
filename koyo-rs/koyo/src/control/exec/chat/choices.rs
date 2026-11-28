@@ -168,12 +168,13 @@ pub(crate) fn changed_by(
 /// it gets no more than that: a mode left out that the settings would set higher is `own`
 /// instead, or `ask` on a model that can't run in an `own` of `auto`.
 pub(crate) fn chosen_for(
+    provider: &str,
     asked: &Asked,
     catalog: &Catalog,
     chat_effort: Effort,
     own: Option<Mode>,
 ) -> Result<Settings, ControlError> {
-    let mut chosen = changed_by(&Settings::default(), asked, catalog, own)?;
+    let mut chosen = changed_by(&Settings::for_provider(provider), asked, catalog, own)?;
     if let Some(model) = chosen.model_in(catalog) {
         chosen.effort = chosen.effort_on(model, chat_effort);
     }
@@ -200,7 +201,9 @@ fn above_own(asked: Mode, own: Mode) -> ControlError {
 
 /// What a worktree's chats can choose from, and what a chat that chooses nothing runs with.
 pub(crate) fn choices(catalog: &Catalog, chat_effort: Effort) -> ChatChoices {
-    let defaults = chosen_for(&Asked::default(), catalog, chat_effort, None).unwrap_or_default();
+    let defaults =
+        chosen_for(crate::providers::CLAUDE, &Asked::default(), catalog, chat_effort, None)
+            .unwrap_or_default();
     ChatChoices {
         models: catalog.models.iter().map(model_choice).collect(),
         modes: ChatMode::ALL.to_vec(),
@@ -309,7 +312,7 @@ fn unlisted(catalog: &Catalog, chosen: Option<&str>, what: &str) -> ControlError
 fn not_ready(what: &str) -> ControlError {
     ControlError::invalid_input(format!(
         "The agent can't say yet what this worktree's chats can run with, so Koyo can't check \
-         `{what}`: is Claude Code installed and signed in (Settings → Chat)? Leave `model`, \
+         `{what}`: is the provider installed and signed in (Settings → Chat)? Leave `model`, \
          `effort` and `fast` out to start the chat as a new one starts, or try again."
     ))
 }

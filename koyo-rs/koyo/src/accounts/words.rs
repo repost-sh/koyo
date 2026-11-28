@@ -5,7 +5,7 @@
 use koyo_accounts::autoswitch::{AutoSwitchEvent, QuarantineReason, Trigger, pct_label};
 use koyo_accounts::oauth::login_expiry_clock;
 
-use super::model::{Bar, Problem, Row, View};
+use super::model::{Bar, Problem, Provider, Row, View};
 
 /// What the Mac's login is when Koyo doesn't keep it.
 pub const NOT_KEPT: &str = "The Mac's login, not one of Koyo's accounts yet";
@@ -74,17 +74,24 @@ pub fn mac_login(view: &View) -> Option<String> {
     }
 }
 
-/// An account's last line: when the week resets and how old the reading is, or what keeps it
+/// An account's last line: when the window resets and how old the reading is, or what keeps it
 /// from being read.
 pub fn status(row: &Row, now: f64) -> String {
     if let Some(problem) = &row.problem {
         return problem.sentence(now);
     }
     let Some(measured) = row.measured_at else {
-        return "Not read yet".to_owned();
+        return match row.provider {
+            Provider::Anthropic => "Not read yet".to_owned(),
+            Provider::Google if row.active => "Active profile".to_owned(),
+            Provider::Google => "Click to switch".to_owned(),
+        };
     };
     let read = age(measured, now);
-    match (row.weekly()).and_then(|week| week.as_of(now).resets_at) {
+    let next_reset = row
+        .primary_bar()
+        .and_then(|bar| bar.as_of(now).resets_at);
+    match next_reset {
         Some(at) => format!("Resets {} · read {read}", login_expiry_clock(at, now)),
         None => format!("Read {read}"),
     }
@@ -145,7 +152,6 @@ impl Problem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::accounts::model::Provider;
 
     fn bar(percent: Option<f64>, resets_at: Option<f64>) -> Bar {
         Bar {
@@ -153,6 +159,7 @@ mod tests {
             percent,
             resets_at,
             pace: Some(50.),
+            period_s: koyo_accounts::pace::WEEKLY_PERIOD_S,
         }
     }
 

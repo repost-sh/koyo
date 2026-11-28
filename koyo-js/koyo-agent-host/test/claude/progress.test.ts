@@ -19,8 +19,8 @@ import {
 } from "../../src/progress/prompt";
 import { promptReminder, STALE_CALLS } from "../../src/progress/reminders";
 import { report } from "../../src/progress/report";
-import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/claude/options";
 import { MOD_TOOL } from "../../src/providers/claude/progress";
+import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { init, success } from "../fixtures/claude/frames";
 import { settle } from "../support/wait";
 import { bench, closeBenches, type Sink, spec } from "./support";

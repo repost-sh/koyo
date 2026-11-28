@@ -38,7 +38,10 @@ export function handlers(host: Host): Handlers<Client> {
       return {};
     },
     "providers.status": async ({ refresh }) =>
-      await Promise.all(host.providers.map(async (provider) => await provider.status(refresh))),
+      await Promise.all(host.providers.map(async (provider) => ({
+        ...await provider.status(refresh),
+        capabilities: provider.capabilities,
+      }))),
     "catalog": async ({ provider, cwd, commands }) => {
       const catalog = await threads.provider(provider).catalog(cwd, commands);
       return { ...catalog, defaultMode: threads.config.defaultMode ?? catalog.defaultMode };

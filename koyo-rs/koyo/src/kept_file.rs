@@ -17,6 +17,8 @@ use serde::de::DeserializeOwned;
 
 use crate::blocking::{self, Blocking};
 
+#[cfg(target_os = "macos")]
+pub(crate) mod watch;
 mod writer;
 
 pub use writer::Writers;
@@ -129,16 +131,25 @@ pub fn write_due(due: Option<(PathBuf, Vec<u8>)>, cx: &mut App) {
     }
 }
 
+/// Writes `json` to `path` atomically via a PID-qualified sibling temp file, making its folder
+/// first if absent.
+pub fn try_write_atomic(path: &Path, json: &[u8], _: Blocking<'_>) -> io::Result<()> {
+    let mut name = path
+        .file_name()
+        .map_or_else(|| "kept".into(), std::ffi::OsStr::to_os_string);
+    name.push(format!(".{}.tmp", std::process::id()));
+    let temporary = path.with_file_name(name);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&temporary, json)?;
+    fs::rename(&temporary, path)
+}
+
 /// Writes `json` to `path` through a temporary file beside it, so a crash mid-write never
 /// leaves half a file behind, making its folder first if it has none; a failure is logged.
-pub fn write_atomic(path: &Path, json: &[u8], _: Blocking<'_>) {
-    let temporary = path.with_extension("json.tmp");
-    let written = path
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(&temporary, json))
-        .and_then(|()| fs::rename(&temporary, path));
-    if let Err(error) = written {
+pub fn write_atomic(path: &Path, json: &[u8], may: Blocking<'_>) {
+    if let Err(error) = try_write_atomic(path, json, may) {
         log::error!("couldn't save {}: {error}", path.display());
     }
 }

@@ -13,11 +13,34 @@ use crate::changes::ChangesTab;
 use crate::devices::{Chosen, DeviceView};
 use crate::files::FilePane;
 
+/// What a chat pane shows: its thread once its first message is sent, and which provider runs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatPane {
+    pub thread: Option<ThreadId>,
+    pub provider: String,
+}
+
+impl ChatPane {
+    pub fn new(provider: impl Into<String>) -> Self {
+        Self {
+            thread: None,
+            provider: provider.into(),
+        }
+    }
+
+    pub fn of(thread: ThreadId, provider: impl Into<String>) -> Self {
+        Self {
+            thread: Some(thread),
+            provider: provider.into(),
+        }
+    }
+}
+
 /// What a pane shows.
 #[derive(Clone, Debug)]
 pub enum Content {
-    /// The thread it shows: a new chat has none until its first send.
-    Chat(Option<ThreadId>),
+    /// The thread and provider it shows: a new chat has no thread until its first send.
+    Chat(ChatPane),
     /// Its terminal, by the number `crate::terminals` knows it by.
     Terminal(Option<u64>),
     Browser(Browser),
@@ -45,7 +68,7 @@ impl Content {
     /// page, an untitled editor, the desktop or the device picker with no view yet.
     pub fn empty(kind: PaneKind) -> Self {
         match kind {
-            PaneKind::Chat => Content::Chat(None),
+            PaneKind::Chat => Content::Chat(ChatPane::new(crate::providers::CLAUDE)),
             PaneKind::Terminal => Content::Terminal(None),
             PaneKind::Browser => Content::Browser(Browser::start()),
             PaneKind::Editor => Content::Editor(Editor::Untitled),

@@ -280,7 +280,11 @@ impl Shell {
             PaneKind::Device => {
                 self.device_pane(None, true, cx);
             }
-            PaneKind::Chat | PaneKind::Browser | PaneKind::Editor => self.workspace.new_tab(kind),
+            PaneKind::Chat => {
+                self.workspace
+                    .new_chat_tab(&settings::get(cx).default_chat_provider);
+            }
+            PaneKind::Browser | PaneKind::Editor => self.workspace.new_tab(kind),
         }
         self.keys_to_new_tab(kind, cx);
         cx.notify();

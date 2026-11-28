@@ -89,7 +89,7 @@ fn what_a_chat_has_new_waits_for_its_tab(cx: &mut TestAppContext) {
     chat.shell.update(cx, |shell, cx| {
         shell
             .workspace
-            .add_chat_tab(&chat.root, ThreadId("0002".into()), false);
+            .add_chat_tab(&chat.root, ThreadId("0002".into()), "claude", false);
         shell.workspace.select_tab(0, 0, 1);
         cx.notify();
     });

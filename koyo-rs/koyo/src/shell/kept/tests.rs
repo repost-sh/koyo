@@ -158,6 +158,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     let chat = KeptTree::Pane(KeptPane::Chat {
         thread: koyo_agent::protocol::ids::ThreadId("0001".into()),
         title: "Plan".into(),
+        provider: None,
     });
     let kept = Kept {
         projects: vec![KeptProject {

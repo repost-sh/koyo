@@ -206,6 +206,7 @@ describe("a prompt's lifecycle", () => {
         kind: "process",
         message: "Claude acknowledged the message but never started a turn for it.",
         retryAt: null,
+        actionUrl: null,
       },
       usage: null,
     }, "finished"]);

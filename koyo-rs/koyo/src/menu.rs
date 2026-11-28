@@ -7,11 +7,13 @@
 //! leaving it. That window keeps the keys while it's up, so what the body has a use for is heard
 //! ahead of it. A panel fits what it holds as that changes, keeping the edge it opened from.
 
+use std::sync::Arc;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::{
-    Action, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle,
+    Action, App, AppContext as _, Bounds, Context, ElementId, Entity, FocusHandle, Image,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
     Rems, Render, SharedString, Size, Styled as _, Window, div, point, px, size,
 };
@@ -53,10 +55,14 @@ const GAP: f32 = 4.;
 pub struct MenuItem {
     /// What marks it; with none, its label still starts where the others' do.
     pub icon: Option<IconName>,
+    /// An image mark (e.g. a provider's icon) shown in the leading icon slot ahead of `icon`.
+    pub image: Option<Arc<Image>>,
     pub label: SharedString,
     pub action: Box<dyn Action>,
     /// Whether it's on, if it's a switch: a pick flips it, and leaves the menu up.
     pub switch: Option<bool>,
+    /// Whether a trailing checkmark shows on the right when no switch or shortcut occupies it.
+    pub checked: bool,
     /// Whether a line sets it apart from those above.
     pub apart: bool,
 }
@@ -69,11 +75,25 @@ impl MenuItem {
     ) -> Self {
         MenuItem {
             icon,
+            image: None,
             label: label.into(),
             action,
             switch: None,
+            checked: false,
             apart: false,
         }
+    }
+
+    /// With a leading image mark (such as a provider icon).
+    pub fn image(mut self, image: Arc<Image>) -> Self {
+        self.image = Some(image);
+        self
+    }
+
+    /// With a trailing checkmark when `checked`.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
     }
 
     /// A switch, on or off.
@@ -369,8 +389,14 @@ fn fitted(items: &[(MenuItem, Option<Kbd>)], window: &Window) -> Size<Pixels> {
     let font_size = LABEL_SIZE.to_pixels(window.rem_size());
     let run = |label: &SharedString| style.to_run(label.len());
     let beside = |(item, shortcut): &(MenuItem, Option<Kbd>)| {
-        let trailing = shortcut.is_some() || item.switch.is_some();
-        px(ROW_ROOM + if trailing { SHORTCUT_ROOM } else { 0. })
+        let trailing = if shortcut.is_some() || item.switch.is_some() {
+            SHORTCUT_ROOM
+        } else if item.checked {
+            ICON + ROW_GAP
+        } else {
+            0.
+        };
+        px(ROW_ROOM + trailing)
     };
     let longest = items.iter().map(|row| {
         let label = &row.0.label;

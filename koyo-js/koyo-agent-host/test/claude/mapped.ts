@@ -3,20 +3,7 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Frames } from "../../src/providers/claude/frames";
 import type { DriverEvent } from "../../src/providers/provider";
 
-/** The `events` of `type`, in order. */
-export function ofType<T extends DriverEvent["type"]>(
-  events: readonly DriverEvent[],
-  type: T,
-): Extract<DriverEvent, { type: T }>[] {
-  return events.flatMap((event) => isType(event, type) ? [event] : []);
-}
-
-function isType<T extends DriverEvent["type"]>(
-  event: DriverEvent,
-  type: T,
-): event is Extract<DriverEvent, { type: T }> {
-  return event.type === type;
-}
+export { ofType } from "../support/provider";
 
 interface Mapped {
   readonly frames: Frames;

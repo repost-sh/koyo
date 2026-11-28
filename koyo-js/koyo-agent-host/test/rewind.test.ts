@@ -195,4 +195,18 @@ describe("going back", () => {
 
     expect(on.store.children(on.thread.id)).toEqual([]);
   });
+
+  test("refuses rewind and offers no files when the provider doesn't support them", async () => {
+    const noRewind = chat("/work", { rewind: false, restoreFiles: false });
+    const first = await said(noRewind, "First");
+    expect(await noRewind.threads.filesBack(noRewind.thread.id, first)).toBeNull();
+    expect(noRewind.threads.rewind(noRewind.thread.id, first, false)).rejects.toThrow(HostError);
+
+    const noFiles = chat("/work", { rewind: true, restoreFiles: false });
+    const second = await said(noFiles, "Second");
+    noFiles.provider.changes = { files: ["a.txt"], insertions: 1, deletions: 0 };
+    expect(await noFiles.threads.filesBack(noFiles.thread.id, second)).toBeNull();
+    expect(noFiles.threads.rewind(noFiles.thread.id, second, true)).rejects.toThrow(HostError);
+    await settle();
+  });
 });

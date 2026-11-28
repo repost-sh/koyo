@@ -1,6 +1,6 @@
-//! What a chat's response said of the account's subscription limits (`docs/claude-accounts.md`
-//! 4), as `AccountLimits` in `koyo-js/koyo-agent-host/src/protocol/model.ts` has it: the
-//! `account.limits` event, which the app takes for the Mac's login, whichever chat it came from.
+//! What a chat's response said of a provider account's subscription limits, as `AccountLimits` in
+//! `koyo-js/koyo-agent-host/src/protocol/model.ts` has it: the `account.limits` event, scoped to
+//! the provider it came from.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,9 +36,15 @@ pub struct LimitWindow {
     pub status: Option<LimitStatus>,
 }
 
+fn default_provider() -> String {
+    "claude".to_owned()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountLimits {
+    #[serde(default = "default_provider")]
+    pub provider: String,
     pub status: LimitStatus,
     pub window: Option<LimitWindowName>,
     pub utilization: Option<f64>,

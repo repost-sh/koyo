@@ -59,6 +59,9 @@ pub struct ChatInfo {
     pub id: String,
     /// What it's called.
     pub title: String,
+    /// Which provider runs it (`claude`, `antigravity`, `gemini`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// The worktree's checkout path.
     pub worktree: String,
     /// How it's doing.
@@ -207,6 +210,10 @@ pub struct ChatCreateInput {
     pub worktree: Option<String>,
     /// What to say to the agent first.
     pub text: String,
+    /// Which provider runs the new chat (`claude`, `antigravity`, `gemini`). Left out, the
+    /// default chat provider from Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// The model to run on, by its id or its name as `chat_choices` lists them. Left out, the
     /// one the agent's own settings choose, as a new chat in the window.
     #[serde(default, skip_serializing_if = "Option::is_none")]

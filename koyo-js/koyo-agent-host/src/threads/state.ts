@@ -15,7 +15,17 @@ import {
 import { eventLine, HostError } from "../protocol/wire";
 import type { DriverEvent, ItemEvent } from "../providers/provider";
 import type { Change, Said, Store } from "../store/store";
-import { lost, moved, notice, opening, orphaned, queuedRun, settled, stopBy } from "./records";
+import {
+  lost,
+  moved,
+  notice,
+  opening,
+  orphaned,
+  queuedRun,
+  settled,
+  stopBy,
+  titleFrom,
+} from "./records";
 import { isLive, isSettled, summary } from "./rules";
 import { LiveTurn } from "./turn";
 
@@ -24,7 +34,7 @@ export interface Subscriber {
   readonly send: (line: string) => void;
 }
 
-/** What's said of a turn that only its rows follow, and of the account's limits. */
+/** What's said of a turn or its session that only its rows or limits follow. */
 type Heard =
   | ItemEvent
   | Extract<DriverEvent, { type: "session.ready" | "turn.started" | "usage" | "limits" }>;
@@ -301,10 +311,22 @@ export class ThreadState {
     }
   }
 
-  /** What's said of the turn, that only its rows follow, while one runs. */
+  /** Applies a provider-generated title while the chat still holds its seed title. */
+  applyTitle(raw: string): void {
+    const title = titleFrom(raw);
+    if (title !== undefined && this.#thread.titleSource === "seed") {
+      this.commit({ thread: { ...this.#thread, title, titleSource: "generated" } });
+    }
+  }
+
+  /** What's said of a session, its account limits, or a running turn's rows. */
   heard(event: Heard): void {
     if (event.type === "limits") {
       this.#limited(event.limits);
+      return;
+    }
+    if (event.type === "session.ready") {
+      this.#sessionReady(event);
       return;
     }
     const live = this.live();
@@ -313,15 +335,6 @@ export class ThreadState {
       return;
     }
     switch (event.type) {
-      case "session.ready": {
-        this.#mode = event.mode;
-        const permission = live.permission ?? event.mode;
-        const model = live.model ?? event.model;
-        if (permission !== live.permission || model !== live.model) {
-          this.commit({ runs: [{ ...live, permission, model }] });
-        }
-        return;
-      }
       case "turn.started": {
         if (live.status === "starting" && event.promptId === turn.runId) {
           const { resumeAt } = this.#thread;
@@ -350,6 +363,26 @@ export class ThreadState {
       case "notice": {
         this.commit({ items: [notice(live, this.place(), event.level, event.text)] });
       }
+    }
+  }
+
+  #sessionReady(event: Extract<DriverEvent, { type: "session.ready" }>): void {
+    this.#mode = event.mode;
+    const { sessionId } = event;
+    const hasSession = sessionId !== undefined && sessionId !== ""
+      && sessionId !== this.#thread.sessionId;
+    const thread = hasSession ? { ...this.#thread, sessionId } : null;
+    const live = this.live();
+    let runs: Run[] = [];
+    if (live !== undefined) {
+      const permission = live.permission ?? event.mode;
+      const model = live.model ?? event.model;
+      if (permission !== live.permission || model !== live.model) {
+        runs = [{ ...live, permission, model }];
+      }
+    }
+    if (thread !== null || runs.length > 0) {
+      this.commit({ thread, runs });
     }
   }
 

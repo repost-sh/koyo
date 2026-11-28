@@ -5,11 +5,23 @@ import type {
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import type { Command, Model, ProviderStatus } from "../../protocol/methods";
-import type { Env } from "./environment";
+import type { Command, Model } from "../../protocol/methods";
+import { type ProviderReport, providerReport } from "../provider";
+import type { Env } from "../shared/environment";
 import { once } from "./once";
 import { type Place, probeOptions } from "./options";
 import type { Start } from "./session";
+
+export const CLAUDE_NAME = "Claude Code";
+export const CLAUDE_INSTALL = "curl -fsSL https://claude.ai/install.sh | bash";
+export const CLAUDE_SIGN_IN = "claude auth login";
+
+const CLAUDE_STATUS = {
+  provider: "claude",
+  name: CLAUDE_NAME,
+  installCommand: CLAUDE_INSTALL,
+  signInCommand: CLAUDE_SIGN_IN,
+} as const;
 
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
@@ -73,27 +85,32 @@ export function commands(list: readonly SlashCommand[]): Command[] {
   }));
 }
 
-/**
- * Whether the account is signed in. Only a token source of "none", with no API key and no
- * email, says it isn't; a key or a gateway in the environment signs in without an account.
- */
-function signedIn(account: AccountInfo, env: Env): boolean {
-  if (env["ANTHROPIC_API_KEY"] !== undefined || env["ANTHROPIC_BASE_URL"] !== undefined) {
-    return true;
+function authMethod(account: AccountInfo, env: Env): string | null {
+  if (env["ANTHROPIC_API_KEY"] !== undefined) {
+    return "api_key";
   }
-  const noKey = account.apiKeySource === undefined || account.apiKeySource === "none";
-  return !(account.tokenSource === "none" && noKey && account.email === undefined);
+  if (env["ANTHROPIC_BASE_URL"] !== undefined) {
+    return "gateway";
+  }
+  if (account.tokenSource !== undefined && account.tokenSource !== "none") {
+    return account.tokenSource;
+  }
+  if (account.apiKeySource !== undefined && account.apiKeySource !== "none") {
+    return account.apiKeySource;
+  }
+  return null;
 }
 
 /** The status of a CLI that answered its probe. */
 export function readyStatus(
   found: { readonly executable: string; readonly version: string | null; readonly env: Env },
   init: SDKControlInitializeResponse,
-): ProviderStatus {
+): ProviderReport {
   const { account } = init;
-  const signed = signedIn(account, found.env);
-  return {
-    provider: "claude",
+  const method = authMethod(account, found.env);
+  const signed = method !== null || account.tokenSource !== "none" || account.email !== undefined;
+  return providerReport({
+    ...CLAUDE_STATUS,
     state: signed ? "ready" : "signed_out",
     executable: found.executable,
     version: found.version ?? init.claude_code_version ?? null,
@@ -101,15 +118,27 @@ export function readyStatus(
       ? { email: account.email ?? null, plan: account.subscriptionType ?? null }
       : null,
     message: signed ? null : "Sign in to Claude.",
-  };
+    authMethod: method,
+  });
+}
+
+/** The status when the CLI was found but probing it failed. */
+export function errorStatus(
+  found: { readonly executable: string; readonly version: string | null },
+  message: string,
+): ProviderReport {
+  return providerReport({
+    ...CLAUDE_STATUS,
+    state: "error",
+    executable: found.executable,
+    version: found.version,
+    message,
+  });
 }
 
 /** The status when no CLI was found. */
-export const MISSING: ProviderStatus = {
-  provider: "claude",
+export const MISSING: ProviderReport = providerReport({
+  ...CLAUDE_STATUS,
   state: "missing",
-  executable: null,
-  version: null,
-  account: null,
   message: "Install Claude Code.",
-};
+});

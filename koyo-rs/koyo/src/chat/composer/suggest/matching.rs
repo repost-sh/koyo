@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use gpui_kit::SharedString;
-use koyo_agent::protocol::methods::Command;
+use koyo_agent::protocol::methods::{Command, ProviderCapabilities};
 
 /// What's being completed, as far as it's typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,12 +74,25 @@ pub(super) struct CommandRow {
 }
 
 /// The commands whose names have `query` in them, those starting with it first; Koyo's own go by
-/// their names ahead of any of the agent's. A chat that hasn't begun has nothing to compact.
-pub(super) fn commands_matching(query: &str, listed: &[Command], begun: bool) -> Vec<CommandRow> {
+/// their names ahead of any of the agent's. Commands the provider doesn't support (or `/compact`
+/// before a chat begins) are excluded.
+pub(super) fn commands_matching(
+    query: &str,
+    listed: &[Command],
+    begun: bool,
+    capabilities: ProviderCapabilities,
+) -> Vec<CommandRow> {
     let query = query.to_lowercase();
     let has_it = |name: &str| name.to_lowercase().contains(&query);
     let own = (OWN.iter())
-        .filter(|(name, _, own)| has_it(name) && (begun || *own != Own::Compact))
+        .filter(|(name, _, own)| {
+            has_it(name)
+                && match own {
+                    Own::Compact => begun && capabilities.compact,
+                    Own::Plan => capabilities.plan,
+                    Own::Model | Own::Effort | Own::Clear => true,
+                }
+        })
         .map(|&(name, description, own)| CommandRow {
             name: name.into(),
             hint: None,
@@ -189,7 +202,7 @@ mod tests {
     #[test]
     fn koyos_own_commands_come_first_and_stand_in_for_the_agents() {
         let listed = [command("review"), command("compact")];
-        let rows = commands_matching("", &listed, true);
+        let rows = commands_matching("", &listed, true, ProviderCapabilities::all());
         assert_eq!(
             names(&rows),
             ["model", "effort", "plan", "compact", "clear", "review"]
@@ -200,8 +213,16 @@ mod tests {
     #[test]
     fn a_chat_that_has_not_begun_has_nothing_to_compact() {
         assert_eq!(
-            names(&commands_matching("", &[], false)),
+            names(&commands_matching("", &[], false, ProviderCapabilities::all())),
             ["model", "effort", "plan", "clear"]
+        );
+    }
+
+    #[test]
+    fn commands_unsupported_by_the_provider_are_omitted() {
+        assert_eq!(
+            names(&commands_matching("", &[], true, ProviderCapabilities::default())),
+            ["model", "effort", "clear"]
         );
     }
 
@@ -209,11 +230,11 @@ mod tests {
     fn a_name_that_starts_with_it_goes_ahead_of_one_that_only_has_it() {
         let listed = [command("code-review"), command("review")];
         assert_eq!(
-            names(&commands_matching("rev", &listed, true)),
+            names(&commands_matching("rev", &listed, true, ProviderCapabilities::all())),
             ["review", "code-review"]
         );
         assert_eq!(
-            names(&commands_matching("REV", &listed, true)),
+            names(&commands_matching("REV", &listed, true, ProviderCapabilities::all())),
             ["review", "code-review"]
         );
     }

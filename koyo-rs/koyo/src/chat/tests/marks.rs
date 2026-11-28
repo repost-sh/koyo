@@ -31,6 +31,7 @@ fn a_long_notice_and_a_long_failure_wrap_at_the_columns_width(cx: &mut TestAppCo
         kind: FailureKind::Api,
         message: long,
         retry_at: None,
+        action_url: None,
     });
     let (window, _shell, view, _thread) = shell_with_chat("chat-marks-wrap", shown, cx);
 

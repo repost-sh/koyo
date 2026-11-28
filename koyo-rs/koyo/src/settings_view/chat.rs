@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use gpui_kit::component::native_menu::NativeMenu;
-use gpui_kit::{App, SharedString, Window, actions};
+use gpui_kit::{Action, App, SharedString, Window};
 use koyo_agent::protocol::model::Effort;
 use koyo_agent::words::effort_label;
 
@@ -16,16 +16,23 @@ use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use super::ticked_slider::nearest;
 use crate::projects::display_path;
-use crate::settings::{self, Step, chat_mode_label, chat_mode_menu};
+use crate::providers::{self, KnownProvider};
+use crate::settings::{
+    self, ClearProviderPath, Step, antigravity_auth_label, antigravity_auth_menu, chat_mode_label,
+    chat_mode_menu, default_chat_provider_menu, provider_path, provider_path_mut,
+};
 
-actions!(settings, [EditClaudePath, ClearClaudePath]);
+/// Opens the dialog that sets a custom binary path for a built-in provider.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = settings, no_json)]
+pub struct EditProviderPath(pub KnownProvider);
 
 /// The stops of the effort slider, one for each of [`Effort::ALL`].
 const EFFORT_STOPS: [f32; 5] = [0., 1., 2., 3., 4.];
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
     vec![
-        agent(cx),
+        providers(cx),
         new_chats(cx),
         layout(cx),
         composer(cx),
@@ -48,71 +55,179 @@ fn effort_at(stop: f32) -> Effort {
         .unwrap_or(Effort::Xhigh)
 }
 
-/// Asks where the `claude` program is. Saving it empty leaves that to Koyo.
-pub fn edit_claude_path(window: &mut Window, cx: &mut App) {
-    let field = Field {
-        ids: ["claude-path-cancel", "claude-path-save"],
-        title: "Claude Code",
-        note: "The program chats run on. Leave it empty for Koyo to look for it.".into(),
-        placeholder: Some("e.g. /opt/homebrew/bin/claude"),
-        value: settings::get(cx).claude_path.clone().unwrap_or_default(),
-        save: |value, cx| {
-            let path = (!value.is_empty()).then(|| value.to_owned());
-            if path
-                .as_deref()
-                .is_some_and(|path| !Path::new(path).is_file())
-            {
-                return Err("There's no such file.".into());
-            }
-            settings::update(cx, |settings| settings.claude_path = path);
-            Ok(())
+struct PathFieldSpec {
+    ids: [&'static str; 2],
+    note: &'static str,
+    placeholder: &'static str,
+    save: fn(&str, &mut App) -> Result<(), SharedString>,
+}
+
+/// Asks where `provider`'s CLI program is. Saving it empty leaves discovery to Koyo.
+pub fn edit_provider_path(provider: KnownProvider, window: &mut Window, cx: &mut App) {
+    let spec = match provider {
+        KnownProvider::Claude => PathFieldSpec {
+            ids: ["claude-path-cancel", "claude-path-save"],
+            note: "The program chats run on. Leave it empty for Koyo to look for it.",
+            placeholder: "e.g. /opt/homebrew/bin/claude",
+            save: |value, cx| save_path(value, KnownProvider::Claude, cx),
         },
+        KnownProvider::Antigravity => PathFieldSpec {
+            ids: ["agy-path-cancel", "agy-path-save"],
+            note: "The `agy` program chats run on. Leave it empty for Koyo to look for it.",
+            placeholder: "e.g. ~/.local/bin/agy",
+            save: |value, cx| save_path(value, KnownProvider::Antigravity, cx),
+        },
+        KnownProvider::Gemini => PathFieldSpec {
+            ids: ["gemini-path-cancel", "gemini-path-save"],
+            note: "The `gemini` program chats run on. Leave it empty for Koyo to look for it.",
+            placeholder: "e.g. /opt/homebrew/bin/gemini",
+            save: |value, cx| save_path(value, KnownProvider::Gemini, cx),
+        },
+    };
+    let field = Field {
+        ids: spec.ids,
+        title: provider.display_name(),
+        note: spec.note.into(),
+        placeholder: Some(spec.placeholder),
+        value: provider_path(settings::get(cx), provider)
+            .unwrap_or_default()
+            .to_owned(),
+        save: spec.save,
     };
     field_dialog::open(field, window, cx);
 }
 
-fn claude_label(path: Option<&str>) -> SharedString {
+fn save_path(value: &str, provider: KnownProvider, cx: &mut App) -> Result<(), SharedString> {
+    let path = (!value.is_empty()).then(|| value.to_owned());
+    if path
+        .as_deref()
+        .is_some_and(|path| !Path::new(path).is_file())
+    {
+        return Err("There's no such file.".into());
+    }
+    settings::update(cx, |settings| *provider_path_mut(settings, provider) = path);
+    Ok(())
+}
+
+fn program_label(path: Option<&str>) -> SharedString {
     path.map_or_else(
         || "Found by Koyo".into(),
         |path| display_path(Path::new(path)).into(),
     )
 }
 
-fn claude_menu(path: Option<&str>) -> NativeMenu {
+fn program_menu(provider: KnownProvider, path: Option<&str>) -> NativeMenu {
     NativeMenu::new()
-        .menu_with_check("Found by Koyo", path.is_none(), Box::new(ClearClaudePath))
-        .menu_with_check("Custom…", path.is_some(), Box::new(EditClaudePath))
+        .menu_with_check(
+            "Found by Koyo",
+            path.is_none(),
+            Box::new(ClearProviderPath(provider)),
+        )
+        .menu_with_check(
+            "Custom…",
+            path.is_some(),
+            Box::new(EditProviderPath(provider)),
+        )
 }
 
-fn agent(cx: &App) -> SettingsSection {
+fn program_row(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    provider: KnownProvider,
+    current: &settings::Settings,
+) -> SettingRow {
+    SettingRow::new(title)
+        .description(description)
+        .control(MenuButton::new(
+            id,
+            program_label(provider_path(current, provider)),
+            move |cx| program_menu(provider, provider_path(settings::get(cx), provider)),
+        ))
+}
+
+fn providers(cx: &App) -> SettingsSection {
     let current = settings::get(cx);
-    SettingsSection::new("Claude Code")
+    let mut section = SettingsSection::new("Providers")
         .row(
-            SettingRow::new("Program")
+            SettingRow::new("Default provider")
                 .description(
-                    "What chats run on. Koyo looks on your shell's PATH and where it's usually \
-                     installed. Chats follow a change from the next time they start.",
+                    "Which harness new chats start on. You can still pick any installed provider \
+                     from the model menu before sending the first message.",
                 )
                 .control(MenuButton::new(
-                    "claude-path",
-                    claude_label(current.claude_path.as_deref()),
-                    |cx| claude_menu(settings::get(cx).claude_path.as_deref()),
+                    "default-chat-provider",
+                    providers::display_name(&current.default_chat_provider),
+                    |cx| {
+                        let s = settings::get(cx);
+                        default_chat_provider_menu(&s.default_chat_provider, s.gemini_enabled)
+                    },
+                )),
+        )
+        .row(program_row(
+            "claude-path",
+            KnownProvider::Claude.display_name(),
+            "Where the `claude` CLI is. Koyo looks on your shell's PATH and standard install \
+             locations.",
+            KnownProvider::Claude,
+            current,
+        ))
+        .row(program_row(
+            "antigravity-path",
+            KnownProvider::Antigravity.display_name(),
+            "Where the `agy` CLI is (`agy acp`). Supports Free, Google AI Plus/Pro/Ultra, Gemini \
+             Enterprise, and API key sign-in.",
+            KnownProvider::Antigravity,
+            current,
+        ))
+        .row(
+            SettingRow::new("Antigravity sign-in")
+                .description(
+                    "Default authentication method for isolated Antigravity profiles added in \
+                     Settings → Accounts.",
+                )
+                .control(MenuButton::new(
+                    "antigravity-auth-method",
+                    antigravity_auth_label(current.antigravity_auth_method),
+                    |cx| antigravity_auth_menu(settings::get(cx).antigravity_auth_method),
                 )),
         )
         .row(
-            SettingRow::new("Koyo tools")
+            SettingRow::new(KnownProvider::Gemini.display_name())
                 .description(
-                    "Chats work in Koyo with its own tools: they make worktrees, open pages in \
-                     its browser and run programs in its terminals, where you see them. What a \
-                     tool changes asks you first, as the chat's permissions say. Chats follow a \
-                     change from the next time they start.",
+                    "Show Gemini CLI (`gemini --acp`) in the model menu. Intended for Enterprise \
+                     Gemini Code Assist or paid Gemini API keys; personal Google subscriptions \
+                     should use Google Antigravity.",
                 )
                 .control(NativeSwitch::new(
-                    "koyo-tools",
-                    |settings| settings.koyo_tools,
-                    |settings, on| settings.koyo_tools = on,
+                    "gemini-enabled",
+                    |settings| settings.gemini_enabled,
+                    |settings, on| settings.gemini_enabled = on,
                 )),
-        )
+        );
+    if current.gemini_enabled {
+        section = section.row(program_row(
+            "gemini-path",
+            "Gemini CLI program",
+            "Where the `gemini` CLI is when not discovered on your shell's PATH.",
+            KnownProvider::Gemini,
+            current,
+        ));
+    }
+    section.row(
+        SettingRow::new("Koyo tools")
+            .description(
+                "Chats work in Koyo with its own tools: they make worktrees, open pages in \
+                 its browser and run programs in its terminals, where you see them. What a \
+                 tool changes asks you first, as the chat's permissions say. Chats follow a \
+                 change from the next time they start.",
+            )
+            .control(NativeSwitch::new(
+                "koyo-tools",
+                |settings| settings.koyo_tools,
+                |settings, on| settings.koyo_tools = on,
+            )),
+    )
 }
 
 fn new_chats(cx: &App) -> SettingsSection {

@@ -26,7 +26,9 @@ pub(super) fn section(
     p: Palette,
     cx: &Context<ChatView>,
 ) -> Option<Div> {
-    let agents: Vec<(&Item, &Subagent)> = (replica?.items.iter())
+    let replica = replica?;
+    let provider = replica.thread.provider.as_str();
+    let agents: Vec<(&Item, &Subagent)> = (replica.items.iter())
         .filter_map(|item| match &item.body {
             ItemBody::Subagent(agent) => Some((item, &**agent)),
             _ => None,
@@ -59,19 +61,25 @@ pub(super) fn section(
             .children(
                 working
                     .iter()
-                    .map(|(item, agent)| subagent(item, agent, p, cx)),
+                    .map(|(item, agent)| subagent(provider, item, agent, p, cx)),
             )
             .when(!done.is_empty(), |list| list.child(toggle))
             .when(open, |list| {
                 list.children(
                     done.iter()
-                        .map(|(item, agent)| subagent(item, agent, p, cx)),
+                        .map(|(item, agent)| subagent(provider, item, agent, p, cx)),
                 )
             }),
     )
 }
 
-fn subagent(item: &Item, agent: &Subagent, p: Palette, cx: &Context<ChatView>) -> Stateful<Div> {
+fn subagent(
+    provider: &str,
+    item: &Item,
+    agent: &Subagent,
+    p: Palette,
+    cx: &Context<ChatView>,
+) -> Stateful<Div> {
     let status = subagent_line(
         subagent_status(item.status),
         agent.started_at.as_ref(),
@@ -90,7 +98,7 @@ fn subagent(item: &Item, agent: &Subagent, p: Palette, cx: &Context<ChatView>) -
         .min_h(px(36.))
         .px(px(8.))
         .rounded(px(8.))
-        .child(avatar(item.status, p))
+        .child(avatar(provider, item.status, p))
         .child(
             div()
                 .flex_1()

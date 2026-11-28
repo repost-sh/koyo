@@ -324,7 +324,8 @@ export class ThreadActor {
   #begin(queued: Run): RunId {
     const at = this.#cx.now();
     const { thread } = this.#state;
-    const sessionId = thread.sessionId ?? crypto.randomUUID();
+    const sessionId = thread.sessionId
+      ?? (this.#cx.provider.clientMintsSessionId ? crypto.randomUUID() : null);
     const run = moved(queued, "starting", {
       startedAt: at,
       model: thread.model,
@@ -430,6 +431,10 @@ export class ThreadActor {
       }
       case "background": {
         this.#state.runsBeside({ tasks: event.tasks });
+        return;
+      }
+      case "thread.title": {
+        this.#state.applyTitle(event.title);
         return;
       }
       case "subagent.started":

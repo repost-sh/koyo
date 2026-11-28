@@ -6,10 +6,10 @@ use gpui_kit::SharedString;
 use koyo_accounts::autoswitch::DEFAULT_THRESHOLD;
 use koyo_accounts::pace::{AHEAD_THRESHOLD_PCT, WEEKLY_PERIOD_S};
 
-/// One window's bar: the 7 days, or a model's own weekly limit.
+/// One window's bar: a weekly or 5-hour rolling window, or a model's own limit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bar {
-    /// "7 days", or the model's name as the usage endpoint gives it ("Fable").
+    /// "7 days", "5 hours", or the model's name as the usage endpoint gives it ("Fable").
     pub label: SharedString,
     /// Percent used; `None` for `utilization: null`, shown as "?", never 0 %.
     pub percent: Option<f64>,
@@ -18,18 +18,25 @@ pub struct Bar {
     /// Where even use of the window would have it, in percent, as of the reading as its percent
     /// is (the crate's pace); `None` just after it resets.
     pub pace: Option<f64>,
+    /// Rolling duration of this window in seconds (e.g. 7 days or 5 hours).
+    pub period_s: f64,
 }
 
 impl Bar {
-    /// The bar as of `now`: a weekly window whose reset has passed has started again, empty,
-    /// and resets a whole number of weeks later (claude-swap 1d38e67).
+    /// The bar as of `now`: a window whose reset has passed has started again, empty,
+    /// and resets a whole number of periods later (claude-swap 1d38e67).
     pub fn as_of(&self, now: f64) -> Bar {
         match self.resets_at {
             Some(resets) if resets <= now => {
-                let weeks = ((now - resets) / WEEKLY_PERIOD_S).floor() + 1.;
+                let period = if self.period_s > 0. {
+                    self.period_s
+                } else {
+                    WEEKLY_PERIOD_S
+                };
+                let cycles = ((now - resets) / period).floor() + 1.;
                 Bar {
                     percent: Some(0.),
-                    resets_at: Some(resets + weeks * WEEKLY_PERIOD_S),
+                    resets_at: Some(resets + cycles * period),
                     pace: None,
                     ..self.clone()
                 }
@@ -86,8 +93,10 @@ pub struct Slot {
 /// Whose login an account is: the panel groups the accounts by it, each group under its mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
-    /// Claude's: the only logins the accounts crate keeps, and Claude Code's on the Mac.
+    /// Claude's: the logins the accounts crate keeps, and Claude Code's on the Mac.
     Anthropic,
+    /// Google Antigravity's: manually switched profiles with passive quota readings.
+    Google,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,8 +129,8 @@ impl Row {
         }
     }
 
-    /// The line under its email: organisation, plan, whether it's the Mac's login and whether
-    /// it's held out.
+    /// The line under a Claude account's email: organisation, plan, whether it's the Mac's login,
+    /// and whether it's held out of auto-switch.
     pub fn under(&self) -> String {
         let under = [
             self.organisation.as_deref(),
@@ -132,14 +141,18 @@ impl Row {
         under.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     }
 
-    /// The 7-day bar, if the account has one.
-    pub fn weekly(&self) -> Option<&Bar> {
-        self.bars.first().filter(|bar| bar.label == WEEKLY)
+    /// The primary window bar shown in the summary button and reset line (weekly first when present).
+    pub fn primary_bar(&self) -> Option<&Bar> {
+        self.bars.first()
     }
 }
 
 /// The 7-day bar's label.
 pub const WEEKLY: &str = "7 days";
+/// The 5-hour bar's label.
+pub const FIVE_HOURS: &str = "5 hours";
+/// Duration of a 5-hour rolling window in seconds.
+pub const FIVE_HOURS_S: f64 = 5. * 3600.;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
@@ -179,8 +192,26 @@ pub struct AutoSwitch {
 }
 
 impl View {
+    /// The active Claude account, if any.
     pub fn active(&self) -> Option<&Row> {
-        self.rows.iter().find(|row| row.active)
+        self.active_for(Provider::Anthropic)
+    }
+
+    /// The active account for `provider`, if any.
+    pub fn active_for(&self, provider: Provider) -> Option<&Row> {
+        self.rows
+            .iter()
+            .find(|row| row.provider == provider && row.active)
+    }
+
+    /// Whether any account row belongs to `provider`.
+    pub fn has_provider(&self, provider: Provider) -> bool {
+        self.rows.iter().any(|row| row.provider == provider)
+    }
+
+    /// The rows belonging to `provider`, in order.
+    pub fn rows_for(&self, provider: Provider) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(move |row| row.provider == provider)
     }
 
     /// The usage auto-switch moves on at, or would if it were on: what a window is coloured

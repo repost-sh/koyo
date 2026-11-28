@@ -45,6 +45,7 @@ mod pane;
 mod picker;
 mod popup;
 mod projects;
+mod providers;
 mod quitting;
 mod responsive;
 mod right_panel;
@@ -302,22 +303,32 @@ fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<(
     Ok(())
 }
 
-fn main() -> ExitCode {
+fn run_subcommand() -> Option<ExitCode> {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
-        Some("termd") => return koyo_termd::main(args),
-        Some("app") => return koyo_app_control::cli_main(args),
+        Some("termd") => Some(koyo_termd::main(args)),
+        Some("app") => Some(koyo_app_control::cli_main(args)),
         Some("mcp") => {
             blocking::at_launch("the data folder's move", former_name::move_data);
-            return koyo_term_mcp::main(args, terminals::daemon_command());
+            Some(koyo_term_mcp::main(args, terminals::daemon_command()))
         }
-        Some(updates::INSTALL_UPDATE) => {
-            return blocking::at_launch("the update's installer", |may| {
-                logs::init();
-                updates::main(args, may)
-            });
+        Some(accounts::ANTIGRAVITY_STATUSLINE) => {
+            Some(blocking::at_launch("antigravity statusline", |may| {
+                former_name::move_data(may);
+                accounts::antigravity_statusline_main(may)
+            }))
         }
-        _ => {}
+        Some(updates::INSTALL_UPDATE) => Some(blocking::at_launch("the update's installer", |may| {
+            logs::init();
+            updates::main(args, may)
+        })),
+        _ => None,
+    }
+}
+
+fn main() -> ExitCode {
+    if let Some(code) = run_subcommand() {
+        return code;
     }
     blocking::at_launch("the folders' moves", |may| {
         former_name::move_logs(may);

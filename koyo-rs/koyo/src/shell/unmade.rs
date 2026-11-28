@@ -6,22 +6,20 @@
 use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, Context, Window};
-use koyo_agent::protocol::ids::ThreadId;
 
 use super::Shell;
 use crate::agent_desktop::DeskView;
 use crate::browser::profiles::By;
 use crate::devices::Chosen;
-use crate::model::{Content, Device, Editor, EditorFile, Tab, Unloaded};
+use crate::model::{ChatPane, Content, Device, Editor, EditorFile, Tab, Unloaded};
 
 /// What the shown tab's panes don't have yet, by their panes' ids; a terminal by the number
 /// `crate::terminals` knows it by.
 #[derive(Default)]
 struct Unmade {
     terminals: Vec<u64>,
-    /// The chat panes without their views, and the threads they show; none when no pane is a
-    /// chat's.
-    chats: Option<Vec<(u64, Option<ThreadId>)>>,
+    /// The chat panes without their views; none when no pane is a chat's.
+    chats: Option<Vec<(u64, ChatPane)>>,
     pages: Vec<(u64, Unloaded, By)>,
     files: Vec<(u64, PathBuf)>,
     changes: Vec<u64>,
@@ -68,10 +66,10 @@ impl Shell {
         for pane in self.workspace.tab_shown().map(Tab::panes).unwrap_or_default() {
             let id = pane.id;
             match &pane.content {
-                Content::Chat(thread) => {
+                Content::Chat(chat) => {
                     let chats = unmade.chats.get_or_insert_default();
                     if self.chat_tabs.view(id).is_none() {
-                        chats.push((id, thread.clone()));
+                        chats.push((id, chat.clone()));
                     }
                 }
                 Content::Terminal(terminal) => unmade.terminals.extend(*terminal),

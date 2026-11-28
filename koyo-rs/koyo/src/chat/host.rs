@@ -46,6 +46,9 @@ impl Chats {
         let settings = settings::get(cx);
         let config = Config {
             claude_path: settings.claude_path.clone(),
+            antigravity_path: settings.antigravity_path.clone(),
+            antigravity_profile: crate::accounts::active_antigravity_profile(cx),
+            gemini_path: settings.gemini_path.clone(),
             default_mode: settings.chat_mode,
             koyo_tools: (settings.koyo_tools)
                 .then(std::env::current_exe)

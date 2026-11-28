@@ -1,5 +1,5 @@
-import { mkdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** This file is at koyo-js/koyo-agent-host/test/support/ in the checkout. */
 const ROOT = join(import.meta.dir, "../../../../.superpowers/t");
@@ -27,4 +27,12 @@ export function removeScratch(): void {
 /** The permission bits of `path`, in octal. */
 export function permissions(path: string): string {
   return (statSync(path).mode % 0o1000).toString(8);
+}
+
+/** Writes a stub `0o755` executable file at `path` (creating parents) and returns `path`. */
+export function makeExecutable(path: string): string {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "#!/bin/sh\nexit 0\n");
+  chmodSync(path, 0o755);
+  return path;
 }

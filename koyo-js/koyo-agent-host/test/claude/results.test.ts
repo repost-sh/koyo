@@ -21,7 +21,12 @@ describe("a result", () => {
     const result = success(["p1"], { isError: true, text });
     expect(classify(result, QUIET)).toEqual({
       outcome: "failed",
-      failure: { kind: "api", message: "API Error: 400 bad request", retryAt: null },
+      failure: {
+        kind: "api",
+        message: "API Error: 400 bad request",
+        retryAt: null,
+        actionUrl: null,
+      },
     });
   });
 
@@ -30,7 +35,12 @@ describe("a result", () => {
     const retryAt = "2026-11-05T08:00:00.000Z";
     expect(classify(result, { ...QUIET, limited: { retryAt } })).toEqual({
       outcome: "failed",
-      failure: { kind: "usage_limit", message: "Claude's usage limit is reached.", retryAt },
+      failure: {
+        kind: "usage_limit",
+        message: "Claude's usage limit is reached.",
+        retryAt,
+        actionUrl: null,
+      },
     });
   });
 
@@ -41,7 +51,12 @@ describe("a result", () => {
   test("of an error terminal reason fails, even when nothing else says so", () => {
     expect(classify(success(["p1"], { terminal: "prompt_too_long", text: "" }), QUIET)).toEqual({
       outcome: "failed",
-      failure: { kind: "api", message: "Claude stopped: prompt too long.", retryAt: null },
+      failure: {
+        kind: "api",
+        message: "Claude stopped: prompt too long.",
+        retryAt: null,
+        actionUrl: null,
+      },
     });
     expect(classify(success(["p1"], { terminal: "blocking_limit" }), QUIET).failure?.kind)
       .toBe("usage_limit");
@@ -53,6 +68,7 @@ describe("a result", () => {
       kind: "auth",
       message: "Sign in to Claude again.",
       retryAt: null,
+      actionUrl: null,
     });
   });
 
@@ -73,6 +89,7 @@ describe("a result", () => {
       kind: "api",
       message: "The tool crashed.",
       retryAt: null,
+      actionUrl: null,
     });
   });
 });

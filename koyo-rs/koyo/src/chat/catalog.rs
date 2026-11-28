@@ -1,125 +1,210 @@
-//! What a checkout's chats can choose from (`docs/chat.md` 4.5.9): the host's catalog for it, asked
-//! for each time a tab shows that checkout, and again each time the host is reached, as what it
-//! offers may have changed; the host answers from what it keeps. Held for as long as a tab shows
-//! it, and read as it's drawn, as it seldom changes.
+//! What a checkout's chats can choose from (`docs/chat.md` 4.5.9): each provider's catalog for it,
+//! asked for when first needed and refreshed when the host is reached or settings change; the host
+//! answers from what it keeps. Held for as long as a tab shows it, and read as it's drawn, as it
+//! seldom changes.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui_kit::{AppContext as _, Context, Entity, Task, WeakEntity};
+use gpui_kit::{App, AppContext as _, Context, Entity, Task, WeakEntity};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::ClientError;
 use koyo_agent::protocol::methods::{
-    Catalog, CatalogParams, GetCatalog, ProviderState, ProvidersStatus, StatusParams,
+    Catalog, CatalogParams, GetCatalog, ProviderCapabilities, ProviderState, ProviderStatus,
+    ProvidersStatus, StatusParams,
 };
 
 use super::{Chats, Connection};
+use crate::{providers, settings};
+
+/// Status reported by the host for `provider` inside `statuses`, if known yet.
+pub(super) fn status_of<'a>(statuses: &'a [ProviderStatus], provider: &str) -> Option<&'a ProviderStatus> {
+    statuses.iter().find(|status| status.provider == provider)
+}
+
+/// Capabilities reported for `provider` inside `statuses`, defaulting to all before status arrives.
+pub(super) fn capabilities_in(statuses: &[ProviderStatus], provider: &str) -> ProviderCapabilities {
+    status_of(statuses, provider)
+        .map_or_else(ProviderCapabilities::all, |status| status.capabilities)
+}
 
 impl Chats {
-    /// The catalog for the checkout at `cwd`, empty until the host says.
-    pub(super) fn catalog(&mut self, cwd: &Path, cx: &mut Context<Self>) -> Entity<Catalog> {
-        let held = self.catalogs.get(cwd).and_then(WeakEntity::upgrade);
-        let held = held.unwrap_or_else(|| {
+    /// The observed entity holding the host's latest `providers.status` list.
+    pub(super) fn providers_entity(&self) -> &Entity<Vec<ProviderStatus>> {
+        &self.providers
+    }
+
+    /// Returns the first registered provider when `provider` isn't registered by the host
+    /// (for instance when `KOYO_AGENT_PROVIDER=fake` runs only `"fake"`).
+    pub(super) fn fallback_provider(&self, provider: &str, cx: &App) -> Option<String> {
+        let statuses = self.providers.read(cx);
+        if statuses.is_empty() || statuses.iter().any(|status| status.provider == provider) {
+            return None;
+        }
+        statuses.first().map(|status| status.provider.clone())
+    }
+
+    /// The catalog for `provider` in the checkout at `cwd`, fetched if not already populated.
+    pub(super) fn catalog(
+        &mut self,
+        provider: &str,
+        cwd: &Path,
+        cx: &mut Context<Self>,
+    ) -> Entity<Catalog> {
+        let key = (provider.to_owned(), cwd.to_owned());
+        let existing = self.catalogs.get(&key).and_then(WeakEntity::upgrade);
+        let (held, needs_fetch) = if let Some(held) = existing {
+            let empty = held.read(cx).models.is_empty();
+            (held, empty)
+        } else {
             let held = cx.new(|_| Catalog::default());
-            self.catalogs.insert(cwd.to_owned(), held.downgrade());
-            held
-        });
-        if let Some(client) = self
-            .client
-            .as_ref()
-            .filter(|_| self.connection == Connection::Connected)
+            self.catalogs.insert(key, held.downgrade());
+            (held, true)
+        };
+        if needs_fetch
+            && let Some(client) = self
+                .client
+                .as_ref()
+                .filter(|_| self.connection == Connection::Connected)
         {
-            ask_for_catalog(client, cwd, held.clone(), cx);
+            ask_for_catalog(client, provider, cwd, held.clone(), cx);
         }
         held
     }
 
-    /// The host heard Koyo's settings, and says what it offers now to the checkouts tabs still
-    /// show.
+    /// Returns `(provider, catalog)` for every ready, enabled provider in display order,
+    /// fetching only catalogs that aren't already warm.
+    pub(super) fn ready_catalogs(
+        &mut self,
+        cwd: &Path,
+        cx: &mut Context<Self>,
+    ) -> Vec<(String, Entity<Catalog>)> {
+        let gemini_enabled = settings::get(cx).gemini_enabled;
+        let mut ready: Vec<String> = self
+            .providers
+            .read(cx)
+            .iter()
+            .filter(|status| {
+                status.state == ProviderState::Ready
+                    && providers::is_enabled(&status.provider, gemini_enabled)
+            })
+            .map(|status| status.provider.clone())
+            .collect();
+        ready.sort_by_key(|id| providers::display_rank(id));
+        ready
+            .into_iter()
+            .map(|provider| {
+                let catalog = self.catalog(&provider, cwd, cx);
+                (provider, catalog)
+            })
+            .collect()
+    }
+
+    /// Re-queries provider statuses and refreshes all currently open catalogs.
     pub(super) fn refresh_catalogs(&mut self, cx: &mut Context<Self>) {
         self.ask_for_provider(false, cx);
+        self.refresh_open_catalogs(cx);
+    }
+
+    /// Refreshes every live catalog held by an open tab without re-querying `providers.status`.
+    pub(super) fn refresh_open_catalogs(&mut self, cx: &mut Context<Self>) {
         let Some(client) = &self.client else {
             return;
         };
-        self.catalogs.retain(|cwd, held| {
+        self.catalogs.retain(|(provider, cwd), held| {
             let held = held.upgrade();
             if let Some(held) = &held {
-                ask_for_catalog(client, cwd, held.clone(), cx);
+                ask_for_catalog(client, provider, cwd, held.clone(), cx);
             }
             held.is_some()
         });
     }
-}
 
-impl Chats {
-    /// What a chat in the checkout at `cwd` can run with: the catalog a tab showing it holds,
-    /// which its composer goes by, or else the host's models and defaults, asked for now on a
-    /// thread of its own, beside what the chats ask in order, and without the folder's commands,
-    /// which may take starting the agent there.
+    /// What a chat in the checkout at `cwd` on `provider` can run with: the catalog a tab showing
+    /// it holds, which its composer goes by, or else the host's models and defaults, asked for now
+    /// on a thread of its own without the folder's commands.
     pub(crate) fn ask_catalog(
         &mut self,
+        provider: &str,
         cwd: &Path,
         cx: &mut Context<Self>,
     ) -> Task<Result<Catalog, ClientError>> {
-        let held = self.catalogs.get(cwd).and_then(WeakEntity::upgrade);
-        let held = held.map(|held| held.read(cx).clone());
-        if let Some(held) = held.filter(|held| !held.models.is_empty()) {
-            return Task::ready(Ok(held));
+        let key = (provider.to_owned(), cwd.to_owned());
+        if let Some(held) = self.catalogs.get(&key).and_then(WeakEntity::upgrade) {
+            let catalog = held.read(cx);
+            if !catalog.models.is_empty() {
+                return Task::ready(Ok(catalog.clone()));
+            }
         }
         let Some(client) = self.client.clone() else {
             return Task::ready(Err(ClientError::Closed));
         };
         self.connect(cx);
         let params = CatalogParams {
-            provider: None,
+            provider: wire_provider(provider),
             cwd: cwd.to_string_lossy().into_owned(),
             commands: Some(false),
         };
         cx.background_spawn(async move { client.request::<GetCatalog>(&params) })
     }
 
-    /// Asks the host whether Claude Code is there, which it looks for each time. Once it turns up
-    /// there's something to choose from.
+    /// Asks the host for every provider's status (`providers.status`). Refreshes open catalogs
+    /// when a previously non-ready provider becomes ready, without re-entering `providers.status`.
     pub(super) fn ask_for_provider(&self, refresh: bool, cx: &mut Context<Self>) {
         let Some(client) = self.client.clone() else {
             return;
         };
-        let held = self.claude_missing.clone();
+        let held = self.providers.clone();
         let params = StatusParams { refresh };
         let asked = cx.background_spawn(async move { client.request::<ProvidersStatus>(&params) });
         cx.spawn(async move |chats, cx| match asked.await {
             Ok(statuses) => {
-                let missing = statuses
-                    .iter()
-                    .any(|status| status.state == ProviderState::Missing);
-                let turned_up = held.update(cx, |held, cx| {
-                    let was = std::mem::replace(held, missing);
-                    if was != missing {
-                        cx.notify();
+                let (changed, turned_up) = held.update(cx, |held, cx| {
+                    if *held == statuses {
+                        return (false, false);
                     }
-                    was && !missing
+                    let had_prior = !held.is_empty();
+                    let turned_up = had_prior
+                        && statuses.iter().any(|next| {
+                            next.state == ProviderState::Ready
+                                && !held.iter().any(|was| {
+                                    was.provider == next.provider
+                                        && was.state == ProviderState::Ready
+                                })
+                        });
+                    held.clone_from(&statuses);
+                    cx.notify();
+                    (true, turned_up)
                 });
+                if changed {
+                    cx.update(|cx| crate::accounts::providers_status_heard(&statuses, cx));
+                }
                 if turned_up {
-                    chats.update(cx, Chats::refresh_catalogs).ok();
+                    chats.update(cx, Chats::refresh_open_catalogs).ok();
                 }
             }
-            Err(error) => log::warn!("whether Claude Code is there: {error}"),
+            Err(error) => log::warn!("checking chat providers: {error}"),
         })
         .detach();
     }
 }
 
-/// Asks the host for the catalog of `cwd`, on its own thread as a first answer takes a while. `held`
-/// only hears of an answer that says something new, as a menu open on it closes.
+fn wire_provider(provider: &str) -> Option<String> {
+    (provider != providers::CLAUDE).then(|| provider.to_owned())
+}
+
+/// Asks the host for the catalog of `provider` in `cwd`, on its own thread as a first answer takes
+/// a while. `held` only hears of an answer that says something new, as a menu open on it closes.
 fn ask_for_catalog(
     client: &Arc<AgentClient>,
+    provider: &str,
     cwd: &Path,
     held: Entity<Catalog>,
     cx: &mut Context<Chats>,
 ) {
     let client = Arc::clone(client);
     let params = CatalogParams {
-        provider: None,
+        provider: wire_provider(provider),
         cwd: cwd.to_string_lossy().into_owned(),
         commands: None,
     };

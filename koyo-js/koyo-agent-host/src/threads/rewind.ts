@@ -20,8 +20,8 @@ interface Going {
 
 /**
  * Goes back to before run `runId`, unless something's at work on the chat, and nothing may start
- * while it does. The files go first, as Claude forgets what it has of them once the conversation
- * goes on from there, and if they fail the chat stays as it was.
+ * while it does. The files go first, as the provider forgets what it has of them once the
+ * conversation goes on from there, and if they fail the chat stays as it was.
  */
 export async function rewind(
   actor: ThreadActor,
@@ -29,6 +29,12 @@ export async function rewind(
   runId: RunId,
   { restoreFiles, othersAtWork, now }: Going,
 ): Promise<Prompt> {
+  if (!provider.capabilities.rewind) {
+    throw new HostError("conflict", "This chat's agent can't go back to an earlier message.");
+  }
+  if (restoreFiles && !provider.capabilities.restoreFiles) {
+    throw new HostError("conflict", "This chat's agent can't restore files.");
+  }
   const { state, thread } = actor;
   refuseWhileBusy(actor);
   state.goingBack = true;
@@ -62,6 +68,9 @@ export async function filesBack(
   runId: RunId,
   othersAtWork: () => boolean,
 ): Promise<FilesBack | null> {
+  if (!provider.capabilities.rewind || !provider.capabilities.restoreFiles) {
+    return null;
+  }
   const { sessionId, cwd } = actor.thread;
   refuseWhileBusy(actor);
   actor.state.fromRun(runId);

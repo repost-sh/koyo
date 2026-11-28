@@ -69,7 +69,33 @@ impl Drawing {
             .failure
             .as_ref()
             .map_or_else(|| "This response failed.".to_owned(), failed);
-        said(IconName::CircleX, self.p.danger, text)
+        let action_url = run
+            .failure
+            .as_ref()
+            .and_then(|failure| failure.action_url.clone());
+        let p = self.p;
+        let Some(url) = action_url else {
+            return said(IconName::CircleX, p.danger, text);
+        };
+        let id = SharedString::from(format!("failure-action-{}", run.id));
+        marked(IconName::CircleX, p.danger).child(
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().min_w_0().child(text))
+                .child(
+                    div()
+                        .id(id)
+                        .text_xs()
+                        .text_color(p.accent)
+                        .underline()
+                        .cursor_pointer()
+                        .child("Appeal / Details")
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                ),
+        )
     }
 
     pub(super) fn stopped(&self, run: &Run) -> AnyElement {

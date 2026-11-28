@@ -1,7 +1,6 @@
-import type { SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, test } from "bun:test";
 
-import { Group } from "../../src/providers/claude/spawn";
+import { Group, type ProcessOptions } from "../../src/providers/shared/spawn";
 import { until } from "../support/wait";
 
 /** How long a group has to be gone once it's asked to end. */
@@ -12,7 +11,7 @@ function started(script: string, signal = new AbortController().signal): {
   group: Group;
   printed: () => Promise<number>;
 } {
-  const options: SpawnOptions = {
+  const options: ProcessOptions = {
     command: "/bin/sh",
     args: ["-c", script],
     cwd: process.cwd(),

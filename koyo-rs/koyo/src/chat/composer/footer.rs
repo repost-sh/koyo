@@ -25,6 +25,7 @@ use super::ChatComposer;
 use super::model_menu::OpenModelMenu;
 use crate::chat::chosen::Settings;
 use crate::menu::{self, MenuItem};
+use crate::providers;
 use crate::shell::glass;
 use crate::theme::Palette;
 
@@ -84,6 +85,10 @@ fn permission_rows(current: Mode, can_auto: bool) -> Vec<MenuItem> {
         .collect()
 }
 
+fn chip_base(id: &'static str, color: Hsla, cx: &App) -> Button {
+    glass(id, color, cx).small().tab_stop(false)
+}
+
 /// One thing the chat is set to, and what changes it.
 pub(super) fn chip(
     id: &'static str,
@@ -92,9 +97,7 @@ pub(super) fn chip(
     color: Hsla,
     cx: &App,
 ) -> Button {
-    glass(id, color, cx)
-        .small()
-        .tab_stop(false)
+    chip_base(id, color, cx)
         .icon(mark)
         .when_some(label, Button::label)
 }
@@ -151,8 +154,11 @@ impl ChatComposer {
         .detach();
     }
 
-    /// Asks the agent to summarize the conversation so far.
+    /// Asks the agent to summarize the conversation so far, if supported by its provider.
     pub(super) fn compact(&mut self, cx: &mut Context<Self>) {
+        if !self.capabilities().compact {
+            return;
+        }
         if let Some(thread_id) = self.thread_id(cx) {
             self.ask::<TurnsCompact>(ThreadParams { thread_id }, cx);
         }
@@ -176,19 +182,20 @@ impl ChatComposer {
     }
 
     fn model_chip(&self, catalog: &Catalog, p: Palette, cx: &Context<Self>) -> AnyElement {
-        let mark = if self.settings.fast {
-            IconName::Zap
-        } else {
-            IconName::Sparkles
-        };
         let labelled = self.labels >= 1;
-        let button = chip(
-            "chat-model",
-            mark,
-            labelled.then(|| self.model_label(catalog)),
-            p.muted,
-            cx,
-        )
+        let label = labelled.then(|| self.model_label(catalog));
+        let button = if self.settings.fast {
+            chip("chat-model", IconName::Zap, label, p.muted, cx)
+        } else {
+            chip_base("chat-model", p.muted, cx).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(providers::icon(&self.settings.provider, 13.))
+                    .when_some(label, gpui_kit::ParentElement::child),
+            )
+        }
         .dropdown_caret(labelled)
         .tooltip_with_action("Model", &OpenModelMenu, None);
         let pressed = cx.listener(|this, _, window, cx| this.toggle_model_menu(window, cx));
@@ -241,11 +248,15 @@ impl ChatComposer {
     }
 
     pub(super) fn toggle_plan(&mut self, cx: &mut Context<Self>) {
+        if !self.capabilities().plan {
+            return;
+        }
         self.change_settings(|settings| settings.plan = !settings.plan, cx);
     }
 
     pub(super) fn footer(&self, typed: &str, p: Palette, cx: &Context<Self>) -> Div {
         let catalog = self.catalog.read(cx);
+        let can_plan = self.capabilities().plan;
         div()
             .flex()
             .items_center()
@@ -254,7 +265,7 @@ impl ChatComposer {
             .child(self.model_chip(catalog, p, cx))
             .children(self.effort_chip(catalog, p, cx))
             .children(self.permission_chip(catalog, p, cx))
-            .child(self.plan_chip(p, cx))
+            .when(can_plan, |row| row.child(self.plan_chip(p, cx)))
             .child(div().flex_1())
             .children(self.context_ring(p, cx))
             .child(self.send_or_stop(typed, p, cx))

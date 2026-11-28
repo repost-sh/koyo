@@ -91,11 +91,11 @@ describe("a session's mode", () => {
     neither.actor.send(prompt("Go."), "auto");
     expect(neither.provider.session.spec.permission).toBeNull();
     const koyos = harness();
-    koyos.config = { claudePath: null, defaultMode: "auto", koyoTools: null, progress: false };
+    koyos.config = { ...koyos.config, defaultMode: "auto" };
     koyos.actor.send(prompt("Go."), "auto");
     expect(koyos.provider.session.spec.permission).toBe("auto");
     const own = harness();
-    own.config = { claudePath: null, defaultMode: "auto", koyoTools: null, progress: false };
+    own.config = { ...own.config, defaultMode: "auto" };
     own.actor.update({ permission: "ask" });
     own.actor.send(prompt("Go."), "auto");
     expect(own.provider.session.spec.permission).toBe("ask");
@@ -103,7 +103,7 @@ describe("a session's mode", () => {
 
   test("changes on a live session the same way, and only when the chat's changes", async () => {
     const chats = harness();
-    chats.config = { claudePath: null, defaultMode: "auto", koyoTools: null, progress: false };
+    chats.config = { ...chats.config, defaultMode: "auto" };
     await running(chats);
     const session = chats.provider.session;
     chats.actor.update({ permission: "ask" });

@@ -387,6 +387,50 @@ describe("the thread", () => {
     const caughtUp = chats.actor.open(nobody, seen);
     expect(textOf(caughtUp.items)).toBe("Found it.");
   });
+
+  test("persists an agent-minted session id and applies a provider title", async () => {
+    const chats = harness({}, {}, false);
+    chats.actor.send(prompt("Inspect the ACP handshake."), "auto");
+    const first = chats.provider.session;
+    expect(first.spec.sessionId).toBeNull();
+    expect(first.spec.resume).toBe(false);
+    expect(chats.actor.thread.sessionId).toBeNull();
+    first.report({
+      type: "session.ready",
+      mode: "ask",
+      model: "gemini-4-neon",
+      sessionId: "acp-1",
+    });
+    first.started();
+    first.finished();
+    await settle();
+    expect(chats.actor.thread.sessionId).toBe("acp-1");
+    first.report({ type: "thread.title", title: "ACP Handshake Inspection" });
+    await settle();
+    expect(chats.actor.thread).toMatchObject({
+      title: "ACP Handshake Inspection",
+      titleSource: "generated",
+    });
+    chats.actor.closeSession();
+    chats.actor.send(prompt("Continue."), "auto");
+    const second = chats.provider.session;
+    expect(second.spec).toMatchObject({ sessionId: "acp-1", resume: true });
+    second.started();
+    second.finished();
+    await settle();
+    second.report({ type: "session.ready", mode: "ask", model: null, sessionId: "acp-2" });
+    await settle();
+    expect(chats.actor.thread.sessionId).toBe("acp-2");
+  });
+
+  test("ignores a provider title once the person renamed the chat", async () => {
+    const chats = harness({}, {}, false);
+    chats.actor.send(prompt("Inspect the ACP handshake."), "auto");
+    chats.actor.update({ title: "My Custom Title" });
+    chats.provider.session.report({ type: "thread.title", title: "ACP Handshake Inspection" });
+    await settle();
+    expect(chats.actor.thread).toMatchObject({ title: "My Custom Title", titleSource: "user" });
+  });
 });
 
 describe("recovery", () => {

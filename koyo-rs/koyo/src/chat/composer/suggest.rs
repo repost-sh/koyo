@@ -203,13 +203,15 @@ impl ChatComposer {
 
     /// Finds what the token completes to.
     pub(super) fn search(&mut self, cx: &mut Context<Self>) {
+        let capabilities = self.capabilities;
+        let begun = self.thread.is_some();
         let Some(open) = &mut self.suggest else {
             return;
         };
         match &open.files {
             None => {
                 let listed = &self.catalog.read(cx).commands;
-                let rows = commands_matching(&open.token.query, listed, self.thread.is_some());
+                let rows = commands_matching(&open.token.query, listed, begun, capabilities);
                 open.show(Found::Commands(rows));
             }
             Some(files) => {

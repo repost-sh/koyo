@@ -29,7 +29,7 @@ use super::composer::{ChatComposer, ComposerEvent};
 use super::rewind;
 use super::subagent_bar::{KEYS, OpenParent, SubagentBar, WentToParent};
 use super::thread::ChatThread;
-use super::timeline::{GoBackTo, OpenSubagent, Timeline};
+use super::timeline::{GoBackTo, OpenSubagent, Timeline, TimelineSource};
 use crate::settings::{self, ProjectScript};
 use crate::shell::with_menu;
 use crate::theme;
@@ -47,6 +47,8 @@ const NEAR_TOP: usize = 10;
 pub enum ChatViewEvent {
     /// The first send made the chat's thread.
     Created(ThreadId),
+    /// The chat's provider changed (before the first message, or when loaded from its thread).
+    ProviderChanged(String),
     /// A person opened a file the chat changed.
     OpenFile(PathBuf),
     /// A person ran one of the project's scripts, for the checkout at `folder`.
@@ -107,16 +109,19 @@ impl ChatView {
         cwd: PathBuf,
         place: SharedString,
         thread: Option<ThreadId>,
+        provider: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         chats.update(cx, Chats::connect);
+        let provider = (thread.as_ref())
+            .and_then(|id| chats.read(cx).summary(id).map(|s| s.provider.clone()))
+            .unwrap_or(provider);
         let opened = thread.map(|id| chats.update(cx, |chats, cx| chats.thread(&id, cx)));
-        let catalog = chats.update(cx, |chats, cx| chats.catalog(&cwd, cx));
-        let composer = {
-            let (chats, cwd, opened) = (chats.clone(), cwd.clone(), opened.clone());
-            cx.new(|cx| ChatComposer::new(chats, catalog, cwd, place, opened, window, cx))
-        };
+        let (c_chats, c_cwd, c_opened) = (chats.clone(), cwd.clone(), opened.clone());
+        let composer = cx.new(|cx| {
+            ChatComposer::new(c_chats, c_cwd, place, provider, c_opened, window, cx)
+        });
         let subscriptions = vec![
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 view.composer_said(event, window, cx);
@@ -170,6 +175,10 @@ impl ChatView {
                 self.show(thread.clone(), None, window, cx);
                 cx.emit(ChatViewEvent::Created(id.clone()));
             }
+            ComposerEvent::ProviderChanged(provider) => {
+                cx.emit(ChatViewEvent::ProviderChanged(provider.clone()));
+                return;
+            }
         }
         cx.notify();
     }
@@ -188,8 +197,13 @@ impl ChatView {
         let composer = self.composer.read(cx).focus_handle(cx);
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         let timeline = {
-            let (thread, scroller) = (thread.clone(), scroller.clone());
-            cx.new(|cx| Timeline::new(thread, catalog, scroller, cwd, composer, inset, cx))
+            let source = TimelineSource {
+                providers: self.chats.read(cx).providers_entity().clone(),
+                thread: thread.clone(),
+                catalog,
+            };
+            let scroller = scroller.clone();
+            cx.new(|cx| Timeline::new(source, scroller, cwd, composer, inset, cx))
         };
         if !self.in_sight {
             timeline.update(cx, |timeline, cx| timeline.set_in_sight(false, cx));

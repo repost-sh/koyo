@@ -29,7 +29,7 @@ fn rig(name: &str, cx: &mut TestAppContext) -> (Rig, PathBuf, PathBuf) {
 /// A tab of chat `id` on the checkout at `root`, after its others and not shown.
 fn chat_tab(rig: &Rig, root: &Path, id: &str, cx: &mut TestAppContext) {
     rig.shell.update(cx, |shell, cx| {
-        let pane = (shell.workspace).add_chat_tab(root, ThreadId(id.into()), false);
+        let pane = (shell.workspace).add_chat_tab(root, ThreadId(id.into()), "claude", false);
         assert!(pane.is_some(), "a tab for {id}");
         cx.notify();
     });

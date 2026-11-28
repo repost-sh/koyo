@@ -20,7 +20,7 @@ const IDLE_MS = 5 * 60_000;
  * Koyo's `defaultMode` when it names none (C12), with Koyo's tools and the progress tool while
  * Koyo's settings say.
  */
-export function specFor(thread: Thread, sessionId: string, config: Config): SessionSpec {
+export function specFor(thread: Thread, sessionId: string | null, config: Config): SessionSpec {
   return {
     threadId: thread.id,
     cwd: thread.cwd,

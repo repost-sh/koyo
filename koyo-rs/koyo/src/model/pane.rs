@@ -2,10 +2,10 @@
 //! what only some kinds have, each `None` for the others.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
 
-use gpui_kit::{AnyView, App, Entity, Image, ImageFormat, SharedString};
+use gpui_kit::{AnyView, App, Entity, Image, SharedString};
 use koyo_agent::protocol::ids::ThreadId;
 
 use super::PaneKind;
@@ -16,14 +16,10 @@ use crate::browser::profiles::By;
 use crate::changes::ChangesTab;
 use crate::devices::DeviceView;
 use crate::files::{FilePane, file_name};
+use crate::providers;
 
 /// Ids for panes, never reused while the app runs.
 static NEXT_PANE: AtomicU64 = AtomicU64::new(1);
-/// Claude's logo, claude.ai's own icon: a single shape in Claude's orange.
-static CLAUDE: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    let svg = include_bytes!("../chat/claude.svg").to_vec();
-    Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
-});
 
 #[derive(Clone, Debug)]
 pub struct Pane {
@@ -43,6 +39,11 @@ impl Pane {
     /// An empty pane of `kind`, titled as a new tab of it.
     pub fn new(kind: PaneKind) -> Self {
         Pane::of(Content::empty(kind))
+    }
+
+    /// A new unsent chat pane configured for `provider`.
+    pub fn new_chat(provider: &str) -> Self {
+        Pane::of(Content::Chat(super::ChatPane::new(provider)))
     }
 
     /// A pane showing `content`, titled as a new tab of its kind: `Pane { title, ..Pane::of(..) }`
@@ -74,7 +75,7 @@ impl Pane {
     /// The thread a chat pane shows: a new chat has none until its first send.
     pub fn chat(&self) -> Option<&ThreadId> {
         match &self.content {
-            Content::Chat(thread) => thread.as_ref(),
+            Content::Chat(chat) => chat.thread.as_ref(),
             _ => None,
         }
     }
@@ -167,11 +168,11 @@ impl Pane {
     }
 
     /// The image a pane's tab shows for its icon: a browser pane's site's, its page's or the
-    /// one kept for its address while it has no view; a chat's, Claude's logo in its colour.
+    /// one kept for its address while it has no view; a chat's, its provider's icon.
     pub fn favicon(&self) -> Option<Arc<Image>> {
         match &self.content {
             Content::Browser(browser) => browser.favicon(),
-            Content::Chat(_) => Some(Arc::clone(&CLAUDE)),
+            Content::Chat(chat) => Some(providers::favicon(&chat.provider)),
             Content::Terminal(_)
             | Content::Editor(_)
             | Content::Desktop(_)

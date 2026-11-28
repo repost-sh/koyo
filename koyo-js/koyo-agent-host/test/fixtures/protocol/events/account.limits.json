@@ -1,6 +1,7 @@
 {
   "event": "account.limits",
   "params": {
+    "provider": "claude",
     "status": "allowed_warning",
     "window": "seven_day",
     "utilization": 0.82,

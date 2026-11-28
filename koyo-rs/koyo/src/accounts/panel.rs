@@ -25,7 +25,7 @@ use koyo_accounts::oauth::format_countdown;
 
 use super::mark::mark;
 use super::model::{Bar, Provider, Row, View};
-use super::{Accounts, Job, words};
+use super::{Accounts, words};
 use crate::menu::{self, MenuBody};
 use crate::navigation::SettingsPage;
 use crate::theme::{self, Palette};
@@ -122,26 +122,27 @@ impl AccountsPanel {
             .when(failed, |note| note.text_color(p.danger));
             parts.push((note.into_any_element(), height + NOTE_GAP));
         }
-        if !view.rows.is_empty() {
+        if view.has_provider(Provider::Anthropic) {
             parts.push(rule());
             parts.push(footer(view, window, p));
         }
         parts
     }
 
-    /// `row`'s block, which a click switches to when Koyo keeps its login and it isn't the Mac's.
+    /// `row`'s block, which a click switches to when switchable and inactive.
     fn row(&self, row: &Row, now: f64, window: &Window, p: Palette) -> Part {
         let view = &self.view;
-        let switchable = view.doing.is_none() && row.switchable && !row.active;
+        let busy = row.provider == Provider::Anthropic && view.doing.is_some();
+        let switchable = !busy && row.switchable && !row.active;
         let (block, height) = account(row, now, view.line(), window, p);
+        let provider = row.provider;
         let block = block.when(switchable, |block| {
             let (accounts, slot) = (self.accounts.clone(), row.slot());
             block
                 .cursor_pointer()
                 .hover(move |block| block.bg(p.hover))
                 .on_click(move |_, _, cx| {
-                    let job = Job::Switch(slot.clone());
-                    accounts.update(cx, |accounts, cx| accounts.ask(job, cx));
+                    accounts.update(cx, |accounts, cx| accounts.switch(provider, &slot, cx));
                 })
         });
         (block.into_any_element(), height)
@@ -426,8 +427,13 @@ fn bar_line(bar: &Bar, now: f64, line: f64, p: Palette) -> Div {
         )
 }
 
-/// Auto-switch's line: on at its threshold, or off; under it, what it last did.
+/// Auto-switch's line (Claude accounts only): on at its threshold, or off; under it, what it last did.
 fn footer(view: &View, window: &Window, p: Palette) -> Part {
+    let label = if view.has_provider(Provider::Google) {
+        "Claude auto-switch"
+    } else {
+        "Auto-switch"
+    };
     let state = match &view.auto_switch {
         Some(auto) => format!("On at {}", words::threshold(auto.threshold)),
         None => "Off".to_owned(),
@@ -447,7 +453,7 @@ fn footer(view: &View, window: &Window, p: Palette) -> Part {
                 .items_center()
                 .justify_between()
                 .text_size(SMALL_SIZE)
-                .child(div().text_color(p.text).child("Auto-switch"))
+                .child(div().text_color(p.text).child(label))
                 .child(div().text_color(p.muted).child(state)),
         )
         .children(said.map(|(said, _)| said.pt(px(STATUS_GAP))));

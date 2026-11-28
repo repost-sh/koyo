@@ -3,9 +3,16 @@ import { describe, expect, test } from "bun:test";
 
 import type { Catalog, Model } from "../../src/protocol/methods";
 import { HostError } from "../../src/protocol/wire";
-import { defaultModel, models } from "../../src/providers/claude/catalog";
-import type { Env } from "../../src/providers/claude/environment";
+import {
+  CLAUDE_INSTALL,
+  CLAUDE_NAME,
+  CLAUDE_SIGN_IN,
+  defaultModel,
+  models,
+} from "../../src/providers/claude/catalog";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
+import { DEFAULT_CONFIG } from "../../src/providers/provider";
+import type { Env } from "../../src/providers/shared/environment";
 import { failed, success } from "../fixtures/claude/frames";
 import { settle } from "../support/wait";
 import { ENV, FakeQuery, INITIALIZED, Sink, spec } from "./support";
@@ -47,11 +54,15 @@ describe("Claude's status", () => {
     const { claude, queries } = provider();
     expect(await claude.status(false)).toEqual({
       provider: "claude",
+      name: CLAUDE_NAME,
       state: "ready",
       executable: "/opt/homebrew/bin/claude",
       version: "2.1.317",
       account: { email: "dev@example.com", plan: "max" },
       message: null,
+      authMethod: "claude.ai",
+      installCommand: CLAUDE_INSTALL,
+      signInCommand: CLAUDE_SIGN_IN,
     });
     expect(queries[0]?.options).toMatchObject({
       persistSession: false,
@@ -74,10 +85,8 @@ describe("Claude's status", () => {
   test("looks for claude where Koyo's setting says first", async () => {
     const { claude, looked } = provider();
     claude.setConfig({
+      ...DEFAULT_CONFIG,
       claudePath: "/Users/dev/bin/claude",
-      defaultMode: null,
-      koyoTools: null,
-      progress: false,
     });
     expect(await claude.status(false)).toMatchObject({ executable: "/Users/dev/bin/claude" });
     expect(looked).toEqual(["/Users/dev/bin/claude"]);
@@ -167,7 +176,7 @@ describe("the catalog", () => {
 
   test("reports Claude's own default mode, whatever Koyo's settings name", async () => {
     const { claude } = provider();
-    claude.setConfig({ claudePath: null, defaultMode: "auto", koyoTools: null, progress: false });
+    claude.setConfig({ ...DEFAULT_CONFIG, defaultMode: "auto" });
     expect((await claude.catalog("/work/a")).defaultMode).toBe("accept_edits");
   });
 

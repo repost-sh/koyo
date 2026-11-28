@@ -324,19 +324,22 @@ impl Drawn {
         let chats = self.cx.read(|cx| shell.read(cx).chats().clone());
         let made = self.cx.update(|cx| {
             chats.update(cx, |chats, cx| {
-                chats.create(Settings::default().to_create(root), cx)
+                let mut params = Settings::default().to_create(root);
+                params.provider = None;
+                chats.create(params, cx)
             })
         });
         let mut thread = None;
         self.finish(HOST_PATIENCE, async { thread = Some(made.await) })?;
-        let id = thread
+        let made = thread
             .ok_or("the chat wasn't started")?
-            .map_err(|error| format!("the chat wouldn't start: {error}"))?
-            .id;
+            .map_err(|error| format!("the chat wouldn't start: {error}"))?;
+        let id = made.id;
+        let provider = made.provider;
         self.send(&id, prompt)?;
         self.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                shell.add_chat(root, id.clone(), true, cx);
+                shell.add_chat(root, id.clone(), &provider, true, cx);
             });
         });
         Ok(id)

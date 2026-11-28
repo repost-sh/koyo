@@ -10,10 +10,12 @@ use gpui_kit::{App, Context, Global, Subscription, Task, Window};
 use serde::{Deserialize, Serialize};
 
 mod accounts;
+mod actions;
 mod chat_activity;
 mod chat_backdrop;
 mod chat_details;
 mod chat_mode;
+mod chat_provider;
 mod chat_verbosity;
 mod chat_width;
 mod devices;
@@ -36,6 +38,10 @@ pub use chat_activity::{ChatActivity, SetChatActivity};
 pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
 pub use chat_details::{ChatDetails, DetailsItem, FlipDetailsItem};
 pub use chat_mode::{SetChatMode, chat_mode_label, chat_mode_menu};
+pub use chat_provider::{
+    ClearProviderPath, antigravity_auth_label, antigravity_auth_menu, default_chat_provider_menu,
+    provider_path, provider_path_mut,
+};
 pub use chat_verbosity::{Preset, SetChatVerbosity, Shows, Step, Verbosity};
 pub use chat_width::{ChatWidth, SetChatWidth};
 pub use devices::MOST_SIMULATORS_AT_ONCE;
@@ -165,8 +171,18 @@ pub struct Settings {
     pub chat_effort: koyo_agent::protocol::model::Effort,
     /// What a new chat may do without asking; with none, what Claude's own settings say.
     pub chat_mode: Option<koyo_agent::protocol::model::Mode>,
+    /// Which provider new chats start on (`"claude"`, `"antigravity"`, `"gemini"`).
+    pub default_chat_provider: String,
     /// Where the `claude` program is; with none, it's looked for.
     pub claude_path: Option<String>,
+    /// Where the `agy` program is; with none, it's looked for.
+    pub antigravity_path: Option<String>,
+    /// Default sign-in method for isolated Antigravity profiles.
+    pub antigravity_auth_method: Option<koyo_agent::protocol::methods::AntigravityAuthMethod>,
+    /// Where the `gemini` program is; with none, it's looked for.
+    pub gemini_path: Option<String>,
+    /// Whether the Enterprise / API-key Gemini CLI provider is shown in the model menu.
+    pub gemini_enabled: bool,
     /// Whether a chat's agent drives Koyo with Koyo's own tools: its MCP server, registered in
     /// each session a chat opens, and trusted as an agent in a Koyo terminal is.
     pub koyo_tools: bool,
@@ -283,7 +299,12 @@ impl Default for Settings {
             project_scripts: ProjectScripts::default(),
             chat_effort: koyo_agent::protocol::model::Effort::Xhigh,
             chat_mode: None,
+            default_chat_provider: crate::providers::CLAUDE.to_owned(),
             claude_path: None,
+            antigravity_path: None,
+            antigravity_auth_method: None,
+            gemini_path: None,
+            gemini_enabled: false,
             koyo_tools: true,
             key_repeat: KeyRepeat::default(),
             devtools: crate::browser::DevtoolsPlace::default(),
@@ -360,52 +381,7 @@ pub fn init(cx: &mut App, may: Blocking<'_>) {
         path,
         file,
     });
-    placement::init(cx);
-    cx.on_action(|SetPreviewFiles(on): &SetPreviewFiles, cx| {
-        update(cx, |settings| settings.preview_files = *on);
-    });
-    cx.on_action(
-        |SetAccountsThreshold(threshold): &SetAccountsThreshold, cx| {
-            update(cx, |settings| settings.accounts.threshold = *threshold);
-        },
-    );
-    cx.on_action(|SetSaveScope(scope): &SetSaveScope, cx| {
-        update(cx, |settings| settings.save_scope = *scope);
-    });
-    cx.on_action(|SetLoosePages(pages): &SetLoosePages, cx| {
-        update(cx, |settings| settings.loose_pages = *pages);
-    });
-    cx.on_action(
-        |SetMostLanguageServers(most): &SetMostLanguageServers, cx| {
-            update(cx, |settings| settings.most_language_servers = *most);
-        },
-    );
-    cx.on_action(
-        |SetLanguageServer { name, scope, on }: &SetLanguageServer, cx| {
-            update(cx, |settings| settings.set_server(name, scope, *on));
-        },
-    );
-    cx.on_action(|SetChatVerbosity(verbosity): &SetChatVerbosity, cx| {
-        update(cx, |settings| settings.chat_verbosity = *verbosity);
-    });
-    cx.on_action(|SetChatWidth(width): &SetChatWidth, cx| {
-        update(cx, |settings| settings.chat_width = *width);
-    });
-    cx.on_action(|SetChatActivity(activity): &SetChatActivity, cx| {
-        update(cx, |settings| settings.chat_activity = *activity);
-    });
-    cx.on_action(|SetChatTextSize(size): &SetChatTextSize, cx| {
-        update(cx, |settings| settings.fonts.chat_size = *size);
-    });
-    cx.on_action(|SetChatMode(mode): &SetChatMode, cx| {
-        update(cx, |settings| settings.chat_mode = *mode);
-    });
-    cx.on_action(|FlipDetailsItem(item): &FlipDetailsItem, cx| {
-        update(cx, |settings| settings.chat_details.flip(*item));
-    });
-    cx.on_action(|SetBranchPrefix(prefix): &SetBranchPrefix, cx| {
-        update(cx, |settings| settings.branch_prefix = prefix.clone());
-    });
+    actions::init(cx);
     crate::kept_file::write_on_quit(cx, file::due_at_quit);
 }
 

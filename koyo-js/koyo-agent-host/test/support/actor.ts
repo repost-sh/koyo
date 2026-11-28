@@ -5,7 +5,7 @@ import type { ThreadId } from "../../src/protocol/ids";
 import type { Rows } from "../../src/protocol/methods";
 import type { AccountLimits, Item, ThreadSummary } from "../../src/protocol/model";
 import { FakeProvider } from "../../src/providers/fake";
-import type { Capabilities, Config } from "../../src/providers/provider";
+import { type Capabilities, type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Change } from "../../src/store/store";
 import { Store } from "../../src/store/store";
 import { ThreadActor } from "../../src/threads/actor";
@@ -28,12 +28,16 @@ export class Harness {
   readonly lines: unknown[] = [];
   readonly id: ThreadId;
   /** Koyo's settings, as the actor reads them. */
-  config: Config = { claudePath: null, defaultMode: null, koyoTools: null, progress: false };
+  config: Config = DEFAULT_CONFIG;
   #tick = 0;
   #actor: ThreadActor | undefined;
 
-  constructor(capabilities: Partial<Capabilities> = {}, given: Partial<Change> = {}) {
-    this.provider = new FakeProvider({ capabilities });
+  constructor(
+    capabilities: Partial<Capabilities> = {},
+    given: Partial<Change> = {},
+    clientMintsSessionId = true,
+  ) {
+    this.provider = new FakeProvider({ capabilities, clientMintsSessionId });
     const chat = given.thread ?? thread();
     this.id = chat.id;
     this.store.commit(chat.id, { ...given, thread: chat });

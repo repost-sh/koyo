@@ -1,0 +1,144 @@
+import type { AntigravityProfileConfig } from "../../protocol/methods";
+import { AcpProvider, type AcpProviderDeps } from "../acp/provider";
+import { type Capabilities, NO_CAPABILITIES } from "../provider";
+import type { Env } from "../shared/environment";
+import {
+  antigravityArgs,
+  antigravityAuthMethodId,
+  findAntigravity,
+  prepareAntigravityProfile,
+} from "./environment";
+import {
+  ANTIGRAVITY_APPEAL_URL,
+  ANTIGRAVITY_INSTALL,
+  ANTIGRAVITY_NAME,
+  ANTIGRAVITY_SIGN_IN,
+  antigravityExtractLimits,
+  antigravityOptionWarning,
+  antigravitySessionMeta,
+  antigravitySupportsSteering,
+  antigravityVersionWarning,
+  extractAntigravityMeta,
+  isAntigravityInteraction,
+} from "./meta";
+
+export const ANTIGRAVITY_CAPABILITIES: Capabilities = {
+  ...NO_CAPABILITIES,
+  steer: true,
+  resume: true,
+  images: true,
+};
+
+/** External dependencies injected into `AntigravityProvider` for unit tests. */
+export interface AntigravityDeps extends AcpProviderDeps {
+  readonly prepareProfile?: (profile: AntigravityProfileConfig, env: Env) => Promise<void>;
+}
+
+class AntigravityState {
+  profile: AntigravityProfileConfig | null = null;
+  tier: string | null = null;
+  email: string | null = null;
+  #prepared: Promise<void> | null = null;
+  readonly #prepareFn: (profile: AntigravityProfileConfig, env: Env) => Promise<void>;
+
+  constructor(prepareFn: (profile: AntigravityProfileConfig, env: Env) => Promise<void>) {
+    this.#prepareFn = prepareFn;
+  }
+
+  setProfile(next: AntigravityProfileConfig | null): boolean {
+    if (sameProfile(this.profile, next)) {
+      return false;
+    }
+    this.profile = next;
+    this.#prepared = null;
+    this.tier = null;
+    this.email = null;
+    return true;
+  }
+
+  async prepare(env: Env): Promise<void> {
+    const { profile } = this;
+    if (profile === null) {
+      return;
+    }
+    this.#prepared ??= this.#prepareFn(profile, env).catch((error: unknown) => {
+      this.#prepared = null;
+      throw error;
+    });
+    await this.#prepared;
+  }
+}
+
+/** Google Antigravity provider driving unmodified `agy acp` over ACP v1 stdio JSON-RPC. */
+export class AntigravityProvider extends AcpProvider {
+  constructor(deps: AntigravityDeps = {}) {
+    const state = new AntigravityState(deps.prepareProfile ?? prepareAntigravityProfile);
+    super({
+      id: "antigravity",
+      name: ANTIGRAVITY_NAME,
+      capabilities: ANTIGRAVITY_CAPABILITIES,
+      installCommand: ANTIGRAVITY_INSTALL,
+      signInCommand: ANTIGRAVITY_SIGN_IN,
+      missingLaunchMessage: "Google Antigravity isn't installed. Install `agy`, then try again.",
+      suspendedUrl: ANTIGRAVITY_APPEAL_URL,
+      defaultFind: findAntigravity,
+      configPath: (config) => config.antigravityPath,
+      args: () => antigravityArgs(state.profile),
+      authMethodId: () => antigravityAuthMethodId(state.profile?.authMethod),
+      onConfig: (config) => state.setProfile(config.antigravityProfile),
+      cacheScope: () => profileScope(state.profile),
+      prepare: async (env) => {
+        await state.prepare(env);
+      },
+      onMeta: (meta) => {
+        const info = extractAntigravityMeta(meta);
+        if (info.tier !== undefined) {
+          state.tier = info.tier;
+        }
+        if (info.email !== undefined) {
+          state.email = info.email;
+        }
+      },
+      account: () => (state.email === null && state.tier === null
+        ? null
+        : { email: state.email, plan: state.tier }),
+      readyMessage: antigravityVersionWarning,
+      sessionHooks: {
+        supportsSteering: antigravitySupportsSteering,
+        sessionMeta: antigravitySessionMeta,
+        extractLimits: antigravityExtractLimits,
+        isInteraction: isAntigravityInteraction,
+        optionWarning: antigravityOptionWarning,
+      },
+    }, deps);
+  }
+}
+
+function profileScope(profile: AntigravityProfileConfig | null): string {
+  return profile === null
+    ? "system"
+    : [
+        profile.id,
+        profile.dir,
+        profile.authMethod ?? "",
+        profile.gcpProject ?? "",
+        profile.gcpLocation ?? "",
+      ].join(":");
+}
+
+function sameProfile(
+  left: AntigravityProfileConfig | null,
+  right: AntigravityProfileConfig | null,
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left === null || right === null) {
+    return false;
+  }
+  return left.id === right.id
+    && left.dir === right.dir
+    && left.authMethod === right.authMethod
+    && left.gcpProject === right.gcpProject
+    && left.gcpLocation === right.gcpLocation;
+}

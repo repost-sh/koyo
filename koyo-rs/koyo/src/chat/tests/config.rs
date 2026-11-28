@@ -23,6 +23,7 @@ fn the_client_keeps_the_settings_from_the_start_and_as_they_change(cx: &mut Test
             default_mode: None,
             koyo_tools: Some(this.to_string_lossy().into_owned()),
             progress: true,
+            ..Config::default()
         })
     );
 

@@ -149,6 +149,7 @@ pub enum FailureKind {
     Api,
     UsageLimit,
     Auth,
+    Suspended,
     Overloaded,
     Process,
     Host,
@@ -160,6 +161,8 @@ pub struct Failure {
     pub kind: FailureKind,
     pub message: String,
     pub retry_at: Option<Time>,
+    #[serde(default)]
+    pub action_url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

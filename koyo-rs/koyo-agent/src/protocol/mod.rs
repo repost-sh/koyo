@@ -8,5 +8,6 @@ pub mod limits;
 pub mod methods;
 pub mod model;
 pub mod progress;
+mod providers;
 pub mod requests;
 pub mod wire;

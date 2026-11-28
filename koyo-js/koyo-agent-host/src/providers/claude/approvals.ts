@@ -7,17 +7,8 @@ import { z } from "zod";
 
 import type { Question, RequestPayload, Response } from "../../protocol/model";
 import type { DriverEvent } from "../provider";
-import {
-  bounded,
-  canonical,
-  change,
-  detail,
-  family,
-  type Fields,
-  type Json,
-  label,
-  mcpParts,
-} from "./tools";
+import { approvalTitle, bounded, type Fields, type Json } from "../shared/bounds";
+import { canonical, change, detail, family, label } from "./tools";
 
 /** What the SDK tells `canUseTool` beside the tool and its input. */
 export type ToolRequest = Parameters<CanUseTool>[2];
@@ -208,37 +199,17 @@ async function answer(asked: Promise<Response>): Promise<Response | null> {
 }
 
 function title(name: string, fields: Fields, shown: string | undefined): string {
-  switch (family(name)) {
-    case "command": {
-      return "Run a command";
-    }
-    case "edit": {
-      return canonical(name) === "Write" ? "Write a file" : "Edit a file";
-    }
-    case "read": {
-      return "Read a file";
-    }
-    case "search": {
-      return "Search files";
-    }
-    case "web": {
-      return canonical(name) === "WebSearch" ? "Search the web" : "Fetch a page";
-    }
-    case "mcp": {
-      const parts = mcpParts(name);
-      return parts === undefined ? `Use ${name}` : `Use ${parts.tool} from ${parts.server}`;
-    }
-    case "agent": {
-      return "Start a subagent";
-    }
-    case "skill": {
-      return `Use the skill ${label(name, fields)}`;
-    }
-    case "todo":
-    case "other": {
-      return `Use ${shown ?? name}`;
-    }
+  const kind = family(name);
+  if (kind === "edit" && canonical(name) === "Write") {
+    return "Write a file";
   }
+  if (kind === "web" && canonical(name) === "WebSearch") {
+    return "Search the web";
+  }
+  if (kind === "skill") {
+    return `Use the skill ${label(name, fields)}`;
+  }
+  return approvalTitle(kind, name, shown);
 }
 
 /** What "Allow for this chat" adds, in words. */

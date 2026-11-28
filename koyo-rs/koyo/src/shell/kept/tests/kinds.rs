@@ -38,6 +38,7 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
         KeptTree::Pane(KeptPane::Chat {
             thread: ThreadId("0001".into()),
             title: "Plan".into(),
+            provider: None,
         }),
         KeptTree::Pane(KeptPane::NewChat),
         KeptTree::Pane(KeptPane::File {

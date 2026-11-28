@@ -3,6 +3,8 @@
 //! change of structure derives the rows again and replaces only those that differ; a token touches
 //! none of this, only its own text (`docs/chat.md` 5.4).
 
+mod derive;
+
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -14,14 +16,17 @@ use gpui_kit::{
     Pixels, Render, StyleRefinement, Styled as _, Subscription, Task, Window,
 };
 use koyo_agent::protocol::ids::{ItemId, RunId, ThreadId};
-use koyo_agent::protocol::methods::Catalog;
-use koyo_agent::protocol::model::{Delivered, Hunk, ItemBody, ItemStatus};
+use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities, ProviderStatus};
+use koyo_agent::protocol::model::{Hunk, ItemBody, ItemStatus};
 use koyo_agent::replica::Replica;
-use koyo_agent::timeline::{Row, RowId, RowKind, WorkFold, changed, rows};
+use koyo_agent::timeline::{Row, RowId, WorkFold, changed, rows};
 
+pub(super) use self::derive::can_go_back;
+use self::derive::{prompts, running_item, said};
+use super::catalog::capabilities_in;
 use super::output::{PatchColours, patch_colours};
 use super::queued::QueuedEdit;
-use super::rows::{Drawing, message_of};
+use super::rows::Drawing;
 use super::thread::ChatThread;
 use super::view::ChatViewEvent;
 use super::work::{patch_of, stands_alone};
@@ -33,10 +38,20 @@ use crate::theme::fonts::at_chat_size;
 /// How long a copy button says it copied.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
 
+/// Entities a [`Timeline`] reads from.
+pub(super) struct TimelineSource {
+    pub(super) providers: Entity<Vec<ProviderStatus>>,
+    pub(super) thread: Entity<ChatThread>,
+    pub(super) catalog: Entity<Catalog>,
+}
+
 pub(super) struct Timeline {
+    providers: Entity<Vec<ProviderStatus>>,
     pub(super) thread: Entity<ChatThread>,
     /// What the models are called.
     catalog: Entity<Catalog>,
+    /// Cached capabilities for this thread's provider so `render` never reads `providers`.
+    capabilities: ProviderCapabilities,
     pub(super) scroller: Entity<MessageScrollerState>,
     cwd: Rc<str>,
     /// Who an answer to what's asked is said to.
@@ -78,6 +93,7 @@ pub(super) struct Timeline {
     /// The queued message being changed where it shows.
     pub(super) queued_edit: Option<QueuedEdit>,
     _following: Subscription,
+    _providers: Subscription,
     _choosing: Subscription,
     #[cfg(test)]
     pub(super) renders: usize,
@@ -116,22 +132,30 @@ pub(super) fn tick_later<T: 'static>(
 
 impl Timeline {
     pub(super) fn new(
-        thread: Entity<ChatThread>,
-        catalog: Entity<Catalog>,
+        source: TimelineSource,
         scroller: Entity<MessageScrollerState>,
         cwd: Rc<str>,
         composer: FocusHandle,
         inset: Pixels,
         cx: &mut Context<Self>,
     ) -> Self {
+        let TimelineSource {
+            providers,
+            thread,
+            catalog,
+        } = source;
         let following = cx.observe(&thread, |timeline, _, cx| timeline.follow(cx));
+        let observing_providers =
+            cx.observe(&providers, |timeline, _, cx| timeline.sync_can_rewind(cx));
         let choosing = settings::on_change(cx, |timeline: &mut Self, cx| {
             timeline.verbosity_chosen(cx);
             timeline.layout_chosen(cx);
         });
         let mut timeline = Timeline {
+            providers,
             thread,
             catalog,
+            capabilities: ProviderCapabilities::all(),
             scroller,
             cwd,
             composer,
@@ -153,12 +177,28 @@ impl Timeline {
             inset,
             queued_edit: None,
             _following: following,
+            _providers: observing_providers,
             _choosing: choosing,
             #[cfg(test)]
             renders: 0,
         };
         timeline.follow(cx);
         timeline
+    }
+
+    fn sync_can_rewind(&mut self, cx: &mut Context<Self>) {
+        let capabilities = self
+            .thread
+            .read(cx)
+            .replica()
+            .map_or_else(ProviderCapabilities::all, |replica| {
+                capabilities_in(self.providers.read(cx), &replica.thread.provider)
+            });
+        let rewind_changed = self.capabilities.rewind != capabilities.rewind;
+        self.capabilities = capabilities;
+        if rewind_changed {
+            cx.notify();
+        }
     }
 
     /// Whether it keeps up with its thread: nothing's over it and the chat's in sight.
@@ -215,6 +255,13 @@ impl Timeline {
         self.prompts = Rc::new(prompts);
         self.colour(uncoloured, cx);
         self.follow_queued_edit(cx);
+        self.capabilities = self
+            .thread
+            .read(cx)
+            .replica()
+            .map_or_else(ProviderCapabilities::all, |replica| {
+                capabilities_in(self.providers.read(cx), &replica.thread.provider)
+            });
         cx.notify();
     }
 
@@ -423,7 +470,8 @@ impl Timeline {
             queued_edit: (self.queued_edit.as_ref())
                 .map(|edit| (edit.run.clone(), edit.text.clone())),
             composer: self.composer.clone(),
-            can_go_back: self.thread.read(cx).replica().is_some_and(can_go_back),
+            can_go_back: self.capabilities.rewind
+                && self.thread.read(cx).replica().is_some_and(can_go_back),
             inset: self.inset,
             p: theme::palette(cx),
         }
@@ -435,40 +483,4 @@ impl Timeline {
 fn layout(cx: &App) -> (u32, ChatWidth) {
     let chosen = settings::get(cx);
     (chosen.fonts.chat_size().to_bits(), chosen.chat_width)
-}
-
-/// Whether the host would let a chat go back: not a subagent's, nothing at work or waiting.
-pub(super) fn can_go_back(replica: &Replica) -> bool {
-    replica.thread.parent.is_none() && replica.live().is_none() && replica.queued().next().is_none()
-}
-
-/// The rows of `rows` that head a section: the person's messages, but those that joined a run
-/// someone else's prompt started, which is still what's answered.
-fn prompts(replica: &Replica, rows: &[Row]) -> Vec<usize> {
-    let heads = |row: &Row| {
-        message_of(&row.kind, replica).is_some_and(|(_, said)| said.delivered != Delivered::Steer)
-    };
-    (rows.iter().enumerate())
-        .filter(|(_, row)| heads(row))
-        .map(|(at, _)| at)
-        .collect()
-}
-
-/// The item the live row in `rows` shows, and its place among the replica's items.
-fn running_item(replica: &Replica, rows: &[Row]) -> Option<(ItemId, usize)> {
-    let item = rows.iter().rev().find_map(|row| match row.kind {
-        RowKind::Live { item } => item,
-        _ => None,
-    })?;
-    Some((replica.items.get(item)?.id.clone(), item))
-}
-
-/// What a person would copy of an item.
-fn said<'a>(replica: &'a Replica, id: &ItemId) -> Option<&'a str> {
-    let item = replica.items.iter().rev().find(|held| held.id == *id)?;
-    match &item.body {
-        ItemBody::UserMessage(message) => Some(&message.text),
-        ItemBody::Request(asked) => replica.plan(&asked.request_id),
-        body => body.text(),
-    }
 }

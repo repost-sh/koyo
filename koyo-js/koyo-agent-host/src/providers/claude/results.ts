@@ -5,7 +5,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import type { Failure, Usage } from "../../protocol/model";
-import type { Outcome } from "../provider";
+import { failureOf, type Outcome } from "../provider";
 
 /** What Claude Code holds back of a model's window before it compacts (pitfall 38). */
 const COMPACT_RESERVE = 33_000;
@@ -72,16 +72,16 @@ export function classify(result: SDKResultMessage, signs: Signs): Ending {
 
 function failure(result: SDKResultMessage, signs: Signs, status: number | null): Failure {
   if (signs.authFailed || status === 401) {
-    return { kind: "auth", message: SIGN_IN, retryAt: null };
+    return failureOf("auth", SIGN_IN);
   }
   const reason = result.terminal_reason;
   if (signs.limited !== null || status === 429 || (reason !== undefined && LIMITING.has(reason))) {
-    return { kind: "usage_limit", message: LIMITED, retryAt: signs.limited?.retryAt ?? null };
+    return failureOf("usage_limit", LIMITED, { retryAt: signs.limited?.retryAt ?? null });
   }
   if (signs.overloaded || status === 529) {
-    return { kind: "overloaded", message: OVERLOADED, retryAt: null };
+    return failureOf("overloaded", OVERLOADED);
   }
-  return { kind: "api", message: errorText(result), retryAt: null };
+  return failureOf("api", errorText(result));
 }
 
 /** What the result says went wrong, without the CLI's diagnostic lines. */

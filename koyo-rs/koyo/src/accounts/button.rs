@@ -4,7 +4,7 @@
 //! it, as the panel's bars are; and its press opens the panel over it. A view of its own, so a new
 //! reading redraws it and not the shell. With Koyo not managing the accounts, it's nothing.
 
-use super::model::View;
+use super::model::{Provider, View};
 use super::{Accounts, panel};
 use crate::ring::ring;
 use crate::theme;
@@ -28,13 +28,15 @@ impl AccountsButton {
 pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
     let p = theme::palette(cx);
     let now = super::now();
-    let active = view.active();
-    let used = active.and_then(|row| row.weekly()?.used(now));
+    let active = view
+        .active_for(Provider::Anthropic)
+        .or_else(|| view.active_for(Provider::Google));
+    let used = active.and_then(|row| row.primary_bar()?.used(now));
     let colour = panel::level(used, view.line(), p.text, p);
     let tip: SharedString = match (active, used) {
-        (Some(row), Some(used)) => format!("{}: {used:.0}% of the week used", row.email),
+        (Some(row), Some(used)) => format!("{}: {used:.0}% used", row.email),
         (Some(row), None) => row.email.to_string(),
-        (None, _) => "Claude accounts".to_owned(),
+        (None, _) => "Accounts".to_owned(),
     }
     .into();
     div()
@@ -59,7 +61,7 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
 impl Render for AccountsButton {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let accounts = self.accounts.read(cx);
-        if accounts.running.is_none() {
+        if accounts.running.is_none() && accounts.view.rows.is_empty() {
             return div().into_any_element();
         }
         accounts

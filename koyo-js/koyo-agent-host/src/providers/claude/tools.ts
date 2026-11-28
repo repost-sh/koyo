@@ -9,22 +9,22 @@ import { z } from "zod";
 import { PROGRESS_TOOL } from "../../progress/prompt";
 import { planLabel } from "../../progress/tool";
 import { Hunk, type ToolFamily } from "../../protocol/model";
-import type { ItemBody } from "../provider";
+import {
+  addedHunk,
+  bounded,
+  boundedPatch,
+  type Fields,
+  fieldsOf,
+  firstLine,
+  head,
+  type Json,
+  mcpParts,
+  splitLines,
+  tail,
+  text,
+  type ToolBody,
+} from "../shared/bounds";
 
-/** The most of a tool's input or output an item keeps. */
-const BOUND = 16 * 1024;
-/** The most of any one string of a tool's input an item keeps. */
-const FIELD_BOUND = 4 * 1024;
-
-export type ToolBody = Extract<ItemBody, { kind: "tool" }>;
-/** A tool's input as an item keeps it (`bounded`). */
-export type Json = ToolBody["payload"]["input"];
-
-/** A tool's input, by the names of its fields. */
-export type Fields = Readonly<Record<string, unknown>>;
-
-const AnyRecord = z.record(z.string(), z.unknown());
-const AnyJson = z.json();
 const Patched: z.ZodType<Pick<FileEditOutput, "structuredPatch">> = z.object({
   structuredPatch: z.array(Hunk),
 });
@@ -78,25 +78,6 @@ export function family(name: string): ToolFamily {
       return name.startsWith("mcp__") ? "mcp" : "other";
     }
   }
-}
-
-/** An MCP tool's server and its own name, from `mcp__<server>__<tool>`. */
-export function mcpParts(name: string): { server: string; tool: string } | undefined {
-  const match = /^mcp__(.+?)__(.+)$/u.exec(name);
-  const [, server, tool] = match ?? [];
-  return server === undefined || tool === undefined ? undefined : { server, tool };
-}
-
-/** A tool's input as fields; anything but an object has none. */
-export function fieldsOf(input: unknown): Fields {
-  const parsed = AnyRecord.safeParse(input);
-  return parsed.success ? parsed.data : {};
-}
-
-/** The text in field `name`, when it holds text. */
-export function text(fields: Fields, name: string): string | undefined {
-  const value = fields[name];
-  return typeof value === "string" ? value : undefined;
 }
 
 /** The file a call reads or changes, a notebook's included. */
@@ -213,40 +194,9 @@ function patchOf(structured: unknown): Hunk[] | null {
   const created = Created.safeParse(structured);
   const { structuredPatch } = patched.data;
   const isNew = structuredPatch.length === 0 && created.success && created.data.content !== "";
-  return boundedPatch(isNew ? [added(created.data.content)] : structuredPatch);
-}
-
-/** A new file's lines as one hunk of added lines; a newline it ends with starts no line. */
-function added(content: string): Hunk {
-  const lines = content.split("\n");
-  if (lines.at(-1) === "") {
-    lines.pop();
-  }
-  return {
-    oldStart: 0,
-    oldLines: 0,
-    newStart: 1,
-    newLines: lines.length,
-    lines: lines.map((line) => `+${line}`),
-  };
-}
-
-/** A patch as an item keeps it: whole lines up to the bound, then `…` where it was cut. */
-export function boundedPatch(hunks: readonly Hunk[]): Hunk[] {
-  const kept: Hunk[] = [];
-  let room = BOUND;
-  for (const hunk of hunks) {
-    const lines: string[] = [];
-    for (const line of hunk.lines) {
-      room -= line.length + 1;
-      if (room < 0) {
-        return [...kept, { ...hunk, lines: [...lines, " …"] }];
-      }
-      lines.push(line);
-    }
-    kept.push(hunk);
-  }
-  return kept;
+  return isNew
+    ? [addedHunk(splitLines(created.data.content))]
+    : boundedPatch(structuredPatch);
 }
 
 /** A command's exit code: 0 when it ran well, else the code its result names, if any. */
@@ -295,42 +245,4 @@ export function change(name: string, fields: Fields): string[] | null {
       return null;
     }
   }
-}
-
-/** The end of `printed`, at most `BOUND` long: what a tool printed last matters most. */
-function tail(printed: string): string {
-  return printed.length > BOUND ? `…${printed.slice(-BOUND)}` : printed;
-}
-
-/** The start of `value`, at most `limit` long. */
-export function head(value: string, limit: number = BOUND): string {
-  return value.length > limit ? `${value.slice(0, limit)}…` : value;
-}
-
-/** `input` in the JSON an item keeps: long strings cut, and the whole cut if still too long. */
-export function bounded(input: unknown): Json {
-  const parsed = AnyJson.safeParse(input);
-  if (!parsed.success) {
-    return null;
-  }
-  const shortened = shorten(parsed.data);
-  const written = JSON.stringify(shortened);
-  return written.length > BOUND ? head(written) : shortened;
-}
-
-function shorten(value: Json): Json {
-  if (typeof value === "string") {
-    return head(value, FIELD_BOUND);
-  }
-  if (Array.isArray(value)) {
-    return value.map(shorten);
-  }
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, shorten(each)]));
-  }
-  return value;
-}
-
-function firstLine(value: string): string {
-  return head(value.split("\n")[0] ?? "", 200);
 }

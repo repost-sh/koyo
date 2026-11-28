@@ -33,6 +33,7 @@ export function accountLimits(info: SDKRateLimitInfo): AccountLimits {
   const windows = parsed.success ? parsed.data : {};
   const utilization = info.utilization;
   return {
+    provider: "claude",
     status: info.status,
     window: info.rateLimitType ?? null,
     utilization: utilization !== undefined && utilization >= 0 ? utilization : null,

@@ -1,0 +1,318 @@
+import { errorMessage, log } from "../../log";
+import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
+import type { ProviderId } from "../../protocol/model";
+import { HostError } from "../../protocol/wire";
+import {
+  type Capabilities,
+  type Config,
+  type FileChanges,
+  type Provider,
+  type ProviderReport,
+  providerReport,
+  type ProviderSession,
+  type SessionSink,
+  type SessionSpec,
+} from "../provider";
+import {
+  type Env,
+  isExecutable,
+  loginEnvironment,
+  Versions,
+} from "../shared/environment";
+import { catalogFromAcp } from "./mapping";
+import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
+import type { AcpTransport } from "./rpc";
+import type { AcpMcpServer, Meta } from "./schema";
+import { type AcpLaunch, AcpSession, type AcpSessionDeps } from "./session";
+
+const EMPTY_CATALOG: Catalog = { models: [], commands: [], defaultMode: null, defaultModel: null };
+const DEFAULT_STOP_MS = 10_000;
+const sharedVersions = new Versions();
+
+type CatalogBody = Omit<Catalog, "commands">;
+
+/** External dependencies injectable into any `AcpProvider` for unit tests or host sharing. */
+export interface AcpProviderDeps {
+  readonly environment?: () => Promise<Env>;
+  readonly find?: (setting: string | null, env: Env) => string | undefined;
+  readonly version?: (executable: string, env: Env) => Promise<string | null>;
+  readonly transport?: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
+  readonly stopMs?: number;
+}
+
+/** Vendor-specific hooks and metadata defining an ACP-backed `Provider`. */
+export interface AcpProviderSpec {
+  readonly id: ProviderId;
+  readonly name: string;
+  readonly capabilities: Capabilities;
+  readonly installCommand: string;
+  readonly signInCommand: string;
+  readonly missingLaunchMessage: string;
+  readonly suspendedUrl: string | null;
+  readonly defaultFind: (setting: string | null, env: Env) => string | undefined;
+  readonly configPath: (config: Config) => string | null;
+  readonly args: () => readonly string[];
+  readonly authMethodId?: () => string | null;
+  readonly onConfig?: (config: Config) => boolean;
+  readonly cacheScope?: () => string;
+  readonly prepare?: (env: Env) => Promise<void>;
+  readonly onMeta?: (meta: Meta) => void;
+  readonly account?: () => ProviderStatus["account"];
+  readonly readyMessage?: (version: string | null) => string | null;
+  readonly sessionHooks?: Pick<
+    AcpSessionDeps,
+    "supportsSteering" | "sessionMeta" | "extractLimits" | "isInteraction" | "optionWarning"
+  >;
+}
+
+interface FoundBin {
+  readonly executable: string;
+  readonly env: Env;
+}
+
+/** Builds the stdio `koyo mcp` server entry when Koyo tools are enabled for `spec`. */
+export function koyoMcpServers(spec: SessionSpec): AcpMcpServer[] {
+  if (spec.koyoTools === null) {
+    return [];
+  }
+  return [{
+    name: "koyo",
+    command: spec.koyoTools,
+    args: ["mcp"],
+    env: [{ name: "KOYO_CHAT", value: spec.threadId }],
+  }];
+}
+
+/** Shared `Provider` implementation for ACP v1 CLIs (`agy acp`, `gemini --acp`). */
+export class AcpProvider implements Provider {
+  readonly id: ProviderId;
+  readonly capabilities: Capabilities;
+  readonly clientMintsSessionId = false;
+
+  readonly #spec: AcpProviderSpec;
+  readonly #envFn: () => Promise<Env>;
+  readonly #findFn: (setting: string | null, env: Env) => string | undefined;
+  readonly #customFind: boolean;
+  readonly #versionFn: (executable: string, env: Env) => Promise<string | null>;
+  readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
+  readonly #stopMs: number;
+  readonly #probes = new AcpProbeCache();
+  readonly #catalogs = new Map<string, CatalogBody>();
+  readonly #commands = new Map<string, Command[]>();
+  #env: Promise<Env> | undefined;
+  #path: string | null = null;
+  #cachedExecutable: string | undefined;
+
+  constructor(spec: AcpProviderSpec, deps: AcpProviderDeps = {}) {
+    this.id = spec.id;
+    this.capabilities = spec.capabilities;
+    this.#spec = spec;
+    this.#envFn = deps.environment ?? loginEnvironment;
+    this.#customFind = deps.find !== undefined;
+    this.#findFn = deps.find ?? spec.defaultFind;
+    this.#versionFn = deps.version ?? (async (exe, env) => await sharedVersions.of(exe, env));
+    this.#transport = deps.transport;
+    this.#stopMs = deps.stopMs ?? DEFAULT_STOP_MS;
+  }
+
+  setConfig(config: Config): void {
+    const nextPath = this.#spec.configPath(config);
+    const pathChanged = this.#path !== nextPath;
+    const extraChanged = this.#spec.onConfig?.(config) === true;
+    this.#path = nextPath;
+    if (pathChanged || extraChanged) {
+      this.#cachedExecutable = undefined;
+      this.#probes.clear();
+      this.#catalogs.clear();
+      this.#commands.clear();
+    }
+  }
+
+  async status(refresh: boolean): Promise<ProviderReport> {
+    const found = await this.#find(refresh);
+    if (found === undefined) {
+      return this.#report("missing", { message: `${this.#spec.name} isn't installed.` });
+    }
+    try {
+      const outcome = await this.#probe(found, process.cwd(), refresh);
+      return await this.#reportOf(found, outcome);
+    } catch (error) {
+      log.warn(`${this.#spec.name} status couldn't be read`, error);
+      return this.#report("error", {
+        executable: found.executable,
+        version: await this.#versionFn(found.executable, found.env),
+        authMethod: this.#spec.authMethodId?.() ?? null,
+        message: errorMessage(error),
+      });
+    }
+  }
+
+  async catalog(cwd: string, withCommands = true): Promise<Catalog> {
+    const cached = this.#catalogs.get(cwd);
+    if (cached !== undefined && (!withCommands || this.#commands.has(cwd))) {
+      return { ...cached, commands: this.#commands.get(cwd) ?? [] };
+    }
+    const found = await this.#find(false);
+    if (found === undefined) {
+      return EMPTY_CATALOG;
+    }
+    const key = this.#cacheKey(found);
+    if (this.#probes.isSignedOut(key)) {
+      return EMPTY_CATALOG;
+    }
+    const outcome = await this.#probe(found, cwd, withCommands && !this.#commands.has(cwd));
+    if (outcome.kind === "signed_out") {
+      return EMPTY_CATALOG;
+    }
+    const { commands: _ignored, ...body } = catalogFromAcp({
+      configOptions: outcome.session.configOptions,
+      legacyModels: outcome.session.models,
+    });
+    this.#catalogs.set(cwd, body);
+    return { ...body, commands: this.#commands.get(cwd) ?? outcome.commands };
+  }
+
+  open(spec: SessionSpec, sink: SessionSink): ProviderSession {
+    return new AcpSession(spec, sink, {
+      providerId: this.id,
+      providerName: this.#spec.name,
+      suspendedUrl: this.#spec.suspendedUrl,
+      stopMs: this.#stopMs,
+      launch: async (opening) => await this.#launchForSession(opening),
+      ...this.#spec.sessionHooks,
+      onCatalog: (cwd, catalog) => {
+        const { commands: _ignored, ...body } = catalog;
+        this.#catalogs.set(cwd, body);
+      },
+      onCommands: (cwd, commands) => {
+        this.#commands.set(cwd, commands);
+      },
+      ...(this.#spec.onMeta === undefined ? {} : { onMeta: this.#spec.onMeta }),
+    });
+  }
+
+  async entryBefore(): Promise<string | null> {
+    return await Promise.reject(this.#unsupported("rewinding conversations"));
+  }
+
+  async filesAt(): Promise<FileChanges | null> {
+    return await Promise.reject(this.#unsupported("restoring files"));
+  }
+
+  async restoreFiles(): Promise<void> {
+    await Promise.reject(this.#unsupported("restoring files"));
+  }
+
+  async title(): Promise<string | undefined> {
+    await Promise.resolve();
+    return undefined;
+  }
+
+  async #environment(): Promise<Env> {
+    this.#env ??= this.#envFn();
+    return await this.#env;
+  }
+
+  async #find(refresh: boolean): Promise<FoundBin | undefined> {
+    const env = await this.#environment();
+    if (!refresh && this.#cachedExecutable !== undefined) {
+      if (this.#customFind || isExecutable(this.#cachedExecutable)) {
+        return { executable: this.#cachedExecutable, env };
+      }
+      this.#cachedExecutable = undefined;
+    }
+    const executable = this.#findFn(this.#path, env);
+    this.#cachedExecutable = executable;
+    return executable === undefined ? undefined : { executable, env };
+  }
+
+  #cacheKey(found: FoundBin): string {
+    const scope = this.#spec.cacheScope?.() ?? "";
+    return `${found.executable}\0${scope}`;
+  }
+
+  async #probe(found: FoundBin, cwd: string, refresh: boolean): Promise<AcpProbeOutcome> {
+    return await this.#probes.get(
+      this.#cacheKey(found),
+      cwd,
+      refresh,
+      async () => await this.#runProbe(found, cwd),
+    );
+  }
+
+  async #runProbe(found: FoundBin, cwd: string): Promise<AcpProbeOutcome> {
+    const launch = await this.#buildLaunch(found, cwd, []);
+    const outcome = await probeAcp(launch, cwd, {
+      label: this.#spec.name,
+      onMeta: this.#spec.onMeta,
+    });
+    if (outcome.kind === "ready") {
+      this.#commands.set(cwd, outcome.commands);
+    }
+    return outcome;
+  }
+
+  async #launchForSession(spec: SessionSpec): Promise<AcpLaunch> {
+    const found = await this.#find(false);
+    if (found === undefined) {
+      throw new Error(this.#spec.missingLaunchMessage);
+    }
+    return await this.#buildLaunch(found, spec.cwd, koyoMcpServers(spec));
+  }
+
+  async #buildLaunch(
+    found: FoundBin,
+    cwd: string,
+    mcpServers: readonly AcpMcpServer[],
+  ): Promise<AcpLaunch> {
+    await this.#spec.prepare?.(found.env);
+    const base: AcpLaunch = {
+      command: found.executable,
+      args: this.#spec.args(),
+      env: found.env,
+      authMethodId: this.#spec.authMethodId?.() ?? null,
+      mcpServers,
+    };
+    const factory = this.#transport;
+    return factory === undefined ? base : { ...base, transport: () => factory(base, cwd) };
+  }
+
+  async #reportOf(found: FoundBin, outcome: AcpProbeOutcome): Promise<ProviderReport> {
+    const version = outcome.init.agentInfo?.version
+      ?? await this.#versionFn(found.executable, found.env);
+    const authMethod = this.#spec.authMethodId?.() ?? outcome.init.authMethods?.[0]?.id ?? null;
+    if (outcome.kind === "signed_out") {
+      return this.#report("signed_out", {
+        executable: found.executable,
+        version,
+        authMethod,
+        message: `Sign in to ${this.#spec.name}.`,
+      });
+    }
+    return this.#report("ready", {
+      executable: found.executable,
+      version,
+      account: this.#spec.account?.() ?? null,
+      authMethod,
+      message: this.#spec.readyMessage?.(version) ?? null,
+    });
+  }
+
+  #report(
+    state: ProviderReport["state"],
+    fields: Partial<Omit<ProviderReport, "provider" | "name" | "state">>,
+  ): ProviderReport {
+    return providerReport({
+      provider: this.id,
+      name: this.#spec.name,
+      state,
+      installCommand: this.#spec.installCommand,
+      signInCommand: this.#spec.signInCommand,
+      ...fields,
+    });
+  }
+
+  #unsupported(action: string): HostError {
+    return new HostError("conflict", `${this.#spec.name} doesn't support ${action}.`);
+  }
+}

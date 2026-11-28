@@ -1,6 +1,7 @@
 import type { RunId } from "../../src/protocol/ids";
 import type { Thread } from "../../src/protocol/model";
 import { FakeProvider } from "../../src/providers/fake";
+import type { Capabilities } from "../../src/providers/provider";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
 import { prompt } from "./actor";
@@ -16,9 +17,9 @@ export interface Chat {
 }
 
 /** A chat in `cwd`. */
-export function chat(cwd = "/work"): Chat {
+export function chat(cwd = "/work", capabilities: Partial<Capabilities> = {}): Chat {
   const store = Store.open(":memory:");
-  const provider = new FakeProvider();
+  const provider = new FakeProvider({ capabilities });
   const threads = new Threads({
     store,
     providers: [provider],

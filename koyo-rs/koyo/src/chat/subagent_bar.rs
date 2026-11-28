@@ -138,13 +138,17 @@ impl Render for SubagentBar {
         let p = theme::palette(cx);
         let keyed = ElementId::NamedInteger("chat-subagent-glass".into(), cx.entity_id().as_u64());
         let on_glass = liquid::backdrop(keyed, px(18.), window, cx);
-        let running = (self.thread.read(cx).replica())
-            .and_then(Replica::live)
-            .is_some();
+        let (badge, running, stoppable) = {
+            let replica = self.thread.read(cx).replica();
+            let provider = replica.map_or(crate::providers::CLAUDE, |r| r.thread.provider.as_str());
+            let running = replica.and_then(Replica::live).is_some();
+            let run = replica.and_then(|replica| replica.runs.last());
+            let item_status = run.map_or(ItemStatus::Running, how_it_is);
+            let stoppable =
+                run.is_some_and(|run| run.status.is_live() && run.status != RunStatus::Stopping);
+            (avatar(provider, item_status, p), running, stoppable)
+        };
         self.ticking = tick_later(running, window, cx);
-        let run = (self.thread.read(cx).replica()).and_then(|replica| replica.runs.last());
-        let stoppable =
-            run.is_some_and(|run| run.status.is_live() && run.status != RunStatus::Stopping);
         let surface = div()
             .relative()
             .w_full()
@@ -156,7 +160,7 @@ impl Render for SubagentBar {
             .rounded(px(18.))
             .occlude();
         let surface = liquid::floating(surface, on_glass, p)
-            .child(avatar(run.map_or(ItemStatus::Running, how_it_is), p))
+            .child(badge)
             .child(self.words(p, cx))
             .when(stoppable, |bar| {
                 bar.child(

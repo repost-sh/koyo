@@ -3,13 +3,8 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import {
-  candidates,
-  findClaude,
-  loginEnvironment,
-  parseEnv,
-  Versions,
-} from "../../src/providers/claude/environment";
+import { candidates, findClaude } from "../../src/providers/claude/environment";
+import { loginEnvironment, parseEnv, Versions } from "../../src/providers/shared/environment";
 import { removeScratch, scratch } from "../support/scratch";
 
 afterEach(removeScratch);

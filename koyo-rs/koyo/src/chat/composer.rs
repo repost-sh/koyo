@@ -17,8 +17,9 @@ mod draft;
 mod effort;
 mod footer;
 mod markdown;
-mod missing;
 mod model_menu;
+mod notes;
+mod provider;
 mod question;
 mod sending;
 mod suggest;
@@ -36,18 +37,17 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::base::{ElementExt as _, TextViewDefaults};
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyContext, MouseButton,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
+    App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, KeyContext, MouseButton, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
 #[cfg(test)]
 use koyo_agent::protocol::ids::RequestId;
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::Catalog;
+use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities};
 #[cfg(test)]
 use koyo_agent::protocol::methods::UpdateParams;
 use koyo_agent::protocol::model::Prompt;
@@ -59,6 +59,7 @@ use self::activity::{Activity, Placement};
 use self::asked::Asked;
 use self::attach::Attached;
 use self::footer::{COMPOSER, ROOM_FOR_LABELS, labels_fitting};
+use self::notes::SetupNote;
 use self::suggest::{SUGGESTING, Suggestions};
 use self::turn::{RECALLING, STOPPABLE, Turn};
 use super::chosen::Settings;
@@ -67,9 +68,8 @@ use super::thread::ChatThread;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
 use crate::native::liquid;
-use crate::shell::glass;
 use crate::theme::fonts::at_chat_size;
-use crate::theme::{self, Palette};
+use crate::theme;
 
 /// How round the composer's corners are, its glass's and its edge's.
 const RADIUS: f32 = 18.;
@@ -90,12 +90,20 @@ pub(super) enum ComposerEvent {
     Sent,
     /// The first send made the chat's thread, which the composer now sends to.
     Created(Entity<ChatThread>, ThreadId),
+    /// The chat's provider changed before first send, or when opened from its thread.
+    ProviderChanged(String),
 }
 
 pub(super) struct ChatComposer {
     chats: Entity<Chats>,
     /// What the chat can choose from.
     pub(super) catalog: Entity<Catalog>,
+    /// Warm catalogs for ready providers while this is still a new chat.
+    ready_catalogs: Vec<(String, Entity<Catalog>)>,
+    /// Cached capabilities of the active provider so `render()` reads no host entity.
+    capabilities: ProviderCapabilities,
+    /// Cached setup banner for the active provider so `render()` reads no host entity.
+    setup_note: Option<SetupNote>,
     cwd: PathBuf,
     /// Where the chat is, as it says when it's empty: "koyo / main".
     place: SharedString,
@@ -151,6 +159,7 @@ pub(super) struct ChatComposer {
     secondary_held: bool,
     /// How many of the footer's chips say what they are, as wide as it is.
     labels: usize,
+    _catalog: Subscription,
     _subscriptions: Vec<Subscription>,
     #[cfg(test)]
     pub(super) renders: usize,
@@ -173,56 +182,32 @@ impl EventEmitter<ComposerEvent> for ChatComposer {}
 impl ChatComposer {
     pub(super) fn new(
         chats: Entity<Chats>,
-        catalog: Entity<Catalog>,
         cwd: PathBuf,
         place: SharedString,
+        provider: String,
         thread: Option<Entity<ChatThread>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let catalog = chats.update(cx, |chats, cx| chats.catalog(&provider, &cwd, cx));
+        let initial_placeholder = Asked::Nothing.placeholder(&provider);
         let text = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 12)
                 .submit_on_enter(true)
-                .placeholder(Asked::Nothing.placeholder())
+                .placeholder(initial_placeholder)
         });
-        let subscriptions = vec![
-            cx.subscribe_in(&text, window, |this, _, event, window, cx| match event {
-                InputEvent::PressEnter {
-                    secondary: true,
-                    shift: false,
-                } => this.queue(window, cx),
-                InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
-                _ => {}
-            }),
-            cx.observe(&chats, |this, chats, cx| {
-                let connection = chats.read(cx).connection().clone();
-                if this.connection != connection {
-                    this.connection = connection;
-                    cx.notify();
-                }
-            }),
-            cx.observe(&catalog, |this, _, cx| {
-                this.model_menu.close(cx);
-                this.effort_menu.close(cx);
-                this.search(cx);
-                cx.notify();
-            }),
-            cx.observe(&text, |this, _, cx| {
-                this.style_text(cx);
-                this.follow_text(cx);
-                this.keep_draft(cx);
-            }),
-            cx.observe_global::<TextViewDefaults>(Self::restyle),
-            cx.observe_self(|this, cx| this.keep_draft(cx)),
-            cx.on_release(|this: &mut Self, cx| this.let_go(cx)),
-        ];
+        let _catalog = Self::observe_catalog(&catalog, cx);
+        let subscriptions = Self::subscriptions(&text, &chats, window, cx);
         let connection = chats.read(cx).connection().clone();
         let placement = Rc::new(Placement::default());
         let activity = cx.new(|cx| Activity::new(placement.clone(), cx));
         let mut composer = ChatComposer {
             chats,
             catalog,
+            ready_catalogs: Vec::new(),
+            capabilities: ProviderCapabilities::all(),
+            setup_note: None,
             cwd,
             place,
             thread: None,
@@ -233,7 +218,7 @@ impl ChatComposer {
             failed: None,
             connection,
             asked: Asked::Nothing,
-            settings: Settings::default(),
+            settings: Settings::for_provider(provider),
             context: None,
             model_menu: Trigger::new(("chat-model-menu", cx.entity_id().as_u64())),
             effort_menu: Trigger::new(("chat-effort-menu", cx.entity_id().as_u64())),
@@ -253,6 +238,7 @@ impl ChatComposer {
             can_force: false,
             secondary_held: false,
             labels: ROOM_FOR_LABELS.len(),
+            _catalog,
             _subscriptions: subscriptions,
             #[cfg(test)]
             renders: 0,
@@ -265,11 +251,57 @@ impl ChatComposer {
             #[cfg(test)]
             asked_host: Vec::new(),
         };
+        composer.sync_provider_state(cx);
         if let Some(thread) = thread {
             composer.send_to_thread(thread, window, cx);
+        } else {
+            composer.warm_catalogs(window, cx);
         }
         composer.bring_back_draft(window, cx);
         composer
+    }
+
+    fn subscriptions(
+        text: &Entity<TextareaState>,
+        chats: &Entity<Chats>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Subscription> {
+        let providers = chats.read(cx).providers_entity().clone();
+        vec![
+            cx.subscribe_in(text, window, |this, _, event, window, cx| match event {
+                InputEvent::PressEnter {
+                    secondary: true,
+                    shift: false,
+                } => this.queue(window, cx),
+                InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+                _ => {}
+            }),
+            cx.observe(chats, |this, chats, cx| {
+                let connection = chats.read(cx).connection().clone();
+                if this.connection != connection {
+                    this.connection = connection;
+                    cx.notify();
+                }
+            }),
+            cx.observe_in(&providers, window, |this, _, window, cx| {
+                if this.thread.is_none() {
+                    this.warm_catalogs(window, cx);
+                }
+                if this.sync_provider_state(cx) {
+                    this.search(cx);
+                    cx.notify();
+                }
+            }),
+            cx.observe(text, |this, _, cx| {
+                this.style_text(cx);
+                this.follow_text(cx);
+                this.keep_draft(cx);
+            }),
+            cx.observe_global::<TextViewDefaults>(Self::restyle),
+            cx.observe_self(|this, cx| this.keep_draft(cx)),
+            cx.on_release(|this: &mut Self, cx| this.let_go(cx)),
+        ]
     }
 
     /// From now on what's sent goes to `thread`.
@@ -279,6 +311,7 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ready_catalogs.clear();
         self._subscriptions
             .push(cx.observe_in(&thread, window, |this, _, window, cx| {
                 this.thread_changed(window, cx);
@@ -297,11 +330,30 @@ impl ChatComposer {
         let turn = replica.map_or_else(Turn::default, Turn::of);
         let working = replica.is_some_and(|replica| replica.work().any());
         let asking = replica.and_then(Replica::asking);
-        if self.asked.request() != asking.map(|asked| &asked.id) {
-            self.asked = asking.map_or(Asked::Nothing, Asked::of);
-            let placeholder = self.asked.placeholder();
-            self.text
-                .update(cx, |text, cx| text.set_placeholder(placeholder, window, cx));
+        let next_asked = (self.asked.request() != asking.map(|asked| &asked.id))
+            .then(|| asking.map_or(Asked::Nothing, Asked::of));
+        let mut provider_changed = false;
+        if let Some(settings) = settings.filter(|settings| *settings != self.settings) {
+            let switched = settings.provider != self.settings.provider;
+            if settings.model != self.settings.model {
+                self.effort_menu.close(cx);
+            }
+            self.settings = settings;
+            if switched {
+                let provider = self.settings.provider.clone();
+                self.switch_catalog(&provider, cx);
+                self.sync_provider_state(cx);
+                cx.emit(ComposerEvent::ProviderChanged(provider));
+                provider_changed = true;
+            }
+            cx.notify();
+        }
+        if let Some(next_asked) = next_asked {
+            self.asked = next_asked;
+            self.update_placeholder(window, cx);
+            cx.notify();
+        } else if provider_changed {
+            self.update_placeholder(window, cx);
             cx.notify();
         }
         if self.failed != failed {
@@ -312,13 +364,6 @@ impl ChatComposer {
         if self.activity.read(cx).working() != working {
             (self.activity).update(cx, |activity, cx| activity.set_working(working, cx));
         }
-        if let Some(settings) = settings.filter(|settings| *settings != self.settings) {
-            if settings.model != self.settings.model {
-                self.effort_menu.close(cx);
-            }
-            self.settings = settings;
-            cx.notify();
-        }
         if self.context != context {
             self.context = context;
             cx.notify();
@@ -328,44 +373,6 @@ impl ChatComposer {
     /// Whether nothing's been said here yet, nor is on its way.
     pub(super) fn is_new(&self) -> bool {
         self.thread.is_none() && !self.creating
-    }
-
-    /// What's in the way: why the last send failed, why the chat can't be shown, or how things
-    /// are with the host.
-    fn note(&self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (text, restart): (SharedString, bool) =
-            match (&self.error, &self.failed, &self.connection) {
-                (Some(error), _, _) => (error.clone(), false),
-                (None, Some(failed), _) => (failed.clone(), false),
-                (None, None, Connection::Failed(why)) => (why.clone(), false),
-                (None, None, Connection::OtherBuild) => (
-                    "Chats are running on another build of Koyo. Restart them to use this one; \
-                 running turns stop."
-                        .into(),
-                    true,
-                ),
-                _ => return None,
-            };
-        let row = div()
-            .pb_2()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_sm()
-            .text_color(p.danger)
-            .debug_selector(|| "chat-note".to_owned())
-            .child(div().min_w_0().child(text))
-            .when(restart, |row| {
-                row.child(
-                    glass("chat-restart-host", p.text, cx)
-                        .small()
-                        .label("Restart chats")
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.chats.update(cx, Chats::replace_host);
-                        })),
-                )
-            });
-        Some(row.into_any_element())
     }
 }
 
@@ -385,6 +392,7 @@ impl Render for ChatComposer {
         let p = theme::palette(cx);
         let keyed = ElementId::NamedInteger("chat-composer-glass".into(), cx.entity_id().as_u64());
         let on_glass = liquid::backdrop(keyed, px(RADIUS), window, cx);
+        let typed = self.text.read(cx).value();
         let surface = div()
             .relative()
             .w_full()
@@ -398,9 +406,7 @@ impl Render for ChatComposer {
             .debug_selector(|| "chat-composer".to_owned())
             .children(crate::marks::mark("chat-composer"))
             .occlude();
-        let typed = self.text.read(cx).value();
-        let surface = crate::chat_backdrop::floating(surface, on_glass, p, cx);
-        let surface = Self::takes_drops(surface, p, cx)
+        let surface = Self::takes_drops(crate::chat_backdrop::floating(surface, on_glass, p, cx), p, cx)
             .children(self.drawer(&typed, p, cx))
             .children(self.held_queue(p, cx))
             .children(self.tiles(p, cx))
@@ -421,19 +427,7 @@ impl Render for ChatComposer {
             .w_full()
             .child(surface)
             .on_prepaint(move |bounds, _, _| placement.glass_at(bounds));
-        let mut keys = KeyContext::default();
-        keys.add(COMPOSER);
-        if self.suggesting() {
-            keys.add(SUGGESTING);
-        } else if typed.is_empty() {
-            keys.add(RECALLING);
-            if let Some(answering) = self.asked.key_context() {
-                keys.add(answering);
-            }
-            if self.turn.is_on() {
-                keys.add(STOPPABLE);
-            }
-        }
+        let keys = self.key_context(&typed);
         let composer = cx.weak_entity();
         let labels = self.labels;
         let placement = self.placement.clone();
@@ -459,7 +453,7 @@ impl Render for ChatComposer {
                                 .child(format!("Chat in {}", self.place)),
                         )
                     })
-                    .children(self.claude_missing_note(p, cx))
+                    .children(self.provider_setup_note(p, cx))
                     .children(self.note(p, cx)),
             )
             .child(surface)
@@ -468,15 +462,32 @@ impl Render for ChatComposer {
                 let fitting = labels_fitting(bounds.size.width);
                 if fitting != labels {
                     cx.defer(move |cx| {
-                        composer
-                            .update(cx, |composer, cx| {
-                                composer.labels = fitting;
-                                cx.notify();
-                            })
-                            .ok();
+                        let _ = composer.update(cx, |composer, cx| {
+                            composer.labels = fitting;
+                            cx.notify();
+                        });
                     });
                 }
             })
+    }
+}
+
+impl ChatComposer {
+    fn key_context(&self, typed: &str) -> KeyContext {
+        let mut keys = KeyContext::default();
+        keys.add(COMPOSER);
+        if self.suggesting() {
+            keys.add(SUGGESTING);
+        } else if typed.is_empty() {
+            keys.add(RECALLING);
+            if let Some(answering) = self.asked.key_context() {
+                keys.add(answering);
+            }
+            if self.turn.is_on() {
+                keys.add(STOPPABLE);
+            }
+        }
+        keys
     }
 }
 

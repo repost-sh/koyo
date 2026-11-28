@@ -45,9 +45,9 @@ use koyo_agent::client::{self, ClientError};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::{RequestId, RunId, ThreadId};
 use koyo_agent::protocol::methods::{
-    Catalog, Delivery, Empty, HistoryParams, Method, OpenParams, RequestsRespond, RespondParams,
-    Rows, SendParams, Sent, StopParams, ThreadParams, ThreadsClose, ThreadsHistory, ThreadsOpen,
-    ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
+    Catalog, Delivery, Empty, HistoryParams, Method, OpenParams, ProviderStatus, RequestsRespond,
+    RespondParams, Rows, SendParams, Sent, StopParams, ThreadParams, ThreadsClose, ThreadsHistory,
+    ThreadsOpen, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
 use koyo_agent::protocol::model::{Prompt, Thread, ThreadSummary};
 use koyo_agent::protocol::requests::Response;
@@ -110,10 +110,10 @@ pub struct Chats {
     checkouts: HashMap<PathBuf, status::CheckoutActivity>,
     /// The threads open with the host, for as long as anything shows them.
     threads: HashMap<ThreadId, WeakEntity<ChatThread>>,
-    /// What each checkout a tab shows can choose from.
-    catalogs: HashMap<PathBuf, WeakEntity<Catalog>>,
-    /// Whether the host found no Claude Code to run chats on.
-    claude_missing: Entity<bool>,
+    /// What each checkout a tab shows can choose from, keyed by `(provider, cwd)`.
+    catalogs: HashMap<(String, PathBuf), WeakEntity<Catalog>>,
+    /// The latest status reported by the host for every registered provider.
+    providers: Entity<Vec<ProviderStatus>>,
     connection: Connection,
     /// The threads that had tabs when the app last ran and have none yet, from the host's first
     /// list in this run: `None` until it comes. Later lists and summaries bring none back, so a
@@ -124,6 +124,7 @@ pub struct Chats {
     /// Koyo's settings as the client last kept them, which every connection tells the host first.
     told_config: Option<koyo_agent::protocol::methods::Config>,
     _settings: Subscription,
+    _accounts: Option<Subscription>,
     /// The loop over what the host says.
     _following: Option<Task<()>>,
 }
@@ -151,18 +152,25 @@ impl Chats {
             None => Connection::Failed("Koyo's agent host isn't installed.".into()),
         };
         let _following = client.as_ref().map(|client| follow(client, cx));
+        let _accounts = crate::accounts::try_accounts(cx).map(|entity| {
+            cx.subscribe(
+                &entity,
+                |this, _, _: &crate::accounts::AntigravityProfileChanged, cx| this.tell_config(cx),
+            )
+        });
         let mut chats = Chats {
             client,
             summaries: HashMap::new(),
             checkouts: HashMap::new(),
             threads: HashMap::new(),
             catalogs: HashMap::new(),
-            claude_missing: cx.new(|_| false),
+            providers: cx.new(|_| Vec::new()),
             connection,
             to_restore: None,
             connecting: None,
             told_config: None,
             _settings: settings::on_change(cx, Self::tell_config),
+            _accounts,
             _following,
         };
         chats.tell_config(cx);

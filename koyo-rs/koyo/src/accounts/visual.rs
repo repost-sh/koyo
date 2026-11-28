@@ -153,6 +153,7 @@ fn window(label: &str, percent: Option<f64>, resets_in: f64, now: f64) -> Bar {
         percent,
         resets_at: Some(now + resets_in),
         pace: Some((1. - resets_in / WEEKLY_PERIOD_S) * 100.),
+        period_s: WEEKLY_PERIOD_S,
     }
 }
 

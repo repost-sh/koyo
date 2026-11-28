@@ -299,6 +299,7 @@ describe("notices", () => {
       {
         type: "limits",
         limits: {
+          provider: "claude",
           status: "allowed_warning",
           window: "seven_day",
           utilization: 0.82,
@@ -315,6 +316,7 @@ describe("notices", () => {
       {
         type: "limits",
         limits: {
+          provider: "claude",
           status: "allowed",
           window: null,
           utilization: null,

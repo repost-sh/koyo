@@ -2,14 +2,17 @@
 //! nothing else, by the keys and the menus. No host hears it here, so what the composer asked is
 //! what's looked at; what shows is what the thread says, as it does once the host answers.
 
-use gpui_kit::{AppContext as _, KeyUpEvent, Keystroke, PlatformInput, TestAppContext, px};
+use gpui_kit::{AppContext as _, Entity, KeyUpEvent, Keystroke, PlatformInput, TestAppContext, px};
 use koyo_agent::protocol::events::Changed;
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_agent::protocol::methods::{Catalog, Model, UpdateParams};
+use koyo_agent::protocol::methods::{
+    Catalog, Model, ProviderCapabilities, ProviderState, ProviderStatus, UpdateParams,
+};
 use koyo_agent::protocol::model::{Effort, Mode, Thread};
 use koyo_agent::protocol::requests::{Questions, RequestPayload, RequestStatus};
 
 use super::footer::{ROOM_FOR_LABELS, SetPermission, labels_fitting};
+use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::chat::tests::asks::{Asking, request};
 use crate::chat::tests::{question, snapshot};
@@ -23,6 +26,7 @@ mod effort;
 mod markdown;
 mod missing;
 mod note;
+mod providers;
 mod suggest;
 
 fn model(id: &str, efforts: &[Effort], fast: bool, auto: bool) -> Model {
@@ -49,6 +53,37 @@ fn catalog() -> Catalog {
         default_mode: Some(Mode::Auto),
         default_model: None,
     }
+}
+
+/// A `ProviderStatus` fixture for composer tests.
+fn provider_status(
+    provider: &str,
+    state: ProviderState,
+    capabilities: ProviderCapabilities,
+) -> ProviderStatus {
+    ProviderStatus {
+        provider: provider.into(),
+        name: String::new(),
+        state,
+        executable: None,
+        version: None,
+        account: None,
+        message: None,
+        capabilities,
+        auth_method: None,
+        install_command: None,
+        sign_in_command: None,
+    }
+}
+
+/// Replaces the host's reported provider statuses on `chats` and notifies observers.
+fn providers_are(chats: &Entity<Chats>, statuses: Vec<ProviderStatus>, cx: &mut TestAppContext) {
+    chats.update(cx, |chats, cx| {
+        chats.providers_entity().update(cx, |held, cx| {
+            *held = statuses;
+            cx.notify();
+        });
+    });
 }
 
 /// The host now says the chat can choose from `to`.

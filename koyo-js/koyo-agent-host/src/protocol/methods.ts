@@ -33,13 +33,60 @@ export const FilesBack = z.object({
 });
 export type FilesBack = z.infer<typeof FilesBack>;
 
+/** What a provider's conversations support, used by the app to enable or hide matching controls. */
+export const ProviderCapabilities = z.object({
+  steer: z.boolean(),
+  resume: z.boolean(),
+  images: z.boolean(),
+  compact: z.boolean(),
+  plan: z.boolean(),
+  rewind: z.boolean(),
+  restoreFiles: z.boolean(),
+  subagents: z.boolean(),
+});
+export type ProviderCapabilities = z.infer<typeof ProviderCapabilities>;
+
+const DEFAULT_CAPABILITIES: ProviderCapabilities = {
+  steer: true,
+  resume: true,
+  images: true,
+  compact: true,
+  plan: true,
+  rewind: true,
+  restoreFiles: true,
+  subagents: true,
+};
+
+export const AntigravityAuthMethod = z.enum([
+  "oauth_personal",
+  "oauth_business",
+  "gemini_api_key",
+  "agent_platform",
+]);
+export type AntigravityAuthMethod = z.infer<typeof AntigravityAuthMethod>;
+
+/** Non-secret configuration for an isolated Antigravity profile selected manually by the user. */
+export const AntigravityProfileConfig = z.object({
+  id: z.string().min(1),
+  dir: z.string().min(1),
+  authMethod: AntigravityAuthMethod.nullable().default(null),
+  gcpProject: z.string().min(1).nullable().default(null),
+  gcpLocation: z.string().min(1).nullable().default(null),
+});
+export type AntigravityProfileConfig = z.infer<typeof AntigravityProfileConfig>;
+
 export const ProviderStatus = z.object({
   provider: ProviderId,
+  name: z.string().default(""),
   state: z.enum(["ready", "missing", "signed_out", "error"]),
   executable: z.string().nullable(),
   version: z.string().nullable(),
   account: z.object({ email: z.string().nullable(), plan: z.string().nullable() }).nullable(),
   message: z.string().nullable(),
+  capabilities: ProviderCapabilities.default(DEFAULT_CAPABILITIES),
+  authMethod: z.string().nullable().default(null),
+  installCommand: z.string().nullable().default(null),
+  signInCommand: z.string().nullable().default(null),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 
@@ -111,6 +158,9 @@ export const methods = {
   "config.set": {
     params: z.object({
       claudePath: z.string().min(1).nullable(),
+      antigravityPath: z.string().min(1).nullable().default(null),
+      antigravityProfile: AntigravityProfileConfig.nullable().default(null),
+      geminiPath: z.string().min(1).nullable().default(null),
       defaultMode: Mode.nullable(),
       /**
        * The app's own `koyo`, which a chat's session starts as its `koyo` MCP server

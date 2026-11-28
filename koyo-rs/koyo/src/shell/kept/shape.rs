@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::browser;
 use crate::browser::profiles::By;
-use crate::model::{Content, Editor, Pane, PaneKind, Split, SplitAxis, Tab};
+use crate::model::{ChatPane, Content, Editor, Pane, Split, SplitAxis, Tab};
+use crate::providers;
+use crate::settings;
 use crate::shell::Shell;
 
 /// What a pane showed.
@@ -44,11 +46,14 @@ pub enum KeptPane {
         handle: Handle,
         name: String,
     },
-    /// A chat, by its thread, titled as it was until the host says.
+    /// A chat, by its thread, titled as it was until the host says, and its provider when not
+    /// Claude (older files omit it and default to Claude).
     Chat {
         thread: ThreadId,
         #[serde(default)]
         title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider: Option<String>,
     },
     /// A chat with nothing sent yet: its draft is its folder's (`chat/drafts.rs`).
     NewChat,
@@ -127,10 +132,12 @@ impl Shell {
                     name: name.to_owned(),
                 })
             }
-            Content::Chat(thread) => Some(match thread {
+            Content::Chat(chat) => Some(match &chat.thread {
                 Some(thread) => KeptPane::Chat {
                     thread: thread.clone(),
                     title: pane.title.to_string(),
+                    provider: (chat.provider != providers::CLAUDE)
+                        .then(|| chat.provider.clone()),
                 },
                 None => KeptPane::NewChat,
             }),
@@ -197,15 +204,20 @@ impl Shell {
                     ..Pane::of(Content::Terminal(Some(id)))
                 })
             }
-            KeptPane::Chat { thread, title } => {
+            KeptPane::Chat {
+                thread,
+                title,
+                provider,
+            } => {
                 self.chat_tabs.bring_back(thread);
-                let mut pane = Pane::of(Content::Chat(Some(thread.clone())));
+                let provider = provider.as_deref().unwrap_or(providers::CLAUDE);
+                let mut pane = Pane::of(Content::Chat(ChatPane::of(thread.clone(), provider)));
                 if !title.is_empty() {
                     pane.title = title.clone().into();
                 }
                 Some(pane)
             }
-            KeptPane::NewChat => Some(Pane::new(PaneKind::Chat)),
+            KeptPane::NewChat => Some(Pane::new_chat(&settings::get(cx).default_chat_provider)),
             KeptPane::File { path } => path.exists().then(|| Pane::of_path(path.clone())),
             KeptPane::Changes => Some(Pane::of_changes(None)),
             KeptPane::Device { udid, name, ipad, phone } => {

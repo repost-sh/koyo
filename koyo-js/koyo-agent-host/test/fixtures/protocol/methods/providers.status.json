@@ -11,6 +11,7 @@
     "result": [
       {
         "provider": "claude",
+        "name": "Claude Code",
         "state": "ready",
         "executable": "/Users/ana/.local/bin/claude",
         "version": "2.1.317",
@@ -18,15 +19,42 @@
           "email": "ana@example.com",
           "plan": "max"
         },
-        "message": null
+        "message": null,
+        "capabilities": {
+          "steer": true,
+          "resume": true,
+          "images": true,
+          "compact": true,
+          "plan": true,
+          "rewind": true,
+          "restoreFiles": true,
+          "subagents": true
+        },
+        "authMethod": "claude.ai",
+        "installCommand": "curl -fsSL https://claude.ai/install.sh | bash",
+        "signInCommand": "claude auth login"
       },
       {
-        "provider": "fake",
+        "provider": "antigravity",
+        "name": "Google Antigravity",
         "state": "missing",
         "executable": null,
         "version": null,
         "account": null,
-        "message": "Not installed."
+        "message": "Not installed.",
+        "capabilities": {
+          "steer": true,
+          "resume": true,
+          "images": true,
+          "compact": false,
+          "plan": false,
+          "rewind": false,
+          "restoreFiles": false,
+          "subagents": false
+        },
+        "authMethod": null,
+        "installCommand": "curl -fsSL https://antigravity.google/install.sh | bash",
+        "signInCommand": "agy acp --login"
       }
     ]
   }

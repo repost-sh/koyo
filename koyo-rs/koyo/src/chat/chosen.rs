@@ -9,8 +9,9 @@ use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, UpdateParams};
 use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary};
 
 /// What a chat is set to: what's `None` the person's and the agent's settings choose.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Settings {
+    pub(crate) provider: String,
     pub(crate) model: Option<String>,
     pub(crate) effort: Option<Effort>,
     pub(crate) fast: bool,
@@ -18,9 +19,30 @@ pub(crate) struct Settings {
     pub(crate) plan: bool,
 }
 
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            provider: crate::providers::CLAUDE.to_owned(),
+            model: None,
+            effort: None,
+            fast: false,
+            permission: None,
+            plan: false,
+        }
+    }
+}
+
 impl Settings {
+    pub(crate) fn for_provider(provider: impl Into<String>) -> Settings {
+        Settings {
+            provider: provider.into(),
+            ..Settings::default()
+        }
+    }
+
     pub(crate) fn of(thread: &Thread) -> Settings {
         Settings {
+            provider: thread.provider.clone(),
             model: thread.model.clone(),
             effort: thread.effort,
             fast: thread.fast,
@@ -31,6 +53,7 @@ impl Settings {
 
     pub(crate) fn of_summary(summary: &ThreadSummary) -> Settings {
         Settings {
+            provider: summary.provider.clone(),
             model: summary.model.clone(),
             effort: summary.effort,
             fast: summary.fast,
@@ -45,11 +68,11 @@ impl Settings {
         catalog.model(self.model.as_deref())
     }
 
-    /// A chat in the checkout at `cwd` that starts with these, on the host's first provider.
+    /// A chat in the checkout at `cwd` that starts with these on its provider.
     pub(crate) fn to_create(&self, cwd: &Path) -> CreateParams {
         CreateParams {
             cwd: cwd.to_string_lossy().into_owned(),
-            provider: None,
+            provider: (!self.provider.is_empty()).then(|| self.provider.clone()),
             model: self.model.clone(),
             effort: self.effort,
             fast: self.fast,

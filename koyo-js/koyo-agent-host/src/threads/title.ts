@@ -1,6 +1,5 @@
 import { log } from "../log";
 import type { Provider } from "../providers/provider";
-import { titleFrom } from "./records";
 import type { ThreadState } from "./state";
 
 /**
@@ -14,12 +13,11 @@ export function askForTitle(
   step: (write: () => void) => void,
 ): void {
   provider.title(prompt, state.thread.cwd).then((reply) => {
+    if (reply === undefined) {
+      return;
+    }
     step(() => {
-      const { thread } = state;
-      const title = reply === undefined ? undefined : titleFrom(reply);
-      if (title !== undefined && thread.titleSource === "seed") {
-        state.commit({ thread: { ...thread, title, titleSource: "generated" } });
-      }
+      state.applyTitle(reply);
     });
   }, (error: unknown) => {
     log.warn("A title didn't come", error);

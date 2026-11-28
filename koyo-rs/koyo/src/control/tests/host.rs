@@ -222,7 +222,7 @@ fn thread_of(params: CreateParams) -> Thread {
         cwd: params.cwd,
         title: "A new chat".into(),
         title_source: TitleSource::Seed,
-        provider: "claude".into(),
+        provider: params.provider.unwrap_or_else(|| "claude".into()),
         model: params.model,
         effort: params.effort,
         fast: params.fast,

@@ -124,6 +124,10 @@ pub struct ChatChoicesInput {
     /// selected one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<String>,
+    /// Which provider's models to list (`claude`, `antigravity`, `gemini`). Left out, the
+    /// default chat provider from Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
 }
 
 /// A model a chat can run on.

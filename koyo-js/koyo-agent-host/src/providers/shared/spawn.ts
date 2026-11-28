@@ -1,8 +1,6 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 
-import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
-
 import { log } from "../../log";
 
 /** How long a group has to end on SIGTERM before it's killed. */
@@ -21,27 +19,56 @@ type Child = ChildProcessByStdio<Writable, Readable, Readable>;
 type ExitListener = (code: number | null, signal: NodeJS.Signals | null) => void;
 type ErrorListener = (error: Error) => void;
 
-/** A CLI process in its own group, and the ways to end it. */
+/** What starts a CLI subprocess in a detached process group. */
+export interface ProcessOptions {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly cwd?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+/** How a subprocess ended: its exit code or signal, or the spawn error if it never ran. */
+export interface ExitStatus {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly error: Error | null;
+}
+
+/** The handle a process group exposes to SDK adapters and stdio transports. */
+export interface ManagedProcess {
+  readonly stdin: Writable;
+  readonly stdout: Readable;
+  readonly killed: boolean;
+  readonly exitCode: number | null;
+  readonly signalCode: NodeJS.Signals | null;
+  readonly kill: (signal: NodeJS.Signals) => boolean;
+  readonly on: (event: "exit" | "error", listener: ExitListener | ErrorListener) => void;
+  readonly once: (event: "exit" | "error", listener: ExitListener | ErrorListener) => void;
+  readonly off: (event: "exit" | "error", listener: ExitListener | ErrorListener) => void;
+}
+
+/** A CLI process in its own process group, and the ways to end it cleanly. */
 export class Group {
   readonly #child: Child;
-  readonly #exited: Promise<void>;
+  readonly #exited: Promise<ExitStatus>;
   #ended = false;
 
-  private constructor(child: Child) {
+  private constructor(child: Child, label: string) {
     this.#child = child;
-    const exited = Promise.withResolvers<undefined>();
+    const exited = Promise.withResolvers<ExitStatus>();
     this.#exited = exited.promise;
-    child.once("exit", () => {
+    child.once("exit", (code, signal) => {
       this.#ended = true;
       this.#signal("SIGTERM");
       this.#forget();
-      exited.resolve(undefined);
+      exited.resolve({ code, signal, error: null });
     });
     child.once("error", (error) => {
-      log.warn("Claude's process failed", error);
+      log.warn(`${label} failed`, error);
       this.#ended = true;
       this.#forget();
-      exited.resolve(undefined);
+      exited.resolve({ code: null, signal: null, error });
     });
   }
 
@@ -49,14 +76,18 @@ export class Group {
    * Starts what `options` says in a group of its own; what it writes on stderr goes to
    * `stderr`, so its pipe never fills.
    */
-  static start(options: SpawnOptions, stderr: (text: string) => void): Group {
-    const child = spawn(options.command, options.args, {
-      cwd: options.cwd,
-      env: options.env,
+  static start(
+    options: ProcessOptions,
+    stderr: (text: string) => void,
+    label = "Agent process",
+  ): Group {
+    const child = spawn(options.command, [...options.args], {
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+      ...(options.env === undefined ? {} : { env: { ...options.env } }),
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     });
-    const group = new Group(child);
+    const group = new Group(child, label);
     if (child.pid !== undefined) {
       live.add(child.pid);
     }
@@ -64,16 +95,28 @@ export class Group {
     child.stderr.on("data", (text: string) => {
       stderr(text);
     });
-    options.signal.addEventListener("abort", () => {
+    options.signal?.addEventListener("abort", () => {
       group.terminate().catch((error: unknown) => {
-        log.warn("Ending Claude's process failed", error);
+        log.warn(`Ending ${label} failed`, error);
       });
     }, { once: true });
     return group;
   }
 
-  /** The process as the SDK drives it; its `kill` signals the whole group. */
-  get process(): SpawnedProcess {
+  get stdin(): Writable {
+    return this.#child.stdin;
+  }
+
+  get stdout(): Readable {
+    return this.#child.stdout;
+  }
+
+  get exited(): Promise<ExitStatus> {
+    return this.#exited;
+  }
+
+  /** The process handle; its `kill` signals the whole group. */
+  get process(): ManagedProcess {
     const child = this.#child;
     const on = (event: "exit" | "error", listener: ExitListener | ErrorListener): void => {
       child.on(event, listener);
@@ -135,7 +178,7 @@ export class Group {
 }
 
 /**
- * The groups one query started, each a CLI process, ended together. What they write on
+ * The groups one session started, each a CLI process, ended together. What they write on
  * stderr is logged at debug as `label`'s, and handed to `heard` too.
  */
 export class Groups {
@@ -148,12 +191,12 @@ export class Groups {
     this.#heard = heard;
   }
 
-  /** Starts a process as the SDK asks, the query's `spawnClaudeCodeProcess`. */
-  readonly spawn = (options: SpawnOptions): SpawnedProcess => {
+  /** Starts a process in its own group and returns its handle. */
+  readonly spawn = (options: ProcessOptions): ManagedProcess => {
     const group = Group.start(options, (text) => {
       log.debug(`${this.#label} printed: ${text.trim()}`);
       this.#heard?.(text);
-    });
+    }, this.#label);
     this.#groups.push(group);
     return group.process;
   };

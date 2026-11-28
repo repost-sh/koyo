@@ -1,10 +1,17 @@
 import type { UUID } from "node:crypto";
 
-import type { Catalog, FilesBack, Params, ProviderStatus } from "../protocol/methods";
+import type {
+  Catalog,
+  FilesBack,
+  Params,
+  ProviderCapabilities,
+  ProviderStatus,
+} from "../protocol/methods";
 import type {
   AccountLimits,
   Effort,
   Failure,
+  FailureKind,
   Item,
   Mode,
   NoticeLevel,
@@ -15,15 +22,52 @@ import type {
   SubagentUsage,
   Usage,
 } from "../protocol/model";
+import { HostError } from "../protocol/wire";
 
-export interface Capabilities {
-  /** A message can join a running turn. */
-  readonly steer: boolean;
-  /** A closed session can be resumed with its id. */
-  readonly resume: boolean;
-  readonly images: boolean;
-  readonly compact: boolean;
-  readonly plan: boolean;
+export type Capabilities = Readonly<ProviderCapabilities>;
+
+export const ALL_CAPABILITIES: Capabilities = {
+  steer: true,
+  resume: true,
+  images: true,
+  compact: true,
+  plan: true,
+  rewind: true,
+  restoreFiles: true,
+  subagents: true,
+};
+
+export const NO_CAPABILITIES: Capabilities = {
+  steer: false,
+  resume: false,
+  images: false,
+  compact: false,
+  plan: false,
+  rewind: false,
+  restoreFiles: false,
+  subagents: false,
+};
+
+/** What a provider reports for `providers.status`; the host adds its `capabilities`. */
+export type ProviderReport = Omit<ProviderStatus, "capabilities">;
+
+type ReportBase = Pick<ProviderReport, "provider" | "name" | "state">;
+type ReportOptional = Partial<Omit<ProviderReport, keyof ReportBase>>;
+
+/** Builds a `ProviderReport` with every omitted nullable field defaulted to `null`. */
+export function providerReport(report: ReportBase & ReportOptional): ProviderReport {
+  return {
+    provider: report.provider,
+    name: report.name,
+    state: report.state,
+    executable: report.executable ?? null,
+    version: report.version ?? null,
+    account: report.account ?? null,
+    message: report.message ?? null,
+    authMethod: report.authMethod ?? null,
+    installCommand: report.installCommand ?? null,
+    signInCommand: report.signInCommand ?? null,
+  };
 }
 
 /** What putting a conversation's files back would change, by the provider's names for them. */
@@ -34,8 +78,9 @@ export interface SessionSpec {
   /** The chat's id, which Koyo's MCP server names it by. */
   readonly threadId: string;
   readonly cwd: string;
-  /** The conversation's id, minted by the host before the first turn. */
-  readonly sessionId: string;
+  /** The conversation's id, minted before the first turn when the host mints it, else null until
+   * the session reports it. */
+  readonly sessionId: string | null;
   /** Whether the conversation has turns already, to continue rather than start. */
   readonly resume: boolean;
   readonly model: string | null;
@@ -76,12 +121,37 @@ export interface TurnInput {
 /** Koyo's settings for the agents (`config.set`). */
 export type Config = Params<"config.set">;
 
+/** Empty settings before the app has sent `config.set`. */
+export const DEFAULT_CONFIG: Config = {
+  claudePath: null,
+  antigravityPath: null,
+  antigravityProfile: null,
+  geminiPath: null,
+  defaultMode: null,
+  koyoTools: null,
+  progress: false,
+};
+
 /** How a turn ended. */
 export type Outcome = "completed" | "interrupted" | "failed";
 
+/** Builds a `Failure` with optional retry time and action link defaulted to `null`. */
+export function failureOf(
+  kind: FailureKind,
+  message: string,
+  detail: { readonly retryAt?: string | null; readonly actionUrl?: string | null } = {},
+): Failure {
+  return {
+    kind,
+    message,
+    retryAt: detail.retryAt ?? null,
+    actionUrl: detail.actionUrl ?? null,
+  };
+}
+
 /** A failure of the agent's process, as a person reads it. */
 export function processFailure(message: string): Failure {
-  return { kind: "process", message, retryAt: null };
+  return failureOf("process", message);
 }
 
 /** Each kind of item as its kind and payload alone. */
@@ -153,8 +223,15 @@ export type SubagentEvent =
 export type DriverEvent =
   | ItemEvent
   | SubagentEvent
-  /** The mode and the model the session runs in, as the provider names them. */
-  | { readonly type: "session.ready"; readonly mode: Mode | null; readonly model: string | null }
+  /** The mode, model and conversation id the session runs with, as the provider names them. */
+  | {
+    readonly type: "session.ready";
+    readonly mode: Mode | null;
+    readonly model: string | null;
+    readonly sessionId?: string;
+  }
+  /** A title the provider generated for the conversation, applied while the title is a seed. */
+  | { readonly type: "thread.title"; readonly title: string }
   | { readonly type: "turn.started"; readonly promptId: string }
   /** The agent started a turn no prompt asked for, as a subagent finished: it runs from now. */
   | { readonly type: "turn.adopted" }
@@ -231,9 +308,11 @@ export interface ProviderSession {
 export interface Provider {
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
+  /** Whether the host mints a conversation id before the first turn; false when the agent does. */
+  readonly clientMintsSessionId: boolean;
   /** Takes Koyo's settings, each time they change. */
   readonly setConfig: (config: Config) => void;
-  readonly status: (refresh: boolean) => Promise<ProviderStatus>;
+  readonly status: (refresh: boolean) => Promise<ProviderReport>;
   /**
    * What the provider offers in `cwd`; its default mode and model are the provider's own
    * settings'. Without `commands` it doesn't start the provider to learn the folder's.
@@ -265,4 +344,37 @@ export interface Provider {
    * it came, if one came; the actor makes the title of it (docs/chat.md 4.5.7).
    */
   readonly title: (prompt: string, cwd: string) => Promise<string | undefined>;
+}
+
+/** The error returned when a requested provider isn't registered on the host. */
+export function noProvider(id: ProviderId | null): HostError {
+  const named = id === null ? "" : ` \`${id}\``;
+  return new HostError("provider_unavailable", `Koyo has no provider${named}.`);
+}
+
+/** The provider of a thread whose provider this host doesn't have: every turn fails. */
+export function missingProvider(id: ProviderId): Provider {
+  const refusal = noProvider(id);
+  return {
+    id,
+    capabilities: NO_CAPABILITIES,
+    clientMintsSessionId: false,
+    setConfig: () => {},
+    status: async () => await Promise.resolve(providerReport({
+      provider: id,
+      name: id,
+      state: "missing",
+      message: refusal.message,
+    })),
+    catalog: async () => await Promise.reject(refusal),
+    open: () => {
+      throw refusal;
+    },
+    entryBefore: async () => await Promise.reject(refusal),
+    filesAt: async () => await Promise.reject(refusal),
+    restoreFiles: async () => {
+      await Promise.reject(refusal);
+    },
+    title: async () => await Promise.reject(refusal),
+  };
 }

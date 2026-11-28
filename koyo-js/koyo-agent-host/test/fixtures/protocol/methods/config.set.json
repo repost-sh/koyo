@@ -4,6 +4,15 @@
     "method": "config.set",
     "params": {
       "claudePath": null,
+      "antigravityPath": "/opt/homebrew/bin/agy",
+      "antigravityProfile": {
+        "id": "work",
+        "dir": "/Users/ana/Library/Application Support/Koyo/agents/antigravity/profiles/work",
+        "authMethod": "oauth_personal",
+        "gcpProject": null,
+        "gcpLocation": null
+      },
+      "geminiPath": null,
       "defaultMode": "accept_edits",
       "koyoTools": "/Applications/Koyo.app/Contents/MacOS/koyo",
       "progress": true

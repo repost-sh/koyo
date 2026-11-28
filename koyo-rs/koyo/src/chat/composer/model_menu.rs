@@ -1,6 +1,7 @@
-//! The model menu (`docs/chat.md` 5.3): the dropdown of its chip, with the catalog's models, and
-//! below them Fast's switch when the chat's model can go fast. It's the chip's, or a key's or
-//! `/model`'s to open.
+//! The model menu (`docs/chat.md` 5.3): grouped by provider for new chats (with each provider's
+//! icon in front of every model and dividers between groups), and locked to the chat's starting
+//! provider once its thread exists. Below the models sits Fast's switch when the active model
+//! supports it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -10,17 +11,21 @@ use gpui_kit::{
 use koyo_agent::protocol::methods::{Catalog, Model};
 use koyo_agent::words::row_name;
 
-use super::ChatComposer;
 use super::footer::COMPOSER;
+use super::{ChatComposer, ComposerEvent};
 use crate::chat::chosen::Settings;
 use crate::menu::MenuItem;
+use crate::providers;
 
 actions!(chat, [OpenModelMenu, ToggleFast]);
 
-/// The chat is now on this model.
+/// The chat is now on `model` of `provider`.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = chat, no_json)]
-struct SetModel(String);
+pub(super) struct SetModel {
+    pub(super) provider: String,
+    pub(super) model: String,
+}
 
 pub(super) fn bind_keys(cx: &mut App) {
     let always = format!("{COMPOSER} > Input");
@@ -36,48 +41,149 @@ fn row_label(model: &Model) -> SharedString {
     row_name(model).into()
 }
 
-/// The models, with a check on the one the chat is on, and Fast's switch if it can.
-fn rows(catalog: &Catalog, settings: &Settings) -> Vec<MenuItem> {
-    let current = settings.model_in(catalog);
-    let models = catalog.models.iter().map(|model| {
-        let chosen = current.is_some_and(|current| current.id == model.id);
-        let icon = chosen.then_some(IconName::Check);
-        MenuItem::new(icon, row_label(model), Box::new(SetModel(model.id.clone())))
-    });
-    let fast = current.filter(|model| model.fast).map(|_| {
-        MenuItem::new(Some(IconName::Zap), "Fast", Box::new(ToggleFast))
-            .switch(settings.fast)
-            .apart(true)
-    });
-    models.chain(fast).collect()
+/// Builds the model menu items across borrowed `groups` (one group for a started chat, all ready
+/// providers for a new chat), each model preceded by its provider's icon, plus Fast when supported.
+pub(super) fn grouped_rows(
+    groups: &[(&str, &Catalog)],
+    settings: &Settings,
+) -> (Vec<MenuItem>, usize) {
+    let total: usize = groups.iter().map(|(_, catalog)| catalog.models.len()).sum();
+    let mut items = Vec::with_capacity(total + 1);
+    let mut active_index = 0usize;
+    let active_model = groups
+        .iter()
+        .find(|(provider, _)| *provider == settings.provider)
+        .and_then(|(_, catalog)| settings.model_in(catalog));
+    for (group_index, (provider, catalog)) in groups.iter().enumerate() {
+        let icon = providers::favicon(provider);
+        for (model_index, model) in catalog.models.iter().enumerate() {
+            let chosen = *provider == settings.provider
+                && active_model.is_some_and(|current| current.id == model.id);
+            if chosen {
+                active_index = items.len();
+            }
+            let item = MenuItem::new(
+                None,
+                row_label(model),
+                Box::new(SetModel {
+                    provider: (*provider).to_owned(),
+                    model: model.id.clone(),
+                }),
+            )
+            .image(icon.clone())
+            .checked(chosen)
+            .apart(group_index > 0 && model_index == 0);
+            items.push(item);
+        }
+    }
+    if active_model.is_some_and(|model| model.fast) {
+        items.push(
+            MenuItem::new(Some(IconName::Zap), "Fast", Box::new(ToggleFast))
+                .switch(settings.fast)
+                .apart(true),
+        );
+    }
+    (items, active_index)
 }
 
 impl ChatComposer {
+    /// Providers offered by the model menu right now (only the chat's own provider once started).
+    #[cfg(test)]
+    pub(super) fn menu_providers(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<String> {
+        if self.thread.is_none() {
+            self.warm_catalogs(window, cx);
+        }
+        self.borrow_menu_groups(cx)
+            .into_iter()
+            .map(|(provider, _)| provider.to_owned())
+            .collect()
+    }
+
+    fn borrow_menu_groups<'a>(&'a self, cx: &'a App) -> Vec<(&'a str, &'a Catalog)> {
+        if self.thread.is_some() {
+            let catalog = self.catalog.read(cx);
+            return if catalog.models.is_empty() {
+                Vec::new()
+            } else {
+                vec![(self.settings.provider.as_str(), catalog)]
+            };
+        }
+        let mut groups: Vec<(&str, &Catalog)> = Vec::new();
+        for (provider, entity) in &self.ready_catalogs {
+            let catalog = entity.read(cx);
+            if !catalog.models.is_empty() {
+                groups.push((provider.as_str(), catalog));
+            }
+        }
+        if !groups
+            .iter()
+            .any(|(provider, _)| *provider == self.settings.provider)
+        {
+            let active = self.catalog.read(cx);
+            if !active.models.is_empty() {
+                groups.insert(0, (self.settings.provider.as_str(), active));
+            }
+        }
+        groups
+    }
+
     /// Opens the menu on the model the chat is on, or closes it.
     pub(super) fn toggle_model_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let catalog = self.catalog.read(cx);
-        if catalog.models.is_empty() {
+        if self.model_menu.is_open(cx) {
+            self.model_menu.close(cx);
             return;
         }
-        let items = rows(catalog, &self.settings);
-        let shown = (self.settings.model_in(catalog)).map(|model| model.id.as_str());
-        let at = catalog
-            .models
-            .iter()
-            .position(|model| Some(model.id.as_str()) == shown);
+        if self.thread.is_none() {
+            self.warm_catalogs(window, cx);
+        }
+        let (items, at) = {
+            let groups = self.borrow_menu_groups(cx);
+            if groups.is_empty() {
+                return;
+            }
+            grouped_rows(&groups, &self.settings)
+        };
         self.suggest = None;
         let target = self.focus_handle(cx);
         self.model_menu
-            .toggle(|_| items, Some(at.unwrap_or(0)), &target, window, cx);
+            .toggle(|_| items, Some(at), &target, window, cx);
         window.focus(&target, cx);
         cx.notify();
     }
 
-    fn set_model(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn set_model(&mut self, provider: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let switching = provider != self.settings.provider;
+        if switching {
+            if self.thread.is_some() {
+                return;
+            }
+            self.switch_catalog(provider, cx);
+        }
         let catalog = self.catalog.read(cx);
         let default_mode = catalog.default_mode;
-        if let Some(model) = catalog.model(Some(id)).cloned() {
-            self.change_settings(|settings| settings.with_model(&model, default_mode), cx);
+        let Some(model) = catalog.model(Some(id)).cloned() else {
+            return;
+        };
+        if switching {
+            provider.clone_into(&mut self.settings.provider);
+            self.sync_provider_state(cx);
+        }
+        let can_plan = self.capabilities.plan;
+        self.change_settings(
+            |settings| {
+                settings.with_model(&model, default_mode);
+                if switching {
+                    settings.plan &= can_plan;
+                }
+            },
+            cx,
+        );
+        if switching {
+            self.effort_menu.close(cx);
+            self.update_placeholder(window, cx);
+            self.search(cx);
+            cx.emit(ComposerEvent::ProviderChanged(provider.to_owned()));
+            cx.notify();
         }
     }
 
@@ -94,7 +200,9 @@ impl ChatComposer {
             .on_action(cx.listener(|this, _: &OpenModelMenu, window, cx| {
                 this.toggle_model_menu(window, cx);
             }))
-            .on_action(cx.listener(|this, set: &SetModel, _, cx| this.set_model(&set.0, cx)))
+            .on_action(cx.listener(|this, set: &SetModel, window, cx| {
+                this.set_model(&set.provider, &set.model, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ToggleFast, _, cx| this.toggle_fast(cx)))
     }
 }

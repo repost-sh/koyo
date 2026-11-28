@@ -14,6 +14,7 @@ use koyo_agent::words::{subagent_line, subagent_status, subagent_used};
 
 use super::rows::{Drawing, chevron, disclosure, shimmer};
 use super::timeline::OpenSubagent;
+use crate::providers;
 use crate::shell::ellipsized;
 use crate::theme::Palette;
 
@@ -44,15 +45,17 @@ pub(super) fn group(
             _ => None,
         })
         .collect();
+    let provider = replica.thread.provider.as_str();
     let moving = drawing.in_front && replica.live().is_some();
     match agents.as_slice() {
-        [(item, agent)] => card(drawing, item, agent, moving).into_any_element(),
-        several => line(drawing, several, moving, id, index).into_any_element(),
+        [(item, agent)] => card(drawing, provider, item, agent, moving).into_any_element(),
+        several => line(drawing, provider, several, moving, id, index).into_any_element(),
     }
 }
 
 fn line(
     drawing: &Drawing,
+    provider: &str,
     agents: &[(&Item, &Subagent)],
     moving: bool,
     id: &RowId,
@@ -65,7 +68,7 @@ fn line(
         .take(STACKED)
         .enumerate()
         .map(|(at, (item, _))| {
-            avatar(item.status, p).when(at > 0, |avatar| avatar.ml(px(-OVERLAP)))
+            avatar(provider, item.status, p).when(at > 0, |avatar| avatar.ml(px(-OVERLAP)))
         });
     let more = agents.len().saturating_sub(STACKED);
     div()
@@ -89,7 +92,7 @@ fn line(
             row.children(
                 agents
                     .iter()
-                    .map(|(item, agent)| card(drawing, item, agent, moving)),
+                    .map(|(item, agent)| card(drawing, provider, item, agent, moving)),
             )
         })
 }
@@ -120,7 +123,13 @@ fn how_they_are(agents: &[(&Item, &Subagent)]) -> String {
 
 /// One subagent: what it's called, what it's doing or what it said, how it's doing and for how
 /// long. It opens its chat, if it has one.
-fn card(drawing: &Drawing, item: &Item, agent: &Subagent, moving: bool) -> Stateful<Div> {
+fn card(
+    drawing: &Drawing,
+    provider: &str,
+    item: &Item,
+    agent: &Subagent,
+    moving: bool,
+) -> Stateful<Div> {
     let p = drawing.p;
     let doing = subagent_status(item.status);
     let (started, ended) = (agent.started_at.as_ref(), agent.ended_at.as_ref());
@@ -141,7 +150,7 @@ fn card(drawing: &Drawing, item: &Item, agent: &Subagent, moving: bool) -> State
         .border_1()
         .border_color(p.wash_line)
         .bg(p.faint_wash)
-        .child(avatar(item.status, p))
+        .child(avatar(provider, item.status, p))
         .child(
             div()
                 .flex_1()
@@ -198,8 +207,13 @@ fn detail(item: &Item, agent: &Subagent, moving: bool, p: Palette) -> Option<Div
     Some(ellipsized(line).text_xs().text_color(p.muted))
 }
 
-/// Claude's little guy on a round mark, with a dot that says how it's doing.
-pub(super) fn avatar(status: ItemStatus, p: Palette) -> Div {
+/// The provider's mark on a round badge, with a dot that says how the subagent is doing.
+pub(super) fn avatar(provider: &str, status: ItemStatus, p: Palette) -> Div {
+    let mark = if provider == providers::CLAUDE {
+        little_guy().into_any_element()
+    } else {
+        providers::icon(provider, 15.).into_any_element()
+    };
     div()
         .relative()
         .flex_shrink_0()
@@ -211,7 +225,7 @@ pub(super) fn avatar(status: ItemStatus, p: Palette) -> Div {
         .border_1()
         .border_color(p.hairline)
         .bg(p.sunken)
-        .child(little_guy())
+        .child(mark)
         .child(
             div()
                 .absolute()

@@ -15,10 +15,11 @@ import type {
   SubagentChange,
   SubagentStart,
 } from "../provider";
+import { fieldsOf, head, text } from "../shared/bounds";
 import type { Asking } from "./approvals";
 import { resultText, settleResults, Steps } from "./steps";
 import { Texts } from "./text";
-import { fieldsOf, head, text, type ToolResult } from "./tools";
+import type { ToolResult } from "./tools";
 
 /** The CLI's type of a task that is a subagent. */
 export const SUBAGENT_TASK = "local_agent";

@@ -7,7 +7,7 @@ export type Time = z.infer<typeof Time>;
 
 const Count = z.int().nonnegative();
 
-/** Who runs the agent: "claude", or "fake" in tests. */
+/** Who runs the agent: "claude", "antigravity", "gemini", or "fake" in tests. */
 export const ProviderId = z.string().min(1);
 export type ProviderId = z.infer<typeof ProviderId>;
 
@@ -81,7 +81,8 @@ export const Thread = z.object({
   /** The mode chosen for this chat; `null` leaves it to the provider's own settings. */
   permission: Mode.nullable(),
   plan: z.boolean(),
-  /** The provider's conversation, minted before the first turn so a crash still resumes it. */
+  /** The provider's conversation id, minted before or during the first turn so a crash still
+   * resumes it. */
   sessionId: z.string().min(1).nullable(),
   /**
    * The entry of the conversation the next session goes on from, when a person went back to before
@@ -122,6 +123,7 @@ export const FailureKind = z.enum([
   "api",
   "usage_limit",
   "auth",
+  "suspended",
   "overloaded",
   "process",
   "host",
@@ -132,6 +134,7 @@ export const Failure = z.object({
   kind: FailureKind,
   message: z.string(),
   retryAt: Time.nullable(),
+  actionUrl: z.string().nullable().default(null),
 });
 export type Failure = z.infer<typeof Failure>;
 
@@ -161,11 +164,11 @@ export const LimitWindow = z.object({
 export type LimitWindow = z.infer<typeof LimitWindow>;
 
 /**
- * The account's subscription limits as a chat's last response said them (docs/claude-accounts.md
- * 4): how it stands, the window it was measured against, and each window the response carried.
- * The account is the Mac's login, whichever chat it came from.
+ * A provider account's subscription limits as a chat's last response said them: which provider
+ * they belong to, how it stands, the window it was measured against, and each window reported.
  */
 export const AccountLimits = z.object({
+  provider: ProviderId.default("claude"),
   status: LimitStatus,
   window: z.enum([
     "five_hour",

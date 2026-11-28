@@ -2,8 +2,12 @@ import { parseArgs } from "node:util";
 
 import { run } from "./daemon/daemon";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
+import { AntigravityProvider } from "./providers/antigravity/provider";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
+import { GeminiCliProvider } from "./providers/gemini/provider";
+import type { Provider } from "./providers/provider";
+import { type Env, loginEnvironment } from "./providers/shared/environment";
 
 const USAGE = "usage: koyo-agent-host --dir <folder> [--foreground]";
 
@@ -37,10 +41,22 @@ if (given === undefined) {
   process.exit(2);
 }
 const fake = process.env["KOYO_AGENT_PROVIDER"] === "fake";
+let sharedEnv: Promise<Env> | undefined;
+const environment = async (): Promise<Env> => {
+  sharedEnv ??= loginEnvironment();
+  return await sharedEnv;
+};
+const providers: Provider[] = fake
+  ? [new FakeProvider({ onStart: answer })]
+  : [
+      new ClaudeProvider({ environment }),
+      new AntigravityProvider({ environment }),
+      new GeminiCliProvider({ environment }),
+    ];
 await run({
   root: given.dir,
   foreground: given.foreground,
-  providers: [fake ? new FakeProvider({ onStart: answer }) : new ClaudeProvider()],
+  providers,
   ready: () => {
     process.stdout.write("ready\n");
   },

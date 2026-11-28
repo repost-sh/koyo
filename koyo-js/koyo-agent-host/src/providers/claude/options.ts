@@ -9,7 +9,8 @@ import type {
 import { PROGRESS_PROMPT, PROGRESS_SERVER, PROGRESS_TOOL } from "../../progress/prompt";
 import type { Mode } from "../../protocol/model";
 import type { SessionSpec } from "../provider";
-import type { Env } from "./environment";
+import type { Env } from "../shared/environment";
+import { KOYO_READS, koyoSystemPrompt } from "../shared/prompts";
 import { MOD_TOOL, type ProgressTools } from "./progress";
 
 /** Claude's permission mode for each of Koyo's modes, which are named for people (C12). */
@@ -86,73 +87,6 @@ function placed(place: Place): Pick<
   };
 }
 
-/**
- * What Claude Code's own system prompt is told of Koyo: the files a reply names are links,
- * which Koyo opens in a tab of their own when they're clicked, at the line a link names.
- */
-export const KOYO_PROMPT =
-  "Koyo shows your replies as Markdown, and opens a link to a file in a tab when it's "
-  + "clicked. When you name a file, or a line in one, write it as a Markdown link whose target "
-  + "is its path, relative to the working directory or absolute, with #L and the line number "
-  + "for a line: [viewer/mod.rs](src/viewer/mod.rs), [mod.rs:42](src/viewer/mod.rs#L42). "
-  + "Don't put these links in backticks.";
-
-/**
- * What Claude Code is told while it has Koyo's tools (docs/chat.md O1): they show their work in
- * the window the person looks at, so the person's other browsers and terminals wait to be named.
- */
-export const KOYO_TOOLS_PROMPT =
-  "Koyo's own tools, the koyo MCP server, drive the window the person is looking at: use them "
-  + "rather than other tools unless the person names another.\n"
-  + "- A worktree: mcp__koyo__worktree_create, which makes it where Koyo keeps worktrees, on a "
-  + "branch of its name, as Koyo's New Worktree does. Never git worktree or EnterWorktree. Your "
-  + "working folder stays where it is: to work in the new worktree, start a chat there with "
-  + "mcp__koyo__chat_create.\n"
-  + "- A web page: mcp__koyo__tab_open with `kind: \"browser\"`, the `url`, and `select: true` "
-  + "when they asked to see it, then the mcp__koyo__browser_* tools.\n"
-  + "- A server, an app or a command the person asks you to run: mcp__koyo__terminal_open with a "
-  + "`name` and the `command`, then mcp__koyo__terminal_wait and mcp__koyo__terminal_read, not "
-  + "Bash in the background. Bash stays for your own short commands.";
-
-/**
- * The tools of Koyo's MCP server that only read, its `read` and `terminal.read` scopes', which
- * run without asking as Claude Code's own reads do. A test holds them to the catalogs.
- */
-const KOYO_READS = [
-  "app_status",
-  "project_list",
-  "worktree_branches",
-  "worktree_list",
-  "tab_list",
-  "chat_list",
-  "chat_choices",
-  "chat_read",
-  "settings_get",
-  "activity_list",
-  "claude_accounts_list",
-  "browser_list",
-  "browser_read",
-  "browser_snapshot",
-  "browser_console",
-  "browser_network",
-  "browser_screenshot",
-  "browser_wait",
-  "desktop_windows",
-  "desktop_screenshot",
-  "desktop_snapshot",
-  "desktop_wait",
-  "device_list",
-  "device_screenshot",
-  "device_snapshot",
-  "device_wait",
-  "device_apps",
-  "terminal_list",
-  "terminal_read",
-  "terminal_wait",
-  "terminal_control",
-  "terminal_log",
-];
-
 /** MCP servers a session is given, with the tools allowed without asking and those taken away. */
 type Tools = Required<Pick<Options, "mcpServers" | "allowedTools" | "disallowedTools">>;
 
@@ -213,6 +147,22 @@ interface Opening {
   readonly progress: ProgressTools | null;
 }
 
+function sessionArg(
+  spec: SessionSpec,
+  resume: boolean,
+): Pick<Options, "resume" | "sessionId" | "resumeSessionAt"> {
+  if (spec.sessionId === null) {
+    return {};
+  }
+  if (!resume) {
+    return { sessionId: spec.sessionId };
+  }
+  return {
+    resume: spec.sessionId,
+    ...(spec.resumeAt === null ? {} : { resumeSessionAt: spec.resumeAt }),
+  };
+}
+
 /**
  * A chat session's options: Claude Code's own system prompt (an omitted one is empty) with
  * what it's told of Koyo (`KOYO_PROMPT`), of Koyo's tools while it has them, and of the plan
@@ -227,19 +177,14 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
   const permissionMode = requested(spec.plan, mode);
   const koyo = spec.koyoTools;
   const { progress } = opening;
-  const append = [
-    KOYO_PROMPT,
-    ...(koyo === null ? [] : [KOYO_TOOLS_PROMPT]),
-    ...(progress === null ? [] : [PROGRESS_PROMPT]),
-  ].join("\n\n");
+  const append = koyoSystemPrompt(koyo, progress === null ? null : PROGRESS_PROMPT);
   const tools = [
     ...(koyo === null ? [] : [koyoTools(koyo, spec.threadId)]),
     ...(progress === null ? [] : [planTools(progress)]),
   ];
   return {
     ...placed(place),
-    ...(opening.resume ? { resume: spec.sessionId } : { sessionId: spec.sessionId }),
-    ...(opening.resume && spec.resumeAt !== null ? { resumeSessionAt: spec.resumeAt } : {}),
+    ...sessionArg(spec, opening.resume),
     systemPrompt: { type: "preset", preset: "claude_code", append },
     ...joined(tools),
     ...(progress === null ? {} : { hooks: progress.hooks }),

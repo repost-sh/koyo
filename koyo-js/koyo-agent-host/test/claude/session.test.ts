@@ -2,7 +2,7 @@ import type { PermissionMode } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Mode } from "../../src/protocol/model";
-import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/claude/options";
+import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { init, success } from "../fixtures/claude/frames";
 import { backgroundTasks } from "../fixtures/claude/tasks";
 import { settle } from "../support/wait";

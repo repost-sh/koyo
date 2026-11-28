@@ -6,8 +6,8 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { Queue } from "../../queue";
+import { Groups } from "../shared/spawn";
 import type { Conversation, Start } from "./session";
-import { Groups } from "./spawn";
 
 /** What a run is for, and what it's started with. */
 export interface OneRun {

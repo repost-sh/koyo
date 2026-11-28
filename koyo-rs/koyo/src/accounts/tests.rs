@@ -16,6 +16,7 @@ use super::service::TestEnv;
 use super::*;
 use crate::test_support::{Blank, in_window};
 
+mod google;
 mod groups;
 mod layout;
 mod to_settings;
@@ -200,6 +201,7 @@ fn a_chats_limits_move_the_week_and_the_model_at_once(cx: &mut TestAppContext) {
     sandbox.http.queue_json(USAGE, 200, &usage(41.));
     let accounts = on(&sandbox, cx);
     let limits = AccountLimits {
+        provider: "claude".into(),
         status: LimitStatus::Allowed,
         window: None,
         utilization: None,

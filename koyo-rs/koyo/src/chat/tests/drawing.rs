@@ -39,7 +39,7 @@ pub(super) fn tool(family: ToolFamily, label: &str, patch: Option<Vec<Hunk>>) ->
 }
 
 /// A run that's over, with a prompt, a tool and an answer.
-pub(super) fn settled(id: &str) -> ThreadSnapshot {
+pub(in crate::chat) fn settled(id: &str) -> ThreadSnapshot {
     settled_with(id, Vec::new())
 }
 
@@ -128,7 +128,7 @@ pub(super) fn shows_of(timeline: &Entity<Timeline>, id: &str, cx: &mut TestAppCo
 }
 
 /// The shell of a window showing chat `0001`'s tab, with the rows of `shown`.
-pub(super) fn shell_with_chat(
+pub(in crate::chat) fn shell_with_chat(
     name: &str,
     shown: ThreadSnapshot,
     cx: &mut TestAppContext,

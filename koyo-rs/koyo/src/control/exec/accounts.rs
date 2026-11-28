@@ -9,7 +9,7 @@ use koyo_app_control::ops::accounts::{
 use serde_json::Value;
 
 use super::output;
-use crate::accounts::{self, Problem, Row};
+use crate::accounts::{self, Problem, Provider, Row};
 use crate::settings;
 
 /// Seconds since the epoch as the operation's milliseconds; before it, 0.
@@ -22,7 +22,10 @@ pub(crate) fn list(cx: &App) -> Result<Value, ControlError> {
     let view = accounts::view(cx);
     output(&ClaudeAccountsListOutput {
         managed: settings::get(cx).accounts.manage,
-        accounts: view.rows.iter().map(|row| account(row, now)).collect(),
+        accounts: view
+            .rows_for(Provider::Anthropic)
+            .map(|row| account(row, now))
+            .collect(),
         unreadable: view.unreadable.clone(),
         overridden_by: view.overridden_by.map(str::to_owned),
     })

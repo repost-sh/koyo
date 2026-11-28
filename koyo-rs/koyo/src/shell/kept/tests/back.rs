@@ -460,6 +460,7 @@ fn a_chat_deleted_leaves_its_pane_and_one_made_meanwhile_gets_a_tab(cx: &mut Tes
         KeptTree::Pane(KeptPane::Chat {
             thread: ThreadId(thread.into()),
             title: title.into(),
+            provider: None,
         })
     };
     let new_chat = KeptTree::Pane(KeptPane::NewChat);

@@ -1,44 +1,43 @@
 import { log } from "../log";
 import { PROGRESS_SERVER, PROGRESS_TOOL } from "../progress/prompt";
 import { planLabel } from "../progress/tool";
-import type { Catalog, ProviderStatus } from "../protocol/methods";
+import type { Catalog } from "../protocol/methods";
 import type { Mode, ProviderId, RequestPayload, Response } from "../protocol/model";
-import type {
-  Capabilities,
-  Config,
-  DriverEvent,
-  FileChanges,
-  ItemBody,
-  Outcome,
-  PlanAnswer,
-  Provider,
-  ProviderSession,
-  SessionChange,
-  SessionSink,
-  SessionSpec,
-  TurnInput,
+import {
+  ALL_CAPABILITIES,
+  type Capabilities,
+  type Config,
+  type DriverEvent,
+  type FileChanges,
+  type ItemBody,
+  type Outcome,
+  type PlanAnswer,
+  type Provider,
+  type ProviderReport,
+  providerReport,
+  type ProviderSession,
+  type SessionChange,
+  type SessionSink,
+  type SessionSpec,
+  type TurnInput,
 } from "./provider";
-
-const EVERYTHING: Capabilities = {
-  steer: true,
-  resume: true,
-  images: true,
-  compact: true,
-  plan: true,
-};
 
 /** What a session does as a turn starts, beside recording it. */
 type OnStart = (session: FakeSession, turn: TurnInput) => void;
 
-interface FakeOptions {
+export interface FakeOptions {
+  readonly id?: ProviderId;
+  readonly name?: string;
   /** What it can do, everything unless said otherwise. */
   readonly capabilities?: Partial<Capabilities>;
+  readonly clientMintsSessionId?: boolean;
   readonly onStart?: OnStart;
 }
 
 export class FakeProvider implements Provider {
-  readonly id: ProviderId = "fake";
+  readonly id: ProviderId;
   readonly capabilities: Capabilities;
+  readonly clientMintsSessionId: boolean;
   /** Every session opened, the latest last. */
   readonly sessions: FakeSession[] = [];
   /** The reply `title` gives; `undefined` gives none. */
@@ -59,10 +58,14 @@ export class FakeProvider implements Provider {
   readonly restored: string[] = [];
   /** What `restoreFiles` does to the disk, which may be to fail. */
   onRestore: (() => void) | undefined;
+  readonly #name: string;
   readonly #onStart: OnStart | undefined;
 
   constructor(options: FakeOptions = {}) {
-    this.capabilities = { ...EVERYTHING, ...options.capabilities };
+    this.id = options.id ?? "fake";
+    this.#name = options.name ?? "Fake";
+    this.capabilities = { ...ALL_CAPABILITIES, ...options.capabilities };
+    this.clientMintsSessionId = options.clientMintsSessionId ?? true;
     this.#onStart = options.onStart;
   }
 
@@ -95,15 +98,12 @@ export class FakeProvider implements Provider {
     return session;
   }
 
-  async status(_refresh: boolean): Promise<ProviderStatus> {
-    return await Promise.resolve({
+  async status(_refresh: boolean): Promise<ProviderReport> {
+    return await Promise.resolve(providerReport({
       provider: this.id,
+      name: this.#name,
       state: "ready",
-      executable: null,
-      version: null,
-      account: null,
-      message: null,
-    });
+    }));
   }
 
   async catalog(_cwd: string): Promise<Catalog> {

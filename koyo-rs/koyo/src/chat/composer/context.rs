@@ -2,6 +2,7 @@
 //! pointer, and whose press opens that and the way to compact it, on a menu's surface.
 
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, Size,
@@ -15,12 +16,13 @@ use crate::ring::ring;
 use crate::theme::{self, Palette};
 
 const PANEL_WIDTH: f32 = 210.;
-const PANEL_HEIGHT: f32 = 2. * theme::ROW_HEIGHT;
 
-/// What the menu holds: how full it was as the menu opened, and the row that compacts it.
+/// What the menu holds: how full it was as the menu opened, and the row that compacts it when
+/// supported by the chat's provider.
 struct ContextPanel {
     composer: WeakEntity<ChatComposer>,
     line: SharedString,
+    can_compact: bool,
 }
 
 impl MenuBody for ContextPanel {
@@ -29,7 +31,8 @@ impl MenuBody for ContextPanel {
     }
 
     fn extent(&self, _: &Window, _: &App) -> Size<Pixels> {
-        size(px(PANEL_WIDTH), px(PANEL_HEIGHT))
+        let rows = if self.can_compact { 2. } else { 1. };
+        size(px(PANEL_WIDTH), px(rows * theme::ROW_HEIGHT))
     }
 }
 
@@ -49,22 +52,24 @@ impl Render for ContextPanel {
                     .text_color(p.muted)
                     .child(self.line.clone()),
             )
-            .child(
-                menu::row("chat-compact")
-                    .hover(|row| row.bg(p.selected))
-                    .child("Compact now")
-                    .on_click(move |_, _, cx| {
-                        let composer = composer.clone();
-                        cx.defer(move |cx| {
-                            composer
-                                .update(cx, |composer, cx| {
-                                    composer.context_menu.close(cx);
-                                    composer.compact(cx);
-                                })
-                                .ok();
-                        });
-                    }),
-            )
+            .when(self.can_compact, |panel| {
+                panel.child(
+                    menu::row("chat-compact")
+                        .hover(|row| row.bg(p.selected))
+                        .child("Compact now")
+                        .on_click(move |_, _, cx| {
+                            let composer = composer.clone();
+                            cx.defer(move |cx| {
+                                composer
+                                    .update(cx, |composer, cx| {
+                                        composer.context_menu.close(cx);
+                                        composer.compact(cx);
+                                    })
+                                    .ok();
+                            });
+                        }),
+                )
+            })
     }
 }
 
@@ -96,8 +101,15 @@ impl ChatComposer {
         self.suggest = None;
         let composer = cx.weak_entity();
         let line = context_line(held, room).into();
+        let can_compact = self.capabilities().compact;
         self.context_menu.toggle_panel(
-            |cx| cx.new(|_| ContextPanel { composer, line }),
+            |cx| {
+                cx.new(|_| ContextPanel {
+                    composer,
+                    line,
+                    can_compact,
+                })
+            },
             window,
             cx,
         );

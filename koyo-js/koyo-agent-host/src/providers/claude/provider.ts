@@ -10,19 +10,30 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
-import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
+import type { Catalog, Command } from "../../protocol/methods";
 import { HostError } from "../../protocol/wire";
-import type {
-  Capabilities,
-  Config,
-  FileChanges,
-  Provider,
-  ProviderSession,
-  SessionSink,
-  SessionSpec,
+import {
+  ALL_CAPABILITIES,
+  type Capabilities,
+  type Config,
+  type FileChanges,
+  type Provider,
+  type ProviderReport,
+  type ProviderSession,
+  type SessionSink,
+  type SessionSpec,
 } from "../provider";
-import { commands, defaultModel, MISSING, models, probe, readyStatus } from "./catalog";
-import { type Env, findClaude, loginEnvironment, Versions } from "./environment";
+import { type Env, loginEnvironment, Versions } from "../shared/environment";
+import {
+  commands,
+  defaultModel,
+  errorStatus,
+  MISSING,
+  models,
+  probe,
+  readyStatus,
+} from "./catalog";
+import { findClaude } from "./environment";
 import { once } from "./once";
 import { filesOptions, modeOf, titleOptions } from "./options";
 import { ClaudeSession, type Launch, type Start } from "./session";
@@ -85,13 +96,8 @@ interface Found {
 
 export class ClaudeProvider implements Provider {
   readonly id = "claude";
-  readonly capabilities: Capabilities = {
-    steer: true,
-    resume: true,
-    images: true,
-    compact: true,
-    plan: true,
-  };
+  readonly capabilities: Capabilities = ALL_CAPABILITIES;
+  readonly clientMintsSessionId = true;
 
   readonly #deps: ClaudeDeps;
   readonly #env: Promise<Env>;
@@ -116,7 +122,7 @@ export class ClaudeProvider implements Provider {
     this.#claudePath = config.claudePath;
   }
 
-  async status(refresh: boolean): Promise<ProviderStatus> {
+  async status(refresh: boolean): Promise<ProviderReport> {
     const found = await this.#found();
     if (found === undefined) {
       return MISSING;
@@ -125,14 +131,7 @@ export class ClaudeProvider implements Provider {
       return readyStatus(found, await this.#init(found, process.cwd(), refresh));
     } catch (error) {
       log.warn("Claude's status couldn't be read", error);
-      return {
-        provider: this.id,
-        state: "error",
-        executable: found.executable,
-        version: found.version,
-        account: null,
-        message: errorMessage(error),
-      };
+      return errorStatus(found, errorMessage(error));
     }
   }
 
@@ -275,8 +274,11 @@ export class ClaudeProvider implements Provider {
 
   /** Whether the conversation `spec` resumes has turns on disk, read until it's found to. */
   async #hasTurns(spec: SessionSpec): Promise<boolean> {
-    if (!spec.resume || this.#resumable.has(spec.sessionId)) {
-      return spec.resume;
+    if (!spec.resume || spec.sessionId === null) {
+      return false;
+    }
+    if (this.#resumable.has(spec.sessionId)) {
+      return true;
     }
     const has = await this.#deps.resumable(spec.sessionId, spec.cwd);
     if (has) {

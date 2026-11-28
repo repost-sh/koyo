@@ -28,7 +28,7 @@ mod budget;
 mod config;
 mod details;
 mod drawers;
-mod drawing;
+pub(super) mod drawing;
 mod floating;
 mod keys;
 mod marks;
