@@ -13,6 +13,8 @@ import type { TokenUsage, UsageUpdate } from "./schema";
 
 const AUTH_ERROR_CODE = -32000;
 const AUTH_ERROR_PATTERN = /authentication required|unauthenticated|401\b/iu;
+const QUOTA_ERROR_PATTERN = /429\b|resource_exhausted|quota|rate.?limit/iu;
+const BROKEN_CHECKPOINT_PATTERN = /context summarization:\s*checkpoint step \d+ failed/iu;
 
 /** Converts ACP `usage_update` or `PromptResult.usage` into Koyo `Usage`. */
 export function usageFromAcp(
@@ -93,6 +95,11 @@ export function isAcpAuthError(error: unknown, message: string = errorMessage(er
   return code === AUTH_ERROR_CODE || AUTH_ERROR_PATTERN.test(message);
 }
 
+/** Whether `message` is a non-quota checkpoint failure that breaks session resume. */
+export function isBrokenCheckpointError(message: string): boolean {
+  return BROKEN_CHECKPOINT_PATTERN.test(message) && !QUOTA_ERROR_PATTERN.test(message);
+}
+
 /** Classifies an ACP RPC or turn failure into Koyo's `Failure` taxonomy. */
 export function classifyAcpFailure(
   error: unknown,
@@ -106,10 +113,17 @@ export function classifyAcpFailure(
     const extracted = /https:\/\/[^\s)"'>]+/u.exec(message)?.[0]?.replace(/[.,;:!?]+$/u, "");
     return failureOf("suspended", message, { actionUrl: extracted ?? context.suspendedUrl });
   }
-  if (/429\b|resource_exhausted|quota|rate.?limit/iu.test(message)) {
+  if (QUOTA_ERROR_PATTERN.test(message)) {
     return failureOf("usage_limit", `${context.providerName}'s usage limit is reached.`, {
       retryAt: parseRetryAt(message),
     });
+  }
+  if (isBrokenCheckpointError(message)) {
+    return failureOf(
+      "api",
+      `${context.providerName} couldn't summarize this conversation, so its saved session was `
+      + "reset. Send your message again to continue in a fresh session.",
+    );
   }
   if (/503\b|529\b|unavailable|overloaded/iu.test(message)) {
     return failureOf("overloaded", `${context.providerName} is overloaded right now. Try again.`);

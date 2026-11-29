@@ -251,7 +251,11 @@ export type DriverEvent =
     readonly failure: Failure | null;
     readonly usage: Usage | null;
   }
-  | { readonly type: "session.ended"; readonly error: string | null };
+  | {
+    readonly type: "session.ended";
+    readonly error: string | null;
+    readonly resetSession?: boolean;
+  };
 
 /** What a call of the progress tool got: the whole plan and notes, or why it changed nothing. */
 export interface PlanAnswer {

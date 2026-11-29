@@ -284,12 +284,27 @@ export const RequestPermissionParams = z.object({
 });
 export type RequestPermissionParams = z.infer<typeof RequestPermissionParams>;
 
+export const ElicitChoice = z.object({
+  const: z.string(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+});
+export type ElicitChoice = z.infer<typeof ElicitChoice>;
+
 export const ElicitProperty = z.object({
   type: z.string().optional(),
   title: z.string().optional(),
   description: z.string().optional(),
   enum: z.array(z.string()).optional(),
+  oneOf: z.array(ElicitChoice).optional(),
+  items: z.object({
+    type: z.string().optional(),
+    enum: z.array(z.string()).optional(),
+    anyOf: z.array(ElicitChoice).optional(),
+    oneOf: z.array(ElicitChoice).optional(),
+  }).optional(),
 });
+export type ElicitProperty = z.infer<typeof ElicitProperty>;
 
 export const ElicitParams = z.object({
   message: z.string(),

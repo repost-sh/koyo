@@ -210,4 +210,77 @@ describe("ACP permission policy", () => {
     sink.asked[1]?.answer({ kind: "question", answers: { note: [] } });
     expect(await empty).toEqual({ action: "decline" });
   });
+
+  test("folds Antigravity ask_question qN/qN_other pairs in numeric order with multi-select",
+    async () => {
+      const sink = new Sink();
+      const pending = answerElicitation({
+        message: "The agent has 3 questions.",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            q1: {
+              type: "string",
+              title: "Which adapter should we use?",
+              oneOf: [
+                { const: "1", title: "ACP stdio", description: "Official transport" },
+                { const: "2", title: "REST" },
+              ],
+            },
+            q1_other: { type: "string", title: "Other" },
+            q10: {
+              type: "array",
+              title: "Which checks should run?",
+              items: {
+                type: "string",
+                anyOf: [
+                  { const: "a", title: "Typecheck" },
+                  { const: "b", title: "Lint" },
+                ],
+              },
+            },
+            q10_other: { type: "string", title: "Other" },
+            q2: {
+              type: "string",
+              title: "Preferred rollout?",
+              oneOf: [{ const: "fast", title: "Immediate" }],
+            },
+            q2_other: { type: "string", title: "Other" },
+          },
+        },
+      }, sink, new AbortController().signal);
+
+      expect(sink.asked).toHaveLength(1);
+      const asked = sink.asked[0]?.payload;
+      expect(asked?.kind).toBe("question");
+      if (asked?.kind === "question") {
+        expect(asked.questions.map((q) => [q.id, q.header, q.question, q.multiSelect])).toEqual([
+          ["q1", "Question 1", "Which adapter should we use?", false],
+          ["q2", "Question 2", "Preferred rollout?", false],
+          ["q10", "Question 10", "Which checks should run?", true],
+        ]);
+        expect(asked.questions[0]?.options).toEqual([
+          { label: "ACP stdio", description: "Official transport", preview: null },
+          { label: "REST", description: null, preview: null },
+        ]);
+      }
+
+      sink.asked[0]?.answer({
+        kind: "question",
+        answers: {
+          q1: ["ACP stdio"],
+          q2: ["Canary first"],
+          q10: ["Typecheck", "Lint", "Custom benchmark"],
+        },
+      });
+      expect(await pending).toEqual({
+        action: "accept",
+        content: {
+          q1: "1",
+          q2_other: "Canary first",
+          q10: ["a", "b"],
+          q10_other: "Custom benchmark",
+        },
+      });
+    });
 });

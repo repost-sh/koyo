@@ -166,6 +166,13 @@ export class ThreadState {
     this.runsBeside(NOTHING_BESIDE);
   }
 
+  /** Clears the saved provider session id so the next turn starts a fresh native session. */
+  resetSession(): void {
+    if (this.#thread.sessionId !== null) {
+      this.commit({ thread: { ...this.#thread, sessionId: null } });
+    }
+  }
+
   /** The thread with its queue held, when something is queued and it isn't yet. */
   holding(): Thread | null {
     const nothingToHold = this.#thread.queueHeld || this.next() === undefined;

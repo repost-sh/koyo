@@ -199,8 +199,10 @@ export class AcpStream {
   #handleTool(
     update: Extract<SessionUpdate, { readonly sessionUpdate: "tool_call" | "tool_call_update" }>,
   ): void {
-    this.flush();
     const prev = this.#tools.get(update.toolCallId);
+    if (prev === undefined) {
+      this.flush();
+    }
     const mapped = mapToolCall(update, prev, this.#declined.has(update.toolCallId));
     this.#tools.set(update.toolCallId, mapped.body);
     const key = `tool:${update.toolCallId}`;

@@ -414,7 +414,7 @@ export class ThreadActor {
   #on(event: DriverEvent): void {
     switch (event.type) {
       case "session.ended": {
-        this.#sessionEnded(event.error);
+        this.#sessionEnded(event.error, event.resetSession === true);
         return;
       }
       case "turn.adopted": {
@@ -473,8 +473,11 @@ export class ThreadActor {
     this.#state.sessionGone(this.#requests.releaseSubagents(this.#cx.now()));
   }
 
-  #sessionEnded(error: string | null): void {
+  #sessionEnded(error: string | null, resetSession = false): void {
     this.#session.drop();
+    if (resetSession) {
+      this.#state.resetSession();
+    }
     const live = this.#state.live();
     if (live?.status === "stopping") {
       this.#settle("interrupted");

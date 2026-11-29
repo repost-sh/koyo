@@ -17,14 +17,13 @@ import {
   applyAcpChange,
   authenticateAcp,
   closeAcpSession,
-  createAcpSession,
   initializeAcp,
+  openOrResumeAcpSession,
   openTransport,
-  resumeAcpSession,
 } from "./handshake";
 import { catalogFromAcp, findModelOption, promptBlocks } from "./mapping";
 import { handleAcpRequest } from "./permissions";
-import { classifyAcpFailure, usageFromAcp } from "./results";
+import { classifyAcpFailure, isBrokenCheckpointError, usageFromAcp } from "./results";
 import { AcpRpc } from "./rpc";
 import {
   type ConfigOption,
@@ -84,6 +83,7 @@ export class AcpSession implements ProviderSession {
   #closing = false;
   #running = false;
   #promptInFlight = false;
+  #pendingRequests = 0;
   #interrupted = false;
   #turnAbort = new AbortController();
   #stopping: Timer | undefined;
@@ -130,6 +130,7 @@ export class AcpSession implements ProviderSession {
 
   steer(turn: TurnInput): boolean {
     if (!this.#running || !this.#ready || !this.#supportsSteering
+      || this.#pendingRequests > 0
       || this.#rpc === undefined || this.#sessionId === null) {
       return false;
     }
@@ -288,13 +289,28 @@ export class AcpSession implements ProviderSession {
       this.#finishTurn("interrupted");
       return;
     }
+    const raw = errorMessage(error);
     const failure = this.#rpc === undefined
-      ? processFailure(errorMessage(error))
+      ? processFailure(raw)
       : classifyAcpFailure(error, {
           providerName: this.#deps.providerName,
           suspendedUrl: this.#deps.suspendedUrl,
         });
+    const brokenCheckpoint = this.#rpc !== undefined && isBrokenCheckpointError(raw);
     this.#finishTurn("failed", failure);
+    if (brokenCheckpoint) {
+      this.#resetBrokenSession();
+    }
+  }
+
+  #resetBrokenSession(): void {
+    const rpc = this.#rpc;
+    this.#rpc = undefined;
+    this.#ready = false;
+    this.#sessionId = null;
+    this.#closing = true;
+    rpc?.kill();
+    this.#sink.event({ type: "session.ended", error: null, resetSession: true });
   }
 
   async #ensureOpen(): Promise<void> {
@@ -360,41 +376,32 @@ export class AcpSession implements ProviderSession {
   }
 
   async #openSession(rpc: AcpRpc, init: InitializeResult, launch: AcpLaunch): Promise<void> {
-    const mcpServers = launch.mcpServers ?? [];
-    if (this.#spec.resume && this.#sessionId !== null) {
-      const resumed = await resumeAcpSession(rpc, init, {
-        sessionId: this.#sessionId,
-        cwd: this.#spec.cwd,
-        mcpServers,
-        providerName: this.#deps.providerName,
-        setReplaying: (value) => {
-          this.#stream.replaying = value;
-        },
-      });
-      if (resumed !== null) {
-        this.#ingestSessionState(resumed);
-        return;
-      }
-      this.#sink.event({ type: "notice", level: "warning", text: FRESH_NOTICE });
-    }
-    const meta = this.#deps.sessionMeta?.(init, this.#spec);
-    const created = await createAcpSession(rpc, { cwd: this.#spec.cwd, mcpServers, meta });
-    this.#sessionId = created.sessionId;
-    this.#ingestSessionState(created);
+    const opened = await openOrResumeAcpSession(rpc, init, {
+      sessionId: this.#sessionId,
+      resume: this.#spec.resume,
+      cwd: this.#spec.cwd,
+      mcpServers: launch.mcpServers ?? [],
+      providerName: this.#deps.providerName,
+      meta: this.#deps.sessionMeta?.(init, this.#spec),
+      setReplaying: (value) => {
+        this.#stream.replaying = value;
+      },
+      onFreshFallback: () => {
+        this.#sink.event({ type: "notice", level: "warning", text: FRESH_NOTICE });
+      },
+    });
+    this.#sessionId = opened.sessionId;
+    this.#ingestSessionState(opened.state);
   }
 
   #ingestSessionState(state: SessionResumeResult): void {
-    if (state.models?.currentModelId !== undefined) {
-      this.#legacyModelId = state.models.currentModelId;
-    }
+    this.#legacyModelId = state.models?.currentModelId ?? this.#legacyModelId;
     this.#updateOptions(state.configOptions, state.models);
-    if (state.modes !== undefined) {
-      if (state.modes.availableModes !== undefined) {
-        this.#availableModes = state.modes.availableModes.map((mode) => mode.id);
-      }
-      if (state.modes.currentModeId !== undefined) {
-        this.#nativeAutoActive = state.modes.currentModeId === "auto";
-      }
+    if (state.modes?.availableModes !== undefined) {
+      this.#availableModes = state.modes.availableModes.map((mode) => mode.id);
+    }
+    if (state.modes?.currentModeId !== undefined) {
+      this.#nativeAutoActive = state.modes.currentModeId === "auto";
     }
     if (state._meta !== undefined) {
       this.#deps.onMeta?.(state._meta);
@@ -402,13 +409,11 @@ export class AcpSession implements ProviderSession {
   }
 
   async #applyChange(change: SessionChange): Promise<void> {
-    const rpc = this.#rpc;
-    const sessionId = this.#sessionId;
-    if (rpc === undefined || sessionId === null) {
+    if (this.#rpc === undefined || this.#sessionId === null) {
       return;
     }
-    const applied = await applyAcpChange(rpc, {
-      sessionId,
+    const applied = await applyAcpChange(this.#rpc, {
+      sessionId: this.#sessionId,
       configOptions: this.#configOptions,
       availableModes: this.#availableModes,
       nativeAutoActive: this.#nativeAutoActive,
@@ -425,14 +430,12 @@ export class AcpSession implements ProviderSession {
   ): void {
     if (options !== undefined) {
       this.#configOptions = [...options];
+    }
+    if (options !== undefined || legacyModels !== undefined) {
       this.#deps.onCatalog?.(
         this.#spec.cwd,
         catalogFromAcp({ configOptions: options, legacyModels }),
       );
-      return;
-    }
-    if (legacyModels !== undefined) {
-      this.#deps.onCatalog?.(this.#spec.cwd, catalogFromAcp({ legacyModels }));
     }
   }
 
@@ -452,22 +455,27 @@ export class AcpSession implements ProviderSession {
   }
 
   async #onRequest(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
-    return await handleAcpRequest(method, params, {
-      mode: this.#spec.permission,
-      nativeAutoActive: this.#nativeAutoActive,
-      sink: this.#sink,
-      signal: AbortSignal.any([signal, this.#turnAbort.signal]),
-      isInteraction: this.#deps.isInteraction,
-      optionWarning: this.#deps.optionWarning,
-      onDeclined: (toolCallId) => {
-        this.#stream.markDeclined(toolCallId);
-      },
-      onCancel: () => {
-        this.interrupt().catch((error: unknown) => {
-          log.warn("Cancelling turn after declined permission failed", error);
-        });
-      },
-    });
+    this.#pendingRequests += 1;
+    try {
+      return await handleAcpRequest(method, params, {
+        mode: this.#spec.permission,
+        nativeAutoActive: this.#nativeAutoActive,
+        sink: this.#sink,
+        signal: AbortSignal.any([signal, this.#turnAbort.signal]),
+        isInteraction: this.#deps.isInteraction,
+        optionWarning: this.#deps.optionWarning,
+        onDeclined: (toolCallId) => {
+          this.#stream.markDeclined(toolCallId);
+        },
+        onCancel: () => {
+          this.interrupt().catch((error: unknown) => {
+            log.warn("Cancelling turn after declined permission failed", error);
+          });
+        },
+      });
+    } finally {
+      this.#pendingRequests = Math.max(0, this.#pendingRequests - 1);
+    }
   }
 
   #onRpcExit(rpc: AcpRpc, reason: string): void {

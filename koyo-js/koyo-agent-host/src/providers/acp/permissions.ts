@@ -9,6 +9,7 @@ import type { SessionSink } from "../provider";
 import { approvalTitle, bounded, fieldsOf, firstLine, head } from "../shared/bounds";
 import { KOYO_READ_SET } from "../shared/prompts";
 import { previewChange } from "./diff";
+import { answerElicitation } from "./elicitation";
 import {
   commandOf,
   diffEntries,
@@ -17,6 +18,8 @@ import {
   toolFamily,
   toolNameOf,
 } from "./mapping";
+
+export { answerElicitation } from "./elicitation";
 import { METHOD_NOT_FOUND, RpcError } from "./rpc";
 import {
   ElicitParams,
@@ -216,46 +219,6 @@ function translateDecision(
       return CANCELLED;
     }
   }
-}
-
-/** Handles an inbound ACP elicitation form request by presenting it as a Koyo Question drawer. */
-export async function answerElicitation(
-  params: ElicitParams,
-  sink: SessionSink,
-  signal: AbortSignal,
-): Promise<{ readonly action: "accept" | "decline" | "cancel"; readonly content?: unknown }> {
-  const props = Object.entries(params.requestedSchema?.properties ?? {});
-  const questions: Question[] = props.length === 0
-    ? [{
-        id: "response",
-        header: "Input",
-        question: params.message,
-        multiSelect: false,
-        options: [],
-      }]
-    : props.map(([key, prop]) => ({
-        id: key,
-        header: prop.title ?? key,
-        question: prop.description ?? params.message,
-        multiSelect: false,
-        options: (prop.enum ?? []).map((value) => ({
-          label: value,
-          description: null,
-          preview: null,
-        })),
-      }));
-  const response = await safeAsk(sink, { kind: "question", questions, live: true }, signal);
-  if (response?.kind !== "question") {
-    return { action: "cancel" };
-  }
-  const content: Record<string, string> = {};
-  for (const question of questions) {
-    const picked = response.answers[question.id]?.join(", ");
-    if (picked !== undefined && picked !== "") {
-      content[question.id] = picked;
-    }
-  }
-  return Object.keys(content).length === 0 ? { action: "decline" } : { action: "accept", content };
 }
 
 function approvalDetail(

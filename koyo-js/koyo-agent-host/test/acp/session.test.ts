@@ -231,12 +231,9 @@ describe("AcpSession", () => {
             });
           } else {
             server.reply(packet.id, { stopReason: "end_turn" });
+            const firstPrompt = server.received.find((entry) => entry.method === "session/prompt");
+            server.reply(firstPrompt?.id, { stopReason: "end_turn" });
           }
-          return;
-        }
-        if (packet.id === "perm-1") {
-          const promptReq = server.received.find((entry) => entry.method === "session/prompt");
-          server.reply(promptReq?.id, { stopReason: "end_turn" });
         }
       });
 
@@ -258,8 +255,10 @@ describe("AcpSession", () => {
       session.start(turnOf("Run the build"));
       await settle();
       expect(sink.asked).toHaveLength(1);
-      expect(session.steer(turnOf("Also check warnings"))).toBe(true);
+      expect(session.steer(turnOf("Too early while waiting"))).toBe(false);
       sink.asked[0]?.answer({ kind: "approval", decision: "allow", message: null });
+      await settle();
+      expect(session.steer(turnOf("Also check warnings"))).toBe(true);
       await sink.finished;
 
       expect(session.configure({

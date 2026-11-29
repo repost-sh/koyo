@@ -226,6 +226,42 @@ async function syncNativeMode(
   return wantAuto;
 }
 
+/** Resumes `options.sessionId` when requested, falling back to `session/new` on failure. */
+export async function openOrResumeAcpSession(
+  rpc: AcpRpc,
+  init: InitializeResult,
+  options: {
+    readonly sessionId: string | null;
+    readonly resume: boolean;
+    readonly cwd: string;
+    readonly mcpServers: readonly AcpMcpServer[];
+    readonly providerName: string;
+    readonly meta?: Meta | undefined;
+    readonly setReplaying: (value: boolean) => void;
+    readonly onFreshFallback: () => void;
+  },
+): Promise<{ readonly sessionId: string; readonly state: SessionResumeResult }> {
+  if (options.resume && options.sessionId !== null) {
+    const resumed = await resumeAcpSession(rpc, init, {
+      sessionId: options.sessionId,
+      cwd: options.cwd,
+      mcpServers: options.mcpServers,
+      providerName: options.providerName,
+      setReplaying: options.setReplaying,
+    });
+    if (resumed !== null) {
+      return { sessionId: options.sessionId, state: resumed };
+    }
+    options.onFreshFallback();
+  }
+  const created = await createAcpSession(rpc, {
+    cwd: options.cwd,
+    mcpServers: options.mcpServers,
+    meta: options.meta,
+  });
+  return { sessionId: created.sessionId, state: created };
+}
+
 /** Best-effort ACP `session/close` before shutting down the child process. */
 export async function closeAcpSession(
   rpc: AcpRpc,
