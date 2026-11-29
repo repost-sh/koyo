@@ -39,7 +39,7 @@ script/bundle --dev
 
 # If an earlier Koyo Dev.app is running, quit it cleanly before replacing the bundle; never touch
 # the official /Applications/Koyo.app.
-APP_EXE="^$DEST/Contents/MacOS/koyo([[:space:]]|\$)"
+APP_EXE="^$DEST/Contents/MacOS/koyo\$"
 if pgrep -f "$APP_EXE" >/dev/null 2>&1; then
   echo "Quitting running $APP_NAME..."
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
