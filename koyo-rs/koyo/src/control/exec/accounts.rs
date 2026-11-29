@@ -57,11 +57,13 @@ pub(crate) fn list_google(cx: &App) -> Result<Value, ControlError> {
         .collect();
     let any_windows = accounts.iter().any(|entry| !entry.windows.is_empty());
     let note = (!any_windows).then(|| {
-        "No Google Antigravity quota reading has been recorded yet. `agy acp` does not yet emit \
-         subscription quota over ACP; Koyo passively captures quota windows once an interactive \
-         `agy` CLI session triggers its `statusLine` hook (or when future ACP quota metadata \
-         arrives)."
-            .to_owned()
+        if tracking_enabled {
+            "No Google Antigravity quota reading has been recorded yet; Koyo refreshes it \
+             automatically through `agy --print /usage` once Antigravity is ready."
+                .to_owned()
+        } else {
+            "Google quota tracking is turned off in Settings → Accounts.".to_owned()
+        }
     });
     output(&GoogleAccountsListOutput {
         tracking_enabled,

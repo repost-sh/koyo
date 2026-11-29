@@ -49,7 +49,7 @@ use koyo_agent::protocol::methods::{
     RespondParams, Rows, SendParams, Sent, StopParams, ThreadParams, ThreadsClose, ThreadsHistory,
     ThreadsOpen, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
-use koyo_agent::protocol::model::{Prompt, Thread, ThreadSummary};
+use koyo_agent::protocol::model::{Prompt, Status, Thread, ThreadSummary};
 use koyo_agent::protocol::requests::Response;
 
 use crate::settings;
@@ -407,6 +407,12 @@ impl Chats {
                 Event::ThreadSummary(summary) => {
                     self.tell_of(&summary, cx);
                     let was = self.summaries.get(&summary.id);
+                    if summary.provider == crate::providers::ANTIGRAVITY
+                        && was.is_some_and(|was| was.status == Status::Working)
+                        && summary.status != Status::Working
+                    {
+                        crate::accounts::antigravity_turn_ended(cx);
+                    }
                     shown |= was.is_none_or(|was| Shown::of(was) != Shown::of(&summary));
                     self.summaries.insert(summary.id.clone(), summary);
                 }

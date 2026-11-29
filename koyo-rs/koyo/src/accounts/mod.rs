@@ -7,6 +7,7 @@ mod auto;
 mod button;
 mod environment;
 mod google;
+mod google_cli;
 mod google_ops;
 mod google_statusline;
 mod mark;
@@ -170,7 +171,19 @@ pub(crate) fn google_said(cx: &App) -> Option<&str> {
 /// A window of Koyo's came to the front: the login is read if its reading is old.
 pub fn window_activated(cx: &mut App) {
     if let Some(entity) = try_accounts(cx) {
-        entity.update(cx, Accounts::look);
+        entity.update(cx, |accounts, cx| {
+            accounts.look(cx);
+            accounts.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
+        });
+    }
+}
+
+/// An Antigravity chat turn ended: refreshes Google quota through `agy --print /usage` if spaced.
+pub fn antigravity_turn_ended(cx: &mut App) {
+    if let Some(entity) = try_accounts(cx) {
+        entity.update(cx, |accounts, cx| {
+            accounts.refresh_google_if_due(google_cli::GOOGLE_TURN_REFRESH_MIN_S, cx);
+        });
     }
 }
 
@@ -314,6 +327,7 @@ impl Accounts {
         );
         if self.trigger.is_open(cx) {
             self.look(cx);
+            self.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
         }
     }
 }

@@ -10,10 +10,11 @@ use koyo_agent::protocol::limits::{AccountLimits, LimitStatus, LimitWindow, Limi
 use serde_json::{Value, json};
 
 use super::super::button::AccountsButton;
-use super::super::google::{GooglePaths, GoogleUsageCache};
+use super::super::google::{GooglePaths, GoogleStore, GoogleUsageCache};
+use super::super::google_cli::parse_usage_output;
 use super::super::google_statusline::{
-    is_statusline_enabled, parse_statusline_payload, record_statusline_payload,
-    set_statusline_enabled,
+    is_statusline_current, is_statusline_enabled, parse_statusline_payload,
+    record_statusline_payload, set_statusline_enabled,
 };
 use super::super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, WEEKLY};
 use super::{USAGE, on, open_panel, two_kept, usage};
@@ -331,4 +332,150 @@ fn clicking_add_google_account_in_settings_creates_profile_without_panicking(
         visual.read(active_antigravity_profile).is_some(),
         "deferred click adds and activates an isolated Google profile without panicking"
     );
+}
+
+#[test]
+fn agy_print_usage_json_parses_windows_and_drops_inactive_zero_epoch_3p_buckets() {
+    let raw = serde_json::to_vec(&json!({
+        "conversation_id": "",
+        "status": "SUCCESS",
+        "num_turns": 0,
+        "command": {
+            "name": "usage",
+            "data": {
+                "groups": [
+                    {
+                        "name": "Gemini Models",
+                        "buckets": [
+                            { "id": "gemini-weekly", "remaining_fraction": 0.81865, "reset_time": "2026-12-05T07:55:29Z" },
+                            { "id": "gemini-5h", "remaining_fraction": 0.9884, "reset_time": "2026-11-29T20:22:51Z" }
+                        ]
+                    },
+                    {
+                        "name": "Claude and GPT models",
+                        "buckets": [
+                            { "id": "3p-weekly", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z" },
+                            { "id": "3p-5h", "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z" }
+                        ]
+                    }
+                ]
+            }
+        }
+    }))
+    .unwrap();
+
+    let windows = parse_usage_output(&raw).unwrap();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0].label, WEEKLY);
+    assert!((windows[0].used_percent - 18.135).abs() < 1e-3);
+    assert!(windows[0].resets_at.is_some_and(|ts| ts > 0.0));
+    assert_eq!(windows[1].label, FIVE_HOURS);
+    assert!((windows[1].used_percent - 1.16).abs() < 1e-2);
+
+    let llm_turn = serde_json::to_vec(&json!({
+        "num_turns": 1,
+        "command": { "name": "usage", "data": { "groups": [] } }
+    }))
+    .unwrap();
+    assert!(parse_usage_output(&llm_turn).is_none());
+}
+
+#[gpui_kit::test]
+fn system_profile_without_email_matches_email_keyed_usage_and_upgrades_statusline_type(
+    cx: &mut TestAppContext,
+) {
+    let paths = google_paths("google-email-match");
+    let settings_path = paths.agy_settings.as_ref().unwrap().clone();
+    let exe = Path::new("/Applications/Koyo Dev.app/Contents/MacOS/koyo");
+    std::fs::write(
+        &settings_path,
+        serde_json::to_vec(&json!({
+            "statusLine": {
+                "type": "",
+                "command": format!("'{}' antigravity-statusline", exe.display()),
+                "stack_with_default": true
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    in_test(|may| {
+        assert!(!is_statusline_current(&settings_path, exe, may));
+        set_statusline_enabled(true, Some(exe), &settings_path, &paths.chain, may).unwrap();
+        let updated: Value =
+            serde_json::from_slice(&std::fs::read(&settings_path).unwrap()).unwrap();
+        assert_eq!(updated["statusLine"]["type"], "command");
+    });
+
+    cx.update(crate::test_support::init);
+    let accounts = cx.read(crate::accounts::accounts);
+    accounts.update(cx, |accounts, cx| accounts.start_google(paths.clone(), cx));
+    cx.run_until_parked();
+    accounts.update(cx, |accounts, cx| {
+        accounts.providers_status_google(
+            &[koyo_agent::protocol::methods::ProviderStatus {
+                provider: "antigravity".into(),
+                name: "Google Antigravity".into(),
+                state: koyo_agent::protocol::methods::ProviderState::Ready,
+                executable: Some("/usr/local/bin/agy".into()),
+                version: Some("1.5.19".into()),
+                account: Some(koyo_agent::protocol::methods::Account {
+                    email: None,
+                    plan: Some("Google AI Ultra".into()),
+                }),
+                message: None,
+                capabilities: koyo_agent::protocol::methods::ProviderCapabilities::all(),
+                auth_method: Some("oauth-personal".into()),
+                install_command: None,
+                sign_in_command: None,
+            }],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    let payload = json!({
+        "email": "user@gmail.com",
+        "plan_tier": "Google AI Ultra",
+        "quota": {
+            "gemini-weekly": { "remaining_fraction": 0.82, "reset_time": "2099-01-08T00:00:00Z" },
+            "gemini-5h": { "remaining_fraction": 0.99, "reset_time": "2099-01-01T15:00:00Z" },
+            "3p-weekly": { "remaining_fraction": 1.0, "reset_time": "1970-01-01T00:00:00Z" }
+        }
+    });
+    let (_, reading) =
+        parse_statusline_payload(&serde_json::to_vec(&payload).unwrap(), 1_800_000_000.).unwrap();
+    let mut cache = GoogleUsageCache::default();
+    cache.accounts.insert("user@gmail.com".to_owned(), reading);
+    accounts.update(cx, |accounts, cx| accounts.apply_google_usage(cache, cx));
+    cx.run_until_parked();
+
+    accounts.read_with(cx, |accounts, _| {
+        let rows: Vec<_> = accounts.view.rows_for(Provider::Google).collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].email.as_ref(), "user@gmail.com");
+        assert_eq!(rows[0].plan.as_deref(), Some("Google AI Ultra"));
+        assert_eq!(rows[0].bars.len(), 2);
+        assert!((rows[0].bars[0].percent.unwrap() - 18.0).abs() < 1e-6);
+    });
+    let persisted: GoogleStore = in_test(|may| kept_file::read(&paths.accounts, may)).unwrap();
+    assert_eq!(persisted.accounts[0].email.as_deref(), Some("user@gmail.com"));
+
+    let cli_windows = parse_usage_output(
+        &serde_json::to_vec(&json!({
+            "num_turns": 0,
+            "command": { "name": "usage", "data": { "groups": [{ "buckets": [
+                { "id": "gemini-weekly", "remaining_fraction": 0.75, "reset_time": "2099-01-08T00:00:00Z" }
+            ]}]}}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    accounts.update(cx, |accounts, cx| accounts.record_google_cli_usage(cli_windows, cx));
+    accounts.read_with(cx, |accounts, _| {
+        assert_eq!(accounts.google.usage.accounts.len(), 1);
+        let rows: Vec<_> = accounts.view.rows_for(Provider::Google).collect();
+        assert!((rows[0].bars[0].percent.unwrap() - 25.0).abs() < 1e-6);
+        assert_eq!(rows[0].email.as_ref(), "user@gmail.com");
+    });
 }

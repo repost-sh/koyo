@@ -29,8 +29,8 @@ pub const ANTIGRAVITY_STATUSLINE: &str = "antigravity-statusline";
 pub const STATUSLINE_CHAIN_FILE: &str = "antigravity-statusline-chain.json";
 /// Cap on `stdin` read from the `statusLine` pipe.
 const MAX_STDIN_BYTES: u64 = 1024 * 1024;
-const THIRD_PARTY_WEEKLY: &str = "3P 7d";
-const THIRD_PARTY_FIVE_HOURS: &str = "3P 5h";
+pub(super) const THIRD_PARTY_WEEKLY: &str = "3P 7d";
+pub(super) const THIRD_PARTY_FIVE_HOURS: &str = "3P 5h";
 
 #[derive(Debug, Deserialize)]
 struct StatusLineInput {
@@ -106,42 +106,61 @@ pub fn parse_statusline_payload(raw: &[u8], now: f64) -> Option<(String, GoogleU
 
 fn windows_from_quota(quota: &StatusLineQuota) -> Vec<GoogleQuotaWindow> {
     let entries = [
-        (WEEKLY, WEEKLY_PERIOD_S, quota.gemini_weekly.as_ref()),
-        (FIVE_HOURS, FIVE_HOURS_S, quota.gemini_5h.as_ref()),
+        (WEEKLY, WEEKLY_PERIOD_S, false, quota.gemini_weekly.as_ref()),
+        (FIVE_HOURS, FIVE_HOURS_S, false, quota.gemini_5h.as_ref()),
         (
             THIRD_PARTY_WEEKLY,
             WEEKLY_PERIOD_S,
+            true,
             quota.third_party_weekly.as_ref(),
         ),
         (
             THIRD_PARTY_FIVE_HOURS,
             FIVE_HOURS_S,
+            true,
             quota.third_party_5h.as_ref(),
         ),
     ];
     entries
         .into_iter()
-        .filter_map(|(label, period_s, bucket)| window_from_bucket(label, period_s, bucket?))
+        .filter_map(|(label, period_s, third_party, bucket)| {
+            let bucket = bucket?;
+            let window = bucket_window(
+                label,
+                period_s,
+                bucket.remaining_fraction,
+                bucket.reset_time.as_deref(),
+            )?;
+            (!third_party || is_active_third_party(&window)).then_some(window)
+        })
         .collect()
 }
 
-fn window_from_bucket(
+/// Converts a `remaining_fraction` + optional RFC 3339 `reset_time` into a [`GoogleQuotaWindow`],
+/// ignoring Go's zero epoch (`1970-01-01T00:00:00Z` / `<= 0`).
+pub(super) fn bucket_window(
     label: &str,
     period_s: f64,
-    bucket: &StatusLineBucket,
+    remaining_fraction: Option<f64>,
+    reset_time: Option<&str>,
 ) -> Option<GoogleQuotaWindow> {
-    let remaining = bucket.remaining_fraction?;
+    let remaining = remaining_fraction?;
     if !remaining.is_finite() {
         return None;
     }
     let used_percent = (1.0 - remaining.clamp(0.0, 1.0)) * 100.0;
-    let resets_at = poll_policy::parse_reset_ts(bucket.reset_time.as_deref());
+    let resets_at = poll_policy::parse_reset_ts(reset_time).filter(|ts| *ts > 0.0);
     Some(GoogleQuotaWindow {
         label: label.to_owned(),
         used_percent,
         resets_at,
         period_s,
     })
+}
+
+/// Whether a third-party bucket has recorded usage or an active reset window worth displaying.
+pub(super) fn is_active_third_party(window: &GoogleQuotaWindow) -> bool {
+    window.used_percent > 0.0 || window.resets_at.is_some_and(|ts| ts > 0.0)
 }
 
 /// Reads `raw`, merges it into `usage_path`, and writes atomically unless an identical reading
@@ -214,16 +233,16 @@ pub fn is_statusline_enabled(settings_path: &Path, may: Blocking<'_>) -> bool {
 }
 
 /// Whether `settings_path`'s `statusLine` already matches the exact command for `koyo_exe`
-/// (including `KOYO_DATA_DIR` when overridden for side-by-side builds like Koyo Dev).
+/// (including `type: "command"` and `KOYO_DATA_DIR` when overridden for side-by-side builds).
 pub fn is_statusline_current(settings_path: &Path, koyo_exe: &Path, may: Blocking<'_>) -> bool {
     let Some(value): Option<Value> = kept_file::read(settings_path, may) else {
         return false;
     };
     let expected = statusline_command(koyo_exe);
-    value
-        .get("statusLine")
-        .and_then(status_line_command)
-        .is_some_and(|command| command == expected)
+    value.get("statusLine").is_some_and(|entry| {
+        entry.get("type").and_then(Value::as_str) == Some("command")
+            && status_line_command(entry) == Some(expected.as_str())
+    })
 }
 
 fn statusline_command(koyo_exe: &Path) -> String {
@@ -265,7 +284,7 @@ pub fn set_statusline_enabled(
         let command = statusline_command(exe);
         root.insert(
             "statusLine".to_owned(),
-            json!({ "command": command, "stack_with_default": true }),
+            json!({ "type": "command", "command": command, "stack_with_default": true }),
         );
     } else if let Some(saved) = kept_file::read::<Value>(chain_path, may) {
         root.insert("statusLine".to_owned(), saved);

@@ -83,9 +83,7 @@ pub fn status(row: &Row, now: f64) -> String {
     let Some(measured) = row.measured_at else {
         return match row.provider {
             Provider::Anthropic => "Not read yet".to_owned(),
-            Provider::Google if row.active => {
-                "No quota reading yet · updates from interactive agy".to_owned()
-            }
+            Provider::Google if row.active => "Not read yet".to_owned(),
             Provider::Google => "Click to switch".to_owned(),
         };
     };

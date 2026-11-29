@@ -109,5 +109,5 @@ fn agents_list_google_accounts_and_note_when_no_quota_reading_yet(cx: &mut TestA
     assert_eq!(listed["trackingEnabled"], json!(true));
     assert_eq!(listed["accounts"][0]["plan"], json!("Google AI Ultra"));
     assert_eq!(listed["accounts"][0]["active"], json!(true));
-    assert!(listed["note"].as_str().unwrap().contains("statusLine"));
+    assert!(listed["note"].as_str().unwrap().contains("agy --print /usage"));
 }

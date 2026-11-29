@@ -162,7 +162,7 @@ impl Operation for GoogleAccountsList {
     const NAME: &'static str = "google_accounts_list";
     const TITLE: &'static str = "List Google Antigravity accounts";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Google Antigravity accounts Koyo shows in the sidebar (Settings → Accounts): each profile's label, email, subscription tier (`plan`), whether it is active, and any passively observed quota windows (`7 days`, `5 hours`, etc.) captured from `agy`'s official `statusLine` hook or ACP metadata. Use this tool (not `claude_accounts_list`) when asked about Google, Gemini, or Antigravity usage. Switching and adding Google accounts stays manual with the person.";
+    const DESCRIPTION: &'static str = "The Google Antigravity accounts Koyo shows in the sidebar (Settings → Accounts): each profile's label, email, subscription tier (`plan`), whether it is active, and its quota windows (`7 days`, `5 hours`, etc.) read via `agy --print /usage`, `agy`'s `statusLine` hook, or ACP metadata. Use this tool (not `claude_accounts_list`) when asked about Google, Gemini, or Antigravity usage. Switching and adding Google accounts stays manual with the person.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = GoogleAccountsListOutput;

@@ -7,21 +7,16 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use gpui_kit::Task;
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
-use koyo_accounts::poll_policy;
-use koyo_agent::protocol::limits::{AccountLimits, LimitWindow};
+use koyo_agent::protocol::limits::AccountLimits;
 use koyo_agent::protocol::methods::{AntigravityAuthMethod, AntigravityProfileConfig};
 use serde::{Deserialize, Serialize};
 
-use super::google_statusline::{
-    STATUSLINE_CHAIN_FILE, agy_settings_path, is_statusline_enabled, shell_quote,
-};
-use super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, Row, WEEKLY};
-use crate::blocking::Blocking;
-use crate::kept_file;
+use super::google_cli::{row_for, windows_from_live};
+use super::google_statusline::{STATUSLINE_CHAIN_FILE, agy_settings_path, shell_quote};
+use super::model::Row;
 
 /// File name under Koyo's data directory holding non-secret Google profile metadata.
 pub const GOOGLE_ACCOUNTS_FILE: &str = "google-accounts.json";
@@ -158,20 +153,14 @@ impl GooglePaths {
     }
 }
 
-/// Loaded startup snapshot read off the main thread.
-#[derive(Clone, Debug, Default)]
-pub struct GoogleLoaded {
-    pub store: GoogleStore,
-    pub usage: GoogleUsageCache,
-    pub statusline_enabled: bool,
-    pub usage_modified: Option<SystemTime>,
-}
-
-/// In-memory state for manual Google accounts and their passive quota readings.
+/// In-memory state for manual Google accounts and their quota readings.
 #[derive(Default)]
 pub struct GoogleState {
     pub paths: Option<GooglePaths>,
     pub loaded: bool,
+    pub executable: Option<PathBuf>,
+    pub refreshing: bool,
+    pub last_attempt_at: Option<f64>,
     pub store: GoogleStore,
     pub usage: GoogleUsageCache,
     pub statusline_enabled: bool,
@@ -182,12 +171,21 @@ pub struct GoogleState {
 }
 
 impl GoogleState {
-    /// Iterates panel rows for all tracked Google accounts with any matched passive quota bars.
-    pub fn rows(&self) -> impl Iterator<Item = Row> + '_ {
+    /// Builds panel rows for all tracked Google accounts with any matched quota bars.
+    pub fn rows(&self) -> Vec<Row> {
+        let claimed = self.claimed_keys();
         self.store
             .accounts
             .iter()
-            .map(|account| row_for(account, reading_for(&self.usage, account)))
+            .map(|account| row_for(account, reading_for(&self.usage, account, &claimed)))
+            .collect()
+    }
+
+    /// Timestamp when the active Google account's quota was last measured, if any.
+    pub fn active_measured_at(&self) -> Option<f64> {
+        let active = self.store.accounts.iter().find(|account| account.active)?;
+        let claimed = self.claimed_keys();
+        reading_for(&self.usage, active, &claimed).map(|reading| reading.measured_at)
     }
 
     /// Returns the active isolated profile for `config.set`, or `None` for default `~/.gemini`.
@@ -220,8 +218,9 @@ impl GoogleState {
             });
             changed = true;
         }
+        let claimed = self.claimed_keys();
         for account in &mut self.store.accounts {
-            let Some(reading) = reading_for(&self.usage, account) else {
+            let Some(reading) = reading_for(&self.usage, account, &claimed) else {
                 continue;
             };
             if account.email.is_none() && reading.email.is_some() {
@@ -237,21 +236,44 @@ impl GoogleState {
     }
 
     /// Records native ACP `AccountLimits` (`provider == "antigravity"`, future `#1968`).
-    /// Skips redundant updates when values haven't changed within [`SAME_READING_FRESH_S`].
     pub fn record_live_limits(&mut self, limits: &AccountLimits, now_s: f64) -> bool {
-        let windows = windows_from_live(limits);
+        self.record_windows(windows_from_live(limits), now_s)
+    }
+
+    /// Records quota windows for the active Google account (from `agy --print /usage` or ACP),
+    /// preserving any existing email/plan metadata on its cache entry.
+    pub fn record_windows(&mut self, windows: Vec<GoogleQuotaWindow>, now_s: f64) -> bool {
         if windows.is_empty() {
             return false;
         }
-        let account = self.ensure_active_mut();
-        let key = account_usage_key(account);
+        let claimed = self.claimed_keys();
+        let active_idx = self.ensure_active_index();
+        let existing_key = reading_key_for(&self.usage, &self.store.accounts[active_idx], &claimed)
+            .map(str::to_owned);
+        let account = &mut self.store.accounts[active_idx];
+        let key = existing_key.unwrap_or_else(|| account_usage_key(account));
+        let prev = self.usage.accounts.get(&key);
+        let email = account
+            .email
+            .clone()
+            .or_else(|| prev.and_then(|entry| entry.email.clone()));
+        let plan_tier = account
+            .plan
+            .clone()
+            .or_else(|| prev.and_then(|entry| entry.plan_tier.clone()));
+        if account.email.is_none() && email.is_some() {
+            account.email.clone_from(&email);
+        }
+        if account.plan.is_none() && plan_tier.is_some() {
+            account.plan.clone_from(&plan_tier);
+        }
         let reading = GoogleUsageReading {
-            email: account.email.clone(),
-            plan_tier: account.plan.clone(),
+            email,
+            plan_tier,
             measured_at: now_s,
             windows,
         };
-        if let Some(prev) = self.usage.accounts.get(&key)
+        if let Some(prev) = prev
             && prev.same_values(&reading)
             && (now_s - prev.measured_at) < SAME_READING_FRESH_S
         {
@@ -342,7 +364,7 @@ impl GoogleState {
         true
     }
 
-    fn ensure_active_mut(&mut self) -> &mut GoogleAccount {
+    fn ensure_active_index(&mut self) -> usize {
         if self.store.accounts.is_empty() {
             self.store.accounts.push(system_account(true));
         }
@@ -353,7 +375,20 @@ impl GoogleState {
             .position(|account| account.active)
             .unwrap_or(0);
         self.store.accounts[index].active = true;
+        index
+    }
+
+    fn ensure_active_mut(&mut self) -> &mut GoogleAccount {
+        let index = self.ensure_active_index();
         &mut self.store.accounts[index]
+    }
+
+    fn claimed_keys(&self) -> Vec<String> {
+        self.store
+            .accounts
+            .iter()
+            .filter_map(|account| account.email.as_deref().map(|email| cache_key(Some(email))))
+            .collect()
     }
 }
 
@@ -363,26 +398,6 @@ pub fn login_command(profile_dir: &Path) -> String {
         "agy acp --login --gemini-dir {} --app-data-dir antigravity-acp",
         shell_quote(profile_dir)
     )
-}
-
-/// Loads `google-accounts.json`, `google-usage.json`, and `statusLine` toggle state off-thread.
-pub fn load(paths: &GooglePaths, may: Blocking<'_>) -> GoogleLoaded {
-    let store: GoogleStore = kept_file::read(&paths.accounts, may).unwrap_or_default();
-    let usage: GoogleUsageCache = kept_file::read(&paths.usage, may).unwrap_or_default();
-    #[cfg(target_os = "macos")]
-    let usage_modified = kept_file::watch::modified(&paths.usage, may);
-    #[cfg(not(target_os = "macos"))]
-    let usage_modified = None;
-    let statusline_enabled = paths
-        .agy_settings
-        .as_deref()
-        .is_some_and(|path| is_statusline_enabled(path, may));
-    GoogleLoaded {
-        store,
-        usage,
-        statusline_enabled,
-        usage_modified,
-    }
 }
 
 fn system_account(active: bool) -> GoogleAccount {
@@ -406,75 +421,38 @@ fn account_usage_key(account: &GoogleAccount) -> String {
     }
 }
 
+fn reading_key_for<'a>(
+    usage: &'a GoogleUsageCache,
+    account: &GoogleAccount,
+    claimed: &[String],
+) -> Option<&'a str> {
+    if let Some(email) = account.email.as_deref() {
+        let key = cache_key(Some(email));
+        if let Some((found, _)) = usage.accounts.get_key_value(&key) {
+            return Some(found.as_str());
+        }
+    }
+    if let Some((found, _)) = usage.accounts.get_key_value(&account.id) {
+        return Some(found.as_str());
+    }
+    if account.is_system() {
+        if let Some((found, _)) = usage.accounts.get_key_value(DEFAULT_EMAIL_KEY) {
+            return Some(found.as_str());
+        }
+        return usage
+            .accounts
+            .iter()
+            .filter(|(key, _)| !claimed.iter().any(|taken| taken == *key))
+            .max_by(|(_, left), (_, right)| left.measured_at.total_cmp(&right.measured_at))
+            .map(|(key, _)| key.as_str());
+    }
+    None
+}
+
 fn reading_for<'a>(
     usage: &'a GoogleUsageCache,
     account: &GoogleAccount,
+    claimed: &[String],
 ) -> Option<&'a GoogleUsageReading> {
-    account
-        .email
-        .as_deref()
-        .map(|email| cache_key(Some(email)))
-        .and_then(|key| usage.accounts.get(&key))
-        .or_else(|| usage.accounts.get(&account.id))
-        .or_else(|| {
-            account
-                .is_system()
-                .then(|| usage.accounts.get(DEFAULT_EMAIL_KEY))
-                .flatten()
-        })
-}
-
-fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReading>) -> Row {
-    let bars = reading
-        .map(|reading| {
-            reading
-                .windows
-                .iter()
-                .map(|window| Bar {
-                    label: window.label.clone().into(),
-                    percent: Some(window.used_percent),
-                    resets_at: window.resets_at,
-                    pace: None,
-                    period_s: window.period_s,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    Row {
-        number: account.id.clone(),
-        provider: Provider::Google,
-        email: account.display_name().to_owned().into(),
-        organisation: None,
-        plan: account
-            .plan
-            .clone()
-            .or_else(|| reading.and_then(|r| r.plan_tier.clone()))
-            .map(Into::into),
-        active: account.active,
-        disabled: false,
-        switchable: true,
-        bars,
-        measured_at: reading.map(|reading| reading.measured_at),
-        problem: None,
-    }
-}
-
-fn windows_from_live(limits: &AccountLimits) -> Vec<GoogleQuotaWindow> {
-    let mut windows = Vec::new();
-    if let Some(seven_day) = &limits.seven_day {
-        windows.push(window_from_limit(WEEKLY, WEEKLY_PERIOD_S, seven_day));
-    }
-    if let Some(five_hour) = &limits.five_hour {
-        windows.push(window_from_limit(FIVE_HOURS, FIVE_HOURS_S, five_hour));
-    }
-    windows
-}
-
-fn window_from_limit(label: &str, period_s: f64, window: &LimitWindow) -> GoogleQuotaWindow {
-    GoogleQuotaWindow {
-        label: label.to_owned(),
-        used_percent: (window.utilization * 100.0).clamp(0.0, 100.0),
-        resets_at: poll_policy::parse_reset_ts(Some(&window.resets_at.0)),
-        period_s,
-    }
+    reading_key_for(usage, account, claimed).and_then(|key| usage.accounts.get(key))
 }
