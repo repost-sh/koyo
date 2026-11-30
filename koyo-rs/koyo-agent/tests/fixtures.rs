@@ -14,7 +14,7 @@ use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::methods::{self, METHODS, Method, ThreadSnapshot};
 use koyo_agent::protocol::model::ItemBody;
 use koyo_agent::protocol::requests::{Answer, RequestPayload};
-use koyo_agent::protocol::wire::{self, ErrorCode, HOST_VERSION, Inbound, MAX_LINE_BYTES};
+use koyo_agent::protocol::wire::{self, ErrorCode, Inbound, MAX_LINE_BYTES};
 use serde_json::{Value, json};
 
 fn fixtures() -> PathBuf {
@@ -186,9 +186,10 @@ fn a_line_that_is_neither_a_reply_nor_an_event_is_refused() {
     }
 }
 
-/// The host's constants, read from its source, which says what they are.
+/// The host's line limit, read from its source, which says what it is. Its version needs no
+/// such test: the client is compiled from the file the host takes it from.
 #[test]
-fn the_version_and_the_line_limit_are_the_hosts() {
+fn the_line_limit_is_the_hosts() {
     let path =
         Path::new(env!("KOYO_CHECKOUT")).join("koyo-js/koyo-agent-host/src/protocol/wire.ts");
     let source = std::fs::read_to_string(path).unwrap();
@@ -202,7 +203,6 @@ fn the_version_and_the_line_limit_are_the_hosts() {
             .map(|factor| factor.trim().parse::<u64>().unwrap())
             .product()
     };
-    assert_eq!(constant("HOST_VERSION"), u64::from(HOST_VERSION));
     assert_eq!(
         constant("MAX_LINE_BYTES"),
         u64::try_from(MAX_LINE_BYTES).unwrap()

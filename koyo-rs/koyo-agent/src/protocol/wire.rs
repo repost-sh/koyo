@@ -11,8 +11,13 @@ use serde_json::value::RawValue;
 use super::events::Event;
 use super::methods::Method;
 
-/// The protocol version this build speaks, the host's `HOST_VERSION` (`docs/chat.md` C9).
-pub const HOST_VERSION: u32 = 29;
+/// The protocol version this build speaks, the host's `HOST_VERSION` (`docs/chat.md` C9):
+/// the number in the file the host takes its own from, which is a JSON value and a Rust
+/// literal both, so an app and the host built beside it can't say two versions.
+pub const HOST_VERSION: u32 = include!(concat!(
+    env!("KOYO_CHECKOUT"),
+    "/koyo-js/koyo-agent-host/src/protocol/host-version.json"
+));
 
 /// The longest line either side accepts.
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;

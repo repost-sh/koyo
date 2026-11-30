@@ -1,10 +1,10 @@
 #!/bin/sh
 # The daemons' versions: the terminal daemon's `DAEMON_VERSION` in
-# koyo-rs/koyo-term-control/src/protocol.rs, and the agent host's `HOST_VERSION` in
-# koyo-js/koyo-agent-host/src/protocol/wire.ts (docs/chat.md C9). An app meeting a daemon of
-# another version has it restarted (docs/terminals.md 5.1), so a change to what a daemon runs
-# bumps its version, and an update then restarts it rather than leave the old one serving the
-# new app.
+# koyo-rs/koyo-term-control/src/protocol.rs, and the agent host's `HOST_VERSION`, the number
+# in koyo-js/koyo-agent-host/src/protocol/host-version.json, which the host and the app are
+# both built from (docs/chat.md C9). An app meeting a daemon of another version has it
+# restarted (docs/terminals.md 5.1), so a change to what a daemon runs bumps its version, and
+# an update then restarts it rather than leave the old one serving the new app.
 #
 # koyo-rs/daemon-version.txt holds each version beside a fingerprint of what that daemon is
 # built from. The terminal daemon's: the crates `cargo tree` resolves for it, with their
@@ -28,8 +28,8 @@ RECORD=daemon-version.txt
 DAEMONS="termd host"
 TERMD_SOURCE=koyo-term-control/src/protocol.rs
 TERMD_LINE='^pub const DAEMON_VERSION: u32 = \([0-9][0-9]*\);$'
-HOST_SOURCE=../koyo-js/koyo-agent-host/src/protocol/wire.ts
-HOST_LINE='^export const HOST_VERSION = \([0-9][0-9]*\);$'
+HOST_SOURCE=../koyo-js/koyo-agent-host/src/protocol/host-version.json
+HOST_LINE='^\([0-9][0-9]*\)$'
 
 title() {
   case $1 in
@@ -48,7 +48,7 @@ version() {
 set_version() {
   case $1 in
     termd) sed -i '' "s/$TERMD_LINE/pub const DAEMON_VERSION: u32 = $2;/" "$TERMD_SOURCE" ;;
-    host) sed -i '' "s/$HOST_LINE/export const HOST_VERSION = $2;/" "$HOST_SOURCE" ;;
+    host) sed -i '' "s/$HOST_LINE/$2/" "$HOST_SOURCE" ;;
   esac
 }
 

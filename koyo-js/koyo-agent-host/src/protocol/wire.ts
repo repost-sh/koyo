@@ -1,13 +1,16 @@
 import { z } from "zod";
 
 import type { EventName, EventParams } from "./events";
+import hostVersion from "./host-version.json";
 import { type Method, methods, type Params, type Result } from "./methods";
 
 /**
  * The host's version (docs/chat.md C9), which `script/daemon-version` keeps beside a
  * fingerprint of the host's sources: a change a running host must restart for raises it.
+ * It's the number in `host-version.json`, which the app is compiled from too
+ * (`koyo-rs/koyo-agent/src/protocol/wire.rs`), so an app and the host it carries say the same.
  */
-export const HOST_VERSION = 30;
+export const HOST_VERSION: number = hostVersion;
 
 /** The longest line either side accepts. */
 export const MAX_LINE_BYTES = 8 * 1024 * 1024;

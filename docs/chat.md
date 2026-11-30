@@ -187,9 +187,12 @@ token delta is a few bytes of text), JSON is debuggable with `nc -U`, and both s
 exact schema types. Rejected: termd's binary framing (built for PTY bytes); gRPC or HTTP
 (machinery); MCP (a tool protocol, not a UI state stream).
 
-**C9 [decided] The host has a version, kept as termd's is.** `HOST_VERSION` in the host's
-protocol module, beside a fingerprint of what the executable is built from (the package's
-sources, `bun.lock`, the Bun version), in `koyo-rs/daemon-version.txt` next to termd's line;
+**C9 [decided] The host has a version, kept as termd's is.** `HOST_VERSION` is the number in
+`koyo-js/koyo-agent-host/src/protocol/host-version.json`, the one place it's written: the
+host imports it and the app's client is compiled from the same file (`include!`, the number
+being a Rust literal too), so an app and the host it carries can't say two versions. It's
+kept beside a fingerprint of what the executable is built from (the package's sources,
+`bun.lock`, the Bun version), in `koyo-rs/daemon-version.txt` next to termd's line;
 `script/daemon-version` checks both, and `bump` or `keep` settles a change, so a comment-only
 edit doesn't count as a new host. The hello's answer carries the version. Same: use the host.
 Different and the host is idle (no live run, no task in the background, no pending request):
