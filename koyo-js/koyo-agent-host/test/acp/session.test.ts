@@ -3,58 +3,16 @@ import { z } from "zod";
 
 import type { Catalog, Command } from "../../src/protocol/methods";
 import { AcpRpc, spawnTransport } from "../../src/providers/acp/rpc";
-import { AcpSession } from "../../src/providers/acp/session";
-import { versionAtLeast } from "../../src/providers/shared/environment";
-import { ENV, Sink, turnOf } from "../support/provider";
+import { Sink, turnOf } from "../support/provider";
 import { settle } from "../support/wait";
-import { acpSpec, MockAcpPeer } from "./support";
+import { acpSpec, agyPeer, agySession, sent } from "./support";
 
 describe("AcpSession", () => {
   test("handshakes cleanly, preserves usage_update context on finish and persists sessionId",
     async () => {
       const catalogs: Catalog[] = [];
       const commands: Command[][] = [];
-      const peer = new MockAcpPeer((packet, server) => {
-        if (packet.method === "initialize") {
-          server.reply(packet.id, {
-            protocolVersion: 1,
-            agentInfo: { name: "Antigravity ACP Server", version: "1.5.18" },
-            agentCapabilities: {
-              promptCapabilities: { image: true },
-              sessionCapabilities: { resume: {}, close: {} },
-              _meta: { antigravity: { tier: "Google AI Pro", systemPrompt: { append: true } } },
-            },
-          });
-          return;
-        }
-        if (packet.method === "session/new") {
-          server.reply(packet.id, {
-            sessionId: "agy-sess-1",
-            configOptions: [
-              {
-                id: "model",
-                category: "model",
-                currentValue: "gemini-4-neon",
-                options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }],
-              },
-              {
-                id: "thought_level",
-                category: "thought_level",
-                currentValue: "medium",
-                options: [
-                  { value: "low", name: "Low" },
-                  { value: "medium", name: "Medium" },
-                  { value: "high", name: "High" },
-                ],
-              },
-            ],
-            modes: {
-              currentModeId: "default",
-              availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }],
-            },
-          });
-          return;
-        }
+      const peer = agyPeer((packet, server) => {
         if (packet.method === "session/prompt") {
           server.update("agy-sess-1", {
             sessionUpdate: "available_commands_update",
@@ -105,40 +63,64 @@ describe("AcpSession", () => {
         if (packet.method === "session/close") {
           server.reply(packet.id, {});
         }
+      }, {
+        capabilities: {
+          promptCapabilities: { image: true },
+          sessionCapabilities: { resume: {}, close: {} },
+          _meta: { antigravity: { tier: "Google AI Pro", systemPrompt: { append: true } } },
+        },
+        opened: {
+          sessionId: "agy-sess-1",
+          configOptions: [
+            {
+              id: "model",
+              category: "model",
+              currentValue: "gemini-4-neon",
+              options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }],
+            },
+            {
+              id: "thought_level",
+              category: "thought_level",
+              currentValue: "medium",
+              options: [
+                { value: "low", name: "Low" },
+                { value: "medium", name: "Medium" },
+                { value: "high", name: "High" },
+              ],
+            },
+          ],
+          modes: {
+            currentModeId: "default",
+            availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }],
+          },
+        },
       });
 
       const sink = new Sink();
-      const session = new AcpSession(acpSpec(), sink, {
-        providerId: "antigravity",
-        providerName: "Google Antigravity",
-        suspendedUrl: "https://example.com/appeal",
-        stopMs: 50,
-        launch: async () => await Promise.resolve({
-          command: "agy",
-          args: ["acp"],
-          env: ENV,
-          transport: () => peer.transport,
-        }),
-        sessionMeta: () => ({ antigravity: { systemPrompt: { append: "Koyo markdown links." } } }),
-        onCatalog: (_cwd, catalog) => {
-          catalogs.push(catalog);
-        },
-        onCommands: (_cwd, list) => {
-          commands.push(list);
+      const session = agySession(peer, sink, {
+        deps: {
+          suspendedUrl: "https://example.com/appeal",
+          sessionMeta: () => ({
+            antigravity: { systemPrompt: { append: "Koyo markdown links." } },
+          }),
+          onCatalog: (_cwd, catalog) => {
+            catalogs.push(catalog);
+          },
+          onCommands: (_cwd, list) => {
+            commands.push(list);
+          },
         },
       });
 
       session.start(turnOf("Edit src/a.ts"));
       await sink.finished;
 
-      const initReq = peer.received.find((packet) => packet.method === "initialize");
-      expect(initReq?.params).toMatchObject({
+      expect(sent(peer, "initialize")[0]?.params).toMatchObject({
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
         clientInfo: { name: "koyo", title: "Koyo" },
       });
-      const newReq = peer.received.find((packet) => packet.method === "session/new");
-      expect(newReq?.params).toMatchObject({
+      expect(sent(peer, "session/new")[0]?.params).toMatchObject({
         cwd: "/work/demo",
         _meta: { antigravity: { systemPrompt: { append: "Koyo markdown links." } } },
       });
@@ -170,55 +152,19 @@ describe("AcpSession", () => {
       expect(commands[0]).toEqual([{ name: "fix", description: "Fix errors", argumentHint: null }]);
 
       await session.close();
-      expect(peer.received.some((packet) => packet.method === "session/close")).toBe(true);
+      expect(sent(peer, "session/close")).not.toEqual([]);
     });
 
   test("handles live configure, reopen on null reset, steering and interrupt aborting permissions",
     async () => {
-      let promptCount = 0;
-      const peer = new MockAcpPeer((packet, server) => {
-        if (packet.method === "initialize") {
-          server.reply(packet.id, {
-            protocolVersion: 1,
-            agentInfo: { name: "agy", version: "1.5.2" },
-            agentCapabilities: { sessionCapabilities: { resume: {} } },
-          });
-          return;
-        }
-        if (packet.method === "session/new") {
-          server.reply(packet.id, {
-            sessionId: "s-live",
-            configOptions: [
-              {
-                id: "model",
-                category: "model",
-                currentValue: "gemini-4-neon",
-                options: [
-                  { value: "gemini-4-neon", name: "Gemini 4 Neon" },
-                  { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
-                ],
-              },
-              {
-                id: "thought_level",
-                category: "thought_level",
-                currentValue: "medium",
-                options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }],
-              },
-            ],
-            modes: {
-              currentModeId: "default",
-              availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }],
-            },
-          });
-          return;
-        }
+      const peer = agyPeer((packet, server) => {
         if (packet.method === "session/set_config_option" || packet.method === "session/set_mode") {
           server.reply(packet.id, {});
           return;
         }
         if (packet.method === "session/prompt") {
-          promptCount += 1;
-          if (promptCount === 1) {
+          const [original, steered] = sent(server, "session/prompt");
+          if (steered === undefined) {
             server.send({
               jsonrpc: "2.0",
               id: "perm-1",
@@ -230,27 +176,40 @@ describe("AcpSession", () => {
               },
             });
           } else {
-            server.reply(packet.id, { stopReason: "end_turn" });
-            const firstPrompt = server.received.find((entry) => entry.method === "session/prompt");
-            server.reply(firstPrompt?.id, { stopReason: "end_turn" });
+            server.reply(original?.id, { stopReason: "end_turn" });
+            server.reply(steered.id, { stopReason: "end_turn" });
           }
         }
+      }, {
+        capabilities: { sessionCapabilities: { resume: {} } },
+        opened: {
+          sessionId: "s-live",
+          configOptions: [
+            {
+              id: "model",
+              category: "model",
+              currentValue: "gemini-4-neon",
+              options: [
+                { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+                { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+              ],
+            },
+            {
+              id: "thought_level",
+              category: "thought_level",
+              currentValue: "medium",
+              options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }],
+            },
+          ],
+          modes: {
+            currentModeId: "default",
+            availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }],
+          },
+        },
       });
 
       const sink = new Sink();
-      const session = new AcpSession(acpSpec(), sink, {
-        providerId: "antigravity",
-        providerName: "Google Antigravity",
-        suspendedUrl: null,
-        stopMs: 50,
-        supportsSteering: (init) => versionAtLeast(init.agentInfo?.version, 1, 5, 0),
-        launch: async () => await Promise.resolve({
-          command: "agy",
-          args: ["acp"],
-          env: ENV,
-          transport: () => peer.transport,
-        }),
-      });
+      const session = agySession(peer, sink);
 
       session.start(turnOf("Run the build"));
       await settle();
@@ -267,13 +226,11 @@ describe("AcpSession", () => {
         permission: "auto",
       })).toBe("applied");
       await settle();
-      const configCalls = peer.received.filter((entry) =>
-        entry.method === "session/set_config_option");
-      expect(configCalls.map((call) => call.params)).toEqual([
+      expect(sent(peer, "session/set_config_option").map((call) => call.params)).toEqual([
         { sessionId: "s-live", configId: "model", value: "gemini-4-carbon" },
         { sessionId: "s-live", configId: "thought_level", value: "high" },
       ]);
-      expect(peer.received.find((entry) => entry.method === "session/set_mode")?.params)
+      expect(sent(peer, "session/set_mode")[0]?.params)
         .toEqual({ sessionId: "s-live", modeId: "auto" });
       expect(session.configure({ model: null })).toBe("reopen");
       await session.close();
@@ -281,15 +238,7 @@ describe("AcpSession", () => {
 
   test("suppresses replayed tools on session/load and aborts pending permission on interrupt",
     async () => {
-      let promptId: number | string | undefined;
-      const peer = new MockAcpPeer((packet, server) => {
-        if (packet.method === "initialize") {
-          server.reply(packet.id, {
-            protocolVersion: 1,
-            agentCapabilities: { loadSession: true },
-          });
-          return;
-        }
+      const peer = agyPeer((packet, server) => {
         if (packet.method === "session/load") {
           server.update("old-1", {
             sessionUpdate: "tool_call",
@@ -302,7 +251,6 @@ describe("AcpSession", () => {
           return;
         }
         if (packet.method === "session/prompt") {
-          promptId = packet.id;
           server.send({
             jsonrpc: "2.0",
             id: "perm-stop",
@@ -316,22 +264,13 @@ describe("AcpSession", () => {
           return;
         }
         if (packet.method === "session/cancel") {
-          server.reply(promptId, { stopReason: "cancelled" });
+          server.reply(sent(server, "session/prompt")[0]?.id, { stopReason: "cancelled" });
         }
-      });
+      }, { capabilities: { loadSession: true } });
 
       const sink = new Sink();
-      const session = new AcpSession(acpSpec({ sessionId: "old-1", resume: true }), sink, {
-        providerId: "antigravity",
-        providerName: "Google Antigravity",
-        suspendedUrl: null,
-        stopMs: 50,
-        launch: async () => await Promise.resolve({
-          command: "agy",
-          args: ["acp"],
-          env: ENV,
-          transport: () => peer.transport,
-        }),
+      const session = agySession(peer, sink, {
+        spec: acpSpec({ sessionId: "old-1", resume: true }),
       });
 
       session.start(turnOf("Continue"));
@@ -349,39 +288,23 @@ describe("AcpSession", () => {
 
   test("falls back cleanly when session/resume fails and classifies -32000 auth errors",
     async () => {
-      const peer = new MockAcpPeer((packet, server) => {
-        if (packet.method === "initialize") {
-          server.reply(packet.id, {
-            protocolVersion: 1,
-            agentCapabilities: { sessionCapabilities: { resume: {} } },
-          });
-          return;
-        }
+      const peer = agyPeer((packet, server) => {
         if (packet.method === "session/resume") {
           server.replyError(packet.id, -32002, "Session expired");
-          return;
-        }
-        if (packet.method === "session/new") {
-          server.reply(packet.id, { sessionId: "fresh-2" });
           return;
         }
         if (packet.method === "session/prompt") {
           server.replyError(packet.id, -32000, "Authentication required");
         }
+      }, {
+        capabilities: { sessionCapabilities: { resume: {} } },
+        opened: { sessionId: "fresh-2" },
       });
 
       const sink = new Sink();
-      const session = new AcpSession(acpSpec({ sessionId: "old-1", resume: true }), sink, {
-        providerId: "antigravity",
-        providerName: "Google Antigravity",
-        suspendedUrl: "https://example.com/appeal",
-        stopMs: 50,
-        launch: async () => await Promise.resolve({
-          command: "agy",
-          args: ["acp"],
-          env: ENV,
-          transport: () => peer.transport,
-        }),
+      const session = agySession(peer, sink, {
+        spec: acpSpec({ sessionId: "old-1", resume: true }),
+        deps: { suspendedUrl: "https://example.com/appeal" },
       });
 
       session.start(turnOf("Hello"));

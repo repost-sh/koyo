@@ -1,9 +1,7 @@
 import { errorMessage, log } from "../../log";
 import type { Catalog, Command } from "../../protocol/methods";
-import type { AccountLimits, Failure, ProviderId, Usage } from "../../protocol/model";
+import type { AccountLimits, ProviderId } from "../../protocol/model";
 import {
-  failureOf,
-  type Outcome,
   processFailure,
   type ProviderSession,
   type SessionChange,
@@ -23,20 +21,21 @@ import {
 } from "./handshake";
 import { catalogFromAcp, findModelOption, promptBlocks } from "./mapping";
 import { handleAcpRequest } from "./permissions";
-import { classifyAcpFailure, isBrokenCheckpointError, usageFromAcp } from "./results";
+import { usageFromAcp } from "./results";
 import { AcpRpc } from "./rpc";
 import {
   type ConfigOption,
+  type ContentBlock,
   type InitializeResult,
   isReplayTimelineUpdate,
   type Meta,
   type PermissionOption,
-  PromptResult,
   type SessionResumeResult,
   SessionUpdateParams,
   type ToolCallPayload,
 } from "./schema";
 import { AcpStream } from "./stream";
+import { AcpTurn, type PromptWire, type TurnEnding } from "./turn";
 
 export type { AcpLaunch } from "./handshake";
 
@@ -81,12 +80,8 @@ export class AcpSession implements ProviderSession {
   #supportsSteering = false;
   #supportsClose = false;
   #closing = false;
-  #running = false;
-  #promptInFlight = false;
+  #turn: AcpTurn | undefined;
   #pendingRequests = 0;
-  #interrupted = false;
-  #turnAbort = new AbortController();
-  #stopping: Timer | undefined;
 
   readonly stopSubagent = (_key: string): void => {};
 
@@ -112,50 +107,42 @@ export class AcpSession implements ProviderSession {
     });
   }
 
-  start(turn: TurnInput): void {
-    if (this.#running) {
+  start(input: TurnInput): void {
+    if (this.#turn !== undefined) {
       throw new Error("A turn of this session is running already.");
     }
-    this.#running = true;
-    this.#promptInFlight = false;
-    this.#interrupted = false;
-    this.#turnAbort = new AbortController();
+    const turn = new AcpTurn({
+      providerName: this.#deps.providerName,
+      suspendedUrl: this.#deps.suspendedUrl,
+      stopMs: this.#deps.stopMs,
+      started: () => {
+        this.#sink.event({ type: "turn.started", promptId: input.promptId });
+      },
+      overdue: () => {
+        log.warn(`${this.#deps.providerName} didn't stop its turn in time; closing its process.`);
+        this.kill();
+      },
+      ended: (ending) => {
+        this.#turnEnded(ending);
+      },
+    });
+    this.#turn = turn;
     this.#stream.beginTurn();
     this.#then(async () => {
-      await this.#runTurn(turn);
+      turn.begin(await this.#open(turn.signal), async () => await this.#blocks(input));
+      await turn.ended;
     }, (error) => {
-      this.#finishTurnError(error);
+      turn.abandon(processFailure(errorMessage(error)));
     });
   }
 
-  steer(turn: TurnInput): boolean {
-    if (!this.#running || !this.#ready || !this.#supportsSteering
-      || this.#pendingRequests > 0
-      || this.#rpc === undefined || this.#sessionId === null) {
-      return false;
-    }
-    const rpc = this.#rpc;
-    const sessionId = this.#sessionId;
-    this.#sendSteer(rpc, sessionId, turn).catch((error: unknown) => {
-      log.warn(`${this.#deps.providerName} prompt steering failed`, error);
-    });
-    return true;
+  steer(input: TurnInput): boolean {
+    return this.#supportsSteering && this.#pendingRequests === 0
+      && (this.#turn?.steer(async () => await this.#blocks(input)) ?? false);
   }
 
   async interrupt(): Promise<void> {
-    if (!this.#running) {
-      return;
-    }
-    this.#interrupted = true;
-    this.#turnAbort.abort();
-    clearTimeout(this.#stopping);
-    this.#stopping = setTimeout(() => {
-      log.warn(`${this.#deps.providerName} didn't stop its turn in time; closing its process.`);
-      this.kill();
-    }, this.#deps.stopMs);
-    if (this.#promptInFlight && this.#rpc !== undefined && this.#sessionId !== null) {
-      this.#rpc.notify("session/cancel", { sessionId: this.#sessionId });
-    }
+    this.#turn?.stop();
     await Promise.resolve();
   }
 
@@ -188,11 +175,10 @@ export class AcpSession implements ProviderSession {
     }
     this.#closing = true;
     this.#ready = false;
-    this.#turnAbort.abort();
     const rpc = this.#rpc;
     this.#rpc = undefined;
     rpc?.kill();
-    this.#finishTurn("interrupted");
+    this.#turn?.abandon(null);
     this.#sink.event({ type: "session.ended", error: null });
   }
 
@@ -202,103 +188,33 @@ export class AcpSession implements ProviderSession {
     }
     this.#closing = true;
     this.#ready = false;
-    this.#turnAbort.abort();
-    clearTimeout(this.#stopping);
     const rpc = this.#rpc;
     const sessionId = this.#sessionId;
     this.#rpc = undefined;
-    this.#stream.endTurn();
+    this.#turn?.abandon(null);
     if (rpc !== undefined && sessionId !== null && this.#supportsClose) {
       await closeAcpSession(rpc, sessionId, this.#deps.providerName);
     }
     await rpc?.close();
   }
 
-  async #runTurn(turn: TurnInput): Promise<void> {
-    await this.#ensureOpen();
-    if (this.#stopped()) {
-      this.#finishTurn("interrupted");
-      return;
-    }
-    const rpc = this.#rpc;
-    const sessionId = this.#sessionId;
-    if (rpc === undefined || sessionId === null) {
-      return;
-    }
-    const prepared = await preparePrompt(turn, this.#supportsImages);
-    if (this.#stopped()) {
-      this.#finishTurn("interrupted");
-      return;
-    }
-    if (this.#rpc !== rpc) {
-      return;
-    }
-    this.#sink.event({ type: "turn.started", promptId: turn.promptId });
-    this.#promptInFlight = true;
-    const result = await rpc.request(
-      "session/prompt",
-      { sessionId, prompt: promptBlocks(prepared) },
-      PromptResult,
-    );
-    this.#promptInFlight = false;
-    if (result._meta !== undefined) {
+  async #blocks(input: TurnInput): Promise<ContentBlock[]> {
+    return promptBlocks(await preparePrompt(input, this.#supportsImages));
+  }
+
+  #turnEnded(ending: TurnEnding): void {
+    const { outcome, failure, result } = ending;
+    if (result?._meta !== undefined) {
       this.#deps.onMeta?.(result._meta);
     }
     const lastUsage = this.#stream.lastUsage;
-    const usage = result.usage === undefined && lastUsage === undefined
+    const usage = result === null || (result.usage === undefined && lastUsage === undefined)
       ? null
       : usageFromAcp(result.usage, lastUsage);
-    if (result.stopReason === "cancelled" || this.#stopped()) {
-      this.#finishTurn("interrupted", null, usage);
-      return;
-    }
-    if (result.stopReason === "refusal") {
-      const refusal = failureOf("api", `${this.#deps.providerName} refused the request.`);
-      this.#finishTurn("failed", refusal, usage);
-      return;
-    }
-    this.#finishTurn("completed", null, usage);
-  }
-
-  #stopped(): boolean {
-    return this.#closing || this.#interrupted;
-  }
-
-  async #sendSteer(rpc: AcpRpc, sessionId: string, turn: TurnInput): Promise<void> {
-    const prepared = await preparePrompt(turn, this.#supportsImages);
-    const params = { sessionId, prompt: promptBlocks(prepared) };
-    await rpc.request("session/prompt", params, PromptResult);
-  }
-
-  #finishTurn(outcome: Outcome, failure: Failure | null = null, usage: Usage | null = null): void {
-    clearTimeout(this.#stopping);
     this.#stream.endTurn();
-    if (!this.#running) {
-      return;
-    }
-    this.#running = false;
-    this.#promptInFlight = false;
+    this.#turn = undefined;
     this.#sink.event({ type: "turn.finished", outcome, failure, usage });
-  }
-
-  #finishTurnError(error: unknown): void {
-    if (!this.#running) {
-      return;
-    }
-    if (this.#interrupted || this.#closing) {
-      this.#finishTurn("interrupted");
-      return;
-    }
-    const raw = errorMessage(error);
-    const failure = this.#rpc === undefined
-      ? processFailure(raw)
-      : classifyAcpFailure(error, {
-          providerName: this.#deps.providerName,
-          suspendedUrl: this.#deps.suspendedUrl,
-        });
-    const brokenCheckpoint = this.#rpc !== undefined && isBrokenCheckpointError(raw);
-    this.#finishTurn("failed", failure);
-    if (brokenCheckpoint) {
+    if (ending.resetSession) {
       this.#resetBrokenSession();
     }
   }
@@ -313,14 +229,13 @@ export class AcpSession implements ProviderSession {
     this.#sink.event({ type: "session.ended", error: null, resetSession: true });
   }
 
-  async #ensureOpen(): Promise<void> {
+  /** Opens the session if it isn't open; throws once `stopped` says its turn is. */
+  async #open(stopped: AbortSignal): Promise<PromptWire> {
     if (this.#ready && this.#rpc !== undefined && this.#sessionId !== null) {
-      return;
+      return { rpc: this.#rpc, sessionId: this.#sessionId };
     }
     const launch = await this.#deps.launch(this.#spec);
-    if (this.#closing || this.#interrupted) {
-      return;
-    }
+    stopped.throwIfAborted();
     const transport = openTransport(launch, this.#spec.cwd, this.#deps.providerName);
     const rpc = new AcpRpc(transport, {
       onNotification: (method, params) => {
@@ -332,11 +247,12 @@ export class AcpSession implements ProviderSession {
       },
     });
     this.#rpc = rpc;
+    let sessionId: string;
     try {
       const init = await initializeAcp(rpc);
       this.#recordCapabilities(init);
       await authenticateAcp(rpc, launch.authMethodId, init);
-      await this.#openSession(rpc, init, launch);
+      sessionId = await this.#openSession(rpc, init, launch);
       await this.#applyChange({
         ...(this.#spec.model === null ? {} : { model: this.#spec.model }),
         ...(this.#spec.effort === null ? {} : { effort: this.#spec.effort }),
@@ -358,8 +274,9 @@ export class AcpSession implements ProviderSession {
       type: "session.ready",
       mode: this.#spec.permission ?? "ask",
       model,
-      ...(this.#sessionId === null ? {} : { sessionId: this.#sessionId }),
+      sessionId,
     });
+    return { rpc, sessionId };
   }
 
   #recordCapabilities(init: InitializeResult): void {
@@ -375,7 +292,7 @@ export class AcpSession implements ProviderSession {
     }
   }
 
-  async #openSession(rpc: AcpRpc, init: InitializeResult, launch: AcpLaunch): Promise<void> {
+  async #openSession(rpc: AcpRpc, init: InitializeResult, launch: AcpLaunch): Promise<string> {
     const opened = await openOrResumeAcpSession(rpc, init, {
       sessionId: this.#sessionId,
       resume: this.#spec.resume,
@@ -392,6 +309,7 @@ export class AcpSession implements ProviderSession {
     });
     this.#sessionId = opened.sessionId;
     this.#ingestSessionState(opened.state);
+    return opened.sessionId;
   }
 
   #ingestSessionState(state: SessionResumeResult): void {
@@ -456,12 +374,13 @@ export class AcpSession implements ProviderSession {
 
   async #onRequest(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     this.#pendingRequests += 1;
+    const turn = this.#turn;
     try {
       return await handleAcpRequest(method, params, {
         mode: this.#spec.permission,
         nativeAutoActive: this.#nativeAutoActive,
         sink: this.#sink,
-        signal: AbortSignal.any([signal, this.#turnAbort.signal]),
+        signal: turn === undefined ? signal : AbortSignal.any([signal, turn.signal]),
         isInteraction: this.#deps.isInteraction,
         optionWarning: this.#deps.optionWarning,
         onDeclined: (toolCallId) => {
@@ -484,13 +403,11 @@ export class AcpSession implements ProviderSession {
     }
     this.#rpc = undefined;
     this.#ready = false;
-    this.#turnAbort.abort();
     if (this.#closing) {
       return;
     }
-    const outcome: Outcome = this.#interrupted ? "interrupted" : "failed";
     const message = reason === "" ? `${this.#deps.providerName} exited unexpectedly.` : reason;
-    this.#finishTurn(outcome, this.#interrupted ? null : processFailure(message));
+    this.#turn?.abandon(processFailure(message));
     this.#sink.event({ type: "session.ended", error: reason === "" ? null : reason });
   }
 

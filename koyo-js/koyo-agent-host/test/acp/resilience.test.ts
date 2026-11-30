@@ -1,44 +1,31 @@
 import { describe, expect, test } from "bun:test";
 
-import { AcpSession } from "../../src/providers/acp/session";
-import { antigravitySupportsSteering } from "../../src/providers/antigravity/meta";
-import { ENV, Sink, turnOf } from "../support/provider";
+import { Sink, turnOf } from "../support/provider";
 import { settle } from "../support/wait";
-import { acpSpec, MockAcpPeer } from "./support";
+import { acpSpec, AGY_SESSION, agyPeer, agySession, sent } from "./support";
 
 describe("AcpSession resilience", () => {
   test("keeps streaming Markdown intact across interleaved tool_call_update events", async () => {
-    const peer = new MockAcpPeer((packet, server) => {
-      if (packet.method === "initialize") {
-        server.reply(packet.id, {
-          protocolVersion: 1,
-          agentInfo: { name: "Antigravity ACP Server", version: "1.5.19" },
-        });
-        return;
-      }
-      if (packet.method === "session/new") {
-        server.reply(packet.id, { sessionId: "s-md" });
-        return;
-      }
+    const peer = agyPeer((packet, server) => {
       if (packet.method === "session/prompt") {
-        server.update("s-md", {
+        server.update(AGY_SESSION, {
           sessionUpdate: "tool_call",
           toolCallId: "bg-1",
           title: "Run tests",
           kind: "execute",
           status: "in_progress",
         });
-        server.update("s-md", {
+        server.update(AGY_SESSION, {
           sessionUpdate: "agent_message_chunk",
           content: { type: "text", text: "Result is `0" },
         });
-        server.update("s-md", {
+        server.update(AGY_SESSION, {
           sessionUpdate: "tool_call_update",
           toolCallId: "bg-1",
           status: "completed",
           rawOutput: { stdout: "ok" },
         });
-        server.update("s-md", {
+        server.update(AGY_SESSION, {
           sessionUpdate: "agent_message_chunk",
           content: { type: "text", text: "640`." },
         });
@@ -47,18 +34,7 @@ describe("AcpSession resilience", () => {
     });
 
     const sink = new Sink();
-    const session = new AcpSession(acpSpec(), sink, {
-      providerId: "antigravity",
-      providerName: "Google Antigravity",
-      suspendedUrl: null,
-      stopMs: 50,
-      launch: async () => await Promise.resolve({
-        command: "agy",
-        args: ["acp"],
-        env: ENV,
-        transport: () => peer.transport,
-      }),
-    });
+    const session = agySession(peer, sink);
 
     session.start(turnOf("Check mode"));
     await sink.finished;
@@ -75,22 +51,9 @@ describe("AcpSession resilience", () => {
   });
 
   test("declines mid-turn steering while a permission or question request is open", async () => {
-    const prompts: unknown[] = [];
-    const peer = new MockAcpPeer((packet, server) => {
-      if (packet.method === "initialize") {
-        server.reply(packet.id, {
-          protocolVersion: 1,
-          agentInfo: { name: "Antigravity ACP Server", version: "1.5.19" },
-        });
-        return;
-      }
-      if (packet.method === "session/new") {
-        server.reply(packet.id, { sessionId: "s-steer" });
-        return;
-      }
+    const peer = agyPeer((packet, server) => {
       if (packet.method === "session/prompt") {
-        prompts.push(packet.params);
-        if (prompts.length === 1) {
+        if (sent(server, "session/prompt").length === 1) {
           server.send({
             jsonrpc: "2.0",
             id: "elicit-1",
@@ -112,33 +75,18 @@ describe("AcpSession resilience", () => {
         return;
       }
       if (packet.id === "elicit-1") {
-        const promptReq = peer.received.find((entry) => entry.method === "session/prompt");
-        if (promptReq?.id !== undefined) {
-          server.reply(promptReq.id, { stopReason: "end_turn" });
-        }
+        server.reply(sent(server, "session/prompt")[0]?.id, { stopReason: "end_turn" });
       }
     });
 
     const sink = new Sink();
-    const session = new AcpSession(acpSpec(), sink, {
-      providerId: "antigravity",
-      providerName: "Google Antigravity",
-      suspendedUrl: null,
-      stopMs: 50,
-      supportsSteering: antigravitySupportsSteering,
-      launch: async () => await Promise.resolve({
-        command: "agy",
-        args: ["acp"],
-        env: ENV,
-        transport: () => peer.transport,
-      }),
-    });
+    const session = agySession(peer, sink);
 
     session.start(turnOf("Start"));
     await settle();
     expect(sink.asked).toHaveLength(1);
     expect(session.steer(turnOf("Too early"))).toBe(false);
-    expect(prompts).toHaveLength(1);
+    expect(sent(peer, "session/prompt")).toHaveLength(1);
 
     sink.asked[0]?.answer({ kind: "question", answers: { q1: ["Yes"] } });
     await sink.finished;
@@ -148,14 +96,7 @@ describe("AcpSession resilience", () => {
 
   test("resets broken Antigravity checkpoint sessionId while keeping quota errors resumable",
     async () => {
-      const peer = new MockAcpPeer((packet, server) => {
-        if (packet.method === "initialize") {
-          server.reply(packet.id, {
-            protocolVersion: 1,
-            agentCapabilities: { sessionCapabilities: { resume: {} } },
-          });
-          return;
-        }
+      const peer = agyPeer((packet, server) => {
         if (packet.method === "session/resume") {
           server.reply(packet.id, {});
           return;
@@ -167,20 +108,11 @@ describe("AcpSession resilience", () => {
             "agent executor error: context summarization: checkpoint step 841 failed: invalid_rapt",
           );
         }
-      });
+      }, { capabilities: { sessionCapabilities: { resume: {} } } });
 
       const sink = new Sink();
-      const session = new AcpSession(acpSpec({ sessionId: "bricked-1", resume: true }), sink, {
-        providerId: "antigravity",
-        providerName: "Google Antigravity",
-        suspendedUrl: null,
-        stopMs: 50,
-        launch: async () => await Promise.resolve({
-          command: "agy",
-          args: ["acp"],
-          env: ENV,
-          transport: () => peer.transport,
-        }),
+      const session = agySession(peer, sink, {
+        spec: acpSpec({ sessionId: "bricked-1", resume: true }),
       });
 
       session.start(turnOf("Continue"));
@@ -196,15 +128,7 @@ describe("AcpSession resilience", () => {
       ]);
       await session.close();
 
-      const quotaPeer = new MockAcpPeer((packet, server) => {
-        if (packet.method === "initialize") {
-          server.reply(packet.id, { protocolVersion: 1 });
-          return;
-        }
-        if (packet.method === "session/new") {
-          server.reply(packet.id, { sessionId: "quota-1" });
-          return;
-        }
+      const quotaPeer = agyPeer((packet, server) => {
         if (packet.method === "session/prompt") {
           server.replyError(
             packet.id,
@@ -214,18 +138,7 @@ describe("AcpSession resilience", () => {
         }
       });
       const quotaSink = new Sink();
-      const quotaSession = new AcpSession(acpSpec(), quotaSink, {
-        providerId: "antigravity",
-        providerName: "Google Antigravity",
-        suspendedUrl: null,
-        stopMs: 50,
-        launch: async () => await Promise.resolve({
-          command: "agy",
-          args: ["acp"],
-          env: ENV,
-          transport: () => quotaPeer.transport,
-        }),
-      });
+      const quotaSession = agySession(quotaPeer, quotaSink);
       quotaSession.start(turnOf("Continue"));
       await quotaSink.finished;
       expect(quotaSink.of("turn.finished")[0]).toMatchObject({

@@ -1,8 +1,11 @@
 import { z } from "zod";
 
 import type { AcpTransport } from "../../src/providers/acp/rpc";
-import type { SessionSpec } from "../../src/providers/provider";
+import { AcpSession, type AcpSessionDeps } from "../../src/providers/acp/session";
+import { antigravitySupportsSteering } from "../../src/providers/antigravity/meta";
+import type { SessionSink, SessionSpec } from "../../src/providers/provider";
 import type { ExitStatus } from "../../src/providers/shared/spawn";
+import { ENV } from "../support/provider";
 
 const PacketSchema = z.object({
   id: z.union([z.int(), z.string()]).optional(),
@@ -106,4 +109,64 @@ export function acpSpec(change: Partial<SessionSpec> = {}): SessionSpec {
     progress: false,
     ...change,
   };
+}
+
+/** The session `agyPeer` opens, unless its handshake names another. */
+export const AGY_SESSION = "s-agy";
+
+/** What `agyPeer` answers the handshake with, where a test needs more than the defaults. */
+export interface AgyHandshake {
+  /** The `agentCapabilities` of its `initialize` result. */
+  readonly capabilities?: Record<string, unknown>;
+  /** Its `session/new` result. */
+  readonly opened?: Record<string, unknown>;
+}
+
+/** An agy that answers `initialize` and `session/new`, and everything after as `onTurn` does. */
+export function agyPeer(
+  onTurn: (packet: RpcPacket, peer: MockAcpPeer) => void,
+  handshake: AgyHandshake = {},
+): MockAcpPeer {
+  return new MockAcpPeer((packet, peer) => {
+    if (packet.method === "initialize") {
+      peer.reply(packet.id, {
+        protocolVersion: 1,
+        agentInfo: { name: "Antigravity ACP Server", version: "1.5.20" },
+        agentCapabilities: handshake.capabilities ?? { promptCapabilities: { image: true } },
+      });
+      return;
+    }
+    if (packet.method === "session/new") {
+      peer.reply(packet.id, handshake.opened ?? { sessionId: AGY_SESSION });
+      return;
+    }
+    onTurn(packet, peer);
+  });
+}
+
+/** A session that talks to `peer` as Antigravity's does, but for `spec` and `deps`. */
+export function agySession(
+  peer: MockAcpPeer,
+  sink: SessionSink,
+  change: { readonly spec?: SessionSpec; readonly deps?: Partial<AcpSessionDeps> } = {},
+): AcpSession {
+  return new AcpSession(change.spec ?? acpSpec(), sink, {
+    providerId: "antigravity",
+    providerName: "Google Antigravity",
+    suspendedUrl: null,
+    stopMs: 1_000,
+    supportsSteering: antigravitySupportsSteering,
+    launch: async () => await Promise.resolve({
+      command: "agy",
+      args: ["acp"],
+      env: ENV,
+      transport: () => peer.transport,
+    }),
+    ...change.deps,
+  });
+}
+
+/** The packets of `method` that `peer` was sent, in order. */
+export function sent(peer: MockAcpPeer, method: string): RpcPacket[] {
+  return peer.received.filter((packet) => packet.method === method);
 }
