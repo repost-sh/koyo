@@ -165,11 +165,8 @@ fn start(drawn: &mut Drawn) -> Result<()> {
                 shell.workspace.select_worktree(project, &root);
             }
             if let Some(unit) = shell.workspace.branch_mut() {
-                unit.tabs
-                    .insert(0, web_page("https://docs.example.com/guide", "Guide"));
-                unit.tabs
-                    .insert(0, web_page("https://mail.example.com/inbox", "Inbox (3)"));
-                unit.active_tab += 2;
+                unit.insert(0, web_page("https://docs.example.com/guide", "Guide"));
+                unit.insert(0, web_page("https://mail.example.com/inbox", "Inbox (3)"));
             }
             cx.notify();
         });

@@ -140,7 +140,7 @@ fn split(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     };
     change(drawn, |unit| {
         let pane = |tab: Option<&crate::model::Tab>| tab.map(|tab| tab.first().id);
-        if let (Some(shown), Some(other)) = (pane(unit.tabs.get(unit.active_tab)), pane(unit.tabs.first()))
+        if let (Some(shown), Some(other)) = (pane(unit.shown_tab()), pane(unit.tabs().first()))
             && shown != other
         {
             unit.move_pane(other, shown, Edge::Right);
@@ -148,13 +148,15 @@ fn split(drawn: &mut Drawn, lines: &mut Vec<String>) -> Result<()> {
     })?;
     lines.push(format!("{}", drawn.save("split.png")?.display()));
     change(drawn, |unit| {
-        let Some(tab) = unit.tabs.get(unit.active_tab) else {
+        let Some(tab) = unit.shown_tab() else {
             return;
         };
         let (device, panes) = (tab.first().id, tab.panes());
         if let Some(other) = panes.last().filter(|_| panes.len() > 1).map(|pane| pane.id) {
             unit.pane_to_tab(other, 0);
-            unit.active_tab = unit.tab_with(device).unwrap_or(unit.active_tab);
+            if let Some(at) = unit.tab_with(device) {
+                unit.show(at);
+            }
         }
     })
 }

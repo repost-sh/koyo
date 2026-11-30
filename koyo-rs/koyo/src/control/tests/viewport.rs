@@ -248,7 +248,7 @@ fn the_persons_size_for_agents_pages_holds_for_the_next_page_opened(cx: &mut Tes
 
     let tabs = |cx: &TestAppContext| {
         read_shell(&rig, cx, |shell, _| {
-            shell.workspace.branch().unwrap().tabs.len()
+            shell.workspace.branch().unwrap().tabs().len()
         })
     };
     let before = tabs(cx);

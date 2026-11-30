@@ -66,7 +66,7 @@ mod tests {
         assert_eq!(current(&workspace), ids[1], "the one they were in before");
         let unit = workspace.branch_mut().expect("a checkout");
         assert!(unit.pane_to_tab(ids[1], 1));
-        assert_eq!(unit.tabs[0].current().id, ids[0]);
-        assert_eq!(unit.tabs[1].current().id, ids[1]);
+        assert_eq!(unit.tabs()[0].current().id, ids[0]);
+        assert_eq!(unit.tabs()[1].current().id, ids[1]);
     }
 }

@@ -89,9 +89,6 @@ fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
             shell.workspace.push_tab(web_page("https://file-examples.com/sample-pdf", "Sample PDF"));
-            if let Some(unit) = shell.workspace.branch_mut() {
-                unit.active_tab = unit.tabs.len() - 1;
-            }
             cx.notify();
         });
         let downloads = Downloads::global(cx);

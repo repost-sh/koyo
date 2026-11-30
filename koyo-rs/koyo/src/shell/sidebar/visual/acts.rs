@@ -171,7 +171,7 @@ pub fn tab_marks(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let root = checkout()?;
     let found = (drawn.cx).update(|cx| {
         shell.update(cx, |shell, cx| {
-            let tabs = &shell.workspace.branch()?.tabs;
+            let tabs = &shell.workspace.branch()?.tabs();
             let chat = (tabs.iter()).find(|tab| tab.first().kind() == PaneKind::Chat)?;
             if let Tab::Single(pane) = chat {
                 let pane = pane.id;
@@ -200,7 +200,7 @@ pub fn tab_marks(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
             let says = (drawn.cx).read(|cx| {
                 let shell = shell.read(cx);
                 let chat = |tab: &&Tab| tab.first().kind() == PaneKind::Chat;
-                let tab = shell.workspace.branch()?.tabs.iter().find(chat)?;
+                let tab = shell.workspace.branch()?.tabs().iter().find(chat)?;
                 Some(shell.tab_activity(tab, cx))
             });
             said.push(format!(
@@ -225,12 +225,12 @@ pub fn split_mark(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
                     return;
                 };
                 let chat = |pane: &Pane| pane.chat().is_some_and(|id| id.0 == "0002");
-                let Some(at) = unit.tabs.iter().position(|tab| tab.any_pane(&chat)) else {
+                let Some(at) = unit.tabs().iter().position(|tab| tab.any_pane(&chat)) else {
                     return;
                 };
-                let beside = unit.tabs[at].first().id;
-                unit.tabs.push(web_page("https://docs.example.com/", title));
-                unit.drop_tab(unit.tabs.len() - 1, beside, Edge::Right);
+                let beside = unit.tabs()[at].first().id;
+                let page = unit.push(web_page("https://docs.example.com/", title));
+                unit.drop_tab(page, beside, Edge::Right);
             }
             cx.notify();
         });
@@ -327,7 +327,7 @@ pub fn address(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     picture.save(&path).map_err(|error| error.to_string())?;
     said.push(format!("⌘L opened the launcher: saved {}", path.display()));
     let tabs = |drawn: &Drawn| {
-        (drawn.cx).read(|cx| (shell.read(cx).workspace.branch()).map_or(0, |unit| unit.tabs.len()))
+        (drawn.cx).read(|cx| (shell.read(cx).workspace.branch()).map_or(0, |unit| unit.tabs().len()))
     };
     let before = tabs(drawn);
     drawn.cx.simulate_input(launcher, "example.org/next");

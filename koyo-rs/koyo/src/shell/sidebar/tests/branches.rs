@@ -1,7 +1,8 @@
 //! A branch's row with the tabs in the sidebar (`docs/layout.md`, Sidebar): clicked, it collapses
-//! its tabs and opens them again; dragged, it takes the branch to another place among the
-//! project's; both are kept for the next launch. Its Changes and Files show its panel. A branch
-//! is called by its branch in words.
+//! its tabs and opens them again, or, with none, selects its branch; dragged, it takes the branch
+//! to another place among the project's, kept for the next launch. Its Changes and Files show its
+//! panel. A branch is called by its branch in words. Its tabs coming back collapsed with the
+//! window are in `shell/kept/tests/collapsed.rs`.
 
 use std::path::PathBuf;
 
@@ -9,12 +10,14 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_git::{Head, Worktree};
 
 use super::{chat, drag, drawn, sidebar_shell};
+use crate::files::tests::{dialog, tabs};
+use crate::launcher::Launcher;
 use crate::model::BranchUnit;
 use crate::projects::read_worktrees;
 use crate::right_panel::View;
-use crate::settings::{self, BranchPrefix};
+use crate::settings::{self, BranchPrefix, Tabs};
 use crate::shell::Shell;
-use crate::test_support::{center_of, click, draw, git, hover, shell_window};
+use crate::test_support::{center_of, click, close_shown, draw, git, hover, press, shell_window};
 
 /// The sidebar with the tabs in it on a project `name` with worktrees `feat` and `fix` beside its
 /// main checkout, listed in that order: the window, the shell and the main checkout.
@@ -74,10 +77,13 @@ fn relaunch(
     (window, shell)
 }
 
+/// Whether the tabs of the first project's main checkout are collapsed.
+fn collapsed(shell: &Entity<Shell>, cx: &TestAppContext) -> bool {
+    cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].is_collapsed())
+}
+
 #[gpui_kit::test]
-fn a_branchs_row_collapses_its_tabs_and_opens_them_again_and_the_next_launch_keeps_it(
-    cx: &mut TestAppContext,
-) {
+fn a_branchs_row_collapses_its_tabs_and_opens_them_again(cx: &mut TestAppContext) {
     let (window, shell, roots) = sidebar_shell(&["sidebar-collapse"], cx);
     let root = roots[0].clone();
     shell.update(cx, |shell, cx| {
@@ -89,13 +95,11 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again_and_the_next_launch_kee
         assert!(drawn(window, "sidebar-branch-0-0", cx).is_some(), "the branch's row");
         drawn(window, "tab-0-0-0", cx).is_some()
     };
-    let collapsed =
-        |cx: &TestAppContext| cx.read(|cx| settings::get(cx).is_collapsed(&root, &root));
     assert!(shows(window, cx));
-    assert!(!collapsed(cx));
+    assert!(!collapsed(&shell, cx));
 
     click(window, "sidebar-branch-0-0", cx);
-    assert!(collapsed(cx));
+    assert!(collapsed(&shell, cx));
     assert!(
         !shows(window, cx),
         "collapsed: its tabs hidden, the tab shown too"
@@ -103,19 +107,92 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again_and_the_next_launch_kee
     let tab_shown = cx.read(|cx| shell.read(cx).workspace.shown_tab());
     assert_eq!(tab_shown, Some((0, 0, 0)), "still the tab shown");
 
-    let (window, shell) = relaunch(window, shell, cx);
+    click(window, "sidebar-branch-0-0", cx);
+    assert!(!collapsed(&shell, cx));
+    assert!(shows(window, cx), "open again");
+    let kept = cx.read(|cx| settings::get(cx).project_looks.contains_key(&root));
+    assert!(!kept, "the settings keep nothing of it");
+}
+
+/// Opens a tab from the new-tab launcher, as ⌘T and Return do.
+fn open_new_tab(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    press(window, "cmd-t", cx);
+    cx.run_until_parked();
+    let (launcher, _) = dialog::<Launcher>(cx).expect("the launcher");
+    press(launcher, "enter", cx);
+    cx.run_until_parked();
+}
+
+/// A branch whose tabs were collapsed has none collapsed once its last tab closes: the tab ⌘T
+/// opens on it then is listed under its row.
+#[gpui_kit::test]
+fn a_tab_opened_after_a_collapsed_branchs_last_tab_closed_is_listed(cx: &mut TestAppContext) {
+    let (window, shell, _) = sidebar_shell(&["sidebar-collapse-closed"], cx);
     shell.update(cx, |shell, cx| {
         shell.workspace.push_tab(chat("one"));
         cx.notify();
     });
     draw(window, cx);
-    assert!(collapsed(cx));
-    assert!(!shows(window, cx), "collapsed as it was left");
     click(window, "sidebar-branch-0-0", cx);
-    assert!(!collapsed(cx));
-    assert!(shows(window, cx), "open again");
-    let kept = cx.read(|cx| settings::get(cx).project_looks.contains_key(&root));
-    assert!(!kept);
+    assert!(drawn(window, "tab-0-0-0", cx).is_none(), "collapsed");
+
+    close_shown(window, &shell, cx);
+    draw(window, cx);
+    assert!(tabs(&shell, cx).is_empty(), "its last tab closed");
+
+    open_new_tab(window, cx);
+    assert_eq!(tabs(&shell, cx), ["[New tab]"]);
+    assert!(drawn(window, "tab-0-0-0", cx).is_some(), "listed under its branch's row");
+}
+
+/// With the tabs placed as `placed`, a click on the row of a branch with no tab selects it: the
+/// window says it has none, and ⌘T opens a tab on it, listed with its tabs, the tab shown before
+/// left on its own branch.
+fn a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t(
+    name: &str,
+    placed: Tabs,
+    cx: &mut TestAppContext,
+) {
+    let (window, shell, root) = with_worktrees(name, cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.tabs = placed));
+    shell.update(cx, |shell, cx| {
+        shell.workspace.push_tab(chat("on main"));
+        cx.notify();
+    });
+    draw(window, cx);
+    let feat = cx.read(|cx| folder_of(shell.read(cx), "feat"));
+    let shown = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let workspace = &shell.read(cx).workspace;
+            let selected = workspace.branch().map(|unit| unit.worktree.path.clone());
+            (selected, workspace.tab_shown().map(|tab| tab.first().title.to_string()))
+        })
+    };
+    assert_eq!(shown(cx), (Some(root), Some("on main".into())));
+
+    click(window, "sidebar-branch-0-1", cx);
+    assert_eq!(shown(cx), (Some(feat.clone()), None), "feat selected, with no tab to show");
+
+    open_new_tab(window, cx);
+    assert_eq!(tabs(&shell, cx), ["[New tab]"], "a new tab on feat, shown");
+    assert_eq!(shown(cx).0, Some(feat), "feat still selected");
+    assert!(drawn(window, "tab-0-1-0", cx).is_some(), "its row listed");
+    let main = cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].tabs().len());
+    assert_eq!(main, 1, "main keeps its one tab");
+}
+
+#[gpui_kit::test]
+fn with_the_tabs_on_the_top_rail_a_tabless_branchs_row_selects_it_for_cmd_t(
+    cx: &mut TestAppContext,
+) {
+    a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t("sidebar-tabless-rail", Tabs::TopRail, cx);
+}
+
+#[gpui_kit::test]
+fn with_the_tabs_in_the_sidebar_a_tabless_branchs_row_selects_it_for_cmd_t(
+    cx: &mut TestAppContext,
+) {
+    a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t("sidebar-tabless-side", Tabs::Sidebar, cx);
 }
 
 /// Presses `button` on the branch's row `row` names, the pointer brought onto the row first, as
@@ -146,13 +223,13 @@ fn a_branchs_row_buttons_show_its_worktrees_panel_and_close_it(cx: &mut TestAppC
             (selected, shell.right_panel.shown_view())
         })
     };
-    let main = Some(root.clone());
+    let main = Some(root);
     assert_eq!(shown(cx), (main.clone(), None));
     assert!(drawn(window, "toggle-files-0-1", cx).is_none(), "away from the row, none");
 
     press_on(window, ("sidebar-branch-0-1", "toggle-files-0-1"), cx);
     assert_eq!(shown(cx), (Some(feat.clone()), Some(View::Files)), "feat selected, its files");
-    let collapsed = cx.read(|cx| settings::get(cx).is_collapsed(&root, &feat));
+    let collapsed = cx.read(|cx| shell.read(cx).workspace.projects[0].branches[1].is_collapsed());
     assert!(!collapsed, "the press is the button's, not the row's");
 
     hover(window, center_of(window, "sidebar-branch-0-0", cx), cx);
@@ -200,15 +277,15 @@ fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(
 
 /// A worktree of `tabs` tabs at `path`.
 fn unit(path: &str, is_main: bool, tabs: usize) -> BranchUnit {
-    BranchUnit {
-        worktree: Worktree {
-            path: path.into(),
-            head: Head::Branch("feat".into()),
-            is_main,
-        },
-        tabs: (0..tabs).map(|_| chat("a chat")).collect(),
-        active_tab: 0,
+    let mut unit = BranchUnit::new(Worktree {
+        path: path.into(),
+        head: Head::Branch("feat".into()),
+        is_main,
+    });
+    for _ in 0..tabs {
+        unit.push(chat("a chat"));
     }
+    unit
 }
 
 #[test]

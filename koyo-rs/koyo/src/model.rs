@@ -8,11 +8,13 @@ use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use koyo_git::Worktree;
 
+mod branch;
 mod chats;
 mod closed;
 mod content;
 mod entered;
 mod front;
+mod group;
 mod loose;
 mod moves;
 mod names;
@@ -24,6 +26,7 @@ mod shape;
 mod tab;
 mod terminals;
 mod visits;
+pub use branch::BranchUnit;
 pub use closed::{ClosedFrom, ClosedTab};
 pub use content::{ChatPane, Content, Device, Editor, EditorFile};
 pub use front::Front;
@@ -79,41 +82,6 @@ impl PaneKind {
             PaneKind::Desktop => IconName::Bot,
             PaneKind::Device => IconName::Smartphone,
         }
-    }
-}
-
-/// A checkout or worktree of a project, as git last reported it; tabs belong to it.
-#[derive(Clone, Debug)]
-pub struct BranchUnit {
-    pub worktree: Worktree,
-    pub tabs: Vec<Tab>,
-    pub active_tab: usize,
-}
-
-impl BranchUnit {
-    /// Closes the tab at `at`, handing it back: the one shown stays shown, or its left
-    /// neighbour takes over.
-    fn close(&mut self, at: usize) -> Option<Tab> {
-        if at >= self.tabs.len() {
-            return None;
-        }
-        let closed = self.tabs.remove(at);
-        if self.active_tab > at || self.active_tab >= self.tabs.len() {
-            self.active_tab = self.active_tab.saturating_sub(1);
-        }
-        Some(closed)
-    }
-
-    fn new(worktree: Worktree) -> Self {
-        BranchUnit {
-            worktree,
-            tabs: Vec::new(),
-            active_tab: 0,
-        }
-    }
-
-    pub fn is_main(&self) -> bool {
-        self.worktree.is_main
     }
 }
 
@@ -304,10 +272,7 @@ impl Workspace {
                     .iter()
                     .position(|unit| unit.worktree.path == worktree.path)
                 {
-                    Some(index) => BranchUnit {
-                        worktree,
-                        ..previous.swap_remove(index)
-                    },
+                    Some(index) => previous.swap_remove(index).reported(worktree),
                     None => BranchUnit::new(worktree),
                 }
             })
@@ -355,7 +320,7 @@ impl Workspace {
     pub fn select_tab(&mut self, project: usize, branch: usize, tab: usize) {
         self.select_branch(project, branch);
         if let Some(unit) = self.branch_mut() {
-            unit.active_tab = tab;
+            unit.show(tab);
         }
     }
 
@@ -374,8 +339,8 @@ impl Workspace {
         let Some(unit) = self.branch_mut() else {
             return;
         };
-        unit.tabs.push(tab);
-        unit.active_tab = unit.tabs.len() - 1;
+        let at = unit.push(tab);
+        unit.show(at);
         self.apart.leave();
     }
 
@@ -385,9 +350,8 @@ impl Workspace {
         let Some(unit) = self.branch_mut() else {
             return;
         };
-        let at = (unit.active_tab + 1).min(unit.tabs.len());
-        unit.tabs.insert(at, tab);
-        unit.active_tab = at;
+        let at = unit.insert(unit.shown().map_or(0, |shown| shown + 1), tab);
+        unit.show(at);
         self.apart.leave();
     }
 
@@ -396,11 +360,7 @@ impl Workspace {
         let Some(unit) = self.unit_mut(project, branch) else {
             return;
         };
-        let at = (at + 1).min(unit.tabs.len());
-        unit.tabs.insert(at, tab);
-        if unit.active_tab >= at {
-            unit.active_tab += 1;
-        }
+        unit.insert(at + 1, tab);
     }
 
     /// The first pane that is `found`: where its tab is, as `(project, branch, tab)`, and
@@ -415,12 +375,19 @@ impl Workspace {
         })
     }
 
-    /// Where the selected checkout's tab is, as `(project, branch, tab)`: the tab shown, unless
-    /// a pinned or a loose page is (`pinned_shown`, `loose_shown`), or the Settings tab is over it.
-    pub fn shown_tab(&self) -> Option<(usize, usize, usize)> {
+    /// Where the selected checkout is, as `(project, branch)`, with or without a tab.
+    pub fn selected_checkout(&self) -> Option<(usize, usize)> {
         let project = self.project()?;
-        let unit = project.branch()?;
-        Some((self.active_project?, project.active_branch, unit.active_tab))
+        project.branch()?;
+        Some((self.active_project?, project.active_branch))
+    }
+
+    /// Where the selected checkout's tab is, as `(project, branch, tab)`: the tab shown, unless
+    /// a pinned or a loose page is (`pinned_shown`, `loose_shown`), or the Settings tab is over
+    /// it. None while the selected checkout has no tab.
+    pub fn shown_tab(&self) -> Option<(usize, usize, usize)> {
+        let (project, branch) = self.selected_checkout()?;
+        Some((project, branch, self.branch()?.shown()?))
     }
 
     pub fn unit_mut(&mut self, project: usize, branch: usize) -> Option<&mut BranchUnit> {
@@ -428,16 +395,12 @@ impl Workspace {
     }
 
     pub fn tab(&self, (project, branch, tab): (usize, usize, usize)) -> Option<&Tab> {
-        self.projects
-            .get(project)?
-            .branches
-            .get(branch)?
-            .tabs
-            .get(tab)
+        let unit = self.projects.get(project)?.branches.get(branch)?;
+        unit.tabs().get(tab)
     }
 
     pub fn tab_mut(&mut self, (project, branch, tab): (usize, usize, usize)) -> Option<&mut Tab> {
-        self.unit_mut(project, branch)?.tabs.get_mut(tab)
+        self.unit_mut(project, branch)?.tabs_mut().get_mut(tab)
     }
 }
 

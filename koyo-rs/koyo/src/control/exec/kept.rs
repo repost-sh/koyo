@@ -44,7 +44,7 @@ impl Kept {
             target: (
                 project,
                 branch,
-                unit.tabs.get(unit.active_tab).map(|tab| tab.first().id),
+                unit.shown_tab().map(|tab| tab.first().id),
             ),
             focused: window.focused(cx),
             apart: (
@@ -61,7 +61,7 @@ impl Kept {
         if let Some(unit) = shell.workspace.unit_mut(project, branch)
             && let Some(at) = pane.and_then(|pane| unit.tab_with(pane))
         {
-            unit.active_tab = at;
+            unit.show(at);
         }
         match self.selected {
             Some((project, branch)) if shell.workspace.unit_mut(project, branch).is_some() => {

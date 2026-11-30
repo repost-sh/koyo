@@ -183,7 +183,9 @@ fn a_file_with_retired_keys_reads_without_them() {
     let old = r#"{
         "layout": "Arc",
         "tabs": "Sidebar",
-        "project_looks": { "/src/app": { "name": "App", "icon": "/app.png", "folded": true } },
+        "project_looks": {
+            "/src/app": { "name": "App", "icon": "/app.png", "collapsed": ["/src/app"], "folded": true }
+        },
         "files_width": 280,
         "native_pages": true,
         "key_repeat": {
@@ -203,7 +205,7 @@ fn a_file_with_retired_keys_reads_without_them() {
     migrate(&mut value);
     assert!(value.get("layout").is_none(), "one layout now");
     let look = serde_json::json!({ "folded": true });
-    assert_eq!(value["project_looks"]["/src/app"], look, "no name or picture of its own");
+    assert_eq!(value["project_looks"]["/src/app"], look, "no name, picture or collapsed tabs");
     assert!(value.get("files_width").is_none());
     assert!(value.get("native_pages").is_none());
     assert_eq!(value["key_repeat"], serde_json::json!({ "delay_ms": 200 }));

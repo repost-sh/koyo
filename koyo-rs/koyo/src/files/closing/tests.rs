@@ -62,7 +62,7 @@ fn a_pane_of_a_split_with_unsaved_edits_is_asked_about_alone(cx: &mut TestAppCon
     assert_eq!(tabs(&shell, cx), ["[README.md|lib.rs+]"]);
     let lib = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().unwrap();
-        unit.tabs[0].panes()[1].id
+        unit.tabs()[0].panes()[1].id
     });
     with_shell(window, &shell, cx, |shell, window, cx| {
         shell.close_pane(lib, window, cx);

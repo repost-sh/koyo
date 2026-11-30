@@ -20,7 +20,7 @@ fn selector(name: String) -> &'static str {
 fn shown(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<u64>, Option<SplitAxis>) {
     shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().expect("a checkout is selected");
-        let tab = &unit.tabs[unit.active_tab];
+        let tab = unit.shown_tab().unwrap();
         let axis = match tab {
             Tab::Split(split) => Some(split.axis),
             Tab::Single(_) => None,
@@ -45,7 +45,7 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
     let (panes, _) = shown(&shell, cx);
     let target = panes[0];
     let dragged = shell.read_with(cx, |shell, _| {
-        shell.workspace.branch().unwrap().tabs[0].panes()[0].id
+        shell.workspace.branch().unwrap().tabs()[0].panes()[0].id
     });
     let mut vcx = VisualTestContext::from_window(window, cx);
     let none = Modifiers::default();
@@ -72,7 +72,7 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
     );
     shell.read_with(cx, |shell, _| {
         assert_eq!(
-            shell.workspace.branch().unwrap().tabs.len(),
+            shell.workspace.branch().unwrap().tabs().len(),
             1,
             "it left the strip"
         );
@@ -86,7 +86,7 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
     draw(window, cx);
     assert_eq!(shown(&shell, cx), (vec![dragged], None));
     shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.workspace.branch().unwrap().tabs.len(), 2);
+        assert_eq!(shell.workspace.branch().unwrap().tabs().len(), 2);
     });
 }
 
@@ -94,7 +94,7 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
 fn page(shell: &Entity<Shell>, cx: &mut TestAppContext) -> Entity<BrowserView> {
     shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().unwrap();
-        let tab = &unit.tabs[unit.active_tab];
+        let tab = unit.shown_tab().unwrap();
         let pane = tab.panes()[0];
         pane.view().cloned().expect("a browser pane")
     })
@@ -143,7 +143,7 @@ fn devtools_dock_at_every_side_detach_into_a_split_and_close_with_their_page(
         .unwrap();
     shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().unwrap();
-        let second = unit.tabs[unit.active_tab].panes()[1].view().cloned();
+        let second = unit.shown_tab().unwrap().panes()[1].view().cloned();
         assert_eq!(second.as_ref(), Some(&tools), "right of the page");
     });
 
@@ -175,7 +175,7 @@ fn devtools_dock_at_every_side_detach_into_a_split_and_close_with_their_page(
     draw(window, cx);
     shell.read_with(cx, |shell, _| {
         assert!(
-            shell.workspace.branch().unwrap().tabs.is_empty(),
+            shell.workspace.branch().unwrap().tabs().is_empty(),
             "page and DevTools are gone"
         );
     });
@@ -254,7 +254,7 @@ fn the_divider_of_a_split_shares_its_room_as_dragged(cx: &mut TestAppContext) {
         shell.workspace.new_tab(PaneKind::Chat);
         shell.workspace.new_tab(PaneKind::Terminal);
         let unit = shell.workspace.branch_mut().unwrap();
-        let target = unit.tabs[1].panes()[0].id;
+        let target = unit.tabs()[1].panes()[0].id;
         assert!(unit.drop_tab(0, target, Edge::Bottom));
         cx.notify();
         target
@@ -264,9 +264,9 @@ fn the_divider_of_a_split_shares_its_room_as_dragged(cx: &mut TestAppContext) {
     drag(window, from, from + point(px(0.), px(60.)), cx);
     shell.update(cx, |shell, _| {
         let unit = shell.workspace.branch_mut().unwrap();
-        let split = unit.tabs[0].split_at_mut(&[]).expect("still split");
+        let split = unit.tabs_mut()[0].split_at_mut(&[]).expect("still split");
         assert!(split.ratio > 0.55, "the top grew to {}", split.ratio);
-        assert!(unit.tabs[0].has_pane(target));
+        assert!(unit.tabs()[0].has_pane(target));
     });
 }
 
@@ -307,7 +307,7 @@ fn picked_up_either_side(name: &str, edge: Edge, page: bool, cx: &mut TestAppCon
     }
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().unwrap();
-        let target = unit.tabs[1].panes()[0].id;
+        let target = unit.tabs()[1].panes()[0].id;
         assert!(unit.drop_tab(0, target, edge));
         cx.notify();
     });

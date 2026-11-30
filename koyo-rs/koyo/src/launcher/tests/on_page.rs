@@ -271,7 +271,7 @@ fn with_the_address_bar_in_the_page_cmd_l_puts_the_keyboard_in_the_pages_own_fie
     });
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let beside = unit.tabs[0].first().id;
+        let beside = unit.tabs()[0].first().id;
         assert!(unit.drop_tab(1, beside, Edge::Left));
         cx.notify();
     });

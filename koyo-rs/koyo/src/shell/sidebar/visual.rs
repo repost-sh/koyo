@@ -99,9 +99,6 @@ fn open_tabs(shell: &mut Shell) {
         web_page("https://github.com/", "GitHub"),
         web_page("https://www.example.com/", "Example Domain"),
     ));
-    if let Some(unit) = shell.workspace.branch_mut() {
-        unit.active_tab = unit.tabs.len() - 1;
-    }
 }
 
 /// More tabs than the sidebar's height, scrolled between their ends: they fade at both.

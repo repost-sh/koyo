@@ -71,7 +71,7 @@ fn a_device_beside_a_file_only_looked_at_takes_the_keyboard(cx: &mut TestAppCont
         shell.open_file(Place::file("README.md"), true, false, window, cx);
         shell.device_pane(Some(iphone("UDID-KEYS")), false, cx);
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let file = unit.tabs[0].first().id;
+        let file = unit.tabs()[0].first().id;
         assert!(unit.drop_tab(1, file, Edge::Right), "the device beside the file");
         shell.new_tab(PaneKind::Chat, cx);
     });
@@ -96,7 +96,7 @@ fn a_chat_before_a_page_keeps_the_keyboard_from_it_when_its_tab_is_shown(
     draw(window, cx);
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let (file, chat) = (unit.tabs[0].first().id, unit.tabs[1].first().id);
+        let (file, chat) = (unit.tabs()[0].first().id, unit.tabs()[1].first().id);
         let page_at = unit.tab_with(page).expect("the page's tab");
         assert!(unit.drop_tab(page_at, chat, Edge::Right), "the page beside the chat");
         assert!(unit.drop_tab(1, file, Edge::Right), "the two beside the file");
@@ -117,7 +117,7 @@ fn a_file_brought_back_and_asked_for_opens_with_the_keyboard(cx: &mut TestAppCon
         shell.new_tab(PaneKind::Chat, cx);
         let pane = Pane::of_path(root.join("README.md"));
         let id = pane.id;
-        shell.workspace.branch_mut().expect("a checkout").tabs.push(Tab::Single(pane));
+        shell.workspace.branch_mut().expect("a checkout").push(Tab::Single(pane));
         id
     });
     draw(window, cx);

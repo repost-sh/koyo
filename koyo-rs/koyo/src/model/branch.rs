@@ -1,0 +1,280 @@
+//! A checkout or worktree of a project and the tabs open on it. Its tabs, the one shown and
+//! whether they're collapsed in the sidebar are one thing, its tab group (`group.rs`), there
+//! while it has a tab: with none, no tab is shown on it and none is collapsed.
+
+use koyo_git::Worktree;
+
+use super::group::TabGroup;
+use super::{Edge, Pane, Tab};
+
+/// A checkout or worktree of a project, as git last reported it; tabs belong to it.
+#[derive(Clone, Debug)]
+pub struct BranchUnit {
+    pub worktree: Worktree,
+    /// Its tabs, while it has any.
+    group: Option<TabGroup>,
+}
+
+impl BranchUnit {
+    /// The checkout at `worktree`, with no tab yet.
+    pub(crate) fn new(worktree: Worktree) -> Self {
+        BranchUnit {
+            worktree,
+            group: None,
+        }
+    }
+
+    /// As it is, git reporting it now as `worktree`.
+    pub(super) fn reported(self, worktree: Worktree) -> Self {
+        BranchUnit { worktree, ..self }
+    }
+
+    pub fn is_main(&self) -> bool {
+        self.worktree.is_main
+    }
+
+    /// Its tabs, in order: none while it has none.
+    pub fn tabs(&self) -> &[Tab] {
+        self.group.as_ref().map(TabGroup::tabs).unwrap_or_default()
+    }
+
+    /// Its tabs, each to change where it is: none joins or leaves.
+    pub fn tabs_mut(&mut self) -> &mut [Tab] {
+        self.group.as_mut().map(TabGroup::tabs_mut).unwrap_or_default()
+    }
+
+    /// The place of the tab it shows among its tabs: none while it has no tab.
+    pub fn shown(&self) -> Option<usize> {
+        self.group.as_ref().map(TabGroup::shown)
+    }
+
+    /// The tab it shows: none while it has no tab.
+    pub fn shown_tab(&self) -> Option<&Tab> {
+        let group = self.group.as_ref()?;
+        group.tabs().get(group.shown())
+    }
+
+    /// Shows the tab at `at`; with none there, the one shown stays.
+    pub fn show(&mut self, at: usize) {
+        if let Some(group) = &mut self.group {
+            group.show(at);
+        }
+    }
+
+    /// Whether its tabs are collapsed under its row in the sidebar: never with no tab.
+    pub fn is_collapsed(&self) -> bool {
+        self.group.as_ref().is_some_and(TabGroup::is_collapsed)
+    }
+
+    /// Collapses its tabs under its row in the sidebar, or lists them again. False, with
+    /// nothing changed, while it has no tab to collapse.
+    pub fn toggle_collapsed(&mut self) -> bool {
+        self.group.as_mut().map(TabGroup::toggle_collapsed).is_some()
+    }
+
+    /// Puts `tab` after its tabs, the one shown left shown; its first tab is the one shown.
+    /// Where it is among them.
+    pub fn push(&mut self, tab: Tab) -> usize {
+        self.insert(usize::MAX, tab)
+    }
+
+    /// Puts `tab` at `at` among its tabs, or after them, the one shown left shown; its first
+    /// tab is the one shown. Where it is among them.
+    pub fn insert(&mut self, at: usize, tab: Tab) -> usize {
+        if let Some(group) = &mut self.group {
+            group.insert(at, tab)
+        } else {
+            self.group = Some(TabGroup::of(tab));
+            0
+        }
+    }
+
+    /// Brings back `tabs` as the window kept them, before any opened on it meanwhile, which
+    /// stay as they are, the one shown too. With none opened meanwhile, the one at `shown`
+    /// is shown, and they're `collapsed` or not as they were.
+    pub(crate) fn restore(&mut self, tabs: Vec<Tab>, shown: usize, collapsed: bool) {
+        match &mut self.group {
+            Some(group) => group.prepend(tabs),
+            None => self.group = TabGroup::kept(tabs, shown, collapsed),
+        }
+    }
+
+    /// Closes the tab at `at`, handing it back: the one shown stays shown, or its left
+    /// neighbour takes over. With its last tab closed it has none, collapsed or shown.
+    pub(super) fn close(&mut self, at: usize) -> Option<Tab> {
+        let (left, closed) = self.group.take()?.without(at);
+        self.group = left;
+        closed
+    }
+
+    /// The tab holding pane `id`.
+    pub fn tab_with(&self, id: u64) -> Option<usize> {
+        self.tabs().iter().position(|tab| tab.has_pane(id))
+    }
+
+    /// Pane `id`, in whichever tab holds it.
+    pub fn pane(&self, id: u64) -> Option<&Pane> {
+        let tab = &self.tabs()[self.tab_with(id)?];
+        tab.panes().into_iter().find(|pane| pane.id == id)
+    }
+
+    /// Pane `id`, in whichever tab holds it, to change.
+    pub fn pane_mut(&mut self, id: u64) -> Option<&mut Pane> {
+        let at = self.tab_with(id)?;
+        self.tabs_mut()[at]
+            .panes_mut()
+            .into_iter()
+            .find(|pane| pane.id == id)
+    }
+
+    /// Puts the tab at `from` at `edge` of pane `target`, in whichever tab holds it, and
+    /// shows that tab; the tab moved leaves the strip. False when there's no such tab or
+    /// pane, or the pane is in the tab moved.
+    pub fn drop_tab(&mut self, from: usize, target: u64, edge: Edge) -> bool {
+        let group = self.group.as_mut();
+        group.is_some_and(|group| group.drop_tab(from, target, edge))
+    }
+
+    /// Moves pane `id` to `edge` of pane `target`, and shows the tab it's in then. A tab's
+    /// only pane moves with its tab.
+    pub fn move_pane(&mut self, id: u64, target: u64, edge: Edge) -> bool {
+        let group = self.group.as_mut();
+        group.is_some_and(|group| group.move_pane(id, target, edge))
+    }
+
+    /// Takes pane `id` out of its split into a tab of its own at `at` in the strip, and
+    /// shows it; a tab's only pane moves its tab there.
+    pub fn pane_to_tab(&mut self, id: u64, at: usize) -> bool {
+        let group = self.group.as_mut();
+        group.is_some_and(|group| group.pane_to_tab(id, at))
+    }
+
+    /// Moves the tab at `from` to where the tab at `to` is, and shows it.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        if let Some(group) = &mut self.group {
+            group.move_tab(from, to);
+        }
+    }
+
+    /// Joins the tab at `from` to the tab at `onto`, side by side, on its right when
+    /// `after`, every column sharing the room evenly, and shows them; the tab joined leaves
+    /// the strip. False when either is missing, or they're the same.
+    pub fn join_tabs(&mut self, from: usize, onto: usize, after: bool) -> bool {
+        let group = self.group.as_mut();
+        group.is_some_and(|group| group.join_tabs(from, onto, after))
+    }
+
+    /// Closes pane `id`: out of its split, or with its tab when it's the tab's only pane.
+    /// Whether it was there.
+    pub fn close_pane(&mut self, id: u64) -> bool {
+        let Some(at) = self.tab_with(id) else {
+            return false;
+        };
+        if self.tabs_mut()[at].take(id).is_none() {
+            self.close(at);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::{BranchUnit, Edge, Pane, PaneKind, Tab};
+
+    /// A checkout with `count` chat tabs, the last one shown, and their panes' ids.
+    fn unit(count: usize) -> (BranchUnit, Vec<u64>) {
+        let worktree = koyo_git::Worktree {
+            path: "/work/moves".into(),
+            head: koyo_git::Head::Detached("abc".into()),
+            is_main: true,
+        };
+        let mut unit = BranchUnit::new(worktree);
+        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(PaneKind::Chat)).collect();
+        let ids = panes.iter().map(|pane| pane.id).collect();
+        for pane in panes {
+            let at = unit.push(Tab::Single(pane));
+            unit.show(at);
+        }
+        (unit, ids)
+    }
+
+    fn layout(unit: &BranchUnit) -> Vec<Vec<u64>> {
+        let tabs = unit.tabs().iter();
+        tabs.map(|tab| tab.panes().iter().map(|pane| pane.id).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_tab_dropped_on_a_pane_splits_with_it_and_leaves_the_strip() {
+        let (mut unit, ids) = unit(3);
+        assert!(unit.drop_tab(0, ids[2], Edge::Right));
+        assert_eq!(layout(&unit), [vec![ids[1]], vec![ids[2], ids[0]]]);
+        assert_eq!(unit.shown(), Some(1), "the split shows");
+        assert!(!unit.drop_tab(1, ids[0], Edge::Left), "not on itself");
+    }
+
+    #[test]
+    fn a_pane_moves_between_splits_and_out_into_a_tab_of_its_own() {
+        let (mut unit, ids) = unit(3);
+        unit.drop_tab(1, ids[0], Edge::Bottom);
+        assert!(unit.move_pane(ids[1], ids[2], Edge::Left));
+        assert_eq!(layout(&unit), [vec![ids[0]], vec![ids[1], ids[2]]]);
+        assert_eq!(unit.shown(), Some(1));
+        assert!(unit.pane_to_tab(ids[2], 0));
+        assert_eq!(layout(&unit), [vec![ids[2]], vec![ids[0]], vec![ids[1]]]);
+        assert_eq!(unit.shown(), Some(0));
+    }
+
+    #[test]
+    fn a_tab_dropped_on_another_joins_it_side_by_side_on_the_side_it_was_held() {
+        let (mut unit, ids) = unit(4);
+        assert!(unit.join_tabs(0, 2, true));
+        assert_eq!(
+            layout(&unit),
+            [vec![ids[1]], vec![ids[2], ids[0]], vec![ids[3]]]
+        );
+        assert_eq!(unit.shown(), Some(1), "the pair shows");
+        assert!(unit.join_tabs(2, 1, false));
+        assert_eq!(layout(&unit), [vec![ids[1]], vec![ids[3], ids[2], ids[0]]]);
+        let Tab::Split(row) = &unit.tabs()[1] else {
+            panic!("a split");
+        };
+        assert!(
+            (row.ratio - 1. / 3.).abs() < f32::EPSILON,
+            "columns share evenly"
+        );
+        assert!(!unit.join_tabs(1, 1, true), "not with itself");
+        assert!(
+            !unit.join_tabs(0, 5, true),
+            "not with a tab that isn't there"
+        );
+    }
+
+    #[test]
+    fn closing_a_pane_closes_its_tab_only_when_it_was_alone() {
+        let (mut unit, ids) = unit(3);
+        unit.drop_tab(2, ids[1], Edge::Top);
+        unit.close_pane(ids[2]);
+        assert_eq!(layout(&unit), [vec![ids[0]], vec![ids[1]]]);
+        unit.close_pane(ids[1]);
+        assert_eq!(layout(&unit), [vec![ids[0]]]);
+        unit.move_tab(0, 5);
+        assert_eq!(layout(&unit), [vec![ids[0]]]);
+    }
+
+    #[test]
+    fn a_branch_with_no_tab_shows_none_and_has_none_collapsed() {
+        let (mut unit, ids) = unit(2);
+        assert!(unit.toggle_collapsed());
+        assert!(unit.is_collapsed());
+        unit.close_pane(ids[0]);
+        assert_eq!(unit.shown(), Some(0), "the tab left is shown");
+        assert!(unit.is_collapsed(), "collapsed while a tab is left");
+        unit.close_pane(ids[1]);
+        assert_eq!((unit.shown(), unit.is_collapsed()), (None, false));
+        assert!(!unit.toggle_collapsed(), "none to collapse");
+        assert!(!unit.is_collapsed());
+        unit.push(Tab::Single(Pane::new(PaneKind::Chat)));
+        assert_eq!((unit.shown(), unit.is_collapsed()), (Some(0), false), "listed");
+    }
+}

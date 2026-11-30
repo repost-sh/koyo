@@ -311,7 +311,7 @@ fn an_address_typed_opens_its_page_and_words_are_searched(cx: &mut TestAppContex
     cx.run_until_parked();
     let address = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        let pane = unit.tabs[0].first();
+        let pane = unit.tabs()[0].first();
         pane.view().map(|view| view.read(cx).address())
     });
     assert_eq!(address.as_deref(), Some("https://example.com/docs"));

@@ -25,12 +25,12 @@ impl Shell {
     /// Shows the selected checkout's Changes tab, opening it on `panel`'s diffs right after
     /// the tab shown if it isn't open.
     pub(crate) fn show_changes(&mut self, panel: &Entity<ChangesPanel>, cx: &mut Context<Self>) {
-        let Some((project, branch, _)) = self.workspace.shown_tab() else {
+        let Some((project, branch)) = self.workspace.selected_checkout() else {
             return;
         };
         let unit = &self.workspace.projects[project].branches[branch];
         let open =
-            (unit.tabs.iter()).position(|tab| tab.panes().iter().any(|pane| pane.shows_changes()));
+            (unit.tabs().iter()).position(|tab| tab.panes().iter().any(|pane| pane.shows_changes()));
         if let Some(at) = open {
             self.workspace.select_tab(project, branch, at);
         } else {

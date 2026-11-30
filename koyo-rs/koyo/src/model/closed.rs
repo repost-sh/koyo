@@ -54,7 +54,7 @@ impl Workspace {
             let closed = self.closed.remove(newest);
             let back = match &closed.from {
                 ClosedFrom::Checkout(checkout) => self.unit_at(checkout).map(|(project, branch)| {
-                    let tabs = self.projects[project].branches[branch].tabs.len();
+                    let tabs = self.projects[project].branches[branch].tabs().len();
                     Spot::Checkout(project, branch, closed.at.min(tabs))
                 }),
                 ClosedFrom::Loose { space, .. } => Some(Spot::Loose(*space)),
@@ -83,7 +83,7 @@ impl Workspace {
 
     /// Puts `tab` back at `at`, as `(project, branch, tab)`, and shows it.
     pub fn restore_tab(&mut self, (project, branch, at): (usize, usize, usize), tab: Tab) {
-        self.projects[project].branches[branch].tabs.insert(at, tab);
+        let at = self.projects[project].branches[branch].insert(at, tab);
         self.select_tab(project, branch, at);
     }
 }

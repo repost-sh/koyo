@@ -202,8 +202,11 @@ fn a_branchs_tabs_are_a_step_in_from_its_row_and_as_wide(cx: &mut TestAppContext
 fn a_branchs_row_collapses_its_tabs_in_the_sidebar_and_selects_it_on_the_rail(
     cx: &mut TestAppContext,
 ) {
-    let (window, shell, [project, main, feat]) = with_feat("sidebar-branch-press", cx);
+    let (window, shell, [_, main, feat]) = with_feat("sidebar-branch-press", cx);
     shell.update(cx, |shell, cx| {
+        shell.workspace.select_branch(0, 1);
+        shell.workspace.push_tab(chat("f1"));
+        shell.workspace.select_branch(0, 0);
         shell.workspace.push_tab(chat("m1"));
         cx.notify();
     });
@@ -212,7 +215,11 @@ fn a_branchs_row_collapses_its_tabs_in_the_sidebar_and_selects_it_on_the_rail(
         cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.active_branch))
     };
     let collapsed = |checkout: &PathBuf, cx: &TestAppContext| {
-        cx.read(|cx| settings::get(cx).is_collapsed(&project, checkout))
+        cx.read(|cx| {
+            let workspace = &shell.read(cx).workspace;
+            let (project, branch) = workspace.unit_at(checkout).expect("the checkout");
+            workspace.projects[project].branches[branch].is_collapsed()
+        })
     };
     assert!(drawn(window, "tab-0-0-0", cx).is_some(), "the tab under its branch's row");
 
@@ -310,7 +317,7 @@ fn step(
 /// over. Past either end they show nothing else.
 #[gpui_kit::test]
 fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) {
-    let (window, shell, [project, main, _]) = with_feat("sidebar-tab-steps", cx);
+    let (window, shell, [project, ..]) = with_feat("sidebar-tab-steps", cx);
     shell.update(cx, |shell, cx| {
         for (branch, title) in [(0, "m1"), (1, "f1")] {
             shell.workspace.select_branch(0, branch);
@@ -339,7 +346,10 @@ fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) 
     let sidebar = [true, false, false, false].map(|down| go(down, cx));
     assert_eq!(sidebar, ["f1", "m1", "loose", "loose"], "down the sidebar's rows");
 
-    cx.update(|cx| settings::update(cx, |settings| settings.toggle_collapsed(&project, &main)));
+    shell.update(cx, |shell, cx| {
+        assert!(shell.workspace.projects[0].branches[0].toggle_collapsed());
+        cx.notify();
+    });
     draw(window, cx);
     assert_eq!(go(true, cx), "f1", "past the collapsed branch's");
     cx.update(|cx| settings::update(cx, |settings| settings.toggle_folded(&project)));

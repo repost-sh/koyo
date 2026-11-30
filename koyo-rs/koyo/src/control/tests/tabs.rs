@@ -185,7 +185,7 @@ fn a_tab_is_refused_what_its_kind_doesnt_take(cx: &mut TestAppContext) {
         .workspace
         .branch()
         .unwrap()
-        .tabs
+        .tabs()
         .is_empty()));
 }
 
@@ -286,7 +286,7 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
         };
         let id = pane.id;
         let unit = shell.workspace.branch_mut().unwrap();
-        unit.tabs.push(crate::model::Tab::Single(pane));
+        unit.push(crate::model::Tab::Single(pane));
         cx.notify();
         id
     });
@@ -321,7 +321,7 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
     draw(rig.window, cx);
     let made = read_shell(&rig, cx, |shell, _| {
         let unit = shell.workspace.branch().unwrap();
-        unit.tabs[1].first().view().is_some()
+        unit.tabs()[1].first().view().is_some()
     });
     assert!(made, "shown, its page is made");
     let browsers = call(&agent, "browser_list", json!({}), cx).unwrap();

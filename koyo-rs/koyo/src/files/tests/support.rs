@@ -162,7 +162,7 @@ pub(crate) fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
         let Some(unit) = shell.workspace.branch() else {
             return Vec::new();
         };
-        (unit.tabs.iter().enumerate())
+        (unit.tabs().iter().enumerate())
             .map(|(at, tab)| {
                 let panes: Vec<String> = (tab.panes().into_iter())
                     .map(|pane| {
@@ -181,7 +181,7 @@ pub(crate) fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
                     })
                     .collect();
                 let name = panes.join("|");
-                if at == unit.active_tab {
+                if Some(at) == unit.shown() {
                     format!("[{name}]")
                 } else {
                     name

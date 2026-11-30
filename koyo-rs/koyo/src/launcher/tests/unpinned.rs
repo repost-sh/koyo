@@ -31,7 +31,7 @@ fn unpinned(shell: &Entity<Shell>, cx: &TestAppContext) -> (Vec<String>, Option<
 
 /// The number of tabs the selected branch has.
 fn branch_tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> usize {
-    cx.read(|cx| (shell.read(cx).workspace.branch()).map_or(0, |unit| unit.tabs.len()))
+    cx.read(|cx| (shell.read(cx).workspace.branch()).map_or(0, |unit| unit.tabs().len()))
 }
 
 /// Types `address` in the launcher in `window` and presses Enter.

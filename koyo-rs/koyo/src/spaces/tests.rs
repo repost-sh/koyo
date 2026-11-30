@@ -200,25 +200,18 @@ fn the_last_space_is_never_deleted() {
 }
 
 #[test]
-fn a_projects_worktrees_keep_their_order_and_folding_until_git_no_longer_lists_them() {
+fn a_projects_worktrees_keep_their_order_until_git_no_longer_lists_them() {
     let mut settings = settings(&["app"]);
     let (app, feat, fix) = (path("app"), path("app-feat"), path("app-fix"));
     assert!(settings.worktree_order(&app).is_empty(), "git's order");
     settings.set_worktree_order(&app, vec![fix.clone(), app.clone(), feat.clone()]);
-    settings.toggle_collapsed(&app, &feat);
-    settings.toggle_collapsed(&app, &fix);
-    assert!(settings.is_collapsed(&app, &feat));
-    assert!(!settings.is_collapsed(&app, &app));
-    settings.toggle_collapsed(&app, &fix);
-    assert!(!settings.is_collapsed(&app, &fix), "opened again");
     settings.reconcile_spaces();
     assert_eq!(
         settings.worktree_order(&app),
-        [fix.clone(), app.clone(), feat.clone()]
+        [fix.clone(), app.clone(), feat]
     );
     settings.keep_worktrees(&app, &[app.clone(), fix.clone()]);
-    assert_eq!(settings.worktree_order(&app), [fix.clone(), app.clone()]);
-    assert!(!settings.is_collapsed(&app, &feat));
+    assert_eq!(settings.worktree_order(&app), [fix, app.clone()]);
     settings.set_worktree_order(&app, Vec::new());
     assert!(settings.project_looks.is_empty());
 }
@@ -228,7 +221,6 @@ fn spaces_survive_a_round_trip() {
     let mut settings = settings(&["app"]);
     settings.reconcile_spaces();
     settings.set_worktree_order(&path("app"), vec![path("app-feat"), path("app")]);
-    settings.toggle_collapsed(&path("app"), &path("app-feat"));
     settings.toggle_folded(&path("app"));
     let json = serde_json::to_vec(&settings).unwrap();
     let read: Settings = serde_json::from_slice(&json).unwrap();
@@ -239,7 +231,6 @@ fn spaces_survive_a_round_trip() {
     let older: Settings =
         serde_json::from_str(r#"{ "project_looks": { "/src/app": { "name": "App" } } }"#).unwrap();
     assert!(older.worktree_order(&path("app")).is_empty());
-    assert!(!older.is_collapsed(&path("app"), &path("app")));
     assert!(!older.is_folded(&path("app")));
 }
 

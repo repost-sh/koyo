@@ -58,7 +58,7 @@ impl Here {
         }
         .map(|tab| tab.panes().iter().map(|pane| pane.id).collect())
         .unwrap_or_default();
-        let tabs = (unit.tabs.iter())
+        let tabs = (unit.tabs().iter())
             .flat_map(|tab| tab.panes())
             .filter(|pane| !shown.contains(&pane.id))
             .filter_map(|pane| {

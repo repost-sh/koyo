@@ -16,7 +16,7 @@ const EACH: &str = "*";
 /// where a list is on the way, in each of its entries, and in each value of a map at [`EACH`].
 /// A key that changes what it means goes here under its old name; one that only changes its
 /// name goes in [`RENAMED`].
-const RETIRED: [(&[&str], &str); 18] = [
+const RETIRED: [(&[&str], &str); 19] = [
     (&[], "files_width"),
     (&[], "files_panel_width"),
     (&[], "changes_width"),
@@ -35,6 +35,7 @@ const RETIRED: [(&[&str], &str); 18] = [
     (&[], "layout"),
     (&["project_looks", EACH], "name"),
     (&["project_looks", EACH], "icon"),
+    (&["project_looks", EACH], "collapsed"),
 ];
 
 /// Settings a file may hold under a name the app no longer uses for them, each where it is,

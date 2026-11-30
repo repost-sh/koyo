@@ -212,7 +212,7 @@ fn a_pinned_or_a_loose_page_is_copied_into_the_selected_worktree_from_its_menu(
     let tabs = |cx: &TestAppContext| {
         cx.read(|cx| {
             let unit = &shell.read(cx).workspace.projects[0].branches[0];
-            (unit.tabs.iter())
+            (unit.tabs().iter())
                 .map(|tab| tab.first().address().unwrap_or_default().to_owned())
                 .collect::<Vec<_>>()
         })

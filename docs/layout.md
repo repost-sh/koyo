@@ -99,7 +99,7 @@ Rows 2, 3 and 4 leave the sidebar when their setting puts them elsewhere, and ba
 
 When the content is taller than the sidebar, rows 4 and 5 scroll together. The top row, the address bar, the pinned tiles and the foot stay fixed. The search box is removed, and project tiles are removed: projects are rows.
 
-Every project and every branch collapses. A click on a project's row folds its branches away or brings them back. With **Tabs** on the sidebar, a branch's tabs are listed under its row, and a click on the branch's row folds them away or brings them back. Each project's and each branch's state is kept for the next launch. Projects and branches reorder by dragging their rows.
+Every project and every branch collapses. A click on a project's row folds its branches away or brings them back. With **Tabs** on the sidebar, a branch's tabs are listed under its row, and a click on the branch's row folds them away or brings them back. A branch with no tabs has nothing to fold and is never folded, so a click on its row selects it, as it does with **Tabs** on the top rail, and a tab opened on it is listed. Each project's and each branch's state is kept for the next launch: a project's in the settings, a branch's with its tabs in the window's file. Projects and branches reorder by dragging their rows.
 
 With **Tabs** on the sidebar, the pinned tiles and the unpinned rows sit above the projects.
 

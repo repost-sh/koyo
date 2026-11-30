@@ -44,7 +44,7 @@ impl Shell {
             return Vec::new();
         };
         let branch = workspace.projects[project].active_branch;
-        (0..unit.tabs.len()).map(|tab| Row::Tab(project, branch, tab)).collect()
+        (0..unit.tabs().len()).map(|tab| Row::Tab(project, branch, tab)).collect()
     }
 
     /// The tabs of the space shown down the sidebar's rows, its projects' in the order they're
@@ -58,13 +58,13 @@ impl Shell {
     /// The tabs of the project at `project` down the sidebar's rows, its branches' in the order
     /// they're listed: none while it's folded, and a collapsed branch's passed over.
     fn project_tabs(&self, project: usize, cx: &App) -> Vec<Row> {
-        let (held, settings) = (&self.workspace.projects[project], settings::get(cx));
-        if settings.is_folded(&held.path) {
+        let held = &self.workspace.projects[project];
+        if settings::get(cx).is_folded(&held.path) {
             return Vec::new();
         }
         (held.branches.iter().enumerate())
-            .filter(|(_, unit)| !settings.is_collapsed(&held.path, &unit.worktree.path))
-            .flat_map(|(branch, unit)| (0..unit.tabs.len()).map(move |tab| (branch, tab)))
+            .filter(|(_, unit)| !unit.is_collapsed())
+            .flat_map(|(branch, unit)| (0..unit.tabs().len()).map(move |tab| (branch, tab)))
             .map(|(branch, tab)| Row::Tab(project, branch, tab))
             .collect()
     }

@@ -107,7 +107,7 @@ fn a_destructive_call_goes_ahead_once_the_person_confirms(cx: &mut TestAppContex
             .workspace
             .branch()
             .unwrap()
-            .tabs
+            .tabs()
             .len()),
         0
     );
@@ -145,7 +145,7 @@ fn a_destructive_call_the_person_cancels_is_declined_and_keeps_no_receipt(cx: &m
             .workspace
             .branch()
             .unwrap()
-            .tabs
+            .tabs()
             .len()),
         1
     );
@@ -189,7 +189,7 @@ fn a_repeat_with_the_same_request_id_answers_the_first_result(cx: &mut TestAppCo
             .workspace
             .branch()
             .unwrap()
-            .tabs
+            .tabs()
             .len()),
         1
     );

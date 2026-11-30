@@ -52,7 +52,7 @@ fn open_tabs_not_looked_at_fill_the_list_the_nearest_first() {
     let mut workspace = with_pages(&["a", "b"]);
     workspace.stamp_shown();
     let feature = workspace.unit_mut(0, 1).expect("the other worktree");
-    feature.tabs.push(page("feature"));
+    feature.push(page("feature"));
     workspace.show_pages_of(7);
     workspace.bring_back_loose(7, vec![loose("here"), loose("beside")], None);
     workspace.bring_back_loose(9, vec![loose("there")], None);

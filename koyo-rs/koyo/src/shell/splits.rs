@@ -289,7 +289,7 @@ impl Shell {
     /// Takes pane `id` out of its split into a tab right after the one shown.
     fn pane_to_own_tab(&mut self, id: u64, cx: &mut Context<Self>) {
         if let Some(unit) = self.workspace.branch_mut() {
-            let after = unit.active_tab + 1;
+            let after = unit.shown().map_or(0, |shown| shown + 1);
             if unit.pane_to_tab(id, after) {
                 cx.notify();
             }
@@ -298,7 +298,7 @@ impl Shell {
 
     /// `held` dropped on `edge` of pane `target`.
     fn drop_on_pane(&mut self, held: Dragged, target: u64, edge: Edge, cx: &mut Context<Self>) {
-        let selected = self.checkout_shown();
+        let selected = self.workspace.selected_checkout();
         let Some(unit) = self.workspace.branch_mut() else {
             return;
         };

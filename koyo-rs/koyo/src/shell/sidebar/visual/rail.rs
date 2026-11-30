@@ -35,7 +35,7 @@ const TABS: [(&str, &str); 2] = [
 fn tab_titled(drawn: &Drawn, title: &str) -> Result<Point<Pixels>> {
     let at = drawn.cx.read(|cx| {
         let unit = drawn.shell.read(cx).workspace.branch()?;
-        (unit.tabs.iter()).position(|tab| tab.first().title.as_ref() == title)
+        (unit.tabs().iter()).position(|tab| tab.first().title.as_ref() == title)
     });
     middle(&format!("rail-tab-{}", at.ok_or_else(|| format!("no tab is titled {title}"))?))
 }
@@ -90,7 +90,7 @@ fn start(drawn: &mut Drawn) -> Result<()> {
                 shell.loosen_tab_of(key, usize::MAX, cx);
             }
             if let Some((project, branch, _)) = shell.workspace.shown_tab() {
-                let last = (shell.workspace.branch()).map_or(0, |unit| unit.tabs.len() - 1);
+                let last = (shell.workspace.branch()).map_or(0, |unit| unit.tabs().len() - 1);
                 shell.pick_tab(project, branch, last, cx);
             }
         });

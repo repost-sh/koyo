@@ -14,7 +14,7 @@ use super::{At, FileEditor, FilesPanel, Place};
 use crate::checkout::{Checkout, Document};
 use crate::go_to_file;
 use crate::language::{self, Found};
-use crate::model::{Content, Editor, EditorFile, Pane, Tab};
+use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, Tab};
 use crate::right_panel::View;
 use crate::settings;
 use crate::shell::Shell;
@@ -130,9 +130,9 @@ impl Shell {
         path: &Path,
         cx: &App,
     ) -> Option<((usize, usize, usize), Entity<FilePane>)> {
-        let (project, branch, _) = self.workspace.shown_tab()?;
+        let (project, branch) = self.workspace.selected_checkout()?;
         let unit = self.workspace.branch()?;
-        unit.tabs.iter().enumerate().find_map(|(at, tab)| {
+        unit.tabs().iter().enumerate().find_map(|(at, tab)| {
             let file = tab
                 .files()
                 .into_iter()
@@ -144,7 +144,7 @@ impl Shell {
     /// The selected checkout's preview, by its pane's id.
     fn preview_pane(&self, cx: &App) -> Option<u64> {
         let unit = self.workspace.branch()?;
-        unit.tabs.iter().flat_map(Tab::panes).find_map(|pane| {
+        unit.tabs().iter().flat_map(Tab::panes).find_map(|pane| {
             let file = pane.file()?;
             file.read(cx).is_preview().then_some(pane.id)
         })
@@ -164,8 +164,8 @@ impl Shell {
             *editor = Editor::File(EditorFile::Open(file.clone()));
         }
         pane.title = title.into();
-        let shown = unit.tab_with(id).unwrap_or(unit.active_tab);
-        if let Some((project, branch, _)) = self.workspace.shown_tab() {
+        let shown = unit.tab_with(id);
+        if let Some(((project, branch), shown)) = self.workspace.selected_checkout().zip(shown) {
             self.workspace.select_tab(project, branch, shown);
         }
     }
@@ -297,7 +297,7 @@ impl Shell {
     pub fn unsaved(&self, cx: &App) -> Vec<Entity<FileEditor>> {
         (self.workspace.projects.iter())
             .flat_map(|project| &project.branches)
-            .flat_map(|unit| &unit.tabs)
+            .flat_map(BranchUnit::tabs)
             .flat_map(|tab| tab.unsaved(cx))
             .collect()
     }
@@ -306,8 +306,7 @@ impl Shell {
     #[cfg(any(test, feature = "visual-check"))]
     pub fn viewing(&self) -> Option<Entity<FilePane>> {
         let unit = self.workspace.branch()?;
-        unit.tabs
-            .get(unit.active_tab)?
+        unit.shown_tab()?
             .files()
             .first()
             .map(|file| (*file).clone())

@@ -1,9 +1,9 @@
 //! Spaces (`docs/sidebar.md` 4, 9): the sidebar shows the projects of one space at a time, in the
 //! window's one theme. Each project is in exactly one space, and there's always a space. What a
-//! project is called and shows as in Koyo, whatever its folder, and the order and folding of its
-//! worktrees in the sidebar, are kept here too. All of it lives in the settings file.
+//! project is called and shows as in Koyo, whatever its folder, the order of its worktrees in
+//! the sidebar and whether they're folded away, are kept here too. All of it lives in the settings file.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -57,8 +57,6 @@ pub struct ProjectLook {
     /// Its worktrees in the order the person dragged them into, by their folders; git's order
     /// until they do, and for any git lists that isn't here, after these.
     pub worktrees: Vec<PathBuf>,
-    /// Its worktrees whose tabs are collapsed under their rows, by their folders.
-    pub collapsed: BTreeSet<PathBuf>,
     /// Whether its worktrees are folded away under its row in the sidebar.
     pub folded: bool,
 }
@@ -258,24 +256,6 @@ impl Settings {
         self.drop_empty_look(project);
     }
 
-    /// Whether `project`'s worktree at `worktree` is collapsed in the sidebar.
-    pub fn is_collapsed(&self, project: &Path, worktree: &Path) -> bool {
-        (self.project_looks.get(project)).is_some_and(|look| look.collapsed.contains(worktree))
-    }
-
-    /// Collapses `project`'s worktree at `worktree` in the sidebar, or opens it again.
-    pub fn toggle_collapsed(&mut self, project: &Path, worktree: &Path) {
-        let collapsed = &mut self
-            .project_looks
-            .entry(project.to_owned())
-            .or_default()
-            .collapsed;
-        if !collapsed.remove(worktree) {
-            collapsed.insert(worktree.to_owned());
-        }
-        self.drop_empty_look(project);
-    }
-
     /// Whether `project`'s worktrees are folded away under its row in the sidebar.
     pub fn is_folded(&self, project: &Path) -> bool {
         (self.project_looks.get(project)).is_some_and(|look| look.folded)
@@ -291,18 +271,16 @@ impl Settings {
     /// Whether anything's kept of a worktree of `project`'s that git no longer lists, as
     /// `listed`: what `keep_worktrees` forgets.
     pub fn keeps_gone_worktrees(&self, project: &Path, listed: &[PathBuf]) -> bool {
-        self.project_looks.get(project).is_some_and(|look| {
-            (look.worktrees.iter().chain(&look.collapsed)).any(|kept| !listed.contains(kept))
-        })
+        let look = self.project_looks.get(project);
+        look.is_some_and(|look| look.worktrees.iter().any(|kept| !listed.contains(kept)))
     }
 
-    /// Forgets the order and folding of `project`'s worktrees git no longer lists, as `listed`.
+    /// Forgets the place of `project`'s worktrees git no longer lists, as `listed`.
     pub fn keep_worktrees(&mut self, project: &Path, listed: &[PathBuf]) {
         let Some(look) = self.project_looks.get_mut(project) else {
             return;
         };
         look.worktrees.retain(|worktree| listed.contains(worktree));
-        look.collapsed.retain(|worktree| listed.contains(worktree));
         self.drop_empty_look(project);
     }
 

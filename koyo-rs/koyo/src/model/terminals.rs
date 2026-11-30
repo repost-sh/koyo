@@ -36,9 +36,9 @@ impl Workspace {
         let (project, branch) = self.unit_at(worktree)?;
         let unit = &mut self.projects[project].branches[branch];
         let pane_id = pane.id;
-        unit.tabs.push(Tab::Single(pane));
+        let at = unit.push(Tab::Single(pane));
         if select {
-            unit.active_tab = unit.tabs.len() - 1;
+            unit.show(at);
             self.select_branch(project, branch);
         }
         Some(pane_id)
@@ -48,7 +48,7 @@ impl Workspace {
     pub fn terminal_tabs(&self) -> impl Iterator<Item = (&Path, u64)> {
         self.projects.iter().flat_map(|project| {
             project.branches.iter().flat_map(|unit| {
-                (unit.tabs.iter().flat_map(Tab::panes)).filter_map(move |pane| {
+                (unit.tabs().iter().flat_map(Tab::panes)).filter_map(move |pane| {
                     pane.terminal().map(|id| (unit.worktree.path.as_path(), id))
                 })
             })
@@ -69,7 +69,7 @@ impl Workspace {
             .iter_mut()
             .flat_map(|project| &mut project.branches)
         {
-            let pane = (unit.tabs.iter().flat_map(Tab::panes))
+            let pane = (unit.tabs().iter().flat_map(Tab::panes))
                 .find(|pane| pane.terminal() == Some(id))
                 .map(|pane| pane.id);
             if let Some(pane) = pane {
@@ -86,7 +86,7 @@ impl Workspace {
             .iter_mut()
             .flat_map(|project| &mut project.branches)
         {
-            for pane in unit.tabs.iter_mut().flat_map(Tab::panes_mut) {
+            for pane in unit.tabs_mut().iter_mut().flat_map(Tab::panes_mut) {
                 if pane.terminal() == Some(id) {
                     if pane.title == title {
                         return false;
@@ -125,12 +125,12 @@ mod tests {
         let mut workspace = workspace();
         workspace.add_terminal_tab("/src/app".as_ref(), 7, "zsh".into(), false);
         let unit = workspace.branch_mut().unwrap();
-        let chat = unit.tabs[0].panes()[0].id;
+        let chat = unit.tabs()[0].panes()[0].id;
         assert!(
             unit.drop_tab(1, chat, Edge::Right),
             "the terminal's tab splits the chat"
         );
-        assert_eq!(unit.tabs.len(), 1);
+        assert_eq!(unit.tabs().len(), 1);
 
         let listed: Vec<_> = workspace.terminal_tabs().map(|(_, id)| id).collect();
         assert_eq!(listed, [7]);
@@ -143,7 +143,7 @@ mod tests {
         workspace.close_terminal_pane(7);
         let unit = workspace.branch().unwrap();
         assert!(matches!(
-            &unit.tabs[..],
+            unit.tabs(),
             [Tab::Single(Pane {
                 content: Content::Chat(_),
                 ..
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(workspace.terminal_tabs().count(), 0, "no such checkout");
         workspace.add_terminal_tab("/src/app".as_ref(), 2, "zsh".into(), true);
         let unit = workspace.branch().unwrap();
-        assert_eq!(unit.active_tab, 1);
-        assert_eq!(unit.tabs[1].panes()[0].terminal(), Some(2));
+        assert_eq!(unit.shown(), Some(1));
+        assert_eq!(unit.tabs()[1].panes()[0].terminal(), Some(2));
     }
 }

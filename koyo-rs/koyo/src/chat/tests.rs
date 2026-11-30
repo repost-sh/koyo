@@ -206,7 +206,7 @@ fn notifications(
 fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().unwrap();
-        unit.tabs
+        unit.tabs()
             .iter()
             .map(|tab| tab.first().title.to_string())
             .collect()
@@ -351,7 +351,7 @@ fn a_chat_made_while_the_first_list_was_on_its_way_is_not_brought_back_by_it(
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
         shell.new_tab(PaneKind::Chat, cx);
-        let pane = shell.workspace.branch().unwrap().tabs[0].first().id;
+        let pane = shell.workspace.branch().unwrap().tabs()[0].first().id;
         shell.workspace.set_chat(pane, ThreadId("0001".into()));
     });
     let chats = chats_of(&shell, cx);
@@ -428,7 +428,7 @@ fn a_chat_pane_gets_its_view_only_once_it_is_shown_and_loses_it_with_the_pane(
     draw(window, cx);
     let (new, restored) = shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().unwrap();
-        (unit.tabs[0].first().id, unit.tabs[1].first().id)
+        (unit.tabs()[0].first().id, unit.tabs()[1].first().id)
     });
     let has_view = |pane, cx: &TestAppContext| {
         shell.read_with(cx, |shell, _| shell.chat_tabs.view(pane).is_some())

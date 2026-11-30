@@ -194,10 +194,16 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
 - **A click on the row.** With **Tabs** on the top rail it selects the branch. With **Tabs** on
   the sidebar it collapses the branch's tabs, or opens them, and doesn't select; its
   **Changes** and **Files** and its tabs do. A tab picked selects its branch.
+  **[asked]** A branch with no tab has none to collapse, so its row selects it either way, and
+  the window says it has no tab, ready for ⌘T. It isn't collapsed either: a branch's tabs, the
+  one shown and whether they're collapsed are one thing (`model/group.rs`), there while it has
+  a tab. Closing its last tab opens it again, so the next tab opened on it is listed.
   **[asked]** The tabs slide closed or open in the time a tab takes to slide into place (240 ms,
   easing out); at once with reduced motion. Collapsed, all its tabs are hidden, the tab shown
   among them: the panes still show it. Only its row opens it again, so a tab moved onto it, or
-  shown some other way, leaves it collapsed. Collapsed, ⌥↑ and ⌥↓ pass over its tabs.
+  shown some other way, leaves it collapsed. Collapsed, ⌥↑ and ⌥↓ pass over its tabs. Which
+  branches are collapsed is kept with the window (`window.json`, beside each checkout's tabs and
+  the one shown), for the next launch.
 - **Changes and Files** open the branch's panel beside the chat on its changed files or its file
   tree (`right_panel/buttons.rs`), selecting the branch first if it isn't, and close it when
   pressed on the selected branch with that panel shown. Changes says how many lines the selected
@@ -307,10 +313,12 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
   every setting on save, defaults included, so a new default reaches only a file without that
   key.
 - `project_looks` keeps, for each project, how its branches show in the sidebar (section 5):
-  their order once one's been dragged (`worktrees`) and those collapsed (`collapsed`), each by
-  its folder, and whether they're all folded away under its row (`folded`, section 3). Whether a
-  branch's panel is open isn't kept: the window opens with every panel closed. What's kept of a
-  branch git no longer lists goes when the project's branches are next read.
+  their order once one's been dragged (`worktrees`), each by its folder, and whether they're all
+  folded away under its row (`folded`, section 3). Which branches' tabs are collapsed isn't
+  here: it's kept with their tabs in the window's file, and a `collapsed` list a file has from
+  an earlier build is dropped. Whether a branch's panel is open isn't kept: the window opens
+  with every panel closed. What's kept of a branch git no longer lists goes when the project's
+  branches are next read.
 - The keyboard is where the person puts it (`shell/keys.rs`). A pane has it once they press in
   it, or ask for its tab: picked in the sidebar, opened (⌘T, a new terminal, a file), switched
   to (⌃⇥), opened again (⌘⇧T), shown in place of the tab or the split's pane they were typing in

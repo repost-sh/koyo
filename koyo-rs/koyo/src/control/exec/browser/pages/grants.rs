@@ -19,7 +19,7 @@ use super::asks;
 use crate::browser::agent::Actor;
 use crate::browser::BrowserView;
 use crate::browser::profiles::{self, By};
-use crate::model::{Spot, Tab};
+use crate::model::{BranchUnit, Spot, Tab};
 use crate::shell::Shell;
 
 /// How long consent lasts without its client using the page.
@@ -299,7 +299,7 @@ pub(crate) fn prune(shell: &Shell, cx: &mut App) {
     let separate = profiles::get(cx).separate();
     let worktrees = (workspace.projects.iter())
         .flat_map(|project| &project.branches)
-        .flat_map(|unit| &unit.tabs)
+        .flat_map(BranchUnit::tabs)
         .flat_map(Tab::panes)
         .filter(|pane| separate && pane.by() == By::Person);
     let theirs = (workspace.pinned().iter().map(|pinned| &pinned.tab))

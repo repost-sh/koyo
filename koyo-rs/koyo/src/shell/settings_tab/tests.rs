@@ -177,7 +177,7 @@ fn settings_stays_open_behind_a_branch_picked_and_a_space_shown(cx: &mut TestApp
 #[gpui_kit::test]
 fn cmd_w_and_escape_close_settings_only_while_it_shows_and_its_x_from_behind(cx: &mut TestAppContext) {
     let (window, shell) = chat_shell("settings-tab-keys", Tabs::TopRail, cx);
-    let tabs = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs.len()));
+    let tabs = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
     open_settings(window, cx);
     press(window, "escape", cx);
     draw(window, cx);
@@ -232,7 +232,7 @@ fn a_page_opened_while_settings_covers_a_loose_page_opens_as_a_loose_page(cx: &m
     draw(window, cx);
     let opened = cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
-        let tabs = workspace.branch().map(|unit| unit.tabs.len());
+        let tabs = workspace.branch().map(|unit| unit.tabs().len());
         (workspace.loose().len(), workspace.loose_shown(), tabs)
     });
     assert_eq!(opened, (2, Some(1), Some(1)), "after the loose page, the checkout's chat alone");

@@ -64,14 +64,14 @@ pub(crate) fn split(
                     "That pane is open on another worktree, so it can't split this one.",
                 ));
             }
-            let showing = unit.tabs.get(unit.active_tab).map(|tab| tab.first().id);
+            let showing = unit.shown_tab().map(|tab| tab.first().id);
             if !unit.move_pane(pane, target, side) {
                 return Err(ControlError::invalid_input("A pane can't split itself."));
             }
             if shown {
                 open::show_worktree(shell, (project, branch), window, cx);
             } else if let Some(at) = showing.and_then(|first| unit.tab_with(first)) {
-                unit.active_tab = at;
+                unit.show(at);
             }
             open::open_agents_page(shell, made_by.as_ref(), pane, window, cx);
             cx.notify();
@@ -137,7 +137,7 @@ pub(crate) fn detach(pane: u64, cx: &mut App) -> Result<Value, ControlError> {
         let (project, branch, at) = select::pane(&shell.workspace, pane)?;
         let unit = (shell.workspace.unit_mut(project, branch))
             .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
-        if matches!(unit.tabs[at], Tab::Split(_)) {
+        if matches!(unit.tabs()[at], Tab::Split(_)) {
             unit.pane_to_tab(pane, at + 1);
             cx.notify();
         }

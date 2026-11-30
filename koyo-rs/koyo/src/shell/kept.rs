@@ -1,10 +1,11 @@
 //! The window as it was, kept for the next one (`docs/browser.md`): each checkout's tabs in
-//! their order, split as they were, with the tab shown, and the checkout selected in each
-//! project, in a file in the app's data folder. What's kept follows from what the panes show:
-//! any change to the shell, whichever way a tab came, moved or went, has it written a moment
-//! later, and on the way out, as the panes show it then. A window closed and opened again from
-//! the Dock reads it as a launch does. Each space's loose pages, which are no checkout's, are in
-//! it too (`loose.rs`); the pinned pages are kept beside it in a file of their own (`pinned.rs`).
+//! their order, split as they were, with the tab shown and whether they're collapsed in the
+//! sidebar, and the checkout selected in each project, in a file in the app's data folder.
+//! What's kept follows from what the panes show: any change to the shell, whichever way a tab
+//! came, moved or went, has it written a moment later, and on the way out, as the panes show it
+//! then. A window closed and opened again from the Dock reads it as a launch does. Each space's
+//! loose pages, which are no checkout's, are in it too (`loose.rs`); the pinned pages are kept
+//! beside it in a file of their own (`pinned.rs`).
 //!
 //! A checkout's tabs come back once git lists it, before the terminals the daemon keeps and the
 //! chats the host does are looked for: those find their panes where they were, and bring back
@@ -47,6 +48,9 @@ pub struct KeptCheckout {
     /// The tab shown, by its place among `tabs`.
     #[serde(default)]
     pub shown: usize,
+    /// Whether its tabs are collapsed under its row in the sidebar; left out while they aren't.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
     /// In the order the tabs had, each a pane or a split of them.
     pub tabs: Vec<KeptTree>,
 }
@@ -308,13 +312,17 @@ impl Shell {
                     .extend(waiting.filter(|kept| kept.project == project.path).cloned());
             }
             for unit in &project.branches {
+                let Some(shown) = unit.shown() else {
+                    continue;
+                };
                 let kept = |tab: &Tab| self.kept_tree(tab, cx);
-                let (tabs, shown) = kept_and_shown(&unit.tabs, unit.active_tab, kept);
+                let (tabs, shown) = kept_and_shown(unit.tabs(), shown, kept);
                 if !tabs.is_empty() {
                     now.checkouts.push(KeptCheckout {
                         project: project.path.clone(),
                         checkout: unit.worktree.path.clone(),
                         shown,
+                        collapsed: unit.is_collapsed(),
                         tabs,
                     });
                 }
@@ -327,8 +335,9 @@ impl Shell {
 
     /// Brings the window back as the file has it, for the projects and checkouts git lists
     /// now, once a window: each project on the checkout it had selected, and each checkout's
-    /// tabs in the order they had, split as they were, the one shown shown. Tabs opened on a
-    /// checkout meanwhile come after them and stay shown. No pane's content is made until its
+    /// tabs in the order they had, split as they were, the one shown shown, collapsed in the
+    /// sidebar if they were. Tabs opened on a checkout meanwhile come after them and stay
+    /// shown, collapsed or not as they are. No pane's content is made until its
     /// tab is shown; a pane whose content is gone isn't brought back, and its split keeps the
     /// other side.
     pub(crate) fn restore_window(&mut self, cx: &mut Context<Self>) {
@@ -359,12 +368,7 @@ impl Shell {
                 continue;
             };
             let unit = &mut self.workspace.projects[project].branches[branch];
-            if unit.tabs.is_empty() {
-                unit.active_tab = shown;
-            } else {
-                unit.active_tab += tabs.len();
-            }
-            unit.tabs.splice(0..0, tabs);
+            unit.restore(tabs, shown, kept.collapsed);
         }
     }
 

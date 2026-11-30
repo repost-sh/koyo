@@ -74,15 +74,13 @@ pub(super) fn shown(workspace: &Workspace) -> String {
 fn unit_with_tabs(count: usize, active: usize) -> Workspace {
     let mut workspace = workspace(&[]);
     let unit = workspace.branch_mut().unwrap();
-    unit.tabs = (0..count)
-        .map(|_| {
-            Tab::Single(Pane {
-                title: "chat".into(),
-                ..Pane::new(PaneKind::Chat)
-            })
-        })
-        .collect();
-    unit.active_tab = active;
+    for _ in 0..count {
+        unit.push(Tab::Single(Pane {
+            title: "chat".into(),
+            ..Pane::new(PaneKind::Chat)
+        }));
+    }
+    unit.show(active);
     workspace
 }
 
@@ -90,21 +88,21 @@ fn unit_with_tabs(count: usize, active: usize) -> Workspace {
 fn closing_a_tab_before_the_active_one_keeps_the_same_tab_active() {
     let mut workspace = unit_with_tabs(3, 2);
     workspace.close_tab(0, 0, 0);
-    assert_eq!(workspace.branch().unwrap().active_tab, 1);
+    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
 }
 
 #[test]
 fn closing_the_last_active_tab_activates_its_left_neighbour() {
     let mut workspace = unit_with_tabs(3, 2);
     workspace.close_tab(0, 0, 2);
-    assert_eq!(workspace.branch().unwrap().active_tab, 1);
+    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
 }
 
 #[gpui_kit::test]
 fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = unit_with_tabs(3, 0);
     let ids = |workspace: &Workspace| {
-        let tabs = &workspace.branch().unwrap().tabs;
+        let tabs = workspace.branch().unwrap().tabs();
         tabs.iter().map(|tab| tab.panes()[0].id).collect::<Vec<_>>()
     };
     let before = ids(&workspace);
@@ -119,7 +117,7 @@ fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppCont
     assert_eq!(at, Spot::Checkout(0, 0, 1));
     workspace.restore_tab((0, 0, 1), closed.tab);
     assert_eq!(ids(&workspace), before);
-    assert_eq!(workspace.branch().unwrap().active_tab, 1);
+    assert_eq!(workspace.branch().unwrap().shown(), Some(1));
     assert!(
         workspace.take_closed(|_| true).is_none(),
         "each closed tab comes back once"
@@ -148,7 +146,7 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
     cx: &mut gpui_kit::TestAppContext,
 ) {
     let mut workspace = unit_with_tabs(1, 0);
-    let tab = workspace.branch().unwrap().tabs[0].clone();
+    let tab = workspace.branch().unwrap().tabs()[0].clone();
     let loose = ClosedFrom::Loose {
         space: 7,
         project: "/src/app".into(),
@@ -172,7 +170,7 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
 #[gpui_kit::test]
 fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
     let mut workspace = unit_with_tabs(1, 0);
-    let tab = workspace.branch().unwrap().tabs[0].clone();
+    let tab = workspace.branch().unwrap().tabs()[0].clone();
     for at in 0..closed::KEPT + 5 {
         let closed = ClosedTab {
             from: ClosedFrom::Checkout("/src/app".into()),
@@ -195,7 +193,6 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
         workspace
             .unit_mut(0, 0)
             .unwrap()
-            .tabs
             .push(Tab::Single(Pane {
                 title: title.into(),
                 ..Pane::new(PaneKind::Chat)
@@ -204,13 +201,12 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
     workspace
         .unit_mut(0, 1)
         .unwrap()
-        .tabs
         .push(Tab::Single(Pane {
             title: "three".into(),
             ..Pane::new(PaneKind::Chat)
         }));
     let titles = |workspace: &Workspace, branch: usize| -> Vec<String> {
-        (workspace.projects[0].branches[branch].tabs.iter())
+        (workspace.projects[0].branches[branch].tabs().iter())
             .map(|tab| tab.first().title.to_string())
             .collect()
     };
@@ -251,7 +247,7 @@ fn rereading_worktrees_keeps_tabs_and_selection() {
     );
     let unit = workspace.branch().unwrap();
     assert_eq!(unit.name(), "fix");
-    assert_eq!(unit.tabs.len(), 1);
+    assert_eq!(unit.tabs().len(), 1);
     assert_eq!(workspace.project().unwrap().branches.len(), 3);
 }
 

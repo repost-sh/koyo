@@ -61,7 +61,7 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
     hear(Status::Working, None, false, cx);
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let beside = unit.tabs[0].first().id;
+        let beside = unit.tabs()[0].first().id;
         assert!(
             unit.drop_tab(1, beside, Edge::Right),
             "the two chats side by side"
@@ -76,7 +76,7 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
     hover(window, on, cx);
     let right = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        unit.tabs[0].panes()[1].id
+        unit.tabs()[0].panes()[1].id
     });
     let close = drawn(window, format!("pane-chip-close-{right}"), cx).expect("its ×");
     assert!(close.right() <= in_split.left(), "{close:?} before {in_split:?}");
@@ -84,7 +84,7 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
     shell.update(cx, |shell, cx| {
         shell.workspace.push_tab(chat("a third"));
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let beside = unit.tabs[0].first().id;
+        let beside = unit.tabs()[0].first().id;
         assert!(unit.drop_tab(1, beside, Edge::Right), "three side by side");
         cx.notify();
     });
@@ -149,7 +149,7 @@ fn a_splits_pane_shows_its_x_while_the_pointers_on_it(cx: &mut TestAppContext) {
     unseen_chat(&shell, cx);
     let right = shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let (beside, right) = (unit.tabs[0].first().id, unit.tabs[1].first().id);
+        let (beside, right) = (unit.tabs()[0].first().id, unit.tabs()[1].first().id);
         assert!(
             unit.drop_tab(1, beside, Edge::Right),
             "the two chats side by side"
@@ -178,7 +178,7 @@ fn activity_is_said_once_on_the_last_row_in_sight_in_one_column(cx: &mut TestApp
     cx.update(|cx| cx.set_reduce_motion(true));
     unseen_chat(&shell, cx);
     draw(window, cx);
-    let key = cx.read(|cx| shell.read(cx).workspace.branch().unwrap().tabs[0].first().id);
+    let key = cx.read(|cx| shell.read(cx).workspace.branch().unwrap().tabs()[0].first().id);
     let (branch, project) = ("sidebar-branch-mark-0-0", "sidebar-project-mark-0");
     for (state, unread, name) in [(Status::Working, false, "spinner"), (Status::Idle, true, "dot")] {
         let tab = format!("sidebar-tab-{key}-{name}");

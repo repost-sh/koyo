@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::super::{Caller, policy};
 use super::{Exec, info, open, output, select, try_update_shell};
 use crate::files::FileEditor;
-use crate::model::Tab;
+use crate::model::{BranchUnit, Tab};
 
 /// Opens a file on its worktree, relative to the checkout unless it's absolute: shown, its
 /// editor taking the keyboard, when `select` says or as the person set what agents open to
@@ -77,7 +77,7 @@ pub(crate) fn save(input: &FileSaveInput, cx: &mut App) -> Result<Exec, ControlE
             }
             SaveTarget::All => (shell.workspace.projects.iter())
                 .flat_map(|project| &project.branches)
-                .flat_map(|unit| &unit.tabs)
+                .flat_map(BranchUnit::tabs)
                 .flat_map(Tab::files)
                 .cloned()
                 .collect(),

@@ -41,7 +41,7 @@ pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool) -> Work
         detached,
         main: unit.is_main(),
         selected,
-        tabs: count(unit.tabs.len()),
+        tabs: count(unit.tabs().len()),
         terminals: count(shell.terminals.running_in(&unit.worktree.path)),
     }
 }

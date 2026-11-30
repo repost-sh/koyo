@@ -108,7 +108,7 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
         (vec!["a".to_owned()], "a".to_owned())
     );
     assert_eq!(workspace.loose()[0].project, Path::new("/src/app"));
-    assert_eq!(workspace.branch().expect("a checkout").tabs.len(), 2);
+    assert_eq!(workspace.branch().expect("a checkout").tabs().len(), 2);
     assert!(workspace.loosen_tab((0, 0, 1), 0), "before the first");
     assert_eq!(listed(&workspace), ["b", "a"]);
     assert_eq!(workspace.shown_apart_project(), Some(Path::new("/src/app")));

@@ -25,7 +25,7 @@ pub(super) fn show_what_agents_open(on: bool, cx: &mut TestAppContext) {
 pub(super) fn shown(rig: &Rig, cx: &TestAppContext) -> (PathBuf, Option<u64>) {
     read_shell(rig, cx, |shell, _| {
         let unit = shell.workspace.branch().expect("a checkout is selected");
-        let tab = unit.tabs.get(unit.active_tab);
+        let tab = unit.shown_tab();
         (unit.worktree.path.clone(), tab.map(|tab| tab.first().id))
     })
 }

@@ -148,8 +148,7 @@ fn project_group(
             let key = key_of(&branch.worktree.path);
             let at = (project_index, branch_index, key);
             let unit = (branch, selected == Some(branch_index));
-            let owner = (&path, prefix.as_deref());
-            (key, branch_rows(shell, at, unit, owner, shared, window, cx))
+            (key, branch_rows(shell, at, unit, prefix.as_deref(), shared, window, cx))
         })
         .collect();
     let on_drop = on_move(cx, move |this, from, to, cx| {
@@ -239,18 +238,17 @@ fn branch_rows(
     shell: &Shell,
     at: (usize, usize, u64),
     branch: (&BranchUnit, bool),
-    owner: (&Rc<Path>, Option<&str>),
+    prefix: Option<&str>,
     shared: Shared,
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let folder: &Path = owner.0;
     let tabs = (shared.tabs).then(|| {
         let drawn = (shared.shown, shared.look);
-        branch_tabs(shell, (at, folder), branch.0, drawn, window, cx)
+        branch_tabs(shell, at, branch.0, drawn, window, cx)
     });
     let tabs = tabs.flatten();
-    let row = branch_row(shell, at, (branch, tabs.is_some()), owner, shared, window, cx);
+    let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, window, cx);
     match tabs {
         Some(tabs) => (div().flex().flex_col().child(row).child(tabs)).into_any_element(),
         None => row.into_any_element(),
@@ -260,9 +258,11 @@ fn branch_rows(
 /// A branch's row, one step in from its project's, the `branch_index`th of its project's and known
 /// by `key` as it moves, `selected` or not, lit as selected unless its tabs are `listed` under it,
 /// where the one shown is, and saying what goes on in it but for what they say, its title leaving off the prefix the person's own
-/// branches carry in its project, whose folder is `project`. Clicked with the tabs on the top rail
-/// it's selected; with them in the sidebar its tabs collapse or come back, kept for the next
-/// launch, and nothing's selected: a tab picked selects its branch (`docs/layout.md`, Sidebar).
+/// branches carry in its project. Clicked with the tabs on the top rail it's selected; with them
+/// in the sidebar its tabs collapse or come back (`BranchUnit::toggle_collapsed`), kept with the
+/// window for the next launch, and nothing's selected: a tab picked selects its branch
+/// (`docs/layout.md`, Sidebar). A branch with no tab has none to collapse, and is selected
+/// wherever the tabs are.
 /// Dragged, it goes to another place among them. Its Changes and Files buttons are at its end
 /// while they're placed on the branch's row, under the pointer, fading in and out, and the one
 /// whose panel is open always (`Shell::row_panel_buttons`).
@@ -270,7 +270,7 @@ fn branch_row(
     shell: &Shell,
     (project_index, branch_index, key): (usize, usize, u64),
     ((branch, selected), listed): ((&BranchUnit, bool), bool),
-    (project, prefix): (&Rc<Path>, Option<&str>),
+    prefix: Option<&str>,
     shared: Shared,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -288,8 +288,7 @@ fn branch_row(
         let name = move || format!("sidebar-branch-mark-{project_index}-{branch_index}");
         mark.in_column().debug_selector(name)
     });
-    let (path, is_main) = (Rc::<Path>::from(root), branch.is_main());
-    let (menu, folders) = (Rc::clone(&path), (Rc::clone(project), path));
+    let (menu, is_main) = (Rc::<Path>::from(root), branch.is_main());
     let weak = cx.weak_entity();
     let id = ("sidebar-branch", project_index * 100 + branch_index);
     let row = with_menu(look.lit(row_shape(id), selected && !listed).pl(inset(1, cx)).pr(px(ROW_END)), move |_, cx| {
@@ -300,13 +299,12 @@ fn branch_row(
     .when(!selected, |row| row.text_color(p.muted))
     .on_hover(hover)
     .on_click(cx.listener(move |this, _, _, cx| {
-        if tabs {
-            let (project, worktree) = &folders;
-            settings::update(cx, |settings| settings.toggle_collapsed(project, worktree));
-        } else {
+        let unit = this.workspace.unit_mut(project_index, branch_index);
+        let folded = tabs && unit.is_some_and(BranchUnit::toggle_collapsed);
+        if !folded {
             this.workspace.select_branch(project_index, branch_index);
-            cx.notify();
         }
+        cx.notify();
     }));
     let list = (List::Worktrees(project_index), key, branch_index);
     let row = shell.row_hand.lift(row, list, Axis::Vertical);

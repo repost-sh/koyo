@@ -80,12 +80,12 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
         let main = &workspace.projects[0].branches[workspace.unit_at(&root).unwrap().1];
-        let Tab::Split(split) = &main.tabs[1] else {
+        let Tab::Split(split) = &main.tabs()[1] else {
             panic!("split as it was");
         };
         assert_eq!(split.axis, SplitAxis::Column);
         assert!((split.ratio - 0.3).abs() < f32::EPSILON);
-        let made = (main.tabs.iter().flat_map(Tab::panes)).any(|pane| pane.view().is_some());
+        let made = (main.tabs().iter().flat_map(Tab::panes)).any(|pane| pane.view().is_some());
         assert!(!made, "no page is made until its tab is shown");
     });
 
@@ -93,7 +93,7 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     let opened = |tab: usize, cx: &TestAppContext| {
         cx.read(|cx| {
             let unit = shell.read(cx).workspace.branch().expect("a checkout");
-            let pane = unit.tabs[tab].first();
+            let pane = unit.tabs()[tab].first();
             (
                 pane.file().is_some(),
                 pane.changes().is_some(),
@@ -196,7 +196,7 @@ fn a_page_brought_back_opens_only_once_shown_and_reopens_at_its_address(cx: &mut
     select(&shell, &root, cx);
     draw(window, cx);
     let page_pane = cx.read(|cx| {
-        shell.read(cx).workspace.branch().unwrap().tabs[1]
+        shell.read(cx).workspace.branch().unwrap().tabs()[1]
             .first()
             .id
     });
@@ -246,7 +246,7 @@ fn a_window_closed_and_opened_again_comes_back_as_it_was(cx: &mut TestAppContext
         shell.new_tab(crate::model::PaneKind::Chat, cx);
         let unit = shell.workspace.branch_mut().unwrap();
         assert!(unit.drop_tab(1, example, crate::model::Edge::Right));
-        unit.tabs[0].split_at_mut(&[]).unwrap().ratio = 0.25;
+        unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;
         cx.notify();
     });
     open_page(window, &shell, Some("https://example.org/"), cx);
@@ -287,7 +287,7 @@ fn a_window_closed_and_opened_again_comes_back_as_it_was(cx: &mut TestAppContext
     assert_eq!(tabs_of(&shell, &root, cx), before);
     cx.read(|cx| {
         let unit = &shell.read(cx).workspace.projects[0].branches[0];
-        let Tab::Split(split) = &unit.tabs[0] else {
+        let Tab::Split(split) = &unit.tabs()[0] else {
             panic!("split as it was");
         };
         assert_eq!(split.axis, SplitAxis::Row);
@@ -391,7 +391,7 @@ fn a_terminal_that_ended_leaves_its_pane_and_one_opened_meanwhile_gets_a_tab(
     );
     let shows = cx.read(|cx| {
         let shell = shell.read(cx);
-        let pane = shell.workspace.branch().unwrap().tabs[0].first();
+        let pane = shell.workspace.branch().unwrap().tabs()[0].first();
         let kept = shell.terminals.kept(pane.terminal().unwrap());
         kept.map(|(handle, name)| (handle.0.clone(), name.to_owned()))
     });
@@ -447,7 +447,7 @@ fn a_shell_a_daemon_restart_ended_runs_again_in_the_pane_it_had(cx: &mut TestApp
     );
     let runs_again = cx.read(|cx| {
         let shell = shell.read(cx);
-        let pane = shell.workspace.branch().unwrap().tabs[0].first();
+        let pane = shell.workspace.branch().unwrap().tabs()[0].first();
         shell.terminals.kept(pane.terminal().unwrap()).is_none()
     });
     assert!(runs_again, "a shell run again, not the one that ended");

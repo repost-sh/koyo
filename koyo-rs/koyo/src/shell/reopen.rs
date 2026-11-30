@@ -83,13 +83,13 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<((usize, usize, usize), Entity<FilePane>)> {
-        let (project, branch, _) = self.workspace.shown_tab()?;
+        let (project, branch) = self.workspace.selected_checkout()?;
         let waits = |pane: &&Pane| match &pane.content {
             Content::Editor(Editor::File(EditorFile::Unopened(waits))) => waits == path,
             _ => false,
         };
         let at =
-            (self.workspace.branch()?.tabs.iter()).position(|tab| tab.panes().iter().any(waits))?;
+            (self.workspace.branch()?.tabs().iter()).position(|tab| tab.panes().iter().any(waits))?;
         self.workspace.select_tab(project, branch, at);
         self.make_shown(window, cx);
         self.open_already(path, cx)

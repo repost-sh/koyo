@@ -41,7 +41,7 @@ fn tabs(rig: &Rig, root: &Path, cx: &TestAppContext) -> Vec<String> {
     read_shell(rig, cx, |shell, _| {
         let (project, branch) = shell.workspace.unit_at(root).expect("the checkout");
         let unit = &shell.workspace.projects[project].branches[branch];
-        (unit.tabs.iter().enumerate())
+        (unit.tabs().iter().enumerate())
             .map(|(at, tab)| {
                 let pane = tab.first();
                 let name = match (pane.chat(), pane.kind()) {
@@ -49,7 +49,7 @@ fn tabs(rig: &Rig, root: &Path, cx: &TestAppContext) -> Vec<String> {
                     (None, PaneKind::Desktop) => "desktop".to_owned(),
                     (None, _) => pane.title.to_string(),
                 };
-                if at == unit.active_tab {
+                if Some(at) == unit.shown() {
                     format!("[{name}]")
                 } else {
                     name

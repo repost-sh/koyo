@@ -154,17 +154,11 @@ impl Shell {
         }
     }
 
-    /// The selected checkout, as `(project, branch)`.
-    pub(crate) fn checkout_shown(&self) -> Option<(usize, usize)> {
-        let (project, branch, _) = self.workspace.shown_tab()?;
-        Some((project, branch))
-    }
-
     /// Unpins the page known by `key`, as its menu does: onto the selected checkout, after its
     /// tabs, shown there; with no checkout selected, as in a space with no project, among the
     /// space's loose pages.
     pub(crate) fn unpin(&mut self, key: u64, cx: &mut Context<Self>) {
-        match self.checkout_shown() {
+        match self.workspace.selected_checkout() {
             Some(to) => self.unpin_onto(key, to, usize::MAX, cx),
             None => self.loosen_pinned(key, usize::MAX, cx),
         }

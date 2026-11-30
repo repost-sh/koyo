@@ -126,7 +126,6 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
             .workspace
             .branch_mut()
             .unwrap()
-            .tabs
             .push(chat("hidden"));
     });
     act(window, NewSpace, cx);
@@ -137,7 +136,7 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
     );
     assert_eq!(cx.read(|cx| settings::get(cx).space), 2);
     let tabs = |cx: &mut TestAppContext| {
-        cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].tabs.len())
+        cx.read(|cx| shell.read(cx).workspace.projects[0].branches[0].tabs().len())
     };
     let before = tabs(cx);
     act(window, CloseTab, cx);
@@ -399,7 +398,7 @@ fn a_tab_and_its_checkout_say_a_chat_works_and_that_it_wants_the_person(cx: &mut
     let told = |cx: &TestAppContext| {
         cx.read(|cx| {
             let shell = shell.read(cx);
-            let tab = &shell.workspace.branch().unwrap().tabs[0];
+            let tab = &shell.workspace.branch().unwrap().tabs()[0];
             let activity = shell.tab_activity(tab, cx);
             assert_eq!(shell.checkout_activity(&worktree, cx), activity);
             activity
@@ -421,7 +420,7 @@ fn a_tab_and_its_checkout_say_a_chat_works_and_that_it_wants_the_person(cx: &mut
 fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        let titles = unit.tabs.iter().map(|tab| tab.first().title.to_string());
+        let titles = unit.tabs().iter().map(|tab| tab.first().title.to_string());
         titles.collect()
     })
 }

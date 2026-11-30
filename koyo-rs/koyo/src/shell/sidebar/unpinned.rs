@@ -158,7 +158,7 @@ fn row(
     let row = noted(row, move || format!("sidebar-unpinned-{at}"));
     let shell = cx.weak_entity();
     let row = with_menu(row, move |_, cx| {
-        let worktree = shell.read_with(cx, |shell, _| shell.checkout_shown().is_some());
+        let worktree = shell.read_with(cx, |shell, _| shell.workspace.selected_checkout().is_some());
         menu(key, worktree.unwrap_or(false))
     });
     (

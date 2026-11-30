@@ -14,6 +14,7 @@ use crate::shell::Shell;
 use crate::test_support::{draw, iphone, open_page, repo, scratch, select, shell_with};
 
 mod back;
+mod collapsed;
 mod kinds;
 mod loose;
 mod pinned;
@@ -47,6 +48,7 @@ fn checkout(project: &Path, checkout: &Path, shown: usize, tabs: &[KeptTree]) ->
         project: project.to_owned(),
         checkout: checkout.to_owned(),
         shown,
+        collapsed: false,
         tabs: tabs.to_vec(),
     }
 }
@@ -117,7 +119,7 @@ fn tabs_of(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<Vec<
                 .map(|pane| pane.title.to_string())
                 .collect()
         };
-        (unit.tabs.iter().map(titles).collect(), unit.active_tab)
+        (unit.tabs().iter().map(titles).collect(), unit.shown().expect("a tab shown"))
     })
 }
 
@@ -244,7 +246,7 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
     assert_eq!(written(&path, cx), main_with(&root, 0, &[halves]));
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().unwrap();
-        unit.tabs[0].split_at_mut(&[]).unwrap().ratio = 0.25;
+        unit.tabs_mut()[0].split_at_mut(&[]).unwrap().ratio = 0.25;
         cx.notify();
     });
     let quarter = split(SplitAxis::Row, 0.25, docs, new_chat);

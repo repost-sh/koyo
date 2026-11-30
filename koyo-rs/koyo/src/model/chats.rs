@@ -43,7 +43,7 @@ impl Workspace {
     pub fn chat_panes(&self) -> impl Iterator<Item = (u64, Option<&ThreadId>)> {
         (self.projects.iter())
             .flat_map(|project| &project.branches)
-            .flat_map(|unit| unit.tabs.iter().flat_map(Tab::chat_panes))
+            .flat_map(|unit| unit.tabs().iter().flat_map(Tab::chat_panes))
     }
 
     /// Pane `pane` shows thread `id` from now on.
@@ -85,7 +85,7 @@ impl Workspace {
     /// Takes away the panes showing thread `id`, out of their splits or with their tabs.
     pub fn close_chat_panes(&mut self, id: &ThreadId) {
         for unit in self.units_mut() {
-            let panes: Vec<u64> = (unit.tabs.iter().flat_map(Tab::panes))
+            let panes: Vec<u64> = (unit.tabs().iter().flat_map(Tab::panes))
                 .filter(|pane| pane.chat() == Some(id))
                 .map(|pane| pane.id)
                 .collect();
@@ -116,7 +116,7 @@ impl Workspace {
 
     fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.units_mut()
-            .flat_map(|unit| unit.tabs.iter_mut().flat_map(Tab::panes_mut))
+            .flat_map(|unit| unit.tabs_mut().iter_mut().flat_map(Tab::panes_mut))
     }
 
     fn units_mut(&mut self) -> impl Iterator<Item = &mut BranchUnit> {
@@ -164,9 +164,9 @@ mod tests {
                 .is_some()
         );
         let unit = workspace.branch().unwrap();
-        assert_eq!(unit.tabs.len(), 2);
-        assert_eq!(unit.active_tab, 0);
-        assert_eq!(unit.tabs[1].first().chat(), Some(&thread("t")));
+        assert_eq!(unit.tabs().len(), 2);
+        assert_eq!(unit.shown(), Some(0));
+        assert_eq!(unit.tabs()[1].first().chat(), Some(&thread("t")));
         assert!(
             workspace
                 .add_chat_tab("/src/gone".as_ref(), thread("u"), "claude", false)
@@ -190,16 +190,16 @@ mod tests {
         workspace.add_chat_tab("/src/app".as_ref(), thread("t"), "claude", false);
         let terminal = Pane::new(PaneKind::Terminal);
         let unit = workspace.branch_mut().unwrap();
-        let Some(Tab::Single(chat)) = unit.tabs.pop() else {
+        let Some(Tab::Single(chat)) = unit.close(0) else {
             panic!("the chat's tab is one pane");
         };
-        unit.tabs.push(Tab::beside(
+        unit.push(Tab::beside(
             Tab::Single(terminal.clone()),
             Tab::Single(chat),
         ));
         assert_eq!(shown(&workspace), [Some(&thread("t"))]);
         let title = |workspace: &Workspace| {
-            let panes = workspace.branch().unwrap().tabs[0].panes();
+            let panes = workspace.branch().unwrap().tabs()[0].panes();
             panes
                 .iter()
                 .find(|pane| pane.chat().is_some())
@@ -214,6 +214,6 @@ mod tests {
         workspace.close_chat_panes(&thread("t"));
         assert!(shown(&workspace).is_empty());
         let unit = workspace.branch().unwrap();
-        assert_eq!(unit.tabs[0].first().id, terminal.id);
+        assert_eq!(unit.tabs()[0].first().id, terminal.id);
     }
 }

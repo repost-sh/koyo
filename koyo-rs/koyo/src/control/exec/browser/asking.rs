@@ -186,7 +186,7 @@ fn copy(
             if let Some((project, branch, tab)) = own
                 && let Some(unit) = shell.workspace.unit_mut(project, branch)
             {
-                unit.active_tab = tab;
+                unit.show(tab);
             }
             shell.open_browser_tab(Some(url), (false, true), mode, window, cx)
         },

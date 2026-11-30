@@ -12,9 +12,9 @@ use crate::test_support::{draw, repo, select, shell_with};
 fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<Vec<u64>>, usize) {
     shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().expect("a checkout is selected");
-        let tabs = unit.tabs.iter();
+        let tabs = unit.tabs().iter();
         let ids = tabs.map(|tab| tab.panes().iter().map(|pane| pane.id).collect());
-        (ids.collect(), unit.active_tab)
+        (ids.collect(), unit.shown().expect("a tab shown"))
     })
 }
 
@@ -71,7 +71,7 @@ fn tabs_join_and_reorder(tabs_in: Tabs, cx: &mut TestAppContext) {
         "{tabs_in:?}"
     );
     shell.read_with(cx, |shell, _| {
-        let tab = &shell.workspace.branch().unwrap().tabs[0];
+        let tab = &shell.workspace.branch().unwrap().tabs()[0];
         assert!(matches!(tab, Tab::Split(split) if split.axis == SplitAxis::Row));
     });
 
@@ -104,7 +104,7 @@ fn the_rail_narrows_its_tabs_to_fit_beside_the_new_tab_button(cx: &mut TestAppCo
     select(&shell, &root, cx);
     for count in [8, 40] {
         shell.update(cx, |shell, cx| {
-            let shown = |shell: &Shell| shell.workspace.branch().map_or(0, |unit| unit.tabs.len());
+            let shown = |shell: &Shell| shell.workspace.branch().map_or(0, |unit| unit.tabs().len());
             while shown(shell) < count {
                 shell.workspace.new_tab(PaneKind::Chat);
             }

@@ -67,10 +67,10 @@ fn tabs_output(
         .map(|&(project, branch)| {
             let unit = &workspace.projects[project].branches[branch];
             let shown = selected == Some((project, branch));
-            let tabs = (unit.tabs.iter().enumerate())
+            let tabs = (unit.tabs().iter().enumerate())
                 .map(|(index, tab)| {
                     let focused = focused.filter(|_| shown);
-                    tab_info(shell, (index, tab), index == unit.active_tab, focused, cx)
+                    tab_info(shell, (index, tab), Some(index) == unit.shown(), focused, cx)
                 })
                 .collect();
             WorktreeTabs {
@@ -167,12 +167,12 @@ pub(crate) fn select(
                     select::worktree(caller, workspace, worktree.as_deref(), None)?;
                 let unit = &workspace.projects[project].branches[branch];
                 let tab = usize::try_from(index).unwrap_or(usize::MAX);
-                let pane = (unit.tabs.get(tab))
+                let pane = (unit.tabs().get(tab))
                     .map(|tab| tab.first().id)
                     .ok_or_else(|| {
                         ControlError::not_found(format!(
                             "That worktree has {} tabs, so none at index {index}.",
-                            unit.tabs.len()
+                            unit.tabs().len()
                         ))
                     })?;
                 ((project, branch, tab), pane)
@@ -194,7 +194,7 @@ pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<Value, Contr
         };
         let to = usize::try_from(input.to)
             .unwrap_or(usize::MAX)
-            .min(unit.tabs.len() - 1);
+            .min(unit.tabs().len() - 1);
         unit.move_tab(from, to);
         cx.notify();
         output(&info::place(shell, input.pane)?)

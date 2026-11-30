@@ -43,6 +43,7 @@ pub(super) fn tabs_kept_before(window: &Path, may: Blocking<'_>) -> Vec<KeptChec
             project: kept.project,
             checkout: kept.checkout,
             shown: 0,
+            collapsed: false,
             tabs: (kept.tabs.into_iter())
                 .map(|tab| {
                     KeptTree::Pane(KeptPane::Page {

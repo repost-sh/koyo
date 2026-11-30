@@ -255,7 +255,7 @@ fn the_keyboard_comes_back_to_the_file_the_person_was_in_not_to_the_chat_beside_
                 cx,
             );
             let unit = shell.workspace.branch_mut().expect("a checkout");
-            let chat = unit.tabs[0].first().id;
+            let chat = unit.tabs()[0].first().id;
             assert!(unit.drop_tab(1, chat, crate::model::Edge::Right));
             cx.notify();
         });
@@ -304,7 +304,7 @@ fn two_pages_beside(
     new_page(window, shell, cx);
     shell.update(cx, |shell, cx| {
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let left = unit.tabs[0].first().id;
+        let left = unit.tabs()[0].first().id;
         assert!(unit.drop_tab(1, left, crate::model::Edge::Right));
         cx.notify();
     });

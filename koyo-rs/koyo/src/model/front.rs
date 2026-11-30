@@ -18,7 +18,7 @@ pub enum Front<'a> {
     Pinned(usize),
     /// The loose page at this place among those the space shown lists.
     Loose(usize),
-    /// The selected checkout's tab, as `(project, branch, tab)`.
+    /// The selected checkout's tab, as `(project, branch, tab)`: there is one there.
     Checkout((usize, usize, usize)),
 }
 
@@ -41,8 +41,8 @@ impl Front<'_> {
 }
 
 impl Workspace {
-    /// What the window shows where a tab goes: none while no project is shown and neither a
-    /// pinned nor a loose page is.
+    /// What the window shows where a tab goes: none while neither a pinned nor a loose page is
+    /// shown and the selected checkout has no tab, or no checkout is selected.
     pub fn front(&self) -> Option<Front<'_>> {
         if let Some(settings) = self.settings_shown() {
             return Some(Front::Settings(settings));

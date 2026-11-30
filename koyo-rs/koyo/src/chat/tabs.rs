@@ -188,7 +188,7 @@ impl Shell {
             return;
         };
         let held = self.right_panel.checkout_at(&unit.worktree.path);
-        let (Some(checkout), Some(tab)) = (held, unit.tabs.get(unit.active_tab)) else {
+        let (Some(checkout), Some(tab)) = (held, unit.shown_tab()) else {
             return;
         };
         let place = Workplace {

@@ -22,7 +22,7 @@ fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<String>, Option<
         let unit = shell.workspace.branch().expect("a checkout is selected");
         let address = |tab: &crate::model::Tab| tab.first().address().unwrap_or_default().to_owned();
         let shown = shell.workspace.tab_shown().map(address);
-        (unit.tabs.iter().map(address).collect(), shown)
+        (unit.tabs().iter().map(address).collect(), shown)
     })
 }
 

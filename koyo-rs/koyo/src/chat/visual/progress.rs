@@ -98,7 +98,7 @@ fn beside_another(drawn: &mut Drawn) -> Result<u64> {
     let mut moved = None;
     panes(drawn, |unit| {
         let pane = |tab: Option<&Tab>| tab.map(|tab| tab.first().id);
-        let (shown, other) = (pane(unit.tabs.get(unit.active_tab)), pane(unit.tabs.first()));
+        let (shown, other) = (pane(unit.shown_tab()), pane(unit.tabs().first()));
         if let (Some(shown), Some(other)) = (shown, other)
             && shown != other
         {
@@ -112,10 +112,10 @@ fn beside_another(drawn: &mut Drawn) -> Result<u64> {
 /// Takes pane `moved` back to a tab of its own.
 fn alone_again(drawn: &mut Drawn, moved: u64) -> Result<()> {
     panes(drawn, |unit| {
-        let shown = unit.tabs.get(unit.active_tab).map(|tab| tab.first().id);
+        let shown = unit.shown_tab().map(|tab| tab.first().id);
         unit.pane_to_tab(moved, 0);
-        if let Some(shown) = shown {
-            unit.active_tab = unit.tab_with(shown).unwrap_or(unit.active_tab);
+        if let Some(at) = shown.and_then(|shown| unit.tab_with(shown)) {
+            unit.show(at);
         }
     })
 }

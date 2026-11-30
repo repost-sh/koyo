@@ -8,7 +8,6 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use super::chat;
 use super::space_keys::TABS_MOVE;
 use super::branches::{folder_of, with_worktrees};
-use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{draw, keyboard_at_window, open_page, pressed};
 
@@ -41,7 +40,7 @@ fn press(
 
 #[gpui_kit::test]
 fn option_up_and_down_go_down_the_sidebars_rows_and_leave_the_keyboard_be(cx: &mut TestAppContext) {
-    let (window, shell, root) = with_worktrees("tab-keys", cx);
+    let (window, shell, _) = with_worktrees("tab-keys", cx);
     shell.update(cx, |shell, cx| {
         for (branch, titles) in [(0, &["m1", "m2"][..]), (1, &["f1"]), (2, &["x1"])] {
             shell.workspace.select_branch(0, branch);
@@ -80,7 +79,9 @@ fn option_up_and_down_go_down_the_sidebars_rows_and_leave_the_keyboard_be(cx: &m
 
     shell.update(cx, |shell, cx| {
         let feat = folder_of(shell, "feat");
-        settings::update(cx, |settings| settings.toggle_collapsed(&root, &feat));
+        let (project, branch) = shell.workspace.unit_at(&feat).expect("the worktree");
+        assert!(shell.workspace.projects[project].branches[branch].toggle_collapsed());
+        cx.notify();
     });
     draw(window, cx);
     assert_eq!(go("alt-up", cx), "m2", "past the collapsed worktree");

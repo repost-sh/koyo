@@ -126,7 +126,7 @@ fn a_file_picked_in_the_list_shows_the_one_changes_tab_which_comes_back_once_clo
     assert_eq!(tabs(&shell, cx), opened);
     let showing = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().unwrap();
-        let tab = &unit.tabs[unit.active_tab];
+        let tab = unit.shown_tab().unwrap();
         tab.panes().iter().any(|pane| pane.changes().is_some())
     });
     assert!(showing, "the tab back shows the diffs");

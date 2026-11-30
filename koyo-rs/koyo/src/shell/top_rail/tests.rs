@@ -228,7 +228,7 @@ fn a_pages_tab_let_go_on_the_spot_is_the_last_loose_page_and_shows(cx: &mut Test
     assert_eq!(loose(&shell, cx), [news]);
     assert_eq!(shown(&shell, cx), (Some(news.into()), None, Some(0)), "shown");
     assert!(drawn(window, "rail-unpinned-spot", cx).is_none(), "gone with a loose page");
-    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs.len()));
+    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
     assert_eq!(tabs, Some(2), "off the checkout's tabs");
 
     take_up(window, "tab-0-0-1", cx);
@@ -281,7 +281,7 @@ fn a_chats_tab_says_its_work_and_what_waits_side_by_side(cx: &mut TestAppContext
     let (window, shell) = shell_on_chat("rail-sign", cx);
     let (root, pane) = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        (unit.worktree.path.clone(), unit.tabs[0].first().id)
+        (unit.worktree.path.clone(), unit.tabs()[0].first().id)
     });
     let summary = ThreadSummary {
         status: Status::Working,
@@ -315,7 +315,7 @@ fn a_splits_tab_says_one_sign_after_its_panes(cx: &mut TestAppContext) {
     let (root, pane) = shell.update(cx, |shell, cx| {
         shell.workspace.push_tab(chat("beside"));
         let unit = shell.workspace.branch_mut().expect("a checkout");
-        let (root, pane) = (unit.worktree.path.clone(), unit.tabs[0].first().id);
+        let (root, pane) = (unit.worktree.path.clone(), unit.tabs()[0].first().id);
         assert!(unit.drop_tab(1, pane, Edge::Right), "the two side by side");
         shell.workspace.set_chat(pane, ThreadId("0001".into()));
         cx.notify();
@@ -330,7 +330,7 @@ fn a_splits_tab_says_one_sign_after_its_panes(cx: &mut TestAppContext) {
     let tab = drawn(window, "tab-0-0-0", cx).expect("the split's tab");
     for at in cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("a checkout");
-        unit.tabs[0].panes().iter().map(|pane| pane.id).collect::<Vec<_>>()
+        unit.tabs()[0].panes().iter().map(|pane| pane.id).collect::<Vec<_>>()
     }) {
         let close = drawn(window, format!("pane-chip-close-{at}"), cx).expect("a pane's ×");
         assert!(close.right() <= spinner.left(), "{close:?} before {spinner:?}");

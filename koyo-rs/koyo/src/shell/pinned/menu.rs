@@ -124,7 +124,7 @@ impl PinnedMenu {
             key,
             strayed: shell.pinned_strayed(key).is_some(),
             open: shell.pinned_is_open(key),
-            worktree: shell.checkout_shown().is_some(),
+            worktree: shell.workspace.selected_checkout().is_some(),
         }
     }
 

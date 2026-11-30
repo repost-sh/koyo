@@ -2,8 +2,6 @@
 //! Sidebar), and the rows the unpinned pages and the pinned pages' tiles share with them: the one
 //! shown a pill. A tab says at its end what goes on in it (`docs/activity.md`).
 
-use std::path::Path;
-
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -16,7 +14,6 @@ use super::{Look, noted, shown_on_hover};
 use crate::chat::{Activity, Sign};
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
-use crate::settings;
 use crate::shell::{
     MOTION, Shell, ellipsized, inset, row_shape, tab_area, tab_close_button, tab_list, tab_row,
     title_with_end,
@@ -53,30 +50,25 @@ pub(super) fn tab_icon(icon: AnyElement, p: Palette) -> Div {
 }
 
 /// The tabs of the branch `unit` at `at`, as `(project, branch)` and known by `key` as it moves,
-/// of the project at `project`, as rows under its row while the tabs are in the sidebar
-/// (`docs/layout.md`), what's in each a step further in than in the branch's (`inset`), the tab
+/// as rows under its row while the tabs are in the sidebar (`docs/layout.md`), what's in each a step further in than in the branch's (`inset`), the tab
 /// `shown` a pill: sliding closed as they're collapsed and open as they're brought back. None
 /// while they're collapsed or it has no tab. Right-clicked where nothing has a menu of its own,
 /// they open the tab area's.
 pub(super) fn branch_tabs(
     shell: &Shell,
-    ((project_index, branch_index, key), project): ((usize, usize, u64), &Path),
+    (project_index, branch_index, key): (usize, usize, u64),
     unit: &BranchUnit,
     (shown, look): (Option<(usize, usize, usize)>, Look),
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Option<Div> {
-    let target = if settings::get(cx).is_collapsed(project, &unit.worktree.path) {
-        0.
-    } else {
-        1.
-    };
+    let target = if unit.is_collapsed() { 0. } else { 1. };
     let id = ElementId::from(("sidebar-branch-open", key));
     let open = transition(id, target, Transition::new(MOTION), window, cx);
-    if open == 0. || unit.tabs.is_empty() {
+    if open == 0. || unit.tabs().is_empty() {
         return None;
     }
-    let rows: Vec<_> = (unit.tabs.iter().enumerate())
+    let rows: Vec<_> = (unit.tabs().iter().enumerate())
         .map(|(tab_index, tab)| {
             let at = (project_index, branch_index, tab_index);
             tab_row_of(shell, at, tab, shown == Some(at), look, cx)
@@ -84,7 +76,7 @@ pub(super) fn branch_tabs(
         .collect();
     let list = ((project_index, branch_index), Axis::Vertical);
     let tabs = tab_list(&shell.tab_hand, list, rows, px(GAP), look.p, cx);
-    let height = unit.tabs.len() as f32 * (ROW + GAP);
+    let height = unit.tabs().len() as f32 * (ROW + GAP);
     let sliding = div()
         .flex_shrink_0()
         .overflow_hidden()

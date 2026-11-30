@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use super::pinned::Pins;
 use super::settings_tab::Settings;
-use super::{Pane, Pinned, Tab, Workspace};
+use super::{BranchUnit, Pane, Pinned, Tab, Workspace};
 
 /// A loose page.
 #[derive(Clone, Debug)]
@@ -377,7 +377,7 @@ impl Workspace {
         } = self;
         let open = (projects.iter_mut())
             .flat_map(|project| &mut project.branches)
-            .flat_map(|unit| &mut unit.tabs);
+            .flat_map(BranchUnit::tabs_mut);
         apart.tabs_mut().chain(open)
     }
 

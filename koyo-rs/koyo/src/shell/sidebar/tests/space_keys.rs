@@ -117,7 +117,7 @@ fn the_keys_show_the_space_beside_from_the_file_tree_and_a_viewer(cx: &mut TestA
     });
     let pane = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().unwrap();
-        unit.tabs[unit.active_tab].panes()[0].id
+        unit.shown_tab().unwrap().panes()[0].id
     });
     click_pane(window, pane, cx);
     let action = pressed_in(window, "alt-shift-right", "Viewer", cx);

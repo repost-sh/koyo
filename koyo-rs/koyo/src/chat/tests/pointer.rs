@@ -134,7 +134,7 @@ fn a_link_to_a_page_opens_it_in_a_browser_tab_beside_the_chat(cx: &mut TestAppCo
     assert_eq!(cx.opened_url(), None, "the system's browser opened nothing");
     let (kinds, shown) = shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch().expect("a checkout is selected");
-        let kinds = (unit.tabs.iter()).map(|tab| tab.first().kind()).collect::<Vec<_>>();
+        let kinds = (unit.tabs().iter()).map(|tab| tab.first().kind()).collect::<Vec<_>>();
         let shown = (shell.workspace.tab_shown())
             .and_then(|tab| tab.first().address().map(str::to_owned));
         (kinds, shown)

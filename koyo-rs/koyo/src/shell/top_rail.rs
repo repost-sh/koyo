@@ -17,7 +17,7 @@ use gpui_kit::{
 };
 
 use crate::chat::Sign;
-use crate::model::{Front, Tab};
+use crate::model::{BranchUnit, Front, Tab};
 use crate::pane::CLOSE;
 use crate::shell::{
     Shell, new_page_button, new_tab_button, row_shape, selectable, tab_area, tab_close_button,
@@ -72,7 +72,7 @@ pub fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> 
         .project()
         .map_or(0, |project| project.active_branch);
     let branch = workspace.branch();
-    let tabs = branch.map_or(&[][..], |branch| &branch.tabs);
+    let tabs = branch.map(BranchUnit::tabs).unwrap_or_default();
     let shown = workspace.front().and_then(Front::checkout);
     let rows = (tabs.iter().enumerate())
         .map(|(tab_index, tab)| {

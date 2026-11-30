@@ -64,7 +64,7 @@ fn device_tabs(cx: &App) -> (Vec<(u64, String)>, Option<String>) {
     let mut tabs = Vec::new();
     for project in &workspace.projects {
         for unit in &project.branches {
-            for tab in &unit.tabs {
+            for tab in unit.tabs() {
                 tabs.extend(tab.panes().into_iter().filter_map(|pane| Some((pane.id, udid(pane)?))));
             }
         }

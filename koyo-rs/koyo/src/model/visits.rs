@@ -161,7 +161,7 @@ impl Workspace {
         });
         let open = (self.projects.iter().enumerate()).flat_map(|(project, held)| {
             (held.branches.iter().enumerate()).flat_map(move |(branch, unit)| {
-                (unit.tabs.iter().enumerate()).map(move |(at, tab)| Visited {
+                (unit.tabs().iter().enumerate()).map(move |(at, tab)| Visited {
                     tab,
                     spot: Spot::Checkout(project, branch, at),
                 })

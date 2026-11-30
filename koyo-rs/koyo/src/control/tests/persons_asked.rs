@@ -277,6 +277,6 @@ fn a_copy_of_the_persons_page_opens_in_the_callers_worktree(cx: &mut TestAppCont
     cx.run_until_parked();
     let refused = taken(&asking).expect("answered").unwrap_err();
     assert_eq!(refused.code, ErrorCode::BrowserUnavailable, "{}", refused.message);
-    let tabs = read_shell(&rig, cx, |shell, _| shell.workspace.branch().unwrap().tabs.len());
+    let tabs = read_shell(&rig, cx, |shell, _| shell.workspace.branch().unwrap().tabs().len());
     assert_eq!(tabs, 1, "only the first copy");
 }

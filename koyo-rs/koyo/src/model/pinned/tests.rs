@@ -30,7 +30,7 @@ fn only_a_tab_whose_single_pane_is_a_page_is_pinned() {
         "a chat isn't"
     );
     let unit = workspace.branch_mut().expect("a checkout");
-    let beside = unit.tabs[1].first().id;
+    let beside = unit.tabs()[1].first().id;
     assert!(unit.drop_tab(2, beside, Edge::Right));
     assert_eq!(
         workspace.pin_tab((0, 0, 1), String::new(), usize::MAX),
@@ -43,7 +43,7 @@ fn only_a_tab_whose_single_pane_is_a_page_is_pinned() {
         "no such tab"
     );
     assert!(workspace.pinned().is_empty());
-    assert_eq!(workspace.branch().expect("a checkout").tabs.len(), 2);
+    assert_eq!(workspace.branch().expect("a checkout").tabs().len(), 2);
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_page_pinned_leaves_its_checkout_and_goes_on_showing_if_it_was_shown() {
     assert_eq!(workspace.pinned_shown(), Some(1));
     assert_eq!(shown(&workspace), "b");
     let unit = workspace.branch().expect("a checkout");
-    assert_eq!((unit.tabs.len(), unit.active_tab), (1, 0));
+    assert_eq!((unit.tabs().len(), unit.shown()), (1, Some(0)));
 }
 
 #[test]
@@ -196,15 +196,15 @@ fn a_page_unpinned_is_a_tab_of_the_checkout_shown_there() {
     assert!(workspace.unpin(0, (0, 0), 0));
     assert!(workspace.pinned().is_empty());
     let unit = workspace.branch().expect("a checkout");
-    assert_eq!((unit.active_tab, unit.tabs.len()), (0, 2));
+    assert_eq!((unit.shown(), unit.tabs().len()), (Some(0), 2));
     assert_eq!(shown(&workspace), "b");
 }
 
 #[test]
 fn a_pane_is_found_among_the_pinned_as_on_a_checkout() {
     let mut workspace = with_pages(&["a"]);
-    let chat = workspace.branch().expect("a checkout").tabs[0].first().id;
-    let page = workspace.branch().expect("a checkout").tabs[1].first().id;
+    let chat = workspace.branch().expect("a checkout").tabs()[0].first().id;
+    let page = workspace.branch().expect("a checkout").tabs()[1].first().id;
     pin_first_page(&mut workspace);
     let apart = |id| workspace.find_apart(|pane| pane.id == id);
     assert_eq!(apart(page), Some((page, std::path::Path::new("/src/app"))));

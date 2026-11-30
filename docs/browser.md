@@ -84,7 +84,9 @@ beside `history.json`:
 
 - `projects`: the checkout selected in each project, by the project's main checkout.
 - `checkouts`: one entry per checkout with tabs: its folder, its project's main checkout,
-  its tabs left to right, and `shown`, the place of the tab shown.
+  its tabs left to right, and `shown`, the place of the tab shown. `collapsed` is true while
+  its tabs are collapsed under its branch's row in the sidebar (`docs/sidebar.md` 5), and
+  left out otherwise; a checkout with no tab has no entry, so none is collapsed.
 - A tab is a pane, or a split: `axis` (`row` side by side, `column` one over the other),
   `ratio` (the first side's share of the room), `first` and `second`, each a tab again. The
   axis is the model's own `SplitAxis`, kept by these names.

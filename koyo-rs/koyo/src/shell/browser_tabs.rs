@@ -92,7 +92,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.checkout_shown().is_none() {
+        if self.workspace.selected_checkout().is_none() {
             return;
         }
         let Some(address) = self.workspace.pane(key).and_then(Pane::address) else {
@@ -357,8 +357,8 @@ mod tests {
         cx.run_until_parked();
         shell.read_with(cx, |shell, cx| {
             let unit = shell.workspace.branch().expect("a checkout is selected");
-            assert_eq!(unit.tabs.len(), 1, "one tab was opened");
-            let Tab::Single(pane) = &unit.tabs[0] else {
+            assert_eq!(unit.tabs().len(), 1, "one tab was opened");
+            let Tab::Single(pane) = &unit.tabs()[0] else {
                 panic!("a single pane");
             };
             assert_eq!(pane.kind(), PaneKind::Browser);
@@ -429,8 +429,8 @@ mod tests {
         cx.run_until_parked();
         shell.read_with(cx, |shell, _| {
             let unit = shell.workspace.branch().expect("a checkout is selected");
-            assert_eq!(unit.tabs.len(), 1, "the row picked opened a tab");
-            assert!(matches!(&unit.tabs[0], Tab::Single(pane) if pane.kind() == PaneKind::Chat));
+            assert_eq!(unit.tabs().len(), 1, "the row picked opened a tab");
+            assert!(matches!(&unit.tabs()[0], Tab::Single(pane) if pane.kind() == PaneKind::Chat));
         });
     }
 }

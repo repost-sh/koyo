@@ -173,7 +173,7 @@ fn a_worktrees_page_tab_the_person_closes_goes_once_its_page_went(cx: &mut TestA
     let view = open_page_view(window, &shell, "https://a.example/", cx);
     let pane = host_pane(&view, cx);
     host.asked(cx);
-    let tabs = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs.len()));
+    let tabs = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
 
     act(window, CloseTab, cx);
     assert_eq!(asked_of(&host, pane, cx), [AppRequest::Leave { pane }]);
@@ -202,7 +202,7 @@ fn a_page_whose_question_is_withdrawn_is_not_being_closed_any_more(cx: &mut Test
     host.says(HostEvent::LeaveAnswered { pane, may: false }, cx);
     host.says(HostEvent::Closed { pane }, cx);
     draw(window, cx);
-    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs.len()));
+    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
     assert_eq!(tabs, Some(1), "the person never said they'd leave");
 }
 
@@ -288,7 +288,7 @@ fn asks_each(
 
 /// Whether the selected checkout has no tab.
 fn no_tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> bool {
-    cx.read(|cx| shell.read(cx).workspace.branch().is_none_or(|unit| unit.tabs.is_empty()))
+    cx.read(|cx| shell.read(cx).workspace.branch().is_none_or(|unit| unit.tabs().is_empty()))
 }
 
 #[gpui_kit::test]
@@ -424,6 +424,6 @@ fn a_page_asked_for_two_closes_is_asked_for_the_later_alone(cx: &mut TestAppCont
     assert!(quit.get(), "quitting takes the close's place");
     assert_eq!(page_in(&shell, shell.read_with(cx, |shell, _| shell.pane_showing(&view)).expect("its pane"), cx), Some(view));
     may_leave(&host, pane, window, cx);
-    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs.len()));
+    let tabs = cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
     assert_eq!(tabs, Some(1), "and a later answer does nothing");
 }

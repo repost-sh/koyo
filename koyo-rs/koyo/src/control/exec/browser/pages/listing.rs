@@ -161,7 +161,7 @@ fn pages(cx: &App) -> Result<(Vec<Listed>, Option<u64>), ControlError> {
     for (project_at, project) in workspace.projects.iter().enumerate() {
         for (branch, unit) in project.branches.iter().enumerate() {
             let path = &unit.worktree.path;
-            for (at, tab) in unit.tabs.iter().enumerate() {
+            for (at, tab) in unit.tabs().iter().enumerate() {
                 let spot = Spot::Checkout(project_at, branch, at);
                 let theirs = separate.then(|| Owner::PersonsWorktree(path.clone(), spot));
                 let owners = (&Owner::Worktree(path.clone()), theirs.as_ref());

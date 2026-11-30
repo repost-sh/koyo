@@ -406,7 +406,7 @@ fn at(path: &Path, line: u32, column: Option<u32>) -> At {
 /// The pane on the selected checkout showing the file at `path`.
 fn shown_file(shell: &Shell, path: &Path, cx: &App) -> Option<u64> {
     let unit = shell.workspace.branch()?;
-    let mut panes = unit.tabs.iter().flat_map(Tab::panes);
+    let mut panes = unit.tabs().iter().flat_map(Tab::panes);
     panes
         .find(|pane| pane.file().is_some_and(|file| file.read(cx).path == path))
         .map(|pane| pane.id)
@@ -426,7 +426,7 @@ pub(crate) fn open_changes(
         .workspace
         .branch()
         .ok_or_else(|| ControlError::not_found("No checkout is selected."))?;
-    (unit.tabs.iter().flat_map(Tab::panes))
+    (unit.tabs().iter().flat_map(Tab::panes))
         .find(|pane| pane.shows_changes())
         .map(|pane| pane.id)
         .ok_or_else(|| ControlError::internal("The Changes tab didn't open."))

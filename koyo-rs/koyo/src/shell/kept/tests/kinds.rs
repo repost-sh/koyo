@@ -68,7 +68,7 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
     }
     let example = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("the checkout");
-        unit.tabs[0].first().view().cloned()
+        unit.tabs()[0].first().view().cloned()
     });
     let example = example.expect("shown, its page is made");
     example.update(cx, |page, cx| page.inspect(None, cx));
@@ -115,7 +115,7 @@ fn a_file_and_the_diffs_not_shown_since_they_came_back_are_kept_as_they_were(
     let waiting = cx.read(|cx| {
         let unit = shell.read(cx).workspace.branch().expect("the checkout");
         let opened = |pane: &Pane| pane.file().is_some() || pane.changes().is_some();
-        !(unit.tabs[1..3].iter()).any(|tab| opened(tab.first()))
+        !(unit.tabs()[1..3].iter()).any(|tab| opened(tab.first()))
     });
     assert!(waiting, "neither is opened while its tab isn't shown");
     let mut again = tabs.to_vec();

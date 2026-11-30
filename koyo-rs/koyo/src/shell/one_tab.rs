@@ -6,18 +6,18 @@
 use gpui_kit::Context;
 
 use super::Shell;
-use crate::model::{Pane, Tab};
+use crate::model::{BranchUnit, Pane, Tab};
 
 /// Where the tab of such a pane opens, and whether one that's open already is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     /// On the selected checkout, shown; one open already is shown where it is.
     Shown,
-    /// Out of sight, right after the tab at `(project, branch, tab)`, the tab its checkout
-    /// shows left shown; with no tab there, as on a checkout with none, it's the one that
-    /// checkout shows. `None`, there's no checkout to open on. One open already is left as
-    /// it is.
-    After(Option<(usize, usize, usize)>),
+    /// Out of sight on the checkout at `(project, branch)`, right after its tab at the place
+    /// given, the tab the checkout shows left shown; given no tab, as a checkout with none
+    /// gives, it's the one that checkout shows. `None`, there's no checkout to open on. One
+    /// open already is left as it is.
+    After(Option<((usize, usize), Option<usize>)>),
 }
 
 impl Shell {
@@ -26,7 +26,9 @@ impl Shell {
         if shown {
             Place::Shown
         } else {
-            Place::After(self.workspace.shown_tab())
+            let workspace = &self.workspace;
+            let shown = workspace.branch().and_then(BranchUnit::shown);
+            Place::After(workspace.selected_checkout().map(|checkout| (checkout, shown)))
         }
     }
 
@@ -55,13 +57,9 @@ impl Shell {
         let tab = Tab::Single(pane);
         match after {
             None => self.workspace.push_tab(tab),
-            Some(at) if self.workspace.tab(at).is_some() => {
-                self.workspace.insert_tab_after(at, tab);
-            }
-            Some((project, branch, _)) => {
+            Some(((project, branch), after)) => {
                 let unit = self.workspace.unit_mut(project, branch)?;
-                unit.tabs.push(tab);
-                unit.active_tab = unit.tabs.len() - 1;
+                unit.insert(after.map_or(0, |after| after + 1), tab);
             }
         }
         cx.notify();

@@ -173,8 +173,7 @@ impl Shell {
             Drop::Join { from, onto, after } => unit.join_tabs(from, onto, after),
         };
         if moved {
-            let shown = unit.active_tab;
-            self.workspace.select_tab(project, branch, shown);
+            self.workspace.select_branch(project, branch);
             cx.notify();
         }
     }

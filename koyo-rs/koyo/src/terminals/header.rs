@@ -41,7 +41,7 @@ impl Shell {
             return false;
         };
         (self.workspace.branch())
-            .is_some_and(|unit| unit.tabs.iter().any(|tab| tab.shows_terminal(id)))
+            .is_some_and(|unit| unit.tabs().iter().any(|tab| tab.shows_terminal(id)))
     }
 
     /// Whether a terminal of `tab` waits for the person.

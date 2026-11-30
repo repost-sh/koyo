@@ -163,7 +163,7 @@ pub(super) fn shell_with_chat_set(
     });
     draw(window, cx);
     let view = shell.read_with(cx, |shell, _| {
-        let pane = shell.workspace.branch().unwrap().tabs[0].first().id;
+        let pane = shell.workspace.branch().unwrap().tabs()[0].first().id;
         shell.chat_tabs.view(pane).unwrap().clone()
     });
     let thread = chats.update(cx, |chats, cx| chats.thread(&ThreadId("0001".into()), cx));

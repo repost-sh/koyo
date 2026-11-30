@@ -21,15 +21,16 @@ pub(crate) fn own_tab(shell: &Shell, caller: &Caller) -> Option<TabAt> {
     }
 }
 
-/// The tab a new one of `caller`'s comes after; `None` when it runs in no checkout and none
+/// The checkout a new tab of `caller`'s opens on, as `(project, branch)`, and the tab it
+/// comes after there, if the checkout has one; `None` when it runs in no checkout and none
 /// is selected.
-fn place(shell: &Shell, caller: &Caller) -> Option<TabAt> {
-    own_tab(shell, caller).or_else(|| {
-        let workspace = &shell.workspace;
-        let (project, branch) = select::worktree(caller, workspace, None, None).ok()?;
-        let unit = &workspace.projects[project].branches[branch];
-        Some((project, branch, unit.active_tab))
-    })
+fn place(shell: &Shell, caller: &Caller) -> Option<((usize, usize), Option<usize>)> {
+    if let Some((project, branch, tab)) = own_tab(shell, caller) {
+        return Some(((project, branch), Some(tab)));
+    }
+    let workspace = &shell.workspace;
+    let (project, branch) = select::worktree(caller, workspace, None, None).ok()?;
+    Some(((project, branch), workspace.projects[project].branches[branch].shown()))
 }
 
 /// The pane of the tab `caller`'s tool opens by itself, which `opening` finds open already
