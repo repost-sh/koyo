@@ -10,8 +10,12 @@
 //! Koyo quits. A bundle made here names no feed and never checks.
 //!
 //! The views (`shell/update_button.rs`, `settings_view/about.rs`) ask one question, [`shown`],
-//! and call one verb, [`act`]; the menu's item calls [`check`]. Nothing here draws, and the restart reaches `quitting` as an
-//! action, so no import of this module closes a cycle.
+//! and call one verb, [`act`]; the menu's item calls [`check`]. Nothing here draws, and the
+//! restart reaches `quitting` as an action, so no import of this module closes a cycle.
+//! `quitting` asks one question of its own, [`restart_brings`], which says what the release
+//! carries: when its agent host is another version than the one that runs, the restart asks
+//! first if chats are at work on it, calls [`hand_over_to_reopen`], and stops that host once
+//! the installer has started.
 //!
 //! Two Koyos run from one bundle are not designed for: each stages in a folder of its own and
 //! leaves the other's alone, but an installer that replaces the bundle while the other still
@@ -48,15 +52,15 @@ use fetch::{Curl, Fetch};
 use install::{Job, Progress};
 use installed::{Installed, Unreleased};
 use stage::{Checked, Failure, Stage, Step};
-use version::Version;
 
 pub use hand_over::{INSTALL_UPDATE, main};
+pub use version::Version;
 pub use words::Shown;
 
 /// A released Koyo over a bucket that is a folder, for the tests of the views that show it.
 #[cfg(test)]
 pub mod testing {
-    pub use super::fixtures::{Koyo, koyo, until_it_says};
+    pub use super::fixtures::{Koyo, RELEASE_HOST, koyo, until, until_it_says};
 }
 
 actions!(
@@ -161,6 +165,27 @@ pub fn observed(cx: &App) -> Option<Entity<Updates>> {
         TheUpdates::Unreleased(_) => None,
         TheUpdates::Released(updates) => Some(updates.clone()),
     }
+}
+
+/// The release a restart brings, as the staged copy says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brings {
+    pub version: Version,
+    /// The version of the agent host it carries (`docs/chat.md` C9).
+    pub agent_host: u32,
+}
+
+/// What a restart into the staged release brings: `quitting`'s, to deal with the agent host
+/// before it hands the release over. None with nothing staged.
+pub fn restart_brings(cx: &App) -> Option<Brings> {
+    let updates = observed(cx)?;
+    let Stage::Ready(staged) = &updates.read(cx).stage else {
+        return None;
+    };
+    Some(Brings {
+        version: staged.release().version,
+        agent_host: staged.agent_host(),
+    })
 }
 
 /// Hands the staged release to the installer to put in place and open once this Koyo has

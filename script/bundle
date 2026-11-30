@@ -73,6 +73,14 @@ case "$feed" in
 esac
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/koyo/Cargo.toml | head -1)
+# The version of the agent host the bundle carries (docs/chat.md C9), from the one file that
+# states it, in the Info.plist as KoyoAgentHostVersion, which the signature seals. A Koyo
+# restarting into this release reads it to know whether the restart stops the host that runs
+# (docs/updates.md 1).
+host_version=$(cat koyo-js/koyo-agent-host/src/protocol/host-version.json)
+case "$host_version" in
+  "" | *[!0-9]*) echo "script/bundle: host-version.json holds no version: $host_version" >&2; exit 1 ;;
+esac
 if [ "$dev" = yes ]; then
   BUNDLE_ID=codes.koyo.desktop.dev
   APP_NAME="Koyo Dev"
@@ -284,6 +292,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key>
   <string>$version</string>
 $browser_types
+  <key>KoyoAgentHostVersion</key>
+  <integer>$host_version</integer>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key>

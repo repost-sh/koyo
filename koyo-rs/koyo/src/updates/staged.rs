@@ -1,5 +1,6 @@
 //! What makes a copy fit to put in place (`docs/updates.md` 4): it is Koyo's, newer than the
-//! Koyo that runs, and runs on this Mac; and, to the app, the release offered.
+//! Koyo that runs, runs on this Mac, and names the agent host it carries; and, to the app, the
+//! release offered.
 
 use std::path::Path;
 
@@ -17,6 +18,8 @@ use crate::blocking::Blocking;
 #[derive(Debug)]
 pub struct Staged {
     release: Release,
+    /// The version of the agent host the copy carries, as the copy says.
+    agent_host: u32,
     attempt: Attempt,
 }
 
@@ -34,15 +37,16 @@ impl Staged {
         may: Blocking<'_>,
     ) -> Result<Staged, Failure> {
         let offered = may_replace(&attempt.staged(), trust, macos, may).and_then(|holds| {
-            if holds == release.version {
-                Ok(())
+            if holds.version == release.version {
+                Ok(holds)
             } else {
-                Err(Failure::NotOffered { holds })
+                Err(Failure::NotOffered { holds: holds.version })
             }
         });
         match offered {
-            Ok(()) => Ok(Staged {
+            Ok(holds) => Ok(Staged {
                 release: release.clone(),
+                agent_host: holds.agent_host,
                 attempt,
             }),
             Err(failure) => {
@@ -55,6 +59,12 @@ impl Staged {
     /// The release it is, as the feed offered it.
     pub(super) fn release(&self) -> &Release {
         &self.release
+    }
+
+    /// The version of the agent host it carries, which a restart into it compares with the
+    /// host that runs.
+    pub(super) fn agent_host(&self) -> u32 {
+        self.agent_host
     }
 
     /// Its attempt's folder, which the installer is told.
@@ -74,13 +84,27 @@ impl Staged {
     }
 }
 
-/// Whether the bundle at `copy` may replace the Koyo this process is, and the release it
-/// holds if it may. Every value is read from the copy itself:
+/// What a copy says it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Holds {
+    /// The release, its `CFBundleShortVersionString`.
+    pub(super) version: Version,
+    /// The version of the agent host it carries, its `KoyoAgentHostVersion` (`docs/chat.md`
+    /// C9).
+    pub(super) agent_host: u32,
+}
+
+/// The key a release's `Info.plist` names the version of its agent host under.
+const AGENT_HOST: &str = "KoyoAgentHostVersion";
+
+/// Whether the bundle at `copy` may replace the Koyo this process is, and what it holds if it
+/// may. Every value is read from the copy itself:
 /// 1. it satisfies `trust`, this Koyo's designated requirement, strictly, the code nested in
 ///    it too;
 /// 2. its `CFBundleShortVersionString` is newer than this Koyo's, so a genuine release never
 ///    gives way to an older one;
-/// 3. its `LSMinimumSystemVersion` is at most `macos`, this Mac's.
+/// 3. its `LSMinimumSystemVersion` is at most `macos`, this Mac's;
+/// 4. its `KoyoAgentHostVersion` names the version of the agent host it carries.
 ///
 /// The one decision, made by the app of the copy it stages and again by the installer of the
 /// bundle it's about to put in place.
@@ -89,7 +113,7 @@ pub(super) fn may_replace(
     trust: &Requirement,
     macos: Version,
     may: Blocking<'_>,
-) -> Result<Version, Failure> {
+) -> Result<Holds, Failure> {
     trust.holds_for(copy, may)?;
     let info = info(copy, may).map_err(Failure::Broken)?;
     let version = |key: &str| -> Result<Version, Failure> {
@@ -105,7 +129,14 @@ pub(super) fn may_replace(
     if needs > macos {
         return Err(Failure::NeedsMacos(needs));
     }
-    Ok(holds)
+    let agent_host = (info.get(AGENT_HOST))
+        .and_then(plist::Value::as_unsigned_integer)
+        .and_then(|written| u32::try_from(written).ok())
+        .ok_or_else(|| Failure::Broken(format!("the release names no {AGENT_HOST}")))?;
+    Ok(Holds {
+        version: holds,
+        agent_host,
+    })
 }
 
 #[cfg(test)]
@@ -114,13 +145,14 @@ mod tests {
     use crate::blocking::in_test;
     use crate::test_support::{scratch, write};
     use crate::updates::attempt::Attempt;
-    use crate::updates::fixtures::{self, Made};
+    use crate::updates::fixtures::{self, Made, RELEASE_HOST};
     use crate::updates::stage::Failure;
     use crate::updates::version::Version;
 
     /// Checks a copy made as `made` says, changed by `change` after it was signed, against an
-    /// offer of 9.0.0 on macOS 14.0: how the check went, and whether its attempt is still there.
-    fn checked(name: &str, made: &Made, change: impl FnOnce(&std::path::Path)) -> (Result<(), Failure>, bool) {
+    /// offer of 9.0.0 on macOS 14.0: how the check went, with the agent host a staged copy
+    /// carries, and whether its attempt is still there.
+    fn checked(name: &str, made: &Made, change: impl FnOnce(&std::path::Path)) -> (Result<u32, Failure>, bool) {
         let beside = scratch(name);
         let installed = beside.join("Koyo.app");
         in_test(|may| {
@@ -133,15 +165,31 @@ mod tests {
             let offered = fixtures::release("9.0.0", 0);
             let staged = Staged::check(attempt, &offered, &trust, macos, may);
             let kept = folder.exists();
-            (staged.map(|staged| assert_eq!(staged.attempt(), folder)), kept)
+            let staged = staged.map(|staged| {
+                assert_eq!(staged.attempt(), folder);
+                staged.agent_host()
+            });
+            (staged, kept)
         })
     }
 
     #[test]
-    fn a_copy_signed_as_koyo_of_the_release_offered_is_staged() {
+    fn a_copy_signed_as_koyo_of_the_release_offered_is_staged_with_the_agent_host_it_carries() {
         let (staged, kept) = checked("update-staged", &Made::release("9.0.0"), |_| {});
-        assert_eq!(staged, Ok(()));
+        assert_eq!(staged, Ok(RELEASE_HOST));
         assert!(kept, "a staged copy keeps its attempt");
+
+        let made = Made { agent_host: Some(7), ..Made::release("9.0.0") };
+        let (staged, _) = checked("update-staged-host", &made, |_| {});
+        assert_eq!(staged, Ok(7), "the version is the copy's own");
+    }
+
+    #[test]
+    fn a_copy_that_names_no_agent_host_is_refused_as_broken() {
+        let made = Made { agent_host: None, ..Made::release("9.0.0") };
+        let (staged, kept) = checked("update-staged-no-host", &made, |_| {});
+        assert_eq!(staged, Err(Failure::Broken("the release names no KoyoAgentHostVersion".into())));
+        assert!(!kept);
     }
 
     #[test]

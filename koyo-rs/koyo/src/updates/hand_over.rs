@@ -192,7 +192,7 @@ fn replace(attempt: &Attempt, itself: &Itself, may: Blocking<'_>) -> Result<Vers
         .map_err(|failure| format!("the staged bundle may not replace it: {failure:?}"))?;
     exchange(&staged, &itself.bundle, may)
         .map_err(|error| format!("the two bundles couldn't be exchanged: {error}"))?;
-    Ok(holds)
+    Ok(holds.version)
 }
 
 /// Exchanges the bundles at `staged` and `installed` in one step: at every instant each path

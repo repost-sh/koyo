@@ -16,7 +16,19 @@ The pill sits in the top bar beside the downloads button, in both layouts. It is
 | It is staged, and the restart was called off | **Restart to Update** | Koyo 0.2.0 is ready. It installs when Koyo restarts or quits. |
 | The install failed | **Retry Update**, in the danger colour | Couldn't update to Koyo 0.2.0, with why and what to do. |
 
-One click on **Update Koyo** runs everything through to the restart. Before Koyo ends it asks about unsaved edits and about pages that ask before they are left, as a quit does. It does not ask about running terminals and chats and does not stop them: they live in their daemons, and the Koyo that opens picks them up. If the person calls the question off, the release stays staged and the pill reads **Restart to Update**. A staged release is put in place when Koyo quits, and Koyo opens again only after a restart. Logging out or shutting down ends the installer with everything else, so the release is offered again at the next launch.
+One click on **Update Koyo** runs everything through to the restart. Before Koyo ends it asks about unsaved edits and about pages that ask before they are left, as a quit does. It does not ask about running terminals and does not stop them: they live in their daemon, and the Koyo that opens picks them up.
+
+Chats carry on the same way when the release carries the agent host that runs. A release that carries a host of another version has the restart stop the running host, so that the Koyo that opens starts its own:
+
+| The agent host that runs | What the restart does |
+|---|---|
+| None, or one of the release's version | Restarts. The host carries on. |
+| Another version, no chat at work | Stops the host and restarts, without asking. |
+| Another version, chats at work | Asks first. |
+
+A chat is at work when it runs a turn, waits for the person, or runs a task in the background, as for the quit question. The question is "Update to Koyo 0.2.0?". It names the chats at work and says that they stop because the update brings a new agent host. A host of a version that this Koyo doesn't speak can't list its chats, so the question then says only that chats are still running. **Update Now** restarts, and the running turns stop. **Later**, or Escape, keeps them running. The host is stopped only once the installer has started, so an installer that doesn't start leaves the chats as they were. An installer that starts and then can't put the release in place has stopped them already, and opens the Koyo that was there.
+
+If the person calls a question off, the release stays staged and the pill reads **Restart to Update**. A staged release is put in place when Koyo quits, and Koyo opens again only after a restart. A quit does not stop the agent host for the update, so the Koyo that opens next can meet a host of another version ([chat.md](chat.md) C9). Logging out or shutting down ends the installer with everything else, so the release is offered again at the next launch.
 
 Settings → About says where the update stands on its **Version** row, the quiet cases too: up to date and when it last looked, a look that failed and why, a release that needs a newer macOS, and a build that doesn't update itself. It has the same button as the pill and no other.
 
@@ -80,6 +92,10 @@ A bundle without the key never looks for an update and makes no request: `cargo 
 
 The address is in every Koyo ever released, so it cannot change. A second architecture gets its own folder, and its bundles name that folder's feed.
 
+### 2.5 How a bundle names its agent host
+
+`script/bundle` writes the version of the agent host that the bundle carries into its `Info.plist` as the integer `KoyoAgentHostVersion`. It reads the version from `koyo-js/koyo-agent-host/src/protocol/host-version.json`, the one place it is written ([chat.md](chat.md) C9). Every bundle that `script/bundle` makes has the key, and the signature seals it. A Koyo that restarts into a release compares it with the version of the host that runs (section 1). A copy without it is refused (section 4).
+
 ## 3. The app
 
 The code is the `updates` module of the `koyo` crate. One entity, `Updates`, owns one value, `Stage`:
@@ -95,7 +111,7 @@ Current ──look──▶ Available ──click──▶ Installing ──stag
 - **A look** reads the feed, at most 64 KiB. It changes the stage only while nothing is being installed.
 - **A click** starts an install from `Available` or `Failed`, and a restart from `Ready`. In any other stage it does nothing, so a second click does no harm.
 - **An install** runs on a thread of its own. It makes a folder for this attempt beside the bundle, downloads the image into it, checks the image, copies the app out, and checks the copy (section 4).
-- **A restart** asks what a quit asks first, starts the installer, and quits only if the installer started.
+- **A restart** asks what a quit asks first, and finds what it does to the agent host (section 1). It starts the installer, stops the host if the restart stops it, and quits, but only if the installer started.
 
 ### 3.1 One folder per attempt
 
@@ -118,7 +134,7 @@ The installer does this:
 
 1. It takes the attempt only if the folder is one of its own bundle's attempt folders, a sibling of the bundle named `.<bundle>.update-…`.
 2. It waits for the folder's lock, which it gets once the Koyo that staged the release has ended.
-3. It checks the staged bundle itself, as the app did (section 4). The bundle must satisfy the installer's own designated requirement, be newer than the installer, and start on this macOS.
+3. It checks the staged bundle itself, as the app did (section 4). The bundle must satisfy the installer's own designated requirement, be newer than the installer, start on this macOS, and name the agent host it carries.
 4. It exchanges the staged bundle and the installed one in one step, with `renamex_np` and `RENAME_SWAP`. At every instant the installed path holds one whole bundle or the other.
 5. It removes the attempt folder, which now holds the replaced bundle.
 6. After a restart, it opens Koyo with `open -n`, and passes on every `KOYO_*` variable that it inherited.
@@ -148,6 +164,7 @@ Two Koyos started from one bundle keep their attempts apart, since each has its 
 | The copy satisfies the same requirement, under strict validation, its nested code included | The copy's signature | `staged.rs`, `may_replace` |
 | The copy is newer than the running Koyo | The copy's `CFBundleShortVersionString` | `staged.rs`, `may_replace` |
 | The copy starts on this macOS | The copy's `LSMinimumSystemVersion` | `staged.rs`, `may_replace` |
+| The copy names the agent host it carries | The copy's `KoyoAgentHostVersion` | `staged.rs`, `may_replace` |
 | The copy is the release that was offered | The copy's `CFBundleShortVersionString` | `staged.rs`, `Staged::check` |
 
 `may_replace` decides whether a bundle may replace this Koyo. The app calls it when it stages a release, and the installer calls it again before the exchange. The app also checks that the copy is the release that it offered.

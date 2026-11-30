@@ -3,7 +3,8 @@ use koyo_agent::protocol::ids::{ThreadId, Time};
 use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
 use koyo_agent::protocol::requests::RequestKind;
 
-use super::{HEIGHT, Next, OnQuit, QuitDialog, WIDTH, next, works};
+use super::host::works;
+use super::{HEIGHT, Next, OnQuit, QuitDialog, WIDTH, next};
 use crate::files::At;
 use crate::files::tests::{checkout, editing, shell_showing, typed};
 use crate::test_support::{press, repo, shell_with};

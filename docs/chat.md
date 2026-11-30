@@ -200,9 +200,15 @@ stop it and start the app's, without asking. Different and busy: the chat shows 
 running on another build of Koyo. Restart them to use this one; running turns stop." with
 "Restart chats", as terminals do (D12). Busy also means another client is connected, so two
 builds in use at once leave the choice to the person rather than take turns replacing each
-other. The hello is the one exchange every version keeps. Rejected: a hash of the sources as
-the build's id (automatic, but every edit, a comment included, would turn a busy host away;
-and it would be a second compatibility scheme beside termd's).
+other. The hello is the one exchange every version keeps. An update settles it before the new
+Koyo ever meets the old host: a release names the version of the host it carries in its
+`Info.plist` (`KoyoAgentHostVersion`), and the restart into one that carries another version
+stops the running host, without asking when no chat is at work and after asking when some are
+(`docs/updates.md` 1). The composer's note stays for the other ways two builds meet: an update
+installed at quit with chats kept running, or a build run beside another on one data folder.
+Rejected: a hash of the sources as the build's id (automatic, but every edit, a comment
+included, would turn a busy host away; and it would be a second compatibility scheme beside
+termd's).
 
 **C10 [decided] Assistant text streams.** The driver turns `text_delta` and
 `thinking_delta` stream events into appends per content block, reconciled with the

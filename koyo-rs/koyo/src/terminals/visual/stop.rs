@@ -132,8 +132,7 @@ pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Resul
     let running = crate::quitting::Running {
         terminals: Some(client),
         handles,
-        data: None,
-        chats: None,
+        host: None,
     };
     (drawn.cx).update(|cx| crate::quitting::stop_then_quit(running, cx));
     let socket = dir.socket();

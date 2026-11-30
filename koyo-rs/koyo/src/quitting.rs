@@ -5,31 +5,34 @@
 //! from the Dock or by logging out can't be held up to ask, and leaves them running.
 //!
 //! A restart into an update (`updates::RestartToUpdate`) is not a quit of what runs: it asks
-//! about unsaved edits and pages as a quit does, and then ends the app. Terminals and chats
-//! aren't asked about and aren't stopped, whatever Settings → General says a quit does: they
-//! live in their daemons, and the Koyo that opens picks them up.
+//! about unsaved edits and pages as a quit does, then deals with the agent host (`update.rs`),
+//! and ends the app. Terminals aren't asked about and aren't stopped, whatever Settings →
+//! General says a quit does: they live in their daemon, and the Koyo that opens picks them up.
+//! Chats carry on the same way unless the release carries an agent host of another version
+//! than the one that runs, which is stopped, after asking if chats are at work on it.
 
-use std::path::{Path, PathBuf};
+mod dialog;
+mod host;
+#[cfg(test)]
+mod tests;
+mod update;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::{
-    Action, App, AppContext as _, Context, FontWeight, IntoElement, KeyBinding, ParentElement as _,
-    Render, SharedString, Styled as _, Window, actions, div, px,
-};
-use koyo_agent::agent_client::AgentClient;
-use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
-use koyo_agent::protocol::model::ThreadSummary;
+use gpui_kit::{Action, AnyWindowHandle, App, AppContext as _, KeyBinding, actions};
 use koyo_term::TermClient;
 use koyo_term_control::{Handle, RequestBody, ResponseBody};
 use serde::{Deserialize, Serialize};
 
-use crate::modal::{self, Button, FOOTER, HEADING_LINE, LINE, PADDING, SMALL_LINE, Tone};
-use crate::model::PaneKind;
 use crate::settings::{self, checked_menu};
 use crate::terminals::{close_all, daemon_client};
-use crate::{theme, updates};
+use crate::{modal, updates};
+use dialog::{HEIGHT, WIDTH};
+use host::at_work;
+
+pub(crate) use dialog::QuitDialog;
+pub(crate) use host::AgentHost;
 
 actions!(app, [Quit]);
 
@@ -70,7 +73,7 @@ pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.defer(|cx| ask_all_then(deal_with_what_runs, cx)));
     cx.on_action(|_: &updates::RestartToUpdate, cx| {
-        cx.defer(|cx| ask_all_then(end_into_update, cx));
+        cx.defer(|cx| ask_all_then(update::end_into_update, cx));
     });
     cx.on_action(|SetOnQuit(choice): &SetOnQuit, cx| {
         settings::update(cx, |settings| settings.on_quit = *choice);
@@ -114,27 +117,11 @@ fn ask_all_then(then: fn(&mut App), cx: &mut App) {
     .ok();
 }
 
-/// Hands the staged release to its installer, which opens Koyo again once it's in place, and
-/// quits only if the installer started: with none, the app stays open and says the update
-/// failed.
-fn end_into_update(cx: &mut App) {
-    let handed = updates::hand_over_to_reopen(cx);
-    cx.spawn(async move |cx| {
-        if handed.await {
-            cx.update(|cx| cx.quit());
-        }
-    })
-    .detach();
-}
-
-/// What stopping everything ends, where it runs: the daemon's terminals, and the agent host
-/// through the app's own client when there is one, which then starts it no more.
+/// What stopping everything ends, where it runs: the daemon's terminals, and the agent host.
 pub(crate) struct Running {
     pub(crate) terminals: Option<Arc<TermClient>>,
     pub(crate) handles: Vec<Handle>,
-    /// The app's data folder, which the agent host serves chats from.
-    pub(crate) data: Option<PathBuf>,
-    pub(crate) chats: Option<Arc<AgentClient>>,
+    pub(crate) host: Option<AgentHost>,
 }
 
 /// Acts on the choice made, looking first for what runs on unless it can't matter.
@@ -142,19 +129,17 @@ fn deal_with_what_runs(cx: &mut App) {
     if settings::get(cx).on_quit == OnQuit::Keep {
         return cx.quit();
     }
-    let shown = crate::control::main_shell(cx);
-    let terminals = shown
-        .clone()
+    let terminals = crate::control::main_shell(cx)
         .and_then(|(_, shell)| shell.update(cx, |shell, _| shell.terminals.client()))
         .or_else(daemon_client);
-    let chats = shown.and_then(|(_, shell)| shell.read(cx).chats().read(cx).client());
-    let data = settings::data_dir().filter(|_| !cfg!(test));
+    let host = AgentHost::find(cx);
+    let asking = host.as_ref().map(|host| host.dir().clone());
     cx.spawn(async move |cx| {
-        let (listing, asking) = (terminals.clone(), data.clone());
+        let listing = terminals.clone();
         let listed = cx
             .background_spawn(async move {
                 let mut listed = listing.map(|client| listed(&client)).unwrap_or_default();
-                listed.chats = asking.map(|data| at_work(&data)).unwrap_or_default();
+                listed.chats = asking.map(|dir| at_work(&dir)).unwrap_or_default();
                 listed
             })
             .await;
@@ -162,8 +147,7 @@ fn deal_with_what_runs(cx: &mut App) {
             let running = Running {
                 terminals,
                 handles: listed.handles.clone(),
-                data,
-                chats,
+                host,
             };
             let count = listed.running.len() + listed.chats.len();
             match next(settings::get(cx).on_quit, count) {
@@ -200,33 +184,6 @@ fn listed(client: &TermClient) -> Listed {
     found
 }
 
-/// The titles of the host's chats still at work, asked of a host that runs in the app's data
-/// folder `data`, starting none.
-fn at_work(data: &Path) -> Vec<String> {
-    let dir = koyo_agent::client::host_dir(data);
-    let summaries = match koyo_agent::client::request_if_running::<ThreadsWatch>(&dir, &Empty {}) {
-        Ok(summaries) => summaries.unwrap_or_default(),
-        Err(error) => {
-            log::warn!("couldn't list the chats at work before quitting: {error}");
-            return Vec::new();
-        }
-    };
-    let mut titles: Vec<String> = (summaries.iter())
-        .filter(|summary| works(summary))
-        .map(|summary| match summary.title.trim() {
-            "" => PaneKind::Chat.new_tab_title().to_owned(),
-            title => title.to_owned(),
-        })
-        .collect();
-    titles.sort();
-    titles
-}
-
-/// Whether a chat is at work, or waits for the person, all of which stopping the host would end.
-fn works(summary: &ThreadSummary) -> bool {
-    summary.work().any() || summary.needs.is_some()
-}
-
 /// Closes the terminals rather than only stopping their daemon, whose shells would run again at
 /// the next launch, as after a restart, then stops the daemon; stops the agent host, which stops
 /// each chat's turn and ends what it runs in the background; then quits. A close is answered
@@ -236,8 +193,7 @@ pub(crate) fn stop_then_quit(running: Running, cx: &mut App) {
     let Running {
         terminals,
         handles,
-        data,
-        chats,
+        host,
     } = running;
     let executor = cx.background_executor().clone();
     let ending = cx.background_spawn(async move {
@@ -254,13 +210,7 @@ pub(crate) fn stop_then_quit(running: Running, cx: &mut App) {
         }
     });
     let stopping = cx.background_spawn(async move {
-        let stopped = match (chats, data) {
-            (Some(client), _) => client.stop_for_good(),
-            (None, Some(data)) => {
-                koyo_agent::client::stop_host(&koyo_agent::client::host_dir(&data))
-            }
-            (None, None) => Ok(()),
-        };
+        let stopped = host.map_or(Ok(()), |host| host.stop_for_good());
         if let Err(error) = stopped {
             log::warn!("couldn't stop the agent host: {error}");
         }
@@ -273,183 +223,39 @@ pub(crate) fn stop_then_quit(running: Running, cx: &mut App) {
     .detach();
 }
 
-/// Asks over the window, opening it again first if it was closed.
+/// Asks over the window, or quits with no window to ask in.
 fn ask(running: Running, listed: Listed, cx: &mut App) {
-    if crate::control::main_shell(cx).is_some() {
-        return ask_in_window(running, listed, cx);
-    }
-    crate::reopen_main_window(cx, move |opened, cx| {
-        if let Err(error) = opened {
-            log::warn!("couldn't open the window to ask about quitting: {error:#}");
-        }
-        ask_in_window(running, listed, cx);
+    over_window(cx, move |window, cx| {
+        let Some(window) = window else {
+            return cx.quit();
+        };
+        let dialog = QuitDialog {
+            running: listed.running,
+            chats: listed.chats,
+            remember: false,
+            end: Some(Box::new(move |cx| stop_then_quit(running, cx))),
+        };
+        (window.update(cx, |_, window, cx| {
+            modal::open(WIDTH, HEIGHT, window, cx, |_, _| dialog);
+        }))
+        .ok();
     });
 }
 
-/// Asks over the window, or quits with no window to ask in.
-fn ask_in_window(running: Running, listed: Listed, cx: &mut App) {
-    let Some((window, _)) = crate::control::main_shell(cx) else {
-        return cx.quit();
-    };
-    let dialog = QuitDialog {
-        running: listed.running,
-        chats: listed.chats,
-        remember: false,
-        end: Some(Box::new(move |cx| stop_then_quit(running, cx))),
-    };
-    (window.update(cx, |_, window, cx| {
-        modal::open(WIDTH, HEIGHT, window, cx, |_, _| dialog);
-    }))
-    .ok();
+/// Runs `asking` with the main window, opening it again first if it was closed: with none, if
+/// it can't be opened.
+fn over_window(cx: &mut App, asking: impl FnOnce(Option<AnyWindowHandle>, &mut App) + 'static) {
+    if let Some((window, _)) = crate::control::main_shell(cx) {
+        return asking(Some(window), cx);
+    }
+    crate::reopen_main_window(cx, move |opened, cx| {
+        if let Err(error) = opened {
+            log::warn!("couldn't open the window to ask in: {error:#}");
+        }
+        let window = crate::control::main_shell(cx).map(|(window, _)| window);
+        asking(window, cx);
+    });
 }
 
 /// How long a program gets to end: a little over the daemon's grace (`CLOSE_GRACE`).
 const ENDING: Duration = Duration::from_secs(6);
-const WIDTH: f32 = 480.;
-const GAP: f32 = 8.;
-/// Its heading, what runs on up to two lines, the choice to remember and the footer.
-const HEIGHT: f32 = 2. * PADDING
-    + HEADING_LINE
-    + GAP
-    + 2. * LINE
-    + GAP
-    + SMALL_LINE
-    + 2. * GAP
-    + LINE
-    + 2. * GAP
-    + FOOTER;
-
-/// Stops everything and quits.
-type End = Box<dyn FnOnce(&mut App)>;
-
-pub(crate) struct QuitDialog {
-    /// The terminals still running, by name.
-    running: Vec<String>,
-    /// The chats still at work, by title.
-    chats: Vec<String>,
-    remember: bool,
-    /// Taken once it's chosen.
-    end: Option<End>,
-}
-
-impl QuitDialog {
-    fn what_runs(&self) -> SharedString {
-        let names = [self.running.as_slice(), self.chats.as_slice()]
-            .concat()
-            .join(", ");
-        let (terminals, chats) = (self.running.len(), self.chats.len());
-        let said = match (terminals, chats) {
-            (1, 0) => format!("A terminal is still running: {names}"),
-            (count, 0) => format!("{count} terminals are still running: {names}"),
-            (0, 1) => format!("A chat is still running: {names}"),
-            (0, count) => format!("{count} chats are still running: {names}"),
-            _ => format!(
-                "{} and {} are still running: {names}",
-                counted(terminals, "terminal"),
-                counted(chats, "chat")
-            ),
-        };
-        if said.ends_with(['.', '!', '?', '…']) {
-            said.into()
-        } else {
-            format!("{said}.").into()
-        }
-    }
-
-    /// Takes the choice in for good if asked to.
-    fn chose(&self, choice: OnQuit, cx: &mut App) {
-        if self.remember {
-            settings::update(cx, |settings| settings.on_quit = choice);
-        }
-    }
-
-    fn keep(&mut self, cx: &mut Context<Self>) {
-        self.chose(OnQuit::Keep, cx);
-        cx.quit();
-    }
-
-    /// Stops everything and quits, as its Stop Everything button does.
-    pub(crate) fn end(&mut self, cx: &mut Context<Self>) {
-        let Some(end) = self.end.take() else {
-            return;
-        };
-        self.chose(OnQuit::End, cx);
-        cx.notify();
-        end(cx);
-    }
-}
-
-impl Render for QuitDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = theme::palette(cx);
-        let ending = self.end.is_none();
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(GAP))
-            .child(modal::heading("Quit Koyo?"))
-            .child(
-                div()
-                    .h(px(2. * LINE))
-                    .overflow_hidden()
-                    .child(self.what_runs()),
-            )
-            .child(
-                modal::small_line()
-                    .text_color(p.muted)
-                    .child("They carry on while Koyo is closed, unless you stop everything."),
-            )
-            .child(
-                div()
-                    .mt(px(GAP))
-                    .h(px(LINE))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Checkbox::new("quit-remember")
-                            .label("Don't ask again")
-                            .checked(self.remember)
-                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                this.remember = *checked;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(p.muted)
-                            .child("Settings → General changes it."),
-                    ),
-            )
-            .child(div().flex_1())
-            .child(
-                modal::footer(None, p)
-                    .child(modal::cancel("quit-cancel").disabled(ending))
-                    .child(
-                        Button::new("quit-keep", "Keep Running", Tone::Primary)
-                            .disabled(ending)
-                            .on_click(cx.listener(|this, _, _, cx| this.keep(cx))),
-                    )
-                    .child(
-                        Button::new("quit-end", "Stop Everything", Tone::Danger)
-                            .busy(ending)
-                            .on_click(cx.listener(|this, _, _, cx| this.end(cx))),
-                    ),
-            )
-    }
-}
-
-/// `count` of `what`, as "1 chat" or "2 chats".
-fn counted(count: usize, what: &str) -> String {
-    if count == 1 {
-        format!("1 {what}")
-    } else {
-        format!("{count} {what}s")
-    }
-}
-
-#[cfg(test)]
-mod tests;

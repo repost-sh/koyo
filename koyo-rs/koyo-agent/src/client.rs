@@ -257,16 +257,24 @@ fn read_loop(stream: UnixStream, waiting: &Waiting, events: &Sender<Event>) {
     waiting.replies.lock().clear();
 }
 
+/// Says hello to the host in `dir` if one listens there, starting none: `None` when none does.
+/// The hello says whom it met, of whatever version. Blocks like `Client::request`.
+pub fn connect_if_running(dir: &DaemonDir) -> Result<Option<Connected>, ClientError> {
+    let Ok(stream) = koyo_daemon::connect(&dir.socket()) else {
+        return Ok(None);
+    };
+    Client::over(stream, ClientKind::App).map(Some)
+}
+
 /// Asks the host in `dir` for `M` if one listens there, starting none: `None` when none does,
 /// as there's then nothing of it to ask about. Blocks like `Client::request`.
 pub fn request_if_running<M: Method>(
     dir: &DaemonDir,
     params: &M::Params,
 ) -> Result<Option<M::Result>, ClientError> {
-    let Ok(stream) = koyo_daemon::connect(&dir.socket()) else {
+    let Some(connected) = connect_if_running(dir)? else {
         return Ok(None);
     };
-    let connected = Client::over(stream, ClientKind::App)?;
     connected.client.request::<M>(params).map(Some)
 }
 

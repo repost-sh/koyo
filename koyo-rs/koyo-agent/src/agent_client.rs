@@ -80,6 +80,11 @@ impl AgentClient {
         }))
     }
 
+    /// The host's folder, where it listens.
+    pub fn dir(&self) -> &DaemonDir {
+        &self.dir
+    }
+
     /// Every event from now on, and word when a connection ends.
     pub fn subscribe(&self) -> UnboundedReceiver<Notice> {
         let (tx, rx) = unbounded();

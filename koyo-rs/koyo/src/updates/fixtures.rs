@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Entity, TestAppContext};
+use koyo_agent::protocol::wire::HOST_VERSION;
 
 use super::attempt::Attempt;
 use super::feed::{Feed, Release};
@@ -44,12 +45,18 @@ pub(super) fn release(version: &str, bytes: u64) -> Release {
     }
 }
 
+/// The version of the agent host a release carries, as the pipeline makes one: one after this
+/// build's, a release that brings a new host.
+pub const RELEASE_HOST: u32 = HOST_VERSION + 1;
+
 /// How a bundle is made: what it says of itself, and the identifier it's signed under, if
 /// it's signed.
 #[derive(Clone, Copy)]
 pub(super) struct Made {
     pub version: &'static str,
     pub minimum_macos: &'static str,
+    /// The version of the agent host it says it carries, if it says one.
+    pub agent_host: Option<u32>,
     pub identifier: Option<&'static str>,
 }
 
@@ -59,12 +66,16 @@ impl Made {
         Made {
             version,
             minimum_macos: "11.0",
+            agent_host: Some(RELEASE_HOST),
             identifier: Some(IDENTIFIER),
         }
     }
 }
 
 pub(super) fn info_plist(made: &Made) -> String {
+    let agent_host = (made.agent_host).map_or_else(String::new, |version| {
+        format!("  <key>KoyoAgentHostVersion</key>\n  <integer>{version}</integer>\n")
+    });
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -78,7 +89,7 @@ pub(super) fn info_plist(made: &Made) -> String {
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>{}</string>
-  <key>LSMinimumSystemVersion</key>
+{agent_host}  <key>LSMinimumSystemVersion</key>
   <string>{}</string>
 </dict>
 </plist>
@@ -298,7 +309,7 @@ pub(super) fn staged(installed: &Path, version: &'static str) -> Staged {
 }
 
 /// Waits until `done`, for what a process or a thread of its own does outside the test.
-pub(super) fn until(what: &str, mut done: impl FnMut() -> bool) {
+pub fn until(what: &str, mut done: impl FnMut() -> bool) {
     let given_up = Instant::now() + Duration::from_secs(60);
     while !done() {
         assert!(Instant::now() < given_up, "gave up waiting for {what}");
