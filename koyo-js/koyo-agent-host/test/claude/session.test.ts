@@ -123,6 +123,13 @@ describe("Koyo's tools in a session", () => {
     expect(options.systemPrompt)
       .toEqual({ type: "preset", preset: "claude_code", append: KOYO_PROMPT });
   });
+
+  test("stay while Koyo's instructions are off, which leave Claude Code's own prompt alone",
+    async () => {
+      const { options } = await bench(spec({ koyoTools: KOYO, instructions: false })).query();
+      expect(options.mcpServers).toHaveProperty("koyo");
+      expect(options.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
+    });
 });
 
 describe("a session gone back in its conversation", () => {

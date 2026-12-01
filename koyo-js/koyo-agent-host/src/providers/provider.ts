@@ -98,6 +98,8 @@ export interface SessionSpec {
   readonly koyoTools: string | null;
   /** Whether the agent keeps the chat's plan with Koyo's progress tool, as Koyo's settings say. */
   readonly progress: boolean;
+  /** Whether Koyo adds its own instructions to the agent's, as Koyo's settings say. */
+  readonly instructions: boolean;
 }
 
 /** A change to a live session's settings. */
@@ -130,6 +132,7 @@ export const DEFAULT_CONFIG: Config = {
   defaultMode: null,
   koyoTools: null,
   progress: false,
+  instructions: true,
 };
 
 /** How a turn ended. */

@@ -34,6 +34,7 @@ export function specFor(thread: Thread, sessionId: string | null, config: Config
     resumeAt: thread.resumeAt,
     koyoTools: config.koyoTools,
     progress: config.progress,
+    instructions: config.instructions,
   };
 }
 

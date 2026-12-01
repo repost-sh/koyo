@@ -55,6 +55,7 @@ impl Chats {
                 .and_then(Result::ok)
                 .map(|koyo| koyo.to_string_lossy().into_owned()),
             progress: settings.chat_progress,
+            instructions: true,
         };
         if self.told_config.as_ref() == Some(&config) {
             return;

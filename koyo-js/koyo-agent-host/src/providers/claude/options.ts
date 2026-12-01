@@ -164,13 +164,13 @@ function sessionArg(
 }
 
 /**
- * A chat session's options: Claude Code's own system prompt (an omitted one is empty) with
- * what it's told of Koyo (`KOYO_PROMPT`), of Koyo's tools while it has them, and of the plan
- * while it keeps one, with the progress tool's hooks, text as it streams, a subagent's words as
- * well as its tools, what the model thought (left out unless asked for, and asked for by the
- * flag: the `thinking` option would also turn thinking on for someone who has it off), and a
- * permission mode only when the chat or Koyo names one, so Claude's own settings choose
- * otherwise (C12).
+ * A chat session's options: Claude Code's own system prompt (an omitted one is empty) with,
+ * while Koyo's instructions are on, what it's told of Koyo (`KOYO_PROMPT`), of Koyo's tools
+ * while it has them, and of the plan while it keeps one; with the progress tool's hooks, text
+ * as it streams, a subagent's words as well as its tools, what the model thought (left out
+ * unless asked for, and asked for by the flag: the `thinking` option would also turn thinking
+ * on for someone who has it off), and a permission mode only when the chat or Koyo names one,
+ * so Claude's own settings choose otherwise (C12).
  */
 export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening): Options {
   const mode = spec.permission;
@@ -185,7 +185,9 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
   return {
     ...placed(place),
     ...sessionArg(spec, opening.resume),
-    systemPrompt: { type: "preset", preset: "claude_code", append },
+    systemPrompt: spec.instructions
+      ? { type: "preset", preset: "claude_code", append }
+      : { type: "preset", preset: "claude_code" },
     ...joined(tools),
     ...(progress === null ? {} : { hooks: progress.hooks }),
     includePartialMessages: true,

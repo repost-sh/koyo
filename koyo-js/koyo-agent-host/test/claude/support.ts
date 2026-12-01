@@ -219,6 +219,7 @@ export function spec(change: Partial<ClaudeSpec> = {}): ClaudeSpec {
     plan: false,
     koyoTools: null,
     progress: false,
+    instructions: true,
     ...change,
   };
 }

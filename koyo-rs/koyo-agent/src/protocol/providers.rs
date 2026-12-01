@@ -30,7 +30,7 @@ pub struct AntigravityProfileConfig {
 }
 
 /// Koyo's settings for the agent host (`config.set`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub claude_path: Option<String>,
@@ -48,6 +48,31 @@ pub struct Config {
     /// card shows (`docs/chat.md` 5.5).
     #[serde(default)]
     pub progress: bool,
+    /// Whether Koyo adds its own instructions to a chat's; off, a chat has only its agent's and
+    /// the person's.
+    #[serde(default = "on")]
+    pub instructions: bool,
+}
+
+fn on() -> bool {
+    true
+}
+
+impl Default for Config {
+    /// Nothing set: every provider found where its installer put it, Koyo's tools and the
+    /// progress tool off, and Koyo's instructions on, as they are until the person says.
+    fn default() -> Self {
+        Config {
+            claude_path: None,
+            antigravity_path: None,
+            antigravity_profile: None,
+            gemini_path: None,
+            default_mode: None,
+            koyo_tools: None,
+            progress: false,
+            instructions: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

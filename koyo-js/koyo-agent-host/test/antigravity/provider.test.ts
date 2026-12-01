@@ -333,6 +333,26 @@ describe("AntigravityProvider", () => {
     await session2.close();
   });
 
+  test("session keeps koyo mcp and appends nothing while Koyo's instructions are off", async () => {
+    const packets: RpcPacket[] = [];
+    const provider = makeProvider(() => makePeer({
+      systemPromptAppend: true,
+      onPacket: (packet) => {
+        packets.push(packet);
+      },
+    }));
+    const sink = new Sink();
+    const spec = acpSpec({ koyoTools: "/usr/local/bin/koyo", instructions: false });
+    const session = provider.open(spec, sink);
+    session.start(turnOf("hello"));
+    await sink.finished;
+
+    const sessionNew = packets.find((packet) => packet.method === "session/new");
+    expect(sessionNew?.params?.["mcpServers"]).toHaveLength(1);
+    expect(sessionNew?.params?.["_meta"]).toBeUndefined();
+    await session.close();
+  });
+
   test("title is undefined and unsupported rewind/restore reject with conflict", async () => {
     const provider = makeProvider(() => makePeer());
     expect(await provider.title()).toBeUndefined();

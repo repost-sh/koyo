@@ -169,6 +169,11 @@ export const methods = {
       koyoTools: z.string().min(1).nullable(),
       /** Whether a chat's agent keeps a plan with Koyo's progress tool (docs/chat.md 5.5). */
       progress: z.boolean().default(false),
+      /**
+       * Whether Koyo adds its own instructions to a chat's; off, a chat has only its agent's
+       * and the person's.
+       */
+      instructions: z.boolean().default(true),
     }),
     result: Empty,
   },

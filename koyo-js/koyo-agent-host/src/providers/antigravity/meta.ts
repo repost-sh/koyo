@@ -87,14 +87,17 @@ function tierName(tier: z.infer<typeof AntigravityTier> | undefined): string | u
   return undefined;
 }
 
-/** Builds `_meta.antigravity.systemPrompt.append` when the `agy` server advertises support. */
+/**
+ * Builds `_meta.antigravity.systemPrompt.append` when the `agy` server advertises support and
+ * Koyo's instructions are on.
+ */
 export function antigravitySessionMeta(
   init: InitializeResult,
   spec: SessionSpec,
 ): Meta | undefined {
   const supported = extractAntigravityMeta(init.agentCapabilities?._meta).systemPromptAppend
     || extractAntigravityMeta(init._meta).systemPromptAppend;
-  return supported
+  return supported && spec.instructions
     ? { antigravity: { systemPrompt: { append: koyoSystemPrompt(spec.koyoTools) } } }
     : undefined;
 }
