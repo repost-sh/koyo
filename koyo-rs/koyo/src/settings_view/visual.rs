@@ -1,8 +1,9 @@
 //! The General settings page drawn as the app draws it, its Keyboard section with the arrows'
 //! repeat on and off, in the light theme and the dark, the Appearance page with its fonts as
 //! they first show and with others picked, the Agent desktop page with one grant held and one
-//! not, and a chat in the fake provider's words at the ends of
-//! the text size's slider and in other fonts, saved as PNGs in `.artifacts/qa/settings/`:
+//! not, a chat in the fake provider's words at the ends of the text size's slider and in other
+//! fonts, and the Chat page down its length as a host with both providers' own CLIs says
+//! them, saved as PNGs in `.artifacts/qa/settings/`:
 //!
 //! ```sh
 //! mkdir -p .artifacts/c/tmp &&
@@ -16,10 +17,13 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use gpui_kit::Action;
+use koyo_agent::protocol::cli::CliStatus;
+use koyo_agent::protocol::methods::{ProviderCapabilities, ProviderState, ProviderStatus};
 
 use super::SettingsPage;
 use crate::files::Place;
 use crate::key_repeat::KeyRepeat;
+use crate::providers::{self, KnownProvider};
 use crate::settings::{self, CHAT_SIZES, Fonts, LARGEST_CHAT_SIZE};
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
@@ -95,6 +99,7 @@ fn draw() -> Result<Vec<String>> {
     saved.push(drawn.save("appearance-picked.png")?);
     saved.extend(chat_in_its_sizes(&mut drawn)?);
     saved.extend(file_in_its_fonts(&mut drawn)?);
+    saved.extend(chat_page(&mut drawn)?);
     Ok((saved.iter())
         .map(|path| format!("saved {}", path.display()))
         .collect())
@@ -166,6 +171,80 @@ fn file_in_its_fonts(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         });
     });
     saved.push(drawn.save("file-picked.png")?);
+    Ok(saved)
+}
+
+/// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI.
+fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> ProviderStatus {
+    ProviderStatus {
+        provider: provider.id().to_owned(),
+        name: provider.display_name().to_owned(),
+        state: ProviderState::Ready,
+        executable: None,
+        version: None,
+        account: None,
+        message: None,
+        capabilities: ProviderCapabilities::all(),
+        auth_method: None,
+        install_command: None,
+        sign_in_command: None,
+        instructions: Some(instructions.to_owned()),
+        cli,
+    }
+}
+
+/// The Chat page from its top to its end, with what a host says of Claude Code, whose CLI
+/// takes Koyo's tools and instructions, and of Antigravity, whose CLI takes neither. The
+/// launch command is as long as the host's, which names each of Koyo's tools.
+fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
+    let tools = ["app_status", "project_list", "worktree_list", "tab_list", "chat_list"];
+    let allowed: Vec<String> = (tools.iter().cycle().take(35))
+        .map(|tool| format!("mcp__koyo__{tool}"))
+        .collect();
+    let hosted = "Koyo shows your replies as Markdown, and opens a link to a file in a tab when \
+                  it's clicked.\n\nKoyo's own tools, the koyo MCP server, drive the window the \
+                  person is looking at: use them rather than other tools.\n- A worktree: \
+                  worktree_create.\n- A web page: tab_open with `kind: \"browser\"`.";
+    let in_cli = "Koyo's own tools, the koyo MCP server, drive the window the person is looking \
+                  at: use them rather than other tools.\n- A worktree: worktree_create.\n- A web \
+                  page: tab_open with `kind: \"browser\"`.";
+    let claude = CliStatus {
+        command: vec![
+            "/Users/person/.local/bin/claude".to_owned(),
+            "--mcp-config=/Users/person/Library/Koyo/agents/cli/claude/mcp.json".to_owned(),
+            format!("--allowedTools={}", allowed.join(",")),
+            "--append-system-prompt-file".to_owned(),
+            "/Users/person/Library/Koyo/agents/cli/claude/instructions.md".to_owned(),
+            "--plugin-dir".to_owned(),
+            "/Users/person/Library/Koyo/agents/cli/claude/plugin".to_owned(),
+        ],
+        tools: true,
+        instructions: Some(in_cli.to_owned()),
+    };
+    let antigravity = CliStatus {
+        command: vec![
+            "/Users/person/.local/bin/agy".to_owned(),
+            "--settings".to_owned(),
+            "/Users/person/Library/Koyo/agents/cli/antigravity/settings.json".to_owned(),
+        ],
+        tools: false,
+        instructions: None,
+    };
+    let statuses = vec![
+        said(KnownProvider::Claude, hosted, Some(claude)),
+        said(KnownProvider::Antigravity, hosted, Some(antigravity)),
+    ];
+    let shell = drawn.shell.clone();
+    drawn.cx.update(|cx| {
+        settings::update(cx, |settings| settings.fonts = Fonts::default());
+        providers::statuses_heard(statuses, cx);
+        shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Chat), cx));
+    });
+    let mut saved = vec![drawn.save("chat-page-1.png")?];
+    for part in 2..=5 {
+        drawn.scroll(800.)?;
+        saved.push(drawn.save(&format!("chat-page-{part}.png"))?);
+    }
     Ok(saved)
 }
 

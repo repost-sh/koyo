@@ -18,6 +18,19 @@ use crate::settings::{
 #[action(namespace = settings, no_json)]
 pub struct EditCliText(pub KnownProvider, pub CliText);
 
+/// The most of one word of a launch command that the page shows: Koyo's list of its tools is
+/// one word many lines long.
+const WORD_SHOWN: usize = 48;
+
+/// `command` as one line to read, each of its words cut to `WORD_SHOWN` characters.
+fn shown(command: &[String]) -> String {
+    let cut = |word: &String| match word.char_indices().nth(WORD_SHOWN) {
+        Some((end, _)) => format!("{}…", &word[..end]),
+        None => word.clone(),
+    };
+    line(&command.iter().map(cut).collect::<Vec<_>>())
+}
+
 /// A section for each provider the host says has a CLI its chats can run in, then Koyo's
 /// instructions for the providers shown.
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
@@ -74,8 +87,9 @@ fn cli(provider: KnownProvider, cx: &App) -> Option<SettingsSection> {
                 })),
         )
         .row(SettingRow::new("Launch command").description(format!(
-            "What a new chat in its CLI starts, Koyo's own arguments first and yours last: {}",
-            line(&status.command)
+            "What a new chat in its CLI starts, Koyo's own arguments first and yours last, the \
+             long ones cut short: {}",
+            shown(&status.command)
         )))
         .row(text_row(
             provider,
@@ -212,6 +226,14 @@ mod tests {
             instructions: Some("Koyo shows your replies as Markdown.".into()),
             cli,
         }
+    }
+
+    #[test]
+    fn a_launch_command_is_shown_with_its_long_words_cut_short() {
+        let tools = format!("--allowedTools={}", "mcp__koyo__app_status,".repeat(30));
+        let command = ["/bin/claude".to_owned(), tools, "--plugin-dir".to_owned()];
+        let cut = "--allowedTools=mcp__koyo__app_status,mcp__koyo__…";
+        assert_eq!(shown(&command), format!("/bin/claude {cut} --plugin-dir"));
     }
 
     #[gpui_kit::test]

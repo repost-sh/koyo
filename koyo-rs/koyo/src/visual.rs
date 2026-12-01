@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::base::Root;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Pixels,
-    PlatformInput, VisualTestAppContext, Window, px, size,
+    PlatformInput, ScrollDelta, ScrollEvent, VisualTestAppContext, Window, point, px, size,
 };
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::Delivery;
@@ -199,6 +199,21 @@ impl Drawn {
             .map_err(|error| error.to_string())?;
         self.cx.run_until_parked();
         Ok(())
+    }
+
+    /// Scrolls what's under the middle of the window down by `by`, as a wheel would.
+    pub fn scroll(&mut self, by: f32) -> Result<()> {
+        let event = ScrollEvent {
+            position: point(px(1000.), px(600.)),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-by))),
+            ..ScrollEvent::default()
+        };
+        (self.cx)
+            .update_window(self.window, |_, window, cx| {
+                window.dispatch_event(PlatformInput::Scroll(event), cx);
+            })
+            .map_err(|error| error.to_string())?;
+        self.draw()
     }
 
     /// Lets the highlighter's debounced parse land, as it would while the user looks.

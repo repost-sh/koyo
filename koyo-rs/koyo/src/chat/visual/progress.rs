@@ -19,7 +19,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::{Entity, Keystroke, PlatformInput, ScrollDelta, ScrollEvent, point, px};
+use gpui_kit::{Entity, Keystroke};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::progress::{Plan, StepStatus};
 
@@ -139,21 +139,6 @@ fn shot(drawn: &mut Drawn, name: &str) -> Result<PathBuf> {
     drawn.save(name)
 }
 
-/// Scrolls what's under the middle of the window down by `by`, as a wheel would.
-fn scroll(drawn: &mut Drawn, by: f32) -> Result<()> {
-    let event = ScrollEvent {
-        position: point(px(1000.), px(600.)),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-by))),
-        ..ScrollEvent::default()
-    };
-    (drawn.cx)
-        .update_window(drawn.window, |_, window, cx| {
-            window.dispatch_event(PlatformInput::Scroll(event), cx);
-        })
-        .map_err(|error| error.to_string())?;
-    drawn.draw()
-}
-
 pub(super) fn draw() -> Result<Vec<String>> {
     crate::visual::draw_glass_as_fill();
     #[cfg(debug_assertions)]
@@ -213,7 +198,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
         });
     });
     drawn.draw()?;
-    scroll(&mut drawn, 900.)?;
+    drawn.scroll(900.)?;
     saved.push(shot(&mut drawn, "settings-chat-progress.png")?);
     let data = settings::data_dir().ok_or("there's no data folder")?;
     let host = koyo_agent::client::host_dir(&data);
