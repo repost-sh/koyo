@@ -21,7 +21,7 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 use koyo_agent::client::connect_if_running;
-use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
+use koyo_agent::protocol::methods::{ClientKind, Empty, ThreadsWatch};
 use koyo_agent::protocol::wire::HOST_VERSION;
 use koyo_daemon::DaemonDir;
 
@@ -84,7 +84,7 @@ pub(super) fn end_into_update(cx: &mut App) {
 /// `carried`: asked of the host that runs there, starting none. One that doesn't say its
 /// version is left as it is, to the Koyo that opens. Blocks.
 fn meet(dir: &DaemonDir, carried: u32) -> Meeting {
-    let connected = match connect_if_running(dir) {
+    let connected = match connect_if_running(dir, ClientKind::App) {
         Ok(Some(connected)) => connected,
         Ok(None) => return Meeting::CarriesOn,
         Err(error) => {

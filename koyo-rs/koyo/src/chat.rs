@@ -7,6 +7,7 @@ mod asks;
 mod attachments;
 mod catalog;
 pub(crate) mod chosen;
+mod cli;
 mod composer;
 mod connection;
 mod drafts;
@@ -62,6 +63,7 @@ pub use composer::{
     ImplementPlan, OpenModelMenu, RecallPrompt, SkipQuestion, StopTurn, TogglePlan,
 };
 pub use activity::Activity;
+pub use cli::main as cli_chat_main;
 #[cfg(test)]
 pub use activity::Attention;
 pub use sign::Sign;

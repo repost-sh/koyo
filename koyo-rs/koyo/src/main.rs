@@ -13,6 +13,7 @@ mod chat;
 mod chat_backdrop;
 mod checkout;
 mod checkouts;
+mod cli_chat;
 mod control;
 mod delete_worktree;
 mod devices;
@@ -318,6 +319,9 @@ fn run_subcommand() -> Option<ExitCode> {
                 accounts::antigravity_statusline_main(may)
             }))
         }
+        Some(cli_chat::CLI_CHAT) => Some(blocking::at_launch("a CLI chat", |may| {
+            chat::cli_chat_main(args, may)
+        })),
         Some(updates::INSTALL_UPDATE) => Some(blocking::at_launch("the update's installer", |may| {
             logs::init();
             updates::main(args, may)

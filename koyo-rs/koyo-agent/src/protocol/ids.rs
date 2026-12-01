@@ -38,6 +38,13 @@ impl CliChatId {
     pub fn fresh() -> CliChatId {
         CliChatId(uuid::Uuid::now_v7().to_string())
     }
+
+    /// `text` as a chat's id, when it's one as `fresh` writes them: a UUID in lowercase, its
+    /// five groups dashed.
+    pub fn parse(text: &str) -> Option<CliChatId> {
+        let id = uuid::Uuid::try_parse(text).ok()?;
+        (id.to_string() == text).then(|| CliChatId(text.to_owned()))
+    }
 }
 
 impl MessageId {

@@ -169,6 +169,15 @@ impl Client {
 
     /// Asks the host for `M` and waits for the answer.
     pub fn request<M: Method>(&self, params: &M::Params) -> Result<M::Result, ClientError> {
+        self.request_within::<M>(params, REQUEST_TIMEOUT)
+    }
+
+    /// Asks the host for `M` and waits `timeout` at most for the answer.
+    pub fn request_within<M: Method>(
+        &self,
+        params: &M::Params,
+        timeout: Duration,
+    ) -> Result<M::Result, ClientError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let line = wire::request_line::<M>(id, params)?;
         if line.len() > MAX_LINE_BYTES {
@@ -185,7 +194,7 @@ impl Client {
             self.close();
             return Err(error.into());
         }
-        match rx.recv_timeout(REQUEST_TIMEOUT) {
+        match rx.recv_timeout(timeout) {
             Ok(Ok(result)) => Ok(serde_json::from_str(result.get())?),
             Ok(Err(error)) => Err(ClientError::Host(error)),
             Err(RecvTimeoutError::Timeout) => {
@@ -257,13 +266,16 @@ fn read_loop(stream: UnixStream, waiting: &Waiting, events: &Sender<Event>) {
     waiting.replies.lock().clear();
 }
 
-/// Says hello to the host in `dir` if one listens there, starting none: `None` when none does.
-/// The hello says whom it met, of whatever version. Blocks like `Client::request`.
-pub fn connect_if_running(dir: &DaemonDir) -> Result<Option<Connected>, ClientError> {
+/// Says hello as `kind` to the host in `dir` if one listens there, starting none: `None` when
+/// none does. The hello says whom it met, of whatever version. Blocks like `Client::request`.
+pub fn connect_if_running(
+    dir: &DaemonDir,
+    kind: ClientKind,
+) -> Result<Option<Connected>, ClientError> {
     let Ok(stream) = koyo_daemon::connect(&dir.socket()) else {
         return Ok(None);
     };
-    Client::over(stream, ClientKind::App).map(Some)
+    Client::over(stream, kind).map(Some)
 }
 
 /// Asks the host in `dir` for `M` if one listens there, starting none: `None` when none does,
@@ -272,7 +284,7 @@ pub fn request_if_running<M: Method>(
     dir: &DaemonDir,
     params: &M::Params,
 ) -> Result<Option<M::Result>, ClientError> {
-    let Some(connected) = connect_if_running(dir)? else {
+    let Some(connected) = connect_if_running(dir, ClientKind::App)? else {
         return Ok(None);
     };
     connected.client.request::<M>(params).map(Some)

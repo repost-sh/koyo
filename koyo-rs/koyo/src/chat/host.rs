@@ -90,7 +90,7 @@ pub(super) fn agent_client() -> Option<Arc<AgentClient>> {
 
 /// The host's executable: where `KOYO_AGENT_HOST` says, beside the app's own in a bundle, or
 /// where `script/agent-host` builds it in the checkout.
-fn host_program() -> Option<PathBuf> {
+pub(super) fn host_program() -> Option<PathBuf> {
     if let Some(program) = std::env::var_os("KOYO_AGENT_HOST") {
         return Some(program.into());
     }
