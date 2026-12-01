@@ -11,7 +11,7 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
 use koyo_agent::protocol::model::ThreadSummary;
 
-use super::{Chats, Connection, FIRST_WAIT};
+use super::{Chats, ChatsEvent, Connection, FIRST_WAIT};
 
 /// The longest wait between attempts to reach the host.
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
@@ -79,6 +79,7 @@ impl Chats {
             Ok(summaries) => summaries,
             Err(ClientError::OtherBuild) => {
                 self.connection = Connection::OtherBuild;
+                cx.emit(ChatsEvent::Unreached);
                 cx.notify();
                 return false;
             }
@@ -111,6 +112,7 @@ impl Chats {
     fn failed(&mut self, error: &ClientError, cx: &mut Context<Self>) {
         log::warn!("can't reach the agent host: {error}");
         self.connection = Connection::Failed(error.to_string().into());
+        cx.emit(ChatsEvent::Unreached);
         cx.notify();
     }
 }

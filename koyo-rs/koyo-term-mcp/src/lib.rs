@@ -26,11 +26,12 @@ use std::process::ExitCode;
 
 use koyo_app_control::Endpoint;
 use koyo_term_control::catalog::Scope;
-use koyo_term_control::{DaemonCommand, TermDir};
+use koyo_term_control::{CliChat, DaemonCommand, TermDir};
 
 pub use backend::{Backend, Connect, NoticeSink};
 pub use launch::{LAUNCH_WAIT, Launcher, Spawner};
 pub use server::{Server, serve};
+use server::NoTools;
 pub use socket::socket_backend;
 
 /// What the server needs to reach the daemon, and who its client is.
@@ -49,7 +50,7 @@ pub struct Config {
     pub client: Option<String>,
 }
 
-const USAGE: &str = "usage: koyo mcp [--scopes terminal.read,terminal.write,...] [--client NAME]
+const USAGE: &str = "usage: koyo mcp [--scopes terminal.read,terminal.write,...] [--client NAME] [--chat]
 
 Serves Koyo as an MCP server over stdio: the running app's projects, worktrees, tabs,
 panes, files, browser pages and settings, through its control socket, and the terminals of
@@ -58,13 +59,18 @@ the worktree it runs in. app_launch starts the app when it isn't running.
           terminal.manage; terminal.destructive also closes terminals whose program still
           runs). The app decides what the client may do in it.
 --client  the name to call the app and the daemon as, instead of the one the MCP client
-          gives in initialize";
+          gives in initialize
+--chat    serve only the CLI of a chat Koyo runs in a terminal (KOYO_CLI_CHAT is set), and
+          any other client a server with no tools: for a CLI that Koyo is installed in for
+          all its sessions, as its chats' alone";
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq)]
 struct Options {
     grants: Vec<Scope>,
     client: Option<String>,
+    /// Whether only a chat's CLI is served Koyo.
+    chat: bool,
 }
 
 /// Reads the arguments after `mcp`; `None` when they ask for the usage.
@@ -72,6 +78,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
     let mut options = Options {
         grants: Scope::AGENT.to_vec(),
         client: None,
+        chat: false,
     };
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -83,6 +90,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
                 Some(name) => options.client = Some(name),
                 None => return Err("--client needs a name".to_owned()),
             },
+            "--chat" => options.chat = true,
             "-h" | "--help" => return Ok(None),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -121,8 +129,14 @@ pub fn main(args: impl Iterator<Item = String>, daemon: DaemonCommand) -> ExitCo
         Ok(runtime) => runtime,
         Err(error) => return fail(&format!("couldn't start: {error}")),
     };
-    let server = Server::new(config, &socket_backend(endpoint), Some(launcher));
-    match runtime.block_on(serve(server, rmcp::transport::stdio())) {
+    let of_a_chat = std::env::var_os(CliChat::ENV).is_some();
+    let served = if options.chat && !of_a_chat {
+        runtime.block_on(serve(NoTools, rmcp::transport::stdio()))
+    } else {
+        let server = Server::new(config, &socket_backend(endpoint), Some(launcher));
+        runtime.block_on(serve(server, rmcp::transport::stdio()))
+    };
+    match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&error),
     }
@@ -163,8 +177,10 @@ mod tests {
             Some(Options {
                 grants: vec![Scope::Read],
                 client: Some("night-shift".to_owned()),
+                chat: false,
             })
         );
+        assert!(read(&["--chat"]).unwrap().unwrap().chat);
         assert_eq!(read(&[]).unwrap().unwrap().client, None);
         assert!(read(&["--client"]).is_err());
         assert!(read(&["--client", " "]).is_err());

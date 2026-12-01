@@ -85,9 +85,27 @@ impl Server {
     }
 }
 
+/// Koyo's server for a client it has nothing for: no tools, prompts or resources. A CLI Koyo
+/// is installed in for its chats starts the server in every session, and one that isn't a
+/// chat's is served this (`koyo mcp --chat`).
+pub(crate) struct NoTools;
+
+impl ServerHandler for NoTools {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(implementation())
+    }
+}
+
+/// Who the server says it is.
+fn implementation() -> Implementation {
+    Implementation::new("koyo", env!("CARGO_PKG_VERSION")).with_title("Koyo")
+}
+
 /// Serves `server` on `transport` until the client goes.
-pub async fn serve<T, E, A>(server: Server, transport: T) -> Result<(), String>
+pub async fn serve<S, T, E, A>(server: S, transport: T) -> Result<(), String>
 where
+    S: ServerHandler,
     T: IntoTransport<RoleServer, E, A>,
     E: std::error::Error + Send + Sync + 'static,
 {
@@ -192,9 +210,7 @@ impl ServerHandler for Server {
             .enable_resources_list_changed()
             .build();
         ServerConfig::new(capabilities)
-            .with_server_info(
-                Implementation::new("koyo", env!("CARGO_PKG_VERSION")).with_title("Koyo"),
-            )
+            .with_server_info(implementation())
             .with_instructions(INSTRUCTIONS)
     }
 

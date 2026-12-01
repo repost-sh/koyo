@@ -47,8 +47,7 @@ use koyo_agent::protocol::cli::{CliChatSummary, ForgetParams};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::{CliChatId, RequestId, RunId, ThreadId};
 use koyo_agent::protocol::methods::{
-    CliForget,
-    Catalog, Delivery, Empty, HistoryParams, Method, OpenParams, ProviderStatus, RequestsRespond,
+    Catalog, CliForget, Delivery, Empty, HistoryParams, Method, OpenParams, ProviderStatus, RequestsRespond,
     RespondParams, Rows, SendParams, Sent, StopParams, TabParams, ThreadParams, ThreadsClose,
     ThreadsHistory, ThreadsOpen, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
@@ -99,6 +98,9 @@ pub enum ChatsEvent {
     Summaries,
     /// What the host says of the providers changed: the pages that show it follow.
     Providers,
+    /// The host can't be reached for now, or is another build's: what waited to hear it was
+    /// reached goes on without it.
+    Unreached,
     /// A thread was deleted: its tabs go.
     Removed(ThreadId),
     /// A person who isn't looking should hear what a chat says.
@@ -198,6 +200,11 @@ impl Chats {
         self.connection = Connection::Idle;
         self.told_config = None;
         self.tell_config(cx);
+    }
+
+    /// Whether the host is being reached: it has the app's settings once it is, and not yet.
+    pub(crate) fn reaching(&self) -> bool {
+        self.connection == Connection::Connecting
     }
 
     pub fn connection(&self) -> &Connection {

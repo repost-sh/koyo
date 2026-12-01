@@ -2,11 +2,25 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import { errorMessage, log } from "../../log";
 import type { Mode } from "../../protocol/model";
-import { cliMode, type CliReport, type Koyo, NOTHING_REPORTED, ownArgs, reporter } from "../cli";
+import type { CliBin } from "../acp/provider";
+import {
+  CHAT_ENV,
+  type CliChat,
+  cliMode,
+  type CliReport,
+  HOOK_SECONDS,
+  type Koyo,
+  NOTHING_REPORTED,
+  ownArgs,
+  reporter,
+  shellQuoted,
+} from "../cli";
 import type { Config } from "../provider";
 import { type Env, homeOf } from "../shared/environment";
 import { keepFile, readText, settingsJson } from "../shared/files";
+import { KOYO_TOOLS_PROMPT } from "../shared/prompts";
 
 /**
  * What `agy` reports by: its `title` command, run with the session's state as it changes.
@@ -20,6 +34,20 @@ const TITLE = "title";
 const TITLE_PASSED = "title-passed";
 /** The most of a title that's kept. */
 const TITLE_LENGTH = 200;
+/** What Koyo's plugin is called among `agy`'s, and its MCP server and its hooks in it. */
+const PLUGIN = "koyo";
+/** What `agy` calls the plugin's MCP server: the plugin's name, then the server's. */
+const SERVER = `${PLUGIN}_${PLUGIN}`;
+/**
+ * Which of `agy`'s MCP servers is the chat's Koyo. The person may have Koyo's server in
+ * their own `agy` configuration too, called koyo, which reaches Koyo as a client from outside
+ * and not as the chat's agent: without this, the instructions' "koyo MCP server" is that one.
+ */
+const WHICH_SERVER = `In this chat, Koyo's MCP server is the one listed as ${SERVER}, from Koyo's `
+  + `plugin. Where what follows names a tool mcp__koyo__<tool>, call <tool> on ${SERVER}, and `
+  + "on no other server, one named koyo included.";
+/** The hook `agy` runs as a conversation starts, which the plugin has report to the host. */
+const SESSION_START = "SessionStart";
 
 /** The settings of the one session, as `--settings` reads them, in Antigravity's `folder`. */
 function sessionSettings(folder: string): string {
@@ -77,18 +105,147 @@ function modeArgs(mode: Mode | null): string[] {
 }
 
 /**
- * Writes the session settings `antigravityCliArgs` names, for an `agy` that `koyo` started: its
- * `title` command is Koyo's reporter, with the person's own `title` command after it when
- * their settings have one. They're the session's alone: the person's settings file is read,
- * never written.
+ * Writes the session settings `antigravityCliArgs` names, for the `agy` at `bin` that
+ * `chat`'s Koyo starts: its `title` command is Koyo's reporter, with the person's own `title`
+ * command after it when their settings have one. They're the session's alone: the person's
+ * settings file is read, never written. Koyo's plugin, if `agy` has it, is brought up to this
+ * Koyo: another Koyo, or this one from elsewhere, may have installed it.
  */
-export async function writeAntigravityFiles(folder: string, koyo: Koyo, env: Env): Promise<void> {
+export async function prepareAntigravity(chat: CliChat, bin: CliBin): Promise<void> {
+  await Promise.all([writeSessionSettings(chat, bin.env), keepPlugin(chat, bin)]);
+}
+
+async function writeSessionSettings(chat: CliChat, env: Env): Promise<void> {
   const own = await ownTitle(env);
   const command = own === null
-    ? reporter(koyo, "antigravity", TITLE)
-    : `${reporter(koyo, "antigravity", TITLE_PASSED)} | ${own}`;
+    ? reporter(chat.koyo, "antigravity", TITLE)
+    : `${reporter(chat.koyo, "antigravity", TITLE_PASSED)} | ${own}`;
   const settings = { title: { type: "command", command } };
-  await keepFile(sessionSettings(folder), settingsJson(settings));
+  await keepFile(sessionSettings(chat.files), settingsJson(settings));
+}
+
+async function keepPlugin(chat: CliChat, bin: CliBin): Promise<void> {
+  const has = await installed(bin);
+  if (has !== null && await differs(has.path, chat.koyo)) {
+    await installPlugin(chat.koyo, chat.files, bin);
+  }
+}
+
+/**
+ * The hook command that reports `event` to the host from a chat's `agy`, and from any other
+ * answers `agy` with nothing, without starting Koyo: the shell sees whose session it is.
+ */
+function chatHook(koyo: Koyo, event: string): string {
+  const report = `exec ${reporter(koyo, "antigravity", event)}`;
+  const script = `if [ -n "\${${CHAT_ENV}-}" ]; then ${report}; else printf '{}\\n'; fi`;
+  return `/bin/sh -c ${shellQuoted(script)}`;
+}
+
+/**
+ * Koyo's plugin for `agy`, as the files of its folder. `agy` takes no MCP server and no
+ * instructions for one session, only from a plugin, which it loads in every session, so the
+ * plugin does nothing in one that isn't a chat of Koyo's: its MCP server serves Koyo's tools
+ * to a chat's `agy` alone (`koyo mcp --chat`), and its hook tells the host of each
+ * conversation that starts in a chat, which answers with what Koyo adds to its instructions.
+ */
+function pluginFiles(koyo: Koyo): Record<string, string> {
+  const manifest = {
+    name: PLUGIN,
+    displayName: "Koyo",
+    version: "1.0.0",
+    description: "Koyo's tools and instructions, for the chats Koyo runs in agy.",
+  };
+  const server = {
+    command: koyo.program,
+    args: ["mcp", "--chat"],
+    env: { KOYO_DATA_DIR: koyo.dataDir },
+  };
+  const hook = {
+    type: "command",
+    command: chatHook(koyo, SESSION_START),
+    timeout: HOOK_SECONDS,
+  };
+  return {
+    "plugin.json": settingsJson(manifest),
+    "mcp_config.json": settingsJson({ mcpServers: { [PLUGIN]: server } }),
+    "hooks.json": settingsJson({ [PLUGIN]: { enabled: true, [SESSION_START]: [hook] } }),
+  };
+}
+
+/** What `agy plugin list --json` says of each plugin, of what Koyo reads. */
+const Plugins = z.array(z.object({ name: z.string(), enabled: z.boolean(), path: z.string() }));
+type Plugin = z.infer<typeof Plugins>[number];
+
+/** Koyo's plugin as the `agy` at `bin` lists it, if it has it. */
+async function plugin(bin: CliBin): Promise<Plugin | null> {
+  const listed: unknown = JSON.parse(await bin.run(["plugin", "list", "--json"]));
+  return Plugins.parse(listed).find((one) => one.name === PLUGIN) ?? null;
+}
+
+/**
+ * Koyo's plugin where a chat's status and its start read it: an `agy` whose plugins can't be
+ * listed has none set up, and its chats start all the same.
+ */
+async function installed(bin: CliBin): Promise<Plugin | null> {
+  try {
+    return await plugin(bin);
+  } catch (error) {
+    log.warn("agy's plugins couldn't be listed", errorMessage(error));
+    return null;
+  }
+}
+
+/** Whether the plugin installed in `folder` isn't the one `koyo` has. */
+async function differs(folder: string, koyo: Koyo): Promise<boolean> {
+  const same = await Promise.all(
+    Object.entries(pluginFiles(koyo))
+      .map(async ([name, text]) => await readText(join(folder, name)) === text),
+  );
+  return same.includes(false);
+}
+
+/** Installs the plugin as `koyo` has it, written in the folder `files`, in place of any before. */
+async function installPlugin(koyo: Koyo, files: string, bin: CliBin): Promise<void> {
+  const folder = join(files, "plugin");
+  await Promise.all(
+    Object.entries(pluginFiles(koyo))
+      .map(async ([name, text]) => {
+        await keepFile(join(folder, name), text);
+      }),
+  );
+  await bin.run(["plugin", "install", folder]);
+}
+
+/** Whether Koyo is set up in the `agy` at `bin`: it has Koyo's plugin, turned on. */
+export async function antigravityIsSetUp(bin: CliBin): Promise<boolean> {
+  return (await installed(bin))?.enabled === true;
+}
+
+/**
+ * Sets Koyo up in the `agy` at `bin`, or takes it out: its plugin, installed and turned on
+ * with `agy`'s own commands, or uninstalled if `agy` has it.
+ */
+export async function setUpAntigravity(
+  on: boolean,
+  koyo: Koyo,
+  files: string,
+  bin: CliBin,
+): Promise<void> {
+  if (on) {
+    await installPlugin(koyo, files, bin);
+    await bin.run(["plugin", "enable", PLUGIN]);
+  } else if (await plugin(bin) !== null) {
+    await bin.run(["plugin", "uninstall", PLUGIN]);
+  }
+}
+
+/**
+ * What Koyo adds to the instructions of a conversation in a chat's `agy`, once it's set up:
+ * which server Koyo's tools are on and how to use them, so nothing while the chat has none.
+ * Koyo's Markdown view isn't the CLI's.
+ */
+export function antigravityCliInstructions(config: Config): string | null {
+  return config.koyoTools === null ? null : `${WHICH_SERVER}\n\n${KOYO_TOOLS_PROMPT}`;
 }
 
 /** What `agy` gives its `title` command, of what says something of the chat. */
@@ -105,12 +262,34 @@ const OwnSettings = z.object({
   title: z.object({ command: z.string().min(1) }).optional(),
 });
 
+/** What `agy` gives the hook of a conversation that starts, of what Koyo reads. */
+const Started = z.object({ conversationId: z.string().min(1).optional() });
+
 /**
- * What `agy`'s `title` command, given `payload`, says of the chat, and what the reporter
- * prints: the conversation's title for `agy` to show, or `payload` as it came for the person's
- * own `title` command to read.
+ * What a conversation that starts in a chat's `agy` says of the chat, and what the plugin's
+ * hook prints for `agy`: Koyo's instructions as a system message of the conversation, while
+ * they're on. `agy` runs the hook for a new conversation only, so one resumed keeps what it
+ * was told, and it keeps a system message through a compaction (measured on 1.5.21).
  */
-export function antigravityReport(event: string, payload: unknown): CliReport {
+function started(payload: unknown, config: Config): CliReport {
+  const words = config.instructions ? antigravityCliInstructions(config) : null;
+  const step = { systemMessage: { systemMessage: words } };
+  const answer = words === null ? {} : { injectSteps: [step] };
+  return {
+    conversation: Started.safeParse(payload).data?.conversationId,
+    output: JSON.stringify(answer),
+  };
+}
+
+/**
+ * What `agy` said of the chat by `event`, given `payload`. Its `title` command says what the
+ * session is doing, and the reporter prints the conversation's title for `agy` to show, or
+ * `payload` as it came for the person's own `title` command to read.
+ */
+export function antigravityReport(event: string, payload: unknown, config: Config): CliReport {
+  if (event === SESSION_START) {
+    return started(payload, config);
+  }
   if (event !== TITLE && event !== TITLE_PASSED) {
     return NOTHING_REPORTED;
   }

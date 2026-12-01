@@ -5,9 +5,12 @@ import type { Env } from "../shared/environment";
 import { koyoSystemPrompt } from "../shared/prompts";
 import {
   antigravityCliArgs,
+  antigravityCliInstructions,
+  antigravityIsSetUp,
   antigravityRefusal,
   antigravityReport,
-  writeAntigravityFiles,
+  prepareAntigravity,
+  setUpAntigravity,
 } from "./cli";
 import {
   antigravityArgs,
@@ -121,10 +124,11 @@ export class AntigravityProvider extends AcpProvider {
       cli: {
         refusal: antigravityRefusal,
         args: antigravityCliArgs,
-        prepare: async (chat, env) => {
-          await writeAntigravityFiles(chat.files, chat.koyo, env);
-        },
+        prepare: prepareAntigravity,
         report: antigravityReport,
+        isSetUp: antigravityIsSetUp,
+        setUp: setUpAntigravity,
+        instructions: antigravityCliInstructions,
       },
     }, deps);
   }

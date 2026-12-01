@@ -4,7 +4,7 @@ import type { CliChatSummary, CliStatus, Launch } from "../protocol/cli";
 import type { CliChatId } from "../protocol/ids";
 import type { Params, Result } from "../protocol/methods";
 import type { ProviderId } from "../protocol/model";
-import { eventLine } from "../protocol/wire";
+import { eventLine, HostError } from "../protocol/wire";
 import { type CliReport, refused } from "../providers/cli";
 import type { Provider } from "../providers/provider";
 import type { CliChatRow, Store } from "../store/store";
@@ -13,6 +13,7 @@ import type { Threads } from "../threads/threads";
 const NEVER_TOLD = "Koyo hasn't told its agent host its settings yet. Open Koyo, then open the "
   + "chat again.";
 const NO_CLI = "This agent has no CLI Koyo runs a chat in: its chats run in Koyo's chat view.";
+const NO_SETUP = "This agent's CLI takes no setup of Koyo's.";
 
 export interface Options {
   readonly store: Store;
@@ -80,6 +81,16 @@ export class CliChats {
       this.#take(params.chat, row, said);
     }
     return { output: said?.output ?? "" };
+  }
+
+  /** Sets Koyo up in a provider's own CLI, or takes it out, for a CLI that takes a setup. */
+  async setup(params: Params<"cli.setup">): Promise<void> {
+    const provider = this.#options.threads.provider(params.provider);
+    if (provider.cli?.setup === undefined) {
+      throw new HostError("bad_request", NO_SETUP);
+    }
+    const koyo = { program: params.koyo, dataDir: params.dataDir };
+    await provider.cli.setup(params.on, koyo, this.#files(provider.id));
   }
 
   /** Chat `chat` can't come back. */

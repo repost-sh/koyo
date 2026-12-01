@@ -150,7 +150,7 @@ export class ClaudeProvider implements Provider {
     const config = this.#config;
     return {
       command: [found.executable, ...claudeArgs(null, config, claudeFiles(files))],
-      tools: true,
+      setup: null,
       instructions: claudeInstructions(config),
     };
   }

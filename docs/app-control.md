@@ -804,6 +804,9 @@ terminal in the window; `terminal_open` keeps revealing a tab as before.
 - **stdio relay**: `koyo mcp` (existing subcommand), now the unified server. Without a
   running app, app tools fail `app_not_running` (with `app_launch` listed); with external
   control off and neither `KOYO_TERMINAL` nor `KOYO_CHAT`, `control_disabled`.
+  With `--chat` it serves only the CLI of a chat Koyo runs in a terminal (`KOYO_CLI_CHAT`
+  is set), and any other client a server with no tools: what a CLI that Koyo is installed
+  in for all its sessions starts, as Antigravity's plugin does (`docs/chat.md` C15).
 - **HTTP**: the app serves rmcp Streamable HTTP at `http://127.0.0.1:6272/mcp` while
   Settings → MCP server is on (off by default; port is a setting). `127.0.0.1` only;
   `Host` must be `127.0.0.1:<port>` or `localhost:<port>`; an `Origin` other than those is

@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::host::host_program;
 use crate::blocking::Blocking;
-use crate::cli_chat::{self, Asked, CHAT_ENV, CliChat};
+use crate::cli_chat::{self, Asked, CliChat};
 
 /// The most of what a CLI gives the reporter that's read, which leaves room for it in a
 /// request's line: past it, the host hears of the event alone.
@@ -116,7 +116,7 @@ fn unanswered(error: &ClientError) -> String {
 /// host, another build's or a slow one hears nothing, as a hook that fails would show in the
 /// CLI, which has nothing to do with it.
 fn report(provider: String, event: String, data_dir: &Path, may: Blocking<'_>) {
-    let Some(chat) = std::env::var_os(CHAT_ENV).and_then(|chat| chat.into_string().ok()) else {
+    let Some(chat) = std::env::var_os(CliChat::ENV).and_then(|chat| chat.into_string().ok()) else {
         return;
     };
     let payload = given(may);

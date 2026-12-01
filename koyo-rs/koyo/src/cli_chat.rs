@@ -15,10 +15,6 @@ use koyo_term_control::{IfExists, OpenRequest, Selector};
 /// The subcommand a chat's terminal runs (`run`), and its CLI runs to report (`report`).
 pub const CLI_CHAT: &str = "cli-chat";
 
-/// The variable `run` gives the CLI it starts: the chat's id, which `report` reads back, as
-/// the CLI hands its environment to the hooks and commands it runs.
-pub const CHAT_ENV: &str = "KOYO_CLI_CHAT";
-
 const RUN: &str = "run";
 const REPORT: &str = "report";
 const DATA_DIR: &str = "--data-dir";
@@ -131,7 +127,7 @@ pub fn environment(
     for name in OF_THE_SHELL {
         environment.remove(std::ffi::OsStr::new(name));
     }
-    environment.insert(CHAT_ENV.into(), chat.id.clone().into());
+    environment.insert(CliChat::ENV.into(), chat.id.clone().into());
     environment
 }
 
@@ -260,7 +256,7 @@ mod tests {
             ("TERM", "xterm-ghostty"),
             ("ANTHROPIC_BASE_URL", "https://gateway.example.com"),
             ("KOYO_TERMINAL", "term_01J0000000000000000000000A"),
-            ("KOYO_CLI_CHAT", ID),
+            (CliChat::ENV, ID),
         ])
         .into_iter()
         .collect();

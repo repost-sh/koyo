@@ -3,7 +3,15 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { opening } from "../../threads/records";
-import { cliMode, type CliReport, type Koyo, NOTHING_REPORTED, ownArgs, reporter } from "../cli";
+import {
+  cliMode,
+  type CliReport,
+  HOOK_SECONDS,
+  type Koyo,
+  NOTHING_REPORTED,
+  ownArgs,
+  reporter,
+} from "../cli";
 import type { Config } from "../provider";
 import { keepFile, settingsJson } from "../shared/files";
 import { KOYO_TOOLS_PROMPT } from "../shared/prompts";
@@ -28,9 +36,6 @@ const HOOKS = [
   "StopFailure",
   "SessionEnd",
 ] as const;
-
-/** How long a hook may take to report, in seconds, so a host that hangs holds no turn up. */
-const HOOK_SECONDS = 5;
 
 /** The files a chat's Claude Code is started with, in Claude's folder among the host's. */
 export interface ClaudeFiles {

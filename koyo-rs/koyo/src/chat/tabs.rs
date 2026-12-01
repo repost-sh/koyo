@@ -20,6 +20,7 @@ use super::{Chats, ChatsEvent};
 use crate::files::Place;
 use crate::model::{ChatPane, Pane, Workspace, chat_title, titles_at_work};
 use crate::native::notifications;
+use crate::settings::SetUpCli;
 use crate::shell::Shell;
 
 /// Shows the chat a person clicked a notification of, or only brings Koyo to the front for a
@@ -78,7 +79,7 @@ impl ChatTabs {
         let chats = cx.new(Chats::new);
         let _followed = cx.subscribe(&chats, |this, _, event, cx| match event {
             ChatsEvent::Summaries => this.follow_chats(cx),
-            ChatsEvent::Providers => cx.notify(),
+            ChatsEvent::Providers | ChatsEvent::Unreached => cx.notify(),
             ChatsEvent::Removed(id) => this.close_chat_tabs(id, cx),
             ChatsEvent::News { id, title, said } => {
                 notifications::post(&notifications::chat(&id.0), title, said);
@@ -190,13 +191,17 @@ impl ChatTabs {
 
 /// Has the window's root hear what a chat hears on its own root, its card's key and its
 /// menu, while the keyboard isn't in the chat: at the window, as after a press on what was
-/// said or another space shown. They go on to the chat the person is in.
+/// said or another space shown. They go on to the chat the person is in. And what the Chat
+/// settings ask of the agent host, which the window's chats reach.
 pub fn heard_at_window(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|shell, action: &ToggleDetails, window, cx| {
         shell.tell_chat(action, window, cx);
     }))
     .on_action(cx.listener(|shell, action: &OpenIn, window, cx| {
         shell.tell_chat(action, window, cx);
+    }))
+    .on_action(cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
+        (shell.chats()).update(cx, |chats, cx| chats.set_up_cli(provider.id(), *on, cx));
     }))
 }
 

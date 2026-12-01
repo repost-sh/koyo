@@ -25,17 +25,40 @@ pub struct CliConfig {
     pub environment: BTreeMap<String, String>,
 }
 
+/// Whether Koyo is set up in a CLI that takes Koyo's tools and instructions only from what's
+/// installed in it (`cli.setup`): a chat in it has them once it's done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Setup {
+    Needed,
+    Done,
+}
+
 /// How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
 /// what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
-/// the CLI's own instructions, whether its instructions are on or off, `None` when the CLI
-/// takes none or Koyo has none for it.
+/// the CLI's own instructions, whether its instructions are on or off, `None` when Koyo has
+/// none for it or isn't set up in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliStatus {
     pub command: Vec<String>,
-    /// Whether the CLI takes Koyo's tools for one chat, so a chat in it has them while they're
-    /// on.
-    pub tools: bool,
+    /// `None` for a CLI that takes Koyo's tools and instructions for one chat, and so needs no
+    /// setup.
+    pub setup: Option<Setup>,
     pub instructions: Option<String>,
+}
+
+/// `cli.setup`: sets Koyo up in a provider's own CLI, or takes it out again. What gives the
+/// CLI's chats Koyo's tools and instructions is installed in the CLI itself, with the CLI's own
+/// command, for every session of it. Asked by the person, in Settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupParams {
+    pub provider: String,
+    pub on: bool,
+    /// The `koyo` the CLI then runs for Koyo's tools and to report.
+    pub koyo: String,
+    /// The data folder that `koyo` serves.
+    pub data_dir: String,
 }
 
 /// `cli.launch`: asked by `koyo cli-chat run` each time the chat's terminal starts its process.

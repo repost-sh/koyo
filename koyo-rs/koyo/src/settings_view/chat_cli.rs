@@ -3,14 +3,15 @@
 //! and the instructions Koyo adds to a chat's, to read and to switch off.
 
 use gpui_kit::{Action, App, SharedString, Window};
+use koyo_agent::protocol::cli::Setup;
 
-use super::components::{MenuButton, SettingRow, SettingsSection};
+use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::field_dialog::{self, Field};
 use super::native_switch::NativeSwitch;
 use crate::providers::{self, KnownProvider};
 use crate::settings::{
-    self, ChatCli, ClearCliText, CliText, chat_harness_menu, cli_effort_label, cli_effort_menu,
-    cli_mode_label, cli_mode_menu, line, unset_or_custom, write_cli_text,
+    self, ChatCli, ClearCliText, CliText, SetUpCli, chat_harness_menu, cli_effort_label,
+    cli_effort_menu, cli_mode_label, cli_mode_menu, line, unset_or_custom, write_cli_text,
 };
 
 /// Opens the dialog that sets what the person writes for a provider's CLI.
@@ -69,10 +70,11 @@ fn cli(provider: KnownProvider, cx: &App) -> Option<SettingsSection> {
     let status = providers::status(provider, cx)?.cli.as_ref()?;
     let chat = settings::get(cx).chat_cli(provider);
     let id = |row: &str| SharedString::from(format!("cli-{}-{row}", provider.id()));
-    let tools = if status.tools {
-        "A chat in it has Koyo's tools while they're on."
-    } else {
-        "A chat in it has none of Koyo's tools: its CLI takes none for one chat."
+    let tools = match status.setup {
+        None | Some(Setup::Done) => "A chat in it has Koyo's tools while they're on.",
+        Some(Setup::Needed) => {
+            "A chat in it has none of Koyo's tools until Koyo is set up in its CLI, below."
+        }
     };
     let section = SettingsSection::new(format!("{} in its own CLI", provider.display_name()))
         .row(
@@ -132,7 +134,39 @@ fn cli(provider: KnownProvider, cx: &App) -> Option<SettingsSection> {
             ),
             &chat,
         ));
-    Some(section)
+    Some(section.rows(status.setup.map(|setup| setup_row(provider, setup, id("setup")))))
+}
+
+/// The row of the setup step of `provider`'s CLI, which takes Koyo's tools and instructions
+/// only from what's installed in it: how it stands, and a button that sets Koyo up or takes
+/// it out.
+fn setup_row(provider: KnownProvider, setup: Setup, id: SharedString) -> SettingRow {
+    let name = provider.display_name();
+    let (stands, button) = match setup {
+        Setup::Needed => (
+            format!(
+                "Not set up: a chat in its CLI has neither Koyo's tools nor its instructions. \
+                 Setting up installs Koyo in {name}'s CLI, with the CLI's own command."
+            ),
+            "Set Up",
+        ),
+        Setup::Done => (
+            format!(
+                "Koyo is installed in {name}'s CLI: a chat in it has Koyo's tools while they're \
+                 on, and Koyo's instructions. Remove takes it out."
+            ),
+            "Remove",
+        ),
+    };
+    let on = setup == Setup::Needed;
+    SettingRow::new("Koyo in its CLI")
+        .description(format!(
+            "{stands} It's there in every session of its CLI, and does nothing in one that \
+             isn't a chat of Koyo's."
+        ))
+        .control(PillButton::new(id, button).on_click(move |_, window, cx| {
+            window.dispatch_action(Box::new(SetUpCli(provider, on)), cx);
+        }))
 }
 
 /// Koyo's instructions: their switch, and their words on each of the providers `shown`, in
@@ -253,12 +287,17 @@ mod tests {
         assert_eq!(titles(cx), [["Add Koyo's instructions"]]);
         let cli = CliStatus {
             command: vec!["/bin/claude".into(), "--plugin-dir".into(), "/host/plugin".into()],
-            tools: true,
+            setup: None,
             instructions: Some("Koyo's own tools drive the window.".into()),
+        };
+        let agy = CliStatus {
+            command: vec!["/bin/agy".into()],
+            setup: Some(Setup::Needed),
+            instructions: None,
         };
         let statuses = vec![
             said(KnownProvider::Claude, Some(cli)),
-            said(KnownProvider::Antigravity, None),
+            said(KnownProvider::Antigravity, Some(agy)),
             said(KnownProvider::Gemini, None),
         ];
         cx.update(|cx| providers::statuses_heard(statuses, cx));
@@ -277,6 +316,7 @@ mod tests {
             "In Claude Code's own CLI",
             "In Koyo's chat on Google Antigravity",
         ];
-        assert_eq!(titles(cx), [rows.to_vec(), instructions.to_vec()]);
+        let with_setup = [rows.as_slice(), &["Koyo in its CLI"]].concat();
+        assert_eq!(titles(cx), [rows.to_vec(), with_setup, instructions.to_vec()]);
     }
 }

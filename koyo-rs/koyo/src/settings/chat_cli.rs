@@ -127,6 +127,12 @@ pub struct SetCliEffort(pub KnownProvider, pub Option<Effort>);
 #[action(namespace = settings, no_json)]
 pub struct SetCliMode(pub KnownProvider, pub Option<Mode>);
 
+/// Sets Koyo up in a provider's own CLI, or takes it out, from the Chat settings' button. The
+/// window's chats ask the agent host, which the settings can't reach.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = settings, no_json)]
+pub struct SetUpCli(pub KnownProvider, pub bool);
+
 /// Clears what the person wrote for a provider's CLI, leaving it as it comes.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]

@@ -115,6 +115,10 @@ export function handlers(host: Host): Handlers<Client> {
     },
     "cli.launch": async (params) => await cli.launch(params),
     "cli.report": (params) => cli.report(params),
+    "cli.setup": async (params) => {
+      await cli.setup(params);
+      return {};
+    },
     "cli.forget": ({ chat }) => {
       cli.forget(chat);
       return {};

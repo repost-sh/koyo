@@ -280,11 +280,21 @@ describe("forgetting a chat", () => {
   });
 });
 
+describe("setting Koyo up in a provider's CLI", () => {
+  test("is refused for a CLI that takes Koyo's tools for one chat, and so takes no setup",
+    async () => {
+      const { client } = await started(scratch());
+      const asked = { provider: "fake", on: true, koyo: LAUNCH.koyo, dataDir: LAUNCH.dataDir };
+      expect(await ask(client, "cli.setup", asked))
+        .toMatchObject({ error: { code: "bad_request" } });
+    });
+});
+
 describe("a provider's status", () => {
   test("says how its chats run in its own CLI", async () => {
     const { client } = await started(scratch());
     expect(await ask(client, "providers.status", { refresh: false })).toMatchObject([
-      { provider: "fake", instructions: null, cli: { command: ["/bin/sh"], tools: false } },
+      { provider: "fake", instructions: null, cli: { command: ["/bin/sh"], setup: null } },
     ]);
   });
 });

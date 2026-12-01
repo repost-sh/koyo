@@ -190,7 +190,7 @@ async function readVersion(path: string, env: Env): Promise<string | null> {
  * What a program prints on stdout when it ends well, within `timeoutMs`. It runs in a process
  * group of its own, with nothing on stdin, so a timeout ends it and whatever it started.
  */
-async function output(
+export async function output(
   command: string,
   args: readonly string[],
   run: { readonly env: NodeJS.ProcessEnv | Env; readonly timeoutMs: number },

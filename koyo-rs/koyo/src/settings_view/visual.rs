@@ -17,7 +17,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use gpui_kit::Action;
-use koyo_agent::protocol::cli::CliStatus;
+use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::{ProviderCapabilities, ProviderState, ProviderStatus};
 
 use super::SettingsPage;
@@ -194,7 +194,7 @@ fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> 
 }
 
 /// The Chat page from its top to its end, with what a host says of Claude Code, whose CLI
-/// takes Koyo's tools and instructions, and of Antigravity, whose CLI takes neither. The
+/// takes Koyo's tools and instructions, and of Antigravity, whose CLI Koyo isn't set up in. The
 /// launch command is as long as the host's, which names each of Koyo's tools.
 fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let tools = ["app_status", "project_list", "worktree_list", "tab_list", "chat_list"];
@@ -218,7 +218,7 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
             "--plugin-dir".to_owned(),
             "/Users/person/Library/Koyo/agents/cli/claude/plugin".to_owned(),
         ],
-        tools: true,
+        setup: None,
         instructions: Some(in_cli.to_owned()),
     };
     let antigravity = CliStatus {
@@ -227,7 +227,7 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
             "--settings".to_owned(),
             "/Users/person/Library/Koyo/agents/cli/antigravity/settings.json".to_owned(),
         ],
-        tools: false,
+        setup: Some(Setup::Needed),
         instructions: None,
     };
     let statuses = vec![

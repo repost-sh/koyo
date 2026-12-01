@@ -1,0 +1,16 @@
+{
+  "request": {
+    "id": 28,
+    "method": "cli.setup",
+    "params": {
+      "provider": "antigravity",
+      "on": true,
+      "koyo": "/Applications/Koyo.app/Contents/MacOS/koyo",
+      "dataDir": "/Users/dev/Library/Application Support/Koyo"
+    }
+  },
+  "response": {
+    "id": 28,
+    "result": {}
+  }
+}

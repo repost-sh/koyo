@@ -271,7 +271,7 @@ impl Shell {
         let source = if let Some(source) = self.terminals.sources.get(&id) {
             source.clone()
         } else {
-            let source = self.chat_source(id)?;
+            let source = self.chat_source(id, cx)?;
             self.terminals.sources.insert(id, source.clone());
             source
         };

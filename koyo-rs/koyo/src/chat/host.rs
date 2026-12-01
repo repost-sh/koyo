@@ -1,15 +1,16 @@
-//! Finding the agent host, a client for it, what it's told of Koyo's settings, and the loop over
-//! what it says.
+//! Finding the agent host, a client for it, what it's told of Koyo's settings and asked to set
+//! up of Koyo in a provider's CLI, and the loop over what it says.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use gpui_kit::{Context, Task};
+use gpui_kit::{AppContext as _, Context, Task};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client;
-use koyo_agent::protocol::methods::Config;
+use koyo_agent::protocol::cli::SetupParams;
+use koyo_agent::protocol::methods::{CliSetup, Config};
 
 use super::Chats;
 use crate::settings;
@@ -70,6 +71,34 @@ impl Chats {
                 let _ = chats.update(cx, Chats::refresh_catalogs);
             }
             Err(error) => log::warn!("telling the host its settings: {error}"),
+        })
+        .detach();
+    }
+
+    /// Sets Koyo up in `provider`'s own CLI, or takes it out (`on` false), as this Koyo has it,
+    /// and asks the host how its providers stand once that's done, for the page that asked. It
+    /// waits its turn behind nothing, and nothing behind it: the provider's own command may take
+    /// a while, and the request says all the host needs.
+    pub(crate) fn set_up_cli(&mut self, provider: &str, on: bool, cx: &mut Context<Self>) {
+        let (Some(client), Ok(koyo), Some(data)) = (
+            self.client.clone(),
+            std::env::current_exe(),
+            settings::data_dir(),
+        ) else {
+            return;
+        };
+        let params = SetupParams {
+            provider: provider.to_owned(),
+            on,
+            koyo: koyo.to_string_lossy().into_owned(),
+            data_dir: data.to_string_lossy().into_owned(),
+        };
+        let asked = cx.background_spawn(async move { client.request::<CliSetup>(&params) });
+        cx.spawn(async move |chats, cx| {
+            if let Err(error) = asked.await {
+                log::warn!("setting Koyo up in a provider's CLI: {error}");
+            }
+            chats.update(cx, |chats, cx| chats.ask_for_provider(false, cx)).ok();
         })
         .detach();
     }

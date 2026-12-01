@@ -48,7 +48,21 @@ export interface ProviderCli {
   readonly launch: (chat: CliChat) => Promise<Launch>;
   /** What its `event`, with the `payload` it gave the reporter, says of the chat. */
   readonly report: (event: string, payload: unknown) => CliReport;
+  /**
+   * Sets Koyo up in the CLI itself as `koyo` has it, from the folder `files`, or takes it out
+   * (`on` false): for a CLI whose chats have Koyo's tools only so (`CliStatus.setup`).
+   */
+  readonly setup?: (on: boolean, koyo: Koyo, files: string) => Promise<void>;
 }
+
+/**
+ * The variable that holds a chat's id in the environment of its CLI (`koyo cli-chat run` sets
+ * it), which the CLI hands to the hooks and servers it starts.
+ */
+export const CHAT_ENV = "KOYO_CLI_CHAT";
+
+/** How long a CLI's hook may take to report, in seconds, so a host that hangs holds no turn up. */
+export const HOOK_SECONDS = 5;
 
 /** What's said of a chat by something that says nothing of it. */
 export const NOTHING_REPORTED: CliReport = { output: "" };

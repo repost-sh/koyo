@@ -212,7 +212,7 @@ describe("what Claude Code's CLI is, for the settings", () => {
         "--permission-mode",
         "auto",
       ],
-      tools: true,
+      setup: null,
       instructions: KOYO_TOOLS_PROMPT,
     });
     expect(existsSync(join(files, "plugin"))).toBe(false);

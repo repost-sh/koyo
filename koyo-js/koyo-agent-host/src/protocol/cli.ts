@@ -19,15 +19,22 @@ export const CliConfig = z.object({
 export type CliConfig = z.infer<typeof CliConfig>;
 
 /**
+ * Whether Koyo is set up in a CLI that takes Koyo's tools and instructions only from what's
+ * installed in it (`cli.setup`): a chat in it has them once it's `done`.
+ */
+export const CliSetup = z.enum(["needed", "done"]);
+export type CliSetup = z.infer<typeof CliSetup>;
+
+/**
  * How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
  * what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
- * the CLI's own instructions, whether its instructions are on or off, `null` when the CLI takes
- * none or Koyo has none for it.
+ * the CLI's own instructions, whether its instructions are on or off, `null` when Koyo has none
+ * for it or isn't set up in it. `setup` is `null` for a CLI that takes Koyo's tools and
+ * instructions for one chat, and so needs no setup.
  */
 export const CliStatus = z.object({
   command: z.array(z.string()),
-  /** Whether the CLI takes Koyo's tools for one chat, so a chat in it has them while they're on. */
-  tools: z.boolean(),
+  setup: CliSetup.nullable(),
   instructions: z.string().nullable(),
 });
 export type CliStatus = z.infer<typeof CliStatus>;
@@ -90,6 +97,21 @@ export const cliMethods = {
       payload: z.json(),
     }),
     result: z.object({ output: z.string() }),
+  },
+  /**
+   * Sets Koyo up in `provider`'s own CLI, or takes it out again (`on` false): what gives the
+   * CLI's chats Koyo's tools and instructions is installed in the CLI itself, with the CLI's
+   * own command, for every session of it. `koyo` is the program the CLI then runs for Koyo's
+   * tools and to report, `dataDir` the data folder it serves. Asked by the person, in Settings.
+   */
+  "cli.setup": {
+    params: z.object({
+      provider: ProviderId,
+      on: z.boolean(),
+      koyo: z.string().min(1),
+      dataDir: z.string().min(1),
+    }),
+    result: z.object({}),
   },
   /** Chat `chat` can't come back: the host forgets which conversation it was in. */
   "cli.forget": { params: z.object({ chat: CliChatId }), result: z.object({}) },

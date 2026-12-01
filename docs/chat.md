@@ -305,7 +305,27 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   while those are on too, `--plugin-dir` with a plugin whose hooks report, and `--resume
   <conversation>` once the chat is in one. Antigravity gets `--settings` with a `title`
   command that reports, and `--conversation <id>`. The files are the host's, written at each
-  start; nothing is written into the person's own Claude or Antigravity configuration.
+  start; nothing is written into the person's own Claude or Antigravity configuration, but
+  for Antigravity's setup step, which the person asks for.
+- **Antigravity's setup step.** `agy` takes no MCP server and no instructions for one
+  session, only from what's installed in it. So Koyo's tools and instructions reach a chat in
+  `agy` through a plugin, `koyo`, that Settings → Chat installs and removes with `agy`'s own
+  commands (`agy plugin install`, `uninstall`; `cli.setup`). `agy` loads a plugin in every
+  session, so the plugin does nothing in one that isn't a chat of Koyo's, as Orca's hooks do
+  nothing outside Orca: both of its parts look for `KOYO_CLI_CHAT`, which only a chat's
+  terminal sets.
+  - Its MCP server is `koyo mcp --chat`: Koyo's tools for a chat's `agy`, a server with no
+    tools for any other.
+  - Its `SessionStart` hook is a shell line that, in a chat, runs Koyo's reporter, and
+    elsewhere answers `agy` with nothing without starting Koyo. The host answers a chat's
+    with Koyo's instructions as a system message of the conversation, while instructions and
+    Koyo tools are on, and takes the conversation's id. `agy` runs the hook for a new
+    conversation only, and keeps a system message through `/compact` (measured, 1.5.21:
+    an instruction never mentioned in the conversation was still followed after it). `agy`
+    has no hook for a compaction, so nothing is said again after one.
+  - `providers.status` says whether it's set up (`cli.setup: "needed" | "done"`): the plugin
+    is installed and turned on. A chat's start brings an installed plugin up to the Koyo
+    that starts it, as another build, or this one from elsewhere, may have installed it.
 - **The CLI reports.** Its hooks run `koyo cli-chat report <provider> <event> --data-dir
   <dir>`, which passes what the CLI gave it to the host (`cli.report`). The provider's driver
   turns each into the chat's state (`idle`, `working`, `needs_you`, `ended`), its
@@ -333,9 +353,12 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
 
 Known limits (2026-12-01), each named by what's missing:
 
-- An Antigravity CLI chat has neither Koyo's tools nor its instructions: `agy` 1.5.21 takes
-  no MCP server and no instructions for one session (`--settings` refuses `mcpServers`; its
-  MCP configuration is global or the workspace's). Settings says so on the provider's row.
+- An Antigravity CLI chat has neither Koyo's tools nor its instructions until the person
+  runs its setup step: `agy` 1.5.21 takes neither for one session (`--settings` refuses
+  `mcpServers`). Settings says so on the provider's row. Once set up, the plugin is listed
+  in every `agy` session, where it does nothing outside Koyo's chats.
+- Two builds of Koyo share the one plugin: each chat's start points it at the Koyo that
+  starts it, so chats of two builds at once take turns.
 - An Antigravity CLI chat is refused while an isolated Antigravity profile is active: only
   `agy acp` takes `--gemini-dir`.
 - A CLI chat's agent isn't offered Koyo's progress tool (5.5): the plan card is the chat
@@ -349,8 +372,13 @@ Known limits (2026-12-01), each named by what's missing:
 
 Rejected: typing the command into a shell, as Orca does (the launch would be the shell's
 history, and a restored terminal would be a shell, not the chat); hooks and skills written
-into the person's own configuration, as Orca does (Koyo's reach should end with the chat);
-a second terminal system for chats (the daemon's stamp is all a chat needs of it).
+into the person's own configuration without their asking, or by editing their files, as
+Orca does (Claude Code takes all of Koyo for one launch, and `agy` takes it as a plugin the
+person installs and removes); Koyo's instructions for `agy` as a rules file (always on, in
+every session, and deaf to the instructions switch); saying the instructions again before
+every model call to cover a compaction `agy` gives no event for (a hook on every call, and
+`agy` keeps them); a second terminal system for chats (the daemon's stamp is all a chat
+needs of it).
 
 ---
 
@@ -485,11 +513,12 @@ config.set  {claudePath, defaultMode, koyoTools, progress, instructions,
 providers.status {refresh: bool} → [ProviderStatus]
             {provider, state: "ready"|"missing"|"signed_out"|"error", executable, version,
              account: {email, plan}, message, instructions,
-             cli: {command, tools, instructions} | null}
+             cli: {command, setup: "needed"|"done"|null, instructions} | null}
             `instructions` is what Koyo adds to a hosted chat's, under the settings as they
             are; `cli` how a chat starts in the provider's own CLI, null while none can:
-            its command line, whether the CLI takes Koyo's tools for one chat, and what
-            Koyo adds to its instructions.
+            its command line, whether Koyo is set up in a CLI that takes its tools and
+            instructions only from what's installed in it (null for one that takes them for
+            one chat), and what Koyo adds to its instructions.
 catalog     {provider: id | null, cwd, commands?: bool} → {models: [Model], commands: [Command],
               defaultMode, defaultModel}
             Model = {id, name, label, runs, efforts, fast, auto} (4.5.9)
@@ -553,6 +582,9 @@ cli.report  {provider, chat, event, payload} → {output}
             what the chat's CLI said of itself, passed on by `koyo cli-chat report` as it
             came: the hook or command that ran, and what the CLI gave it. `output` is what
             the reporter prints for the CLI to read.
+cli.setup   {provider, on, koyo, dataDir} → {}     sets Koyo up in the provider's own CLI,
+                                                   or takes it out: installed in the CLI
+                                                   itself with its own command (C15)
 cli.forget  {chat} → {}                            the chat can't come back: its conversation
                                                    id goes
 ```

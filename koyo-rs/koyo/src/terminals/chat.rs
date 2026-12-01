@@ -89,8 +89,18 @@ impl Shell {
 
 
     /// What opens terminal `id` when it draws a chat's CLI: the chat's one request, in the
-    /// checkout its pane is on. None while the terminal the chat ran in before is still ending.
-    pub(super) fn chat_source(&self, id: u64) -> Option<Source> {
+    /// checkout its pane is on. None while the terminal the chat ran in before is still ending,
+    /// and while the app is reaching its agent host, which the chat's command asks how to start
+    /// its CLI: the host has the person's settings once the app has reached it. A host that
+    /// can't be reached holds nothing up: the command says so in the chat's terminal.
+    pub(super) fn chat_source(&self, id: u64, cx: &mut Context<Self>) -> Option<Source> {
+        let reaching = self.chats().update(cx, |chats, cx| {
+            chats.connect(cx);
+            chats.reaching()
+        });
+        if reaching {
+            return None;
+        }
         let (worktree, pane) = (self.workspace.cli_chats()).find(|(_, chat)| chat.terminal == id)?;
         let chat = &pane.chat;
         if (self.terminals).still_ending(&cli_chat::terminal_name(chat), worktree) {

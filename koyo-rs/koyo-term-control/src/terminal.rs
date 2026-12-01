@@ -263,6 +263,12 @@ pub struct CliChat {
     pub id: String,
 }
 
+impl CliChat {
+    /// The variable that holds a chat's id in the environment of the CLI it runs, which the
+    /// CLI hands to the hooks, commands and servers it starts in turn.
+    pub const ENV: &str = "KOYO_CLI_CHAT";
+}
+
 /// Everything the daemon keeps about a terminal; the registry's row and the wire's summary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalRecord {

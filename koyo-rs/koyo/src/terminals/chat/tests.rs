@@ -1,6 +1,10 @@
+use std::process::Command;
+
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use koyo_agent::agent_client::AgentClient;
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
 use koyo_agent::protocol::ids::CliChatId;
+use koyo_daemon::DaemonDir;
 use koyo_term::Source;
 use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, TerminalRecord};
 
@@ -69,7 +73,8 @@ fn running(shell: &Entity<Shell>, id: u64, handle: &str, chat: &CliChat, cx: &mu
 fn a_chat_in_a_providers_cli_opens_as_the_chats_one_command(cx: &mut TestAppContext) {
     let (_, shell, chat, id) = chatting("cli-chat-opens", cx);
     assert_eq!(chat.provider, "claude");
-    let Some(Source::Open(request)) = shell.read_with(cx, |shell, _| shell.chat_source(id)) else {
+    let source = shell.update(cx, |shell, cx| shell.chat_source(id, cx));
+    let Some(Source::Open(request)) = source else {
         panic!("a chat's terminal opens by a request");
     };
     assert_eq!(request.chat.as_ref(), Some(&chat));
@@ -113,7 +118,8 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
             shell.update(cx, |shell, cx| shell.reopen_closed_tab(window, cx))
         })
         .unwrap();
-    let again = |cx: &mut TestAppContext| shell.read_with(cx, |shell, _| shell.chat_source(id));
+    let again =
+        |cx: &mut TestAppContext| shell.update(cx, |shell, cx| shell.chat_source(id, cx));
     assert!(
         again(cx).is_none(),
         "the terminal that's ending isn't one to attach to"
@@ -227,4 +233,22 @@ fn closing_a_chat_whose_cli_is_at_work_asks_first(cx: &mut TestAppContext) {
     close_shown(window, &shell, cx);
     assert!(cx.has_pending_prompt(), "closing stops what it's at");
     assert_eq!(shell.read_with(cx, |shell, _| shell.workspace.cli_chats().count()), 1);
+}
+
+#[gpui_kit::test]
+fn a_chats_cli_waits_for_the_host_to_be_reached_and_no_longer_than_that(cx: &mut TestAppContext) {
+    let (_, shell, _, id) = chatting("cli-chat-waits", cx);
+    let root = repo("cli-chat-waits-host", &[]);
+    let dir = DaemonDir::new(root, "host");
+    let client = AgentClient::new(dir, || Command::new("/nonexistent/koyo-agent-host")).unwrap();
+    let source = |cx: &mut TestAppContext| {
+        shell.update(cx, |shell, cx| shell.chat_source(id, cx).is_some())
+    };
+    shell.update(cx, |shell, cx| {
+        shell.terminals.forget_source(id);
+        (shell.chats().clone()).update(cx, |chats, cx| chats.use_client(client, cx));
+    });
+    assert!(!source(cx), "the host hasn't the app's settings before the app reached it");
+    cx.run_until_parked();
+    assert!(source(cx), "a host that can't be reached holds nothing up: the command says so");
 }

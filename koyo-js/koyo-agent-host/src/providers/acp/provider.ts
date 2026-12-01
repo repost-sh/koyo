@@ -2,7 +2,14 @@ import { errorMessage, log } from "../../log";
 import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
 import type { ProviderId } from "../../protocol/model";
 import { HostError } from "../../protocol/wire";
-import { type CliChat, cliEnv, type CliReport, type ProviderCli, refused } from "../cli";
+import {
+  type CliChat,
+  cliEnv,
+  type CliReport,
+  type Koyo,
+  type ProviderCli,
+  refused,
+} from "../cli";
 import {
   type Capabilities,
   type Config,
@@ -19,6 +26,7 @@ import {
   type Env,
   isExecutable,
   loginEnvironment,
+  output,
   Versions,
 } from "../shared/environment";
 import { catalogFromAcp } from "./mapping";
@@ -29,6 +37,8 @@ import { type AcpLaunch, AcpSession, type AcpSessionDeps } from "./session";
 
 const EMPTY_CATALOG: Catalog = { models: [], commands: [], defaultMode: null, defaultModel: null };
 const DEFAULT_STOP_MS = 10_000;
+/** How long a command of the CLI's own that sets Koyo up in it, or says whether it is, may take. */
+const SETUP_MS = 30_000;
 const sharedVersions = new Versions();
 
 type CatalogBody = Omit<Catalog, "commands">;
@@ -38,19 +48,37 @@ export interface AcpProviderDeps {
   readonly environment?: () => Promise<Env>;
   readonly find?: (setting: string | null, env: Env) => string | undefined;
   readonly version?: (executable: string, env: Env) => Promise<string | null>;
+  /** Runs the CLI's own command with `args` and gives what it prints, as its setup does. */
+  readonly run?: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly transport?: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
   readonly stopMs?: number;
 }
 
-/** How a provider that also has a CLI of its own runs a chat in it. */
+/** A provider's own CLI where it was found: `run` runs it with `args` and gives what it prints. */
+export interface CliBin {
+  readonly executable: string;
+  readonly env: Env;
+  readonly run: (args: readonly string[]) => Promise<string>;
+}
+
+/**
+ * How a provider that also has a CLI of its own runs a chat in it. The CLI takes Koyo's tools
+ * and instructions from what's installed in it, which is its setup.
+ */
 export interface AcpCli {
   /** Why it can't under Koyo's settings, if it can't. */
   readonly refusal: (config: Config) => string | null;
   /** The arguments it starts with, in `conversation` if the chat is in one. */
   readonly args: (conversation: string | null, config: Config, files: string) => string[];
-  /** Writes the files `args` names, for a CLI started in `env`. */
-  readonly prepare: (chat: CliChat, env: Env) => Promise<void>;
-  readonly report: (event: string, payload: unknown) => CliReport;
+  /** Writes the files `args` names, and brings its setup, if it's done, up to the chat's Koyo. */
+  readonly prepare: (chat: CliChat, bin: CliBin) => Promise<void>;
+  readonly report: (event: string, payload: unknown, config: Config) => CliReport;
+  /** Whether Koyo is set up in the CLI. */
+  readonly isSetUp: (bin: CliBin) => Promise<boolean>;
+  /** Sets Koyo up in it as `koyo` has it, from the folder `files`, or takes it out. */
+  readonly setUp: (on: boolean, koyo: Koyo, files: string, bin: CliBin) => Promise<void>;
+  /** What Koyo adds to its instructions once it's set up. */
+  readonly instructions: (config: Config) => string | null;
 }
 
 /** Vendor-specific hooks and metadata defining an ACP-backed `Provider`. */
@@ -112,6 +140,7 @@ export class AcpProvider implements Provider {
   readonly #findFn: (setting: string | null, env: Env) => string | undefined;
   readonly #customFind: boolean;
   readonly #versionFn: (executable: string, env: Env) => Promise<string | null>;
+  readonly #runFn: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
   readonly #stopMs: number;
   readonly #probes = new AcpProbeCache();
@@ -130,6 +159,8 @@ export class AcpProvider implements Provider {
     this.#customFind = deps.find !== undefined;
     this.#findFn = deps.find ?? spec.defaultFind;
     this.#versionFn = deps.version ?? (async (exe, env) => await sharedVersions.of(exe, env));
+    this.#runFn = deps.run
+      ?? (async (exe, args, env) => await output(exe, args, { env, timeoutMs: SETUP_MS }));
     this.#transport = deps.transport;
     this.#stopMs = deps.stopMs ?? DEFAULT_STOP_MS;
     if (spec.cli !== undefined) {
@@ -237,8 +268,13 @@ export class AcpProvider implements Provider {
 
   /** The provider's own CLI as a chat, as `cli` runs one. */
   #cliOf(cli: AcpCli): ProviderCli {
-    const found = async (): Promise<FoundBin | string> =>
-      cli.refusal(this.#config) ?? await this.#find(false) ?? this.#spec.missingLaunchMessage;
+    const found = async (): Promise<CliBin | string> => {
+      const bin = cli.refusal(this.#config) ?? await this.#find(false)
+        ?? this.#spec.missingLaunchMessage;
+      return typeof bin === "string"
+        ? bin
+        : { ...bin, run: async (args) => await this.#runFn(bin.executable, args, bin.env) };
+    };
     return {
       status: async (files) => {
         const bin = await found();
@@ -246,14 +282,17 @@ export class AcpProvider implements Provider {
           return null;
         }
         const command = [bin.executable, ...cli.args(null, this.#config, files)];
-        return { command, tools: false, instructions: null };
+        const done = await cli.isSetUp(bin);
+        return done
+          ? { command, setup: "done", instructions: cli.instructions(this.#config) }
+          : { command, setup: "needed", instructions: null };
       },
       launch: async (chat) => {
         const bin = await found();
         if (typeof bin === "string") {
           return refused(bin);
         }
-        await cli.prepare(chat, bin.env);
+        await cli.prepare(chat, bin);
         return {
           state: "ready",
           program: bin.executable,
@@ -261,7 +300,14 @@ export class AcpProvider implements Provider {
           env: cliEnv(bin.env, this.#config, this.id),
         };
       },
-      report: cli.report,
+      report: (event, payload) => cli.report(event, payload, this.#config),
+      setup: async (on, koyo, files) => {
+        const bin = await found();
+        if (typeof bin === "string") {
+          throw new HostError("provider_unavailable", bin);
+        }
+        await cli.setUp(on, koyo, files, bin);
+      },
     };
   }
 

@@ -38,8 +38,8 @@ pub use accounts::{AccountSettings, SetAccountsThreshold};
 pub use chat_activity::{ChatActivity, SetChatActivity};
 pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
 pub use chat_cli::{
-    ChatCli, ClearCliText, CliText, Harness, chat_harness_menu, cli_effort_label, cli_effort_menu,
-    cli_mode_label, cli_mode_menu, line, write_cli_text,
+    ChatCli, ClearCliText, CliText, Harness, SetUpCli, chat_harness_menu, cli_effort_label,
+    cli_effort_menu, cli_mode_label, cli_mode_menu, line, write_cli_text,
 };
 pub use chat_details::{ChatDetails, DetailsItem, FlipDetailsItem};
 pub use chat_mode::{SetChatMode, chat_mode_label, chat_mode_menu};

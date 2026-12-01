@@ -47,7 +47,7 @@
             "--permission-mode",
             "acceptEdits"
           ],
-          "tools": true,
+          "setup": null,
           "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at."
         }
       },
