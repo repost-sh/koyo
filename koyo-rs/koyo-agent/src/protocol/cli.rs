@@ -27,11 +27,14 @@ pub struct CliConfig {
 
 /// How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
 /// what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
-/// the CLI's own instructions while its instructions are on, `None` when the CLI takes none or
-/// Koyo has none for it.
+/// the CLI's own instructions, whether its instructions are on or off, `None` when the CLI
+/// takes none or Koyo has none for it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliStatus {
     pub command: Vec<String>,
+    /// Whether the CLI takes Koyo's tools for one chat, so a chat in it has them while they're
+    /// on.
+    pub tools: bool,
     pub instructions: Option<String>,
 }
 

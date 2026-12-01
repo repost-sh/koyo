@@ -14,6 +14,19 @@ pub fn checked_menu<T: Copy + PartialEq, L: Into<SharedString>>(
     checked_items(NativeMenu::new(), choices, current, label, action)
 }
 
+/// A menu of two: `unset`, which `clear` picks, and "Custom…", which `edit` picks to ask for
+/// what's written; the one the setting is at now, `set` or not, checked.
+pub fn unset_or_custom(
+    unset: &'static str,
+    set: bool,
+    clear: Box<dyn Action>,
+    edit: Box<dyn Action>,
+) -> NativeMenu {
+    NativeMenu::new()
+        .menu_with_check(unset, !set, clear)
+        .menu_with_check("Custom…", set, edit)
+}
+
 /// `menu` with `choices` after what it has, as `checked_menu` lists them.
 pub fn checked_items<T: Copy + PartialEq, L: Into<SharedString>>(
     menu: NativeMenu,

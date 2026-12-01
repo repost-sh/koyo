@@ -19,7 +19,7 @@ use crate::projects::display_path;
 use crate::providers::{self, KnownProvider};
 use crate::settings::{
     self, ClearProviderPath, Step, antigravity_auth_label, antigravity_auth_menu, chat_mode_label,
-    chat_mode_menu, default_chat_provider_menu, provider_path, provider_path_mut,
+    chat_mode_menu, default_chat_provider_menu, provider_path, provider_path_mut, unset_or_custom,
 };
 
 /// Opens the dialog that sets a custom binary path for a built-in provider.
@@ -31,14 +31,17 @@ pub struct EditProviderPath(pub KnownProvider);
 const EFFORT_STOPS: [f32; 5] = [0., 1., 2., 3., 4.];
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
-    vec![
-        providers(cx),
-        new_chats(cx),
-        layout(cx),
-        composer(cx),
-        progress(),
-        verbosity(cx),
-    ]
+    [providers(cx)]
+        .into_iter()
+        .chain(super::chat_cli::sections(cx))
+        .chain([
+            new_chats(cx),
+            layout(cx),
+            composer(cx),
+            progress(),
+            verbosity(cx),
+        ])
+        .collect()
 }
 
 fn effort_stop(effort: Effort) -> f32 {
@@ -59,7 +62,6 @@ struct PathFieldSpec {
     ids: [&'static str; 2],
     note: &'static str,
     placeholder: &'static str,
-    save: fn(&str, &mut App) -> Result<(), SharedString>,
 }
 
 /// Asks where `provider`'s CLI program is. Saving it empty leaves discovery to Koyo.
@@ -69,19 +71,16 @@ pub fn edit_provider_path(provider: KnownProvider, window: &mut Window, cx: &mut
             ids: ["claude-path-cancel", "claude-path-save"],
             note: "The program chats run on. Leave it empty for Koyo to look for it.",
             placeholder: "e.g. /opt/homebrew/bin/claude",
-            save: |value, cx| save_path(value, KnownProvider::Claude, cx),
         },
         KnownProvider::Antigravity => PathFieldSpec {
             ids: ["agy-path-cancel", "agy-path-save"],
             note: "The `agy` program chats run on. Leave it empty for Koyo to look for it.",
             placeholder: "e.g. ~/.local/bin/agy",
-            save: |value, cx| save_path(value, KnownProvider::Antigravity, cx),
         },
         KnownProvider::Gemini => PathFieldSpec {
             ids: ["gemini-path-cancel", "gemini-path-save"],
             note: "The `gemini` program chats run on. Leave it empty for Koyo to look for it.",
             placeholder: "e.g. /opt/homebrew/bin/gemini",
-            save: |value, cx| save_path(value, KnownProvider::Gemini, cx),
         },
     };
     let field = Field {
@@ -92,7 +91,7 @@ pub fn edit_provider_path(provider: KnownProvider, window: &mut Window, cx: &mut
         value: provider_path(settings::get(cx), provider)
             .unwrap_or_default()
             .to_owned(),
-        save: spec.save,
+        save: Box::new(move |value, cx| save_path(value, provider, cx)),
     };
     field_dialog::open(field, window, cx);
 }
@@ -117,17 +116,8 @@ fn program_label(path: Option<&str>) -> SharedString {
 }
 
 fn program_menu(provider: KnownProvider, path: Option<&str>) -> NativeMenu {
-    NativeMenu::new()
-        .menu_with_check(
-            "Found by Koyo",
-            path.is_none(),
-            Box::new(ClearProviderPath(provider)),
-        )
-        .menu_with_check(
-            "Custom…",
-            path.is_some(),
-            Box::new(EditProviderPath(provider)),
-        )
+    let (clear, edit) = (ClearProviderPath(provider), EditProviderPath(provider));
+    unset_or_custom("Found by Koyo", path.is_some(), Box::new(clear), Box::new(edit))
 }
 
 fn program_row(

@@ -73,6 +73,7 @@ fn provider_status(
         auth_method: None,
         install_command: None,
         sign_in_command: None,
+        instructions: None,
         cli: None,
     }
 }

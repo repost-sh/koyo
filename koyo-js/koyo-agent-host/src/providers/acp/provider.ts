@@ -76,6 +76,8 @@ export interface AcpProviderSpec {
     AcpSessionDeps,
     "supportsSteering" | "sessionMeta" | "extractLimits" | "isInteraction" | "optionWarning"
   >;
+  /** What Koyo adds to the instructions of a session; a provider it adds none to has none. */
+  readonly instructions?: (config: Config) => string;
   /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
   readonly cli?: AcpCli;
 }
@@ -229,6 +231,10 @@ export class AcpProvider implements Provider {
     return undefined;
   }
 
+  instructions(): string | null {
+    return this.#spec.instructions?.(this.#config) ?? null;
+  }
+
   /** The provider's own CLI as a chat, as `cli` runs one. */
   #cliOf(cli: AcpCli): ProviderCli {
     const found = async (): Promise<FoundBin | string> =>
@@ -240,7 +246,7 @@ export class AcpProvider implements Provider {
           return null;
         }
         const command = [bin.executable, ...cli.args(null, this.#config, files)];
-        return { command, instructions: null };
+        return { command, tools: false, instructions: null };
       },
       launch: async (chat) => {
         const bin = await found();

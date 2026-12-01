@@ -2,6 +2,7 @@ import type { AntigravityProfileConfig } from "../../protocol/methods";
 import { AcpProvider, type AcpProviderDeps } from "../acp/provider";
 import { type Capabilities, NO_CAPABILITIES } from "../provider";
 import type { Env } from "../shared/environment";
+import { koyoSystemPrompt } from "../shared/prompts";
 import {
   antigravityCliArgs,
   antigravityRefusal,
@@ -116,6 +117,7 @@ export class AntigravityProvider extends AcpProvider {
         isInteraction: isAntigravityInteraction,
         optionWarning: antigravityOptionWarning,
       },
+      instructions: (config) => koyoSystemPrompt(config.koyoTools),
       cli: {
         refusal: antigravityRefusal,
         args: antigravityCliArgs,

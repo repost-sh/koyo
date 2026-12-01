@@ -8,7 +8,11 @@ import { claudeReport } from "../../src/providers/claude/cli";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import type { CliReport } from "../../src/providers/cli";
 import { type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
-import { KOYO_READS, KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
+import {
+  KOYO_PROMPT,
+  KOYO_READS,
+  KOYO_TOOLS_PROMPT,
+} from "../../src/providers/shared/prompts";
 import { cliChat as chat, DATA, KOYO } from "../support/cli";
 import { ENV } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
@@ -181,6 +185,18 @@ describe("the files a chat's Claude Code is started with", () => {
   });
 });
 
+describe("what Koyo adds to a chat's instructions in its own chat view", () => {
+  test("is what it's told of Koyo, of Koyo's tools while they're on, and of the plan", () => {
+    const told = (config: Config): string => provider(config).instructions();
+    const plain = told(settings({ koyoTools: null }));
+    expect(plain).toBe(KOYO_PROMPT);
+    expect(told(settings())).toBe(`${KOYO_PROMPT}\n\n${KOYO_TOOLS_PROMPT}`);
+    expect(told(settings({ koyoTools: null, progress: true })).startsWith(`${KOYO_PROMPT}\n\n`))
+      .toBe(true);
+    expect(told(settings({ instructions: false }))).toBe(told(settings()));
+  });
+});
+
 describe("what Claude Code's CLI is, for the settings", () => {
   test("is the command a new chat starts, and the instructions Koyo adds", async () => {
     const files = scratch();
@@ -196,6 +212,7 @@ describe("what Claude Code's CLI is, for the settings", () => {
         "--permission-mode",
         "auto",
       ],
+      tools: true,
       instructions: KOYO_TOOLS_PROMPT,
     });
     expect(existsSync(join(files, "plugin"))).toBe(false);

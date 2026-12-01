@@ -5,12 +5,14 @@ use gpui_kit::App;
 use super::{
     FlipDetailsItem, SetAccountsThreshold, SetBranchPrefix, SetChatActivity, SetChatMode,
     SetChatTextSize, SetChatVerbosity, SetChatWidth, SetLanguageServer, SetLoosePages,
-    SetMostLanguageServers, SetPreviewFiles, SetSaveScope, chat_provider, placement, update,
+    SetMostLanguageServers, SetPreviewFiles, SetSaveScope, chat_cli, chat_provider, placement,
+    update,
 };
 
 pub(super) fn init(cx: &mut App) {
     placement::init(cx);
     chat_provider::init(cx);
+    chat_cli::init(cx);
     cx.on_action(|SetPreviewFiles(on): &SetPreviewFiles, cx| {
         update(cx, |settings| settings.preview_files = *on);
     });

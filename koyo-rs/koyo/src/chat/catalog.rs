@@ -14,7 +14,7 @@ use koyo_agent::protocol::methods::{
     ProvidersStatus, StatusParams,
 };
 
-use super::{Chats, Connection};
+use super::{Chats, ChatsEvent, Connection};
 use crate::{providers, settings};
 
 /// Status reported by the host for `provider` inside `statuses`, if known yet.
@@ -177,7 +177,11 @@ impl Chats {
                     (true, turned_up)
                 });
                 if changed {
-                    cx.update(|cx| crate::accounts::providers_status_heard(&statuses, cx));
+                    cx.update(|cx| {
+                        crate::accounts::providers_status_heard(&statuses, cx);
+                        providers::statuses_heard(statuses, cx);
+                    });
+                    chats.update(cx, |_, cx| cx.emit(ChatsEvent::Providers)).ok();
                 }
                 if turned_up {
                     chats.update(cx, Chats::refresh_open_catalogs).ok();

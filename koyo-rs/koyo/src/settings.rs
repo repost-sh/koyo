@@ -37,7 +37,10 @@ mod watch;
 pub use accounts::{AccountSettings, SetAccountsThreshold};
 pub use chat_activity::{ChatActivity, SetChatActivity};
 pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
-pub use chat_cli::{ChatCli, Harness};
+pub use chat_cli::{
+    ChatCli, ClearCliText, CliText, Harness, chat_harness_menu, cli_effort_label, cli_effort_menu,
+    cli_mode_label, cli_mode_menu, line, write_cli_text,
+};
 pub use chat_details::{ChatDetails, DetailsItem, FlipDetailsItem};
 pub use chat_mode::{SetChatMode, chat_mode_label, chat_mode_menu};
 pub use chat_provider::{
@@ -55,7 +58,7 @@ pub use fonts::{
 pub use language_servers::{LanguageServers, Scope, SetLanguageServer};
 pub use layout::{INDENT, INDENT_STOPS};
 pub use loose_pages::{LoosePages, SetLoosePages};
-pub use menus::{checked_items, checked_menu};
+pub use menus::{checked_items, checked_menu, unset_or_custom};
 pub use picks::{SetBranchPrefix, SetMostLanguageServers, SetPreviewFiles};
 pub use placement::{AddressBar, ChangesAndFiles, SetTabs, Tabs};
 #[cfg(test)]
@@ -191,6 +194,9 @@ pub struct Settings {
     /// Whether a chat's agent drives Koyo with Koyo's own tools: its MCP server, registered in
     /// each session a chat opens, and trusted as an agent in a Koyo terminal is.
     pub koyo_tools: bool,
+    /// Whether Koyo adds its own instructions to a chat's; off, a chat has only its agent's
+    /// and the person's.
+    pub chat_instructions: bool,
     /// How a held arrow key repeats.
     pub key_repeat: KeyRepeat,
     /// Where a page's `DevTools` open, and the room they take docked.
@@ -312,6 +318,7 @@ impl Default for Settings {
             gemini_enabled: false,
             chat_clis: std::collections::BTreeMap::new(),
             koyo_tools: true,
+            chat_instructions: true,
             key_repeat: KeyRepeat::default(),
             devtools: crate::browser::DevtoolsPlace::default(),
             search_engine: crate::browser::SearchEngine::Google,

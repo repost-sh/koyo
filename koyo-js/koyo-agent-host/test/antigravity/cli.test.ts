@@ -116,6 +116,7 @@ describe("starting agy as a chat", () => {
     const files = scratch();
     expect(await provider({ ...DEFAULT_CONFIG, koyoTools: KOYO }).status(files)).toStrictEqual({
       command: [AGY, "--settings", join(files, "settings.json")],
+      tools: false,
       instructions: null,
     });
   });

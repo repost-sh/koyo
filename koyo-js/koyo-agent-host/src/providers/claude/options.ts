@@ -166,6 +166,14 @@ function sessionArg(
 }
 
 /**
+ * What Koyo adds to Claude Code's own system prompt in a chat session: what it's told of Koyo,
+ * of Koyo's tools while the chat has them (`koyo`), and of the plan while it keeps one.
+ */
+export function sessionInstructions(koyo: string | null, plan: boolean): string {
+  return koyoSystemPrompt(koyo, plan ? PROGRESS_PROMPT : null);
+}
+
+/**
  * A chat session's options: Claude Code's own system prompt (an omitted one is empty) with,
  * while Koyo's instructions are on, what it's told of Koyo (`KOYO_PROMPT`), of Koyo's tools
  * while it has them, and of the plan while it keeps one; with the progress tool's hooks, text
@@ -179,7 +187,7 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
   const permissionMode = requested(spec.plan, mode);
   const koyo = spec.koyoTools;
   const { progress } = opening;
-  const append = koyoSystemPrompt(koyo, progress === null ? null : PROGRESS_PROMPT);
+  const append = sessionInstructions(koyo, progress !== null);
   const tools = [
     ...(koyo === null ? [] : [koyoTools(koyo, { KOYO_CHAT: spec.threadId })]),
     ...(progress === null ? [] : [planTools(progress)]),

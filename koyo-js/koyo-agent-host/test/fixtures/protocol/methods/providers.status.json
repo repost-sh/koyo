@@ -33,6 +33,7 @@
         "authMethod": "claude.ai",
         "installCommand": "curl -fsSL https://claude.ai/install.sh | bash",
         "signInCommand": "claude auth login",
+        "instructions": "Koyo shows your replies as Markdown, and opens a link to a file in a tab when it's clicked.",
         "cli": {
           "command": [
             "/Users/ana/.local/bin/claude",
@@ -46,6 +47,7 @@
             "--permission-mode",
             "acceptEdits"
           ],
+          "tools": true,
           "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at."
         }
       },
@@ -70,6 +72,7 @@
         "authMethod": null,
         "installCommand": "curl -fsSL https://antigravity.google/install.sh | bash",
         "signInCommand": "agy acp --login",
+        "instructions": null,
         "cli": null
       }
     ]

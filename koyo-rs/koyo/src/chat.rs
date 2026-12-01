@@ -97,6 +97,8 @@ pub enum Connection {
 pub enum ChatsEvent {
     /// What a list of threads shows changed: the tabs follow.
     Summaries,
+    /// What the host says of the providers changed: the pages that show it follow.
+    Providers,
     /// A thread was deleted: its tabs go.
     Removed(ThreadId),
     /// A person who isn't looking should hear what a chat says.

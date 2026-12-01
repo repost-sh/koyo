@@ -284,7 +284,7 @@ describe("a provider's status", () => {
   test("says how its chats run in its own CLI", async () => {
     const { client } = await started(scratch());
     expect(await ask(client, "providers.status", { refresh: false })).toMatchObject([
-      { provider: "fake", cli: { command: ["/bin/sh"], instructions: null } },
+      { provider: "fake", instructions: null, cli: { command: ["/bin/sh"], tools: false } },
     ]);
   });
 });

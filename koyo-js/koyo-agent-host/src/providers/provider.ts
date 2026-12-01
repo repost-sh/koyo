@@ -53,7 +53,7 @@ export const NO_CAPABILITIES: Capabilities = {
  * What a provider reports for `providers.status`; the host adds its `capabilities`, and how
  * its chats run in its own CLI.
  */
-export type ProviderReport = Omit<ProviderStatus, "capabilities" | "cli">;
+export type ProviderReport = Omit<ProviderStatus, "capabilities" | "cli" | "instructions">;
 
 type ReportBase = Pick<ProviderReport, "provider" | "name" | "state">;
 type ReportOptional = Partial<Omit<ProviderReport, keyof ReportBase>>;
@@ -356,6 +356,11 @@ export interface Provider {
    * it came, if one came; the actor makes the title of it (docs/chat.md 4.5.7).
    */
   readonly title: (prompt: string, cwd: string) => Promise<string | undefined>;
+  /**
+   * What Koyo adds to the instructions of a chat it runs on the provider, under Koyo's settings
+   * as the provider follows them; `null` when it adds none.
+   */
+  readonly instructions: () => string | null;
   /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
   readonly cli?: ProviderCli;
 }
@@ -390,5 +395,6 @@ export function missingProvider(id: ProviderId): Provider {
       await Promise.reject(refusal);
     },
     title: async () => await Promise.reject(refusal),
+    instructions: () => null,
   };
 }

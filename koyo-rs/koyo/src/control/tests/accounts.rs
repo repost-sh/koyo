@@ -100,6 +100,7 @@ fn agents_list_google_accounts_and_note_when_no_quota_reading_yet(cx: &mut TestA
                 auth_method: Some("oauth-personal".into()),
                 install_command: None,
                 sign_in_command: None,
+                instructions: None,
                 cli: None,
             }],
             cx,

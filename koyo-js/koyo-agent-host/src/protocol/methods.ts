@@ -88,6 +88,12 @@ export const ProviderStatus = z.object({
   authMethod: z.string().nullable().default(null),
   installCommand: z.string().nullable().default(null),
   signInCommand: z.string().nullable().default(null),
+  /**
+   * What Koyo adds to the instructions of a chat it runs on the provider in Koyo's chat view,
+   * under Koyo's settings as they are, whether its instructions are on or off; `null` when it
+   * adds none.
+   */
+  instructions: z.string().nullable().default(null),
   /** How its chats run in its own CLI; `null` while they can't. */
   cli: CliStatus.nullable().default(null),
 });

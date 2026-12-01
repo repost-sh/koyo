@@ -45,7 +45,7 @@ import {
 } from "./cli";
 import { findClaude } from "./environment";
 import { once } from "./once";
-import { filesOptions, modeOf, titleOptions } from "./options";
+import { filesOptions, modeOf, sessionInstructions, titleOptions } from "./options";
 import { ClaudeSession, type Launch, type Start } from "./session";
 
 /** What Claude's own settings choose for a folder, of what a chat may leave to them. */
@@ -138,6 +138,10 @@ export class ClaudeProvider implements Provider {
     report: claudeReport,
   };
 
+  instructions(): string {
+    return sessionInstructions(this.#config.koyoTools, this.#config.progress);
+  }
+
   async #cliStatus(files: string): Promise<CliStatus | null> {
     const found = await this.#found();
     if (found === undefined) {
@@ -146,6 +150,7 @@ export class ClaudeProvider implements Provider {
     const config = this.#config;
     return {
       command: [found.executable, ...claudeArgs(null, config, claudeFiles(files))],
+      tools: true,
       instructions: claudeInstructions(config),
     };
   }

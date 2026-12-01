@@ -78,6 +78,7 @@ impl ChatTabs {
         let chats = cx.new(Chats::new);
         let _followed = cx.subscribe(&chats, |this, _, event, cx| match event {
             ChatsEvent::Summaries => this.follow_chats(cx),
+            ChatsEvent::Providers => cx.notify(),
             ChatsEvent::Removed(id) => this.close_chat_tabs(id, cx),
             ChatsEvent::News { id, title, said } => {
                 notifications::post(&notifications::chat(&id.0), title, said);

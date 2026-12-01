@@ -10,6 +10,9 @@ use gpui_kit::{
 use crate::modal::{self, Button, Tone};
 use crate::theme;
 
+/// Keeps what's typed, trimmed, or says why it can't be kept.
+pub type Save = Box<dyn Fn(&str, &mut App) -> Result<(), SharedString>>;
+
 /// What a field dialog asks for.
 pub struct Field {
     /// Its buttons' ids.
@@ -18,8 +21,7 @@ pub struct Field {
     pub note: SharedString,
     pub placeholder: Option<&'static str>,
     pub value: String,
-    /// Keeps what's typed, trimmed, or says why it can't be kept.
-    pub save: fn(&str, &mut App) -> Result<(), SharedString>,
+    pub save: Save,
 }
 
 /// Opens the dialog for `field` over `window`.

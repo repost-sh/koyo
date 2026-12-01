@@ -151,6 +151,11 @@ pub struct ProviderStatus {
     pub install_command: Option<String>,
     #[serde(default)]
     pub sign_in_command: Option<String>,
+    /// What Koyo adds to the instructions of a chat it runs on the provider in Koyo's chat
+    /// view, under Koyo's settings as they are, whether its instructions are on or off;
+    /// `None` when it adds none.
+    #[serde(default)]
+    pub instructions: Option<String>,
     /// How its chats run in its own CLI; `None` while they can't.
     #[serde(default)]
     pub cli: Option<CliStatus>,

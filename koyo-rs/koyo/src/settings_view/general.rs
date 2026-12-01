@@ -211,7 +211,7 @@ pub fn edit_branch_prefix(window: &mut Window, cx: &mut App) {
         note: "New branches go under it, as in prefix/fix-login. Leave it empty for none.".into(),
         placeholder: Some("e.g. your initials"),
         value,
-        save: |value, cx| {
+        save: Box::new(|value, cx| {
             let prefix = value.trim_matches('/').to_owned();
             settings::update(cx, |settings| {
                 settings.branch_prefix = if prefix.is_empty() {
@@ -221,7 +221,7 @@ pub fn edit_branch_prefix(window: &mut Window, cx: &mut App) {
                 }
             });
             Ok(())
-        },
+        }),
     };
     field_dialog::open(field, window, cx);
 }

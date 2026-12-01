@@ -21,11 +21,13 @@ export type CliConfig = z.infer<typeof CliConfig>;
 /**
  * How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
  * what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
- * the CLI's own instructions while its instructions are on, `null` when the CLI takes none or
- * Koyo has none for it.
+ * the CLI's own instructions, whether its instructions are on or off, `null` when the CLI takes
+ * none or Koyo has none for it.
  */
 export const CliStatus = z.object({
   command: z.array(z.string()),
+  /** Whether the CLI takes Koyo's tools for one chat, so a chat in it has them while they're on. */
+  tools: z.boolean(),
   instructions: z.string().nullable(),
 });
 export type CliStatus = z.infer<typeof CliStatus>;
