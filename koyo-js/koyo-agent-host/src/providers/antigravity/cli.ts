@@ -20,7 +20,7 @@ import {
 import type { Config } from "../provider";
 import { type Env, homeOf } from "../shared/environment";
 import { keepFile, readText, settingsJson } from "../shared/files";
-import { KOYO_READS, KOYO_TOOLS_PROMPT, KOYO_WITHHELD } from "../shared/prompts";
+import { KOYO_TOOLS_PROMPT, KOYO_WITHHELD, koyoToolRunsUnasked } from "../shared/prompts";
 
 /**
  * What `agy` reports by: its `title` command, run with the session's state as it changes.
@@ -46,14 +46,16 @@ const SERVER = `${PLUGIN}_${PLUGIN}`;
 const WHICH_SERVER = `In this chat, Koyo's MCP server is the one listed as ${SERVER}, from Koyo's `
   + `plugin. Where what follows names a tool mcp__koyo__<tool>, call <tool> on ${SERVER}, and `
   + "on no other server, one named koyo included.";
-/** `agy`'s permission rule for `tool` of the chat's Koyo. */
-const rule = (tool: string): string => `mcp(${SERVER}/${tool})`;
-/** The tools of Koyo's that only read, which a chat's `agy` runs without asking. */
-const READ_RULES = KOYO_READS.map(rule);
-/** The tools of Koyo's a chat is kept from. */
-const WITHHELD_RULES = KOYO_WITHHELD.map(rule);
 /** The hook `agy` runs as a conversation starts, which the plugin has report to the host. */
 const SESSION_START = "SessionStart";
+/** The hook `agy` runs before a tool, which the plugin has ask the host about Koyo's own. */
+const PRE_TOOL_USE = "PreToolUse";
+/**
+ * The tools the plugin's hook hears of: every MCP tool, which `agy` calls through one tool of
+ * its own, and those it calls by their own name, of which only Koyo's are heard.
+ */
+const MCP_CALL = "call_mcp_tool";
+const KOYO_CALLS = `${MCP_CALL}|mcp_${SERVER}_.*`;
 
 /** The settings of the one session, as `--settings` reads them, in Antigravity's `folder`. */
 function sessionSettings(folder: string): string {
@@ -113,32 +115,22 @@ function modeArgs(mode: Mode | null): string[] {
 /**
  * Writes the session settings `antigravityCliArgs` names, for the `agy` at `bin` that
  * `chat`'s Koyo starts. Its `title` command is Koyo's reporter, with the person's own `title`
- * command after it when their settings have one. While the chat has Koyo's tools, the ones
- * that only read are allowed without asking and two are denied, as in Claude Code, beside the
- * person's own permission rules, of which a deny or an ask still comes first. The settings are the
- * session's alone: the person's settings file is read, never written. Koyo's plugin, if
+ * command after it when their settings have one. The settings are the session's alone: the
+ * person's settings file is read, never written. Koyo's plugin, if
  * `agy` has it, is brought up to this Koyo: another Koyo, or this one from elsewhere, may have
  * installed it.
  */
-export async function prepareAntigravity(
-  chat: CliChat,
-  bin: CliBin,
-  config: Config,
-): Promise<void> {
-  await Promise.all([writeSessionSettings(chat, bin.env, config), keepPlugin(chat, bin)]);
+export async function prepareAntigravity(chat: CliChat, bin: CliBin): Promise<void> {
+  await Promise.all([writeSessionSettings(chat, bin.env), keepPlugin(chat, bin)]);
 }
 
-async function writeSessionSettings(chat: CliChat, env: Env, config: Config): Promise<void> {
-  const own = await ownSettings(env);
-  const title = own.title?.command;
-  const command = title === undefined
+async function writeSessionSettings(chat: CliChat, env: Env): Promise<void> {
+  const own = await ownTitle(env);
+  const command = own === null
     ? reporter(chat.koyo, "antigravity", TITLE)
-    : `${reporter(chat.koyo, "antigravity", TITLE_PASSED)} | ${title}`;
+    : `${reporter(chat.koyo, "antigravity", TITLE_PASSED)} | ${own}`;
   const settings = { title: { type: "command", command } };
-  const told = config.koyoTools === null
-    ? settings
-    : { ...settings, permissions: withKoyos(own.permissions) };
-  await keepFile(sessionSettings(chat.files), settingsJson(told));
+  await keepFile(sessionSettings(chat.files), settingsJson(settings));
 }
 
 async function keepPlugin(chat: CliChat, bin: CliBin): Promise<void> {
@@ -149,21 +141,23 @@ async function keepPlugin(chat: CliChat, bin: CliBin): Promise<void> {
 }
 
 /**
- * The hook command that reports `event` to the host from a chat's `agy`, and from any other
- * answers `agy` with nothing, without starting Koyo: the shell sees whose session it is.
+ * The hook that reports `event` to the host from a chat's `agy`, and in any other session
+ * takes what `agy` gives it and says nothing, without starting Koyo: the shell sees whose
+ * session it is. A hook that says nothing leaves `agy` to do as it would without it.
  */
-function chatHook(koyo: Koyo, event: string): string {
+function chatHook(koyo: Koyo, event: string): object {
   const report = `exec ${reporter(koyo, "antigravity", event)}`;
-  const script = `if [ -n "\${${CHAT_ENV}-}" ]; then ${report}; else printf '{}\\n'; fi`;
-  return `/bin/sh -c ${shellQuoted(script)}`;
+  const script = `if [ -n "\${${CHAT_ENV}-}" ]; then ${report}; else cat >/dev/null; fi`;
+  return { type: "command", command: `/bin/sh -c ${shellQuoted(script)}`, timeout: HOOK_SECONDS };
 }
 
 /**
  * Koyo's plugin for `agy`, as the files of its folder. `agy` takes no MCP server and no
  * instructions for one session, only from a plugin, which it loads in every session, so the
  * plugin does nothing in one that isn't a chat of Koyo's: its MCP server serves Koyo's tools
- * to a chat's `agy` alone (`koyo mcp --chat`), and its hook tells the host of each
- * conversation that starts in a chat, which answers with what Koyo adds to its instructions.
+ * to a chat's `agy` alone (`koyo mcp --chat`), and its hooks tell the host of each
+ * conversation that starts in a chat, which answers with what Koyo adds to its instructions,
+ * and of each MCP tool about to run, which answers whether Koyo's own runs without asking.
  */
 function pluginFiles(koyo: Koyo): Record<string, string> {
   const manifest = {
@@ -177,15 +171,15 @@ function pluginFiles(koyo: Koyo): Record<string, string> {
     args: ["mcp", "--chat"],
     env: { KOYO_DATA_DIR: koyo.dataDir },
   };
-  const hook = {
-    type: "command",
-    command: chatHook(koyo, SESSION_START),
-    timeout: HOOK_SECONDS,
+  const hooks = {
+    enabled: true,
+    [SESSION_START]: [chatHook(koyo, SESSION_START)],
+    [PRE_TOOL_USE]: [{ matcher: KOYO_CALLS, hooks: [chatHook(koyo, PRE_TOOL_USE)] }],
   };
   return {
     "plugin.json": settingsJson(manifest),
     "mcp_config.json": settingsJson({ mcpServers: { [PLUGIN]: server } }),
-    "hooks.json": settingsJson({ [PLUGIN]: { enabled: true, [SESSION_START]: [hook] } }),
+    "hooks.json": settingsJson({ [PLUGIN]: hooks }),
   };
 }
 
@@ -271,22 +265,14 @@ const Given = z.object({
   conversation_title: z.string().optional(),
   agent_state: z.string().optional(),
   tool_confirmation_pending: z.boolean().optional(),
+  cycle_mode: z.string().optional(),
 });
 type Given = z.infer<typeof Given>;
 
-/**
- * The person's own settings, of what Koyo's session settings take the place of: the `title`
- * command, and the permission rules, which the session's hold too. One of the two that can't
- * be read is none, and the other stands.
- */
+/** The person's own settings, of which Koyo's session settings take the `title` command's place. */
 const OwnSettings = z.object({
-  title: z.object({ command: z.string().min(1) }).optional().catch(undefined),
-  permissions: z.looseObject({
-    allow: z.array(z.string()).optional(),
-    deny: z.array(z.string()).optional(),
-  }).optional().catch(undefined),
+  title: z.object({ command: z.string().min(1) }).optional(),
 });
-type OwnSettings = z.infer<typeof OwnSettings>;
 
 /** What `agy` gives the hook of a conversation that starts, of what Koyo reads. */
 const Started = z.object({ conversationId: z.string().min(1).optional() });
@@ -307,14 +293,81 @@ function started(payload: unknown, config: Config): CliReport {
   };
 }
 
+/** What `agy` gives the hook of a tool about to run, of what Koyo reads. */
+const Called = z.object({
+  toolCall: z.object({
+    name: z.string(),
+    args: z.object({ ServerName: z.string(), ToolName: z.string() }).partial().optional(),
+  }),
+});
+
+/** The tool of the chat's Koyo that `payload` says is about to run, if it's one of Koyo's. */
+function koyoTool(payload: unknown): string | null {
+  const called = Called.safeParse(payload).data?.toolCall;
+  if (called === undefined) {
+    return null;
+  }
+  const own = `mcp_${SERVER}_`;
+  if (called.name.startsWith(own)) {
+    return called.name.slice(own.length);
+  }
+  const through = called.name === MCP_CALL && called.args?.ServerName === SERVER;
+  return through ? called.args?.ToolName ?? null : null;
+}
+
 /**
- * What `agy` said of the chat by `event`, given `payload`. Its `title` command says what the
- * session is doing, and the reporter prints the conversation's title for `agy` to show, or
- * `payload` as it came for the person's own `title` command to read.
+ * What the plugin's hook answers `agy` about a tool about to run in a chat whose `agy` is in
+ * `mode`. One of Koyo's own runs without asking as it does in Koyo's chat view
+ * (`koyoToolRunsUnasked`), the ones a chat is kept from are refused, and any other tool, or
+ * one of Koyo's the mode asks about, is left to `agy`, which asks the person as it would.
  */
-export function antigravityReport(event: string, payload: unknown, config: Config): CliReport {
+function toolAsked(payload: unknown, mode: Mode | null): CliReport {
+  const tool = koyoTool(payload);
+  if (tool !== null && KOYO_WITHHELD.includes(tool)) {
+    const reason = "A chat isn't given this tool of Koyo's.";
+    return { output: JSON.stringify({ decision: "deny", reason }) };
+  }
+  const unasked = tool !== null && koyoToolRunsUnasked(tool, mode);
+  return { output: JSON.stringify({ decision: unasked ? "auto_approve" : "allow" }) };
+}
+
+/** Koyo's mode for `agy`'s own word for the one it's in; none for a word Koyo doesn't know. */
+function modeOf(cycle: string | undefined): Mode | undefined {
+  switch (cycle) {
+    case "auto": {
+      return "auto";
+    }
+    case "accept-edits": {
+      return "accept_edits";
+    }
+    case "default":
+    case "plan": {
+      return "ask";
+    }
+    case undefined:
+    default: {
+      return undefined;
+    }
+  }
+}
+
+/**
+ * What `agy` said of the chat by `event`, given `payload`, in a chat whose `agy` last said it's
+ * in `mode`. Its `title` command says what the session is doing and the mode it's in, and the
+ * reporter prints the conversation's title for `agy` to show, or `payload` as it came for the
+ * person's own `title` command to read.
+ */
+export function antigravityReport(
+  event: string,
+  payload: unknown,
+  config: Config,
+  mode: Mode | null,
+): CliReport {
   if (event === SESSION_START) {
     return started(payload, config);
+  }
+  if (event === PRE_TOOL_USE) {
+    return toolAsked(payload, mode);
   }
   if (event !== TITLE && event !== TITLE_PASSED) {
     return NOTHING_REPORTED;
@@ -326,6 +379,7 @@ export function antigravityReport(event: string, payload: unknown, config: Confi
     state: stateOf(given),
     conversation: filled(given.conversation_id),
     title,
+    mode: modeOf(given.cycle_mode),
     output: event === TITLE ? title ?? "" : JSON.stringify(payload),
   };
 }
@@ -355,25 +409,16 @@ function stateOf(given: Given): CliReport["state"] {
   }
 }
 
-/** The person's own permission rules with Koyo's beside them: its reads allowed, two denied. */
-function withKoyos(own: OwnSettings["permissions"]): object {
-  return {
-    ...own,
-    allow: [...own?.allow ?? [], ...READ_RULES],
-    deny: [...own?.deny ?? [], ...WITHHELD_RULES],
-  };
-}
-
-/** The person's own settings, in the file `agy` keeps in their home; none it can't read. */
-async function ownSettings(env: Env): Promise<OwnSettings> {
+/** The person's own `title` command, in the settings file `agy` keeps in their home. */
+async function ownTitle(env: Env): Promise<string | null> {
   const text = await readText(join(homeOf(env), ".gemini", "antigravity-cli", "settings.json"));
   if (text === null) {
-    return {};
+    return null;
   }
   try {
     const json: unknown = JSON.parse(text);
-    return OwnSettings.parse(json);
+    return OwnSettings.parse(json).title?.command ?? null;
   } catch {
-    return {};
+    return null;
   }
 }

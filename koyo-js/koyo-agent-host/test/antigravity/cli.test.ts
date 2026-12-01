@@ -172,16 +172,25 @@ describe("setting Koyo up in agy", () => {
         koyo: { command: KOYO, args: ["mcp", "--chat"], env: { KOYO_DATA_DIR: DATA } },
       },
     });
-    const hooks = z.object({ koyo: z.object({ SessionStart: z.array(z.unknown()) }) })
-      .parse(read(folder, "hooks.json"));
-    const hook = z.object({ type: z.literal("command"), command: z.string(), timeout: z.number() })
-      .parse(hooks.koyo.SessionStart[0]);
-    const ran = (env: Record<string, string>): string =>
-      spawnSync("/bin/sh", ["-c", hook.command.replaceAll(KOYO, "/bin/echo")], { env })
+    const Hook = z.object({ type: z.literal("command"), command: z.string(), timeout: z.number() });
+    const { koyo: hooks } = z.object({
+      koyo: z.object({
+        SessionStart: z.tuple([Hook]),
+        PreToolUse: z.tuple([z.object({ matcher: z.string(), hooks: z.tuple([Hook]) })]),
+      }),
+    }).parse(read(folder, "hooks.json"));
+    expect(hooks.PreToolUse[0].matcher).toBe("call_mcp_tool|mcp_koyo_koyo_.*");
+    const ran = (hook: z.infer<typeof Hook>, env: Record<string, string>): string =>
+      spawnSync("/bin/sh", ["-c", hook.command.replaceAll(KOYO, "/bin/echo")], { env, input: "{}" })
         .stdout.toString().trim();
-    expect(ran({})).toBe("{}");
-    expect(ran({ KOYO_CLI_CHAT: "0192" }))
-      .toBe(`cli-chat report antigravity SessionStart --data-dir ${DATA}`);
+    for (const [hook, event] of [
+      [hooks.SessionStart[0], "SessionStart"],
+      [hooks.PreToolUse[0].hooks[0], "PreToolUse"],
+    ] as const) {
+      expect(ran(hook, {})).toBe("");
+      expect(ran(hook, { KOYO_CLI_CHAT: "0192" }))
+        .toBe(`cli-chat report antigravity ${event} --data-dir ${DATA}`);
+    }
     const instructions = (await cli.status(files))?.instructions ?? "";
     const which = "In this chat, Koyo's MCP server is the one listed as koyo_koyo,";
     expect(instructions).toStartWith(which);
@@ -239,7 +248,7 @@ describe("what a conversation that starts in agy says of a chat", () => {
     const config: Config = { ...DEFAULT_CONFIG, koyoTools: KOYO };
     const words = antigravityCliInstructions(config);
     expect(words).toContain(KOYO_TOOLS_PROMPT);
-    expect(antigravityReport("SessionStart", payload, config)).toEqual({
+    expect(antigravityReport("SessionStart", payload, config, null)).toEqual({
       conversation: CONVERSATION,
       output: JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: words } }] }),
     });
@@ -248,42 +257,55 @@ describe("what a conversation that starts in agy says of a chat", () => {
   test("nothing to add with Koyo's instructions off, or with no tools of Koyo's", () => {
     const off: Config = { ...DEFAULT_CONFIG, koyoTools: KOYO, instructions: false };
     for (const config of [off, DEFAULT_CONFIG]) {
-      expect(antigravityReport("SessionStart", payload, config))
+      expect(antigravityReport("SessionStart", payload, config, null))
         .toEqual({ conversation: CONVERSATION, output: "{}" });
     }
   });
 });
 
-describe("Koyo's tools in an agy chat", () => {
-  const Settings = z.object({
-    permissions: z.object({ allow: z.array(z.string()), deny: z.array(z.string()).optional() }),
+describe("a tool about to run in an agy chat", () => {
+  const through = (server: string, tool: string): unknown => ({
+    toolCall: { name: "call_mcp_tool", args: { ServerName: server, ToolName: tool } },
+  });
+  const decision = (payload: unknown, mode: Config["defaultMode"]): unknown => {
+    const answer: unknown = JSON.parse(
+      antigravityReport("PreToolUse", payload, DEFAULT_CONFIG, mode).output,
+    );
+    return z.object({ decision: z.string() }).parse(answer).decision;
+  };
+
+  test("one of Koyo's that only reads runs without asking, in any mode", () => {
+    for (const mode of [null, "ask", "accept_edits", "auto"] as const) {
+      expect(decision(through("koyo_koyo", "app_status"), mode)).toBe("auto_approve");
+    }
   });
 
-  test("the ones that only read run without asking, beside the person's own rules", async () => {
-    const env = home({ permissions: { allow: ["command(git)"], deny: ["command(sudo)"] } });
-    const started = chat();
-    await provider({ ...DEFAULT_CONFIG, koyoTools: KOYO }, env).launch(started);
-    const { permissions } = Settings
-      .parse(JSON.parse(readFileSync(join(started.files, "settings.json"), "utf8")));
-    expect(permissions.deny).toStrictEqual([
-      "command(sudo)",
-      "mcp(koyo_koyo/worktree_delete)",
-      "mcp(koyo_koyo/app_launch)",
-    ]);
-    expect(permissions.allow.slice(0, 2))
-      .toStrictEqual(["command(git)", "mcp(koyo_koyo/app_status)"]);
-    expect(permissions.allow).not.toContain("mcp(koyo_koyo/terminal_send)");
+  test("any of Koyo's runs without asking where the agent acts on its own, else agy asks", () => {
+    const opening = through("koyo_koyo", "terminal_open");
+    expect(decision(opening, "auto")).toBe("auto_approve");
+    expect(decision(opening, "full_access")).toBe("auto_approve");
+    expect(decision(opening, "ask")).toBe("allow");
+    expect(decision(opening, "accept_edits")).toBe("allow");
+    expect(decision(opening, null)).toBe("allow");
+    expect(decision({ toolCall: { name: "mcp_koyo_koyo_tab_open" } }, "auto")).toBe("auto_approve");
+  });
+
+  test("a tool a chat is kept from is refused, and another server's is left to agy", () => {
+    expect(decision(through("koyo_koyo", "worktree_delete"), "full_access")).toBe("deny");
+    expect(decision(through("koyo", "terminal_open"), "auto")).toBe("allow");
+    expect(decision({ toolCall: { name: "run_command" } }, "auto")).toBe("allow");
   });
 });
 
-describe("the person's own agy settings", () => {
-  test("a part that can't be read is none, and the other stands", async () => {
-    const env = home({ title: { type: "command", command: "true" }, permissions: null });
-    const started = chat();
-    await provider({ ...DEFAULT_CONFIG, koyoTools: KOYO }, env).launch(started);
-    const settings = readFileSync(join(started.files, "settings.json"), "utf8");
-    expect(settings).toContain("'title-passed'");
-    expect(settings).toContain("mcp(koyo_koyo/app_status)");
+describe("the mode an agy chat is in", () => {
+  test("is what its title command last said, in Koyo's words", () => {
+    const said = (cycle: string): unknown =>
+      antigravityReport("title", { cycle_mode: cycle }, DEFAULT_CONFIG, null).mode;
+    expect(said("auto")).toBe("auto");
+    expect(said("accept-edits")).toBe("accept_edits");
+    expect(said("default")).toBe("ask");
+    expect(said("plan")).toBe("ask");
+    expect(said("something new")).toBeUndefined();
   });
 });
 
@@ -311,7 +333,7 @@ describe("the person's own title command", () => {
       .toStrictEqual({ title: { type: "command", command: `${reporter} | ${command}` } });
 
     const payload = { conversation_title: "Koyo's", agent_state: "idle" };
-    expect(antigravityReport("title-passed", payload, DEFAULT_CONFIG)).toEqual({
+    expect(antigravityReport("title-passed", payload, DEFAULT_CONFIG, null)).toEqual({
       state: "idle",
       title: "Koyo's",
       output: JSON.stringify(payload),
@@ -337,7 +359,7 @@ describe("what agy's title command says of a chat", () => {
       agent_state: "tool_use",
       tool_confirmation_pending: false,
     };
-    expect(antigravityReport("title", payload, DEFAULT_CONFIG)).toEqual({
+    expect(antigravityReport("title", payload, DEFAULT_CONFIG, null)).toEqual({
       state: "working",
       conversation: CONVERSATION,
       title: "Fix the flaky test",
@@ -347,14 +369,14 @@ describe("what agy's title command says of a chat", () => {
 
   test("a tool that waits to be confirmed needs the person, whatever the state says", () => {
     const payload = { agent_state: "tool_use", tool_confirmation_pending: true };
-    expect(antigravityReport("title", payload, DEFAULT_CONFIG))
+    expect(antigravityReport("title", payload, DEFAULT_CONFIG, null))
       .toEqual({ state: "needs_you", output: "" });
   });
 
   test("a session that's starting says nothing of a turn, nor of a conversation", () => {
     const starting = { conversation_id: "", agent_state: "initializing" };
-    expect(antigravityReport("title", starting, DEFAULT_CONFIG)).toEqual({ output: "" });
-    expect(antigravityReport("title", { agent_state: "idle" }, DEFAULT_CONFIG))
+    expect(antigravityReport("title", starting, DEFAULT_CONFIG, null)).toEqual({ output: "" });
+    expect(antigravityReport("title", { agent_state: "idle" }, DEFAULT_CONFIG, null))
       .toEqual({ state: "idle", output: "" });
   });
 });

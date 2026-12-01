@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { CliChatSummary, CliStatus, Launch } from "../protocol/cli";
 import type { CliChatId } from "../protocol/ids";
 import type { Params, Result } from "../protocol/methods";
-import type { ProviderId } from "../protocol/model";
+import type { Mode, ProviderId } from "../protocol/model";
 import { eventLine, HostError } from "../protocol/wire";
 import { type CliReport, refused } from "../providers/cli";
 import type { Provider } from "../providers/provider";
@@ -33,6 +33,8 @@ export class CliChats {
   readonly #options: Options;
   /** Each chat this host heard from, as lists show it. */
   readonly #summaries = new Map<CliChatId, CliChatSummary>();
+  /** The permission mode each chat's CLI last said it's in. */
+  readonly #modes = new Map<CliChatId, Mode>();
 
   constructor(options: Options) {
     this.#options = options;
@@ -75,7 +77,9 @@ export class CliChats {
    */
   report(params: Params<"cli.report">): Result<"cli.report"> {
     const { store, threads } = this.#options;
-    const said = threads.provider(params.provider).cli?.report(params.event, params.payload);
+    const mode = this.#modes.get(params.chat) ?? null;
+    const cli = threads.provider(params.provider).cli;
+    const said = cli?.report(params.event, params.payload, mode);
     const row = store.cliChat(params.chat);
     if (said !== undefined && row !== undefined) {
       this.#take(params.chat, row, said);
@@ -97,6 +101,7 @@ export class CliChats {
   forget(chat: CliChatId): void {
     this.#options.store.forgetCliChat(chat);
     this.#summaries.delete(chat);
+    this.#modes.delete(chat);
   }
 
   summaries(): CliChatSummary[] {
@@ -116,6 +121,9 @@ export class CliChats {
     const fresh = conversation !== undefined && conversation !== row.conversation;
     if (fresh) {
       this.#options.store.keepConversation(chat, conversation);
+    }
+    if (said.mode !== undefined) {
+      this.#modes.set(chat, said.mode);
     }
     const before = this.#summaries.get(chat);
     const state = said.state ?? before?.state;

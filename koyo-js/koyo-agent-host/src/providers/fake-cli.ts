@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CliChatState, type Launch } from "../protocol/cli";
-import type { ProviderId } from "../protocol/model";
+import { Mode, type ProviderId } from "../protocol/model";
 import { type CliReport, type Koyo, reporter } from "./cli";
 
 /** The fake provider's CLI is the shell, given a few lines to run. */
@@ -36,11 +36,15 @@ const Said = z.object({
   conversation: z.string().optional(),
   title: z.string().optional(),
   said: z.string().optional(),
+  mode: Mode.optional(),
 });
 
-/** What the fake CLI reported: the event is the state, the payload what else it says. */
-export function fakeReport(event: string, payload: unknown): CliReport {
+/**
+ * What the fake CLI reported: the event is the state, the payload what else it says. The
+ * reporter prints the mode the chat last said it's in, which the host keeps for it.
+ */
+export function fakeReport(event: string, payload: unknown, mode: Mode | null): CliReport {
   const state = CliChatState.safeParse(event);
   const said = Said.safeParse(payload);
-  return { state: state.data, ...said.data, output: "" };
+  return { state: state.data, ...said.data, output: mode ?? "" };
 }

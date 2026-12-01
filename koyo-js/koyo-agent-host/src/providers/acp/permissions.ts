@@ -7,7 +7,7 @@ import type {
 } from "../../protocol/model";
 import type { SessionSink } from "../provider";
 import { approvalTitle, bounded, fieldsOf, firstLine, head } from "../shared/bounds";
-import { KOYO_READ_SET } from "../shared/prompts";
+import { koyoToolRunsUnasked } from "../shared/prompts";
 import { previewChange } from "./diff";
 import { answerElicitation } from "./elicitation";
 import {
@@ -71,7 +71,7 @@ export async function handleAcpRequest(
 
 /**
  * Evaluates an inbound ACP `session/request_permission` request against Koyo's live permission
- * mode, Koyo's read-only MCP tool allow-list, and vendor interactive questions.
+ * mode, the rule for Koyo's own tools under it, and vendor interactive questions.
  */
 export async function answerPermission(
   params: RequestPermissionParams,
@@ -100,10 +100,10 @@ export async function answerPermission(
   return translateDecision(response, options, toolCall.toolCallId, context);
 }
 
-/** Whether a tool call targets one of Koyo's read-only MCP tools. */
-export function isKoyoReadTool(name: string, toolCall: ToolCallPayload): boolean {
+/** Whether a tool call is one of Koyo's own that runs without asking in `mode`. */
+function isKoyoToolUnasked(name: string, toolCall: ToolCallPayload, mode: Mode | null): boolean {
   const target = mcpTarget(toolCall, name);
-  return target?.server === "koyo" && KOYO_READ_SET.has(target.tool);
+  return target?.server === "koyo" && koyoToolRunsUnasked(target.tool, mode);
 }
 
 function shouldAutoAllow(check: {
@@ -114,7 +114,7 @@ function shouldAutoAllow(check: {
   readonly toolCall: ToolCallPayload;
 }): boolean {
   const { mode, nativeAutoActive, family, name, toolCall } = check;
-  if (isKoyoReadTool(name, toolCall)) {
+  if (isKoyoToolUnasked(name, toolCall, mode)) {
     return true;
   }
   switch (mode) {

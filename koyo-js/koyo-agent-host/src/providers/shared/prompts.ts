@@ -1,3 +1,4 @@
+import type { Mode } from "../../protocol/model";
 import type { TurnInput } from "../provider";
 
 /**
@@ -86,7 +87,17 @@ export const KOYO_READS: readonly string[] = [
 ];
 
 /** Fast membership lookup for read-only Koyo MCP tools. */
-export const KOYO_READ_SET: ReadonlySet<string> = new Set(KOYO_READS);
+const KOYO_READ_SET: ReadonlySet<string> = new Set(KOYO_READS);
+
+/**
+ * Whether a chat's agent runs `tool` of Koyo's without asking the person, in the permission
+ * mode the chat is in: its reads always, and all of it where the person has the agent act on
+ * its own. One rule for a chat in Koyo's chat view and one in its provider's own CLI. What
+ * Koyo deletes or discards, it confirms in its own window in any mode.
+ */
+export function koyoToolRunsUnasked(tool: string, mode: Mode | null): boolean {
+  return KOYO_READ_SET.has(tool) || mode === "auto" || mode === "full_access";
+}
 
 /**
  * The tools of Koyo's MCP server a chat is kept from: deleting a worktree, which an agent

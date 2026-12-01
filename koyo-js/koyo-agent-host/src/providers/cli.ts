@@ -30,6 +30,8 @@ export interface CliReport {
   readonly conversation?: string | undefined;
   readonly title?: string | undefined;
   readonly said?: string | undefined;
+  /** The permission mode its CLI is in now, which the person may change under a running chat. */
+  readonly mode?: Mode | undefined;
   /** What the reporter prints for the CLI to read. */
   readonly output: string;
 }
@@ -46,8 +48,11 @@ export interface ProviderCli {
   readonly status: (files: string) => Promise<CliStatus | null>;
   /** What starts it as `chat`, or why nothing does. */
   readonly launch: (chat: CliChat) => Promise<Launch>;
-  /** What its `event`, with the `payload` it gave the reporter, says of the chat. */
-  readonly report: (event: string, payload: unknown) => CliReport;
+  /**
+   * What its `event`, with the `payload` it gave the reporter, says of the chat, whose CLI last
+   * said it's in `mode`; `null` before it said.
+   */
+  readonly report: (event: string, payload: unknown, mode: Mode | null) => CliReport;
   /**
    * Sets Koyo up in the CLI itself as `koyo` has it, from the folder `files`, or takes it out
    * (`on` false): for a CLI whose chats have Koyo's tools only so (`CliStatus.setup`).

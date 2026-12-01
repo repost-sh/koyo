@@ -53,6 +53,32 @@ describe("ACP permission policy", () => {
     expect(sink.asked).toHaveLength(0);
   });
 
+  test("runs any of Koyo's tools unasked in auto, and asks about one that changes in ask",
+    async () => {
+      const answered = async (mode: "auto" | "ask"): Promise<number> => {
+        const sink = new Sink();
+        const controller = new AbortController();
+        const asking = answerPermission({
+          sessionId: "s1",
+          toolCall: { toolCallId: "tc-mcp", title: "mcp__koyo__terminal_open", kind: "other" },
+          options: OPTIONS,
+        }, {
+          mode,
+          nativeAutoActive: true,
+          sink,
+          signal: controller.signal,
+          onDeclined: () => {},
+          onCancel: () => {},
+        });
+        await Bun.sleep(0);
+        controller.abort();
+        await asking;
+        return sink.asked.length;
+      };
+      expect(await answered("auto")).toBe(0);
+      expect(await answered("ask")).toBe(1);
+    });
+
   test("evaluates accept_edits, full_access and native auto modes live", async () => {
     const sink = new Sink();
     const edit = await answerPermission({

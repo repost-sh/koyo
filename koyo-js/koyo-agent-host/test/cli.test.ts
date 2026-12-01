@@ -280,6 +280,22 @@ describe("forgetting a chat", () => {
   });
 });
 
+describe("the mode a chat's CLI is in", () => {
+  test("is kept as the CLI says it, for what it reports next, until the chat is forgotten",
+    async () => {
+      const { client } = await started(scratch());
+      await told(client);
+      await ask(client, "cli.launch", LAUNCH);
+      expect(await report(client, "idle", { mode: "auto" })).toStrictEqual({ output: "" });
+      expect(await report(client, "working")).toStrictEqual({ output: "auto" });
+      expect(await report(client, "idle", { mode: "ask" })).toStrictEqual({ output: "auto" });
+      expect(await report(client, "working")).toStrictEqual({ output: "ask" });
+      await ask(client, "cli.forget", { chat: CHAT });
+      await ask(client, "cli.launch", LAUNCH);
+      expect(await report(client, "idle")).toStrictEqual({ output: "" });
+    });
+});
+
 describe("setting Koyo up in a provider's CLI", () => {
   test("is refused for a CLI that takes Koyo's tools for one chat, and so takes no setup",
     async () => {

@@ -1,6 +1,6 @@
 import { errorMessage, log } from "../../log";
 import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
-import type { ProviderId } from "../../protocol/model";
+import type { Mode, ProviderId } from "../../protocol/model";
 import { HostError } from "../../protocol/wire";
 import {
   type CliChat,
@@ -71,8 +71,13 @@ export interface AcpCli {
   /** The arguments it starts with, in `conversation` if the chat is in one. */
   readonly args: (conversation: string | null, config: Config, files: string) => string[];
   /** Writes the files `args` names, and brings its setup, if it's done, up to the chat's Koyo. */
-  readonly prepare: (chat: CliChat, bin: CliBin, config: Config) => Promise<void>;
-  readonly report: (event: string, payload: unknown, config: Config) => CliReport;
+  readonly prepare: (chat: CliChat, bin: CliBin) => Promise<void>;
+  readonly report: (
+    event: string,
+    payload: unknown,
+    config: Config,
+    mode: Mode | null,
+  ) => CliReport;
   /** Whether Koyo is set up in the CLI. */
   readonly isSetUp: (bin: CliBin) => Promise<boolean>;
   /** Sets Koyo up in it as `koyo` has it, from the folder `files`, or takes it out. */
@@ -292,7 +297,7 @@ export class AcpProvider implements Provider {
         if (typeof bin === "string") {
           return refused(bin);
         }
-        await cli.prepare(chat, bin, this.#config);
+        await cli.prepare(chat, bin);
         return {
           state: "ready",
           program: bin.executable,
@@ -300,7 +305,7 @@ export class AcpProvider implements Provider {
           env: cliEnv(bin.env, this.#config, this.id),
         };
       },
-      report: (event, payload) => cli.report(event, payload, this.#config),
+      report: (event, payload, mode) => cli.report(event, payload, this.#config, mode),
       setup: async (on, koyo, files) => {
         const bin = await found();
         if (typeof bin === "string") {

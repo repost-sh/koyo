@@ -304,10 +304,7 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   tool lists while Koyo tools are on, `--append-system-prompt-file` with Koyo's instructions
   while those are on too, `--plugin-dir` with a plugin whose hooks report, and `--resume
   <conversation>` once the chat is in one. Antigravity gets `--settings` with a `title`
-  command that reports, and `--conversation <id>`. While Koyo tools are on, the settings also
-  allow Koyo's read-only tools (`mcp(koyo_koyo/<tool>)`) and deny the two a chat is kept
-  from, as Claude Code's lists do; they're added to the person's own rules, whose deny and ask
-  still come first. The files are the host's, written at each
+  command that reports, and `--conversation <id>`. The files are the host's, written at each
   start; nothing is written into the person's own Claude or Antigravity configuration, but
   for Antigravity's setup step, which the person asks for.
 - **Antigravity's setup step.** `agy` takes no MCP server and no instructions for one
@@ -326,6 +323,16 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
     conversation only, and keeps a system message through `/compact` (measured, 1.5.21:
     an instruction never mentioned in the conversation was still followed after it). `agy`
     has no hook for a compaction, so nothing is said again after one.
+  - Its `PreToolUse` hook, on MCP tools alone, is the same shell line: in a chat it asks the
+    host about the tool, elsewhere it says nothing and `agy` does as it would. The host
+    answers for Koyo's own tools by the one rule the chat view has (`koyoToolRunsUnasked`):
+    the ones that only read run without asking, and all of them where the agent acts on its
+    own (Auto, Full access); in Ask and Accept edits `agy` asks, as it does for any other
+    server's tool; the two a chat is kept from are refused. The mode is `agy`'s own, live:
+    its `title` command says it (`cycle_mode`) whenever the person changes it with ⇧Tab, and
+    the host keeps the last it heard for each chat. A static allow list in the session's
+    settings was rejected: it can't follow the mode, and would have meant copying the
+    person's own permission rules into the session's.
   - `providers.status` says whether it's set up (`cli.setup: "needed" | "done"`): the plugin
     is installed and turned on. A chat's start brings an installed plugin up to the Koyo
     that starts it, as another build, or this one from elsewhere, may have installed it.
@@ -1648,7 +1655,11 @@ Each milestone ends with `script/check` green, the simplify pass, and its commit
     `app_launch`, which a chat would only call once the person quit Koyo.
   - Approvals: the read-only tools run without asking, as Claude Code's own reads do. A test
     holds the list to the catalogs. Every other Koyo tool asks as the chat's mode says, under
-    family `mcp`.
+    family `mcp`: in Ask and Accept edits it asks; in Full access it never does; in Auto,
+    Claude's own checker decides, and an agent with no checker of MCP tools (Antigravity)
+    runs Koyo's without asking, in Koyo's chat view and in its own CLI alike (owner,
+    2026-12-01: a chat in Auto shouldn't stop for each of Koyo's tools). What Koyo deletes
+    or discards, it confirms in its own window in any mode.
   - Default on, which overturns the earlier "no for v1, until scoped to the chat's worktree".
     The tools aren't scoped to the worktree: they reach the whole window, as a terminal agent's
     do. What they change goes through the chat's own approvals, and nothing destructive is
