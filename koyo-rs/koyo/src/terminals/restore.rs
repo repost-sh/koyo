@@ -154,7 +154,9 @@ impl Shell {
     /// The panes the window brought back whose terminals the daemon didn't list, but the
     /// chats': a chat's pane stays, and opens its chat again once it's shown.
     fn unlisted_but_chats(&mut self) -> Vec<u64> {
-        let chats: HashSet<u64> = self.workspace.cli_chats().map(|(id, ..)| id).collect();
+        let chats: HashSet<u64> = (self.workspace.cli_chats())
+            .map(|(_, chat)| chat.terminal)
+            .collect();
         let (chats, others): (Vec<u64>, Vec<u64>) = std::mem::take(&mut self.terminals.unconfirmed)
             .into_iter()
             .partition(|id| chats.contains(id));

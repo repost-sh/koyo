@@ -94,10 +94,8 @@ impl Shell {
     /// What opens terminal `id` when it draws a chat's CLI: the chat's one request, in the
     /// checkout its pane is on. None while the terminal the chat ran in before is still ending.
     pub(super) fn chat_source(&self, id: u64) -> Option<Source> {
-        let (_, worktree, chat) = self
-            .workspace
-            .cli_chats()
-            .find(|(drawn, ..)| *drawn == id)?;
+        let (worktree, pane) = (self.workspace.cli_chats()).find(|(_, chat)| chat.terminal == id)?;
+        let chat = &pane.chat;
         if (self.terminals).still_ending(&cli_chat::terminal_name(chat), worktree) {
             return None;
         }

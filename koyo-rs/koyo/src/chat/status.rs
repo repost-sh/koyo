@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, Context, SharedString};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{ThreadParams, ThreadsRead};
+use koyo_agent::protocol::cli::CliChatState;
 use koyo_agent::protocol::model::ThreadSummary;
 
 use super::activity::Activity;
 use super::spinner;
 use super::{Chats, ChatsEvent, logged};
-use crate::model::{Project, Tab};
+use crate::model::{CliChatPane, Pane, Project, Tab};
 use crate::shell::Shell;
 
 impl Chats {
@@ -30,7 +31,9 @@ impl Chats {
     /// The summaries changed: what the rows say follows, and whoever shows them hears.
     pub(super) fn summaries_changed(&mut self, cx: &mut Context<Self>) {
         self.checkouts = checkouts(self.summaries.values());
-        if !self.summaries.values().any(|summary| summary.work().any()) {
+        let hosted = self.summaries.values().any(|summary| summary.work().any());
+        let in_clis = (self.cli.values()).any(|summary| summary.state == CliChatState::Working);
+        if !hosted && !in_clis {
             spinner::forget(cx);
         }
         cx.emit(ChatsEvent::Summaries);
@@ -114,13 +117,44 @@ impl Shell {
         self.tab_chats_activity(tab, cx).with_waiting(self.tab_terminal_waits(tab))
     }
 
-    /// What goes on in `tab`'s chats, as the host last said.
+    /// What goes on in `tab`'s chats, as the host last said: of those it runs, and of those
+    /// that run in their provider's own CLI.
     pub fn tab_chats_activity(&self, tab: &Tab, cx: &App) -> Activity {
         let chats = self.chat_tabs.chats.read(cx);
         (tab.panes().into_iter())
-            .filter_map(|pane| chats.summary(pane.chat()?))
-            .map(Activity::of)
+            .filter_map(|pane| match pane.cli_chat() {
+                Some(chat) => Some(self.cli_chat_activity(chat, cx)),
+                None => chats.summary(pane.chat()?).map(Activity::of),
+            })
             .sum()
+    }
+
+    /// What the CLI of `chat` last said it's doing, for as long as its terminal runs: nothing
+    /// of a CLI that ended.
+    fn cli_chat_state(&self, chat: &CliChatPane, cx: &App) -> Option<CliChatState> {
+        let chats = self.chat_tabs.chats.read(cx);
+        (self.terminal_runs(chat.terminal))
+            .then(|| Some(chats.cli_summary(&chat.chat.id)?.state))
+            .flatten()
+    }
+
+    /// What goes on in `chat`, which runs in its provider's own CLI.
+    pub fn cli_chat_activity(&self, chat: &CliChatPane, cx: &App) -> Activity {
+        (self.cli_chat_state(chat, cx)).map_or_else(Activity::default, Activity::of_cli)
+    }
+
+    /// The titles of the chats at work that closing `panes` stops, sorted: the host's that no
+    /// other pane shows, and those that run in their provider's own CLI.
+    pub(crate) fn chats_closing_stops(&self, panes: &[&Pane], cx: &App) -> Vec<String> {
+        let at_work = |pane: &&&Pane| {
+            (pane.cli_chat())
+                .and_then(|chat| self.cli_chat_state(chat, cx))
+                .is_some_and(CliChatState::at_work)
+        };
+        let mut titles = self.chat_tabs.closing_stops(&self.workspace, panes, cx);
+        titles.extend(panes.iter().filter(at_work).map(|pane| pane.title.to_string()));
+        titles.sort();
+        titles
     }
 
     /// What a single pane's `tab` says under its title (`docs/sidebar.md` 5): the start of what
@@ -129,8 +163,12 @@ impl Shell {
         let Tab::Single(pane) = tab else {
             return None;
         };
-        let summary = self.chat_tabs.chats.read(cx).summary(pane.chat()?)?;
-        summary.said.clone().map(SharedString::from)
+        let chats = self.chat_tabs.chats.read(cx);
+        let said = match pane.cli_chat() {
+            Some(chat) => chats.cli_summary(&chat.chat.id)?.said.clone(),
+            None => chats.summary(pane.chat()?)?.said.clone(),
+        };
+        said.map(SharedString::from)
     }
 
     /// What goes on in the checkout at `worktree`, as its row says, and how many of its terminals
@@ -142,8 +180,11 @@ impl Shell {
         if listed {
             return (chats.tabless, 0);
         }
+        let in_clis: Activity = (self.workspace.cli_chats_on(worktree))
+            .map(|chat| self.cli_chat_activity(chat, cx))
+            .sum();
         let waiting = self.terminals_needing_input(worktree);
-        (chats.all.with_waiting(waiting > 0), waiting)
+        ((chats.all + in_clis).with_waiting(waiting > 0), waiting)
     }
 
     /// What goes on in the checkout at `worktree`, all of it.

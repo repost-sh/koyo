@@ -177,18 +177,23 @@ impl States {
         terminals
     }
 
-    /// How many terminals the checkout at `worktree` has.
-    pub fn count_in(&self, worktree: &Path) -> usize {
-        (self.by_handle.values())
-            .filter(|state| state.worktree.as_deref() == Some(worktree))
-            .count()
+    /// The shells and programs of the checkout at `worktree`, by name: its terminals, but
+    /// those that draw a chat's CLI, which are its chats'.
+    pub fn shells_of(&self, worktree: &Path) -> Vec<(Handle, &State)> {
+        let mut shells = self.of_worktree(worktree);
+        shells.retain(|(_, state)| state.chat.is_none());
+        shells
     }
 
-    /// How many terminals of the checkout at `worktree` wait for the person.
+    /// How many terminals the checkout at `worktree` has, its chats' aside.
+    pub fn count_in(&self, worktree: &Path) -> usize {
+        self.shells_of(worktree).len()
+    }
+
+    /// How many terminals of the checkout at `worktree` wait for the person, its chats' aside.
     pub fn needing_input(&self, worktree: &Path) -> usize {
-        (self.by_handle.values())
-            .filter(|state| waits(state.status) && state.worktree.as_deref() == Some(worktree))
-            .count()
+        let shells = self.shells_of(worktree);
+        (shells.iter()).filter(|(_, state)| waits(state.status)).count()
     }
 }
 

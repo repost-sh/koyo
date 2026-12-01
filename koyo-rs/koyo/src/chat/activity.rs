@@ -7,6 +7,7 @@ use std::iter::Sum;
 use std::ops::Add;
 
 use gpui_kit::Hsla;
+use koyo_agent::protocol::cli::CliChatState;
 use koyo_agent::protocol::model::{Status, ThreadSummary};
 use koyo_agent::work::Work;
 
@@ -59,6 +60,18 @@ impl Activity {
         Activity {
             work: summary.work(),
             attention: Attention::of(summary),
+        }
+    }
+
+    /// What goes on in a chat that runs in its provider's own CLI, as the CLI last said: a
+    /// turn at work, or the CLI waiting on the person.
+    pub fn of_cli(state: CliChatState) -> Self {
+        Activity {
+            work: Work {
+                turn: state == CliChatState::Working,
+                ..Work::default()
+            },
+            attention: (state == CliChatState::NeedsYou).then_some(Attention::NeedsYou),
         }
     }
 

@@ -29,7 +29,7 @@ mod visits;
 pub use branch::BranchUnit;
 pub(crate) use chats::{chat_title, titles_at_work};
 pub use closed::{ClosedFrom, ClosedTab};
-pub use content::{ChatPane, Content, Device, Editor, EditorFile};
+pub use content::{ChatPane, CliChatPane, Content, Device, Editor, EditorFile};
 pub use front::Front;
 pub use loose::Loose;
 pub use page::{Browser, Unloaded};

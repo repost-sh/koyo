@@ -108,7 +108,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let terminals = self.terminals.states.of_worktree(worktree);
+        let terminals = self.terminals.states.shells_of(worktree);
         if terminals.is_empty() {
             return;
         }
@@ -127,7 +127,13 @@ impl Shell {
     /// The terminals deleting the checkout at `worktree` stops, as its dialog names them.
     pub fn terminals_listed(&self, worktree: &Path) -> Vec<SharedString> {
         (self.terminals.states.of_worktree(worktree).into_iter())
-            .map(|(_, state)| format!("{} ({})", state.name, doing(state)).into())
+            .map(|(_, state)| {
+                let name = match &state.chat {
+                    Some(chat) => crate::providers::display_name(&chat.provider),
+                    None => state.name.as_str(),
+                };
+                format!("{name} ({})", doing(state)).into()
+            })
             .collect()
     }
 

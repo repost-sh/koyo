@@ -54,9 +54,16 @@ impl Shell {
         (tab.panes().into_iter()).filter_map(|pane| self.pane_terminal_status(pane))
     }
 
-    /// What the terminal `pane` shows is doing, while it shows one the daemon has told of.
+    /// What the terminal `pane` shows is doing, while it shows one the daemon has told of. A
+    /// chat's CLI says what it's doing itself (`Shell::cli_chat_activity`): the daemon can only
+    /// guess at a full-screen program's.
     fn pane_terminal_status(&self, pane: &Pane) -> Option<Status> {
-        Some(self.terminal_state(pane.terminal()?)?.status)
+        Some(self.terminal_state(pane.shell()?)?.status)
+    }
+
+    /// Whether the daemon runs terminal `id`, and its program hasn't ended.
+    pub(crate) fn terminal_runs(&self, id: u64) -> bool {
+        (self.terminal_state(id)).is_some_and(|state| state.status != Status::Exited)
     }
 
     /// How many terminals the daemon keeps for the checkout at `worktree`.

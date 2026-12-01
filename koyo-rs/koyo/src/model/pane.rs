@@ -83,10 +83,10 @@ impl Pane {
         }
     }
 
-    /// The chat a pane runs in its provider's own CLI.
-    pub fn cli_chat(&self) -> Option<&CliChat> {
+    /// The chat a pane runs in its provider's own CLI, with the terminal that draws it.
+    pub fn cli_chat(&self) -> Option<&CliChatPane> {
         match &self.content {
-            Content::CliChat(pane) => Some(&pane.chat),
+            Content::CliChat(chat) => Some(chat),
             _ => None,
         }
     }

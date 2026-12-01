@@ -50,6 +50,9 @@ pub struct ChatTabs {
     views: HashMap<u64, Made>,
     /// The threads the panes show.
     shown: HashSet<ThreadId>,
+    /// The chats that run in their provider's own CLI that a pane shows or a closed tab holds:
+    /// one of neither can't come back.
+    in_clis: HashSet<String>,
     /// The threads of panes the window brought back that the host hasn't yet said it still
     /// has (`restore_chats`).
     unconfirmed: HashSet<ThreadId>,
@@ -85,6 +88,7 @@ impl ChatTabs {
             chats,
             views: HashMap::new(),
             shown: HashSet::new(),
+            in_clis: HashSet::new(),
             unconfirmed: HashSet::new(),
             say_next: None,
             _followed,
@@ -123,6 +127,7 @@ impl ChatTabs {
         let held = self.views.len();
         self.views.retain(|pane, _| panes.contains(pane));
         let let_go = held - self.views.len();
+        self.forget_chats_gone(workspace, cx);
         let shown = Self::shown_by(workspace, &[]);
         if shown == self.shown {
             return let_go;
@@ -138,6 +143,22 @@ impl ChatTabs {
         });
         self.shown = shown;
         let_go + told
+    }
+
+    /// Has the host forget the chats in their provider's own CLI that no pane of `workspace`
+    /// shows and no closed tab holds any more.
+    fn forget_chats_gone(&mut self, workspace: &Workspace, cx: &mut Context<Shell>) {
+        let held: HashSet<String> = workspace.cli_chat_ids().map(str::to_owned).collect();
+        if held == self.in_clis {
+            return;
+        }
+        let before = std::mem::replace(&mut self.in_clis, held);
+        let gone: Vec<&String> = before.difference(&self.in_clis).collect();
+        self.chats.update(cx, |chats, cx| {
+            for chat in &gone {
+                chats.forget_cli(chat, cx);
+            }
+        });
     }
 
     /// The threads `workspace`'s panes show, but for `leaving`.

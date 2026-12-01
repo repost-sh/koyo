@@ -7,7 +7,7 @@ use std::path::Path;
 use gpui_kit::SharedString;
 use koyo_term_control::CliChat;
 
-use super::{Content, Pane, Tab, Workspace};
+use super::{CliChatPane, Content, Pane, Tab, Workspace};
 
 impl Workspace {
     /// Adds a tab for terminal `id` on the checkout at `worktree`, shown when `select`: its
@@ -67,11 +67,30 @@ impl Workspace {
         })
     }
 
-    /// The chats that run in their provider's own CLI in the panes shown: each by the terminal
-    /// that draws it, with its checkout.
-    pub fn cli_chats(&self) -> impl Iterator<Item = (u64, &Path, &CliChat)> {
+    /// The chats that run in their provider's own CLI in the panes shown, each with its
+    /// checkout.
+    pub fn cli_chats(&self) -> impl Iterator<Item = (&Path, &CliChatPane)> {
         self.panes_on_checkouts()
-            .filter_map(|(worktree, pane)| Some((pane.terminal()?, worktree, pane.cli_chat()?)))
+            .filter_map(|(worktree, pane)| Some((worktree, pane.cli_chat()?)))
+    }
+
+    /// The chats that run in their provider's own CLI in the panes of the checkout at
+    /// `worktree`.
+    pub fn cli_chats_on(&self, worktree: &Path) -> impl Iterator<Item = &CliChatPane> {
+        let unit = (self.unit_at(worktree))
+            .map(|(project, branch)| &self.projects[project].branches[branch]);
+        (unit.into_iter())
+            .flat_map(|unit| unit.tabs().iter().flat_map(Tab::panes))
+            .filter_map(Pane::cli_chat)
+    }
+
+    /// The ids of the chats that run in their provider's own CLI that a pane shows or a tab
+    /// closed lately holds, which ⌘⇧T may open again.
+    pub fn cli_chat_ids(&self) -> impl Iterator<Item = &str> {
+        let closed = self.closed.iter().flat_map(|closed| closed.tab.panes());
+        (self.panes_on_checkouts().map(|(_, pane)| pane))
+            .chain(closed)
+            .filter_map(|pane| Some(pane.cli_chat()?.chat.id.as_str()))
     }
 
     /// Every pane's terminal, with its checkout: a terminal pane's, and the one a chat's CLI

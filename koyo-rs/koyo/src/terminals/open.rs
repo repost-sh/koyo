@@ -39,9 +39,10 @@ impl Terminals {
         self.handle_of(id)
     }
 
-    /// How many terminals the daemon has said run in the checkout at `worktree`.
+    /// How many terminals the daemon has said run in the checkout at `worktree`, its chats'
+    /// aside.
     pub fn running_in(&self, worktree: &Path) -> usize {
-        self.states.of_worktree(worktree).len()
+        self.states.count_in(worktree)
     }
 }
 

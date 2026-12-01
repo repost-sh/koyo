@@ -72,7 +72,7 @@ impl Shell {
                 .cloned()
                 .collect(),
             terminals: panes.iter().filter_map(|pane| pane.shell()).collect(),
-            chats: self.chat_tabs.closing_stops(&self.workspace, panes, cx),
+            chats: self.chats_closing_stops(panes, cx),
             pages: leaving::pages(panes.iter().copied()),
             typing: typing.is_some_and(|typing| panes.iter().any(|pane| pane.id == typing)),
         }

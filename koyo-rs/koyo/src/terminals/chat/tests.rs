@@ -1,7 +1,10 @@
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
+use koyo_agent::protocol::ids::CliChatId;
 use koyo_term::Source;
 use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, TerminalRecord};
 
+use crate::chat::Attention;
 use crate::cli_chat;
 use crate::model::PaneKind;
 use crate::shell::Shell;
@@ -19,7 +22,8 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
         let pane = shell.workspace.tab_shown().unwrap().current();
         assert_eq!(pane.kind(), PaneKind::Chat);
         assert_eq!(pane.chat(), None, "no thread of the agent host's");
-        (pane.cli_chat().unwrap().clone(), pane.terminal().unwrap())
+        let chat = pane.cli_chat().unwrap();
+        (chat.chat.clone(), chat.terminal)
     });
     (window, shell, chat, id)
 }
@@ -156,4 +160,65 @@ fn a_terminal_tab_closed_the_same_way_ends_nothing_of_a_chats(cx: &mut TestAppCo
     shell.update(cx, |shell, _| {
         assert_eq!(shell.terminals.retain(&shell.workspace).ended, []);
     });
+}
+
+/// The chat's CLI says it's in `state`, having last said `said`.
+fn reports(shell: &Entity<Shell>, chat: &CliChat, state: CliChatState, said: &str, cx: &mut TestAppContext) {
+    let summary = CliChatSummary {
+        chat: CliChatId(chat.id.clone()),
+        provider: chat.provider.clone(),
+        state,
+        title: None,
+        said: Some(said.to_owned()),
+    };
+    let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+    chats.update(cx, |chats, cx| chats.heard_cli(summary, cx));
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn its_row_says_what_its_cli_last_said_while_its_terminal_runs(cx: &mut TestAppContext) {
+    let (_, shell, chat, id) = chatting("cli-chat-row", cx);
+    running(&shell, id, "term_chat", &chat, cx);
+    let row = |cx: &mut TestAppContext| {
+        shell.read_with(cx, |shell, cx| {
+            let tab = shell.workspace.tab_shown().unwrap();
+            let said = shell.tab_said(tab, cx).map(|said| said.to_string());
+            (shell.tab_activity(tab, cx), said)
+        })
+    };
+    let (quiet, said) = row(cx);
+    assert!(!quiet.work.any() && said.is_none(), "nothing's known until its CLI says");
+
+    reports(&shell, &chat, CliChatState::Working, "On it.", cx);
+    let (working, said) = row(cx);
+    assert!(working.work.turn);
+    assert_eq!(working.attention, None);
+    assert_eq!(said.as_deref(), Some("On it."));
+
+    reports(&shell, &chat, CliChatState::NeedsYou, "May I?", cx);
+    assert_eq!(row(cx).0.attention, Some(Attention::NeedsYou));
+
+    let worktree = shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().worktree.path), 0);
+        shell.workspace.branch().unwrap().worktree.path.clone()
+    });
+    let mut ended = record(&shell, "term_chat", &chat, cx);
+    ended.status = Status::Exited;
+    shell.update(cx, |shell, cx| {
+        shell.terminals.states.upsert(&ended);
+        cx.notify();
+    });
+    assert_eq!(row(cx).0.attention, None, "a CLI that ended waits for nobody");
+    assert!(worktree.is_dir());
+}
+
+#[gpui_kit::test]
+fn closing_a_chat_whose_cli_is_at_work_asks_first(cx: &mut TestAppContext) {
+    let (window, shell, chat, id) = chatting("cli-chat-asks", cx);
+    running(&shell, id, "term_chat", &chat, cx);
+    reports(&shell, &chat, CliChatState::Working, "On it.", cx);
+    close_shown(window, &shell, cx);
+    assert!(cx.has_pending_prompt(), "closing stops what it's at");
+    assert_eq!(shell.read_with(cx, |shell, _| shell.workspace.cli_chats().count()), 1);
 }

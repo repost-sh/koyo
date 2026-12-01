@@ -43,9 +43,11 @@ use gpui_kit::{
 };
 use koyo_agent::agent_client::{AgentClient, Notice};
 use koyo_agent::client::{self, ClientError};
+use koyo_agent::protocol::cli::{CliChatSummary, ForgetParams};
 use koyo_agent::protocol::events::Event;
-use koyo_agent::protocol::ids::{RequestId, RunId, ThreadId};
+use koyo_agent::protocol::ids::{CliChatId, RequestId, RunId, ThreadId};
 use koyo_agent::protocol::methods::{
+    CliForget,
     Catalog, Delivery, Empty, HistoryParams, Method, OpenParams, ProviderStatus, RequestsRespond,
     RespondParams, Rows, SendParams, Sent, StopParams, TabParams, ThreadParams, ThreadsClose,
     ThreadsHistory, ThreadsOpen, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
@@ -108,6 +110,9 @@ pub enum ChatsEvent {
 pub struct Chats {
     client: Option<Arc<AgentClient>>,
     summaries: HashMap<ThreadId, ThreadSummary>,
+    /// What each chat that runs in its provider's own CLI last said of itself, by the chat's
+    /// id, as far as the host this connection reached has heard.
+    cli: HashMap<String, CliChatSummary>,
     /// What goes on in each checkout's chats, as the summaries have it.
     checkouts: HashMap<PathBuf, status::CheckoutActivity>,
     /// The threads open with the host, for as long as anything shows them.
@@ -163,6 +168,7 @@ impl Chats {
         let mut chats = Chats {
             client,
             summaries: HashMap::new(),
+            cli: HashMap::new(),
             checkouts: HashMap::new(),
             threads: HashMap::new(),
             catalogs: HashMap::new(),
@@ -203,6 +209,28 @@ impl Chats {
 
     pub fn summary(&self, id: &ThreadId) -> Option<&ThreadSummary> {
         self.summaries.get(id)
+    }
+
+    /// What the chat `chat`, which runs in its provider's own CLI, last said of itself.
+    pub fn cli_summary(&self, chat: &str) -> Option<&CliChatSummary> {
+        self.cli.get(chat)
+    }
+
+    /// The host tells of `summary`, as it does of a chat whose CLI reported.
+    #[cfg(test)]
+    pub(crate) fn heard_cli(&mut self, summary: CliChatSummary, cx: &mut Context<Self>) {
+        self.cli.insert(summary.chat.0.clone(), summary);
+        self.summaries_changed(cx);
+    }
+
+    /// The chat `chat` can't come back: no pane shows it and no closed tab holds it. The host
+    /// forgets which conversation it was in.
+    fn forget_cli(&mut self, chat: &str, cx: &mut Context<Self>) {
+        self.cli.remove(chat);
+        let params = ForgetParams {
+            chat: CliChatId(chat.to_owned()),
+        };
+        logged(self.ordered::<CliForget>(params), "forgetting a chat", cx);
     }
 
     /// Whether thread `id` is one of the host's; `None` while that can't be told, as the host
@@ -422,7 +450,8 @@ impl Chats {
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
                 Event::AccountLimits(limits) => crate::accounts::limits_heard(&limits, cx),
                 Event::CliSummary(summary) => {
-                    log::debug!("CLI chat {} is {:?}", summary.chat, summary.state);
+                    shown = true;
+                    self.cli.insert(summary.chat.0.clone(), summary);
                 }
                 Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
             }
@@ -436,6 +465,7 @@ impl Chats {
             self.summaries_changed(cx);
         }
         if ended {
+            self.cli.clear();
             self.reach(FIRST_WAIT, cx);
         }
     }
