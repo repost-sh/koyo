@@ -162,7 +162,7 @@ impl Shell {
     }
 
     /// Closes `handles` in the daemon; their tabs go when it says they closed.
-    fn close_terminals(&mut self, handles: Vec<Handle>, cx: &mut Context<Self>) {
+    pub(super) fn close_terminals(&mut self, handles: Vec<Handle>, cx: &mut Context<Self>) {
         let Some(client) = self.terminals.client() else {
             return;
         };

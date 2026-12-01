@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use gpui_kit::SharedString;
+use koyo_term_control::CliChat;
 
 use super::{Content, Pane, Tab, Workspace};
 
@@ -23,6 +24,18 @@ impl Workspace {
             ..Pane::of(Content::Terminal(Some(id)))
         };
         self.add_pane_tab(worktree, pane, select)
+    }
+
+    /// Adds a tab for `chat`, which terminal `id` draws, on the checkout at `worktree`, shown
+    /// when `select`: its pane, unless no such checkout is listed.
+    pub fn add_cli_chat_tab(
+        &mut self,
+        worktree: &Path,
+        id: u64,
+        chat: CliChat,
+        select: bool,
+    ) -> Option<u64> {
+        self.add_pane_tab(worktree, Pane::of_cli_chat(chat, id), select)
     }
 
     /// Adds a tab of `pane` on the checkout at `worktree`, shown when `select`: its id, unless
@@ -44,15 +57,28 @@ impl Workspace {
         Some(pane_id)
     }
 
-    /// Every terminal pane's terminal, with its checkout, split or not.
-    pub fn terminal_tabs(&self) -> impl Iterator<Item = (&Path, u64)> {
+    /// Every pane shown, split or not, with its checkout.
+    fn panes_on_checkouts(&self) -> impl Iterator<Item = (&Path, &Pane)> {
         self.projects.iter().flat_map(|project| {
             project.branches.iter().flat_map(|unit| {
-                (unit.tabs().iter().flat_map(Tab::panes)).filter_map(move |pane| {
-                    pane.terminal().map(|id| (unit.worktree.path.as_path(), id))
-                })
+                (unit.tabs().iter().flat_map(Tab::panes))
+                    .map(move |pane| (unit.worktree.path.as_path(), pane))
             })
         })
+    }
+
+    /// The chats that run in their provider's own CLI in the panes shown: each by the terminal
+    /// that draws it, with its checkout.
+    pub fn cli_chats(&self) -> impl Iterator<Item = (u64, &Path, &CliChat)> {
+        self.panes_on_checkouts()
+            .filter_map(|(worktree, pane)| Some((pane.terminal()?, worktree, pane.cli_chat()?)))
+    }
+
+    /// Every pane's terminal, with its checkout: a terminal pane's, and the one a chat's CLI
+    /// runs in.
+    pub fn terminal_tabs(&self) -> impl Iterator<Item = (&Path, u64)> {
+        self.panes_on_checkouts()
+            .filter_map(|(worktree, pane)| Some((worktree, pane.terminal()?)))
     }
 
     /// The terminals of the tabs closed lately, which ⌘⇧T may open again.

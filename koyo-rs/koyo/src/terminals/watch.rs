@@ -54,6 +54,7 @@ impl Shell {
                 self.reveal(terminal, cx);
             }
             EventKind::Closed => {
+                self.terminals.ended(&event.handle);
                 if let Some(id) = self.terminals.tab_of(&event.handle) {
                     self.close_terminal_tab(id, cx);
                 }

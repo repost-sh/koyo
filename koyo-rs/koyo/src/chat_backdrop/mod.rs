@@ -43,7 +43,7 @@ pub fn behind(pane: &Pane, cx: &App) -> Option<AnyElement> {
     let surface = match &pane.content {
         Content::Browser(_) => return None,
         Content::Chat(_) => Surface::Chat,
-        Content::Terminal(_) => Surface::Terminal,
+        Content::Terminal(_) | Content::CliChat(_) => Surface::Terminal,
         Content::Editor(Editor::Changes(_)) => Surface::Diff,
         Content::Editor(Editor::Untitled | Editor::File(_)) => Surface::Files,
         Content::Desktop(_) | Content::Device(_) => Surface::Devices,

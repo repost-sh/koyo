@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use koyo_term_control::{
-    Actor, Control, ControlChange, Controller, Event, EventKind, Handle, Status, TerminalRecord,
+    Actor, CliChat, Control, ControlChange, Controller, Event, EventKind, Handle, Status,
+    TerminalRecord,
 };
 
 /// How long the notice of a takeover by typing stays up.
@@ -22,6 +23,8 @@ pub struct State {
     pub control: Control,
     /// The process the terminal runs, its shell or its command, while it runs.
     pub pid: Option<u32>,
+    /// The chat it runs, when it draws a provider's own CLI as one.
+    pub chat: Option<CliChat>,
 }
 
 impl State {
@@ -36,6 +39,7 @@ impl State {
             reason: record.status_reason.clone(),
             control: record.control.clone(),
             pid: record.pid,
+            chat: record.chat.clone(),
         }
     }
 

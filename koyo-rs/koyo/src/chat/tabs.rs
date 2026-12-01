@@ -18,7 +18,7 @@ use super::view::details::{OpenIn, ToggleDetails, Workplace};
 use super::view::{ChatView, ChatViewEvent};
 use super::{Chats, ChatsEvent};
 use crate::files::Place;
-use crate::model::{ChatPane, Pane, PaneKind, Workspace, chat_title, titles_at_work};
+use crate::model::{ChatPane, Pane, Workspace, chat_title, titles_at_work};
 use crate::native::notifications;
 use crate::shell::Shell;
 
@@ -294,9 +294,10 @@ impl Shell {
         }
     }
 
-    /// Opens a new chat on the selected checkout and says `text` to it, as its composer would.
+    /// Opens a new chat on the selected checkout in Koyo's chat view and says `text` to it, as
+    /// its composer would.
     pub(crate) fn ask_new_chat(&mut self, text: String, cx: &mut Context<Self>) {
-        self.new_tab(PaneKind::Chat, cx);
+        self.new_chat(crate::settings::Harness::Koyo, cx);
         self.chat_tabs.say_next = self.shown_tab_key().map(|pane| (pane, text));
     }
 

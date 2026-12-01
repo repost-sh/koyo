@@ -73,6 +73,7 @@ impl Shell {
                     }
                 }
                 Content::Terminal(terminal) => unmade.terminals.extend(*terminal),
+                Content::CliChat(chat) => unmade.terminals.push(chat.terminal),
                 Content::Browser(browser) => {
                     let page = browser.unloaded().map(|page| (id, page.clone(), browser.by));
                     unmade.pages.extend(page);

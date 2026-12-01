@@ -184,9 +184,11 @@ pub(super) fn said(shell: &Shell, shown: Option<&Entity<BrowserView>>) -> (Share
             let showing = shown.and_then(|page| shell.workspace.pane(shell.pane_showing(page)?));
             address_said(showing.map_or(browser.address(), Pane::address).unwrap_or_default())
         }
-        Content::Terminal(_) | Content::Chat(_) | Content::Desktop(_) | Content::Device(_) => {
-            (pane.title.clone(), false)
-        }
+        Content::Terminal(_)
+        | Content::Chat(_)
+        | Content::CliChat(_)
+        | Content::Desktop(_)
+        | Content::Device(_) => (pane.title.clone(), false),
         Content::Editor(_) => ("File".into(), false),
     }
 }

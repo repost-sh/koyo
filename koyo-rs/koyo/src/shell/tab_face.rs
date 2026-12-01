@@ -50,6 +50,7 @@ impl Face {
                 Content::Editor(Editor::Changes(_)) => IconName::FileDiff,
                 Content::Editor(Editor::Untitled)
                 | Content::Chat(_)
+                | Content::CliChat(_)
                 | Content::Terminal(_)
                 | Content::Browser(_)
                 | Content::Desktop(_)

@@ -1,10 +1,11 @@
-//! What a pane shows, one value per kind: the kind is which variant it is, and the variant
-//! holds that kind's state and nothing else's.
+//! What a pane shows: each variant holds its own state and nothing else's, and says its kind.
+//! A chat is one of two, by what runs it: the agent host, or its provider's own CLI.
 
 use std::path::PathBuf;
 
 use gpui_kit::{App, Entity};
 use koyo_agent::protocol::ids::ThreadId;
+use koyo_term_control::CliChat;
 
 use super::PaneKind;
 use super::page::Browser;
@@ -36,11 +37,21 @@ impl ChatPane {
     }
 }
 
+/// What a chat pane shows when the chat runs in its provider's own CLI: the chat, and the
+/// terminal that draws it, by the number `crate::terminals` knows it by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliChatPane {
+    pub chat: CliChat,
+    pub terminal: u64,
+}
+
 /// What a pane shows.
 #[derive(Clone, Debug)]
 pub enum Content {
     /// The thread and provider it shows: a new chat has no thread until its first send.
     Chat(ChatPane),
+    /// A chat in its provider's own CLI, which a terminal draws.
+    CliChat(CliChatPane),
     /// Its terminal, by the number `crate::terminals` knows it by.
     Terminal(Option<u64>),
     Browser(Browser),
@@ -55,7 +66,7 @@ impl Content {
     /// Which kind of pane shows it.
     pub fn kind(&self) -> PaneKind {
         match self {
-            Content::Chat(_) => PaneKind::Chat,
+            Content::Chat(_) | Content::CliChat(_) => PaneKind::Chat,
             Content::Terminal(_) => PaneKind::Terminal,
             Content::Browser(_) => PaneKind::Browser,
             Content::Editor(_) => PaneKind::Editor,
@@ -82,7 +93,10 @@ impl Content {
     /// file its path, a device the device it shows; the diffs and the desktop are made anew.
     pub(super) fn let_go(&mut self, cx: &App) {
         match self {
-            Content::Chat(_) | Content::Terminal(_) | Content::Editor(Editor::Untitled) => {}
+            Content::Chat(_)
+            | Content::CliChat(_)
+            | Content::Terminal(_)
+            | Content::Editor(Editor::Untitled) => {}
             Content::Browser(browser) => browser.let_go(),
             Content::Editor(Editor::File(file)) => *file = EditorFile::Unopened(file.path(cx)),
             Content::Editor(Editor::Changes(changes)) => *changes = None,

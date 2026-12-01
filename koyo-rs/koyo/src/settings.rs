@@ -13,6 +13,7 @@ mod accounts;
 mod actions;
 mod chat_activity;
 mod chat_backdrop;
+mod chat_cli;
 mod chat_details;
 mod chat_mode;
 mod chat_provider;
@@ -36,6 +37,7 @@ mod watch;
 pub use accounts::{AccountSettings, SetAccountsThreshold};
 pub use chat_activity::{ChatActivity, SetChatActivity};
 pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
+pub use chat_cli::{ChatCli, Harness};
 pub use chat_details::{ChatDetails, DetailsItem, FlipDetailsItem};
 pub use chat_mode::{SetChatMode, chat_mode_label, chat_mode_menu};
 pub use chat_provider::{
@@ -183,6 +185,9 @@ pub struct Settings {
     pub gemini_path: Option<String>,
     /// Whether the Enterprise / API-key Gemini CLI provider is shown in the model menu.
     pub gemini_enabled: bool,
+    /// How each provider's chats run in its own CLI, by provider; one not named runs its
+    /// chats in Koyo's chat view.
+    pub chat_clis: std::collections::BTreeMap<String, ChatCli>,
     /// Whether a chat's agent drives Koyo with Koyo's own tools: its MCP server, registered in
     /// each session a chat opens, and trusted as an agent in a Koyo terminal is.
     pub koyo_tools: bool,
@@ -305,6 +310,7 @@ impl Default for Settings {
             antigravity_auth_method: None,
             gemini_path: None,
             gemini_enabled: false,
+            chat_clis: std::collections::BTreeMap::new(),
             koyo_tools: true,
             key_repeat: KeyRepeat::default(),
             devtools: crate::browser::DevtoolsPlace::default(),

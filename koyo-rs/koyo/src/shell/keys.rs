@@ -80,7 +80,7 @@ impl Shell {
         self.make_shown(window, cx);
         let terminal = self.workspace.pane(id).and_then(Pane::terminal);
         let keys = (self.workspace.pane(id))
-            .filter(|pane| pane.kind() != PaneKind::Chat)
+            .filter(|pane| !pane.is_hosted_chat())
             .and_then(|pane| Some((self.keys_of(pane, cx)?, surface_of(pane, cx))));
         let asked = Cause::Intent(intent);
         match keys {
@@ -137,6 +137,7 @@ impl Shell {
         let view = match &pane.content {
             Content::Chat(_) => self.chat_tabs.view(pane.id)?.focus_handle(cx),
             Content::Terminal(id) => self.terminals.view((*id)?)?.focus_handle(cx),
+            Content::CliChat(chat) => self.terminals.view(chat.terminal)?.focus_handle(cx),
             Content::Browser(browser) => browser.view()?.focus_handle(cx),
             Content::Desktop(view) => view.as_ref()?.read(cx).focus_handle().clone(),
             Content::Device(device) => device.view()?.read(cx).focus_handle().clone(),
@@ -265,7 +266,7 @@ impl Shell {
         else {
             return;
         };
-        if pane.kind() == PaneKind::Chat && !prompt {
+        if pane.is_hosted_chat() && !prompt {
             return;
         }
         let (id, surface) = (pane.id, surface_of(pane, cx));

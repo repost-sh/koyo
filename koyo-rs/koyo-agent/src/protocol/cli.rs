@@ -16,6 +16,7 @@ use super::model::{Effort, Mode};
 /// after Koyo's own, so a flag of the person's wins where the CLI takes one value; `environment`
 /// goes over the login shell's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CliConfig {
     pub model: Option<String>,
     pub effort: Option<Effort>,

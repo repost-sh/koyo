@@ -1,0 +1,159 @@
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
+use koyo_term::Source;
+use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, TerminalRecord};
+
+use crate::cli_chat;
+use crate::model::PaneKind;
+use crate::shell::Shell;
+use crate::test_support::{close_shown, repo, select, shell_with, terminal_record};
+
+/// A window on one checkout with a new chat in Claude's own CLI shown: the chat, and the
+/// terminal that draws it.
+fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>, CliChat, u64) {
+    let root = repo(name, &[("README.md", "hi\n")]);
+    let (window, shell) = shell_with(&[&root], cx);
+    select(&shell, &root, cx);
+    shell.update(cx, |shell, cx| shell.new_cli_chat("claude", cx));
+    cx.run_until_parked();
+    let (chat, id) = shell.read_with(cx, |shell, _| {
+        let pane = shell.workspace.tab_shown().unwrap().current();
+        assert_eq!(pane.kind(), PaneKind::Chat);
+        assert_eq!(pane.chat(), None, "no thread of the agent host's");
+        (pane.cli_chat().unwrap().clone(), pane.terminal().unwrap())
+    });
+    (window, shell, chat, id)
+}
+
+/// The daemon's record of the chat's terminal, running as `handle` in the checkout selected.
+fn record(
+    shell: &Entity<Shell>,
+    handle: &str,
+    chat: &CliChat,
+    cx: &mut TestAppContext,
+) -> TerminalRecord {
+    let worktree = shell.read_with(cx, |shell, _| {
+        shell.workspace.branch().unwrap().worktree.path.clone()
+    });
+    let mut record = terminal_record(handle, worktree.to_str().unwrap(), Status::Idle, "");
+    record.name = cli_chat::terminal_name(chat);
+    record.chat = Some(chat.clone());
+    record
+}
+
+/// The daemon says it runs the chat's terminal, as `handle`.
+fn running(shell: &Entity<Shell>, id: u64, handle: &str, chat: &CliChat, cx: &mut TestAppContext) {
+    let record = record(shell, handle, chat, cx);
+    shell.update(cx, |shell, cx| {
+        shell.terminals.states.upsert(&record);
+        let source = Source::Existing {
+            handle: record.handle,
+            name: record.name,
+        };
+        shell.terminals.sources.insert(id, source);
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_chat_in_a_providers_cli_opens_as_the_chats_one_command(cx: &mut TestAppContext) {
+    let (_, shell, chat, id) = chatting("cli-chat-opens", cx);
+    assert_eq!(chat.provider, "claude");
+    let Some(Source::Open(request)) = shell.read_with(cx, |shell, _| shell.chat_source(id)) else {
+        panic!("a chat's terminal opens by a request");
+    };
+    assert_eq!(request.chat.as_ref(), Some(&chat));
+    assert_eq!(request.name, cli_chat::terminal_name(&chat));
+    assert_eq!(
+        request.command[1..5],
+        ["cli-chat", "run", "claude", chat.id.as_str()]
+    );
+    assert!(request.respawn);
+}
+
+#[gpui_kit::test]
+fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_chat(
+    cx: &mut TestAppContext,
+) {
+    let (window, shell, chat, id) = chatting("cli-chat-closes", cx);
+    running(&shell, id, "term_chat", &chat, cx);
+
+    let ended = window
+        .update(cx, |_, window, cx| {
+            shell.update(cx, |shell, cx| {
+                let at = shell.workspace.shown_tab().unwrap();
+                shell.close_tab_at(at, window, cx);
+                shell.terminals.retain(&shell.workspace).ended
+            })
+        })
+        .unwrap();
+    assert!(
+        !cx.has_pending_prompt(),
+        "a shell's question isn't a chat's"
+    );
+    assert_eq!(ended, [Handle("term_chat".into())]);
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.workspace.cli_chats().count(), 0);
+        let again = shell.terminals.sources.get(&id);
+        assert!(again.is_none(), "it's no shell to start again");
+    });
+
+    window
+        .update(cx, |_, window, cx| {
+            shell.update(cx, |shell, cx| shell.reopen_closed_tab(window, cx))
+        })
+        .unwrap();
+    let again = |cx: &mut TestAppContext| shell.read_with(cx, |shell, _| shell.chat_source(id));
+    assert!(
+        again(cx).is_none(),
+        "the terminal that's ending isn't one to attach to"
+    );
+    let closed = Event {
+        handle: Handle("term_chat".into()),
+        kind: EventKind::Closed,
+    };
+    shell.update(cx, |shell, cx| shell.terminal_notice(&closed, cx));
+    let Some(Source::Open(request)) = again(cx) else {
+        panic!("the tab brought back opens its chat again once the old terminal is gone");
+    };
+    assert_eq!(request.chat, Some(chat));
+}
+
+#[gpui_kit::test]
+fn a_chats_terminal_the_daemon_lists_stays_with_its_pane_or_is_to_close(cx: &mut TestAppContext) {
+    let (_, shell, chat, id) = chatting("cli-chat-listed", cx);
+    running(&shell, id, "term_chat", &chat, cx);
+    let shown = record(&shell, "term_chat", &chat, cx);
+    let listed = |record: &TerminalRecord, cx: &mut TestAppContext| {
+        shell.update(cx, |shell, _| shell.chat_listed(record))
+    };
+    assert_eq!(listed(&shown, cx), None, "its pane shows it");
+
+    let other = cli_chat::mint("claude");
+    let orphan = record(&shell, "term_orphan", &other, cx);
+    assert_eq!(
+        listed(&orphan, cx),
+        Some(Handle("term_orphan".into())),
+        "no tab shows its chat"
+    );
+    let mut ended = orphan;
+    ended.exit = Some(Exit {
+        code: Some(0),
+        signal: None,
+        daemon_restart: false,
+    });
+    assert_eq!(listed(&ended, cx), None, "nothing runs to close");
+}
+
+#[gpui_kit::test]
+fn a_terminal_tab_closed_the_same_way_ends_nothing_of_a_chats(cx: &mut TestAppContext) {
+    let root = repo("cli-chat-not-a-shell", &[("README.md", "hi\n")]);
+    let (window, shell) = shell_with(&[&root], cx);
+    select(&shell, &root, cx);
+    let record = terminal_record("zsh", root.to_str().unwrap(), Status::Idle, "prompt");
+    crate::terminals::stop::tests::tab(&shell, &record, cx);
+    close_shown(window, &shell, cx);
+    shell.update(cx, |shell, _| {
+        assert_eq!(shell.terminals.retain(&shell.workspace).ended, []);
+    });
+}

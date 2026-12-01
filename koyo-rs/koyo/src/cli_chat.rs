@@ -1,13 +1,16 @@
 //! A chat that runs in a provider's own CLI, drawn by one of Koyo's terminals (`docs/chat.md`):
-//! what `koyo cli-chat` is asked, and the environment the chat's CLI starts in. Nothing here
-//! knows the app, a CLI's flags, or what a CLI reports: `koyo cli-chat run` asks the agent
-//! host what to start (`crate::chat`'s `cli`), each time the terminal starts its process.
+//! who it is, the one request that opens its terminal, what `koyo cli-chat` is asked, and the
+//! environment the chat's CLI starts in. Nothing here knows the app, a CLI's flags, or what a
+//! CLI reports: `koyo cli-chat run` asks the agent host what to start (`crate::chat`'s `cli`),
+//! each time the terminal starts its process.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
+use std::path::Path;
 
 use koyo_agent::protocol::ids::CliChatId;
 pub use koyo_term_control::CliChat;
+use koyo_term_control::{IfExists, OpenRequest, Selector};
 
 /// The subcommand a chat's terminal runs (`run`), and its CLI runs to report (`report`).
 pub const CLI_CHAT: &str = "cli-chat";
@@ -23,6 +26,47 @@ const DATA_DIR: &str = "--data-dir";
 /// What the terminal's environment holds that describes the shell that set it, and says
 /// nothing true of the CLI started in its place.
 const OF_THE_SHELL: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
+
+/// A new chat in `provider`'s CLI.
+pub fn mint(provider: &str) -> CliChat {
+    CliChat {
+        provider: provider.to_owned(),
+        id: CliChatId::fresh().0,
+    }
+}
+
+/// What opens `chat`'s terminal in the checkout at `worktree`, the first time and every time
+/// after: this `koyo`, asked to run the chat on the host in `data_dir`. The command says nothing
+/// of how the CLI starts, so the one a terminal keeps is right for as long as the chat lasts,
+/// and the terminal starts its process again when it's opened after its process ended.
+pub fn request(koyo: &Path, data_dir: &Path, chat: &CliChat, worktree: &Path) -> OpenRequest {
+    OpenRequest {
+        worktree: Some(Selector::Path(worktree.to_path_buf())),
+        name: terminal_name(chat),
+        command: vec![
+            koyo.to_string_lossy().into_owned(),
+            CLI_CHAT.to_owned(),
+            RUN.to_owned(),
+            chat.provider.clone(),
+            chat.id.clone(),
+            DATA_DIR.to_owned(),
+            data_dir.to_string_lossy().into_owned(),
+        ],
+        cwd: None,
+        env: BTreeMap::new(),
+        size: None,
+        labels: BTreeSet::new(),
+        if_exists: IfExists::Attach,
+        respawn: true,
+        chat: Some(chat.clone()),
+    }
+}
+
+/// What `chat`'s terminal is called in its worktree: the 32 digits of its id, which is a name
+/// the daemon takes and no other chat's, so a chat never attaches to another's terminal.
+pub fn terminal_name(chat: &CliChat) -> String {
+    chat.id.chars().filter(|c| *c != '-').collect()
+}
 
 /// What `koyo cli-chat` is asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +137,8 @@ pub fn environment(
 
 #[cfg(test)]
 mod tests {
+    use koyo_term_control::terminal::is_terminal_name;
+
     use super::*;
 
     const ID: &str = "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192";
@@ -116,6 +162,35 @@ mod tests {
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn the_request_a_terminal_keeps_reads_back_as_the_chat_it_runs() {
+        let chat = mint("claude");
+        let koyo = Path::new("/Applications/Koyo.app/Contents/MacOS/koyo");
+        let data = Path::new("/Users/ana/Library/Application Support/Koyo");
+        let request = request(koyo, data, &chat, Path::new("/work"));
+        assert_eq!(request.command[0], koyo.to_string_lossy());
+        assert_eq!(request.command[1], CLI_CHAT);
+        assert_eq!(request.chat.as_ref(), Some(&chat));
+        assert_eq!(
+            parse(request.command[2..].to_vec()),
+            Ok(Asked::Run {
+                chat,
+                data_dir: data.to_string_lossy().into_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_chats_terminal_has_a_name_the_daemon_takes_and_no_other_chats() {
+        let (a, b) = (mint("claude"), mint("claude"));
+        for chat in [&a, &b] {
+            let name = terminal_name(chat);
+            assert!(is_terminal_name(&name), "{name}");
+            assert_eq!(name.len(), 32);
+        }
+        assert_ne!(terminal_name(&a), terminal_name(&b));
     }
 
     #[test]

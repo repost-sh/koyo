@@ -7,9 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui_kit::{AnyView, App, Entity, Image, SharedString};
 use koyo_agent::protocol::ids::ThreadId;
+use koyo_term_control::CliChat;
 
 use super::PaneKind;
-use super::content::{Content, Device, Editor, EditorFile};
+use super::content::{CliChatPane, Content, Device, Editor, EditorFile};
 use super::page::Browser;
 use crate::browser::BrowserView;
 use crate::browser::profiles::By;
@@ -64,11 +65,43 @@ impl Pane {
         self.content.kind()
     }
 
-    /// A terminal pane's terminal, by the number `crate::terminals` knows it by.
+    /// The terminal the pane draws, by the number `crate::terminals` knows it by: a terminal
+    /// pane's, or the one a chat's CLI runs in.
     pub fn terminal(&self) -> Option<u64> {
         match &self.content {
             Content::Terminal(id) => *id,
+            Content::CliChat(chat) => Some(chat.terminal),
             _ => None,
+        }
+    }
+
+    /// A terminal pane's terminal: a shell or a program the person runs, never a chat's CLI.
+    pub fn shell(&self) -> Option<u64> {
+        match &self.content {
+            Content::Terminal(id) => *id,
+            _ => None,
+        }
+    }
+
+    /// The chat a pane runs in its provider's own CLI.
+    pub fn cli_chat(&self) -> Option<&CliChat> {
+        match &self.content {
+            Content::CliChat(pane) => Some(&pane.chat),
+            _ => None,
+        }
+    }
+
+    /// Whether it's a chat the agent host runs, shown in Koyo's chat view.
+    pub fn is_hosted_chat(&self) -> bool {
+        matches!(self.content, Content::Chat(_))
+    }
+
+    /// A chat in `chat`'s provider's own CLI, drawn by terminal `terminal`, titled after the
+    /// provider until its CLI titles it.
+    pub fn of_cli_chat(chat: CliChat, terminal: u64) -> Self {
+        Pane {
+            title: providers::display_name(&chat.provider).into(),
+            ..Pane::of(Content::CliChat(CliChatPane { chat, terminal }))
         }
     }
 
@@ -173,6 +206,7 @@ impl Pane {
         match &self.content {
             Content::Browser(browser) => browser.favicon(),
             Content::Chat(chat) => Some(providers::favicon(&chat.provider)),
+            Content::CliChat(pane) => Some(providers::favicon(&pane.chat.provider)),
             Content::Terminal(_)
             | Content::Editor(_)
             | Content::Desktop(_)

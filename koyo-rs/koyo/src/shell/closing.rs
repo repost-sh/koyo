@@ -71,7 +71,7 @@ impl Shell {
                 .filter(|file| file.read(cx).unsaved().is_some())
                 .cloned()
                 .collect(),
-            terminals: panes.iter().filter_map(|pane| pane.terminal()).collect(),
+            terminals: panes.iter().filter_map(|pane| pane.shell()).collect(),
             chats: self.chat_tabs.closing_stops(&self.workspace, panes, cx),
             pages: leaving::pages(panes.iter().copied()),
             typing: typing.is_some_and(|typing| panes.iter().any(|pane| pane.id == typing)),

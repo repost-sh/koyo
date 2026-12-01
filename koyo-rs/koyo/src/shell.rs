@@ -272,6 +272,18 @@ impl Shell {
         self.set_bottom_panel_open(!self.bottom_panel_open, cx);
     }
 
+    /// Opens a new chat on the selected checkout on the person's provider, where `runs_in`
+    /// says: in Koyo's chat view, or in the provider's own CLI.
+    pub(crate) fn new_chat(&mut self, runs_in: settings::Harness, cx: &mut Context<Self>) {
+        let provider = settings::get(cx).default_chat_provider.clone();
+        match runs_in {
+            settings::Harness::Koyo => self.workspace.new_chat_tab(&provider),
+            settings::Harness::Cli => self.new_cli_chat(&provider, cx),
+        }
+        self.keys_to_new_tab(PaneKind::Chat, cx);
+        cx.notify();
+    }
+
     pub fn new_tab(&mut self, kind: PaneKind, cx: &mut Context<Self>) {
         match kind {
             PaneKind::Terminal => self.new_terminal(cx),
@@ -282,8 +294,9 @@ impl Shell {
                 self.device_pane(None, true, cx);
             }
             PaneKind::Chat => {
-                self.workspace
-                    .new_chat_tab(&settings::get(cx).default_chat_provider);
+                let settings = settings::get(cx);
+                let runs_in = settings.chat_runs_in(&settings.default_chat_provider);
+                return self.new_chat(runs_in, cx);
             }
             PaneKind::Browser | PaneKind::Editor => self.workspace.new_tab(kind),
         }

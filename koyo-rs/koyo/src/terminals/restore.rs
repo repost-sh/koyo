@@ -7,11 +7,14 @@
 //! still run: one that doesn't leaves its pane, and one the list has that no pane shows, opened
 //! while the window was closed, gets a tab after the others.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{AppContext as _, Context};
 use koyo_term::{Source, is_other_build};
-use koyo_term_control::{ActorKind, Handle, RequestBody, ResponseBody, TerminalSummary};
+use koyo_term_control::{
+    ActorKind, Handle, RequestBody, ResponseBody, TerminalRecord, TerminalSummary,
+};
 
 use super::{Terminals, open_request};
 use crate::shell::Shell;
@@ -110,6 +113,7 @@ impl Shell {
         terminals: Vec<TerminalSummary>,
         cx: &mut Context<Self>,
     ) {
+        let mut orphans = Vec::new();
         for summary in terminals {
             let record = summary.record;
             let Some(worktree) = record
@@ -120,6 +124,10 @@ impl Shell {
                 continue;
             };
             let name = record.name.clone();
+            if record.chat.is_some() {
+                orphans.extend(self.chat_listed(&record));
+                continue;
+            }
             let source = match record.exit {
                 None => Source::Existing {
                     handle: record.handle.clone(),
@@ -136,10 +144,24 @@ impl Shell {
             };
             self.place_terminal(fresh, &worktree, Some(&record.handle), (source, name));
         }
-        for gone in std::mem::take(&mut self.terminals.unconfirmed) {
-            self.workspace.close_terminal_pane(gone);
+        self.close_terminals(orphans, cx);
+        for ended in self.unlisted_but_chats() {
+            self.workspace.close_terminal_pane(ended);
         }
         cx.notify();
+    }
+
+    /// The panes the window brought back whose terminals the daemon didn't list, but the
+    /// chats': a chat's pane stays, and opens its chat again once it's shown.
+    fn unlisted_but_chats(&mut self) -> Vec<u64> {
+        let chats: HashSet<u64> = self.workspace.cli_chats().map(|(id, ..)| id).collect();
+        let (chats, others): (Vec<u64>, Vec<u64>) = std::mem::take(&mut self.terminals.unconfirmed)
+            .into_iter()
+            .partition(|id| chats.contains(id));
+        for chat in chats {
+            self.terminals.forget_source(chat);
+        }
+        others
     }
 
     /// Gives the terminal `handle` of the checkout at `worktree`, called `name`, its place: the
@@ -160,6 +182,25 @@ impl Shell {
             self.workspace
                 .add_terminal_tab(worktree, id, name.into(), false);
         }
+    }
+
+    /// Takes in a terminal the daemon lists that draws a chat's CLI. One that runs keeps the
+    /// pane the window brought back for it; with no pane, and none opening it, no tab shows its
+    /// chat, so it's to close: the handle given back. One that ended is left to its pane,
+    /// which opens its chat again once it's shown (`unlisted_but_chats`).
+    pub(super) fn chat_listed(&mut self, record: &TerminalRecord) -> Option<Handle> {
+        if record.exit.is_some() {
+            return None;
+        }
+        if let Some(tab) = self.terminals.tab_of(&record.handle) {
+            let source = Source::Existing {
+                handle: record.handle.clone(),
+                name: record.name.clone(),
+            };
+            self.terminals.confirm(tab, source);
+            return None;
+        }
+        (!self.terminals.opening(&record.name)).then(|| record.handle.clone())
     }
 
     /// Tabs for the person's shells the registry remembers in the `fresh` checkouts, read as
@@ -183,14 +224,10 @@ impl Shell {
             let handle = record["handle"]
                 .as_str()
                 .map(|handle| Handle(handle.to_owned()));
-            self.place_terminal(
-                fresh,
-                &worktree,
-                handle.as_ref(),
-                (request, name.to_owned()),
-            );
+            let named = (request, name.to_owned());
+            self.place_terminal(fresh, &worktree, handle.as_ref(), named);
         }
-        self.terminals.unconfirmed.clear();
+        self.unlisted_but_chats();
         cx.notify();
     }
 }

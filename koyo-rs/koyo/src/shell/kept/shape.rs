@@ -9,11 +9,12 @@ use std::path::PathBuf;
 use gpui_kit::{App, Context};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_browser_ipc::Session;
-use koyo_term_control::Handle;
+use koyo_term_control::{CliChat, Handle};
 use serde::{Deserialize, Serialize};
 
 use crate::browser;
 use crate::browser::profiles::By;
+use crate::cli_chat;
 use crate::model::{ChatPane, Content, Editor, Pane, Split, SplitAxis, Tab};
 use crate::providers;
 use crate::settings;
@@ -57,6 +58,15 @@ pub enum KeptPane {
     },
     /// A chat with nothing sent yet: its draft is its folder's (`chat/drafts.rs`).
     NewChat,
+    /// A chat in its provider's own CLI, titled as it was, with the terminal that drew it
+    /// while the daemon ran one.
+    CliChat {
+        chat: CliChat,
+        #[serde(default)]
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terminal: Option<Handle>,
+    },
     File {
         path: PathBuf,
     },
@@ -132,6 +142,11 @@ impl Shell {
                     name: name.to_owned(),
                 })
             }
+            Content::CliChat(cli) => Some(KeptPane::CliChat {
+                chat: cli.chat.clone(),
+                title: pane.title.to_string(),
+                terminal: (self.terminals.kept(cli.terminal)).map(|(handle, _)| handle.clone()),
+            }),
             Content::Chat(chat) => Some(match &chat.thread {
                 Some(thread) => KeptPane::Chat {
                     thread: thread.clone(),
@@ -218,6 +233,24 @@ impl Shell {
                 Some(pane)
             }
             KeptPane::NewChat => Some(Pane::new_chat(&settings::get(cx).default_chat_provider)),
+            KeptPane::CliChat {
+                chat,
+                title,
+                terminal,
+            } => {
+                let id = match terminal {
+                    Some(handle) => {
+                        let name = cli_chat::terminal_name(chat);
+                        self.terminals.bring_back(handle.clone(), name)
+                    }
+                    None => self.terminals.add_chat(),
+                };
+                let mut pane = Pane::of_cli_chat(chat.clone(), id);
+                if !title.is_empty() {
+                    pane.title = title.clone().into();
+                }
+                Some(pane)
+            }
             KeptPane::File { path } => path.exists().then(|| Pane::of_path(path.clone())),
             KeptPane::Changes => Some(Pane::of_changes(None)),
             KeptPane::Device { udid, name, ipad, phone } => {

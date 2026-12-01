@@ -47,6 +47,6 @@ impl Shell {
     /// Lets go of the terminal and chat views of the panes gone, and says how many things it
     /// let go of.
     fn let_go_of_tabs_gone(&mut self, cx: &mut Context<Self>) -> usize {
-        self.terminals.retain(&self.workspace) + self.chat_tabs.retain(&self.workspace, cx)
+        self.let_go_of_terminals_gone(cx) + self.chat_tabs.retain(&self.workspace, cx)
     }
 }

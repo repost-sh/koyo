@@ -74,6 +74,10 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
     };
     match &pane.content {
         Content::Chat(_) => of(PaneKind::Chat),
+        Content::CliChat(chat) => PaneInfo {
+            terminal: terminal_handle(shell, chat.terminal, cx),
+            ..of(PaneKind::Chat)
+        },
         Content::Terminal(id) => PaneInfo {
             terminal: id.and_then(|id| terminal_handle(shell, id, cx)),
             ..of(PaneKind::Terminal)

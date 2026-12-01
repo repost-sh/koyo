@@ -18,12 +18,13 @@ use gpui_kit::{
 use koyo_term::{LinkTarget, Look, Source, TermClient, TerminalEvent, TerminalView};
 use koyo_term_control::{DaemonCommand, Handle, IfExists, OpenRequest, Selector, TermDir, Theme};
 
-use crate::model::Workspace;
 use crate::settings;
 use crate::shell::Shell;
 use crate::theme::{self, Palette};
 
 mod beside;
+mod chat;
+mod gone;
 mod header;
 mod open;
 mod panel;
@@ -62,6 +63,9 @@ pub struct Terminals {
     theme_send: Option<Task<()>>,
     /// What to type into a terminal once the daemon says it's at its prompt, by its tab.
     typing: HashMap<u64, String>,
+    /// The chats' terminals being closed in the daemon, until it says each is gone
+    /// (`chat.rs`).
+    ending: HashSet<Handle>,
 }
 
 /// How long the theme stays the same before the daemon is told it.
@@ -173,30 +177,6 @@ impl Terminals {
     pub(crate) fn added(&self) -> u64 {
         self.next
     }
-
-    /// Lets go of the views whose panes closed, which detaches them, and says how many things
-    /// it let go of. A closed tab's terminals stay known, so ⌘⇧T opens them again.
-    pub fn retain(&mut self, workspace: &Workspace) -> usize {
-        let shown: HashSet<u64> = workspace.terminal_tabs().map(|(_, id)| id).collect();
-        let known: HashSet<u64> = (shown.iter().copied())
-            .chain(workspace.closed_terminals())
-            .collect();
-        let held = self.held();
-        self.views.retain(|id, _| shown.contains(id));
-        self.unconfirmed.retain(|id| shown.contains(id));
-        self.panels.retain(|id, _| shown.contains(id));
-        self.typing.retain(|id, _| shown.contains(id));
-        self.sources.retain(|id, _| known.contains(id));
-        held - self.held()
-    }
-
-    fn held(&self) -> usize {
-        self.views.len()
-            + self.unconfirmed.len()
-            + self.panels.len()
-            + self.typing.len()
-            + self.sources.len()
-    }
 }
 
 /// The count of a checkout's terminals waiting for the person, beside its name.
@@ -288,7 +268,13 @@ impl Shell {
             }
             return Some(made.view.clone());
         }
-        let source = self.terminals.sources.get(&id)?.clone();
+        let source = if let Some(source) = self.terminals.sources.get(&id) {
+            source.clone()
+        } else {
+            let source = self.chat_source(id)?;
+            self.terminals.sources.insert(id, source.clone());
+            source
+        };
         let client = self.terminals.client()?;
         let roots = (self.workspace.terminal_tabs())
             .find(|(_, tab)| *tab == id)
@@ -340,7 +326,7 @@ impl Shell {
     /// The shown tab's first terminal pane: its terminal's id and view, if it's made.
     fn shown(&self) -> Option<(u64, Option<Entity<TerminalView>>)> {
         let tab = self.workspace.tab_shown()?;
-        let id = tab.panes().iter().find_map(|pane| pane.terminal())?;
+        let id = tab.panes().iter().find_map(|pane| pane.shell())?;
         Some((id, self.terminals.view(id)))
     }
 
@@ -392,6 +378,9 @@ impl Shell {
                     },
                 );
                 self.type_waiting(cx);
+                if self.terminals.draws_chat(&record.handle) {
+                    return;
+                }
                 name
             }
             TerminalEvent::Closed => {
@@ -438,12 +427,6 @@ impl Shell {
             }
             LinkTarget::Url(url) => cx.open_url(url),
         }
-    }
-
-    fn close_terminal_tab(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.workspace.close_terminal_pane(id);
-        self.terminals.retain(&self.workspace);
-        cx.notify();
     }
 }
 
