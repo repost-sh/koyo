@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CliChatSummary } from "./cli";
 import { ItemId, ThreadId } from "./ids";
 import { Rows } from "./methods";
 import { AccountLimits, Beside, NoticeLevel, Thread, ThreadSummary } from "./model";
@@ -23,6 +24,12 @@ export const events = {
   "host.notice": z.object({ level: NoticeLevel, message: z.string() }),
   /** What a chat's response said of the account's limits, to clients that watch threads. */
   "account.limits": AccountLimits,
+  /**
+   * A chat that runs in a provider's own CLI as lists show it, to clients that watch threads:
+   * each one the host has heard from as the watch starts, ahead of the watch's answer, then
+   * each as what it shows changes.
+   */
+  "cli.summary": CliChatSummary,
 } satisfies Record<string, z.ZodType>;
 
 export type EventName = keyof typeof events;

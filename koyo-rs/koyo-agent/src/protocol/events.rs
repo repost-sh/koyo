@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
+use super::cli::CliChatSummary;
 use super::ids::{ItemId, ThreadId};
 use super::limits::AccountLimits;
 use super::model::{Beside, Item, NoticeLevel, Run, Thread, ThreadSummary};
@@ -57,6 +58,10 @@ events! {
     "host.notice" => HostNotice(HostNotice);
     /// What a chat's response said of the account's limits, to a client that watches threads.
     "account.limits" => AccountLimits(AccountLimits);
+    /// A chat that runs in a provider's own CLI as lists show it, to a client that watches
+    /// threads: each one the host has heard from as the watch starts, ahead of the watch's
+    /// answer, then each as what it shows changes.
+    "cli.summary" => CliSummary(CliChatSummary);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

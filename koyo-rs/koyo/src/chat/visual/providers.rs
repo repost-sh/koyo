@@ -82,6 +82,7 @@ fn status(provider: &str, name: &str, capabilities: ProviderCapabilities) -> Pro
         auth_method: None,
         install_command: None,
         sign_in_command: None,
+        cli: None,
     }
 }
 

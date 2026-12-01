@@ -2,6 +2,7 @@
 //! host's schemas in `koyo-js/koyo-agent-host/src/protocol`. The host's fixtures hold both
 //! sides to it (`tests/fixtures.rs`).
 
+pub mod cli;
 pub mod events;
 pub mod ids;
 pub mod limits;

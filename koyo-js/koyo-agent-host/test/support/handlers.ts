@@ -35,6 +35,9 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "threads.filesBack": notHere,
     "threads.rewind": notHere,
     "requests.respond": notHere,
+    "cli.launch": notHere,
+    "cli.report": notHere,
+    "cli.forget": notHere,
     ...given,
   };
 }

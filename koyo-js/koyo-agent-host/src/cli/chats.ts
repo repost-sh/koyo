@@ -1,0 +1,132 @@
+import { join } from "node:path";
+
+import type { CliChatSummary, CliStatus, Launch } from "../protocol/cli";
+import type { CliChatId } from "../protocol/ids";
+import type { Params, Result } from "../protocol/methods";
+import type { ProviderId } from "../protocol/model";
+import { eventLine } from "../protocol/wire";
+import { type CliReport, refused } from "../providers/cli";
+import type { Provider } from "../providers/provider";
+import type { CliChatRow, Store } from "../store/store";
+import type { Threads } from "../threads/threads";
+
+const NEVER_TOLD = "Koyo hasn't told its agent host its settings yet. Open Koyo, then open the "
+  + "chat again.";
+const NO_CLI = "This agent has no CLI Koyo runs a chat in: its chats run in Koyo's chat view.";
+
+export interface Options {
+  readonly store: Store;
+  /** The host's providers and settings, and the clients that watch. */
+  readonly threads: Pick<Threads, "provider" | "configured" | "tell">;
+  /** The folder of the files the providers' CLIs are started with, one folder each. */
+  readonly files: string;
+}
+
+/**
+ * The chats that run in a provider's own CLI, in Koyo's terminals. The host starts none of
+ * them: it says what starts one (`cli.launch`), keeps which conversation each is in, which the
+ * CLI says and may change under a running chat, and passes on what each reports of itself.
+ * What a chat is doing is known only while this host runs: its CLI says it again as it goes on.
+ */
+export class CliChats {
+  readonly #options: Options;
+  /** Each chat this host heard from, as lists show it. */
+  readonly #summaries = new Map<CliChatId, CliChatSummary>();
+
+  constructor(options: Options) {
+    this.#options = options;
+  }
+
+  /** How `provider`'s chats run in its own CLI now, for `providers.status`. */
+  async status(provider: Provider): Promise<CliStatus | null> {
+    return await provider.cli?.status(this.#files(provider.id)) ?? null;
+  }
+
+  /**
+   * What starts chat `chat`, in the conversation its CLI last said it's in. A host no app told
+   * its settings refuses: it doesn't know how the person wants the CLI started.
+   */
+  async launch(params: Params<"cli.launch">): Promise<Launch> {
+    const { store, threads } = this.#options;
+    if (!threads.configured) {
+      return refused(NEVER_TOLD);
+    }
+    const provider = threads.provider(params.provider);
+    if (provider.cli === undefined) {
+      return refused(NO_CLI);
+    }
+    const launch = await provider.cli.launch({
+      cwd: params.cwd,
+      conversation: store.cliChat(params.chat)?.conversation ?? null,
+      koyo: { program: params.koyo, dataDir: params.dataDir },
+      files: this.#files(provider.id),
+    });
+    if (launch.state === "ready") {
+      store.addCliChat(params.chat, provider.id);
+    }
+    return launch;
+  }
+
+  /**
+   * Takes what a chat's CLI reported: what its provider makes of it is kept, and told to the
+   * clients that watch when it changes what lists show. A chat that was forgotten, whose CLI is
+   * still ending, is answered and nothing more.
+   */
+  report(params: Params<"cli.report">): Result<"cli.report"> {
+    const { store, threads } = this.#options;
+    const said = threads.provider(params.provider).cli?.report(params.event, params.payload);
+    const row = store.cliChat(params.chat);
+    if (said !== undefined && row !== undefined) {
+      this.#take(params.chat, row, said);
+    }
+    return { output: said?.output ?? "" };
+  }
+
+  /** Chat `chat` can't come back. */
+  forget(chat: CliChatId): void {
+    this.#options.store.forgetCliChat(chat);
+    this.#summaries.delete(chat);
+  }
+
+  summaries(): CliChatSummary[] {
+    return [...this.#summaries.values()];
+  }
+
+  #files(provider: ProviderId): string {
+    return join(this.#options.files, provider);
+  }
+
+  /**
+   * Keeps what `said` says of the chat. A conversation that starts under a running chat has no
+   * title and nothing said yet: the ones of the conversation before it go.
+   */
+  #take(chat: CliChatId, row: CliChatRow, said: CliReport): void {
+    const { conversation } = said;
+    const fresh = conversation !== undefined && conversation !== row.conversation;
+    if (fresh) {
+      this.#options.store.keepConversation(chat, conversation);
+    }
+    const before = this.#summaries.get(chat);
+    const state = said.state ?? before?.state;
+    if (state === undefined) {
+      return;
+    }
+    const kept = fresh ? undefined : before;
+    const after: CliChatSummary = {
+      chat,
+      provider: row.provider,
+      state,
+      title: said.title ?? kept?.title ?? null,
+      said: said.said ?? kept?.said ?? null,
+    };
+    if (before !== undefined && same(before, after)) {
+      return;
+    }
+    this.#summaries.set(chat, after);
+    this.#options.threads.tell(eventLine("cli.summary", after));
+  }
+}
+
+function same(a: CliChatSummary, b: CliChatSummary): boolean {
+  return a.state === b.state && a.title === b.title && a.said === b.said;
+}

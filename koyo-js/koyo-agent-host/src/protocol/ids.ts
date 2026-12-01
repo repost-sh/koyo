@@ -24,6 +24,13 @@ export const PlainUUID = z.custom<UUID>((id) => AnyUUID.safeParse(id).success);
 export const MessageId = z.uuid().brand<"MessageId">();
 export type MessageId = z.infer<typeof MessageId>;
 
+/**
+ * A chat that runs in a provider's own CLI, in one of Koyo's terminals: the id the app minted
+ * for it, which its terminal is stamped with.
+ */
+export const CliChatId = z.uuid().brand<"CliChatId">();
+export type CliChatId = z.infer<typeof CliChatId>;
+
 /** A new id of the kind `schema` describes. */
 export function newId<Id extends z.ZodType>(schema: Id): z.output<Id> {
   return schema.parse(randomUUIDv7());

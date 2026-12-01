@@ -1,0 +1,110 @@
+//! The chats that run in a provider's own CLI, in one of Koyo's terminals (`docs/chat.md`):
+//! what the host says starts one, what the CLI reports of itself through `koyo cli-chat`, and
+//! how lists show one, as `koyo-js/koyo-agent-host/src/protocol/cli.ts` has them. The host
+//! alone knows a CLI's flags and what its hooks say; these only carry them.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::ids::CliChatId;
+use super::model::{Effort, Mode};
+
+/// What the person set for one provider's own CLI in Settings > Chat. Each `None` leaves the
+/// choice to the CLI, but `mode`, which then follows `Config::default_mode`. `arguments` go
+/// after Koyo's own, so a flag of the person's wins where the CLI takes one value; `environment`
+/// goes over the login shell's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliConfig {
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub mode: Option<Mode>,
+    pub arguments: Vec<String>,
+    pub environment: BTreeMap<String, String>,
+}
+
+/// How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
+/// what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
+/// the CLI's own instructions while its instructions are on, `None` when the CLI takes none or
+/// Koyo has none for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliStatus {
+    pub command: Vec<String>,
+    pub instructions: Option<String>,
+}
+
+/// `cli.launch`: asked by `koyo cli-chat run` each time the chat's terminal starts its process.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchParams {
+    pub provider: String,
+    pub chat: CliChatId,
+    pub cwd: String,
+    /// The `koyo` that asks, which the CLI runs again to report.
+    pub koyo: String,
+    /// The data folder that `koyo` serves.
+    pub data_dir: String,
+}
+
+/// What starts a chat's CLI, or why nothing does, in words for the person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Launch {
+    Ready {
+        program: String,
+        args: Vec<String>,
+        /// The environment the CLI starts in, under what its terminal sets.
+        env: BTreeMap<String, String>,
+    },
+    Refused {
+        message: String,
+    },
+}
+
+/// `cli.report`: what a chat's CLI said of itself, passed on as it came: the name of the hook
+/// or command that ran, and what the CLI gave it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportParams {
+    pub provider: String,
+    pub chat: CliChatId,
+    pub event: String,
+    pub payload: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reported {
+    /// What the reporter prints for the CLI to read.
+    pub output: String,
+}
+
+/// `cli.forget`: the chat can't come back, so the host forgets which conversation it was in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgetParams {
+    pub chat: CliChatId,
+}
+
+/// What a CLI chat is doing, as its CLI last reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CliChatState {
+    Idle,
+    /// A turn is at work.
+    Working,
+    /// Its CLI waits on the person.
+    NeedsYou,
+    /// Its CLI said goodbye.
+    Ended,
+}
+
+/// A CLI chat as lists show it (`cli.summary`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CliChatSummary {
+    pub chat: CliChatId,
+    pub provider: String,
+    pub state: CliChatState,
+    /// The conversation's title, when the CLI says one.
+    pub title: Option<String>,
+    /// How its last reply opens.
+    pub said: Option<String>,
+}

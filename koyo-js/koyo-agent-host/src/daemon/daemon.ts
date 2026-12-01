@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 
+import { CliChats } from "../cli/chats";
 import { handlers } from "../host";
 import { log, logTo } from "../log";
 import { HOST_VERSION } from "../protocol/wire";
@@ -48,6 +49,7 @@ export async function run(options: Options): Promise<Served> {
     now: () => new Date().toISOString(),
   });
   threads.recover();
+  const cli = new CliChats({ store, threads, files: dir.cli });
 
   const stopped = Promise.withResolvers<undefined>();
   let stopping = false;
@@ -61,6 +63,7 @@ export async function run(options: Options): Promise<Served> {
   };
   const server = serve(dir.socket, handlers({
     threads,
+    cli,
     providers: options.providers,
     attachments: dir.attachments,
     shutdown: () => {

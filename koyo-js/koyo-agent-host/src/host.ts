@@ -1,4 +1,5 @@
-import { type Handlers, HOST_VERSION } from "./protocol/wire";
+import type { CliChats } from "./cli/chats";
+import { eventLine, type Handlers, HOST_VERSION } from "./protocol/wire";
 import type { Provider } from "./providers/provider";
 import type { Client } from "./server/client";
 import { checkMessage } from "./threads/attachments";
@@ -6,6 +7,8 @@ import type { Threads } from "./threads/threads";
 
 export interface Host {
   readonly threads: Threads;
+  /** The chats that run in a provider's own CLI. */
+  readonly cli: CliChats;
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
@@ -14,7 +17,7 @@ export interface Host {
 }
 
 export function handlers(host: Host): Handlers<Client> {
-  const { threads } = host;
+  const { threads, cli } = host;
   const greeted = new Set<Client>();
   return {
     "hello": ({ version }, client) => {
@@ -32,21 +35,24 @@ export function handlers(host: Host): Handlers<Client> {
     },
     "config.set": (config) => {
       threads.configure(config);
-      for (const provider of host.providers) {
-        provider.setConfig(config);
-      }
       return {};
     },
     "providers.status": async ({ refresh }) =>
-      await Promise.all(host.providers.map(async (provider) => ({
-        ...await provider.status(refresh),
-        capabilities: provider.capabilities,
-      }))),
+      await Promise.all(host.providers.map(async (provider) => {
+        const [status, own] = await Promise.all([provider.status(refresh), cli.status(provider)]);
+        return { ...status, capabilities: provider.capabilities, cli: own };
+      })),
     "catalog": async ({ provider, cwd, commands }) => {
       const catalog = await threads.provider(provider).catalog(cwd, commands);
       return { ...catalog, defaultMode: threads.config.defaultMode ?? catalog.defaultMode };
     },
-    "threads.watch": (_params, client) => threads.watch(client),
+    "threads.watch": (_params, client) => {
+      const summaries = threads.watch(client);
+      for (const summary of cli.summaries()) {
+        client.send(eventLine("cli.summary", summary));
+      }
+      return summaries;
+    },
     "threads.create": (params) => threads.create(params),
     "threads.open": ({ threadId, sinceSeq }, client) =>
       threads.actor(threadId).open(client, sinceSeq),
@@ -104,6 +110,12 @@ export function handlers(host: Host): Handlers<Client> {
     },
     "requests.respond": ({ threadId, requestId, response }) => {
       threads.actor(threadId).respond(requestId, response);
+      return {};
+    },
+    "cli.launch": async (params) => await cli.launch(params),
+    "cli.report": (params) => cli.report(params),
+    "cli.forget": ({ chat }) => {
+      cli.forget(chat);
       return {};
     },
   };

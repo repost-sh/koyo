@@ -1,11 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, symlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import { log } from "../../log";
 import type { AntigravityAuthMethod, AntigravityProfileConfig } from "../../protocol/methods";
 import { type Fields, fieldsOf } from "../shared/bounds";
 import { type Env, findExecutable, homeOf } from "../shared/environment";
+import { readText, replaceFile, settingsJson } from "../shared/files";
 
 const APP_DATA_DIR = "antigravity-acp";
 const SHARED_GEMINI_PATHS = [
@@ -118,20 +118,9 @@ async function writeProfileSettings(
       ...(profile.gcpLocation === null ? {} : { location: profile.gcpLocation }),
     };
   }
-  const serialized = `${JSON.stringify(next, null, 2)}\n`;
-  if (raw === serialized) {
-    return;
-  }
-  const tmp = `${settingsPath}.${randomUUID()}.tmp`;
-  await writeFile(tmp, serialized, "utf8");
-  await rename(tmp, settingsPath);
-}
-
-async function readText(path: string): Promise<string | null> {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return null;
+  const serialized = settingsJson(next);
+  if (raw !== serialized) {
+    await replaceFile(settingsPath, serialized);
   }
 }
 

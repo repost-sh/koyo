@@ -28,6 +28,16 @@ ids! {
     RequestId;
     /// The id the app gives a message it sends.
     MessageId;
+    /// The id the app gives a chat that runs in a provider's own CLI, which its terminal is
+    /// stamped with.
+    CliChatId;
+}
+
+impl CliChatId {
+    /// The id of a chat about to start.
+    pub fn fresh() -> CliChatId {
+        CliChatId(uuid::Uuid::now_v7().to_string())
+    }
 }
 
 impl MessageId {

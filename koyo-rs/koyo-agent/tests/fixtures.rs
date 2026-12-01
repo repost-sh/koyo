@@ -105,6 +105,9 @@ fn every_method_writes_its_request_and_reads_its_result_as_the_fixture_has_them(
     method::<methods::QueueSendNow>(tested);
     method::<methods::QueueResume>(tested);
     method::<methods::RequestsRespond>(tested);
+    method::<methods::CliLaunch>(tested);
+    method::<methods::CliReport>(tested);
+    method::<methods::CliForget>(tested);
     let mine: BTreeSet<String> = METHODS.iter().map(|&name| name.to_owned()).collect();
     assert_eq!(names("methods"), mine);
     assert_eq!(*tested, mine);

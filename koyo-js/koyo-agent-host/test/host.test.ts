@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { CliChats } from "../src/cli/chats";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { newId, RunId } from "../src/protocol/ids";
@@ -57,8 +58,10 @@ function host(extraProviders: readonly FakeProvider[] = []): Running {
     drafts: join(attachments, "no-drafts.json"),
     now: () => new Date().toISOString(),
   });
+  const cli = new CliChats({ store, threads, files: folder(dir).cli });
   const server = serve(socket, handlers({
     threads,
+    cli,
     providers,
     attachments,
     shutdown: ignore,

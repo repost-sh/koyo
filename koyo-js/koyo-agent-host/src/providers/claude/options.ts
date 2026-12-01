@@ -91,16 +91,18 @@ function placed(place: Place): Pick<
 type Tools = Required<Pick<Options, "mcpServers" | "allowedTools" | "disallowedTools">>;
 
 /**
- * Koyo's tools for chat `threadId`: `koyo mcp` from the app's own `koyo`, naming the chat, which
- * the app trusts as it trusts an agent in its terminals; its reads allowed; and what a chat
- * shouldn't reach for taken away: Claude's own worktrees, which move the session's folder where
- * the chat can't follow, deleting a worktree, which an agent isn't granted, and launching Koyo,
- * which a chat would do only once the person quit it.
+ * Koyo's tools for a chat: `koyo mcp` from the app's own `koyo`, started with `env`, which says
+ * what the server can't find out itself (the chat it serves in Koyo's chat view, the data
+ * folder of the Koyo a CLI chat runs in); the app trusts it as it trusts an agent in its
+ * terminals. Its reads are allowed, and what a chat shouldn't reach for is taken away: Claude's
+ * own worktrees, which move the session's folder where the chat can't follow, deleting a
+ * worktree, which an agent isn't granted, and launching Koyo, which a chat would do only once
+ * the person quit it.
  */
-function koyoTools(koyo: string, threadId: string): Tools {
+export function koyoTools(koyo: string, env: Readonly<Record<string, string>>): Tools {
   return {
     mcpServers: {
-      koyo: { type: "stdio", command: koyo, args: ["mcp"], env: { KOYO_CHAT: threadId } },
+      koyo: { type: "stdio", command: koyo, args: ["mcp"], env: { ...env } },
     },
     allowedTools: KOYO_READS.map((name) => `mcp__koyo__${name}`),
     disallowedTools: [
@@ -179,7 +181,7 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
   const { progress } = opening;
   const append = koyoSystemPrompt(koyo, progress === null ? null : PROGRESS_PROMPT);
   const tools = [
-    ...(koyo === null ? [] : [koyoTools(koyo, spec.threadId)]),
+    ...(koyo === null ? [] : [koyoTools(koyo, { KOYO_CHAT: spec.threadId })]),
     ...(progress === null ? [] : [planTools(progress)]),
   ];
   return {

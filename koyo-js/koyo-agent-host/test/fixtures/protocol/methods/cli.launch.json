@@ -1,0 +1,30 @@
+{
+  "request": {
+    "id": 25,
+    "method": "cli.launch",
+    "params": {
+      "provider": "claude",
+      "chat": "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11",
+      "cwd": "/Users/ana/code/app",
+      "koyo": "/Applications/Koyo.app/Contents/MacOS/koyo",
+      "dataDir": "/Users/ana/Library/Application Support/Koyo"
+    }
+  },
+  "response": {
+    "id": 25,
+    "result": {
+      "state": "ready",
+      "program": "/Users/ana/.local/bin/claude",
+      "args": [
+        "--resume",
+        "5f3c1922-184d-4aff-9dd0-4fcf51c3913f",
+        "--plugin-dir",
+        "/Users/ana/Library/Application Support/Koyo/agents/cli/claude/plugin"
+      ],
+      "env": {
+        "HOME": "/Users/ana",
+        "PATH": "/Users/ana/.local/bin:/usr/bin:/bin"
+      }
+    }
+  }
+}

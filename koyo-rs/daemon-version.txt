@@ -1,3 +1,3 @@
 # Written by script/daemon-version: each daemon's version and its sources' fingerprint.
 termd 6 d275150d8247a838e2d284d6e50bb3d1dea76e6727e6ba56d5773ddd8a9c87fe
-host 32 c0d0d0af7683b7abe0302c8ebbe437ed09726e6046b96098e6f6107a7e017a42
+host 33 10a6ea064ea0c55fb89d82b28222f84f5687823c0d2ed7f202db9ce63145b542

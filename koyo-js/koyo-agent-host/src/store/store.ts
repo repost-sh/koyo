@@ -1,9 +1,15 @@
 import { Database } from "bun:sqlite";
 import { z } from "zod";
 
-import { type MessageId, type RequestId, type RunId, ThreadId } from "../protocol/ids";
+import {
+  type CliChatId,
+  type MessageId,
+  type RequestId,
+  type RunId,
+  ThreadId,
+} from "../protocol/ids";
 import type { Rows } from "../protocol/methods";
-import { Item, Request, Run, Thread } from "../protocol/model";
+import { Item, ProviderId, Request, Run, Thread } from "../protocol/model";
 import { MIGRATIONS } from "./migrations";
 
 /** What one step of a thread's actor changed. */
@@ -26,6 +32,8 @@ const IdRow = z.object({ id: ThreadId });
 const LastRow = z.object({ last: z.int().nullable() });
 const FileRow = z.object({ file: z.string() });
 const SaidRow = z.object({ ordinal: z.int(), text: z.string() });
+const CliChatRow = z.object({ provider: ProviderId, conversation: z.string().nullable() });
+export type CliChatRow = z.infer<typeof CliChatRow>;
 /** The kinds of item that say something: the person's messages and the agent's replies. */
 const SPOKEN = "('user_message', 'assistant_text')";
 
@@ -263,6 +271,43 @@ export class Store {
   /** Forgets the thread and every row of it. */
   delete(id: ThreadId): void {
     this.#db.query("DELETE FROM threads WHERE id = ?").run(id);
+  }
+
+  /**
+   * Koyo's settings as an app last told them, as they were written; `null` in a store no app
+   * has told any.
+   */
+  config(): unknown {
+    const row = this.#db.query("SELECT data FROM config WHERE id = 1").get();
+    return row === null ? null : JSON.parse(DataRow.parse(row).data);
+  }
+
+  /** Keeps Koyo's settings, for a host that starts with no app to tell it. */
+  keepConfig(config: unknown): void {
+    const sql = `INSERT INTO config (id, data) VALUES (1, ?)
+      ON CONFLICT (id) DO UPDATE SET data = excluded.data`;
+    this.#db.query(sql).run(JSON.stringify(config));
+  }
+
+  /** The CLI chat `id`: its provider, and the conversation its CLI last said it's in. */
+  cliChat(id: CliChatId): CliChatRow | undefined {
+    const row = this.#db.query("SELECT provider, conversation FROM cli_chats WHERE id = ?").get(id);
+    return row === null ? undefined : CliChatRow.parse(row);
+  }
+
+  /** Keeps CLI chat `id` of `provider`, which is in no conversation until its CLI says one. */
+  addCliChat(id: CliChatId, provider: ProviderId): void {
+    const sql = "INSERT INTO cli_chats (id, provider) VALUES (?, ?) ON CONFLICT (id) DO NOTHING";
+    this.#db.query(sql).run(id, provider);
+  }
+
+  /** CLI chat `id` is in `conversation` now. */
+  keepConversation(id: CliChatId, conversation: string): void {
+    this.#db.query("UPDATE cli_chats SET conversation = ? WHERE id = ?").run(conversation, id);
+  }
+
+  forgetCliChat(id: CliChatId): void {
+    this.#db.query("DELETE FROM cli_chats WHERE id = ?").run(id);
   }
 
   /** The runs a page holds, newest first as queried, with their rows, all oldest first. */

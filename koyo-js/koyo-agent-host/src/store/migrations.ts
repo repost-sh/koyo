@@ -55,4 +55,16 @@ export const MIGRATIONS: readonly string[] = [
   `
   CREATE INDEX items_by_ordinal ON items (thread_id, ordinal);
   `,
+  `
+  CREATE TABLE config (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    data TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE cli_chats (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    conversation TEXT
+  ) STRICT;
+  `,
 ];

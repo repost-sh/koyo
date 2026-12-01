@@ -1,0 +1,23 @@
+{
+  "request": {
+    "id": 26,
+    "method": "cli.report",
+    "params": {
+      "provider": "claude",
+      "chat": "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11",
+      "event": "Stop",
+      "payload": {
+        "session_id": "5f3c1922-184d-4aff-9dd0-4fcf51c3913f",
+        "hook_event_name": "Stop",
+        "last_assistant_message": "The test passes now.",
+        "stop_hook_active": false
+      }
+    }
+  },
+  "response": {
+    "id": 26,
+    "result": {
+      "output": ""
+    }
+  }
+}

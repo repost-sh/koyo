@@ -23,6 +23,7 @@ import type {
   Usage,
 } from "../protocol/model";
 import { HostError } from "../protocol/wire";
+import type { ProviderCli } from "./cli";
 
 export type Capabilities = Readonly<ProviderCapabilities>;
 
@@ -48,8 +49,11 @@ export const NO_CAPABILITIES: Capabilities = {
   subagents: false,
 };
 
-/** What a provider reports for `providers.status`; the host adds its `capabilities`. */
-export type ProviderReport = Omit<ProviderStatus, "capabilities">;
+/**
+ * What a provider reports for `providers.status`; the host adds its `capabilities`, and how
+ * its chats run in its own CLI.
+ */
+export type ProviderReport = Omit<ProviderStatus, "capabilities" | "cli">;
 
 type ReportBase = Pick<ProviderReport, "provider" | "name" | "state">;
 type ReportOptional = Partial<Omit<ProviderReport, keyof ReportBase>>;
@@ -133,6 +137,7 @@ export const DEFAULT_CONFIG: Config = {
   koyoTools: null,
   progress: false,
   instructions: true,
+  cli: {},
 };
 
 /** How a turn ended. */
@@ -351,6 +356,8 @@ export interface Provider {
    * it came, if one came; the actor makes the title of it (docs/chat.md 4.5.7).
    */
   readonly title: (prompt: string, cwd: string) => Promise<string | undefined>;
+  /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
+  readonly cli?: ProviderCli;
 }
 
 /** The error returned when a requested provider isn't registered on the host. */

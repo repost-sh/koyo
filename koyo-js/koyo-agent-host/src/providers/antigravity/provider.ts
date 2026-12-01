@@ -3,6 +3,12 @@ import { AcpProvider, type AcpProviderDeps } from "../acp/provider";
 import { type Capabilities, NO_CAPABILITIES } from "../provider";
 import type { Env } from "../shared/environment";
 import {
+  antigravityCliArgs,
+  antigravityRefusal,
+  antigravityReport,
+  writeAntigravityFiles,
+} from "./cli";
+import {
   antigravityArgs,
   antigravityAuthMethodId,
   findAntigravity,
@@ -109,6 +115,14 @@ export class AntigravityProvider extends AcpProvider {
         extractLimits: antigravityExtractLimits,
         isInteraction: isAntigravityInteraction,
         optionWarning: antigravityOptionWarning,
+      },
+      cli: {
+        refusal: antigravityRefusal,
+        args: antigravityCliArgs,
+        prepare: async (chat, env) => {
+          await writeAntigravityFiles(chat.files, chat.koyo, env);
+        },
+        report: antigravityReport,
       },
     }, deps);
   }

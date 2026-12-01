@@ -13,6 +13,8 @@ export interface Folder {
   readonly attachments: string;
   /** The app's drafts, which name attachments no message does yet. */
   readonly drafts: string;
+  /** The files a provider's own CLI is started with as a chat, one folder each. */
+  readonly cli: string;
 }
 
 export function folder(root: string): Folder {
@@ -24,6 +26,7 @@ export function folder(root: string): Folder {
     database: join(root, "chats.sqlite"),
     attachments: join(root, "attachments"),
     drafts: join(root, "chat-drafts.json"),
+    cli: join(root, "cli"),
   };
 }
 

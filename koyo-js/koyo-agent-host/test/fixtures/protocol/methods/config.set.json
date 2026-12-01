@@ -16,7 +16,28 @@
       "defaultMode": "accept_edits",
       "koyoTools": "/Applications/Koyo.app/Contents/MacOS/koyo",
       "progress": true,
-      "instructions": true
+      "instructions": true,
+      "cli": {
+        "claude": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "accept_edits",
+          "arguments": [
+            "--append-system-prompt",
+            "Answer in Portuguese."
+          ],
+          "environment": {
+            "ANTHROPIC_BASE_URL": "https://gateway.example.com"
+          }
+        },
+        "antigravity": {
+          "model": null,
+          "effort": null,
+          "mode": null,
+          "arguments": [],
+          "environment": {}
+        }
+      }
     }
   },
   "response": {

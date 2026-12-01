@@ -32,7 +32,22 @@
         },
         "authMethod": "claude.ai",
         "installCommand": "curl -fsSL https://claude.ai/install.sh | bash",
-        "signInCommand": "claude auth login"
+        "signInCommand": "claude auth login",
+        "cli": {
+          "command": [
+            "/Users/ana/.local/bin/claude",
+            "--mcp-config=/Users/ana/Library/Application Support/Koyo/agents/cli/claude/mcp.json",
+            "--allowedTools=mcp__koyo__app_status,mcp__koyo__tab_list",
+            "--disallowedTools=EnterWorktree,ExitWorktree",
+            "--append-system-prompt-file",
+            "/Users/ana/Library/Application Support/Koyo/agents/cli/claude/instructions.md",
+            "--plugin-dir",
+            "/Users/ana/Library/Application Support/Koyo/agents/cli/claude/plugin",
+            "--permission-mode",
+            "acceptEdits"
+          ],
+          "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at."
+        }
       },
       {
         "provider": "antigravity",
@@ -54,7 +69,8 @@
         },
         "authMethod": null,
         "installCommand": "curl -fsSL https://antigravity.google/install.sh | bash",
-        "signInCommand": "agy acp --login"
+        "signInCommand": "agy acp --login",
+        "cli": null
       }
     ]
   }

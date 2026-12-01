@@ -4,6 +4,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::cli::{ForgetParams, Launch, LaunchParams, ReportParams, Reported};
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
 pub use super::providers::{
@@ -73,6 +74,13 @@ methods! {
     /// Releases a held queue.
     "queue.resume" => QueueResume(ThreadParams) -> Empty;
     "requests.respond" => RequestsRespond(RespondParams) -> Empty;
+    /// What starts a chat's CLI, asked by `koyo cli-chat run`; refused by a host no app told
+    /// its settings.
+    "cli.launch" => CliLaunch(LaunchParams) -> Launch;
+    /// What a chat's CLI said of itself, passed on by `koyo cli-chat report`.
+    "cli.report" => CliReport(ReportParams) -> Reported;
+    /// A CLI chat that can't come back.
+    "cli.forget" => CliForget(ForgetParams) -> Empty;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

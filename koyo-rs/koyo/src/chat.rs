@@ -419,6 +419,9 @@ impl Chats {
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
                 Event::AccountLimits(limits) => crate::accounts::limits_heard(&limits, cx),
+                Event::CliSummary(summary) => {
+                    log::debug!("CLI chat {} is {:?}", summary.chat, summary.state);
+                }
                 Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
             }
         }

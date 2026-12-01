@@ -1,0 +1,13 @@
+{
+  "request": {
+    "id": 27,
+    "method": "cli.forget",
+    "params": {
+      "chat": "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11"
+    }
+  },
+  "response": {
+    "id": 27,
+    "result": {}
+  }
+}

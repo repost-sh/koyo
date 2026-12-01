@@ -3,6 +3,8 @@ import { PROGRESS_SERVER, PROGRESS_TOOL } from "../progress/prompt";
 import { planLabel } from "../progress/tool";
 import type { Catalog } from "../protocol/methods";
 import type { Mode, ProviderId, RequestPayload, Response } from "../protocol/model";
+import { type CliChat, type ProviderCli, refused } from "./cli";
+import { FAKE_CLI, fakeLaunch, fakeReport } from "./fake-cli";
 import {
   ALL_CAPABILITIES,
   type Capabilities,
@@ -58,6 +60,10 @@ export class FakeProvider implements Provider {
   readonly restored: string[] = [];
   /** What `restoreFiles` does to the disk, which may be to fail. */
   onRestore: (() => void) | undefined;
+  /** Makes `launch` refuse, with these words. */
+  refuseLaunch: string | undefined;
+  /** Every chat its CLI was started as, the latest last. */
+  readonly launches: CliChat[] = [];
   readonly #name: string;
   readonly #onStart: OnStart | undefined;
 
@@ -127,6 +133,20 @@ export class FakeProvider implements Provider {
   async title(_prompt: string, _cwd: string): Promise<string | undefined> {
     return await Promise.resolve(this.nextTitle);
   }
+
+  /** Its CLI, a few lines of shell, as the chat it's started as. */
+  readonly cli: ProviderCli = {
+    status: async () => await Promise.resolve({ command: [FAKE_CLI], instructions: null }),
+    launch: async (chat) => {
+      if (this.refuseLaunch !== undefined) {
+        return await Promise.resolve(refused(this.refuseLaunch));
+      }
+      this.launches.push(chat);
+      const conversation = chat.conversation ?? `fake-${String(this.launches.length)}`;
+      return await Promise.resolve(fakeLaunch(chat.koyo, this.id, conversation));
+    },
+    report: fakeReport,
+  };
 }
 
 /** A question the session asked, with the answer to come and a way to stop waiting for it. */

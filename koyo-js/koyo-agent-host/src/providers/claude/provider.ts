@@ -10,12 +10,15 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
+import type { CliStatus, Launch as CliLaunch } from "../../protocol/cli";
 import type { Catalog, Command } from "../../protocol/methods";
 import { HostError } from "../../protocol/wire";
+import { type CliChat, cliEnv, type ProviderCli, refused } from "../cli";
 import {
   ALL_CAPABILITIES,
   type Capabilities,
   type Config,
+  DEFAULT_CONFIG,
   type FileChanges,
   type Provider,
   type ProviderReport,
@@ -33,6 +36,13 @@ import {
   probe,
   readyStatus,
 } from "./catalog";
+import {
+  claudeArgs,
+  claudeFiles,
+  claudeInstructions,
+  claudeReport,
+  writeClaudeFiles,
+} from "./cli";
 import { findClaude } from "./environment";
 import { once } from "./once";
 import { filesOptions, modeOf, titleOptions } from "./options";
@@ -71,6 +81,7 @@ const TITLE_MS = 60_000;
 /** How long the CLI may take over a conversation's files. */
 const FILES_MS = 30_000;
 const MISSING_CLI = "Claude Code isn't installed. Install it, then send the message again.";
+const MISSING_CLI_CHAT = "Claude Code isn't installed. Install it, then open the chat again.";
 const NO_RECORD_OF_FILES = "Claude has no record of the files from that message.";
 const NOT_IN_CONVERSATION = "Claude's conversation doesn't have that message: it may have been "
   + "compacted away, or never reached it.";
@@ -101,8 +112,8 @@ export class ClaudeProvider implements Provider {
 
   readonly #deps: ClaudeDeps;
   readonly #env: Promise<Env>;
-  /** Where Koyo's setting says `claude` is, if it says. */
-  #claudePath: string | null = null;
+  /** Koyo's settings, of which Claude follows where `claude` is and how its own CLI starts. */
+  #config: Config = DEFAULT_CONFIG;
   /** The CLI's initialize answers, by executable and version. */
   readonly #inits = new Map<string, Promise<SDKControlInitializeResponse>>();
   /** The probes running, by the folder each runs in, which another probe there shares. */
@@ -117,9 +128,50 @@ export class ClaudeProvider implements Provider {
     this.#env = this.#deps.environment();
   }
 
-  /** Takes Koyo's settings, of which Claude follows where `claude` is. */
   setConfig(config: Config): void {
-    this.#claudePath = config.claudePath;
+    this.#config = config;
+  }
+
+  readonly cli: ProviderCli = {
+    status: async (files) => await this.#cliStatus(files),
+    launch: async (chat) => await this.#launchCli(chat),
+    report: claudeReport,
+  };
+
+  async #cliStatus(files: string): Promise<CliStatus | null> {
+    const found = await this.#found();
+    if (found === undefined) {
+      return null;
+    }
+    const config = this.#config;
+    return {
+      command: [found.executable, ...claudeArgs(null, config, claudeFiles(files))],
+      instructions: claudeInstructions(config),
+    };
+  }
+
+  /**
+   * Starts Claude Code itself as a chat: in the chat's conversation while its transcript is
+   * on disk to resume, else in a new one, whose id the reporter's first hook says.
+   */
+  async #launchCli(chat: CliChat): Promise<CliLaunch> {
+    const found = await this.#found();
+    if (found === undefined) {
+      return refused(MISSING_CLI_CHAT);
+    }
+    const config = this.#config;
+    const files = claudeFiles(chat.files);
+    const { conversation } = chat;
+    const [resumes] = await Promise.all([
+      conversation === null ? false : this.#deps.resumable(conversation, chat.cwd),
+      writeClaudeFiles(files, chat.koyo),
+    ]);
+    return {
+      state: "ready",
+      program: found.executable,
+      args: claudeArgs(resumes ? conversation : null, config, files),
+      env: cliEnv(found.env, config, this.id),
+    };
   }
 
   async status(refresh: boolean): Promise<ProviderReport> {
@@ -204,7 +256,7 @@ export class ClaudeProvider implements Provider {
 
   async #found(): Promise<Found | undefined> {
     const env = await this.#env;
-    const executable = this.#deps.find(this.#claudePath, env);
+    const executable = this.#deps.find(this.#config.claudePath, env);
     return executable === undefined
       ? undefined
       : { executable, version: await this.#deps.version(executable, env), env };

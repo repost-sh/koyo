@@ -428,6 +428,7 @@ fn system_profile_without_email_matches_email_keyed_usage_and_upgrades_statuslin
                 auth_method: Some("oauth-personal".into()),
                 install_command: None,
                 sign_in_command: None,
+                cli: None,
             }],
             cx,
         );

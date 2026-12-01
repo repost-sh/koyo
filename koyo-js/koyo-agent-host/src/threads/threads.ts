@@ -1,6 +1,6 @@
 import { log } from "../log";
 import type { RunId, ThreadId } from "../protocol/ids";
-import type { FilesBack, Params } from "../protocol/methods";
+import { type FilesBack, methods, type Params } from "../protocol/methods";
 import {
   NOTHING_BESIDE,
   type Prompt,
@@ -45,12 +45,20 @@ export class Threads {
   readonly #watchers = new Set<Subscriber>();
   /** The actors with a session open, the least recently used first. */
   #sessions: ThreadActor[] = [];
-  /** Koyo's settings for the agents, as the app last gave them. */
-  #config: Config = DEFAULT_CONFIG;
+  /**
+   * Koyo's settings for the agents, as an app last told them, this host or one before it in the
+   * folder: they're kept in the store, so a host that a chat's CLI starts, with no app to tell
+   * it, knows them. `null` while no app has told any.
+   */
+  #told: Config | null;
 
   constructor(options: Options) {
     this.#options = options;
     this.#providers = new Map(options.providers.map((provider) => [provider.id, provider]));
+    this.#told = keptConfig(options.store);
+    if (this.#told !== null) {
+      this.#follow(this.#told);
+    }
   }
 
   /** Settles what a host that stopped left live, as this one starts (4.1). */
@@ -71,13 +79,37 @@ export class Threads {
     }
   }
 
+  /** Koyo's settings, which are empty until an app tells them. */
   get config(): Config {
-    return this.#config;
+    return this.#told ?? DEFAULT_CONFIG;
   }
 
-  /** Keeps Koyo's settings, which the next session a thread opens follows. */
+  /** Whether an app ever told Koyo's settings, to this host or one before it in the folder. */
+  get configured(): boolean {
+    return this.#told !== null;
+  }
+
+  /**
+   * Keeps Koyo's settings, which the providers follow from now on, and the next session a
+   * thread opens.
+   */
   configure(config: Config): void {
-    this.#config = config;
+    this.#options.store.keepConfig(config);
+    this.#told = config;
+    this.#follow(config);
+  }
+
+  /** Tells the clients that watch threads. */
+  tell(line: string): void {
+    for (const watcher of this.#watchers) {
+      watcher.send(line);
+    }
+  }
+
+  #follow(config: Config): void {
+    for (const provider of this.#providers.values()) {
+      provider.setConfig(config);
+    }
   }
 
   /** The provider `id`, or the host's first for `null`. */
@@ -138,7 +170,7 @@ export class Threads {
     this.#actors.delete(id);
     this.#sessions = this.#sessions.filter((each) => each !== actor);
     removeAttachments(attachments, files);
-    this.#tell(eventLine("thread.removed", { threadId: id }));
+    this.tell(eventLine("thread.removed", { threadId: id }));
   }
 
   /**
@@ -210,14 +242,14 @@ export class Threads {
     return {
       store: this.#options.store,
       provider: this.#providerOf(thread),
-      config: () => this.#config,
+      config: () => this.config,
       attachments: this.#options.attachments,
       now: this.#options.now,
       summarized: (shown) => {
-        this.#tell(eventLine("thread.summary", shown));
+        this.tell(eventLine("thread.summary", shown));
       },
       limited: (limits) => {
-        this.#tell(eventLine("account.limits", limits));
+        this.tell(eventLine("account.limits", limits));
       },
       sessionUsed: (actor) => {
         this.#used(actor);
@@ -228,12 +260,6 @@ export class Threads {
         return actor;
       },
     };
-  }
-
-  #tell(line: string): void {
-    for (const watcher of this.#watchers) {
-      watcher.send(line);
-    }
   }
 
   /** Keeps `actor`'s session, closing the least recently used idle ones past the limit. */
@@ -250,6 +276,23 @@ export class Threads {
     }
     this.#sessions = kept;
   }
+}
+
+/**
+ * Koyo's settings as the store has them, read as `config.set` reads them. What another build
+ * kept and this one can't read counts as none: the app tells them again as it connects.
+ */
+function keptConfig(store: Store): Config | null {
+  const kept = store.config();
+  if (kept === null) {
+    return null;
+  }
+  const read = methods["config.set"].params.safeParse(kept);
+  if (!read.success) {
+    log.warn("The settings Koyo's agent host kept can't be read", read.error);
+    return null;
+  }
+  return read.data;
 }
 
 /** `thread` as lists show it, summed up from the store as it is. */

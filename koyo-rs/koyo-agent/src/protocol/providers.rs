@@ -1,8 +1,11 @@
 //! Provider status, capabilities and configuration shapes (`config.set`, `providers.status`),
 //! mirrored from `koyo-js/koyo-agent-host/src/protocol/methods.ts`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
+use super::cli::{CliConfig, CliStatus};
 use super::model::Mode;
 
 /// How an isolated Antigravity profile authenticates with Google (`agy acp`).
@@ -29,7 +32,8 @@ pub struct AntigravityProfileConfig {
     pub gcp_location: Option<String>,
 }
 
-/// Koyo's settings for the agent host (`config.set`).
+/// Koyo's settings for the agent host (`config.set`), which the host keeps, so one that a
+/// chat's CLI starts with no app to tell it knows them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -48,10 +52,13 @@ pub struct Config {
     /// card shows (`docs/chat.md` 5.5).
     #[serde(default)]
     pub progress: bool,
-    /// Whether Koyo adds its own instructions to a chat's; off, a chat has only its agent's and
-    /// the person's.
+    /// Whether Koyo adds its own instructions to a chat's, in Koyo's chat view and in a
+    /// provider's own CLI alike; off, a chat has only its agent's and the person's.
     #[serde(default = "on")]
     pub instructions: bool,
+    /// How each provider's own CLI starts, by provider; one not named starts as it comes.
+    #[serde(default)]
+    pub cli: BTreeMap<String, CliConfig>,
 }
 
 fn on() -> bool {
@@ -71,6 +78,7 @@ impl Default for Config {
             koyo_tools: None,
             progress: false,
             instructions: true,
+            cli: BTreeMap::new(),
         }
     }
 }
@@ -143,4 +151,7 @@ pub struct ProviderStatus {
     pub install_command: Option<String>,
     #[serde(default)]
     pub sign_in_command: Option<String>,
+    /// How its chats run in its own CLI; `None` while they can't.
+    #[serde(default)]
+    pub cli: Option<CliStatus>,
 }

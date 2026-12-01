@@ -1,6 +1,7 @@
 //! Finding the agent host, a client for it, what it's told of Koyo's settings, and the loop over
 //! what it says.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,6 +57,7 @@ impl Chats {
                 .map(|koyo| koyo.to_string_lossy().into_owned()),
             progress: settings.chat_progress,
             instructions: true,
+            cli: BTreeMap::new(),
         };
         if self.told_config.as_ref() == Some(&config) {
             return;

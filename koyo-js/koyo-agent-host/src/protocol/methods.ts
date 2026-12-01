@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CliConfig, cliMethods, CliStatus } from "./cli";
 import { RequestId, RunId, ThreadId } from "./ids";
 import {
   Attachment,
@@ -87,6 +88,8 @@ export const ProviderStatus = z.object({
   authMethod: z.string().nullable().default(null),
   installCommand: z.string().nullable().default(null),
   signInCommand: z.string().nullable().default(null),
+  /** How its chats run in its own CLI; `null` while they can't. */
+  cli: CliStatus.nullable().default(null),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
 
@@ -170,10 +173,12 @@ export const methods = {
       /** Whether a chat's agent keeps a plan with Koyo's progress tool (docs/chat.md 5.5). */
       progress: z.boolean().default(false),
       /**
-       * Whether Koyo adds its own instructions to a chat's; off, a chat has only its agent's
-       * and the person's.
+       * Whether Koyo adds its own instructions to a chat's, in Koyo's chat view and in a
+       * provider's own CLI alike; off, a chat has only its agent's and the person's.
        */
       instructions: z.boolean().default(true),
+      /** How each provider's own CLI starts, by provider; one not named starts as it comes. */
+      cli: z.record(ProviderId, CliConfig).default({}),
     }),
     result: Empty,
   },
@@ -272,6 +277,7 @@ export const methods = {
     params: z.object({ threadId: ThreadId, requestId: RequestId, response: Response }),
     result: Empty,
   },
+  ...cliMethods,
 } satisfies Record<string, { params: z.ZodType; result: z.ZodType }>;
 
 export type Method = keyof typeof methods;

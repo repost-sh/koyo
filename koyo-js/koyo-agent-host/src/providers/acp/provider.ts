@@ -2,9 +2,11 @@ import { errorMessage, log } from "../../log";
 import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
 import type { ProviderId } from "../../protocol/model";
 import { HostError } from "../../protocol/wire";
+import { type CliChat, cliEnv, type CliReport, type ProviderCli, refused } from "../cli";
 import {
   type Capabilities,
   type Config,
+  DEFAULT_CONFIG,
   type FileChanges,
   type Provider,
   type ProviderReport,
@@ -40,6 +42,17 @@ export interface AcpProviderDeps {
   readonly stopMs?: number;
 }
 
+/** How a provider that also has a CLI of its own runs a chat in it. */
+export interface AcpCli {
+  /** Why it can't under Koyo's settings, if it can't. */
+  readonly refusal: (config: Config) => string | null;
+  /** The arguments it starts with, in `conversation` if the chat is in one. */
+  readonly args: (conversation: string | null, config: Config, files: string) => string[];
+  /** Writes the files `args` names, for a CLI started in `env`. */
+  readonly prepare: (chat: CliChat, env: Env) => Promise<void>;
+  readonly report: (event: string, payload: unknown) => CliReport;
+}
+
 /** Vendor-specific hooks and metadata defining an ACP-backed `Provider`. */
 export interface AcpProviderSpec {
   readonly id: ProviderId;
@@ -63,6 +76,8 @@ export interface AcpProviderSpec {
     AcpSessionDeps,
     "supportsSteering" | "sessionMeta" | "extractLimits" | "isInteraction" | "optionWarning"
   >;
+  /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
+  readonly cli?: AcpCli;
 }
 
 interface FoundBin {
@@ -88,6 +103,7 @@ export class AcpProvider implements Provider {
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
   readonly clientMintsSessionId = false;
+  readonly cli?: ProviderCli;
 
   readonly #spec: AcpProviderSpec;
   readonly #envFn: () => Promise<Env>;
@@ -100,6 +116,7 @@ export class AcpProvider implements Provider {
   readonly #catalogs = new Map<string, CatalogBody>();
   readonly #commands = new Map<string, Command[]>();
   #env: Promise<Env> | undefined;
+  #config: Config = DEFAULT_CONFIG;
   #path: string | null = null;
   #cachedExecutable: string | undefined;
 
@@ -113,12 +130,16 @@ export class AcpProvider implements Provider {
     this.#versionFn = deps.version ?? (async (exe, env) => await sharedVersions.of(exe, env));
     this.#transport = deps.transport;
     this.#stopMs = deps.stopMs ?? DEFAULT_STOP_MS;
+    if (spec.cli !== undefined) {
+      this.cli = this.#cliOf(spec.cli);
+    }
   }
 
   setConfig(config: Config): void {
     const nextPath = this.#spec.configPath(config);
     const pathChanged = this.#path !== nextPath;
     const extraChanged = this.#spec.onConfig?.(config) === true;
+    this.#config = config;
     this.#path = nextPath;
     if (pathChanged || extraChanged) {
       this.#cachedExecutable = undefined;
@@ -206,6 +227,36 @@ export class AcpProvider implements Provider {
   async title(): Promise<string | undefined> {
     await Promise.resolve();
     return undefined;
+  }
+
+  /** The provider's own CLI as a chat, as `cli` runs one. */
+  #cliOf(cli: AcpCli): ProviderCli {
+    const found = async (): Promise<FoundBin | string> =>
+      cli.refusal(this.#config) ?? await this.#find(false) ?? this.#spec.missingLaunchMessage;
+    return {
+      status: async (files) => {
+        const bin = await found();
+        if (typeof bin === "string") {
+          return null;
+        }
+        const command = [bin.executable, ...cli.args(null, this.#config, files)];
+        return { command, instructions: null };
+      },
+      launch: async (chat) => {
+        const bin = await found();
+        if (typeof bin === "string") {
+          return refused(bin);
+        }
+        await cli.prepare(chat, bin.env);
+        return {
+          state: "ready",
+          program: bin.executable,
+          args: cli.args(chat.conversation, this.#config, chat.files),
+          env: cliEnv(bin.env, this.#config, this.id),
+        };
+      },
+      report: cli.report,
+    };
   }
 
   async #environment(): Promise<Env> {
