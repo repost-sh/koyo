@@ -167,6 +167,7 @@ fn agent_opens(
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: false,
+        chat: None,
     };
     let handle = match agent.request(RequestBody::Open(open)) {
         Ok(ResponseBody::Opened { terminal, .. }) => terminal.handle,

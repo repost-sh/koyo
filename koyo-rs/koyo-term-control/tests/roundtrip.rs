@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use koyo_term_control::{
-    Actor, ActorKind, AttachMode, Auth, ClientInfo, ClientKind, Control, ControlChange, Controller,
-    Decoder, ErrorCode, ErrorDetails, Event, EventKind, Exit, Handle, Hello, IfExists, Input,
-    Lagging, Message, OpenRequest, Outcome, Output, PROTOCOL, Pinned, Progress, ProtocolError,
-    Request, RequestBody, Response, ResponseBody, SNAPSHOT_FORMAT, ScreenCursor, ScreenRead,
-    Selector, SendRequest, Signal, Size, SnapshotChunk, Status, TerminalRecord, TerminalSummary,
-    Theme, Welcome, WorktreeRef, WorktreeSummary,
+    Actor, ActorKind, AttachMode, Auth, CliChat, ClientInfo, ClientKind, Control, ControlChange,
+    Controller, Decoder, ErrorCode, ErrorDetails, Event, EventKind, Exit, Handle, Hello, IfExists,
+    Input, Lagging, Message, OpenRequest, Outcome, Output, PROTOCOL, Pinned, Progress,
+    ProtocolError, Request, RequestBody, Response, ResponseBody, SNAPSHOT_FORMAT, ScreenCursor,
+    ScreenRead, Selector, SendRequest, Signal, Size, SnapshotChunk, Status, TerminalRecord,
+    TerminalSummary, Theme, Welcome, WorktreeRef, WorktreeSummary,
 };
 
 fn agent() -> Actor {
@@ -77,6 +77,14 @@ fn record() -> TerminalRecord {
             rows: 40,
             by: agent(),
         }),
+        chat: Some(chat()),
+    }
+}
+
+fn chat() -> CliChat {
+    CliChat {
+        provider: "claude".into(),
+        id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
     }
 }
 
@@ -96,6 +104,7 @@ fn requests() -> Vec<RequestBody> {
         labels: BTreeSet::from(["dev-server".to_owned()]),
         if_exists: IfExists::Error,
         respawn: true,
+        chat: Some(chat()),
     };
     vec![
         RequestBody::ListWorktrees,

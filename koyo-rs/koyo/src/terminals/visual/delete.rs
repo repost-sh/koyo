@@ -44,6 +44,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: false,
+        chat: None,
     };
     let client = client.ok_or("the app has no terminal client")?;
     match client.request(RequestBody::Open(open)) {

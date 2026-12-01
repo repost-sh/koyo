@@ -211,6 +211,7 @@ mod tests {
             attached_clients: 1,
             last_output_ms: 1,
             pinned: None,
+            chat: None,
         }
     }
 
@@ -228,9 +229,16 @@ mod tests {
             }),
             ..record("a", "/w/feat-a")
         };
-        let b = record("b", "/w/feat-a");
+        let chat = koyo_term_control::CliChat {
+            provider: "claude".into(),
+            id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
+        };
+        let b = TerminalRecord {
+            chat: Some(chat.clone()),
+            ..record("b", "/w/feat-a")
+        };
         registry.put(a.clone());
-        registry.put(b);
+        registry.put(b.clone());
         registry.put(record("c", "/w/feat-c"));
         assert_eq!(registry.worktrees().len(), 2);
         assert_eq!(registry.worktrees()[0].terminals, 2);
@@ -251,13 +259,17 @@ mod tests {
         assert!(a_again.exit.is_some_and(|exit| exit.daemon_restart));
         assert_eq!(a_again.attached_clients, 0);
         assert_eq!(a_again.pinned, None);
+        assert_eq!(a_again.chat, None);
+        assert_eq!(reloaded.get(&b.handle).unwrap().chat, Some(chat));
     }
 
     #[test]
-    fn a_record_kept_before_pins_existed_still_reads() {
+    fn a_record_kept_before_pins_and_chats_existed_still_reads() {
         let mut kept = serde_json::to_value(record("old", "/w/feat-a")).unwrap();
         kept.as_object_mut().unwrap().remove("pinned");
+        kept.as_object_mut().unwrap().remove("chat");
         let read: TerminalRecord = serde_json::from_value(kept).unwrap();
         assert_eq!(read.pinned, None);
+        assert_eq!(read.chat, None);
     }
 }

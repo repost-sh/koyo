@@ -268,6 +268,7 @@ fn open_request(worktree: &Path, name: String) -> OpenRequest {
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: true,
+        chat: None,
     }
 }
 

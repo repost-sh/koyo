@@ -254,6 +254,15 @@ pub struct Exit {
     pub daemon_restart: bool,
 }
 
+/// The chat a terminal runs: a provider's own CLI, as the chat `id` the app minted for it.
+/// Only the app stamps a terminal with one, and the daemon only keeps it, so a terminal that
+/// no tab shows comes back as that chat and never as a shell.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CliChat {
+    pub provider: String,
+    pub id: String,
+}
+
 /// Everything the daemon keeps about a terminal; the registry's row and the wire's summary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalRecord {
@@ -288,6 +297,9 @@ pub struct TerminalRecord {
     /// lasts.
     #[serde(default)]
     pub pinned: Option<Pinned>,
+    /// The chat it runs, when it runs a provider's CLI as one.
+    #[serde(default)]
+    pub chat: Option<CliChat>,
 }
 
 impl TerminalRecord {

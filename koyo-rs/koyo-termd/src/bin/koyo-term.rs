@@ -154,6 +154,7 @@ fn open(
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: options.iter().any(|arg| arg == "--respawn"),
+        chat: None,
     };
     let ResponseBody::Opened { terminal, existed } =
         connection.request(RequestBody::Open(request))?

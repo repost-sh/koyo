@@ -33,6 +33,7 @@ pub fn record(record: &TerminalRecord, preview: &str) -> Value {
         "createdBy": record.created_by,
         "labels": record.labels,
         "pinned": record.pinned.as_ref().map(pinned),
+        "chat": record.chat,
         "preview": preview,
     })
 }

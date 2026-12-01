@@ -1,6 +1,8 @@
 //! `koyo mcp` end to end (`docs/terminals.md` 8): MCP's JSON-RPC over a pipe, the tools
 //! the catalog lists, and a shell driven through them as the client that named itself.
 
+use std::path::Path;
+
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::{ClientKind, DaemonCommand};
 use koyo_term_mcp::Config;
@@ -176,12 +178,30 @@ fn an_agent_drives_a_shell_over_mcp() {
         assert_eq!(refused["structuredContent"]["code"], "invalid_argument");
         assert_eq!(refused["structuredContent"]["retryable"], false);
 
+        assert_eq!(opened["structuredContent"]["terminal"]["chat"], Value::Null);
+        stamps_no_chat(&mut client, &home).await;
+
         drop(client);
         server.await.unwrap().unwrap();
     });
 }
 
 /// The terminal as resources: listed, read, and its activity subscribed to.
+/// An agent can't stamp a terminal as a chat: only the app says which chat one runs.
+async fn stamps_no_chat(client: &mut Client, home: &Path) {
+    let chat = json!({ "provider": "claude", "id": "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11" });
+    let stamped = json!({ "name": "stamped", "cwd": home, "chat": chat });
+    let stamped = client.call("terminal_open", stamped).await;
+    assert_eq!(stamped["isError"], true, "{stamped}");
+    assert_eq!(stamped["structuredContent"]["code"], "invalid_argument");
+    let listed = client.call("terminal_list", json!({})).await;
+    let names: Vec<&str> = (listed["structuredContent"]["terminals"].as_array().unwrap())
+        .iter()
+        .filter_map(|terminal| terminal["name"].as_str())
+        .collect();
+    assert_eq!(names, ["mcp-shell"], "{listed}");
+}
+
 async fn resources(client: &mut Client, handle: &str) {
     let listed = client.ask("resources/list", json!({})).await;
     let uris: Vec<&str> = (listed["resources"].as_array().unwrap().iter())

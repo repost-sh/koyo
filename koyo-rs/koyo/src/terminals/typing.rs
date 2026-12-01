@@ -108,6 +108,7 @@ mod tests {
             attached_clients: 1,
             last_output_ms: 1,
             pinned: None,
+            chat: None,
         }
     }
 

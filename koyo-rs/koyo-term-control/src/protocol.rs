@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::terminal::{
-    Actor, Control, Controller, Handle, Pinned, Selector, Size, Status, TerminalRecord,
+    Actor, CliChat, Control, Controller, Handle, Pinned, Selector, Size, Status, TerminalRecord,
     TerminalSummary, WorktreeRef,
 };
 use crate::theme::Theme;
@@ -19,7 +19,7 @@ pub const PROTOCOL: u32 = 4;
 /// The daemon's version, in `Welcome::daemon_version`: the app has a daemon of another one
 /// restarted for its own (`docs/terminals.md` 5.1). Any change to what the daemon runs bumps
 /// it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 5;
+pub const DAEMON_VERSION: u32 = 6;
 /// The engine snapshot format carried in `Snapshot` frames.
 pub const SNAPSHOT_FORMAT: u16 = 1;
 
@@ -169,6 +169,9 @@ pub struct OpenRequest {
     pub if_exists: IfExists,
     /// Start the process again when the terminal exists but its process has exited.
     pub respawn: bool,
+    /// The chat the terminal runs, which only the app says.
+    #[serde(default)]
+    pub chat: Option<CliChat>,
 }
 
 /// `Send`: what to write, in this order: Ctrl-C when `interrupt`, the text, the paste, the

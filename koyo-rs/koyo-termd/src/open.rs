@@ -83,6 +83,7 @@ pub fn open(
         attached_clients: 0,
         last_output_ms: 0,
         pinned: None,
+        chat: open.chat,
     };
     let handle = record.handle.clone();
     let session = session::start(daemon, record)?;

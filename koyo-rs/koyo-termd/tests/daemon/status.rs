@@ -67,6 +67,7 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: false,
+        chat: None,
     };
     let ResponseBody::Opened { terminal, .. } = client
         .connection

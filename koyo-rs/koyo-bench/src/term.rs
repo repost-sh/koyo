@@ -253,6 +253,7 @@ impl Client {
             labels: BTreeSet::new(),
             if_exists: IfExists::Attach,
             respawn: false,
+            chat: None,
         };
         let handle: Handle = match connection.request(RequestBody::Open(request))? {
             ResponseBody::Opened { terminal, .. } => terminal.handle,

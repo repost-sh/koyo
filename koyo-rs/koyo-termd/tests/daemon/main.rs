@@ -23,6 +23,7 @@ use koyo_term_engine::{Engine, TextFormat};
 
 mod catalog;
 mod catchup;
+mod chat;
 mod control;
 mod http;
 mod logs;
@@ -108,6 +109,7 @@ impl Client {
             labels: BTreeSet::new(),
             if_exists: IfExists::Attach,
             respawn,
+            chat: None,
         };
         match self.connection.request(RequestBody::Open(request)).unwrap() {
             ResponseBody::Opened { terminal, existed } => (*terminal, existed),
