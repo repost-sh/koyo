@@ -416,7 +416,7 @@ export type ThreadChange = Omit<Params<"threads.update">, "threadId">;
 
 /** `thread` with what `change` names changed; a title given is the person's. */
 export function updatedThread(thread: Thread, change: ThreadChange, at: string): Thread {
-  const settings: Thread = {
+  const updated: Thread = {
     ...thread,
     title: change.title ?? thread.title,
     titleSource: change.title === undefined ? thread.titleSource : "user",
@@ -426,11 +426,7 @@ export function updatedThread(thread: Thread, change: ThreadChange, at: string):
     permission: change.permission === undefined ? thread.permission : change.permission,
     plan: change.plan ?? thread.plan,
   };
-  return {
-    ...settings,
-    tabOpen: change.tabOpen ?? thread.tabOpen,
-    updatedAt: Bun.deepEquals(settings, thread) ? thread.updatedAt : at,
-  };
+  return Bun.deepEquals(updated, thread) ? thread : { ...updated, updatedAt: at };
 }
 
 /**

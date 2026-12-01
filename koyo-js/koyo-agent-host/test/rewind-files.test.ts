@@ -6,12 +6,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { HostError } from "../src/protocol/wire";
 import type { FileChanges } from "../src/providers/provider";
 import { prompt } from "./support/actor";
-import { type Chat, chat, said, shown } from "./support/chat";
+import { type Chat, chat, closeChats, said, shown } from "./support/chat";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 import { settle } from "./support/wait";
 
-afterEach(removeScratch);
+afterEach(() => {
+  closeChats();
+  removeScratch();
+});
 
 const HOUR_MS = 60 * 60 * 1000;
 

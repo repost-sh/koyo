@@ -46,8 +46,8 @@ use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::{RequestId, RunId, ThreadId};
 use koyo_agent::protocol::methods::{
     Catalog, Delivery, Empty, HistoryParams, Method, OpenParams, ProviderStatus, RequestsRespond,
-    RespondParams, Rows, SendParams, Sent, StopParams, ThreadParams, ThreadsClose, ThreadsHistory,
-    ThreadsOpen, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
+    RespondParams, Rows, SendParams, Sent, StopParams, TabParams, ThreadParams, ThreadsClose,
+    ThreadsHistory, ThreadsOpen, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
 use koyo_agent::protocol::model::{Prompt, Status, Thread, ThreadSummary};
 use koyo_agent::protocol::requests::Response;
@@ -277,20 +277,14 @@ impl Chats {
         }
     }
 
-    /// Tells the host whether a tab shows thread `id`, for the tabs to come back as they were.
+    /// Tells the host whether a tab shows thread `id` (`threads.tab`).
     fn set_tab_open(&self, id: &ThreadId, open: bool, cx: &mut Context<Self>) {
-        let params = UpdateParams {
+        let params = TabParams {
             thread_id: id.clone(),
-            title: None,
-            model: None,
-            effort: None,
-            fast: None,
-            permission: None,
-            plan: None,
-            tab_open: Some(open),
+            open,
         };
         logged(
-            self.ordered::<ThreadsUpdate>(params),
+            self.ordered::<ThreadsTab>(params),
             "noting a chat's tab",
             cx,
         );

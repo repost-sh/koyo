@@ -57,6 +57,10 @@ export function handlers(host: Host): Handlers<Client> {
       return {};
     },
     "threads.update": ({ threadId, ...change }) => threads.actor(threadId).update(change),
+    "threads.tab": ({ threadId, open }) => {
+      threads.actor(threadId).tab(open);
+      return {};
+    },
     "threads.read": ({ threadId }) => {
       threads.actor(threadId).read();
       return {};

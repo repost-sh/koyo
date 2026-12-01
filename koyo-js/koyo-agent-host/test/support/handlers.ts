@@ -22,6 +22,7 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "threads.history": notHere,
     "threads.close": notHere,
     "threads.update": notHere,
+    "threads.tab": notHere,
     "threads.read": notHere,
     "threads.delete": notHere,
     "turns.send": notHere,

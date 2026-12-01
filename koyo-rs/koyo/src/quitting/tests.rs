@@ -3,7 +3,6 @@ use koyo_agent::protocol::ids::{ThreadId, Time};
 use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
 use koyo_agent::protocol::requests::RequestKind;
 
-use super::host::works;
 use super::{HEIGHT, Next, OnQuit, QuitDialog, WIDTH, next};
 use crate::files::At;
 use crate::files::tests::{checkout, editing, shell_showing, typed};
@@ -85,18 +84,18 @@ fn chat(status: Status, needs: Option<RequestKind>, tasks: u64) -> ThreadSummary
 
 #[test]
 fn a_chat_at_work_runs_a_turn_waits_for_the_person_or_runs_tasks_in_the_background() {
-    assert!(works(&chat(Status::Working, None, 0)), "a turn running");
+    assert!(chat(Status::Working, None, 0).at_work(), "a turn running");
     assert!(
-        works(&chat(Status::Idle, Some(RequestKind::Approval), 0)),
+        chat(Status::Idle, Some(RequestKind::Approval), 0).at_work(),
         "waiting on you"
     );
     assert!(
-        works(&chat(Status::Idle, None, 1)),
+        chat(Status::Idle, None, 1).at_work(),
         "a task in the background"
     );
-    assert!(!works(&chat(Status::Idle, None, 0)), "idle");
+    assert!(!chat(Status::Idle, None, 0).at_work(), "idle");
     assert!(
-        !works(&chat(Status::Failed, None, 0)),
+        !chat(Status::Failed, None, 0).at_work(),
         "failed, with nothing running"
     );
 }

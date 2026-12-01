@@ -11,6 +11,7 @@ mod beside;
 mod chat_modes;
 mod chat_set;
 mod chats;
+mod closing_chats;
 mod devices;
 mod heard;
 mod host;

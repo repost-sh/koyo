@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { Run, type Thread } from "../src/protocol/model";
+import { Run } from "../src/protocol/model";
 import { HostError } from "../src/protocol/wire";
 import type { SubagentStart } from "../src/providers/provider";
 import { prompt } from "./support/actor";
-import { type Chat, chat, said, shown } from "./support/chat";
+import { chat, closeChats, said, shown, stored } from "./support/chat";
 import { removeScratch } from "./support/scratch";
 import { settle } from "./support/wait";
 
-afterEach(removeScratch);
+afterEach(() => {
+  closeChats();
+  removeScratch();
+});
 
 const START: SubagentStart = {
   description: "Count files",
@@ -17,14 +20,6 @@ const START: SubagentStart = {
   model: "haiku",
   effort: "low",
 };
-
-function stored(on: Chat): Thread {
-  const thread = on.store.thread(on.thread.id);
-  if (thread === undefined) {
-    throw new Error("The thread isn't stored.");
-  }
-  return thread;
-}
 
 describe("going back", () => {
   test("a message and what came after leave the chat, and its words come back", async () => {

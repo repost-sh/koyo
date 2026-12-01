@@ -164,6 +164,12 @@ fn closing_with_discard_needs_destructive_and_is_confirmed() {
         assert_eq!(discard.scopes(), [Scope::Navigate, Scope::Destructive]);
         assert!(discard.confirmed());
         assert!(discard.info().may_confirm());
+        let described = (catalog().into_iter())
+            .find(|descriptor| descriptor.name == name)
+            .unwrap()
+            .description;
+        assert!(described.contains("stops the chat"), "{name}: {described}");
+        assert!(described.contains("chat_at_work"), "{name}: {described}");
     }
     let delete = Command::parse("worktree_delete", json!({ "worktree": "feat" })).unwrap();
     assert_eq!(delete.scopes(), [Scope::Destructive]);

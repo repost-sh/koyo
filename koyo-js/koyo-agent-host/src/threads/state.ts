@@ -1,3 +1,4 @@
+import { updatePlan } from "../progress/tool";
 import type { MessageId, RequestId, RunId } from "../protocol/ids";
 import type { Delivered, Rows, ThreadSnapshot } from "../protocol/methods";
 import {
@@ -13,7 +14,7 @@ import {
   type ThreadSummary,
 } from "../protocol/model";
 import { eventLine, HostError } from "../protocol/wire";
-import type { DriverEvent, ItemEvent } from "../providers/provider";
+import type { DriverEvent, ItemEvent, PlanAnswer } from "../providers/provider";
 import type { Change, Said, Store } from "../store/store";
 import {
   lost,
@@ -173,6 +174,13 @@ export class ThreadState {
     }
   }
 
+  /** Notes whether a tab shows the thread, which is no work on it. */
+  setTabOpen(open: boolean): void {
+    if (this.#thread.tabOpen !== open) {
+      this.commit({ thread: { ...this.#thread, tabOpen: open } });
+    }
+  }
+
   /** The thread with its queue held, when something is queued and it isn't yet. */
   holding(): Thread | null {
     const nothingToHold = this.#thread.queueHeld || this.next() === undefined;
@@ -324,6 +332,15 @@ export class ThreadState {
     if (title !== undefined && this.#thread.titleSource === "seed") {
       this.commit({ thread: { ...this.#thread, title, titleSource: "generated" } });
     }
+  }
+
+  /** A call of the progress tool at `at`: the chat's plan, which goes out and is kept with it. */
+  progress(input: unknown, at: string): PlanAnswer {
+    const used = updatePlan(this.#thread.progress, input, at);
+    if (!used.refused) {
+      this.commit({ thread: { ...this.#thread, progress: used.plan } });
+    }
+    return used;
   }
 
   /** What's said of a session, its account limits, or a running turn's rows. */

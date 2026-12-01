@@ -297,14 +297,14 @@ impl Operation for TabMove {
 pub struct CloseInput {
     /// The pane, from `tab_list`.
     pub pane: PaneId,
-    /// Close even with unsaved edits, discarding them. Needs the destructive scope, and the
-    /// person confirms it in the window.
+    /// Close even with unsaved edits, discarding them, or a chat at work, stopping it. Needs
+    /// the destructive scope, and the person confirms it in the window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discard: Option<bool>,
 }
 
 impl CloseInput {
-    /// Whether the call may discard unsaved edits.
+    /// Whether the call may discard unsaved edits and stop chats at work.
     pub fn discards(&self) -> bool {
         self.discard == Some(true)
     }
@@ -320,7 +320,7 @@ impl Operation for TabClose {
     const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
     const ALSO: &'static [Scope] = &[Scope::Destructive];
-    const DESCRIPTION: &'static str = "Closes the tab holding `pane`, with all its panes. Terminals keep running in the daemon. Refuses with unsaved_changes, listing the files, when an editor in it has unsaved edits, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
+    const DESCRIPTION: &'static str = "Closes the tab holding `pane`, with all its panes. Terminals keep running in the daemon, but closing a chat's tab stops the chat, unless another tab shows it. Refuses with unsaved_changes, listing the files, when an editor in it has unsaved edits, and with chat_at_work, listing the chats, when a chat in it is working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = CloseInput;
     type Output = Closed;

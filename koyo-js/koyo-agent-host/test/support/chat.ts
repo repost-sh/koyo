@@ -16,9 +16,12 @@ export interface Chat {
   readonly thread: Thread;
 }
 
-/** A chat in `cwd`. */
+const opened: Store[] = [];
+
+/** A chat in `cwd`, whose store `closeChats`, which a test file runs after each test, closes. */
 export function chat(cwd = "/work", capabilities: Partial<Capabilities> = {}): Chat {
   const store = Store.open(":memory:");
+  opened.push(store);
   const provider = new FakeProvider({ capabilities });
   const threads = new Threads({
     store,
@@ -30,11 +33,24 @@ export function chat(cwd = "/work", capabilities: Partial<Capabilities> = {}): C
   return { store, provider, threads, thread: threads.create({ ...CREATE, cwd }) };
 }
 
-/** A turn of `text`, from start to finish. */
-export async function said(on: Chat, text: string): Promise<RunId> {
+/** Closes the store of every chat `chat` made. */
+export function closeChats(): void {
+  for (const store of opened.splice(0)) {
+    store.close();
+  }
+}
+
+/** A turn of `text`, started, which the session says it started. */
+export async function running(on: Chat, text = "Find the flaky test."): Promise<RunId> {
   const { runId } = on.threads.actor(on.thread.id).send(prompt(text), "auto");
   on.provider.session.started();
   await settle();
+  return runId;
+}
+
+/** A turn of `text`, from start to finish. */
+export async function said(on: Chat, text: string): Promise<RunId> {
+  const runId = await running(on, text);
   on.provider.session.finished();
   await settle();
   return runId;
@@ -43,4 +59,13 @@ export async function said(on: Chat, text: string): Promise<RunId> {
 /** What the chat shows the person said. */
 export function shown(on: Chat): string[] {
   return on.store.latest(on.thread.id, 10).runs.map((run) => run.prompt.text);
+}
+
+/** The chat as the store keeps it. */
+export function stored(on: Chat): Thread {
+  const thread = on.store.thread(on.thread.id);
+  if (thread === undefined) {
+    throw new Error("The thread isn't stored.");
+  }
+  return thread;
 }

@@ -26,8 +26,9 @@ use koyo_agent::protocol::wire::HOST_VERSION;
 use koyo_daemon::DaemonDir;
 
 use super::dialog::{GAP, WIDTH, what_runs};
-use super::host::{AgentHost, titles};
+use super::host::AgentHost;
 use crate::modal::{self, Button, FOOTER, HEADING_LINE, LINE, PADDING, SMALL_LINE, Tone};
+use crate::model::titles_at_work;
 use crate::theme;
 use crate::updates::{self, Version};
 
@@ -104,7 +105,7 @@ fn meet(dir: &DaemonDir, carried: u32) -> Meeting {
         };
     }
     match connected.client.request::<ThreadsWatch>(&Empty {}) {
-        Ok(summaries) => match titles(&summaries) {
+        Ok(summaries) => match titles_at_work(&summaries) {
             titles if titles.is_empty() => Meeting::Stops,
             titles => Meeting::Asks(Chats::Named(titles)),
         },

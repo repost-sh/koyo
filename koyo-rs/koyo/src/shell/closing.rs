@@ -1,20 +1,22 @@
 //! Closing tabs and panes of any kind, wherever they are, asking first about a file's unsaved
-//! edits and what a terminal runs: a pane out of its split or with its tab, a tab kept to open
-//! again, and a page's `DevTools` with it.
+//! edits, what a terminal runs and a chat at work: a pane out of its split or with its tab, a
+//! tab kept to open again, and a page's `DevTools` with it.
 
-use gpui_kit::{App, Context, Entity, WeakEntity, Window};
+use gpui_kit::{App, Context, Entity, PromptLevel, WeakEntity, Window};
 
 use super::{Shell, leaving};
 use crate::browser::{BrowserView, Dock};
-use crate::files::{self, FileEditor};
+use crate::files::{self, FileEditor, FilePane};
 use crate::model::{ClosedFrom, ClosedTab, Pane, Spot};
 
-/// What closing panes asks about first.
-pub(super) struct ToAsk {
-    /// The editors of their files with unsaved edits.
-    editors: Vec<Entity<FileEditor>>,
+/// What closing panes needs agreed first, and what it loses.
+pub(crate) struct ToAsk {
+    /// Their files with unsaved edits.
+    files: Vec<Entity<FilePane>>,
     /// Their terminals, which end.
     terminals: Vec<u64>,
+    /// The titles of their chats at work, which stop.
+    chats: Vec<String>,
     /// Their pages, as Chrome asks a window's (`leaving.rs`).
     pages: Vec<WeakEntity<BrowserView>>,
     /// The keyboard is in one of them: what shows in their place has it then.
@@ -22,26 +24,65 @@ pub(super) struct ToAsk {
 }
 
 impl ToAsk {
-    /// What closing `panes` asks about, pane `typing` having the keyboard.
-    pub(super) fn of(panes: &[&Pane], typing: Option<u64>, cx: &App) -> Self {
-        Self {
-            editors: (panes.iter())
-                .filter_map(|pane| pane.file()?.read(cx).unsaved().cloned())
+    /// The paths of the files whose unsaved edits closing discards.
+    pub(crate) fn unsaved_paths(&self, cx: &App) -> Vec<String> {
+        (self.files.iter())
+            .map(|file| file.read(cx).path.display().to_string())
+            .collect()
+    }
+
+    /// The titles of the chats at work closing stops.
+    pub(crate) fn chats(&self) -> &[String] {
+        &self.chats
+    }
+}
+
+/// Asks `question`, and does `then` if the person answers `action`.
+pub(crate) fn confirm(
+    question: &str,
+    detail: &str,
+    action: &str,
+    then: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        question,
+        Some(detail),
+        &[action, "Cancel"],
+        cx,
+    );
+    cx.spawn_in(window, async move |this, cx| {
+        if answer.await == Ok(0) {
+            this.update_in(cx, then).ok();
+        }
+    })
+    .detach();
+}
+
+impl Shell {
+    /// What closing `panes` needs agreed first, with the keyboard in one of them or not.
+    pub(crate) fn to_ask(&self, panes: &[&Pane], window: &Window, cx: &App) -> ToAsk {
+        let typing = self.pane_with_keyboard(window, cx);
+        ToAsk {
+            files: (panes.iter())
+                .filter_map(|pane| pane.file())
+                .filter(|file| file.read(cx).unsaved().is_some())
+                .cloned()
                 .collect(),
             terminals: panes.iter().filter_map(|pane| pane.terminal()).collect(),
+            chats: self.chat_tabs.closing_stops(&self.workspace, panes, cx),
             pages: leaving::pages(panes.iter().copied()),
             typing: typing.is_some_and(|typing| panes.iter().any(|pane| pane.id == typing)),
         }
     }
-}
 
-impl Shell {
     /// Closes pane `id`, and its tab when it's the tab's only pane, asking first when its
-    /// file has unsaved edits, its terminal runs something or its page asks to confirm leaving.
-    /// Its terminal ends.
+    /// file has unsaved edits, its terminal runs something, its chat is at work or its page asks
+    /// to confirm leaving. Its terminal ends, and its chat stops.
     pub fn close_pane(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let typing = self.pane_with_keyboard(window, cx);
-        let ask = ToAsk::of(self.workspace.pane(id).as_slice(), typing, cx);
+        let ask = self.to_ask(self.workspace.pane(id).as_slice(), window, cx);
         let close = move |shell: &mut Self, cx: &mut Context<Self>| shell.close_pane_now(id, cx);
         self.ask_then(ask, close, window, cx);
     }
@@ -70,8 +111,8 @@ impl Shell {
     }
 
     /// Closes the tab at `at`, as `(project, branch, tab)`, asking first when its files have
-    /// unsaved edits, its terminals run something or its pages ask to confirm leaving. Its
-    /// terminals end.
+    /// unsaved edits, its terminals run something, its chats are at work or its pages ask to
+    /// confirm leaving. Its terminals end, and its chats stop.
     pub fn close_tab_at(
         &mut self,
         at: (usize, usize, usize),
@@ -81,7 +122,7 @@ impl Shell {
         let Some(tab) = self.workspace.tab(at) else {
             return;
         };
-        let ask = ToAsk::of(&tab.panes(), self.pane_with_keyboard(window, cx), cx);
+        let ask = self.to_ask(&tab.panes(), window, cx);
         let id = tab.first().id;
         let close = move |shell: &mut Self, cx: &mut Context<Self>| {
             if let Some((at, _)) = shell.workspace.find_pane(|pane| pane.id == id) {
@@ -92,16 +133,19 @@ impl Shell {
     }
 
     /// Ends the terminals of what's closing and does `close`, asking first about what's running
-    /// in them, then about what's unsaved in its editors, then its pages whether the person may
-    /// leave them: once it's agreed, saved or let go, and they may. With the keyboard in it, what
-    /// shows in its place has the keyboard.
+    /// in them, then about its chats at work, then about what's unsaved in its editors, then its
+    /// pages whether the person may leave them: once it's agreed, saved or let go, and they may.
+    /// With the keyboard in it, what shows in its place has the keyboard.
     pub(super) fn ask_then(
         &mut self,
-        ToAsk { editors, terminals, pages, typing }: ToAsk,
+        ToAsk { files, terminals, chats, pages, typing }: ToAsk,
         close: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let editors = (files.iter())
+            .filter_map(|file| file.read(cx).unsaved().cloned())
+            .collect();
         let asked = terminals.clone();
         let then = move |shell: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let close = move |shell: &mut Self, cx: &mut Context<Self>| {
@@ -111,9 +155,35 @@ impl Shell {
                     shell.keys_to_shown_tab(cx);
                 }
             };
-            shell.ask_about_files_and_pages_then(editors, pages, close, window, cx);
+            let ask_files = move |shell: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                shell.ask_about_files_and_pages_then(editors, pages, close, window, cx);
+            };
+            shell.ask_to_stop_chats(&chats, ask_files, window, cx);
         };
         self.ask_to_end_terminals(&asked, then, window, cx);
+    }
+
+    /// Does `then` once the person has agreed to stop `chats`, the titles of the chats at work a
+    /// close stops, or at once when there are none.
+    fn ask_to_stop_chats(
+        &mut self,
+        chats: &[String],
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (question, detail) = match chats {
+            [] => return then(self, window, cx),
+            [title] => (
+                format!("Close {title}?"),
+                "It's working. Closing stops it.".to_owned(),
+            ),
+            several => (
+                format!("Close {} chats?", several.len()),
+                format!("{} are working. Closing stops them.", several.join(" · ")),
+            ),
+        };
+        confirm(&question, &detail, "Close", then, window, cx);
     }
 
     /// Does `close` once the unsaved edits in `editors` are saved or let go, and the person may

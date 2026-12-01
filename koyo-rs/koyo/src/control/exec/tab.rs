@@ -1,6 +1,6 @@
 //! Tabs: listed with their panes' layout, the person's own pages, pinned and loose, listed
 //! apart; opened of any kind, selected, moved in the strip, closed (refused over unsaved edits
-//! unless they're discarded, which the person confirms) and reopened.
+//! or a chat at work unless they're discarded, which the person confirms) and reopened.
 
 use gpui_kit::{App, Context, Window};
 use koyo_app_control::ControlError;
@@ -15,8 +15,8 @@ use super::super::confirm::Question;
 use super::super::{Caller, policy};
 use super::select::{self, TabAt};
 use super::{Exec, info, open, output, try_update_shell};
-use crate::model::Tab;
-use crate::shell::Shell;
+use crate::model::{Pane, Tab};
+use crate::shell::{Shell, ToAsk};
 
 /// The tabs of the worktree `input` names, or of every worktree.
 pub(crate) fn list(
@@ -201,40 +201,45 @@ pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<Value, Contr
     })
 }
 
-/// The files with unsaved edits a close would discard: every one of the tab holding the pane
+/// Where the tab holding a pane is, and what closing it needs agreed: every pane of the tab
 /// when `whole_tab`, else the pane's own.
-fn unsaved(
+fn to_ask(
     shell: &Shell,
     pane: u64,
     whole_tab: bool,
+    window: &Window,
     cx: &App,
-) -> Result<(TabAt, Vec<String>), ControlError> {
+) -> Result<(TabAt, ToAsk), ControlError> {
     let at = select::pane(&shell.workspace, pane)?;
     let tab = shell
         .workspace
         .tab(at)
         .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
-    let files = (tab.panes().into_iter())
+    let closing: Vec<&Pane> = (tab.panes().into_iter())
         .filter(|shown| whole_tab || shown.id == pane)
-        .filter_map(|shown| shown.file())
-        .filter(|file| file.read(cx).is_dirty())
-        .map(|file| file.read(cx).path.display().to_string())
         .collect();
-    Ok((at, files))
+    Ok((at, shell.to_ask(&closing, window, cx)))
 }
 
 /// Closes the tab holding a pane, keeping it to reopen, or with `whole_tab` false takes just
 /// the pane out of it, the tab with it when it's the only one; refused with
-/// `unsaved_changes` when an editor closed has unsaved edits, unless they're discarded.
+/// `unsaved_changes` when an editor closed has unsaved edits, and with `chat_at_work` when a
+/// chat it stops is at work, unless they're discarded.
 pub(crate) fn close(
     input: &CloseInput,
     whole_tab: bool,
     cx: &mut App,
 ) -> Result<Value, ControlError> {
-    try_update_shell(cx, |shell, _, cx| {
-        let (at, files) = unsaved(shell, input.pane, whole_tab, cx)?;
-        if !files.is_empty() && !input.discards() {
-            return Err(ControlError::unsaved_changes(&files));
+    try_update_shell(cx, |shell, window, cx| {
+        let (at, ask) = to_ask(shell, input.pane, whole_tab, window, cx)?;
+        let files = ask.unsaved_paths(cx);
+        if !input.discards() {
+            if !files.is_empty() {
+                return Err(ControlError::unsaved_changes(&files));
+            }
+            if !ask.chats().is_empty() {
+                return Err(ControlError::chat_at_work(ask.chats()));
+            }
         }
         if whole_tab {
             shell.close_tab_now(at, cx);
@@ -248,16 +253,16 @@ pub(crate) fn close(
     })
 }
 
-/// What the person is asked before a close discards unsaved edits: the tab, or the pane, and
-/// the files.
+/// What the person is asked before a close discards unsaved edits or stops chats at work: the
+/// tab, or the pane, the files and the chats.
 pub(crate) fn close_question(
     who: &str,
     input: &CloseInput,
     whole_tab: bool,
     cx: &mut App,
 ) -> Result<Question, ControlError> {
-    try_update_shell(cx, |shell, _, cx| {
-        let (at, files) = unsaved(shell, input.pane, whole_tab, cx)?;
+    try_update_shell(cx, |shell, window, cx| {
+        let (at, ask) = to_ask(shell, input.pane, whole_tab, window, cx)?;
         let what = if whole_tab { "tab" } else { "pane" };
         let title = (shell.workspace.tab(at))
             .and_then(|tab| {
@@ -267,18 +272,30 @@ pub(crate) fn close_question(
             })
             .map(|pane| pane.title.to_string())
             .unwrap_or_default();
-        let detail = if files.is_empty() {
-            "Nothing in it has unsaved edits.".to_owned()
-        } else {
-            format!(
-                "Unsaved edits in these files are lost: {}.",
-                files.join(", ")
+        let (files, chats) = (ask.unsaved_paths(cx), ask.chats());
+        let (losing, said): (Vec<&str>, Vec<String>) = [
+            (!files.is_empty()).then(|| {
+                let said = format!("Unsaved edits in these files are lost: {}.", files.join(", "));
+                ("discarding unsaved edits", said)
+            }),
+            (!chats.is_empty()).then(|| {
+                let said = format!("These chats are working, and stop: {}.", chats.join(", "));
+                ("stopping a chat that's working", said)
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .unzip();
+        let (losing, detail) = if said.is_empty() {
+            (
+                "discarding unsaved edits".to_owned(),
+                "Nothing in it has unsaved edits, and no chat in it is working.".to_owned(),
             )
+        } else {
+            (losing.join(" and "), said.join(" "))
         };
         Ok(Question {
-            message: format!(
-                "“{who}” wants to close the {what} “{title}”, discarding unsaved edits"
-            ),
+            message: format!("“{who}” wants to close the {what} “{title}”, {losing}"),
             detail: Some(detail),
             action: "Close",
         })

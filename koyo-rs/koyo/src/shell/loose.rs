@@ -16,7 +16,6 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::closing::ToAsk;
 use super::reorder::{Drop, List, Reorder, TabHand};
 use super::splits::{Dragged, DraggedPane};
 use super::tab_face::Face;
@@ -171,7 +170,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let panes = self.workspace.tab_holding(key).map(Tab::panes).unwrap_or_default();
-        let ask = ToAsk::of(&panes, self.pane_with_keyboard(window, cx), cx);
+        let ask = self.to_ask(&panes, window, cx);
         let close = move |shell: &mut Self, cx: &mut Context<Self>| close(shell, key, cx);
         self.ask_then(ask, close, window, cx);
     }

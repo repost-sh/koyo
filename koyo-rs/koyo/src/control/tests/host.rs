@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::TestAppContext;
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, UpdateParams};
+use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams, UpdateParams};
 use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary, TitleSource};
 use koyo_agent::protocol::wire::HOST_VERSION;
 use koyo_app_control::ControlError;
@@ -188,10 +188,12 @@ fn answer(request: &Value, catalog: &Catalog, made: &Mutex<Chats>) -> Value {
             }
             thread.fast = change.fast.unwrap_or(thread.fast);
             thread.plan = change.plan.unwrap_or(thread.plan);
-            if let Some(tab_open) = change.tab_open {
-                thread.tab_open = tab_open;
-            }
             serde_json::to_value(&*thread).unwrap()
+        }
+        "threads.tab" => {
+            let tab: TabParams = serde_json::from_value(params).unwrap();
+            kept(&mut made, tab.thread_id).tab_open = tab.open;
+            json!({})
         }
         "turns.send" => json!({ "runId": "run-1", "delivered": "started" }),
         "threads.open" => {

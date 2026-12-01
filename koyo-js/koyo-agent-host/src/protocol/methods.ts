@@ -220,9 +220,17 @@ export const methods = {
       fast: z.boolean().optional(),
       permission: Mode.nullable().optional(),
       plan: z.boolean().optional(),
-      tabOpen: z.boolean().optional(),
     }),
     result: Thread,
+  },
+  /**
+   * Whether a tab shows the thread, for its tab to come back with the app. A chat no tab shows
+   * any more is stopped, which the answer doesn't wait for: its run as the person stops one,
+   * then its session, with what runs beside the turn. A subagent's thread is its parent's work.
+   */
+  "threads.tab": {
+    params: z.object({ threadId: ThreadId, open: z.boolean() }),
+    result: Empty,
   },
   "threads.read": { params: ThreadParams, result: Empty },
   "threads.delete": { params: ThreadParams, result: Empty },

@@ -67,7 +67,7 @@ As monocode and `docs/terminals.md` 8.2:
 - Errors: an `isError` result with `{ code, message, retryable, details? }`. Codes:
   `invalid_input`, `not_found`, `ambiguous`, `scope_denied`, `user_declined`,
   `request_conflict`, `control_disabled`, `app_not_running`, `unsaved_changes`,
-  `person_has_control`, `control_required`, `consent_required`, `timeout`,
+  `chat_at_work`, `person_has_control`, `control_required`, `consent_required`, `timeout`,
   `browser_unavailable`, `desktop_unavailable`, `git_failed`, `internal`, plus the terminal
   codes of `docs/terminals.md` 8.2.
 - Selectors. `project`: main checkout path, or project name when unique. `worktree`:
@@ -297,8 +297,9 @@ tab_open   [navigate] C { worktree?, kind, url?, viewport?: OpenViewport (a page
 tab_select [navigate] I { pane } | { worktree?, index }
 tab_move   [navigate] I { pane, to: index }
 tab_close  [navigate] I { pane } → refuses with `unsaved_changes` (listing files) when an
-             editor in it has unsaved edits, unless `discard: true`, which needs
-             [destructive] and is confirmed
+             editor in it has unsaved edits, and with `chat_at_work` (listing chats) when a
+             chat in it is working, unless `discard: true`, which needs [destructive] and is
+             confirmed. Closing a chat's tab stops the chat, unless another tab shows it
 tab_reopen [navigate] C {} → reopens the latest closed worktree tab
 pane_split [navigate] C { pane (target), edge: "left"|"right"|"top"|"bottom",
              move?: pane (an existing pane, taken from its tab) | kind + tab_open's fields,
@@ -307,7 +308,8 @@ pane_split [navigate] C { pane (target), edge: "left"|"right"|"top"|"bottom",
 pane_focus [navigate] I { pane } → selects its tab and gives it the keyboard
 pane_resize [navigate] I { pane, ratio } → the split holding the pane gives that pane `ratio`
 pane_detach [navigate] I { pane } → moves the pane out of its split into a tab of its own
-pane_close [navigate] I { pane } → takes the pane out (same unsaved rule as tab_close)
+pane_close [navigate] I { pane } → takes the pane out (same unsaved and chat rules as
+             tab_close)
 ```
 
 Every tool here that takes a `pane` (`tab_select`, `tab_move`, `tab_close`, `pane_split`, its

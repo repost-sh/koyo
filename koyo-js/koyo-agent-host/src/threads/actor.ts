@@ -1,5 +1,4 @@
 import { errorMessage, log } from "../log";
-import { updatePlan } from "../progress/tool";
 import { PlainUUID, type RequestId, type RunId } from "../protocol/ids";
 import type { Delivered, Delivery, Rows, ThreadSnapshot } from "../protocol/methods";
 import type {
@@ -17,7 +16,6 @@ import { HostError } from "../protocol/wire";
 import {
   type DriverEvent,
   type Outcome,
-  type PlanAnswer,
   processFailure,
 } from "../providers/provider";
 import { within } from "../time";
@@ -77,7 +75,7 @@ export class ThreadActor {
         this.#requests.ask(payload, signal, waiter);
       },
       plan: {
-        update: (input) => this.#progress(input),
+        update: (input) => this.#state.progress(input, cx.now()),
         current: () => this.#state.thread.progress,
       },
       gone: () => {
@@ -256,6 +254,16 @@ export class ThreadActor {
     return this.#state.thread;
   }
 
+  /** Notes whether a tab shows the thread; a chat none shows starts stopping as its person's. */
+  tab(open: boolean): void {
+    this.#state.setTabOpen(open);
+    if (!open && this.#state.thread.parent === null) {
+      this.shutdown("person").catch((error: unknown) => {
+        log.error(`Chat ${this.#state.thread.id} didn't stop as its tab closed`, error);
+      });
+    }
+  }
+
   /** Starts working on `prompt`, as a subagent does whether a person's there or not. */
   takeUp(prompt: string): void {
     const at = this.#cx.now();
@@ -286,13 +294,13 @@ export class ThreadActor {
     return true;
   }
 
-  /** Stops the live run as the host (4.1), waits a while for it to end, then closes. */
-  async shutdown(): Promise<void> {
+  /** Stops the live run as `by` (4.1), waits a while for it to end, then closes the session. */
+  async shutdown(by: Stop["by"]): Promise<void> {
     const live = this.#state.live();
     if (live !== undefined) {
       const ended = this.#state.turn?.ended;
       if (live.status !== "stopping") {
-        this.#stopping(live, stopBy("host", this.#cx.now()));
+        this.#stopping(live, stopBy(by, this.#cx.now()));
       }
       await within(ended, SHUTDOWN_MS);
       this.stop(true);
@@ -455,16 +463,6 @@ export class ThreadActor {
         this.#state.heard(event);
       }
     }
-  }
-
-  /** A call of the progress tool: the chat's plan, which goes out and is kept with the thread. */
-  #progress(input: unknown): PlanAnswer {
-    const { thread } = this.#state;
-    const used = updatePlan(thread.progress, input, this.#cx.now());
-    if (!used.refused) {
-      this.#state.commit({ thread: { ...thread, progress: used.plan } });
-    }
-    return used;
   }
 
   /** What lived in the session beside its turn went with it. */

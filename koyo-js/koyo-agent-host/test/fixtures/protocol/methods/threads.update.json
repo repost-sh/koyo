@@ -6,8 +6,7 @@
       "threadId": "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192",
       "title": "Ledger: flaky test",
       "effort": null,
-      "permission": "full_access",
-      "tabOpen": false
+      "permission": "full_access"
     }
   },
   "response": {

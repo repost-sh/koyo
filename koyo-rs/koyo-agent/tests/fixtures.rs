@@ -92,6 +92,7 @@ fn every_method_writes_its_request_and_reads_its_result_as_the_fixture_has_them(
     method::<methods::ThreadsHistory>(tested);
     method::<methods::ThreadsClose>(tested);
     method::<methods::ThreadsUpdate>(tested);
+    method::<methods::ThreadsTab>(tested);
     method::<methods::ThreadsRead>(tested);
     method::<methods::ThreadsDelete>(tested);
     method::<methods::ThreadsFilesBack>(tested);

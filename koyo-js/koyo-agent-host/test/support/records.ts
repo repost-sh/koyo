@@ -86,6 +86,20 @@ export const CREATE: Params<"threads.create"> = {
 
 const PLAN: RequestPayload = { kind: "plan", markdown: "# Plan" };
 
+/** An approval of `bun test` a turn asks for. */
+export const APPROVAL: RequestPayload = {
+  kind: "approval",
+  tool: "Bash",
+  family: "command",
+  title: "Run a command",
+  label: "bun test",
+  detail: "bun test",
+  change: null,
+  input: { command: "bun test" },
+  reason: null,
+  allowSession: null,
+};
+
 /** A pending request of `of`'s, a plan unless it says otherwise. */
 export function request(of: Run, payload = PLAN): Request {
   return {

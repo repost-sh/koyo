@@ -69,6 +69,12 @@ impl ThreadSummary {
             beside: self.beside,
         }
     }
+
+    /// Whether the chat is at work or waits for its person, all of which stopping it ends, as
+    /// quitting with Stop everything or closing its tab does.
+    pub fn at_work(&self) -> bool {
+        self.work().any() || self.needs.is_some()
+    }
 }
 
 impl Replica {

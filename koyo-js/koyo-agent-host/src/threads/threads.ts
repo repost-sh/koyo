@@ -198,7 +198,7 @@ export class Threads {
   async shutdown(): Promise<void> {
     const actors = [...this.#actors.values()];
     await Promise.all(actors.map(async (actor) => {
-      await actor.shutdown();
+      await actor.shutdown("host");
     }));
   }
 

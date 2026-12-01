@@ -78,6 +78,7 @@ pub use elements::{
     section_label, selectable, solid, tab_close_button,
 };
 pub use kept::{KeptWindow, reopen};
+pub(crate) use closing::{ToAsk, confirm};
 pub use layout_menus::{
     address_bar_menu, placement_menu, sidebar_menu, tab_area, with_menu,
 };

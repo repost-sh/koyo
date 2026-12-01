@@ -32,6 +32,8 @@ pub enum ErrorCode {
     AppNotRunning,
     /// An editor holds unsaved edits; `details` lists the files.
     UnsavedChanges,
+    /// A chat is at work, which closing its tab stops; `details` lists the chats.
+    ChatAtWork,
     /// The person took the page or terminal: leave it and use another.
     PersonHasControl,
     /// Acting needs control, which someone else holds.
@@ -86,7 +88,7 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     /// Every code, in declaration order.
-    pub const ALL: [ErrorCode; 32] = [
+    pub const ALL: [ErrorCode; 33] = [
         ErrorCode::InvalidInput,
         ErrorCode::NotFound,
         ErrorCode::Ambiguous,
@@ -96,6 +98,7 @@ impl ErrorCode {
         ErrorCode::ControlDisabled,
         ErrorCode::AppNotRunning,
         ErrorCode::UnsavedChanges,
+        ErrorCode::ChatAtWork,
         ErrorCode::PersonHasControl,
         ErrorCode::ControlRequired,
         ErrorCode::ConsentRequired,
@@ -133,6 +136,7 @@ impl ErrorCode {
             ErrorCode::ControlDisabled => "control_disabled",
             ErrorCode::AppNotRunning => "app_not_running",
             ErrorCode::UnsavedChanges => "unsaved_changes",
+            ErrorCode::ChatAtWork => "chat_at_work",
             ErrorCode::PersonHasControl => "person_has_control",
             ErrorCode::ControlRequired => "control_required",
             ErrorCode::ConsentRequired => "consent_required",
@@ -292,6 +296,16 @@ impl ControlError {
             "An editor here has unsaved edits. Save them first (file_save), or pass `discard: true`, which needs the destructive scope and the person's confirmation.",
         )
         .with_details(serde_json::json!({ "files": files }))
+    }
+
+    /// The chats titled `chats` are at work, and closing their tab stops them; listed in
+    /// `details.chats`.
+    pub fn chat_at_work(chats: &[String]) -> ControlError {
+        ControlError::new(
+            ErrorCode::ChatAtWork,
+            "A chat here is working, and closing its tab stops it. Leave it open, or pass `discard: true`, which needs the destructive scope and the person's confirmation.",
+        )
+        .with_details(serde_json::json!({ "chats": chats }))
     }
 
     /// The person took the page or terminal.

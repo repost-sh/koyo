@@ -98,7 +98,9 @@ always do, as does `tab_reopen`, which puts back the tab closed last as ⇧⌘T 
 `tab_close` and `pane_close` refuse with `unsaved_changes` when an editor there has unsaved
 edits, listing the files in `details.files`. Save them with `file_save`, or pass
 `discard: true`, which needs the destructive scope and the person's confirmation. Closing a
-terminal's tab leaves the terminal running in the daemon.
+terminal's tab leaves the terminal running in the daemon. Closing a chat's tab stops the chat,
+unless another tab shows it, so they refuse with `chat_at_work` while one there is working,
+listing it in `details.chats`, unless `discard: true`.
 
 The terminal tools (`terminal_*`) drive terminals whatever tab shows them; the
 `terminal_guide` prompt covers them.
@@ -415,6 +417,7 @@ A failure has a `code`, a `message` and `retryable`; retry only what is retryabl
 | `control_disabled` | The person has to turn on Settings → MCP server; for a chat, Settings → Chat → Koyo tools. |
 | `app_not_running` | Koyo isn't running: call `app_launch`, then try again. When a connection was lost mid-call, the call may have acted: check, or repeat it with the same `requestId`. |
 | `unsaved_changes` | Save `details.files` first, or discard them with the person's confirmation. |
+| `chat_at_work` | Leave `details.chats` open, or stop them with `discard: true` and the person's confirmation. |
 | `person_has_control` | The person holds the page, terminal, agent desktop or device. A page, the desktop or a device they're only using comes back 5 s after they stop (`retryable`): wait, then retry. Otherwise use another. |
 | `control_required` | Claim the page first. |
 | `consent_required` | It's the person's own page: `browser_claim` it to ask them, or `browser_duplicate` it for a copy in your worktree, when the task needs it. |

@@ -1,0 +1,14 @@
+{
+  "request": {
+    "id": 22,
+    "method": "threads.tab",
+    "params": {
+      "threadId": "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192",
+      "open": false
+    }
+  },
+  "response": {
+    "id": 22,
+    "result": {}
+  }
+}

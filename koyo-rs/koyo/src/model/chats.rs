@@ -4,8 +4,29 @@
 use std::path::Path;
 
 use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::protocol::model::ThreadSummary;
 
-use super::{BranchUnit, ChatPane, Content, Pane, Tab, Workspace};
+use super::{BranchUnit, ChatPane, Content, Pane, PaneKind, Tab, Workspace};
+
+/// The title of chat `summary` as its tab shows it: its own, or a new chat's while it has none.
+pub(crate) fn chat_title(summary: &ThreadSummary) -> &str {
+    match summary.title.trim() {
+        "" => PaneKind::Chat.new_tab_title(),
+        title => title,
+    }
+}
+
+/// The titles of the chats among `summaries` that are at work, sorted.
+pub(crate) fn titles_at_work<'a>(
+    summaries: impl IntoIterator<Item = &'a ThreadSummary>,
+) -> Vec<String> {
+    let mut titles: Vec<String> = (summaries.into_iter())
+        .filter(|summary| summary.at_work())
+        .map(|summary| chat_title(summary).to_owned())
+        .collect();
+    titles.sort();
+    titles
+}
 
 impl Tab {
     /// Its chat panes' ids and the threads they show, if they have one yet, left to right.

@@ -220,7 +220,7 @@ impl Operation for PaneClose {
     const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
     const ALSO: &'static [Scope] = &[Scope::Destructive];
-    const DESCRIPTION: &'static str = "Closes one pane, its split's other side taking the room; the last pane closes its tab. Refuses with unsaved_changes when it's an editor with unsaved edits, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
+    const DESCRIPTION: &'static str = "Closes one pane, its split's other side taking the room; the last pane closes its tab. Closing a chat's pane stops the chat, unless another pane shows it. Refuses with unsaved_changes when it's an editor with unsaved edits, and with chat_at_work when it's a chat that's working, unless `discard: true`, which needs the destructive scope and the person's confirmation.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = CloseInput;
     type Output = Closed;

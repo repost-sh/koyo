@@ -256,8 +256,10 @@ terminal sessions. T3 defaults to full access; Koyo doesn't.
 **C13 [decided] A chat is a tab, in a worktree.** Threads are keyed to the worktree's
 checkout path, which is also the agent's `cwd`. The tab face shows the chat's title and
 status; the sidebar's worktree row shows what its chats need. Closing the tab doesn't delete
-the chat: the new-tab launcher (`docs/new-tab.md`), in its Chat kind, lists the chats no tab
-shows. Which
+the chat, but it stops it: its turn, its session and what runs beside it end, as Stop ends
+them, and its queue is held (4.5.4). A person closing a chat at work is asked first. Closing
+the window stops nothing: the chats go on, and their tabs come back with it. The new-tab
+launcher (`docs/new-tab.md`), in its Chat kind, lists the chats no tab shows. Which
 chats have a tab is the thread's own `tabOpen`, kept by the host with the rest of it, so a
 chat made while the window was closed gets its tab when it opens (5.2). Where each chat's
 pane is, in which tab and on which side of a split, the window keeps with the rest of its
@@ -427,8 +429,9 @@ threads.filesBack {threadId, runId} → {filesBack}
 threads.rewind  {threadId, runId, restoreFiles} → {prompt}
                 the page of runs before `before`, with their rows
 threads.close   {threadId} → {}
-threads.update  {threadId, title?, model?, effort?, fast?, permission?, plan?, tabOpen?}
-                → Thread
+threads.update  {threadId, title?, model?, effort?, fast?, permission?, plan?} → Thread
+threads.tab     {threadId, open} → {}                          a tab shows it, or none does:
+                then it stops (4.5.4), answered before the stop ends
 threads.read    {threadId} → {}                                the person has seen it
 threads.delete  {threadId} → {}                                rows and attachments go
 ```
@@ -640,6 +643,15 @@ it but to a settled status. The run settles `interrupted` on the provider's resu
 process's end. `force: true` kills the CLI's process group and settles it at once (T3 adapter
 pitfall 46, orchestration 8). A stop and a turn's natural end race for the same run; the first
 step wins and the second finds it settled (orchestration pitfall 7).
+
+`threads.tab {open: false}`, once no tab shows a chat, stops all of it: the run stops as
+`turns.stop` stops it, by the person, so the requests it waited on are cancelled; after 5 s at
+most a run still live is ended as `force: true` ends it; then the session closes, with the
+subagents and tasks that ran beside the turn. The thread, its rows and its held queue stay,
+for the person to open again. Nothing waits for it: `threads.tab` answers at once, as the
+app asks one thing at a time. A subagent's thread isn't stopped this way: it's its parent's
+work. A host shutting down stops every thread the same way, but by the host, which leaves
+its requests as a restart does (4.1).
 
 #### 4.5.5 Requests
 
@@ -990,11 +1002,20 @@ No GPUI here: what doesn't draw is tested without compiling the app.
 - **Tabs follow one rule**, not a hook at each of the ways a tab can close (the tab's close
   button, a split's, ⌘W, app control, a worktree gone): after each change of the shell, as
   `Terminals::retain` runs, `ChatTabs::retain` compares the threads the panes show with the ones
-  they showed. One no pane shows now gets `threads.update {tabOpen: false}` and `threads.close`,
-  and its entity goes; a thread the host deleted is past telling. One newly shown (⌘⇧T, recent
-  chats) gets `tabOpen: true`, whatever its summary says: a false may still be in the queue. An
-  update that changes nothing commits nothing, and a tab's coming and going leaves `updatedAt`
-  alone, as it's nothing done in the chat.
+  they showed. One no pane shows now gets `threads.tab {open: false}`, which stops it (4.5.4),
+  and `threads.close`, and its entity goes; a thread the host deleted is past telling. One newly
+  shown (⌘⇧T, recent chats) gets `threads.tab {open: true}`, whatever its summary says: a false
+  may still be in the queue. A tab saying what holds already commits nothing, and a tab's coming
+  and going leaves `updatedAt` alone, as it's nothing done in the chat. Closing the window
+  releases the shell without this rule running, so its chats keep `tabOpen` and go on.
+- **Asking before a close stops a chat**: a person's close of tabs or panes (`close_tab_at`,
+  `close_pane`) whose chats are at work (`ThreadSummary::at_work`: a turn running, a request
+  waiting for the person, a subagent or a task beside it) asks "Close {title}? It's working.
+  Closing stops it." first, after what it asks of the terminals; Cancel keeps the tab and the
+  chat. A chat another pane still shows isn't asked about: closing doesn't stop it. An idle
+  chat closes without asking. An agent's `tab_close` or `pane_close` is refused with
+  `chat_at_work` unless it passes `discard: true`, which the person confirms
+  (`docs/app-control.md`).
 - **Restoring**: the window brings its chat panes back first, where they were, each showing
   its thread or, for a chat with nothing sent yet, none (`Shell::restore_window`,
   `docs/browser.md` 4). Then the threads with `tabOpen` in the host's *first* list of this run

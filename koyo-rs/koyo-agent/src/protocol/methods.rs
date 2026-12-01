@@ -52,6 +52,10 @@ methods! {
     "threads.history" => ThreadsHistory(HistoryParams) -> Rows;
     "threads.close" => ThreadsClose(ThreadParams) -> Empty;
     "threads.update" => ThreadsUpdate(UpdateParams) -> Thread;
+    /// Whether a tab shows the thread. A chat no tab shows any more is stopped, which the answer
+    /// doesn't wait for: its run as the person stops one, then its session, with what runs
+    /// beside the turn. A subagent's thread is its parent's work.
+    "threads.tab" => ThreadsTab(TabParams) -> Empty;
     /// The person has seen the thread.
     "threads.read" => ThreadsRead(ThreadParams) -> Empty;
     "threads.delete" => ThreadsDelete(ThreadParams) -> Empty;
@@ -316,8 +320,6 @@ pub struct UpdateParams {
     pub permission: Option<Option<Mode>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tab_open: Option<bool>,
 }
 
 impl UpdateParams {
@@ -331,9 +333,16 @@ impl UpdateParams {
             fast: None,
             permission: None,
             plan: None,
-            tab_open: None,
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabParams {
+    pub thread_id: ThreadId,
+    /// A tab shows it now; `false` once none does.
+    pub open: bool,
 }
 
 /// A field that's there, `null` included: absent is the default, `None`.

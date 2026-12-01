@@ -7,10 +7,9 @@ use gpui_kit::App;
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::{ClientError, host_dir, request_if_running, stop_host};
 use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
-use koyo_agent::protocol::model::ThreadSummary;
 use koyo_daemon::DaemonDir;
 
-use crate::model::PaneKind;
+use crate::model::titles_at_work;
 use crate::settings;
 
 /// The agent host the app's chats run in: reached through the app's own client, which starts
@@ -55,28 +54,10 @@ impl AgentHost {
 /// starting none.
 pub(super) fn at_work(dir: &DaemonDir) -> Vec<String> {
     match request_if_running::<ThreadsWatch>(dir, &Empty {}) {
-        Ok(summaries) => titles(&summaries.unwrap_or_default()),
+        Ok(summaries) => titles_at_work(&summaries.unwrap_or_default()),
         Err(error) => {
             log::warn!("couldn't list the chats at work before quitting: {error}");
             Vec::new()
         }
     }
-}
-
-/// The titles of the chats among `summaries` that are at work, sorted.
-pub(super) fn titles(summaries: &[ThreadSummary]) -> Vec<String> {
-    let mut titles: Vec<String> = (summaries.iter())
-        .filter(|summary| works(summary))
-        .map(|summary| match summary.title.trim() {
-            "" => PaneKind::Chat.new_tab_title().to_owned(),
-            title => title.to_owned(),
-        })
-        .collect();
-    titles.sort();
-    titles
-}
-
-/// Whether a chat is at work, or waits for the person, all of which stopping the host would end.
-pub(super) fn works(summary: &ThreadSummary) -> bool {
-    summary.work().any() || summary.needs.is_some()
 }

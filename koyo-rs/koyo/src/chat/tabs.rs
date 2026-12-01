@@ -12,12 +12,13 @@ use gpui_kit::{
     SharedString, Subscription, Task, Window,
 };
 use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::protocol::model::ThreadSummary;
 
 use super::view::details::{OpenIn, ToggleDetails, Workplace};
 use super::view::{ChatView, ChatViewEvent};
 use super::{Chats, ChatsEvent};
 use crate::files::Place;
-use crate::model::{ChatPane, PaneKind, Workspace};
+use crate::model::{ChatPane, Pane, PaneKind, Workspace, chat_title, titles_at_work};
 use crate::native::notifications;
 use crate::shell::Shell;
 
@@ -122,9 +123,7 @@ impl ChatTabs {
         let held = self.views.len();
         self.views.retain(|pane, _| panes.contains(pane));
         let let_go = held - self.views.len();
-        let shown: HashSet<ThreadId> = (workspace.chat_panes())
-            .filter_map(|(_, thread)| thread.cloned())
-            .collect();
+        let shown = Self::shown_by(workspace, &[]);
         if shown == self.shown {
             return let_go;
         }
@@ -139,6 +138,31 @@ impl ChatTabs {
         });
         self.shown = shown;
         let_go + told
+    }
+
+    /// The threads `workspace`'s panes show, but for `leaving`.
+    pub(crate) fn shown_by(workspace: &Workspace, leaving: &[&Pane]) -> HashSet<ThreadId> {
+        (workspace.chat_panes())
+            .filter(|(pane, _)| leaving.iter().all(|gone| gone.id != *pane))
+            .filter_map(|(_, thread)| thread.cloned())
+            .collect()
+    }
+
+    /// The titles of the chats at work that closing `panes` of `workspace` stops: those no
+    /// other pane shows, as `retain` finds once they're gone.
+    pub(crate) fn closing_stops(
+        &self,
+        workspace: &Workspace,
+        panes: &[&Pane],
+        cx: &App,
+    ) -> Vec<String> {
+        let chats = self.chats.read(cx);
+        let at_work = |id: &ThreadId| chats.summary(id).is_some_and(ThreadSummary::at_work);
+        if !panes.iter().filter_map(|pane| pane.chat()).any(at_work) {
+            return Vec::new();
+        }
+        let kept = Self::shown_by(workspace, panes);
+        titles_at_work(self.shown.difference(&kept).filter_map(|id| chats.summary(id)))
     }
 }
 
@@ -324,17 +348,8 @@ impl Shell {
         let mut recent = tabs.chats.read(cx).latest_first(Some(worktree));
         recent.retain(|summary| !tabs.shown.contains(&summary.id));
         recent.truncate(RECENT_CHATS);
-        let titled = |summary: &koyo_agent::protocol::model::ThreadSummary| -> SharedString {
-            let title = summary.title.trim();
-            if title.is_empty() {
-                PaneKind::Chat.new_tab_title().into()
-            } else {
-                title.to_owned().into()
-            }
-        };
-        recent
-            .into_iter()
-            .map(|summary| (summary.id.clone(), titled(summary)))
+        (recent.into_iter())
+            .map(|summary| (summary.id.clone(), chat_title(summary).to_owned().into()))
             .collect()
     }
 
@@ -388,9 +403,12 @@ impl Shell {
                 })
                 .collect()
         };
+        if waiting.is_empty() {
+            return;
+        }
+        let shown = ChatTabs::shown_by(&self.workspace, &[]);
         for (id, cwd, provider) in waiting {
-            let shown = (self.workspace.chat_panes()).any(|(_, thread)| thread == Some(&id));
-            if shown
+            if shown.contains(&id)
                 || self
                     .workspace
                     .add_chat_tab(&cwd, id.clone(), &provider, false)

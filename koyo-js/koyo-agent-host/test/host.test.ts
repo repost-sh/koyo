@@ -6,17 +6,19 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { newId, RunId } from "../src/protocol/ids";
+import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
 import { type Config, DEFAULT_CONFIG } from "../src/providers/provider";
 import { serve, type Server } from "../src/server/server";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
+import { running } from "./support/chat";
 import { ignore } from "./support/handlers";
 import { createdThread, LineClient, type Received } from "./support/line-client";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
-import { settle } from "./support/wait";
+import { settle, until as eventually } from "./support/wait";
 
 interface Running {
   readonly server: Server;
@@ -29,9 +31,9 @@ interface Running {
   readonly clients: LineClient[];
 }
 
-const running: Running[] = [];
+const hosts: Running[] = [];
 afterEach(() => {
-  for (const started of running.splice(0)) {
+  for (const started of hosts.splice(0)) {
     for (const connected of started.clients) {
       connected.close();
     }
@@ -62,7 +64,7 @@ function host(extraProviders: readonly FakeProvider[] = []): Running {
     shutdown: ignore,
   }));
   const started = { server, store, threads, provider, dir, socket, attachments, clients: [] };
-  running.push(started);
+  hosts.push(started);
   return started;
 }
 
@@ -248,14 +250,12 @@ describe("the host", () => {
     app.request(2, "threads.create", { ...CREATE, cwd: chats.dir });
     const thread = createdThread(await until(app, "result"));
     expect(thread.tabOpen).toBe(true);
-    app.request(3, "threads.update", { threadId: thread.id, tabOpen: false });
+    app.request(3, "threads.tab", { threadId: thread.id, open: false });
     expect(await until(app, "thread.summary")).toMatchObject({
       line: { params: { id: thread.id, tabOpen: false } },
     });
     app.request(4, "threads.watch", {});
-    expect(await until(app, "result")).toMatchObject({
-      line: { id: 3, result: { tabOpen: false } },
-    });
+    expect(await until(app, "result")).toMatchObject({ line: { id: 3, result: {} } });
     expect(await until(app, "result")).toMatchObject({
       line: { id: 4, result: [{ id: thread.id, tabOpen: false }] },
     });
@@ -266,16 +266,27 @@ describe("the host", () => {
     const app = await client(chats);
     app.request(1, "threads.create", { ...CREATE, cwd: chats.dir });
     const thread = createdThread(await until(app, "result"));
-    app.request(2, "threads.update", { threadId: thread.id, tabOpen: true });
-    expect(await until(app, "result")).toMatchObject({
-      line: { id: 2, result: { seq: thread.seq } },
-    });
-    app.request(3, "threads.update", { threadId: thread.id, tabOpen: false });
-    const closed = await until(app, "result");
-    expect(closed).toMatchObject({
-      line: { id: 3, result: { tabOpen: false, updatedAt: thread.updatedAt } },
-    });
-    expect(closed).not.toMatchObject({ line: { result: { seq: thread.seq } } });
+    const now = (): Thread => chats.threads.actor(thread.id).thread;
+    app.request(2, "threads.tab", { threadId: thread.id, open: true });
+    expect(await until(app, "result")).toMatchObject({ line: { id: 2, result: {} } });
+    expect(now().seq).toBe(thread.seq);
+    app.request(3, "threads.tab", { threadId: thread.id, open: false });
+    expect(await until(app, "result")).toMatchObject({ line: { id: 3, result: {} } });
+    expect(now()).toMatchObject({ tabOpen: false, updatedAt: thread.updatedAt });
+    expect(now().seq).not.toBe(thread.seq);
+  });
+
+  test("answers a tab's closing at once, while the chat it stops takes its time", async () => {
+    const chats = host();
+    const app = await client(chats);
+    const thread = chats.threads.create(CREATE);
+    await running({ ...chats, thread });
+    app.request(1, "threads.tab", { threadId: thread.id, open: false });
+    expect(await until(app, "result")).toMatchObject({ line: { id: 1, result: {} } });
+    expect(chats.store.latest(thread.id, 1).runs.at(0)?.status).toBe("stopping");
+    const { session } = chats.provider;
+    session.finished("interrupted");
+    expect(await eventually(() => session.closed, 1_000)).toBe(true);
   });
 
   test("puts a chat that names no provider on its first", async () => {

@@ -5,7 +5,7 @@ import type { Item, Request, RequestPayload, Response } from "../src/protocol/mo
 import { HostError } from "../src/protocol/wire";
 import type { Subscriber } from "../src/threads/state";
 import { closeHarnesses, type Harness, harness, prompt, running } from "./support/actor";
-import { request, run, thread } from "./support/records";
+import { APPROVAL, request, run, thread } from "./support/records";
 import { settle } from "./support/wait";
 
 afterEach(closeHarnesses);
@@ -19,19 +19,6 @@ function textOf(items: readonly Item[]): string | undefined {
   const item = items.find((each) => each.kind === TEXT);
   return item?.kind === "assistant_text" ? item.payload.text : undefined;
 }
-
-const APPROVAL: RequestPayload = {
-  kind: "approval",
-  tool: "Bash",
-  family: "command",
-  title: "Run a command",
-  label: "bun test",
-  detail: "bun test",
-  change: null,
-  input: { command: "bun test" },
-  reason: null,
-  allowSession: null,
-};
 
 /** Why `answer` was refused. */
 async function refusal(answer: Promise<unknown>): Promise<unknown> {

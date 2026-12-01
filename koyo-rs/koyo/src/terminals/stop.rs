@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use koyo_term::{Source, TermClient};
 
-use gpui_kit::{AppContext as _, Context, Focusable as _, PromptLevel, SharedString, Window};
+use gpui_kit::{AppContext as _, Context, Focusable as _, SharedString, Window};
 use koyo_term_control::{Handle, RequestBody, Status};
 
 use super::open_request;
 use super::states::State;
-use crate::shell::Shell;
+use crate::shell::{Shell, confirm};
 
 impl Shell {
     /// Stops the terminal of pane `id`, asking first when its program is busy.
@@ -169,30 +169,6 @@ impl Shell {
         cx.background_spawn(async move { close_all(&client, handles) })
             .detach();
     }
-}
-
-/// Asks `question`, and does `then` if the person answers `action`.
-fn confirm(
-    question: &str,
-    detail: &str,
-    action: &str,
-    then: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) {
-    let answer = window.prompt(
-        PromptLevel::Warning,
-        question,
-        Some(detail),
-        &[action, "Cancel"],
-        cx,
-    );
-    cx.spawn_in(window, async move |this, cx| {
-        if answer.await == Ok(0) {
-            this.update_in(cx, then).ok();
-        }
-    })
-    .detach();
 }
 
 /// Closes `handles` in the daemon, waiting for each.
