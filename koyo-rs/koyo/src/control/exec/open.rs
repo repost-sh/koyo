@@ -316,8 +316,8 @@ fn open(
             Opened::Now(pane)
         }
         PaneKind::Chat => {
-            let provider = crate::settings::get(cx).default_chat_provider.clone();
-            Opened::Now(Ok(push(shell, Pane::new_chat(&provider), beside, cx)))
+            let pane = shell.chat_pane(cx);
+            Opened::Now(Ok(push(shell, pane, beside, cx)))
         }
         PaneKind::Device => {
             let pane = shell.device_pane(None, shown, cx).ok_or_else(|| {

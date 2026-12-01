@@ -5,7 +5,6 @@
 use std::path::Path;
 
 use gpui_kit::SharedString;
-use koyo_term_control::CliChat;
 
 use super::{CliChatPane, Content, Pane, Tab, Workspace};
 
@@ -24,18 +23,6 @@ impl Workspace {
             ..Pane::of(Content::Terminal(Some(id)))
         };
         self.add_pane_tab(worktree, pane, select)
-    }
-
-    /// Adds a tab for `chat`, which terminal `id` draws, on the checkout at `worktree`, shown
-    /// when `select`: its pane, unless no such checkout is listed.
-    pub fn add_cli_chat_tab(
-        &mut self,
-        worktree: &Path,
-        id: u64,
-        chat: CliChat,
-        select: bool,
-    ) -> Option<u64> {
-        self.add_pane_tab(worktree, Pane::of_cli_chat(chat, id), select)
     }
 
     /// Adds a tab of `pane` on the checkout at `worktree`, shown when `select`: its id, unless

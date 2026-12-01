@@ -116,6 +116,7 @@ fn external(name: &str) -> Caller {
         },
         terminal: None,
         chat: None,
+        in_cli_chat: false,
         worktree: None,
         cwd: None,
         connection: None,

@@ -280,6 +280,78 @@ question the agent waits on) is answered with `requests.respond`. Rejected: plan
 with a state of their own (a second source for "needs you", and nothing to say what a
 restart does to one).
 
+**C15 [decided 2026-12-01] A chat can run in its provider's own CLI, in a chat tab a terminal
+draws.** Settings → Chat says, for each provider whose CLI can run one, where its chats
+run: in Koyo's chat view, which the host runs (C1), or in the provider's own program
+(`claude`, `agy`), which one of Koyo's terminals draws in a chat tab. Why: the person gets
+the CLI as its maker ships it, and it's still a chat: a tab among the chats, its state on
+its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab closes
+(C13). Orca does the same with agent tabs, hooks and per-agent launch settings.
+
+- **The pane.** `Content::CliChat {chat: {provider, id}, terminal}`, a `PaneKind::Chat`
+  pane like a hosted chat's. The chat's id is minted by the window; the host has no thread
+  for it.
+- **One fixed command.** The pane's terminal runs `koyo cli-chat run <provider> <id>
+  --data-dir <dir>` and nothing else, and the daemon stamps the terminal as that chat
+  (`docs/terminals.md` 5.2). The command asks the host `cli.launch` (4.3.4) and replaces
+  itself with the CLI. What starts is what the host says at that moment, so a change in
+  Settings applies from the chat's next start, and no command line of the person's is kept
+  in a terminal's record or the window's shape. A launch the host refuses is said in the
+  terminal, in the host's words.
+- **The launch is the host's.** The provider's program, Koyo's arguments, then the person's
+  (Settings → Chat: model, effort, permissions, arguments, environment), so theirs win where
+  the CLI takes one value. Claude Code gets `--mcp-config` with Koyo's MCP server and the
+  tool lists while Koyo tools are on, `--append-system-prompt-file` with Koyo's instructions
+  while those are on too, `--plugin-dir` with a plugin whose hooks report, and `--resume
+  <conversation>` once the chat is in one. Antigravity gets `--settings` with a `title`
+  command that reports, and `--conversation <id>`. The files are the host's, written at each
+  start; nothing is written into the person's own Claude or Antigravity configuration.
+- **The CLI reports.** Its hooks run `koyo cli-chat report <provider> <event> --data-dir
+  <dir>`, which passes what the CLI gave it to the host (`cli.report`). The provider's driver
+  turns each into the chat's state (`idle`, `working`, `needs_you`, `ended`), its
+  conversation id, its title and how its last reply opens; the host says them as
+  `cli.summary`, and the tab and the sidebar show them as a hosted chat's
+  (`docs/activity.md`). A report reaches only a host of the same build that already runs,
+  and waits 2 s at most, so a hook never starts a host or holds a turn up.
+- **The conversation is kept.** The host keeps each chat's conversation id (`cli_chats`),
+  so a chat that starts again, with the window, by ⌘⇧T or after its CLI exited, resumes it.
+- **Closing stops it, as C13.** A CLI chat no pane shows is ended: its terminal is closed in
+  the daemon, by force, and the host forgets its conversation once the tab can't come back.
+  Closing the window ends nothing, and the tab comes back attached to its terminal. A person
+  closing one at work is asked first, by the chat's title. A terminal stamped as a chat that
+  no pane shows when the window comes back is closed; a chat reopened while its old terminal
+  is still ending waits for it to go.
+- **Koyo's instructions.** `config.set.instructions` (Settings → Chat → Add Koyo's
+  instructions) switches off what Koyo adds to a chat's instructions, in both harnesses.
+  `providers.status` carries the words for each (`instructions`, `cli.instructions`), and
+  the settings page shows them as the host says them: the person reads them and can turn
+  them off, not edit them. Their own go in a provider's Arguments (`--append-system-prompt`,
+  which Claude Code appends beside Koyo's file).
+- **Who starts one.** A new chat tab (⌘T, the launcher's Chat kind, the control surface's
+  `tab_open` and `pane_split` of kind chat) follows the setting. What sends a first message
+  through the host stays a hosted chat: the launcher's typed prompt and `chat_create`.
+
+Known limits (2026-12-01), each named by what's missing:
+
+- An Antigravity CLI chat has neither Koyo's tools nor its instructions: `agy` 1.5.21 takes
+  no MCP server and no instructions for one session (`--settings` refuses `mcpServers`; its
+  MCP configuration is global or the workspace's). Settings says so on the provider's row.
+- An Antigravity CLI chat is refused while an isolated Antigravity profile is active: only
+  `agy acp` takes `--gemini-dir`.
+- A CLI chat's agent isn't offered Koyo's progress tool (5.5): the plan card is the chat
+  view's.
+- A conversation Claude Code resumes keeps the instructions it started with.
+- After the person answers a permission prompt, the chat shows as needing them until the
+  tool ends: Claude Code has no hook for the answer.
+- A worktree git no longer lists loses its tabs, so its CLI chats end.
+- The host's `cli_chats` row of a chat closed while no app ran stays until the data folder
+  is cleared: nothing reconciles them at start yet.
+
+Rejected: typing the command into a shell, as Orca does (the launch would be the shell's
+history, and a restored terminal would be a shell, not the chat); hooks and skills written
+into the person's own configuration, as Orca does (Koyo's reach should end with the chat);
+a second terminal system for chats (the daemon's stamp is all a chat needs of it).
+
 ---
 
 ## 3. Architecture overview
@@ -406,10 +478,18 @@ hello       {client: {kind: "app"|"cli"|"test"}, version} → {version, pid, bus
             client may then only call `shutdown`; before a hello, nothing else is answered
             but `not_allowed`.
 shutdown    {} → {}
-config.set  {claudePath, defaultMode, koyoTools} → {}
+config.set  {claudePath, defaultMode, koyoTools, progress, instructions,
+             cli: {<provider>: {model, effort, mode, arguments, environment}}} → {}
+            `instructions` false: Koyo adds none of its own to a chat's, in either harness
+            (C15). `cli` is how each provider's own CLI starts, as the person set it.
 providers.status {refresh: bool} → [ProviderStatus]
             {provider, state: "ready"|"missing"|"signed_out"|"error", executable, version,
-             account: {email, plan}, message}
+             account: {email, plan}, message, instructions,
+             cli: {command, tools, instructions} | null}
+            `instructions` is what Koyo adds to a hosted chat's, under the settings as they
+            are; `cli` how a chat starts in the provider's own CLI, null while none can:
+            its command line, whether the CLI takes Koyo's tools for one chat, and what
+            Koyo adds to its instructions.
 catalog     {provider: id | null, cwd, commands?: bool} → {models: [Model], commands: [Command],
               defaultMode, defaultModel}
             Model = {id, name, label, runs, efforts, fast, auto} (4.5.9)
@@ -458,9 +538,30 @@ requests.respond {threadId, requestId, response} → {}
                 pending `conflict`.
 ```
 
-#### 4.3.4 Events
+#### 4.3.4 CLI chats
 
 ```
+cli.launch  {provider, chat, cwd, koyo, dataDir} → {state: "ready", program, args, env}
+                                                   | {state: "refused", message}
+            what starts chat `chat` in the provider's own CLI (C15), asked by `koyo cli-chat
+            run` each time the chat's terminal starts its process. `koyo` is that program,
+            which the CLI's hooks run again to report, `dataDir` the data folder it serves.
+            `env` goes under what the terminal sets. Refused in words for the person: the
+            provider has no CLI for chats, its program is missing, its settings rule it out,
+            or no app has told this host its settings yet.
+cli.report  {provider, chat, event, payload} → {output}
+            what the chat's CLI said of itself, passed on by `koyo cli-chat report` as it
+            came: the hook or command that ran, and what the CLI gave it. `output` is what
+            the reporter prints for the CLI to read.
+cli.forget  {chat} → {}                            the chat can't come back: its conversation
+                                                   id goes
+```
+
+#### 4.3.5 Events
+
+```
+cli.summary      {chat, provider, state: "idle"|"working"|"needs_you"|"ended", title, said}:
+                 what a CLI chat's CLI last reported (4.3.4), to the threads' watchers
 thread.summary   ThreadSummary, when something a list shows changed
 thread.removed   {threadId}, a thread deleted
 thread.changed   {threadId, seq, thread, runs, items, requests}: the rows one actor step
@@ -990,7 +1091,7 @@ No GPUI here: what doesn't draw is tested without compiling the app.
   frame (16 ms). So appends are applied once per frame however fast they come, and a batch that
   changes nothing notifies nothing.
 - A snapshot's answer and the events after it arrive by different roads. The host writes the
-  answer first and every event of that connection after it (4.3.4), so whatever reaches an
+  answer first and every event of that connection after it (4.3.5), so whatever reaches an
   entity while an open is unanswered, the first or a reopen, came after its snapshot: it's kept
   and applied on top, or let go if the open fails. A run of the loop never sees an entity
   half-way: the snapshot is applied in one update.

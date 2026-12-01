@@ -87,6 +87,7 @@ As monocode and `docs/terminals.md` 8.2:
 | --- | --- | --- | --- |
 | An agent in a Koyo terminal | relay with `KOYO_TERMINAL` set (`terminal: term_…`, `worktree`) and the terminal exists in the daemon | none | `read navigate manage browser desktop settings` |
 | An agent in a Koyo chat | the relay a chat's session starts (`docs/chat.md` O1), with `KOYO_CHAT` set (`chat: <thread id>`); the window knows the chat and Settings → Chat → Koyo tools is on | none; Settings → MCP server needn't be on | as a terminal agent; with Koyo tools off, `control_disabled` for its hello and its calls |
+| An agent in a chat that runs in its provider's own CLI (`docs/chat.md` C15) | as a terminal agent: the relay its CLI starts runs in the chat's terminal, with `KOYO_TERMINAL` set; the daemon's stamp, read at its hello, says the terminal is a chat's, and Settings → Chat → Koyo tools is on | none | as a terminal agent; with Koyo tools off, `control_disabled` for its hello and its calls, as for a chat the host runs |
 | An external MCP client (stdio relay without a terminal, or HTTP) | `clientInfo.name` (HTTP: `initialize`, else `User-Agent` product, else `MCP client`) | first time per name: “Allow “Claude Code” to control Koyo?” Allow / Deny, 2 min timeout, Deny remembered 10 min | `read navigate manage browser`; `desktop`, `settings` and `destructive` off until switched on in Settings |
 | `koyo app` CLI | as an external client named `koyo app` unless `KOYO_TERMINAL` or `KOYO_CHAT` is set | as above | as above |
 
@@ -289,7 +290,11 @@ tab_open   [navigate] C { worktree?, kind, url?, viewport?: OpenViewport (a page
              name?: string (new terminal's), command?: string (new terminal's), place?:
              "end"|"beside" (default end), select?: bool (default: the person's setting) }
              → { pane, tab }
-             Opens the kind as the menu would; `terminal` reveals an existing daemon terminal;
+             Opens the kind as the menu would: a `chat` where Settings → Chat has the
+             person's provider run its chats, in Koyo's chat view or in the provider's own
+             CLI, whose pane then has a `terminal` (`docs/chat.md` C15; `chat_create` and
+             the other `chat_*` tools speak only of chats the host runs). `terminal` reveals
+             an existing daemon terminal;
              `desktop` is the agent desktop's one pane, the one there is or a new one;
              `device` a device tab on its picker (`device_open` opens one on a device).
              OpenViewport = { device?, width?, height?, orientation?, fill?: true }

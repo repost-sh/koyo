@@ -49,14 +49,14 @@ pub(crate) fn hello(hello: &Hello, reply: Answer<Welcome>, cx: &mut App) {
 /// Before the window has heard its chats from the host, a chat it doesn't know may yet be one,
 /// so it may say hello again.
 fn chat_hello(caller: Caller, id: &str, reply: Answer<Welcome>, cx: &mut App) {
-    let grant = match gate::grant(&caller, cx) {
-        Ok(grant) => grant,
+    let welcome = match welcomed(caller, cx) {
+        Ok(welcome) => welcome,
         Err(refused) => return reply(Err(refused)),
     };
     let known = main_shell(cx)
         .and_then(|(_, shell)| (shell.read(cx).chats().read(cx)).knows(&ThreadId(id.to_owned())));
     reply(match known {
-        Some(true) => Ok(Welcome { caller, grant }),
+        Some(true) => Ok(welcome),
         Some(false) => Err(ControlError::not_found(format!("Koyo has no chat {id}."))),
         None => Err(ControlError::not_found(
             "Koyo's window hasn't heard its chats from the agent host yet; try again in a moment.",
@@ -65,12 +65,23 @@ fn chat_hello(caller: Caller, id: &str, reply: Answer<Welcome>, cx: &mut App) {
     });
 }
 
-/// Welcomes an agent in Koyo terminal `handle`, once the daemon says the terminal exists, which
-/// the window takes in if it hadn't heard of it (`terminals/watch.rs`).
+/// The welcome of `caller`, an agent in a terminal or a chat Koyo knows: what the gate grants
+/// it now.
+fn welcomed(caller: Caller, cx: &App) -> Result<Welcome, ControlError> {
+    gate::grant(&caller, cx).map(|grant| Welcome { caller, grant })
+}
+
+/// Welcomes an agent in Koyo terminal `handle` with what the gate grants it, once the daemon
+/// says the terminal exists, which the window takes in if it hadn't heard of it
+/// (`terminals/watch.rs`). The daemon's word also says whether the terminal draws a chat's
+/// CLI, which makes its agent that chat's for as long as it calls.
 fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &mut App) {
-    let welcome = |caller| Welcome {
-        caller,
-        grant: Scope::AGENT.to_vec(),
+    let welcomed = |draws_chat: bool, caller: Caller, cx: &App| {
+        let caller = Caller {
+            in_cli_chat: draws_chat,
+            ..caller
+        };
+        welcomed(caller, cx)
     };
     let unknown = move || {
         ControlError::new(
@@ -81,8 +92,8 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
         )
     };
     let wanted = Handle(caller.terminal.clone().unwrap_or_default());
-    if known_here(&wanted, cx) {
-        return reply(Ok(welcome(caller)));
+    if let Some(draws_chat) = draws_chat_here(&wanted, cx) {
+        return reply(welcomed(draws_chat, caller, cx));
     }
     let Some(listing) = daemon_terminals(cx) else {
         return reply(Err(unknown()));
@@ -99,19 +110,19 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
         let Some(record) = found else {
             return reply(Err(unknown()));
         };
-        cx.update(|cx| {
+        reply(cx.update(|cx| {
             if let Some((_, shell)) = main_shell(cx) {
                 shell.update(cx, |shell, cx| shell.terminal_heard(&record, cx));
             }
-        });
-        reply(Ok(welcome(caller)));
+            welcomed(record.chat.is_some(), caller, cx)
+        }));
     })
     .detach();
 }
 
-/// Whether the window knows terminal `handle` already.
-fn known_here(handle: &Handle, cx: &App) -> bool {
-    main_shell(cx).is_some_and(|(_, shell)| shell.read(cx).terminal_known(handle))
+/// Whether terminal `handle` draws a chat's CLI, if the window knows the terminal already.
+fn draws_chat_here(handle: &Handle, cx: &App) -> Option<bool> {
+    main_shell(cx).and_then(|(_, shell)| shell.read(cx).terminal_draws_chat(handle))
 }
 
 /// The terminals the daemon runs, asked off the main thread: none when no daemon runs.

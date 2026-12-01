@@ -192,9 +192,9 @@ impl Shell {
         shown.map(|(at, _)| at)
     }
 
-    /// Whether the daemon has said it runs terminal `handle`.
-    pub(crate) fn terminal_known(&self, handle: &Handle) -> bool {
-        self.terminals.states.get(handle).is_some()
+    /// Whether terminal `handle` draws a chat's CLI, once the daemon has said it runs it.
+    pub(crate) fn terminal_draws_chat(&self, handle: &Handle) -> Option<bool> {
+        Some(self.terminals.states.get(handle)?.chat.is_some())
     }
 
     /// What the daemon says terminal `handle` is called, and the checkout it runs in.

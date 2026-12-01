@@ -86,9 +86,11 @@ pub fn write_cli_text(
 }
 
 impl Settings {
-    /// Where `provider`'s chats run: in Koyo's chat view unless the person chose its CLI.
-    pub fn chat_runs_in(&self, provider: &str) -> Harness {
-        (self.chat_clis.get(provider)).map_or(Harness::Koyo, |chat| chat.runs_in)
+    /// Where a new chat runs: where the person's provider has its chats run, in Koyo's chat
+    /// view unless they chose its CLI.
+    pub fn new_chats_run_in(&self) -> Harness {
+        let chat = self.chat_clis.get(&self.default_chat_provider);
+        chat.map_or(Harness::Koyo, |chat| chat.runs_in)
     }
 
     /// How each provider's own CLI starts, as the agent host takes it.

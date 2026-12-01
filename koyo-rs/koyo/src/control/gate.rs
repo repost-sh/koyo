@@ -11,7 +11,7 @@ use crate::settings;
 /// as long as Koyo tools are on; an external client what the person allowed it, as long as
 /// external control is on.
 pub(crate) fn grant(caller: &Caller, cx: &App) -> Result<Vec<Scope>, ControlError> {
-    if caller.chat.is_some() && !settings::get(cx).koyo_tools {
+    if caller.of_a_chat() && !settings::get(cx).koyo_tools {
         return Err(ControlError::new(
             ErrorCode::ControlDisabled,
             "Koyo tools are off for chats; the person can turn them on in Settings → Chat.",

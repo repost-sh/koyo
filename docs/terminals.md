@@ -407,12 +407,20 @@ Terminal {
   control:     Control                      // section 5.6
   clients:     Vec<ClientId>                // currently attached
   last_output: Timestamp
+  chat:        Option<{ provider, id }>     // the chat it draws the CLI of, set at open
 }
 ```
 
 - `WorktreeRef.path` is `canonicalize(nearest ancestor containing .git)` of the spawn cwd, or
   the explicit worktree argument. `repo_main` is the main checkout path (from `git worktree
   list` / `GitDirs` in `koyo-rs/koyo-project`), so one project groups its branches.
+- `chat` stamps a terminal as a chat's (`docs/chat.md` C15): the window opens it for a chat
+  tab with the chat's one command, and from then on knows it by the stamp, whatever its name
+  or its pane. Such a terminal is its chat's, not a shell of the checkout: the sidebar's
+  terminal counts, the terminal list and "waits for you" leave it out, a pane that goes
+  closes it by force where a shell's is left running, and one no pane shows when the window
+  comes back is closed. `terminal_open` and `koyo-term` can't set it; the MCP's `terminal_*`
+  tools work on it as on any terminal.
 - A terminal whose cwd is outside any git checkout gets `worktree = None` and lives under a
   synthetic "no worktree" group; the UI shows it under the project of the app's current
   selection only when explicitly asked. Agents must pass `worktree` explicitly for these.

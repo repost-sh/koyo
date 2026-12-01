@@ -39,11 +39,6 @@ impl Tab {
 }
 
 impl Workspace {
-    /// Opens a new unsent chat tab on the selected checkout for `provider`.
-    pub fn new_chat_tab(&mut self, provider: &str) {
-        self.push_tab(Tab::Single(Pane::new_chat(provider)));
-    }
-
     /// Adds a tab for thread `id` on `provider` on the checkout at `worktree`, shown when
     /// `select`: its pane, unless no such checkout is listed. Its title comes from `sync_chats`.
     pub fn add_chat_tab(

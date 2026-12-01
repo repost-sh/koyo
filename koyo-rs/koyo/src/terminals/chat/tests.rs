@@ -7,6 +7,8 @@ use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, Termina
 use crate::chat::Attention;
 use crate::cli_chat;
 use crate::model::PaneKind;
+use crate::providers::KnownProvider;
+use crate::settings::{self, Harness};
 use crate::shell::Shell;
 use crate::test_support::{close_shown, repo, select, shell_with, terminal_record};
 
@@ -16,7 +18,11 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
     let root = repo(name, &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
-    shell.update(cx, |shell, cx| shell.new_cli_chat("claude", cx));
+    cx.update(|cx| {
+        let claude = KnownProvider::Claude;
+        settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
+    });
+    shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
     cx.run_until_parked();
     let (chat, id) = shell.read_with(cx, |shell, _| {
         let pane = shell.workspace.tab_shown().unwrap().current();

@@ -4,7 +4,7 @@
 
 use gpui_kit::TestAppContext;
 use koyo_app_control::{ErrorCode, Scope};
-use koyo_term_control::Status;
+use koyo_term_control::{CliChat, Status};
 use serde_json::json;
 
 use super::chats::summary;
@@ -85,6 +85,35 @@ fn a_chats_agent_is_welcomed_without_asking_once_the_window_knows_the_chat(
     assert!(off.message.contains("Settings → Chat"), "{}", off.message);
     let refused = call(&agent, "app_status", json!({}), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::ControlDisabled);
+}
+
+#[gpui_kit::test]
+fn an_agent_in_a_chats_own_cli_is_a_chats_agent_under_the_koyo_tools_switch(
+    cx: &mut TestAppContext,
+) {
+    let root = repo("control-hello-cli-chat", &[("README.md", "hi\n")]);
+    let _rig = controlled("control-hello-cli-chat", &[&root], cx);
+    let path = root.to_string_lossy();
+    let shell = terminal_record("term_shell", &path, Status::Idle, "");
+    let mut chat = terminal_record("term_chat", &path, Status::Idle, "");
+    chat.chat = Some(CliChat {
+        provider: "claude".into(),
+        id: "0192".into(),
+    });
+    cx.update(|cx| Control::get_mut(cx).test_terminals.extend([shell, chat]));
+    let welcome = hello(&terminal("term_chat"), cx).unwrap();
+    assert_eq!(welcome.grant, Scope::AGENT.to_vec());
+    let agent = welcome.caller;
+    call(&agent, "app_status", json!({}), cx).unwrap();
+
+    cx.update(|cx| crate::settings::update(cx, |settings| settings.koyo_tools = false));
+    let off = hello(&terminal("term_chat"), cx).unwrap_err();
+    assert_eq!(off.code, ErrorCode::ControlDisabled);
+    assert!(off.message.contains("Settings → Chat"), "{}", off.message);
+    let refused = call(&agent, "app_status", json!({}), cx).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ControlDisabled);
+    let in_a_shell = hello(&terminal("term_shell"), cx).unwrap();
+    assert_eq!(in_a_shell.grant, Scope::AGENT.to_vec(), "the switch is the chats'");
 }
 
 #[gpui_kit::test]

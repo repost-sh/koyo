@@ -10,6 +10,7 @@ use koyo_term::Source;
 use koyo_term_control::Handle;
 
 use super::Terminals;
+use crate::model::Pane;
 use crate::shell::Shell;
 use crate::{cli_chat, settings};
 
@@ -78,18 +79,14 @@ impl Terminals {
 }
 
 impl Shell {
-    /// Starts a chat in `provider`'s own CLI in the selected checkout, in a new tab that's
-    /// shown.
-    pub(crate) fn new_cli_chat(&mut self, provider: &str, cx: &mut Context<Self>) {
-        let Some(worktree) = (self.workspace.branch()).map(|unit| unit.worktree.path.clone())
-        else {
-            return;
-        };
+    /// A pane for a new chat in `provider`'s own CLI, which starts in the checkout the pane
+    /// is put on once it's shown.
+    pub(crate) fn cli_chat_pane(&mut self, provider: &str, cx: &mut Context<Self>) -> Pane {
         let id = self.terminals.add_chat();
         self.watch_terminals(cx);
-        let chat = cli_chat::mint(provider);
-        self.workspace.add_cli_chat_tab(&worktree, id, chat, true);
+        Pane::of_cli_chat(cli_chat::mint(provider), id)
     }
+
 
     /// What opens terminal `id` when it draws a chat's CLI: the chat's one request, in the
     /// checkout its pane is on. None while the terminal the chat ran in before is still ending.

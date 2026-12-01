@@ -17,7 +17,7 @@ use crate::bottom::StatusBar;
 use crate::chat::ChatTabs;
 use crate::files::Locations;
 use crate::language::ServersListed;
-use crate::model::{Front, PaneKind, SettingsTab, Workspace};
+use crate::model::{Front, Pane, PaneKind, SettingsTab, Tab, Workspace};
 use crate::navigation::{OpenSettings, SettingsPage};
 use crate::right_panel::RightPanel;
 use crate::settings;
@@ -272,14 +272,20 @@ impl Shell {
         self.set_bottom_panel_open(!self.bottom_panel_open, cx);
     }
 
-    /// Opens a new chat on the selected checkout on the person's provider, where `runs_in`
-    /// says: in Koyo's chat view, or in the provider's own CLI.
-    pub(crate) fn new_chat(&mut self, runs_in: settings::Harness, cx: &mut Context<Self>) {
-        let provider = settings::get(cx).default_chat_provider.clone();
-        match runs_in {
-            settings::Harness::Koyo => self.workspace.new_chat_tab(&provider),
-            settings::Harness::Cli => self.new_cli_chat(&provider, cx),
+    /// A pane for a new chat on the person's provider, where they have its chats run: in
+    /// Koyo's chat view, or in the provider's own CLI.
+    pub(crate) fn chat_pane(&mut self, cx: &mut Context<Self>) -> Pane {
+        let settings = settings::get(cx);
+        let provider = settings.default_chat_provider.clone();
+        match settings.new_chats_run_in() {
+            settings::Harness::Koyo => Pane::new_chat(&provider),
+            settings::Harness::Cli => self.cli_chat_pane(&provider, cx),
         }
+    }
+
+    /// Opens `pane`, a new chat's, in a tab on the selected checkout, with the keyboard.
+    pub(crate) fn open_new_chat(&mut self, pane: Pane, cx: &mut Context<Self>) {
+        self.workspace.push_tab(Tab::Single(pane));
         self.keys_to_new_tab(PaneKind::Chat, cx);
         cx.notify();
     }
@@ -294,9 +300,8 @@ impl Shell {
                 self.device_pane(None, true, cx);
             }
             PaneKind::Chat => {
-                let settings = settings::get(cx);
-                let runs_in = settings.chat_runs_in(&settings.default_chat_provider);
-                return self.new_chat(runs_in, cx);
+                let pane = self.chat_pane(cx);
+                return self.open_new_chat(pane, cx);
             }
             PaneKind::Browser | PaneKind::Editor => self.workspace.new_tab(kind),
         }

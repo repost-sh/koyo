@@ -17,6 +17,9 @@ pub(crate) struct Caller {
     pub terminal: Option<String>,
     /// The Koyo chat whose agent it is, the chat's id, for Koyo's MCP server in a chat.
     pub chat: Option<String>,
+    /// Whether its terminal draws a chat's CLI, as the daemon said when it was welcomed: it's
+    /// then that chat's agent, in the provider's own CLI.
+    pub in_cli_chat: bool,
     /// The worktree its environment names (`KOYO_WORKTREE`).
     pub worktree: Option<PathBuf>,
     /// Its working folder.
@@ -38,6 +41,7 @@ impl Caller {
             client: hello.client.clone(),
             terminal: hello.terminal.clone().filter(|handle| !handle.is_empty()),
             chat: hello.chat.clone().filter(|id| !id.is_empty()),
+            in_cli_chat: false,
             worktree: path(&hello.worktree),
             cwd: path(&hello.cwd),
             connection: None,
@@ -48,6 +52,12 @@ impl Caller {
     fn agent(&self) -> Option<(&'static str, &str)> {
         (self.chat.as_deref().map(|id| (CHAT, id)))
             .or_else(|| self.terminal.as_deref().map(|handle| (TERMINAL, handle)))
+    }
+
+    /// Whether it's a chat's agent, of a chat the agent host runs or of one in its provider's
+    /// own CLI, which Settings → Chat → Koyo tools speaks for.
+    pub fn of_a_chat(&self) -> bool {
+        self.chat.is_some() || self.in_cli_chat
     }
 
     /// Whether an external client's `name` would pass for an agent Koyo runs, as `key` names

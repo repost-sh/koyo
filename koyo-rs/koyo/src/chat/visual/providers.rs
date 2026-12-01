@@ -18,6 +18,7 @@ use koyo_agent::protocol::model::Effort;
 use crate::chat::chosen::Settings;
 use crate::chat::composer::model_menu::grouped_rows;
 use crate::menu::{PADDING, preview_rows};
+use crate::model::{Pane, Tab};
 use crate::navigation::SettingsPage;
 use crate::providers::{ANTIGRAVITY, CLAUDE, GEMINI};
 use crate::settings;
@@ -176,9 +177,9 @@ pub(super) fn draw() -> Result<Vec<String>> {
             cx.notify();
         });
         shell.update(cx, |shell, cx| {
-            shell.workspace.new_chat_tab(CLAUDE);
-            shell.workspace.new_chat_tab(GEMINI);
-            shell.workspace.new_chat_tab(ANTIGRAVITY);
+            for provider in [CLAUDE, GEMINI, ANTIGRAVITY] {
+                shell.workspace.push_tab(Tab::Single(Pane::new_chat(provider)));
+            }
             cx.notify();
         });
     });

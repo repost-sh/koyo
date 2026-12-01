@@ -11,6 +11,8 @@ use crate::browser::profiles::By;
 use crate::files::At;
 use crate::files::tests::support::{editing, typed};
 use crate::model::{Browser, Content, Pane};
+use crate::providers::KnownProvider;
+use crate::settings::{self, Harness};
 use crate::test_support::{draw, repo, select, terminals_listed};
 
 /// The kinds of the selected worktree's tabs' panes, the shown tab's in brackets.
@@ -345,4 +347,31 @@ fn a_page_an_agent_opens_is_the_one_its_next_call_means(cx: &mut TestAppContext)
 
     let lease = call(&agent, "browser_claim", json!({}), cx).unwrap();
     assert_eq!(lease["pane"], mine, "not the page the window shows");
+}
+
+#[gpui_kit::test]
+fn a_chat_an_agent_opens_runs_where_the_persons_provider_has_its_chats_run(
+    cx: &mut TestAppContext,
+) {
+    let root = repo("control-chat-harness", &[("README.md", "hi\n")]);
+    let rig = controlled("control-chat-harness", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    let pane = |opened: Value| opened["pane"].as_u64().unwrap();
+    let chat = json!({ "kind": "chat", "select": true });
+    let hosted = pane(call(&agent, "tab_open", chat.clone(), cx).unwrap());
+    cx.update(|cx| {
+        let claude = KnownProvider::Claude;
+        settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
+    });
+    let in_cli = pane(call(&agent, "tab_open", chat, cx).unwrap());
+    let split = json!({ "pane": in_cli, "edge": "right", "kind": "chat" });
+    let beside = pane(call(&agent, "pane_split", split, cx).unwrap());
+    let runs_in_cli = read_shell(&rig, cx, |shell, _| {
+        let unit = shell.workspace.branch().unwrap();
+        [hosted, in_cli, beside].map(|pane| unit.pane(pane).unwrap().cli_chat().is_some())
+    });
+    assert_eq!(runs_in_cli, [false, true, true]);
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    assert_eq!(shown_tabs(&listed), ["chat", "[chat|chat]"]);
 }

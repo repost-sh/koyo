@@ -319,7 +319,8 @@ impl Shell {
     /// Opens a new chat on the selected checkout in Koyo's chat view and says `text` to it, as
     /// its composer would.
     pub(crate) fn ask_new_chat(&mut self, text: String, cx: &mut Context<Self>) {
-        self.new_chat(crate::settings::Harness::Koyo, cx);
+        let provider = &crate::settings::get(cx).default_chat_provider;
+        self.open_new_chat(Pane::new_chat(provider), cx);
         self.chat_tabs.say_next = self.shown_tab_key().map(|pane| (pane, text));
     }
 
