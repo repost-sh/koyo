@@ -304,7 +304,10 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   tool lists while Koyo tools are on, `--append-system-prompt-file` with Koyo's instructions
   while those are on too, `--plugin-dir` with a plugin whose hooks report, and `--resume
   <conversation>` once the chat is in one. Antigravity gets `--settings` with a `title`
-  command that reports, and `--conversation <id>`. The files are the host's, written at each
+  command that reports, and `--conversation <id>`. While Koyo tools are on, the settings also
+  allow Koyo's read-only tools (`mcp(koyo_koyo/<tool>)`) and deny the two a chat is kept
+  from, as Claude Code's lists do; they're added to the person's own rules, whose deny and ask
+  still come first. The files are the host's, written at each
   start; nothing is written into the person's own Claude or Antigravity configuration, but
   for Antigravity's setup step, which the person asks for.
 - **Antigravity's setup step.** `agy` takes no MCP server and no instructions for one

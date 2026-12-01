@@ -10,7 +10,7 @@ import { PROGRESS_PROMPT, PROGRESS_SERVER, PROGRESS_TOOL } from "../../progress/
 import type { Mode } from "../../protocol/model";
 import type { SessionSpec } from "../provider";
 import type { Env } from "../shared/environment";
-import { KOYO_READS, koyoSystemPrompt } from "../shared/prompts";
+import { KOYO_READS, KOYO_WITHHELD, koyoSystemPrompt } from "../shared/prompts";
 import { MOD_TOOL, type ProgressTools } from "./progress";
 
 /** Claude's permission mode for each of Koyo's modes, which are named for people (C12). */
@@ -108,8 +108,7 @@ export function koyoTools(koyo: string, env: Readonly<Record<string, string>>): 
     disallowedTools: [
       "EnterWorktree",
       "ExitWorktree",
-      "mcp__koyo__worktree_delete",
-      "mcp__koyo__app_launch",
+      ...KOYO_WITHHELD.map((name) => `mcp__koyo__${name}`),
     ],
   };
 }

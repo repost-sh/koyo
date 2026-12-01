@@ -20,7 +20,7 @@ import {
 import type { Config } from "../provider";
 import { type Env, homeOf } from "../shared/environment";
 import { keepFile, readText, settingsJson } from "../shared/files";
-import { KOYO_TOOLS_PROMPT } from "../shared/prompts";
+import { KOYO_READS, KOYO_TOOLS_PROMPT, KOYO_WITHHELD } from "../shared/prompts";
 
 /**
  * What `agy` reports by: its `title` command, run with the session's state as it changes.
@@ -46,6 +46,12 @@ const SERVER = `${PLUGIN}_${PLUGIN}`;
 const WHICH_SERVER = `In this chat, Koyo's MCP server is the one listed as ${SERVER}, from Koyo's `
   + `plugin. Where what follows names a tool mcp__koyo__<tool>, call <tool> on ${SERVER}, and `
   + "on no other server, one named koyo included.";
+/** `agy`'s permission rule for `tool` of the chat's Koyo. */
+const rule = (tool: string): string => `mcp(${SERVER}/${tool})`;
+/** The tools of Koyo's that only read, which a chat's `agy` runs without asking. */
+const READ_RULES = KOYO_READS.map(rule);
+/** The tools of Koyo's a chat is kept from. */
+const WITHHELD_RULES = KOYO_WITHHELD.map(rule);
 /** The hook `agy` runs as a conversation starts, which the plugin has report to the host. */
 const SESSION_START = "SessionStart";
 
@@ -106,22 +112,33 @@ function modeArgs(mode: Mode | null): string[] {
 
 /**
  * Writes the session settings `antigravityCliArgs` names, for the `agy` at `bin` that
- * `chat`'s Koyo starts: its `title` command is Koyo's reporter, with the person's own `title`
- * command after it when their settings have one. They're the session's alone: the person's
- * settings file is read, never written. Koyo's plugin, if `agy` has it, is brought up to this
- * Koyo: another Koyo, or this one from elsewhere, may have installed it.
+ * `chat`'s Koyo starts. Its `title` command is Koyo's reporter, with the person's own `title`
+ * command after it when their settings have one. While the chat has Koyo's tools, the ones
+ * that only read are allowed without asking and two are denied, as in Claude Code, beside the
+ * person's own permission rules, of which a deny or an ask still comes first. The settings are the
+ * session's alone: the person's settings file is read, never written. Koyo's plugin, if
+ * `agy` has it, is brought up to this Koyo: another Koyo, or this one from elsewhere, may have
+ * installed it.
  */
-export async function prepareAntigravity(chat: CliChat, bin: CliBin): Promise<void> {
-  await Promise.all([writeSessionSettings(chat, bin.env), keepPlugin(chat, bin)]);
+export async function prepareAntigravity(
+  chat: CliChat,
+  bin: CliBin,
+  config: Config,
+): Promise<void> {
+  await Promise.all([writeSessionSettings(chat, bin.env, config), keepPlugin(chat, bin)]);
 }
 
-async function writeSessionSettings(chat: CliChat, env: Env): Promise<void> {
-  const own = await ownTitle(env);
-  const command = own === null
+async function writeSessionSettings(chat: CliChat, env: Env, config: Config): Promise<void> {
+  const own = await ownSettings(env);
+  const title = own.title?.command;
+  const command = title === undefined
     ? reporter(chat.koyo, "antigravity", TITLE)
-    : `${reporter(chat.koyo, "antigravity", TITLE_PASSED)} | ${own}`;
+    : `${reporter(chat.koyo, "antigravity", TITLE_PASSED)} | ${title}`;
   const settings = { title: { type: "command", command } };
-  await keepFile(sessionSettings(chat.files), settingsJson(settings));
+  const told = config.koyoTools === null
+    ? settings
+    : { ...settings, permissions: withKoyos(own.permissions) };
+  await keepFile(sessionSettings(chat.files), settingsJson(told));
 }
 
 async function keepPlugin(chat: CliChat, bin: CliBin): Promise<void> {
@@ -257,10 +274,19 @@ const Given = z.object({
 });
 type Given = z.infer<typeof Given>;
 
-/** The person's own settings, of which Koyo's session settings take the `title` command's place. */
+/**
+ * The person's own settings, of what Koyo's session settings take the place of: the `title`
+ * command, and the permission rules, which the session's hold too. One of the two that can't
+ * be read is none, and the other stands.
+ */
 const OwnSettings = z.object({
-  title: z.object({ command: z.string().min(1) }).optional(),
+  title: z.object({ command: z.string().min(1) }).optional().catch(undefined),
+  permissions: z.looseObject({
+    allow: z.array(z.string()).optional(),
+    deny: z.array(z.string()).optional(),
+  }).optional().catch(undefined),
 });
+type OwnSettings = z.infer<typeof OwnSettings>;
 
 /** What `agy` gives the hook of a conversation that starts, of what Koyo reads. */
 const Started = z.object({ conversationId: z.string().min(1).optional() });
@@ -329,16 +355,25 @@ function stateOf(given: Given): CliReport["state"] {
   }
 }
 
-/** The person's own `title` command, in the settings file `agy` keeps in their home. */
-async function ownTitle(env: Env): Promise<string | null> {
+/** The person's own permission rules with Koyo's beside them: its reads allowed, two denied. */
+function withKoyos(own: OwnSettings["permissions"]): object {
+  return {
+    ...own,
+    allow: [...own?.allow ?? [], ...READ_RULES],
+    deny: [...own?.deny ?? [], ...WITHHELD_RULES],
+  };
+}
+
+/** The person's own settings, in the file `agy` keeps in their home; none it can't read. */
+async function ownSettings(env: Env): Promise<OwnSettings> {
   const text = await readText(join(homeOf(env), ".gemini", "antigravity-cli", "settings.json"));
   if (text === null) {
-    return null;
+    return {};
   }
   try {
     const json: unknown = JSON.parse(text);
-    return OwnSettings.parse(json).title?.command ?? null;
+    return OwnSettings.parse(json);
   } catch {
-    return null;
+    return {};
   }
 }

@@ -254,6 +254,39 @@ describe("what a conversation that starts in agy says of a chat", () => {
   });
 });
 
+describe("Koyo's tools in an agy chat", () => {
+  const Settings = z.object({
+    permissions: z.object({ allow: z.array(z.string()), deny: z.array(z.string()).optional() }),
+  });
+
+  test("the ones that only read run without asking, beside the person's own rules", async () => {
+    const env = home({ permissions: { allow: ["command(git)"], deny: ["command(sudo)"] } });
+    const started = chat();
+    await provider({ ...DEFAULT_CONFIG, koyoTools: KOYO }, env).launch(started);
+    const { permissions } = Settings
+      .parse(JSON.parse(readFileSync(join(started.files, "settings.json"), "utf8")));
+    expect(permissions.deny).toStrictEqual([
+      "command(sudo)",
+      "mcp(koyo_koyo/worktree_delete)",
+      "mcp(koyo_koyo/app_launch)",
+    ]);
+    expect(permissions.allow.slice(0, 2))
+      .toStrictEqual(["command(git)", "mcp(koyo_koyo/app_status)"]);
+    expect(permissions.allow).not.toContain("mcp(koyo_koyo/terminal_send)");
+  });
+});
+
+describe("the person's own agy settings", () => {
+  test("a part that can't be read is none, and the other stands", async () => {
+    const env = home({ title: { type: "command", command: "true" }, permissions: null });
+    const started = chat();
+    await provider({ ...DEFAULT_CONFIG, koyoTools: KOYO }, env).launch(started);
+    const settings = readFileSync(join(started.files, "settings.json"), "utf8");
+    expect(settings).toContain("'title-passed'");
+    expect(settings).toContain("mcp(koyo_koyo/app_status)");
+  });
+});
+
 describe("a provider with no CLI of its own", () => {
   test("has none to start a chat in", () => {
     const gemini = new GeminiCliProvider({

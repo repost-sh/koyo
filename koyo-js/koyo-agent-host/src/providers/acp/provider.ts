@@ -71,7 +71,7 @@ export interface AcpCli {
   /** The arguments it starts with, in `conversation` if the chat is in one. */
   readonly args: (conversation: string | null, config: Config, files: string) => string[];
   /** Writes the files `args` names, and brings its setup, if it's done, up to the chat's Koyo. */
-  readonly prepare: (chat: CliChat, bin: CliBin) => Promise<void>;
+  readonly prepare: (chat: CliChat, bin: CliBin, config: Config) => Promise<void>;
   readonly report: (event: string, payload: unknown, config: Config) => CliReport;
   /** Whether Koyo is set up in the CLI. */
   readonly isSetUp: (bin: CliBin) => Promise<boolean>;
@@ -292,7 +292,7 @@ export class AcpProvider implements Provider {
         if (typeof bin === "string") {
           return refused(bin);
         }
-        await cli.prepare(chat, bin);
+        await cli.prepare(chat, bin, this.#config);
         return {
           state: "ready",
           program: bin.executable,

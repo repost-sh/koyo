@@ -88,6 +88,12 @@ export const KOYO_READS: readonly string[] = [
 /** Fast membership lookup for read-only Koyo MCP tools. */
 export const KOYO_READ_SET: ReadonlySet<string> = new Set(KOYO_READS);
 
+/**
+ * The tools of Koyo's MCP server a chat is kept from: deleting a worktree, which an agent
+ * isn't granted, and launching Koyo, which a chat would do only once the person quit it.
+ */
+export const KOYO_WITHHELD: readonly string[] = ["worktree_delete", "app_launch"];
+
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
 /** The image MIME types sent inline as base64 content blocks across providers. */
