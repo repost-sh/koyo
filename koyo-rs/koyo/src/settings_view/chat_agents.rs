@@ -6,7 +6,7 @@ use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::native_menu::NativeMenu;
-use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div};
+use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div, px};
 use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::ProviderStatus;
 
@@ -184,20 +184,21 @@ fn own_cli(provider: KnownProvider, cli: &CliStatus, chat: &ChatCli, cx: &App) -
         rows.push(setup_row(provider, setup, id("setup"), p));
     }
     if !cli.adds.is_empty() {
-        let adds = div().font_family(p.mono).text_xs().text_color(p.muted);
-        rows.push(DetailRow::new("Koyo adds").beside(adds.child(options(&cli.adds))));
+        let adds = div().flex().flex_wrap().gap_x(px(8.)).gap_y(px(2.));
+        let adds = adds.font_family(p.mono).text_xs().text_color(p.muted);
+        rows.push(DetailRow::new("Koyo adds").under(adds.children(options(&cli.adds))));
     }
     rows
 }
 
 /// The options among `arguments`, by their names alone: what Koyo adds, without the paths
 /// and lists it gives them.
-fn options(arguments: &[String]) -> String {
-    let options: Vec<&str> = (arguments.iter())
+fn options(arguments: &[String]) -> Vec<SharedString> {
+    (arguments.iter())
         .filter(|word| word.starts_with("--"))
         .filter_map(|word| word.split('=').next())
-        .collect();
-    options.join(" ")
+        .map(|option| SharedString::from(option.to_owned()))
+        .collect()
 }
 
 /// The setup step of a CLI that takes Koyo's tools and instructions only from what's
@@ -270,7 +271,7 @@ mod tests {
         assert_eq!(command, "claude --permission-mode auto");
         let tools = format!("--allowedTools={}", "mcp__koyo__app_status,".repeat(30));
         let adds = [tools, "--plugin-dir".to_owned(), "/host/plugin".to_owned()];
-        assert_eq!(options(&adds), "--allowedTools --plugin-dir");
+        assert_eq!(options(&adds), ["--allowedTools", "--plugin-dir"]);
     }
 
     #[gpui_kit::test]

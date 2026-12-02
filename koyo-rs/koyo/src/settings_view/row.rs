@@ -111,7 +111,6 @@ impl SettingRow {
 impl RenderOnce for SettingRow {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
-        let inset = if self.mark.is_some() { MARK + MARK_GAP } else { 0. };
         let (open, details) = match self.details {
             Some((id, details)) => {
                 let open = window.use_keyed_state(ElementId::Name(id.clone()), cx, |_, _| false);
@@ -156,8 +155,7 @@ impl RenderOnce for SettingRow {
         div().flex().flex_col().child(head).when(is_open, |row| {
             row.child(
                 div()
-                    .pl(px(16. + inset))
-                    .pr_4()
+                    .px_4()
                     .pb(px(10.))
                     .flex()
                     .flex_col()
