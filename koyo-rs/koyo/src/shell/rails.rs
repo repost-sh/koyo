@@ -54,6 +54,7 @@ const LIGHTS_EASE: Duration = Duration::from_millis(160);
 fn lights_area(hover: impl Fn(&bool, &mut Window, &mut App) + 'static) -> gpui_kit::Stateful<Div> {
     drag_area("traffic-lights")
         .w(px(theme::TRAFFIC_LIGHTS_WIDTH))
+        .flex_shrink_0()
         .on_hover(hover)
 }
 
@@ -269,7 +270,7 @@ impl Shell {
         let buttons = self.panel_buttons((at, root), (RAIL_GLYPH, lit), true, cx);
         let row = self.carry(div(), cx).flex().items_center().gap_1();
         let row = row.children(buttons.into_iter().map(|(b, _)| b));
-        Some(super::top_rail::sliding(row))
+        Some(super::top_rail::sliding(row, None))
     }
 
     pub(super) fn status_rail(&self, shown: Shown, cx: &App) -> Div {

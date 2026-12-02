@@ -9,11 +9,11 @@
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::{
-    AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement as _, Stateful,
-    Styled as _, px,
+    AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Stateful, Styled as _, div, px,
 };
 
-use super::{rail_shape, rail_tab, single_page};
+use super::{GAP, least, rail_shape, rail_tab, single_page, sliding};
 use crate::model::{Front, Loose, SettingsTab};
 use crate::pane::close_button;
 use crate::shell::{
@@ -25,19 +25,23 @@ use crate::theme::Palette;
 /// The loose pages the space shown lists, as tabs in a list they're dragged along, each taking
 /// a page's tab let go on it; with none, the spot that takes the first while a page's tab is in
 /// hand, off the checkout's list, and nothing otherwise. A tab of the checkout's held over them
-/// is off its list.
-pub(super) fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Option<AnyElement> {
+/// is off its list. Either is in its own place on the rail, carried with the sidebar's space on
+/// a switch while each space has its own (`sliding`): the tabs' narrows as they do.
+pub(super) fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Option<Div> {
     let taking = shell.loose_taking_tab();
     let pages = shell.workspace.loose();
     if pages.is_empty() {
-        return taking.then(|| spot(shell, p, cx).into_any_element());
+        let spot = taking.then(|| spot(shell, p, cx))?;
+        return Some(sliding(shell.carry_loose(spot, cx), None));
     }
     let front = shell.workspace.front().and_then(Front::loose);
-    let tabs = (pages.into_iter().enumerate())
+    let tabs: Vec<_> = (pages.into_iter().enumerate())
         .map(|(at, page)| tab(shell, (at, page), (front == Some(at), taking), p, cx))
         .collect();
-    let list = (Axis::Horizontal, px(4.));
-    Some(loose_list(&shell.tab_hand, list, tabs, cx).into_any_element())
+    let narrowest = least(tabs.len());
+    let list = loose_list(&shell.tab_hand, (Axis::Horizontal, px(GAP)), tabs, cx);
+    let carried = div().min_w_0().flex().items_center().child(list);
+    Some(sliding(shell.carry_loose(carried, cx), Some(narrowest)))
 }
 
 /// The tab of the loose page `page`, in place `at`, lit while it's the tab shown (`active`), and

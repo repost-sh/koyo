@@ -6,6 +6,7 @@ use gpui_kit::{
 use crate::model::{Pane, PaneKind, SplitAxis, Tab};
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
+use crate::shell::top_rail::TAB_LEAST;
 use crate::test_support::{draw, drawn, pin, repo, select, shell_with, wheel};
 
 /// The checkout's tabs, each by its panes' ids, and the one shown.
@@ -94,16 +95,17 @@ fn sidebar_tabs_join_and_reorder_by_dragging(cx: &mut TestAppContext) {
     tabs_join_and_reorder(Tabs::Sidebar, cx);
 }
 
-/// However many tabs a checkout has, the top rail keeps each as wide as its title has it, none
-/// over the next, and keeps empty glass to move the window by: with more than it has room for,
-/// a wheel over them scrolls them along to the last and its + button, the pinned pages staying
-/// where they are, before them.
+/// However many tabs a checkout has, the top rail narrows them to fit, none over the next, down
+/// to half their widest, and past that a wheel over them scrolls them along to the last and its +
+/// button. The pinned pages stay where they are before them, the window's buttons before those,
+/// and the rail keeps empty glass to move the window by.
 #[gpui_kit::test]
-fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppContext) {
+fn the_rail_narrows_its_tabs_then_scrolls_them_along(cx: &mut TestAppContext) {
     let root = repo("tab-list-scrolling", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     pin(window, &shell, &["https://mail.example.com/"], cx);
+    let toggle = drawn(window, "toggle-sidebar", cx).expect("the sidebar's toggle");
     for count in [8, 40] {
         shell.update(cx, |shell, cx| {
             let shown = |shell: &Shell| shell.workspace.branch().map_or(0, |unit| unit.tabs().len());
@@ -118,6 +120,11 @@ fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppCo
             "with {count} tabs the rail keeps {:?} to move the window by",
             empty.size.width
         );
+        assert_eq!(
+            drawn(window, "toggle-sidebar", cx),
+            Some(toggle),
+            "with {count} tabs the sidebar's toggle moved"
+        );
         let strip = drawn(window, "rail-strip", cx).expect("the rail's strip");
         let pill = drawn(window, "rail-pinned", cx).expect("the pinned pages' pill");
         wheel(window, strip.center(), point(px(0.), px(-100_000.)), cx);
@@ -128,9 +135,14 @@ fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppCo
         );
         assert!(pill.right() <= strip.left(), "with {count} tabs the pill is under the strip");
         let tabs: Vec<_> = (0..count).map(|at| listed(window, at, cx)).collect();
-        let width = tabs[0].size.width;
+        for (at, tab) in tabs.iter().enumerate() {
+            assert!(
+                tab.size.width >= px(TAB_LEAST),
+                "with {count} tabs tab {at} is {:?} across",
+                tab.size.width
+            );
+        }
         for (at, pair) in tabs.windows(2).enumerate() {
-            assert_eq!(pair[1].size.width, width, "with {count} tabs tab {} narrowed", at + 1);
             assert!(
                 pair[0].right() <= pair[1].left(),
                 "with {count} tabs tab {at} ends at {:?}, past the next's start at {:?}",
@@ -143,6 +155,10 @@ fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppCo
             tabs[count - 1].right() <= button.left() && button.right() <= strip.right(),
             "with {count} tabs scrolled to their end, the + button at {button:?} isn't in the strip at {strip:?}"
         );
+        if count == 40 {
+            assert_eq!(tabs[0].size.width, px(TAB_LEAST), "they narrow to half their widest");
+            assert!(tabs[0].left() < strip.left(), "scrolled, the first is out of sight");
+        }
     }
 }
 

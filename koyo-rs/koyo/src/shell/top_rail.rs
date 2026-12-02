@@ -6,10 +6,10 @@
 //! switch the rail's pieces that are the space's move with the sidebar's space (`docs/layout.md`):
 //! the checkout's tabs, and the loose pages while each space has its own, each within its own
 //! place on the rail, so none runs over what stays put (`sliding`). Each tab is as wide as its
-//! title has it, up to a width of its own, and with more than the rail has room for, they scroll
-//! along it after the pinned pages, which stay in sight (`strip`). That's while **Tabs**
-//! puts the tabs on the top rail; with them in the sidebar there's no rail, and the sidebar lists
-//! them all (`sidebar/tab_rows.rs`).
+//! title has it, up to a width of its own; with more than the rail has room for, they narrow to
+//! half that, and past it they scroll along the rail after the pinned pages, which stay in sight
+//! (`strip`). That's while **Tabs** puts the tabs on the top rail; with them in the sidebar
+//! there's no rail, and the sidebar lists them all (`sidebar/tab_rows.rs`).
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -21,7 +21,7 @@ use gpui_kit::{
 
 use crate::chat::Sign;
 use crate::model::{BranchUnit, Front, Tab};
-use crate::pane::CLOSE;
+use crate::pane::{CLOSE, ROW_BUTTON};
 use crate::shell::{
     Shell, new_page_button, new_tab_button, row_shape, selectable, tab_area, tab_close_button,
     tab_list, tab_row,
@@ -30,6 +30,21 @@ use crate::theme::{self, Palette};
 
 mod pinned;
 mod unpinned;
+
+/// The widest a rail tab of a single page or of Settings is drawn.
+const TAB_MOST: f32 = 220.;
+/// The least a rail tab narrows to, with more tabs than the rail has room for: half the widest.
+/// Past that, they scroll along the rail.
+pub(crate) const TAB_LEAST: f32 = TAB_MOST / 2.;
+/// The room between two tabs of a list on the rail, and between the checkout's last and its +.
+const GAP: f32 = 4.;
+
+/// The least `count` tabs of a list on the rail take, each as narrow as it goes, with the room
+/// between.
+fn least(count: usize) -> f32 {
+    let count = count as f32;
+    count * TAB_LEAST + (count - 1.).max(0.) * GAP
+}
 
 /// The top rail's pages and tabs: the pinned pages in their pill, or the zone that says where one
 /// goes, which stays put, then the rest in a strip (`strip`). Right-clicked where nothing has a
@@ -43,8 +58,10 @@ pub fn pages_and_tabs(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 }
 
 /// The pages that are no checkout's (`pages`) and then the selected checkout's tabs (`tabs`), in
-/// a strip that narrows to fit between the pinned pages' pill and the empty glass after it: with
-/// more than it has room for, a wheel or a swipe scrolls them along it, none narrowing.
+/// a strip that narrows to fit between the pinned pages' pill and the empty glass after it: the
+/// tabs narrow with it to `TAB_LEAST`, and with more than that leaves room for, a wheel or a swipe
+/// scrolls them along it. What's in it is in it directly, each narrowing no further than it can
+/// show, so none runs over the next.
 fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
     let strip = (div().id("rail-strip"))
         .debug_selector(|| "rail-strip".to_owned())
@@ -52,9 +69,8 @@ fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
         .flex()
         .items_center()
         .gap_1()
-        .overflow_x_scroll()
-        .child(pages(shell, p, cx))
-        .child(tabs(shell, p, cx));
+        .overflow_x_scroll();
+    let strip = pages(strip, shell, p, cx).child(tabs(shell, p, cx));
     #[cfg(feature = "visual-check")]
     let strip = {
         use gpui_kit::base::ElementExt as _;
@@ -67,13 +83,15 @@ fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
 /// space's loose pages, or the spot that takes the first while a page's tab is in hand, and the
 /// Settings tab, while it's open, as tabs; their +, always there, which opens the launcher for a
 /// loose page only (`docs/layout.md`); and, while a checkout is selected, a hairline between them
-/// and its tabs. The loose pages move with the sidebar's space on a switch while each space lists
-/// its own; shared by every space, they stay put, as the pinned pages do.
-fn pages(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Div {
-    let loose = unpinned::tabs(shell, p, cx).map(|tabs| {
-        let tabs = shell.carry_loose(div().flex().items_center().child(tabs), cx);
-        sliding(tabs)
-    });
+/// and its tabs, each put in `strip`. The loose pages move with the sidebar's space on a switch
+/// while each space lists its own; shared by every space, they stay put, as the pinned pages do.
+fn pages(
+    strip: Stateful<Div>,
+    shell: &Shell,
+    p: Palette,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    let loose = unpinned::tabs(shell, p, cx);
     let settings = unpinned::settings_tab(shell, p, cx);
     let new_page = (new_page_button("rail-new-page", cx).small())
         .debug_selector(|| "rail-new-page".to_owned());
@@ -82,7 +100,7 @@ fn pages(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Div {
             .debug_selector(|| "rail-separator".to_owned())
             .bg(p.muted.opacity(0.35))
     });
-    (div().flex_shrink_0().h_full().flex().items_center().gap_1())
+    strip
         .children(loose)
         .children(settings)
         .child(new_page)
@@ -92,7 +110,8 @@ fn pages(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Div {
 /// The selected checkout's tabs, in the top rail after the pages that are no checkout's, and the
 /// new-tab button after them: each picked, kept, closed and dragged along the list as the person
 /// likes, lit while it's the tab shown, rather than a pinned or a loose page. The button opens a
-/// tab of the checkout, whichever page shows. They move with the sidebar's space on a switch, as
+/// tab of the checkout, whichever page shows; small, it's `ROW_BUTTON` across, which the place
+/// they're in keeps room for as they narrow. They move with the sidebar's space on a switch, as
 /// the space's branch is theirs.
 fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
     let workspace = &shell.workspace;
@@ -121,14 +140,16 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
                 single_page(row, (face.icon(13.), face.label()), sign, close)
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let narrowest = branch.map(|_| least(rows.len()) + GAP + ROW_BUTTON);
     let list = ((project_index, branch_index), Axis::Horizontal);
     let tabs = (shell.carry(div(), cx))
+        .min_w_0()
         .h_full()
         .flex()
         .items_center()
-        .gap_1()
-        .child(tab_list(&shell.tab_hand, list, rows, px(4.), p, cx))
+        .gap(px(GAP))
+        .child(tab_list(&shell.tab_hand, list, rows, px(GAP), p, cx))
         .when(branch.is_some(), |tabs| {
             let select = cx.listener(move |this, _, _, cx| {
                 this.workspace.select_branch(project_index, branch_index);
@@ -141,7 +162,7 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
                     .on_mouse_down(MouseButton::Left, select),
             )
         });
-    sliding(tabs)
+    sliding(tabs, narrowest)
 }
 
 /// A tab's sign where its row shows it: after a single pane's icon (the first), or one for
@@ -165,39 +186,48 @@ fn signs(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> (Option<Div>, Op
 }
 
 /// `piece`, the space's own on the top rail, carried with the sidebar's space on a switch
-/// (`Shell::carry`) inside its own place on the rail, as tall as the rail and as wide as it: the
-/// place stays put and clips it, so sliding out and in it never runs over what stays beside it,
-/// the pinned pages, the pages' + and the window's buttons (`docs/layout.md`, Motion). It never
-/// narrows, as clipping, it would to nothing.
-pub(super) fn sliding(piece: impl IntoElement) -> Div {
-    (div().flex_shrink_0().h_full())
+/// (`Shell::carry`) inside its own place on the rail, as tall as the rail: the place stays put and
+/// clips it, so sliding out and in it never runs over what stays beside it,
+/// the pinned pages, the pages' + and the window's buttons (`docs/layout.md`, Motion). A place
+/// that clips would narrow to nothing, so it narrows to `least` when it's given, as far as the
+/// tabs in it narrow, and not at all otherwise.
+pub(super) fn sliding(piece: impl IntoElement, least: Option<f32>) -> Div {
+    let place = match least {
+        Some(least) => div().min_w(px(least)),
+        None => div().flex_shrink_0(),
+    };
+    (place.h_full())
         .flex()
         .items_center()
         .overflow_hidden()
         .child(piece)
 }
 
-/// A tab in the top rail, a checkout's or a loose page's: a row 28 high, its text muted unless
-/// it's `active`.
+/// A tab in the top rail, a checkout's, a loose page's or Settings', shaped as `rail_shape` has
+/// it, its text muted unless it's `active`.
 fn rail_tab(id: impl Into<ElementId>, active: bool, p: Palette) -> Stateful<Div> {
     selectable(rail_shape(id), active, (p.selected, p.hover))
         .when(!active, |tab| tab.text_color(p.muted))
 }
 
-/// A tab's shape in the top rail, without what the pointer does to it: a row 28 high.
+/// A tab's shape in the top rail, without what the pointer does to it: a row 28 high that
+/// narrows to `TAB_LEAST` to fit beside the others.
 fn rail_shape(id: impl Into<ElementId>) -> Stateful<Div> {
-    row_shape(id).h(px(28.)).overflow_hidden()
+    (row_shape(id).h(px(28.)))
+        .flex_shrink(1.)
+        .min_w(px(TAB_LEAST))
+        .overflow_hidden()
 }
 
-/// What a rail tab of a single page or of Settings shows, at most 220 wide: its `icon`, `sign`
-/// when there's one, its `title` and `close`.
+/// What a rail tab of a single page or of Settings shows, at most `TAB_MOST` wide: its `icon`,
+/// `sign` when there's one, its `title` and `close`.
 fn single_page(
     tab: Stateful<Div>,
     (icon, title): (AnyElement, Div),
     sign: Option<Div>,
     close: Stateful<Div>,
 ) -> Stateful<Div> {
-    tab.max_w(px(220.))
+    tab.max_w(px(TAB_MOST))
         .pl_2()
         .pr_1()
         .child(icon)

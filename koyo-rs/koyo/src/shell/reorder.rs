@@ -260,6 +260,7 @@ impl Element for Reorder {
                 flex_direction: FlexDirection::Row,
                 align_items: Some(AlignItems::Center),
                 gap: size(gap, px(0.).into()),
+                min_size: size(px(0.).into(), Length::Auto),
                 size: size(Length::Auto, relative(1.).into()),
                 ..Style::default()
             },
