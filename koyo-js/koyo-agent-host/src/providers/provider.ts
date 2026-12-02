@@ -50,10 +50,10 @@ export const NO_CAPABILITIES: Capabilities = {
 };
 
 /**
- * What a provider reports for `providers.status`; the host adds its `capabilities`, and how
- * its chats run in its own CLI.
+ * What a provider reports for `providers.status`; the host adds how its chats run in Koyo's
+ * chat view and in its own CLI.
  */
-export type ProviderReport = Omit<ProviderStatus, "capabilities" | "cli" | "instructions">;
+export type ProviderReport = Omit<ProviderStatus, "chatView" | "cli">;
 
 type ReportBase = Pick<ProviderReport, "provider" | "name" | "state">;
 type ReportOptional = Partial<Omit<ProviderReport, keyof ReportBase>>;
@@ -133,6 +133,7 @@ export const DEFAULT_CONFIG: Config = {
   antigravityPath: null,
   antigravityProfile: null,
   geminiPath: null,
+  opencodePath: null,
   defaultMode: null,
   koyoTools: null,
   progress: false,
@@ -317,14 +318,14 @@ export interface ProviderSession {
   readonly close: () => Promise<void>;
 }
 
-export interface Provider {
-  readonly id: ProviderId;
+/**
+ * A provider's chats in Koyo's chat view, which the host runs turn by turn: what they support,
+ * and the sessions, rewinds and titles the host asks of the provider for them.
+ */
+export interface ChatView {
   readonly capabilities: Capabilities;
   /** Whether the host mints a conversation id before the first turn; false when the agent does. */
   readonly clientMintsSessionId: boolean;
-  /** Takes Koyo's settings, each time they change. */
-  readonly setConfig: (config: Config) => void;
-  readonly status: (refresh: boolean) => Promise<ProviderReport>;
   /**
    * What the provider offers in `cwd`; its default mode and model are the provider's own
    * settings'. Without `commands` it doesn't start the provider to learn the folder's.
@@ -361,6 +362,19 @@ export interface Provider {
    * as the provider follows them; `null` when it adds none.
    */
   readonly instructions: () => string | null;
+}
+
+/**
+ * An agent Koyo runs chats on: its chats run in Koyo's chat view (`chatView`), in its own CLI
+ * in one of Koyo's terminals (`cli`), or either, as the person sets.
+ */
+export interface Provider {
+  readonly id: ProviderId;
+  /** Takes Koyo's settings, each time they change. */
+  readonly setConfig: (config: Config) => void;
+  readonly status: (refresh: boolean) => Promise<ProviderReport>;
+  /** Its chats in Koyo's chat view; `null` for a provider whose chats run in its own CLI only. */
+  readonly chatView: ChatView | null;
   /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
   readonly cli?: ProviderCli;
 }
@@ -371,20 +385,22 @@ export function noProvider(id: ProviderId | null): HostError {
   return new HostError("provider_unavailable", `Koyo has no provider${named}.`);
 }
 
-/** The provider of a thread whose provider this host doesn't have: every turn fails. */
-export function missingProvider(id: ProviderId): Provider {
-  const refusal = noProvider(id);
+/**
+ * The error returned when a chat in Koyo's chat view is asked of provider `id`, whose chats run
+ * in its own CLI only.
+ */
+export function noChatView(id: ProviderId): HostError {
+  return new HostError(
+    "provider_unavailable",
+    `\`${id}\` runs its chats in its own CLI only, in one of Koyo's terminals.`,
+  );
+}
+
+/** A chat view of which everything asked fails with `refusal`. */
+export function refusingChatView(refusal: HostError): ChatView {
   return {
-    id,
     capabilities: NO_CAPABILITIES,
     clientMintsSessionId: false,
-    setConfig: () => {},
-    status: async () => await Promise.resolve(providerReport({
-      provider: id,
-      name: id,
-      state: "missing",
-      message: refusal.message,
-    })),
     catalog: async () => await Promise.reject(refusal),
     open: () => {
       throw refusal;

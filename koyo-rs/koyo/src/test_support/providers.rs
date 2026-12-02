@@ -2,7 +2,9 @@
 
 use gpui_kit::App;
 use koyo_agent::protocol::cli::CliStatus;
-use koyo_agent::protocol::methods::{ProviderCapabilities, ProviderState, ProviderStatus};
+use koyo_agent::protocol::methods::{
+    ChatViewStatus, ProviderCapabilities, ProviderState, ProviderStatus,
+};
 
 use crate::providers::{self, KnownProvider};
 
@@ -17,11 +19,13 @@ pub fn said(provider: KnownProvider, cli: Option<CliStatus>) -> ProviderStatus {
         version: None,
         account: None,
         message: None,
-        capabilities: ProviderCapabilities::all(),
         auth_method: None,
         install_command: None,
         sign_in_command: None,
-        instructions: None,
+        chat_view: provider.has_chat_view().then(|| ChatViewStatus {
+            capabilities: ProviderCapabilities::all(),
+            instructions: None,
+        }),
         cli,
     }
 }
@@ -35,15 +39,20 @@ pub fn cli_said(program: &str) -> CliStatus {
         setup: None,
         instructions: None,
         marks_title: false,
+        takes_choices: true,
     }
 }
 
 /// The host says Claude Code and Antigravity are ready, each with a CLI of its own, and says
 /// nothing of Gemini CLI.
+#[cfg(test)]
 pub fn two_agents(cx: &mut App) {
-    let said = vec![
-        said(KnownProvider::Claude, Some(cli_said("/bin/claude"))),
-        said(KnownProvider::Antigravity, Some(cli_said("/bin/agy"))),
-    ];
-    providers::statuses_heard(said, cx);
+    agents(&[(KnownProvider::Claude, "/bin/claude"), (KnownProvider::Antigravity, "/bin/agy")], cx);
+}
+
+/// The host says each of `clis` is ready, its chats able to run in its own CLI at the program
+/// named with it, and says nothing of the others.
+pub fn agents(clis: &[(KnownProvider, &str)], cx: &mut App) {
+    let said = (clis.iter()).map(|(provider, program)| said(*provider, Some(cli_said(program))));
+    providers::statuses_heard(said.collect(), cx);
 }

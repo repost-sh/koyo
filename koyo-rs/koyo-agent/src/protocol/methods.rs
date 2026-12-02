@@ -10,8 +10,8 @@ use super::cli::{
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
 pub use super::providers::{
-    Account, AntigravityAuthMethod, AntigravityProfileConfig, Config, ProviderCapabilities,
-    ProviderState, ProviderStatus,
+    Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Config,
+    ProviderCapabilities, ProviderState, ProviderStatus,
 };
 use super::requests::{Request, Response};
 

@@ -22,10 +22,11 @@ pub(super) fn status_of<'a>(statuses: &'a [ProviderStatus], provider: &str) -> O
     statuses.iter().find(|status| status.provider == provider)
 }
 
-/// Capabilities reported for `provider` inside `statuses`, defaulting to all before status arrives.
+/// Capabilities reported for `provider`'s chats in Koyo's chat view inside `statuses`,
+/// defaulting to all before status arrives.
 pub(super) fn capabilities_in(statuses: &[ProviderStatus], provider: &str) -> ProviderCapabilities {
-    status_of(statuses, provider)
-        .map_or_else(ProviderCapabilities::all, |status| status.capabilities)
+    (status_of(statuses, provider).and_then(|status| status.chat_view.as_ref()))
+        .map_or_else(ProviderCapabilities::all, |chat_view| chat_view.capabilities)
 }
 
 impl Chats {
@@ -72,8 +73,8 @@ impl Chats {
         held
     }
 
-    /// Returns `(provider, catalog)` for every ready, enabled provider in display order,
-    /// fetching only catalogs that aren't already warm.
+    /// Returns `(provider, catalog)` for every ready, enabled provider with Koyo's chat view in
+    /// display order, fetching only catalogs that aren't already warm.
     pub(super) fn ready_catalogs(
         &mut self,
         cwd: &Path,
@@ -84,7 +85,9 @@ impl Chats {
             .providers
             .read(cx)
             .iter()
-            .filter(|status| providers::offered(status, gemini_enabled))
+            .filter(|status| {
+                status.chat_view.is_some() && providers::offered(status, gemini_enabled)
+            })
             .map(|status| status.provider.clone())
             .collect();
         ready.sort_by_key(|id| providers::display_rank(id));

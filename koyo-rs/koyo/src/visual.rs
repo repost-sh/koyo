@@ -30,6 +30,10 @@ use crate::projects::read_worktrees;
 use crate::shell::Shell;
 use crate::theme::UseLightTheme;
 
+mod host;
+
+pub use host::stop_host;
+
 pub type Result<T> = std::result::Result<T, String>;
 
 /// The longest a wait parks before it looks again, well under the scheduler's limit.

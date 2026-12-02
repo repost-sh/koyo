@@ -7,7 +7,14 @@ import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { CliChatId, newId } from "../src/protocol/ids";
 import { FakeProvider } from "../src/providers/fake";
-import { type Config, DEFAULT_CONFIG, missingProvider } from "../src/providers/provider";
+import {
+  type Config,
+  DEFAULT_CONFIG,
+  noProvider,
+  type Provider,
+  providerReport,
+  refusingChatView,
+} from "../src/providers/provider";
 import { serve } from "../src/server/server";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
@@ -210,7 +217,16 @@ describe("starting a chat's CLI", () => {
 describe("a provider with no CLI of its own", () => {
   test("starts no chat in one: its chats run in Koyo's chat view", async () => {
     const store = Store.open(":memory:");
-    const gemini = missingProvider("gemini");
+    const gemini: Provider = {
+      id: "gemini",
+      setConfig: () => {},
+      status: async () => await Promise.resolve(providerReport({
+        provider: "gemini",
+        name: "Gemini CLI",
+        state: "ready",
+      })),
+      chatView: refusingChatView(noProvider("gemini")),
+    };
     const cli = new CliChats({
       store,
       threads: { provider: () => gemini, configured: true, tell: ignore },
@@ -365,7 +381,11 @@ describe("a provider's status", () => {
   test("says how its chats run in its own CLI", async () => {
     const { client } = await started(scratch());
     expect(await ask(client, "providers.status", { refresh: false })).toMatchObject([
-      { provider: "fake", instructions: null, cli: { program: "/bin/sh", setup: null } },
+      {
+        provider: "fake",
+        chatView: { instructions: null },
+        cli: { program: "/bin/sh", setup: null },
+      },
     ]);
   });
 });

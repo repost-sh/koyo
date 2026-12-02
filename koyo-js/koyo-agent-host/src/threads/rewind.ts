@@ -5,7 +5,7 @@ import type { RunId } from "../protocol/ids";
 import type { FilesBack } from "../protocol/methods";
 import type { Prompt, Thread } from "../protocol/model";
 import { HostError } from "../protocol/wire";
-import type { Provider } from "../providers/provider";
+import type { ChatView } from "../providers/provider";
 import type { ThreadActor } from "./actor";
 import { moved } from "./records";
 
@@ -25,7 +25,7 @@ interface Going {
  */
 export async function rewind(
   actor: ThreadActor,
-  provider: Provider,
+  provider: ChatView,
   runId: RunId,
   { restoreFiles, othersAtWork, now }: Going,
 ): Promise<Prompt> {
@@ -64,7 +64,7 @@ export async function rewind(
 /** What going back to before run `runId` could do to the files, changing none of them. */
 export async function filesBack(
   actor: ThreadActor,
-  provider: Provider,
+  provider: ChatView,
   runId: RunId,
   othersAtWork: () => boolean,
 ): Promise<FilesBack | null> {
@@ -91,7 +91,7 @@ export async function filesBack(
 /** Puts the files back as they were before run `runId`, if that's still safe. */
 async function putFilesBack(
   actor: ThreadActor,
-  provider: Provider,
+  provider: ChatView,
   runId: RunId,
   othersAtWork: () => boolean,
 ): Promise<void> {

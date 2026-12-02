@@ -6,7 +6,8 @@ use gpui_kit::{AppContext as _, Entity, KeyUpEvent, Keystroke, PlatformInput, Te
 use koyo_agent::protocol::events::Changed;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{
-    Catalog, Model, ProviderCapabilities, ProviderState, ProviderStatus, UpdateParams,
+    Catalog, ChatViewStatus, Model, ProviderCapabilities, ProviderState, ProviderStatus,
+    UpdateParams,
 };
 use koyo_agent::protocol::model::{Effort, Mode, Thread};
 use koyo_agent::protocol::requests::{Questions, RequestPayload, RequestStatus};
@@ -69,11 +70,10 @@ fn provider_status(
         version: None,
         account: None,
         message: None,
-        capabilities,
         auth_method: None,
         install_command: None,
         sign_in_command: None,
-        instructions: None,
+        chat_view: Some(ChatViewStatus { capabilities, instructions: None }),
         cli: None,
     }
 }

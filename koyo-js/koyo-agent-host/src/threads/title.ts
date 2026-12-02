@@ -1,5 +1,5 @@
 import { log } from "../log";
-import type { Provider } from "../providers/provider";
+import type { ChatView } from "../providers/provider";
 import type { ThreadState } from "./state";
 
 /**
@@ -7,7 +7,7 @@ import type { ThreadState } from "./state";
  * the title, by what `step` runs.
  */
 export function askForTitle(
-  provider: Provider,
+  provider: ChatView,
   state: ThreadState,
   prompt: string,
   step: (write: () => void) => void,

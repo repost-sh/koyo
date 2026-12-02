@@ -13,6 +13,7 @@
         "gcpLocation": null
       },
       "geminiPath": null,
+      "opencodePath": null,
       "defaultMode": "accept_edits",
       "koyoTools": "/Applications/Koyo.app/Contents/MacOS/koyo",
       "progress": true,

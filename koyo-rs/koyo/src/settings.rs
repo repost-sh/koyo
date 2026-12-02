@@ -177,7 +177,7 @@ pub struct Settings {
     pub chat_effort: koyo_agent::protocol::model::Effort,
     /// What a new chat may do without asking; with none, what Claude's own settings say.
     pub chat_mode: Option<koyo_agent::protocol::model::Mode>,
-    /// Which provider new chats start on (`"claude"`, `"antigravity"`, `"gemini"`).
+    /// Which provider new chats start on (`"claude"`, `"antigravity"`, `"gemini"`, `"opencode"`).
     pub default_chat_provider: String,
     /// Where the `claude` program is; with none, it's looked for.
     pub claude_path: Option<String>,
@@ -189,6 +189,8 @@ pub struct Settings {
     pub gemini_path: Option<String>,
     /// Whether the Enterprise / API-key Gemini CLI provider is shown in the model menu.
     pub gemini_enabled: bool,
+    /// Where the `opencode` program is; with none, it's looked for.
+    pub opencode_path: Option<String>,
     /// How each provider's chats run in its own CLI, by provider; one not named runs its
     /// chats in Koyo's chat view.
     pub chat_clis: std::collections::BTreeMap<String, ChatCli>,
@@ -316,6 +318,7 @@ impl Default for Settings {
             antigravity_path: None,
             antigravity_auth_method: None,
             gemini_path: None,
+            opencode_path: None,
             gemini_enabled: false,
             chat_clis: std::collections::BTreeMap::new(),
             koyo_tools: true,

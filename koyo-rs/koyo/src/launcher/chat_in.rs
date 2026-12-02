@@ -28,8 +28,8 @@ impl ChatIn {
 }
 
 /// The places a new chat can open, in the order the settings list the agents: each agent
-/// the host says is ready, and the person has on, in Koyo's chat view, then in its own CLI
-/// if its chats run in one. Nowhere before the host said how its providers stand.
+/// the host says is ready, and the person has on, in Koyo's chat view if it has one, then in
+/// its own CLI if its chats run in one. Nowhere before the host said how its providers stand.
 pub fn places(cx: &App) -> Vec<ChatIn> {
     let gemini = settings::get(cx).gemini_enabled;
     let mut places = Vec::new();
@@ -39,7 +39,9 @@ pub fn places(cx: &App) -> Vec<ChatIn> {
         let Some(status) = offered else {
             continue;
         };
-        places.push(ChatIn { provider, runs_in: Harness::Koyo });
+        if status.chat_view.is_some() {
+            places.push(ChatIn { provider, runs_in: Harness::Koyo });
+        }
         if status.cli.is_some() {
             places.push(ChatIn { provider, runs_in: Harness::Cli });
         }
@@ -51,8 +53,7 @@ pub fn places(cx: &App) -> Vec<ChatIn> {
 /// isn't one of Koyo's own.
 pub fn current(cx: &App) -> Option<ChatIn> {
     let settings = settings::get(cx);
-    let provider = (KnownProvider::ALL.into_iter())
-        .find(|provider| provider.id() == settings.default_chat_provider)?;
+    let provider = KnownProvider::of(&settings.default_chat_provider)?;
     Some(ChatIn { provider, runs_in: settings.new_chats_run_in() })
 }
 

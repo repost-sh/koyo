@@ -1,12 +1,12 @@
 import type { AccountLimits, Thread, ThreadSummary } from "../protocol/model";
-import type { Config, Provider } from "../providers/provider";
+import type { ChatView, Config } from "../providers/provider";
 import type { Store } from "../store/store";
 import type { ThreadActor } from "./actor";
 
 export interface Context {
   readonly store: Store;
-  /** The provider the thread's agent runs on. */
-  readonly provider: Provider;
+  /** The chat view of the provider the thread's agent runs on. */
+  readonly chatView: ChatView;
   /** Koyo's settings for the agents, as they are now. */
   readonly config: () => Config;
   /** The folder the messages' attachments are in. */

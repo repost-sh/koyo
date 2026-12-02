@@ -58,14 +58,6 @@ export function claudeFiles(folder: string): ClaudeFiles {
 }
 
 /**
- * What Koyo adds to Claude Code's own instructions while its instructions are on: how to use
- * Koyo's tools, so nothing while the chat has none. Koyo's Markdown view isn't the CLI's.
- */
-export function claudeInstructions(config: Config): string | null {
-  return config.koyoTools === null ? null : KOYO_TOOLS_PROMPT;
-}
-
-/**
  * The arguments a chat's Claude Code starts with, in `conversation` if it's in one. Koyo's
  * come first and the person's last, so theirs win where the CLI takes one value. What the
  * person asked as they opened the chat, `ask`, comes after them all as its first message,

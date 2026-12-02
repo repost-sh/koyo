@@ -10,11 +10,13 @@ import {
 } from "../protocol/model";
 import { eventLine, HostError } from "../protocol/wire";
 import {
+  type ChatView,
   type Config,
   DEFAULT_CONFIG,
-  missingProvider,
+  noChatView,
   noProvider,
   type Provider,
+  refusingChatView,
 } from "../providers/provider";
 import type { Store } from "../store/store";
 import { ThreadActor } from "./actor";
@@ -134,8 +136,20 @@ export class Threads {
       this.#actors.get(thread.id)?.summary() ?? stored(store, thread));
   }
 
+  /**
+   * Provider `id`, or the host's first for `null`, with its chat view; refuses one whose chats
+   * run in its own CLI only.
+   */
+  hosted(id: ProviderId | null): { readonly id: ProviderId; readonly chatView: ChatView } {
+    const { id: found, chatView } = this.provider(id);
+    if (chatView === null) {
+      throw noChatView(found);
+    }
+    return { id: found, chatView };
+  }
+
   create(params: Params<"threads.create">): Thread {
-    const { id } = this.provider(params.provider);
+    const { id } = this.hosted(params.provider);
     const thread = newThread(params, id, this.#options.now());
     const actor = ThreadActor.create(this.#context(thread), thread);
     this.#actors.set(thread.id, actor);
@@ -181,7 +195,7 @@ export class Threads {
     const actor = this.actor(id);
     const othersAtWork = (): boolean => this.#othersAtWork(actor);
     try {
-      return await filesBack(actor, this.#providerOf(actor.thread), runId, othersAtWork);
+      return await filesBack(actor, this.#chatViewOf(actor.thread), runId, othersAtWork);
     } catch (error) {
       log.warn("Couldn't find out what going back would do to the files", error);
       return null;
@@ -194,7 +208,7 @@ export class Threads {
    */
   async rewind(id: ThreadId, runId: RunId, restoreFiles: boolean): Promise<Prompt> {
     const actor = this.actor(id);
-    const prompt = await rewind(actor, this.#providerOf(actor.thread), runId, {
+    const prompt = await rewind(actor, this.#chatViewOf(actor.thread), runId, {
       restoreFiles,
       othersAtWork: () => this.#othersAtWork(actor),
       now: () => this.#options.now(),
@@ -234,14 +248,21 @@ export class Threads {
     }));
   }
 
-  #providerOf(thread: Thread): Provider {
-    return this.#providers.get(thread.provider) ?? missingProvider(thread.provider);
+  /**
+   * The chat view of the thread's provider; one that refuses every turn, saying why, when this
+   * host doesn't have the provider or has it without a chat view.
+   */
+  #chatViewOf(thread: Thread): ChatView {
+    const provider = this.#providers.get(thread.provider);
+    return provider === undefined
+      ? refusingChatView(noProvider(thread.provider))
+      : provider.chatView ?? refusingChatView(noChatView(provider.id));
   }
 
   #context(thread: Thread): Context {
     return {
       store: this.#options.store,
-      provider: this.#providerOf(thread),
+      chatView: this.#chatViewOf(thread),
       config: () => this.config,
       attachments: this.#options.attachments,
       now: this.#options.now,

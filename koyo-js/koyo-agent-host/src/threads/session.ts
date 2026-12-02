@@ -1,10 +1,10 @@
 import { errorMessage, log } from "../log";
 import type { Plan, RequestPayload, Thread } from "../protocol/model";
 import type {
+  ChatView,
   Config,
   DriverEvent,
   PlanAnswer,
-  Provider,
   ProviderSession,
   SessionChange,
   SessionSink,
@@ -65,7 +65,7 @@ interface Session {
 }
 
 export class SessionSlot {
-  readonly #provider: Provider;
+  readonly #provider: ChatView;
   /** Runs work as a step of its own, after the one running. */
   readonly #later: (work: () => void) => void;
   readonly #reports: Reports;
@@ -77,7 +77,7 @@ export class SessionSlot {
   readonly #busy: () => boolean;
 
   constructor(
-    provider: Provider,
+    provider: ChatView,
     later: (work: () => void) => void,
     reports: Reports,
     busy: () => boolean,

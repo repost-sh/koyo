@@ -8,6 +8,7 @@ import { FAKE_CLI, fakeLaunch, fakeReport } from "./fake-cli";
 import {
   ALL_CAPABILITIES,
   type Capabilities,
+  type ChatView,
   type Config,
   type DriverEvent,
   type FileChanges,
@@ -36,7 +37,9 @@ export interface FakeOptions {
   readonly onStart?: OnStart;
 }
 
-export class FakeProvider implements Provider {
+export class FakeProvider implements Provider, ChatView {
+  /** Its chats run in Koyo's chat view, which it runs itself. */
+  readonly chatView: ChatView = this;
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
   readonly clientMintsSessionId: boolean;
@@ -148,6 +151,7 @@ export class FakeProvider implements Provider {
         setup: null,
         instructions: null,
         marksTitle: false,
+        takesChoices: true,
       }),
     launch: async (chat) => {
       if (this.refuseLaunch !== undefined) {

@@ -1,5 +1,5 @@
 import type { Mode } from "../../protocol/model";
-import type { TurnInput } from "../provider";
+import type { Config, TurnInput } from "../provider";
 
 /**
  * What an agent's system prompt is told of Koyo: the files a reply names are links,
@@ -28,6 +28,14 @@ export const KOYO_TOOLS_PROMPT =
   + "- A server, an app or a command the person asks you to run: mcp__koyo__terminal_open with a "
   + "`name` and the `command`, then mcp__koyo__terminal_wait and mcp__koyo__terminal_read, not "
   + "Bash in the background. Bash stays for your own short commands.";
+
+/**
+ * What Koyo adds to a provider's own CLI's instructions while Koyo's tools are on: how to use
+ * them, so nothing while the chat has none. Koyo's Markdown view isn't the CLI's.
+ */
+export function koyoCliInstructions(config: Config): string | null {
+  return config.koyoTools === null ? null : KOYO_TOOLS_PROMPT;
+}
 
 /** Joins Koyo's base prompt, optional Koyo-tools instructions, and any provider extras. */
 export function koyoSystemPrompt(

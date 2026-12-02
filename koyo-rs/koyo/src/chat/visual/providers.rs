@@ -11,7 +11,7 @@ use gpui_kit::{
     Window, div, hsla, px, size,
 };
 use koyo_agent::protocol::methods::{
-    Catalog, Model, ProviderCapabilities, ProviderState, ProviderStatus,
+    Catalog, ChatViewStatus, Model, ProviderCapabilities, ProviderState, ProviderStatus,
 };
 use koyo_agent::protocol::model::Effort;
 
@@ -79,11 +79,10 @@ fn status(provider: &str, name: &str, capabilities: ProviderCapabilities) -> Pro
         version: Some("1.5.19".into()),
         account: None,
         message: None,
-        capabilities,
         auth_method: None,
         install_command: None,
         sign_in_command: None,
-        instructions: None,
+        chat_view: Some(ChatViewStatus { capabilities, instructions: None }),
         cli: None,
     }
 }

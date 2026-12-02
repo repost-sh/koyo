@@ -45,6 +45,7 @@ pub fn provider_path(settings: &Settings, provider: KnownProvider) -> Option<&st
         KnownProvider::Claude => settings.claude_path.as_deref(),
         KnownProvider::Antigravity => settings.antigravity_path.as_deref(),
         KnownProvider::Gemini => settings.gemini_path.as_deref(),
+        KnownProvider::Opencode => settings.opencode_path.as_deref(),
     }
 }
 
@@ -54,6 +55,7 @@ pub fn provider_path_mut(settings: &mut Settings, provider: KnownProvider) -> &m
         KnownProvider::Claude => &mut settings.claude_path,
         KnownProvider::Antigravity => &mut settings.antigravity_path,
         KnownProvider::Gemini => &mut settings.gemini_path,
+        KnownProvider::Opencode => &mut settings.opencode_path,
     }
 }
 

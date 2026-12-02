@@ -60,7 +60,7 @@ fn koyo(cx: &App) -> SettingsSection {
         .flat_map(|provider| {
             let name = provider.display_name();
             let status = providers::status(provider.id(), cx);
-            let hosted = status.and_then(|status| status.instructions.clone());
+            let hosted = status.and_then(|status| status.chat_view.as_ref()?.instructions.clone());
             let in_cli = status.and_then(|status| status.cli.as_ref()?.instructions.clone());
             [
                 words(format!("In Koyo's chat on {name}"), hosted),

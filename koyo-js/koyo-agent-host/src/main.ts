@@ -6,6 +6,7 @@ import { AntigravityProvider } from "./providers/antigravity/provider";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
 import { GeminiCliProvider } from "./providers/gemini/provider";
+import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
 import { type Env, loginEnvironment } from "./providers/shared/environment";
 
@@ -52,6 +53,7 @@ const providers: Provider[] = fake
       new ClaudeProvider({ environment }),
       new AntigravityProvider({ environment }),
       new GeminiCliProvider({ environment }),
+      new OpencodeProvider({ environment }),
     ];
 await run({
   root: given.dir,

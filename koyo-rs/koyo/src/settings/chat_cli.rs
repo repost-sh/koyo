@@ -87,8 +87,13 @@ pub fn write_cli_text(
 
 impl Settings {
     /// Where a new chat runs: where the person's provider has its chats run, in Koyo's chat
-    /// view unless they chose its CLI.
+    /// view unless they chose its CLI, and in its CLI for a provider without a chat view,
+    /// whatever was chosen.
     pub fn new_chats_run_in(&self) -> Harness {
+        let provider = KnownProvider::of(&self.default_chat_provider);
+        if provider.is_some_and(|provider| !provider.has_chat_view()) {
+            return Harness::Cli;
+        }
         let chat = self.chat_clis.get(&self.default_chat_provider);
         chat.map_or(Harness::Koyo, |chat| chat.runs_in)
     }
@@ -310,6 +315,23 @@ mod tests {
 
         cx.update(|cx| cx.dispatch_action(&ClearCliArguments(claude)));
         assert!(kept(cx).cli.arguments.is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn a_provider_without_a_chat_view_runs_its_chats_in_its_own_cli(cx: &mut TestAppContext) {
+        cx.update(init_settings);
+        let opencode = KnownProvider::Opencode;
+        let run_in = |cx: &mut TestAppContext| cx.read(|cx| settings::get(cx).new_chats_run_in());
+        cx.update(|cx| {
+            settings::update(cx, |settings| {
+                opencode.id().clone_into(&mut settings.default_chat_provider);
+            });
+        });
+        assert_eq!(run_in(cx), Harness::Cli, "as it comes");
+        cx.update(|cx| {
+            settings::update(cx, |settings| settings.chat_cli_mut(opencode).runs_in = Harness::Koyo);
+        });
+        assert_eq!(run_in(cx), Harness::Cli, "whatever was chosen");
     }
 
     fn strings(words: &[&str]) -> Vec<String> {

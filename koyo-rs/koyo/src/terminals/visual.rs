@@ -23,6 +23,7 @@ mod control;
 mod delete;
 mod drive;
 mod links;
+pub mod opencode;
 mod panel;
 mod paste;
 mod stop;
@@ -55,6 +56,20 @@ pub fn run() -> ExitCode {
 }
 
 fn draw() -> Result<Vec<String>> {
+    let term = own_daemon()?;
+    let repo = scratch_repository(OUT, "A scratch repository for the terminal check.\n")?;
+    let mut drawn = Drawn::open_in(OUT)?;
+    select_repository(&mut drawn, &repo)?;
+    let mut said = Vec::new();
+    let found = run_shell(&mut drawn, &mut said);
+    stop_own_daemon(&mut drawn, term, &mut said);
+    found.map(|()| said)
+}
+
+/// The folder of the check's own terminal daemon, emptied so no earlier run's terminals come
+/// back: in the data folder `KOYO_DATA_DIR` names, which has to be in the checkout, so the
+/// check's daemon stays out of the app's.
+fn own_daemon() -> Result<PathBuf> {
     let data = std::env::var_os("KOYO_DATA_DIR")
         .map(PathBuf::from)
         .ok_or("set KOYO_DATA_DIR, so the check's daemon stays out of the app's")?;
@@ -63,22 +78,12 @@ fn draw() -> Result<Vec<String>> {
     }
     let term = data.join("term");
     let _ = std::fs::remove_dir_all(&term);
-    let repo = scratch_repository()?;
-    let mut drawn = Drawn::open_in(OUT)?;
+    Ok(term)
+}
+
+/// Stops the check's own daemon, in `term`, and waits until it's gone.
+fn stop_own_daemon(drawn: &mut Drawn, term: PathBuf, said: &mut Vec<String>) {
     let shell = drawn.shell.clone();
-    let selected = drawn.cx.update(|cx| {
-        shell.update(cx, |shell, cx| {
-            let project = shell.workspace.add_project(repo.clone());
-            shell.show_worktrees(&repo, read_worktrees(&repo), cx);
-            shell.save_projects(cx);
-            shell.workspace.select_worktree(project, &repo)
-        })
-    });
-    if !selected {
-        return Err("the scratch repository wasn't listed".into());
-    }
-    let mut said = Vec::new();
-    let found = run_shell(&mut drawn, &mut said);
     let client = drawn
         .cx
         .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
@@ -92,7 +97,20 @@ fn draw() -> Result<Vec<String>> {
     if let Err(error) = drawn.until(Duration::from_secs(10), |_| Ok(!socket.exists())) {
         said.push(format!("the check's daemon didn't stop: {error}"));
     }
-    found.map(|()| said)
+}
+
+/// `repo` listed in the window and selected.
+fn select_repository(drawn: &mut Drawn, repo: &std::path::Path) -> Result<()> {
+    let shell = drawn.shell.clone();
+    let selected = drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            let project = shell.workspace.add_project(repo.to_path_buf());
+            shell.show_worktrees(repo, read_worktrees(repo), cx);
+            shell.save_projects(cx);
+            shell.workspace.select_worktree(project, repo)
+        })
+    });
+    if selected { Ok(()) } else { Err("the scratch repository wasn't listed".into()) }
 }
 
 fn run_shell(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
@@ -352,16 +370,13 @@ fn stop_daemon(dir: &TermDir) -> Result<()> {
         .map_err(|error| format!("the daemon didn't stop: {error}"))
 }
 
-/// A repository of one commit under the check's folder, made afresh.
-fn scratch_repository() -> Result<PathBuf> {
-    let root = checkout()?.join(OUT).join("repo");
+/// A repository of one commit under a check's folder, `out`, made afresh, with `readme` as its
+/// README.
+fn scratch_repository(out: &str, readme: &str) -> Result<PathBuf> {
+    let root = checkout()?.join(out).join("repo");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-    std::fs::write(
-        root.join("README.md"),
-        "A scratch repository for the terminal check.\n",
-    )
-    .map_err(|error| error.to_string())?;
+    std::fs::write(root.join("README.md"), readme).map_err(|error| error.to_string())?;
     try_git(&root, &["init", "-q", "-b", "main"])?;
     try_git(&root, &["add", "."])?;
     try_git(&root, &["commit", "-q", "-m", "scratch"])?;

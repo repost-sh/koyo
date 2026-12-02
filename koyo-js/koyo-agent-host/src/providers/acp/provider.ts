@@ -12,6 +12,7 @@ import {
 } from "../cli";
 import {
   type Capabilities,
+  type ChatView,
   type Config,
   DEFAULT_CONFIG,
   type FileChanges,
@@ -140,7 +141,9 @@ export function koyoMcpServers(spec: SessionSpec): AcpMcpServer[] {
 }
 
 /** Shared `Provider` implementation for ACP v1 CLIs (`agy acp`, `gemini --acp`). */
-export class AcpProvider implements Provider {
+export class AcpProvider implements Provider, ChatView {
+  /** Its chats run in Koyo's chat view, which it runs itself. */
+  readonly chatView: ChatView = this;
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
   readonly clientMintsSessionId = false;
@@ -297,6 +300,7 @@ export class AcpProvider implements Provider {
           adds: cli.adds(files),
           arguments: cli.own(this.#config),
           marksTitle: false,
+          takesChoices: true,
         };
         const done = await cli.isSetUp(bin);
         return done

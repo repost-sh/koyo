@@ -31,18 +31,6 @@ pub fn needs_its_own_host() -> Result<()> {
     }
 }
 
-/// Stops the agent host the chat shown started in the check's data folder, where it would run
-/// on as a person's does.
-pub fn stop_host(said: &mut Vec<String>) {
-    let Some(data) = settings::data_dir() else {
-        return;
-    };
-    match koyo_agent::client::stop_host(&koyo_agent::client::host_dir(&data)) {
-        Ok(()) => said.push("stopped the agent host the chat shown started".into()),
-        Err(error) => said.push(format!("the agent host is left running: {error}")),
-    }
-}
-
 /// Lets what moves in time come to rest: a space's switch, a mark's fade. Each
 /// step is a frame of the display's, which is what a fade or a spring under way waits for to
 /// draw again.

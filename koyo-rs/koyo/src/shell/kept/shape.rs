@@ -17,7 +17,6 @@ use crate::browser::profiles::By;
 use crate::cli_chat;
 use crate::model::{ChatPane, Content, Editor, Pane, Split, SplitAxis, Tab};
 use crate::providers;
-use crate::settings;
 use crate::shell::Shell;
 
 /// What a pane showed.
@@ -232,7 +231,7 @@ impl Shell {
                 }
                 Some(pane)
             }
-            KeptPane::NewChat => Some(Pane::new_chat(&settings::get(cx).default_chat_provider)),
+            KeptPane::NewChat => Some(self.chat_pane(cx)),
             KeptPane::CliChat {
                 chat,
                 title,

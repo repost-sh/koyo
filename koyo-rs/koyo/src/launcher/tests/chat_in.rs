@@ -6,8 +6,10 @@
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 use super::{Kind, kind, launch, shell};
+use crate::launcher::chat_in::{ChatIn, places};
+use crate::providers::{self, KnownProvider};
 use crate::settings::{self, Harness};
-use crate::test_support::{drawn, press, pressed, two_agents};
+use crate::test_support::{cli_said, drawn, init_settings, press, pressed, said, two_agents};
 
 /// Where new chats open, as the settings have it: the agent, and where its chats run.
 fn opens_in(cx: &TestAppContext) -> (String, Harness) {
@@ -63,4 +65,17 @@ fn another_kind_shows_no_place_and_its_arrows_change_none(cx: &mut TestAppContex
     assert!(drawn(launcher, "launcher-chat-in", cx).is_none());
     pressed(launcher, "right", cx);
     assert_eq!(opens_in(cx), ("claude".to_owned(), Harness::Koyo));
+}
+
+#[gpui_kit::test]
+fn an_agent_without_a_chat_view_opens_its_chats_in_its_own_cli_alone(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init_settings(cx);
+        let opencode = said(KnownProvider::Opencode, Some(cli_said("/opt/homebrew/bin/opencode")));
+        providers::statuses_heard(vec![said(KnownProvider::Claude, None), opencode], cx);
+        let claude = ChatIn { provider: KnownProvider::Claude, runs_in: Harness::Koyo };
+        let opencode = ChatIn { provider: KnownProvider::Opencode, runs_in: Harness::Cli };
+        assert_eq!(places(cx), [claude, opencode]);
+        assert_eq!(opencode.label(), "OpenCode · CLI");
+    });
 }

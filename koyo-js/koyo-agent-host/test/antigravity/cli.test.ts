@@ -158,6 +158,7 @@ describe("starting agy as a chat", () => {
       setup: "needed",
       instructions: null,
       marksTitle: false,
+      takesChoices: true,
     });
   });
 });

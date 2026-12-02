@@ -50,6 +50,7 @@ impl Chats {
             antigravity_path: settings.antigravity_path.clone(),
             antigravity_profile: crate::accounts::active_antigravity_profile(cx),
             gemini_path: settings.gemini_path.clone(),
+            opencode_path: settings.opencode_path.clone(),
             default_mode: settings.chat_mode,
             koyo_tools: (settings.koyo_tools)
                 .then(std::env::current_exe)

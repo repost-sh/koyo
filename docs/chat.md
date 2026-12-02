@@ -283,7 +283,7 @@ restart does to one).
 **C15 [decided 2026-12-01] A chat can run in its provider's own CLI, in a chat tab a terminal
 draws.** Settings → Chat says, for each provider whose CLI can run one, where its chats
 run: in Koyo's chat view, which the host runs (C1), or in the provider's own program
-(`claude`, `agy`), which one of Koyo's terminals draws in a chat tab. Why: the person gets
+(`claude`, `agy`, `opencode`), which one of Koyo's terminals draws in a chat tab. Why: the person gets
 the CLI as its maker ships it, and it's still a chat: a tab among the chats, its state on
 its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab closes
 (C13). Orca does the same with agent tabs, hooks and per-agent launch settings.
@@ -310,6 +310,22 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   command that reports, and `--conversation <id>`. The files are the host's, written at each
   start; nothing is written into the person's own Claude or Antigravity configuration, but
   for Antigravity's setup step, which the person asks for.
+- **OpenCode runs its chats in its CLI only** (owner, 2026-12-02). Koyo has no chat view for
+  it: the host's `Provider.chatView` is `null` and `providers.status` says `chatView: null`,
+  so Settings → Chat shows no Chat | CLI switch on its row, the launcher offers it only as
+  `OpenCode · CLI`, the model menu doesn't list it, and `threads.create` on it is refused.
+  Each chat starts `opencode --standalone --session <id>`: a server of its own rather than the
+  person's shared one, so the plugin that reports runs in the chat's terminal and hears its
+  sessions alone, and a session id the host gives a new chat, which opencode creates the
+  session under (measured on 2.4.3). The rest comes in `OPENCODE_CONFIG_CONTENT`, joined to the
+  person's own if their environment sets it: Koyo's plugin (`plugin/server.js` in the host's
+  folder), Koyo's MCP server with its reads allowed and what it withholds denied, and the
+  instructions file. The plugin reports a prompt of the person's (the conversation), a turn's
+  start and end (with its last text), a permission asked or a question put to the person
+  (`form.created`) and its answer, the session's title,
+  and how many subagents (sessions with a parent) are at work. Its row has no Model, Effort or
+  Permissions: OpenCode's full-screen interface takes none of them at launch, and the person
+  picks them in it.
 - **Antigravity's setup step.** `agy` takes no MCP server and no instructions for one
   session, only from what's installed in it. So Koyo's tools and instructions reach a chat in
   `agy` through a plugin, `koyo`, that Settings → Chat installs and removes with `agy`'s own
@@ -383,7 +399,7 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   on the main thread: the host says a path has no program, under the agent's name).
 - **Koyo's instructions.** `config.set.instructions` (Settings → Chat → Koyo's
   instructions) switches off what Koyo adds to a chat's instructions, in both harnesses.
-  `providers.status` carries the words for each (`instructions`, `cli.instructions`), and
+  `providers.status` carries the words for each (`chatView.instructions`, `cli.instructions`), and
   the settings page shows them as the host says them: the person reads them and can turn
   them off, not edit them. Their own go in a provider's Arguments (`--append-system-prompt`,
   which Claude Code appends beside Koyo's file).
@@ -392,8 +408,9 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   shows and its arrows change (`docs/new-tab.md`). A message typed in the launcher is the
   CLI's first message: the app tells the host (`cli.ask`) before it opens the chat's
   terminal, and the host adds it to what starts the CLI, once (`claude -- <message>`,
-  `agy --prompt-interactive <message>`); a CLI started again starts without it. The control
-  surface's `chat_create` stays a hosted chat.
+  `agy --prompt-interactive <message>`, `opencode --prompt <message>`); a CLI started again
+  starts without it. The control surface's `chat_create` stays a hosted chat, refused on a
+  provider whose chats run in its CLI only.
 
 Known limits (2026-12-01), each named by what's missing:
 
@@ -408,6 +425,8 @@ Known limits (2026-12-01), each named by what's missing:
 - A CLI chat's agent isn't offered Koyo's progress tool (5.5): the plan card is the chat
   view's.
 - A conversation Claude Code resumes keeps the instructions it started with.
+- An OpenCode CLI chat counts its subagents but not the shells it runs in the background:
+  its plugin hears no event that says a shell went on past its turn (2.4.3).
 - After the person answers a permission prompt, the chat shows as needing them until the
   tool ends: Claude Code has no hook for the answer.
 - A worktree git no longer lists loses its tabs, so its CLI chats end.
@@ -958,9 +977,13 @@ On Claude, as recorded from the CLI (0.3.317):
 ```ts
 interface Provider {
   readonly id: ProviderId;
-  readonly capabilities: { steer; resume; images; compact; plan };
   setConfig: (config: Config) => void;   // Koyo's settings, each time they change
   status: (refresh: boolean) => Promise<ProviderStatus>;
+  readonly chatView: ChatView | null;    // null: its chats run in its own CLI only (C15)
+  readonly cli?: ProviderCli;            // its own CLI as a chat (C15)
+}
+interface ChatView {                     // its chats in Koyo's chat view, which the host runs
+  readonly capabilities: { steer; resume; images; compact; plan };
   catalog: (cwd: string) => Promise<Catalog>;
   open: (spec: SessionSpec, sink: SessionSink) => ProviderSession;
   // The model's reply as it came, which the actor makes the title of (4.5.7).

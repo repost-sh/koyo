@@ -194,7 +194,7 @@ fn draw() -> Result<Vec<String>> {
     keys::space_keys(&mut drawn, &mut said)?;
     pins::pins(&mut drawn, &mut said)?;
     unpinned_swipe::loose_swipe(&mut drawn, &mut said)?;
-    acts::stop_host(&mut said);
+    crate::visual::stop_host(&mut said);
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.tabs = Tabs::TopRail);
         shell.update(cx, |shell, cx| shell.show_space(0, cx));

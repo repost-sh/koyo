@@ -9,12 +9,13 @@ use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
 pub const CLAUDE: &str = "claude";
 pub const ANTIGRAVITY: &str = "antigravity";
 pub const GEMINI: &str = "gemini";
+pub const OPENCODE: &str = "opencode";
 
 /// Corner radius for provider/page favicons across tabs, chips, and menus.
 pub const ICON_CORNERS: f32 = 2.;
 
 /// Display order for built-in provider groups in the model menu and settings.
-pub const ORDER: [&str; 3] = [CLAUDE, ANTIGRAVITY, GEMINI];
+pub const ORDER: [&str; 4] = [CLAUDE, ANTIGRAVITY, GEMINI, OPENCODE];
 
 /// Typed identity for Koyo's built-in chat providers (used in settings actions and path lookup).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,15 +23,22 @@ pub enum KnownProvider {
     Claude,
     Antigravity,
     Gemini,
+    Opencode,
 }
 
 impl KnownProvider {
     /// All of them, in the order menus and settings show them.
-    pub const ALL: [KnownProvider; 3] = [
+    pub const ALL: [KnownProvider; 4] = [
         KnownProvider::Claude,
         KnownProvider::Antigravity,
         KnownProvider::Gemini,
+        KnownProvider::Opencode,
     ];
+
+    /// The provider the host knows as `id`, if it's one of Koyo's own.
+    pub fn of(id: &str) -> Option<KnownProvider> {
+        KnownProvider::ALL.into_iter().find(|known| known.id() == id)
+    }
 
     /// What the agent host knows it by.
     pub const fn id(self) -> &'static str {
@@ -38,6 +46,7 @@ impl KnownProvider {
             KnownProvider::Claude => CLAUDE,
             KnownProvider::Antigravity => ANTIGRAVITY,
             KnownProvider::Gemini => GEMINI,
+            KnownProvider::Opencode => OPENCODE,
         }
     }
 
@@ -46,6 +55,17 @@ impl KnownProvider {
             KnownProvider::Claude => "Claude Code",
             KnownProvider::Antigravity => "Google Antigravity",
             KnownProvider::Gemini => "Gemini CLI",
+            KnownProvider::Opencode => "OpenCode",
+        }
+    }
+
+    /// Whether its chats can run in Koyo's chat view; one that can't runs them in its own CLI
+    /// only. What new chats go by before the host says (`ProviderStatus::chat_view`), as a
+    /// window coming back opens its new chats before.
+    pub const fn has_chat_view(self) -> bool {
+        match self {
+            KnownProvider::Claude | KnownProvider::Antigravity | KnownProvider::Gemini => true,
+            KnownProvider::Opencode => false,
         }
     }
 }
@@ -60,10 +80,16 @@ static GEMINI_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
 });
 
+static OPENCODE_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let svg = include_bytes!("chat/opencode.svg").to_vec();
+    Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
+});
+
 /// Brand SVG favicon for `provider`, falling back to Claude for unknown or test providers.
 pub fn favicon(provider: &str) -> Arc<Image> {
     match provider {
         ANTIGRAVITY | GEMINI => Arc::clone(&GEMINI_ICON),
+        OPENCODE => Arc::clone(&OPENCODE_ICON),
         _ => Arc::clone(&CLAUDE_ICON),
     }
 }
@@ -76,13 +102,10 @@ pub fn icon(provider: &str, size: f32) -> Img {
         .flex_shrink_0()
 }
 
-/// Full display name of `provider` in settings and setup banners.
+/// Full display name of `provider` in settings and setup banners, Claude's for one that isn't
+/// Koyo's own.
 pub fn display_name(provider: &str) -> &'static str {
-    match provider {
-        ANTIGRAVITY => KnownProvider::Antigravity.display_name(),
-        GEMINI => KnownProvider::Gemini.display_name(),
-        _ => KnownProvider::Claude.display_name(),
-    }
+    KnownProvider::of(provider).unwrap_or(KnownProvider::Claude).display_name()
 }
 
 /// Whether the provider the host says `status` of is one a new chat can be on: ready, and one

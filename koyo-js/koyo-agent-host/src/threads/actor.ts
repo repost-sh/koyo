@@ -67,7 +67,7 @@ export class ThreadActor {
       });
     };
     this.#requests = new Requests(this.#state, cx.now, later);
-    this.#session = new SessionSlot(cx.provider, later, {
+    this.#session = new SessionSlot(cx.chatView, later, {
       event: (event) => {
         this.#on(event);
       },
@@ -180,7 +180,7 @@ export class ThreadActor {
 
   /** A turn of the provider's `/compact`, after the one running. */
   compact(): RunId {
-    if (!this.#cx.provider.capabilities.compact) {
+    if (!this.#cx.chatView.capabilities.compact) {
       throw new HostError("conflict", "This chat's agent can't compact its conversation.");
     }
     return this.send(textPrompt("/compact"), "queue").runId;
@@ -333,7 +333,7 @@ export class ThreadActor {
     const at = this.#cx.now();
     const { thread } = this.#state;
     const sessionId = thread.sessionId
-      ?? (this.#cx.provider.clientMintsSessionId ? crypto.randomUUID() : null);
+      ?? (this.#cx.chatView.clientMintsSessionId ? crypto.randomUUID() : null);
     const run = moved(queued, "starting", {
       startedAt: at,
       model: thread.model,
@@ -363,7 +363,7 @@ export class ThreadActor {
     }
     this.#cx.sessionUsed(this);
     if (thread.title === "" && run.prompt.text !== "") {
-      askForTitle(this.#cx.provider, this.#state, run.prompt.text, (write) => {
+      askForTitle(this.#cx.chatView, this.#state, run.prompt.text, (write) => {
         this.#step(write);
       });
     }
@@ -374,7 +374,7 @@ export class ThreadActor {
   #steer(live: Run, prompt: Prompt): Item | undefined {
     const session = this.#session.live;
     const steerable = live.status === "running" && !compacts(live)
-      && this.#cx.provider.capabilities.steer;
+      && this.#cx.chatView.capabilities.steer;
     if (session === undefined || !steerable) {
       return undefined;
     }

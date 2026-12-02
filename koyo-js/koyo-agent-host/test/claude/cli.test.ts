@@ -7,13 +7,13 @@ import type { Launch } from "../../src/protocol/cli";
 import { claudeReport } from "../../src/providers/claude/cli";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import type { CliReport } from "../../src/providers/cli";
-import { type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
+import type { Config } from "../../src/providers/provider";
 import {
   KOYO_PROMPT,
   KOYO_READS,
   KOYO_TOOLS_PROMPT,
 } from "../../src/providers/shared/prompts";
-import { cliChat as chat, DATA, KOYO } from "../support/cli";
+import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
 import { ENV } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
 
@@ -22,10 +22,7 @@ afterEach(removeScratch);
 const CLAUDE = "/opt/homebrew/bin/claude";
 const CONVERSATION = "5f3c1922-184d-4aff-9dd0-4fcf51c3913f";
 
-/** Koyo's settings with its tools on, and whatever `change` says. */
-function settings(change: Partial<Config> = {}): Config {
-  return { ...DEFAULT_CONFIG, koyoTools: KOYO, ...change };
-}
+const settings = koyoSettings;
 
 /** A provider told `config`, whose conversations on disk are `onDisk`. */
 function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvider {
@@ -42,10 +39,7 @@ function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvide
 
 /** The arguments of a launch that wasn't refused. */
 function args(launch: Launch): readonly string[] {
-  if (launch.state !== "ready") {
-    throw new Error(`Refused: ${launch.message}`);
-  }
-  return launch.args;
+  return ready(launch).args;
 }
 
 /** The arguments Koyo's tools add, with Claude's files in `files`. */
@@ -225,6 +219,7 @@ describe("what Claude Code's CLI is, for the settings", () => {
       setup: null,
       instructions: KOYO_TOOLS_PROMPT,
       marksTitle: true,
+      takesChoices: true,
     });
     expect(existsSync(join(files, "plugin"))).toBe(false);
   });

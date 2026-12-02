@@ -175,18 +175,25 @@ fn file_in_its_fonts(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     Ok(saved)
 }
 
-/// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI.
+/// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI, and
+/// with `instructions` added to its chats in Koyo's chat view.
 fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> ProviderStatus {
-    ProviderStatus {
-        executable: None,
-        instructions: Some(instructions.to_owned()),
-        ..test_support::said(provider, cli)
+    let mut said = cli_only(provider, cli);
+    if let Some(chat_view) = &mut said.chat_view {
+        chat_view.instructions = Some(instructions.to_owned());
     }
+    said
+}
+
+/// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI.
+fn cli_only(provider: KnownProvider, cli: Option<CliStatus>) -> ProviderStatus {
+    ProviderStatus { executable: None, ..test_support::said(provider, cli) }
 }
 
 /// The Chat page from its top to its end, with what a host says of Claude Code, whose CLI
-/// takes Koyo's tools and instructions, and of Antigravity, whose CLI Koyo isn't set up in. The
-/// launch command is as long as the host's, which names each of Koyo's tools.
+/// takes Koyo's tools and instructions, of Antigravity, whose CLI Koyo isn't set up in, and of
+/// `OpenCode`, whose chats run in its CLI only. The launch command is as long as the host's, which
+/// names each of Koyo's tools.
 fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let tools = ["app_status", "project_list", "worktree_list", "tab_list", "chat_list"];
     let allowed: Vec<String> = (tools.iter().cycle().take(35))
@@ -222,9 +229,17 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         setup: Some(Setup::Needed),
         ..cli_said("/Users/person/.local/bin/agy")
     };
+    let opencode = CliStatus {
+        adds: vec!["--standalone".to_owned()],
+        arguments: vec!["--auto".to_owned()],
+        instructions: Some(in_cli.to_owned()),
+        takes_choices: false,
+        ..cli_said("/opt/homebrew/bin/opencode")
+    };
     let statuses = vec![
         said(KnownProvider::Claude, hosted, Some(claude)),
         said(KnownProvider::Antigravity, hosted, Some(antigravity)),
+        cli_only(KnownProvider::Opencode, Some(opencode)),
     ];
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
@@ -237,6 +252,7 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     for (opens, name) in [
         ("agent-claude-details-opens", "chat-page-claude.png"),
         ("agent-antigravity-details-opens", "chat-page-antigravity.png"),
+        ("agent-opencode-details-opens", "chat-page-opencode.png"),
         ("koyo-instructions-opens", "chat-page-instructions.png"),
     ] {
         let chevron = noted(opens).ok_or("a row's chevron isn't drawn")?.center();

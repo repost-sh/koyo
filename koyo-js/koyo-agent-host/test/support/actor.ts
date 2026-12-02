@@ -86,7 +86,7 @@ export class Harness {
   #context(): Context {
     return {
       store: this.store,
-      provider: this.provider,
+      chatView: this.provider,
       config: () => this.config,
       attachments: "/attachments",
       now: () => {

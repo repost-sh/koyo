@@ -61,7 +61,8 @@ in `koyo-rs/koyo/src/launcher/` and `koyo-rs/koyo/src/history/`.
     Settings › Browser, Google unless another is (`browser::address_to_url` decides, as the
     address bar always has).
   - Chat: opens a new chat where the field says, after the pill: an agent, in Koyo's chat
-    view or in the agent's own CLI ("Claude Code", "Claude Code · CLI"). In Koyo's chat view
+    view or in the agent's own CLI ("Claude Code", "Claude Code · CLI"); an agent with no
+    chat view in Koyo is offered in its CLI alone ("OpenCode · CLI"). In Koyo's chat view
     the text goes through its composer, exactly as if it had been typed there and sent; in
     the agent's CLI it is the CLI's first message (`docs/chat.md` C15).
   - Terminal: opens a new login shell named after the command, then types the command into

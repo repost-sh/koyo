@@ -34,6 +34,8 @@ export type CliSetup = z.infer<typeof CliSetup>;
  * isn't set up in it. `setup` is `null` for a CLI that takes Koyo's tools and instructions for
  * one chat, and so needs no setup. `marksTitle` says the CLI leads the title it gives its
  * terminal with a mark of what it's doing, which a chat's tab leaves out: Koyo marks the tab.
+ * `takesChoices` says it starts with the model, effort and permission mode Koyo's settings
+ * choose for it; one that takes none at launch has the person pick them in it.
  */
 export const CliStatus = z.object({
   program: z.string().min(1),
@@ -42,6 +44,7 @@ export const CliStatus = z.object({
   setup: CliSetup.nullable(),
   instructions: z.string().nullable(),
   marksTitle: z.boolean(),
+  takesChoices: z.boolean(),
 });
 export type CliStatus = z.infer<typeof CliStatus>;
 

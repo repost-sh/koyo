@@ -69,7 +69,7 @@ fn agent(provider: KnownProvider, cx: &App) -> SettingRow {
     if let Some(under) = under(status) {
         row = row.code(under);
     }
-    if status.is_some_and(|status| status.cli.is_some()) {
+    if status.is_some_and(|status| status.chat_view.is_some() && status.cli.is_some()) {
         let pick = |runs_in| Box::new(SetChatHarness(provider, runs_in));
         row = row.control(
             Segmented::new(id("runs-in"))
@@ -124,15 +124,23 @@ fn details(
         let button = MenuButton::new(id("sign-in"), antigravity_auth_label(method), menu);
         rows.push(DetailRow::new("Sign-in").beside(button));
     }
-    if let Some(cli) = status.and_then(|status| status.cli.as_ref()) {
-        rows.extend(own_cli(provider, cli, chat, cx));
+    if let Some(status) = status
+        && let Some(cli) = &status.cli
+    {
+        rows.extend(own_cli(provider, (cli, status.chat_view.is_some()), chat, cx));
     }
     rows
 }
 
-/// How `provider`'s own CLI starts, as `chat` has it: what's set for it, what Koyo adds, and
-/// its setup step where it has one.
-fn own_cli(provider: KnownProvider, cli: &CliStatus, chat: &ChatCli, cx: &App) -> Vec<DetailRow> {
+/// How `provider`'s own CLI starts, as `chat` has it: what's set for it, of what it takes at
+/// launch, what Koyo adds, and its setup step where it has one. `hosted` says its chats can run
+/// in Koyo's chat view instead.
+fn own_cli(
+    provider: KnownProvider,
+    (cli, hosted): (&CliStatus, bool),
+    chat: &ChatCli,
+    cx: &App,
+) -> Vec<DetailRow> {
     let p = theme::palette(cx);
     let id = |part: &str| part_id(provider, part);
     let text = |part: &str, text: CliText| {
@@ -164,22 +172,33 @@ fn own_cli(provider: KnownProvider, cli: &CliStatus, chat: &ChatCli, cx: &App) -
         .on_click(move |_, window, cx| {
             window.dispatch_action(Box::new(ClearCliArguments(provider)), cx);
         });
-    let mut rows = vec![
-        DetailRow::heading("When its chats run in its own CLI"),
-        DetailRow::new("Model")
-            .beside(text("model", CliText::Model).placeholder("The CLI's own").width(220.)),
-        DetailRow::new("Effort").beside(MenuButton::new(
-            id("effort"),
-            cli_effort_label(chat.cli.effort),
-            move |cx| cli_effort_menu(provider, settings::get(cx).chat_cli(provider).cli.effort),
-        )),
-        DetailRow::new("Permissions").beside(MenuButton::new(id("mode"), mode, {
-            move |cx| cli_mode_menu(provider, settings::get(cx).chat_cli(provider).cli.mode)
-        })),
+    let heading = if hosted {
+        "When its chats run in its own CLI"
+    } else {
+        "Its chats run in its own CLI"
+    };
+    let mut rows = vec![DetailRow::heading(heading)];
+    if cli.takes_choices {
+        rows.extend([
+            DetailRow::new("Model")
+                .beside(text("model", CliText::Model).placeholder("The CLI's own").width(220.)),
+            DetailRow::new("Effort").beside(MenuButton::new(
+                id("effort"),
+                cli_effort_label(chat.cli.effort),
+                move |cx| {
+                    cli_effort_menu(provider, settings::get(cx).chat_cli(provider).cli.effort)
+                },
+            )),
+            DetailRow::new("Permissions").beside(MenuButton::new(id("mode"), mode, {
+                move |cx| cli_mode_menu(provider, settings::get(cx).chat_cli(provider).cli.mode)
+            })),
+        ]);
+    }
+    rows.extend([
         DetailRow::new("Arguments").beside(reset).under(arguments),
         DetailRow::new("Environment")
             .under(text("environment", CliText::Environment).placeholder("NAME=value")),
-    ];
+    ]);
     if let Some(setup) = cli.setup {
         rows.push(setup_row(provider, setup, id("setup"), p));
     }

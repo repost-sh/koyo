@@ -20,20 +20,22 @@
           "plan": "max"
         },
         "message": null,
-        "capabilities": {
-          "steer": true,
-          "resume": true,
-          "images": true,
-          "compact": true,
-          "plan": true,
-          "rewind": true,
-          "restoreFiles": true,
-          "subagents": true
-        },
         "authMethod": "claude.ai",
         "installCommand": "curl -fsSL https://claude.ai/install.sh | bash",
         "signInCommand": "claude auth login",
-        "instructions": "Koyo shows your replies as Markdown, and opens a link to a file in a tab when it's clicked.",
+        "chatView": {
+          "capabilities": {
+            "steer": true,
+            "resume": true,
+            "images": true,
+            "compact": true,
+            "plan": true,
+            "rewind": true,
+            "restoreFiles": true,
+            "subagents": true
+          },
+          "instructions": "Koyo shows your replies as Markdown, and opens a link to a file in a tab when it's clicked."
+        },
         "cli": {
           "program": "/Users/ana/.local/bin/claude",
           "adds": [
@@ -51,7 +53,8 @@
           ],
           "setup": null,
           "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at.",
-          "marksTitle": true
+          "marksTitle": true,
+          "takesChoices": true
         }
       },
       {
@@ -62,21 +65,47 @@
         "version": null,
         "account": null,
         "message": "Not installed.",
-        "capabilities": {
-          "steer": true,
-          "resume": true,
-          "images": true,
-          "compact": false,
-          "plan": false,
-          "rewind": false,
-          "restoreFiles": false,
-          "subagents": false
-        },
         "authMethod": null,
         "installCommand": "curl -fsSL https://antigravity.google/install.sh | bash",
         "signInCommand": "agy acp --login",
-        "instructions": null,
+        "chatView": {
+          "capabilities": {
+            "steer": true,
+            "resume": true,
+            "images": true,
+            "compact": false,
+            "plan": false,
+            "rewind": false,
+            "restoreFiles": false,
+            "subagents": false
+          },
+          "instructions": null
+        },
         "cli": null
+      },
+      {
+        "provider": "opencode",
+        "name": "OpenCode",
+        "state": "ready",
+        "executable": "/opt/homebrew/bin/opencode",
+        "version": "2.4.3",
+        "account": null,
+        "message": null,
+        "authMethod": null,
+        "installCommand": "brew install opencode",
+        "signInCommand": "opencode auth login",
+        "chatView": null,
+        "cli": {
+          "program": "/opt/homebrew/bin/opencode",
+          "adds": [
+            "--standalone"
+          ],
+          "arguments": [],
+          "setup": null,
+          "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at.",
+          "marksTitle": false,
+          "takesChoices": false
+        }
       }
     ]
   }

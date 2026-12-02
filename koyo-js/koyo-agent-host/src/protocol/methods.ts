@@ -47,17 +47,6 @@ export const ProviderCapabilities = z.object({
 });
 export type ProviderCapabilities = z.infer<typeof ProviderCapabilities>;
 
-const DEFAULT_CAPABILITIES: ProviderCapabilities = {
-  steer: true,
-  resume: true,
-  images: true,
-  compact: true,
-  plan: true,
-  rewind: true,
-  restoreFiles: true,
-  subagents: true,
-};
-
 export const AntigravityAuthMethod = z.enum([
   "oauth_personal",
   "oauth_business",
@@ -76,6 +65,17 @@ export const AntigravityProfileConfig = z.object({
 });
 export type AntigravityProfileConfig = z.infer<typeof AntigravityProfileConfig>;
 
+/**
+ * How a provider's chats run in Koyo's chat view: what they support, and what Koyo adds to their
+ * instructions under Koyo's settings as they are, whether its instructions are on or off, `null`
+ * when it adds none.
+ */
+export const ChatViewStatus = z.object({
+  capabilities: ProviderCapabilities,
+  instructions: z.string().nullable(),
+});
+export type ChatViewStatus = z.infer<typeof ChatViewStatus>;
+
 export const ProviderStatus = z.object({
   provider: ProviderId,
   name: z.string().default(""),
@@ -84,16 +84,11 @@ export const ProviderStatus = z.object({
   version: z.string().nullable(),
   account: z.object({ email: z.string().nullable(), plan: z.string().nullable() }).nullable(),
   message: z.string().nullable(),
-  capabilities: ProviderCapabilities.default(DEFAULT_CAPABILITIES),
   authMethod: z.string().nullable().default(null),
   installCommand: z.string().nullable().default(null),
   signInCommand: z.string().nullable().default(null),
-  /**
-   * What Koyo adds to the instructions of a chat it runs on the provider in Koyo's chat view,
-   * under Koyo's settings as they are, whether its instructions are on or off; `null` when it
-   * adds none.
-   */
-  instructions: z.string().nullable().default(null),
+  /** How its chats run in Koyo's chat view; `null` for one whose chats run in its own CLI only. */
+  chatView: ChatViewStatus.nullable(),
   /** How its chats run in its own CLI; `null` while they can't. */
   cli: CliStatus.nullable().default(null),
 });
@@ -170,6 +165,7 @@ export const methods = {
       antigravityPath: z.string().min(1).nullable().default(null),
       antigravityProfile: AntigravityProfileConfig.nullable().default(null),
       geminiPath: z.string().min(1).nullable().default(null),
+      opencodePath: z.string().min(1).nullable().default(null),
       defaultMode: Mode.nullable(),
       /**
        * The app's own `koyo`, which a chat's session starts as its `koyo` MCP server

@@ -44,6 +44,8 @@ pub struct Config {
     pub antigravity_profile: Option<AntigravityProfileConfig>,
     #[serde(default)]
     pub gemini_path: Option<String>,
+    #[serde(default)]
+    pub opencode_path: Option<String>,
     pub default_mode: Option<Mode>,
     /// The app's own `koyo`, which a chat's session starts as its `koyo` MCP server
     /// (`koyo mcp`), so the chat drives Koyo; `None` while Koyo tools are off.
@@ -74,6 +76,7 @@ impl Default for Config {
             antigravity_path: None,
             antigravity_profile: None,
             gemini_path: None,
+            opencode_path: None,
             default_mode: None,
             koyo_tools: None,
             progress: false,
@@ -117,7 +120,8 @@ pub struct ProviderCapabilities {
 }
 
 impl ProviderCapabilities {
-    /// Every capability enabled: the fallback when reading `providers.status` from an older host.
+    /// Every capability enabled: what a chat in Koyo's chat view assumes until its provider's
+    /// status says.
     pub const fn all() -> Self {
         Self {
             steer: true,
@@ -132,6 +136,16 @@ impl ProviderCapabilities {
     }
 }
 
+/// How a provider's chats run in Koyo's chat view.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatViewStatus {
+    pub capabilities: ProviderCapabilities,
+    /// What Koyo adds to their instructions under Koyo's settings as they are, whether its
+    /// instructions are on or off; `None` when it adds none.
+    pub instructions: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderStatus {
@@ -143,19 +157,15 @@ pub struct ProviderStatus {
     pub version: Option<String>,
     pub account: Option<Account>,
     pub message: Option<String>,
-    #[serde(default = "ProviderCapabilities::all")]
-    pub capabilities: ProviderCapabilities,
     #[serde(default)]
     pub auth_method: Option<String>,
     #[serde(default)]
     pub install_command: Option<String>,
     #[serde(default)]
     pub sign_in_command: Option<String>,
-    /// What Koyo adds to the instructions of a chat it runs on the provider in Koyo's chat
-    /// view, under Koyo's settings as they are, whether its instructions are on or off;
-    /// `None` when it adds none.
-    #[serde(default)]
-    pub instructions: Option<String>,
+    /// How its chats run in Koyo's chat view; `None` for a provider whose chats run in its own
+    /// CLI only.
+    pub chat_view: Option<ChatViewStatus>,
     /// How its chats run in its own CLI; `None` while they can't.
     #[serde(default)]
     pub cli: Option<CliStatus>,

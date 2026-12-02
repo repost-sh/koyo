@@ -327,11 +327,15 @@ describe("the host", () => {
       line: {
         id: 1,
         result: [
-          { provider: "fake", name: "Fake", capabilities: { plan: true, rewind: true } },
+          {
+            provider: "fake",
+            name: "Fake",
+            chatView: { capabilities: { plan: true, rewind: true } },
+          },
           {
             provider: "antigravity",
             name: "Google Antigravity",
-            capabilities: { plan: false, compact: false, rewind: false },
+            chatView: { capabilities: { plan: false, compact: false, rewind: false } },
           },
         ],
       },

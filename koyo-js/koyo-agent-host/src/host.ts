@@ -1,6 +1,7 @@
 import type { CliChats } from "./cli/chats";
+import type { ChatViewStatus } from "./protocol/methods";
 import { eventLine, type Handlers, HOST_VERSION } from "./protocol/wire";
-import type { Provider } from "./providers/provider";
+import type { ChatView, Provider } from "./providers/provider";
 import type { Client } from "./server/client";
 import { checkMessage } from "./threads/attachments";
 import type { Threads } from "./threads/threads";
@@ -14,6 +15,13 @@ export interface Host {
   readonly attachments: string;
   /** Stops the host: its reply goes first, as the stop starts after the step that asks. */
   readonly shutdown: () => void;
+}
+
+/** What `providers.status` says of a provider's chats in Koyo's chat view; `null` without one. */
+function chatViewStatus(chatView: ChatView | null): ChatViewStatus | null {
+  return chatView === null
+    ? null
+    : { capabilities: chatView.capabilities, instructions: chatView.instructions() };
 }
 
 export function handlers(host: Host): Handlers<Client> {
@@ -40,11 +48,10 @@ export function handlers(host: Host): Handlers<Client> {
     "providers.status": async ({ refresh }) =>
       await Promise.all(host.providers.map(async (provider) => {
         const [status, own] = await Promise.all([provider.status(refresh), cli.status(provider)]);
-        const { capabilities } = provider;
-        return { ...status, capabilities, instructions: provider.instructions(), cli: own };
+        return { ...status, chatView: chatViewStatus(provider.chatView), cli: own };
       })),
     "catalog": async ({ provider, cwd, commands }) => {
-      const catalog = await threads.provider(provider).catalog(cwd, commands);
+      const catalog = await threads.hosted(provider).chatView.catalog(cwd, commands);
       return { ...catalog, defaultMode: threads.config.defaultMode ?? catalog.defaultMode };
     },
     "threads.watch": (_params, client) => {

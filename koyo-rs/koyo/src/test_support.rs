@@ -50,7 +50,11 @@ pub use pointer::{
 };
 #[cfg(test)]
 pub use started::init_settings;
-pub use providers::{cli_said, said, two_agents};
+#[cfg(feature = "visual-check")]
+pub use providers::agents;
+pub use providers::{cli_said, said};
+#[cfg(test)]
+pub use providers::two_agents;
 pub use started::init;
 
 /// A folder for one test under the target folder, empty, named after `name` and a number of its

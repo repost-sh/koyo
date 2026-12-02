@@ -17,6 +17,7 @@ import { type CliChat, cliEnv, type ProviderCli, refused } from "../cli";
 import {
   ALL_CAPABILITIES,
   type Capabilities,
+  type ChatView,
   type Config,
   DEFAULT_CONFIG,
   type FileChanges,
@@ -27,6 +28,7 @@ import {
   type SessionSpec,
 } from "../provider";
 import { type Env, loginEnvironment, Versions } from "../shared/environment";
+import { koyoCliInstructions } from "../shared/prompts";
 import {
   commands,
   defaultModel,
@@ -40,7 +42,6 @@ import {
   claudeAdds,
   claudeArgs,
   claudeFiles,
-  claudeInstructions,
   claudeOwn,
   claudeReport,
   writeClaudeFiles,
@@ -107,7 +108,9 @@ interface Found {
   readonly env: Env;
 }
 
-export class ClaudeProvider implements Provider {
+export class ClaudeProvider implements Provider, ChatView {
+  /** Its chats run in Koyo's chat view, which it runs itself. */
+  readonly chatView: ChatView = this;
   readonly id = "claude";
   readonly capabilities: Capabilities = ALL_CAPABILITIES;
   readonly clientMintsSessionId = true;
@@ -155,8 +158,9 @@ export class ClaudeProvider implements Provider {
       adds: claudeAdds(config, claudeFiles(files)),
       arguments: claudeOwn(config),
       setup: null,
-      instructions: claudeInstructions(config),
+      instructions: koyoCliInstructions(config),
       marksTitle: true,
+      takesChoices: true,
     };
   }
 
