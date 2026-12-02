@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::{KeyUpEvent, Keystroke, Modifiers, PlatformInput, point, px};
+use gpui_kit::{Modifiers, point, px};
 
 use super::acts::{Part, frames, save_with, settle};
 use crate::settings;
@@ -42,13 +42,7 @@ fn press(drawn: &mut Drawn, keys: &'static str) -> Result<Heard> {
     });
     let window = drawn.window;
     for key in keys.split(' ') {
-        let keystroke = Keystroke::parse(key).map_err(|error| error.to_string())?;
-        (drawn.cx)
-            .update_window(window, |_, window, cx| {
-                window.dispatch_keystroke(keystroke.clone(), cx);
-                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-            })
-            .map_err(|error| error.to_string())?;
+        drawn.press(window, key)?;
     }
     drawn.draw()?;
     let heard = heard.borrow_mut().take();

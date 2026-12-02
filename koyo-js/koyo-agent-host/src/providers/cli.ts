@@ -1,6 +1,6 @@
 import type { CliChatState, CliConfig, CliStatus, Launch } from "../protocol/cli";
 import type { Params } from "../protocol/methods";
-import type { Mode, ProviderId } from "../protocol/model";
+import type { Beside, Mode, ProviderId } from "../protocol/model";
 import type { Env } from "./shared/environment";
 
 type Config = Params<"config.set">;
@@ -19,6 +19,8 @@ export interface CliChat {
   readonly cwd: string;
   /** The conversation it's in, once its CLI reported one; `null` starts a new one. */
   readonly conversation: string | null;
+  /** What the person asked it as they opened it, to start with; `null` starts it waiting. */
+  readonly ask: string | null;
   readonly koyo: Koyo;
   /** The provider's own folder among the host's, for the files its CLI is started with. */
   readonly files: string;
@@ -30,6 +32,8 @@ export interface CliReport {
   readonly conversation?: string | undefined;
   readonly title?: string | undefined;
   readonly said?: string | undefined;
+  /** What its CLI runs beside its turn now, when the report says. */
+  readonly beside?: Beside | undefined;
   /** The permission mode its CLI is in now, which the person may change under a running chat. */
   readonly mode?: Mode | undefined;
   /** What the reporter prints for the CLI to read. */

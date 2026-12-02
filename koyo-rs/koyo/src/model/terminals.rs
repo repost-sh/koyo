@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use gpui_kit::SharedString;
+use koyo_term_control::CliChat;
 
 use super::{CliChatPane, Content, Pane, Tab, Workspace};
 
@@ -111,8 +112,13 @@ impl Workspace {
         }
     }
 
-    /// Names terminal `id`'s pane `title`; whether that changed it.
-    pub fn retitle_terminal(&mut self, id: u64, title: SharedString) -> bool {
+    /// Names terminal `id`'s pane what `title` makes of the chat its CLI draws, if it draws
+    /// one; whether that changed it.
+    pub fn retitle_terminal(
+        &mut self,
+        id: u64,
+        title: impl FnOnce(Option<&CliChat>) -> SharedString,
+    ) -> bool {
         for unit in self
             .projects
             .iter_mut()
@@ -120,6 +126,7 @@ impl Workspace {
         {
             for pane in unit.tabs_mut().iter_mut().flat_map(Tab::panes_mut) {
                 if pane.terminal() == Some(id) {
+                    let title = title(pane.cli_chat().map(|chat| &chat.chat));
                     if pane.title == title {
                         return false;
                     }
@@ -166,9 +173,9 @@ mod tests {
 
         let listed: Vec<_> = workspace.terminal_tabs().map(|(_, id)| id).collect();
         assert_eq!(listed, [7]);
-        assert!(workspace.retitle_terminal(7, "vim".into()));
+        assert!(workspace.retitle_terminal(7, |_| "vim".into()));
         assert!(
-            !workspace.retitle_terminal(7, "vim".into()),
+            !workspace.retitle_terminal(7, |_| "vim".into()),
             "the same name changes nothing"
         );
 

@@ -1,6 +1,7 @@
 //! How the launcher looks, after Zen's floating address bar: the field, the pill on its left
-//! saying, in the kind's own colour, what kind of tab Enter opens, and the kind Tab goes to on
-//! its right, or the field alone where only a page opens; then, past a hairline, a row for each
+//! saying, in the kind's own colour, what kind of tab Enter opens, for a chat where it opens
+//! after the pill (`chat_in`), and the kind Tab goes to on its right, or the field alone where
+//! only a page opens; then, past a hairline, a row for each
 //! thing found, its icon, its title with what matched in the accent colour, its address dimmed
 //! after it, and what picking it does at its end. The row picked that the history holds has a
 //! × that forgets it. The window grows and shrinks with the rows.
@@ -14,14 +15,17 @@ use gpui_kit::{
     ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
 };
 
+use super::chat_in::ChatIn;
 use super::rows::{Act, Glyph, Row};
 use super::view::{FIELD, LIST_PADDING, Launcher, ROW, height};
 use super::{
-    AcceptSuggestion, Kind, NewTab, NextKind, OpenAddress, PreviousKind, RemoveFromHistory,
+    AcceptSuggestion, Kind, NewTab, NextKind, OpenAddress, PreviousChatPlace, PreviousKind,
+    RemoveFromHistory,
 };
 use crate::list::{SelectNext, SelectPrevious, styled};
 use crate::modal;
-use crate::pane::close_button;
+use crate::pane::{close_button, tab_button};
+use crate::providers;
 use crate::shell::{self, ellipsized, icon};
 use crate::theme::{Palette, glass};
 
@@ -54,6 +58,7 @@ impl Render for Launcher {
             .on_action(
                 cx.listener(|this, _: &AcceptSuggestion, window, cx| this.accept(window, cx)),
             )
+            .on_action(cx.listener(|this, _: &PreviousChatPlace, _, cx| this.previous_chat_place(cx)))
             .on_action(cx.listener(|this, _: &RemoveFromHistory, _, cx| this.remove_selected(cx)))
             .on_action(|_: &NewTab, window, cx| modal::dismiss(window, cx))
             .on_action(cx.listener(|this, _: &OpenAddress, window, cx| this.select_all(window, cx)))
@@ -86,6 +91,7 @@ impl Launcher {
             .items_center()
             .gap(px(8.))
             .children(next.map(|_| self.pill(cx)))
+            .children(self.chat_in(cx).map(|place| chat_place(place, p, cx)))
             .child(input)
             .children(next.map(|next| next_kind(next, p, cx)))
     }
@@ -157,6 +163,37 @@ impl Launcher {
                 }
             }))
     }
+}
+
+/// Where the new chat opens, `place`: the agent's mark and name, between the arrows that go to
+/// the place before and the one after, as ← and → do.
+fn chat_place(place: ChatIn, p: Palette, cx: &mut Context<Launcher>) -> impl IntoElement + use<> {
+    let arrow = |id: &'static str, glyph: IconName, by: isize, cx: &mut Context<Launcher>| {
+        tab_button(id, p)
+            .debug_selector(|| id.into())
+            .text_color(p.muted)
+            .cursor_pointer()
+            .child(icon(glyph, 12.))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.step_chat_in(by, cx);
+            }))
+    };
+    div()
+        .debug_selector(|| "launcher-chat-in".into())
+        .h(px(28.))
+        .px(px(4.))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(4.))
+        .rounded_full()
+        .border_1()
+        .border_color(p.hairline)
+        .text_sm()
+        .child(arrow("launcher-chat-in-previous", IconName::ChevronLeft, -1, cx))
+        .child(providers::icon(place.provider.id(), 14.))
+        .child(place.label())
+        .child(arrow("launcher-chat-in-next", IconName::ChevronRight, 1, cx))
 }
 
 /// The kind Tab goes to, `next`, and its key: clicked, it's gone to.

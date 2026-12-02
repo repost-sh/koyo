@@ -2,7 +2,8 @@
 //! window instead of a tab. A pill in it says what kind of tab Enter opens, a browser tab, a chat
 //! or a terminal, or a new worktree (`docs/sidebar.md` 8), and Tab goes through them in that
 //! order. What's typed is an address or a search,
-//! a message for a new chat, or a command for a new terminal; with nothing typed, Enter opens an
+//! a message for a new chat, which opens where the field says after the pill and ← and → change
+//! (`chat_in`), or a command for a new terminal; with nothing typed, Enter opens an
 //! empty tab of the kind. Under the field, what the history holds for it, filtered as it's typed,
 //! and the tabs open already, as Zen's floating address bar lists them.
 //!
@@ -14,6 +15,7 @@
 //! does wherever the person is in no branch: the field alone, no kind to pick (`Opens`).
 
 mod act;
+mod chat_in;
 mod here;
 mod render;
 mod rows;
@@ -22,6 +24,8 @@ mod suggest;
 mod tests;
 mod tone;
 mod view;
+#[cfg(feature = "visual-check")]
+pub mod visual;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
@@ -47,14 +51,17 @@ actions!(
         OpenAddress,
         NextKind,
         PreviousKind,
+        /// The place before the one a new chat opens in (`chat_in`); → at the field's end goes
+        /// to the one after.
+        PreviousChatPlace,
         RemoveFromHistory,
         AcceptSuggestion
     ]
 );
 
 /// ⌘T and ⌘L anywhere; and in the launcher's field, Tab and ⇧Tab through the kinds, ⇧⌫ to forget the row
-/// picked, → at the end to take its text, and the keys that move through the rows, which the field
-/// would otherwise take.
+/// picked, → at the end to take its text, ← at the start and → at the end through where a new chat
+/// opens, and the keys that move through the rows, which the field would otherwise take.
 pub fn init(cx: &mut App) {
     let field = Some("Launcher > Input");
     cx.bind_keys([
@@ -65,6 +72,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("shift-delete", RemoveFromHistory, field),
         KeyBinding::new("shift-backspace", RemoveFromHistory, field),
         KeyBinding::new("right", AcceptSuggestion, field),
+        KeyBinding::new("left", PreviousChatPlace, field),
     ]);
     crate::list::bind_keys("Launcher > Input", cx);
 }
@@ -97,8 +105,7 @@ impl Kind {
     /// The kind after this one, or before it, round the ends.
     pub fn step(self, by: isize) -> Kind {
         let at = Self::ALL.iter().position(|kind| *kind == self).unwrap_or(0);
-        let len = Self::ALL.len() as isize;
-        Self::ALL[(at as isize + by).rem_euclid(len) as usize]
+        Self::ALL[crate::list::around(at, by, Self::ALL.len())]
     }
 
     pub fn label(self) -> &'static str {

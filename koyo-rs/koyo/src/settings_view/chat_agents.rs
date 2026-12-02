@@ -230,7 +230,6 @@ mod tests {
         AppContext as _, Context, IntoElement, Modifiers, Render, TestAppContext,
         VisualTestContext, Window, px, size,
     };
-    use koyo_agent::protocol::methods::{ProviderCapabilities, ProviderState};
 
     use super::*;
     use crate::navigation::SettingsPage;
@@ -242,25 +241,6 @@ mod tests {
     impl Render for Page {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             div().size_full().child(super::super::page(SettingsPage::Chat, cx))
-        }
-    }
-
-    /// What the host says of `provider`, with its own CLI if its chats can run in one.
-    fn said(provider: KnownProvider, cli: Option<CliStatus>) -> ProviderStatus {
-        ProviderStatus {
-            provider: provider.id().to_owned(),
-            name: provider.display_name().to_owned(),
-            state: ProviderState::Ready,
-            executable: Some(format!("/usr/local/bin/{}", provider.id())),
-            version: None,
-            account: None,
-            message: None,
-            capabilities: ProviderCapabilities::all(),
-            auth_method: None,
-            install_command: None,
-            sign_in_command: None,
-            instructions: None,
-            cli,
         }
     }
 
@@ -280,16 +260,14 @@ mod tests {
         let names = KnownProvider::ALL.map(KnownProvider::display_name);
         cx.update(|cx| assert_eq!(section(cx).titles(), names));
         let cli = CliStatus {
-            program: "/bin/claude".into(),
             adds: vec!["--plugin-dir".into(), "/host/plugin".into()],
             arguments: vec!["--permission-mode".into(), "bypassPermissions".into()],
-            setup: None,
-            instructions: None,
+            ..providers::cli_said("/bin/claude")
         };
-        let claude = said(KnownProvider::Claude, Some(cli));
+        let claude = providers::said(KnownProvider::Claude, Some(cli));
         let command = "claude --permission-mode bypassPermissions";
         assert_eq!(under(Some(&claude)).as_deref(), Some(command));
-        let gemini = said(KnownProvider::Gemini, None);
+        let gemini = providers::said(KnownProvider::Gemini, None);
         assert_eq!(under(Some(&gemini)).as_deref(), Some("gemini"));
         assert_eq!(under(None), None);
     }
@@ -299,15 +277,9 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::test_support::init);
-        let cli = CliStatus {
-            program: "/bin/claude".into(),
-            adds: Vec::new(),
-            arguments: Vec::new(),
-            setup: None,
-            instructions: None,
-        };
+        let cli = providers::cli_said("/bin/claude");
         let claude = KnownProvider::Claude;
-        cx.update(|cx| providers::statuses_heard(vec![said(claude, Some(cli))], cx));
+        cx.update(|cx| providers::statuses_heard(vec![providers::said(claude, Some(cli))], cx));
         let (window, _) = in_window(size(px(900.), px(1700.)), cx, |_, cx| cx.new(|_| Page));
         in_front(window, true, cx);
         let cx = &mut VisualTestContext::from_window(window, cx);

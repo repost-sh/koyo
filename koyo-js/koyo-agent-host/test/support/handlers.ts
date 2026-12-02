@@ -37,6 +37,7 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "requests.respond": notHere,
     "cli.launch": notHere,
     "cli.report": notHere,
+    "cli.ask": notHere,
     "cli.setup": notHere,
     "cli.forget": notHere,
     ...given,

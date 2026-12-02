@@ -13,6 +13,7 @@ import type { Threads } from "../threads/threads";
 const NEVER_TOLD = "Koyo hasn't told its agent host its settings yet. Open Koyo, then open the "
   + "chat again.";
 const NO_CLI = "This agent has no CLI Koyo runs a chat in: its chats run in Koyo's chat view.";
+const NOTHING_BESIDE = { subagents: 0, tasks: 0 };
 const NO_SETUP = "This agent's CLI takes no setup of Koyo's.";
 
 export interface Options {
@@ -35,6 +36,8 @@ export class CliChats {
   readonly #summaries = new Map<CliChatId, CliChatSummary>();
   /** The permission mode each chat's CLI last said it's in. */
   readonly #modes = new Map<CliChatId, Mode>();
+  /** What each chat that hasn't started yet was asked as it was opened. */
+  readonly #asked = new Map<CliChatId, string>();
 
   constructor(options: Options) {
     this.#options = options;
@@ -45,9 +48,15 @@ export class CliChats {
     return await provider.cli?.status(this.#files(provider.id)) ?? null;
   }
 
+  /** Chat `chat` starts with `text` as its first message, the next time its CLI starts. */
+  ask(params: Params<"cli.ask">): void {
+    this.#asked.set(params.chat, params.text);
+  }
+
   /**
-   * What starts chat `chat`, in the conversation its CLI last said it's in. A host no app told
-   * its settings refuses: it doesn't know how the person wants the CLI started.
+   * What starts chat `chat`, in the conversation its CLI last said it's in, with what it was
+   * asked as it was opened, which is said once. A host no app told its settings refuses: it
+   * doesn't know how the person wants the CLI started.
    */
   async launch(params: Params<"cli.launch">): Promise<Launch> {
     const { store, threads } = this.#options;
@@ -61,11 +70,13 @@ export class CliChats {
     const launch = await provider.cli.launch({
       cwd: params.cwd,
       conversation: store.cliChat(params.chat)?.conversation ?? null,
+      ask: this.#asked.get(params.chat) ?? null,
       koyo: { program: params.koyo, dataDir: params.dataDir },
       files: this.#files(provider.id),
     });
     if (launch.state === "ready") {
       store.addCliChat(params.chat, provider.id);
+      this.#asked.delete(params.chat);
     }
     return launch;
   }
@@ -102,6 +113,7 @@ export class CliChats {
     this.#options.store.forgetCliChat(chat);
     this.#summaries.delete(chat);
     this.#modes.delete(chat);
+    this.#asked.delete(chat);
   }
 
   summaries(): CliChatSummary[] {
@@ -137,6 +149,7 @@ export class CliChats {
       state,
       title: said.title ?? kept?.title ?? null,
       said: said.said ?? kept?.said ?? null,
+      beside: said.beside ?? kept?.beside ?? NOTHING_BESIDE,
     };
     if (before !== undefined && same(before, after)) {
       return;
@@ -147,5 +160,6 @@ export class CliChats {
 }
 
 function same(a: CliChatSummary, b: CliChatSummary): boolean {
-  return a.state === b.state && a.title === b.title && a.said === b.said;
+  return a.state === b.state && a.title === b.title && a.said === b.said
+    && a.beside.subagents === b.beside.subagents && a.beside.tasks === b.beside.tasks;
 }

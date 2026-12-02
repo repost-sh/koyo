@@ -374,6 +374,18 @@ impl Drawn {
         Ok(())
     }
 
+    /// Presses `key` in `window` and lets it up, as a person does: an arrow pressed again while
+    /// down is taken for macOS repeating it (`key_repeat`).
+    pub fn press(&mut self, window: AnyWindowHandle, key: &'static str) -> Result<()> {
+        let keystroke = Keystroke::parse(key).map_err(|error| error.to_string())?;
+        (self.cx)
+            .update_window(window, |_, window, cx| {
+                window.dispatch_keystroke(keystroke.clone(), cx);
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            })
+            .map_err(|error| error.to_string())
+    }
+
     /// Holds `key` down for `held` at 120 frames a second, the app's repeater driving it,
     /// then lets it up: how many steps it took, as `count` counts them, how many it took in a
     /// frame at most, and what each frame cost, the steps it took included.

@@ -5,6 +5,7 @@ use koyo_agent::protocol::cli::{CliChatState, CliChatSummary, Launch};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::CliChatId;
 use koyo_agent::protocol::methods::{Config, ProviderStatus};
+use koyo_agent::protocol::model::Beside;
 use koyo_agent::protocol::wire::{self, Inbound};
 use serde_json::json;
 
@@ -49,7 +50,8 @@ fn a_cli_chats_summary_is_an_event_of_its_own() {
     let chat = CliChatId::fresh();
     let line = json!({
         "event": "cli.summary",
-        "params": { "chat": chat, "provider": "claude", "state": "working", "title": null, "said": null },
+        "params": { "chat": chat, "provider": "claude", "state": "working", "title": null, "said": null,
+                    "beside": { "subagents": 1, "tasks": 2 } },
     });
     let Inbound::Event(Event::CliSummary(summary)) = wire::read(&line.to_string()).unwrap() else {
         panic!("not a CLI chat's summary");
@@ -62,6 +64,7 @@ fn a_cli_chats_summary_is_an_event_of_its_own() {
             state: CliChatState::Working,
             title: None,
             said: None,
+            beside: Beside { subagents: 1, tasks: 2 },
         }
     );
 }

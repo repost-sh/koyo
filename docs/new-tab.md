@@ -60,8 +60,10 @@ in `koyo-rs/koyo/src/launcher/` and `koyo-rs/koyo/src/history/`.
   - Browser: visits the address, or searches for the words with the search engine picked in
     Settings › Browser, Google unless another is (`browser::address_to_url` decides, as the
     address bar always has).
-  - Chat: opens a new chat and sends the text through its composer, exactly as if it had
-    been typed there and sent.
+  - Chat: opens a new chat where the field says, after the pill: an agent, in Koyo's chat
+    view or in the agent's own CLI ("Claude Code", "Claude Code · CLI"). In Koyo's chat view
+    the text goes through its composer, exactly as if it had been typed there and sent; in
+    the agent's CLI it is the CLI's first message (`docs/chat.md` C15).
   - Terminal: opens a new login shell named after the command, then types the command into
     it with Enter (section 2).
   - Desktop: Enter shows the agent desktop's tab, the one there is or a new one, whatever
@@ -78,6 +80,12 @@ in `koyo-rs/koyo/src/launcher/` and `koyo-rs/koyo/src/history/`.
 - **↑/↓** (and ⌃P/⌃N) move the selection. **→** at the end of the field takes the host
   completion, or the selected row's text, into the field. **⇧⌫** (or ⇧⌦) forgets the
   selected row if it comes from history; so does the × on that row.
+- In the Chat kind, **←** at the start of the field and **→** at its end, with nothing to
+  take, go through where the new chat opens, as do the arrows either side of its name: each
+  agent the host says is ready and that's turned on, in Koyo's chat view, then in its own CLI if its chats run
+  in one. The one shown is the person's from then on: the same settings as Settings › Chat
+  keeps, the agent new chats are on and where its chats run. Inside what's typed the arrows
+  move the caret.
 - Text typed and then dismissed is offered again if the launcher reopens within 45 seconds,
   with its kind. This matches Zen's `zen.urlbar.wait-to-clear`. Picking a row clears it.
   Opened on a page, the field holds the page's address whatever was dismissed, and that text
@@ -283,6 +291,8 @@ sends. No host or IPC change was needed.
 | `koyo/src/launcher/mod.rs` | The actions and keys, the kinds, opening it from the shell |
 | `koyo/src/launcher/view.rs` | Its state: what's typed, autofill, rows, picking |
 | `koyo/src/launcher/render.rs` | How it looks |
+| `koyo/src/launcher/chat_in.rs` | Where a new chat opens: the places there are, the one the settings have, and choosing one |
+| `koyo/src/launcher/visual.rs` | Its Chat kind drawn off screen, ← and → as typed (`--visual-check-launcher`) |
 | `koyo/src/launcher/tone.rs`, `koyo/src/theme/glass.rs`, `koyo/src/browser/lightness.rs` | Its glass's tone over a page, and how light the page under it is |
 | `koyo/src/launcher/rows.rs` | What it lists for what's typed (section 3) |
 | `koyo/src/launcher/here.rs` | The checkout it opened on, its open tabs, and its chats with no tab |

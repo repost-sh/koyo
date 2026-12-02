@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CliChatId } from "./ids";
-import { Effort, Mode, ProviderId } from "./model";
+import { Beside, Effort, Mode, ProviderId } from "./model";
 
 /**
  * What the person set for one provider's own CLI in Settings > Chat. Each `null` leaves the
@@ -32,7 +32,8 @@ export type CliSetup = z.infer<typeof CliSetup>;
  * words, then their own arguments. `instructions` is what Koyo adds to the CLI's own
  * instructions, whether its instructions are on or off, `null` when Koyo has none for it or
  * isn't set up in it. `setup` is `null` for a CLI that takes Koyo's tools and instructions for
- * one chat, and so needs no setup.
+ * one chat, and so needs no setup. `marksTitle` says the CLI leads the title it gives its
+ * terminal with a mark of what it's doing, which a chat's tab leaves out: Koyo marks the tab.
  */
 export const CliStatus = z.object({
   program: z.string().min(1),
@@ -40,6 +41,7 @@ export const CliStatus = z.object({
   arguments: z.array(z.string()),
   setup: CliSetup.nullable(),
   instructions: z.string().nullable(),
+  marksTitle: z.boolean(),
 });
 export type CliStatus = z.infer<typeof CliStatus>;
 
@@ -69,6 +71,8 @@ export const CliChatSummary = z.object({
   title: z.string().nullable(),
   /** How its last reply opens. */
   said: z.string().nullable(),
+  /** What its CLI runs beside its turn, and goes on from as each ends. */
+  beside: Beside,
 });
 export type CliChatSummary = z.infer<typeof CliChatSummary>;
 
@@ -115,6 +119,14 @@ export const cliMethods = {
       koyo: z.string().min(1),
       dataDir: z.string().min(1),
     }),
+    result: z.object({}),
+  },
+  /**
+   * What the person asked chat `chat` as they opened it, before its CLI starts: the CLI starts
+   * with it as its first message, once. Asked by the app, which opens the chat's terminal after.
+   */
+  "cli.ask": {
+    params: z.object({ chat: CliChatId, text: z.string().min(1) }),
     result: z.object({}),
   },
   /** Chat `chat` can't come back: the host forgets which conversation it was in. */

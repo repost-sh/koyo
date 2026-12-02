@@ -16,8 +16,12 @@ use gpui_kit::{
     IntoElement as _, ParentElement as _, Rgba, Styled as _, Subscription, Task, Window, div, px,
 };
 use koyo_term::{LinkTarget, Look, Source, TermClient, TerminalEvent, TerminalView};
-use koyo_term_control::{DaemonCommand, Handle, IfExists, OpenRequest, Selector, TermDir, Theme};
+use koyo_term_control::{
+    CliChat, DaemonCommand, Handle, IfExists, OpenRequest, Selector, TermDir, Theme,
+};
 
+use crate::cli_chat;
+use crate::providers;
 use crate::settings;
 use crate::shell::Shell;
 use crate::theme::{self, Palette};
@@ -66,6 +70,9 @@ pub struct Terminals {
     /// The chats' terminals being closed in the daemon, until it says each is gone
     /// (`chat.rs`).
     ending: HashSet<Handle>,
+    /// What a chat was asked as it was opened, by its terminal, until the host that starts
+    /// its CLI has heard it (`chat.rs`).
+    asked: HashMap<u64, chat::FirstMessage>,
 }
 
 /// How long the theme stays the same before the daemon is told it.
@@ -412,7 +419,14 @@ impl Shell {
             | TerminalEvent::Exited(_)
             | TerminalEvent::PinRefused(..) => return,
         };
-        if self.workspace.retitle_terminal(id, title.into()) {
+        let named = |chat: Option<&CliChat>| {
+            let marked = chat
+                .and_then(|chat| providers::status_of(&chat.provider, cx)?.cli.as_ref())
+                .is_some_and(|cli| cli.marks_title);
+            let title = if marked { cli_chat::unmarked(&title) } else { &title };
+            title.to_owned().into()
+        };
+        if self.workspace.retitle_terminal(id, named) {
             cx.notify();
         }
     }

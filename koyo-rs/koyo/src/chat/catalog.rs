@@ -84,10 +84,7 @@ impl Chats {
             .providers
             .read(cx)
             .iter()
-            .filter(|status| {
-                status.state == ProviderState::Ready
-                    && providers::is_enabled(&status.provider, gemini_enabled)
-            })
+            .filter(|status| providers::offered(status, gemini_enabled))
             .map(|status| status.provider.clone())
             .collect();
         ready.sort_by_key(|id| providers::display_rank(id));

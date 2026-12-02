@@ -1,0 +1,76 @@
+//! Where the launcher's new chat opens: one of the agents, in Koyo's chat view or in the
+//! agent's own CLI. The field shows it after the pill while the kind is Chat, ← and → go
+//! through the places there are, and the one shown is the person's from then on: the same
+//! settings as Settings > Chat keeps, the agent new chats are on and where its chats run.
+
+use gpui_kit::App;
+
+use crate::providers::{self, KnownProvider};
+use crate::settings::{self, Harness};
+
+/// A place a new chat opens: on `provider`, in what `runs_in` says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatIn {
+    pub provider: KnownProvider,
+    pub runs_in: Harness,
+}
+
+impl ChatIn {
+    /// What the field calls it: the agent's name, and that it's its CLI when it is.
+    pub fn label(self) -> String {
+        let name = self.provider.display_name();
+        match self.runs_in {
+            Harness::Koyo => name.to_owned(),
+            Harness::Cli => format!("{name} · CLI"),
+        }
+    }
+}
+
+/// The places a new chat can open, in the order the settings list the agents: each agent
+/// the host says is ready, and the person has on, in Koyo's chat view, then in its own CLI
+/// if its chats run in one. Nowhere before the host said how its providers stand.
+pub fn places(cx: &App) -> Vec<ChatIn> {
+    let gemini = settings::get(cx).gemini_enabled;
+    let mut places = Vec::new();
+    for provider in KnownProvider::ALL {
+        let offered = providers::status(provider, cx)
+            .filter(|status| providers::offered(status, gemini));
+        let Some(status) = offered else {
+            continue;
+        };
+        places.push(ChatIn { provider, runs_in: Harness::Koyo });
+        if status.cli.is_some() {
+            places.push(ChatIn { provider, runs_in: Harness::Cli });
+        }
+    }
+    places
+}
+
+/// Where a new chat opens now, as the person's settings have it; none on a provider that
+/// isn't one of Koyo's own.
+pub fn current(cx: &App) -> Option<ChatIn> {
+    let settings = settings::get(cx);
+    let provider = (KnownProvider::ALL.into_iter())
+        .find(|provider| provider.id() == settings.default_chat_provider)?;
+    Some(ChatIn { provider, runs_in: settings.new_chats_run_in() })
+}
+
+/// The place `by` steps on from the one new chats open in, round the ends of the places there
+/// are; from one that isn't among them, the first. None while there's nowhere else.
+pub fn next(by: isize, cx: &App) -> Option<ChatIn> {
+    let places = places(cx);
+    let now = current(cx);
+    let next = match places.iter().position(|place| Some(*place) == now) {
+        Some(at) => places[crate::list::around(at, by, places.len())],
+        None => *places.first()?,
+    };
+    (Some(next) != now).then_some(next)
+}
+
+/// New chats open in `place` from now on.
+pub fn choose(place: ChatIn, cx: &mut App) {
+    settings::update(cx, |settings| {
+        place.provider.id().clone_into(&mut settings.default_chat_provider);
+        settings.chat_cli_mut(place.provider).runs_in = place.runs_in;
+    });
+}

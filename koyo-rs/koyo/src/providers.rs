@@ -4,7 +4,11 @@
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{App, Global, Image, ImageFormat, Img, Styled as _, img, px};
-use koyo_agent::protocol::methods::ProviderStatus;
+#[cfg(any(test, feature = "visual-check"))]
+use koyo_agent::protocol::cli::CliStatus;
+#[cfg(any(test, feature = "visual-check"))]
+use koyo_agent::protocol::methods::ProviderCapabilities;
+use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
 
 pub const CLAUDE: &str = "claude";
 pub const ANTIGRAVITY: &str = "antigravity";
@@ -85,6 +89,12 @@ pub fn display_name(provider: &str) -> &'static str {
     }
 }
 
+/// Whether the provider the host says `status` of is one a new chat can be on: ready, and one
+/// the person has on.
+pub fn offered(status: &ProviderStatus, gemini_enabled: bool) -> bool {
+    status.state == ProviderState::Ready && is_enabled(&status.provider, gemini_enabled)
+}
+
 /// Whether `provider` should appear in menus given `gemini_enabled`.
 pub fn is_enabled(provider: &str, gemini_enabled: bool) -> bool {
     provider != GEMINI || gemini_enabled
@@ -104,8 +114,47 @@ pub fn statuses_heard(statuses: Vec<ProviderStatus>, cx: &mut App) {
 /// What the host last said of `provider`, under Koyo's settings as it last had them: none
 /// before it said anything.
 pub fn status(provider: KnownProvider, cx: &App) -> Option<&ProviderStatus> {
+    status_of(provider.id(), cx)
+}
+
+/// What the host last said of the provider it knows as `id`.
+pub fn status_of<'a>(id: &str, cx: &'a App) -> Option<&'a ProviderStatus> {
     let statuses = &cx.try_global::<Statuses>()?.0;
-    statuses.iter().find(|status| status.provider == provider.id())
+    statuses.iter().find(|status| status.provider == id)
+}
+
+/// What the host says of `provider` when it's installed and ready, with its own CLI if its
+/// chats can run in one.
+#[cfg(any(test, feature = "visual-check"))]
+pub fn said(provider: KnownProvider, cli: Option<CliStatus>) -> ProviderStatus {
+    ProviderStatus {
+        provider: provider.id().to_owned(),
+        name: provider.display_name().to_owned(),
+        state: ProviderState::Ready,
+        executable: Some(format!("/usr/local/bin/{}", provider.id())),
+        version: None,
+        account: None,
+        message: None,
+        capabilities: ProviderCapabilities::all(),
+        auth_method: None,
+        install_command: None,
+        sign_in_command: None,
+        instructions: None,
+        cli,
+    }
+}
+
+/// How the host says a CLI at `program` runs chats, with nothing of Koyo's added and no setup.
+#[cfg(any(test, feature = "visual-check"))]
+pub fn cli_said(program: &str) -> CliStatus {
+    CliStatus {
+        program: program.to_owned(),
+        adds: Vec::new(),
+        arguments: Vec::new(),
+        setup: None,
+        instructions: None,
+        marks_title: false,
+    }
 }
 
 /// Sort rank for `provider`: built-ins follow [`ORDER`], unknown/test providers keep host order.

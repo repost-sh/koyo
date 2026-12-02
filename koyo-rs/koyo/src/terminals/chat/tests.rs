@@ -4,10 +4,12 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
 use koyo_agent::protocol::ids::CliChatId;
+use koyo_agent::protocol::model::Beside;
 use koyo_daemon::DaemonDir;
 use koyo_term::Source;
 use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, TerminalRecord};
 
+use super::FirstMessage;
 use crate::chat::Attention;
 use crate::cli_chat;
 use crate::model::PaneKind;
@@ -182,6 +184,7 @@ fn reports(shell: &Entity<Shell>, chat: &CliChat, state: CliChatState, said: &st
         state,
         title: None,
         said: Some(said.to_owned()),
+        beside: Beside::default(),
     };
     let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
     chats.update(cx, |chats, cx| chats.heard_cli(summary, cx));
@@ -251,4 +254,23 @@ fn a_chats_cli_waits_for_the_host_to_be_reached_and_no_longer_than_that(cx: &mut
     assert!(!source(cx), "the host hasn't the app's settings before the app reached it");
     cx.run_until_parked();
     assert!(source(cx), "a host that can't be reached holds nothing up: the command says so");
+}
+
+#[gpui_kit::test]
+fn a_message_asked_of_a_new_chat_in_a_cli_is_kept_for_the_host_until_its_terminal_opens(
+    cx: &mut TestAppContext,
+) {
+    let (_, shell, _, _) = chatting("cli-chat-asked", cx);
+    let id = shell.update(cx, |shell, cx| {
+        shell.ask_new_chat("fix the build".to_owned(), cx);
+        let pane = shell.workspace.tab_shown().unwrap().current();
+        assert_eq!(pane.chat(), None, "no thread of the agent host's");
+        let id = pane.cli_chat().unwrap().terminal;
+        let asked = shell.terminals.asked.get(&id);
+        assert!(matches!(asked, Some(FirstMessage::Waiting(text)) if text == "fix the build"));
+        id
+    });
+    let source = shell.update(cx, |shell, cx| shell.chat_source(id, cx));
+    assert!(source.is_some(), "with no host to tell, the chat opens without it");
+    shell.read_with(cx, |shell, _| assert!(shell.terminals.asked.is_empty()));
 }

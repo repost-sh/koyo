@@ -5,6 +5,7 @@ import type { Env } from "../shared/environment";
 import { koyoSystemPrompt } from "../shared/prompts";
 import {
   antigravityAdds,
+  antigravityAsk,
   antigravityCliInstructions,
   antigravityIsSetUp,
   antigravityOwn,
@@ -126,6 +127,7 @@ export class AntigravityProvider extends AcpProvider {
       cli: {
         refusal: antigravityRefusal,
         resume: antigravityResume,
+        ask: antigravityAsk,
         adds: antigravityAdds,
         own: antigravityOwn,
         prepare: prepareAntigravity,

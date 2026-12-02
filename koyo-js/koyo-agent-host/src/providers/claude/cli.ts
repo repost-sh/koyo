@@ -32,6 +32,7 @@ const HOOKS = [
   "Notification",
   "Elicitation",
   "ElicitationResult",
+  "SubagentStop",
   "Stop",
   "StopFailure",
   "SessionEnd",
@@ -65,17 +66,21 @@ export function claudeInstructions(config: Config): string | null {
 
 /**
  * The arguments a chat's Claude Code starts with, in `conversation` if it's in one. Koyo's
- * come first and the person's last, so theirs win where the CLI takes one value.
+ * come first and the person's last, so theirs win where the CLI takes one value. What the
+ * person asked as they opened the chat, `ask`, comes after them all as its first message,
+ * past a `--` so that no option before it takes it and none is read in it.
  */
 export function claudeArgs(
   conversation: string | null,
   config: Config,
   files: ClaudeFiles,
+  ask: string | null,
 ): string[] {
   return [
     ...(conversation === null ? [] : ["--resume", conversation]),
     ...claudeAdds(config, files),
     ...claudeOwn(config),
+    ...(ask === null ? [] : ["--", ask]),
   ];
 }
 
@@ -146,14 +151,36 @@ const Given = z.object({
   reason: z.string().optional(),
   notification_type: z.string().optional(),
   last_assistant_message: z.string().optional(),
+  /** What the session has going in the background: its agents, shells and the like. */
+  background_tasks: z.array(z.object({ type: z.string(), status: z.string() })).optional(),
 });
+type Given = z.infer<typeof Given>;
+
+/** The kinds of background task that are an agent at work, as Claude Code names them. */
+const AGENTS = new Set(["subagent", "teammate"]);
+
+/**
+ * What the session runs beside its turn, as a hook that lists it says: the agents among what
+ * runs in the background, and the rest, its shells and the like. Nothing from a hook that
+ * lists none.
+ */
+function besideOf(given: Given): CliReport["beside"] {
+  const running = given.background_tasks?.filter((task) => task.status === "running");
+  if (running === undefined) {
+    return undefined;
+  }
+  const subagents = running.filter((task) => AGENTS.has(task.type)).length;
+  return { subagents, tasks: running.length - subagents };
+}
 
 /**
  * What Claude Code's hook `hook`, given `payload`, says of the chat. A conversation starts,
  * and starts again under a running CLI as the person clears or resumes one, which ends the
  * one before it without ending the chat. A turn is at work from the prompt to `Stop`, but
- * while the CLI waits on the person. The reporter prints nothing: Claude Code reads what a
- * hook prints.
+ * while the CLI waits on the person. `Stop`, and a subagent's, say what runs beside the turn,
+ * an agent or a shell in the background: Claude Code takes a turn of its own when one ends,
+ * whose `Stop` says what's left. The reporter prints nothing: Claude Code reads what a hook
+ * prints.
  */
 export function claudeReport(hook: string, payload: unknown): CliReport {
   const parsed = Given.safeParse(payload);
@@ -182,7 +209,10 @@ export function claudeReport(hook: string, payload: unknown): CliReport {
     }
     case "Stop": {
       const said = opening(given.last_assistant_message ?? "") ?? undefined;
-      return { state: "idle", said, output: "" };
+      return { state: "idle", said, beside: besideOf(given), output: "" };
+    }
+    case "SubagentStop": {
+      return { beside: besideOf(given), output: "" };
     }
     case "StopFailure": {
       return { state: "idle", output: "" };

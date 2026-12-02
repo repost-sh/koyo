@@ -4,7 +4,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::cli::{ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams};
+use super::cli::{AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams};
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
 pub use super::providers::{
@@ -79,6 +79,8 @@ methods! {
     "cli.launch" => CliLaunch(LaunchParams) -> Launch;
     /// What a chat's CLI said of itself, passed on by `koyo cli-chat report`.
     "cli.report" => CliReport(ReportParams) -> Reported;
+    /// What a chat was asked as it was opened, for its CLI to start with.
+    "cli.ask" => CliAsk(AskParams) -> Empty;
     /// Sets Koyo up in a provider's own CLI, or takes it out.
     "cli.setup" => CliSetup(SetupParams) -> Empty;
     /// A CLI chat that can't come back.

@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 
 use super::Kind;
+use super::chat_in::{self, ChatIn};
 use super::here::Here;
 use super::rows::{self, Act, Query, Row};
 use super::tone::Tone;
@@ -340,8 +341,39 @@ impl Launcher {
         cx.notify();
     }
 
-    /// → takes the completion in the field, or the picked row's text into it, at the field's end;
-    /// elsewhere it moves the caret.
+    /// Where the new chat opens, while the launcher opens one: what the field shows after the
+    /// pill.
+    pub(super) fn chat_in(&self, cx: &App) -> Option<ChatIn> {
+        if self.kind != Kind::Chat {
+            return None;
+        }
+        chat_in::current(cx)
+    }
+
+    /// Has the new chat open in the place `by` steps on, from now on. Whether it did: not with
+    /// another kind picked, or nowhere else to open one.
+    pub(super) fn step_chat_in(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        let place = (self.kind == Kind::Chat).then(|| chat_in::next(by, cx));
+        let Some(place) = place.flatten() else {
+            return false;
+        };
+        chat_in::choose(place, cx);
+        cx.notify();
+        true
+    }
+
+    /// ← at the field's start, with nothing selected, goes to the place before the one the new
+    /// chat opens in; elsewhere it moves the caret.
+    pub(super) fn previous_chat_place(&mut self, cx: &mut Context<Self>) {
+        let at_start = self.input.read(cx).selected_range() == (0..0);
+        if !(at_start && self.step_chat_in(-1, cx)) {
+            cx.propagate();
+        }
+    }
+
+    /// → takes the completion in the field, or the picked row's text into it, at the field's end,
+    /// and with neither to take goes to the place after the one the new chat opens in; elsewhere
+    /// it moves the caret.
     pub(super) fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (value, cursor, selection) = {
             let input = self.input.read(cx);
@@ -354,10 +386,13 @@ impl Launcher {
         let text = if self.autofilled.is_some() && selection.end == value.len() {
             value
         } else {
+            let at_end = cursor == value.len();
             let row = self.selected.and_then(|at| self.rows.get(at));
-            match row.and_then(Row::text) {
-                Some(text) if cursor == value.len() && text != value => text.to_owned(),
-                _ => return cx.propagate(),
+            let taken = row.and_then(Row::text).filter(|text| at_end && *text != value);
+            match taken.map(str::to_owned) {
+                Some(text) => text,
+                None if at_end && selection.is_empty() && self.step_chat_in(1, cx) => return,
+                None => return cx.propagate(),
             }
         };
         let end = text.len();

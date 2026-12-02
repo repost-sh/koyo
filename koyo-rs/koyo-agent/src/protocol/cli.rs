@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ids::CliChatId;
-use super::model::{Effort, Mode};
+use super::model::{Beside, Effort, Mode};
 
 /// What the person set for one provider's own CLI in Settings > Chat. Each `None` leaves the
 /// choice to the CLI, but `mode`, which then follows `Config::default_mode`. `arguments` go
@@ -41,6 +41,7 @@ pub enum Setup {
 /// instructions, whether its instructions are on or off, `None` when Koyo has none for it or
 /// isn't set up in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CliStatus {
     pub program: String,
     pub adds: Vec<String>,
@@ -49,6 +50,9 @@ pub struct CliStatus {
     /// setup.
     pub setup: Option<Setup>,
     pub instructions: Option<String>,
+    /// Whether the CLI leads the title it gives its terminal with a mark of what it's doing,
+    /// which a chat's tab leaves out: Koyo marks the tab.
+    pub marks_title: bool,
 }
 
 /// `cli.setup`: sets Koyo up in a provider's own CLI, or takes it out again. What gives the
@@ -109,6 +113,14 @@ pub struct Reported {
     pub output: String,
 }
 
+/// `cli.ask`: what the person asked the chat as they opened it, before its CLI starts, which
+/// then starts with it as its first message, once.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskParams {
+    pub chat: CliChatId,
+    pub text: String,
+}
+
 /// `cli.forget`: the chat can't come back, so the host forgets which conversation it was in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgetParams {
@@ -138,4 +150,6 @@ pub struct CliChatSummary {
     pub title: Option<String>,
     /// How its last reply opens.
     pub said: Option<String>,
+    /// What its CLI runs beside its turn, and goes on from as each ends.
+    pub beside: Beside,
 }

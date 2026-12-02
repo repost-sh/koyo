@@ -321,12 +321,17 @@ impl Shell {
         }
     }
 
-    /// Opens a new chat on the selected checkout in Koyo's chat view and says `text` to it, as
-    /// its composer would.
+    /// Opens a new chat on the selected checkout, on the person's provider and where they have
+    /// its chats run, and says `text` to it: as its composer would in Koyo's chat view, and as
+    /// its first message in the provider's own CLI.
     pub(crate) fn ask_new_chat(&mut self, text: String, cx: &mut Context<Self>) {
-        let provider = &crate::settings::get(cx).default_chat_provider;
-        self.open_new_chat(Pane::new_chat(provider), cx);
-        self.chat_tabs.say_next = self.shown_tab_key().map(|pane| (pane, text));
+        let pane = self.chat_pane(cx);
+        let cli = pane.cli_chat().map(|chat| chat.terminal);
+        self.open_new_chat(pane, cx);
+        match cli {
+            Some(terminal) => self.terminals.ask(terminal, text),
+            None => self.chat_tabs.say_next = self.shown_tab_key().map(|pane| (pane, text)),
+        }
     }
 
     /// Shows thread `id`: the tab showing it already, or a new one on its checkout. The pane that

@@ -50,7 +50,8 @@
             "acceptEdits"
           ],
           "setup": null,
-          "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at."
+          "instructions": "Koyo's own tools, the koyo MCP server, drive the window the person is looking at.",
+          "marksTitle": true
         }
       },
       {

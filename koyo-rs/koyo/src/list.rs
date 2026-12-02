@@ -51,6 +51,11 @@ pub fn stepped(at: Option<usize>, by: isize, len: usize) -> Option<usize> {
     })
 }
 
+/// Where a step of `by` from `at` lands among `len`, round the ends.
+pub fn around(at: usize, by: isize, len: usize) -> usize {
+    (at as isize + by).rem_euclid(len.max(1) as isize) as usize
+}
+
 /// A list of `count` rows that scrolls, filling the room it's given, `rows` making those in
 /// a range as they come on screen.
 pub fn scrolling(

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, Context, SharedString};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{ThreadParams, ThreadsRead};
-use koyo_agent::protocol::cli::CliChatState;
+use koyo_agent::protocol::cli::CliChatSummary;
 use koyo_agent::protocol::model::ThreadSummary;
 
 use super::activity::Activity;
@@ -32,7 +32,7 @@ impl Chats {
     pub(super) fn summaries_changed(&mut self, cx: &mut Context<Self>) {
         self.checkouts = checkouts(self.summaries.values());
         let hosted = self.summaries.values().any(|summary| summary.work().any());
-        let in_clis = (self.cli.values()).any(|summary| summary.state == CliChatState::Working);
+        let in_clis = self.cli.values().any(|summary| summary.work().any());
         if !hosted && !in_clis {
             spinner::forget(cx);
         }
@@ -129,18 +129,18 @@ impl Shell {
             .sum()
     }
 
-    /// What the CLI of `chat` last said it's doing, for as long as its terminal runs: nothing
-    /// of a CLI that ended.
-    fn cli_chat_state(&self, chat: &CliChatPane, cx: &App) -> Option<CliChatState> {
+    /// What the CLI of `chat` last said of it, for as long as its terminal runs: nothing of a
+    /// CLI that ended.
+    fn cli_chat_summary<'a>(&self, chat: &CliChatPane, cx: &'a App) -> Option<&'a CliChatSummary> {
         let chats = self.chat_tabs.chats.read(cx);
         (self.terminal_runs(chat.terminal))
-            .then(|| Some(chats.cli_summary(&chat.chat.id)?.state))
+            .then(|| chats.cli_summary(&chat.chat.id))
             .flatten()
     }
 
     /// What goes on in `chat`, which runs in its provider's own CLI.
     pub fn cli_chat_activity(&self, chat: &CliChatPane, cx: &App) -> Activity {
-        (self.cli_chat_state(chat, cx)).map_or_else(Activity::default, Activity::of_cli)
+        (self.cli_chat_summary(chat, cx)).map_or_else(Activity::default, Activity::of_cli)
     }
 
     /// The titles of the chats at work that closing `panes` stops, sorted: the host's that no
@@ -148,8 +148,8 @@ impl Shell {
     pub(crate) fn chats_closing_stops(&self, panes: &[&Pane], cx: &App) -> Vec<String> {
         let at_work = |pane: &&&Pane| {
             (pane.cli_chat())
-                .and_then(|chat| self.cli_chat_state(chat, cx))
-                .is_some_and(CliChatState::at_work)
+                .and_then(|chat| self.cli_chat_summary(chat, cx))
+                .is_some_and(CliChatSummary::at_work)
         };
         let mut titles = self.chat_tabs.closing_stops(&self.workspace, panes, cx);
         titles.extend(panes.iter().filter(at_work).map(|pane| pane.title.to_string()));

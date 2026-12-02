@@ -147,6 +147,7 @@ export class FakeProvider implements Provider {
         arguments: [],
         setup: null,
         instructions: null,
+        marksTitle: false,
       }),
     launch: async (chat) => {
       if (this.refuseLaunch !== undefined) {

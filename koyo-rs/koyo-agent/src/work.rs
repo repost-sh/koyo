@@ -5,7 +5,7 @@
 use std::iter::Sum;
 use std::ops::Add;
 
-use crate::protocol::cli::CliChatState;
+use crate::protocol::cli::{CliChatState, CliChatSummary};
 use crate::protocol::model::{Beside, Status, ThreadSummary};
 use crate::replica::Replica;
 
@@ -78,11 +78,19 @@ impl ThreadSummary {
     }
 }
 
-impl CliChatState {
-    /// Whether a chat in its provider's own CLI is at work or waits for its person, all of
-    /// which stopping it ends.
-    pub fn at_work(self) -> bool {
-        matches!(self, CliChatState::Working | CliChatState::NeedsYou)
+impl CliChatSummary {
+    /// What's at work for a chat in its provider's own CLI.
+    pub fn work(&self) -> Work {
+        Work {
+            turn: self.state == CliChatState::Working,
+            beside: self.beside,
+        }
+    }
+
+    /// Whether the chat is at work or waits for its person, all of which stopping it ends, as
+    /// closing its tab does.
+    pub fn at_work(&self) -> bool {
+        self.work().any() || self.state == CliChatState::NeedsYou
     }
 }
 

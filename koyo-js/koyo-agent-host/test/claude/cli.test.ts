@@ -71,6 +71,17 @@ describe("starting Claude Code as a chat", () => {
     ]);
   });
 
+  test("what the person asked as they opened it is its first message", async () => {
+    const started = chat({ ask: "--help me fix the build" });
+    const launch = await provider(settings({ koyoTools: null })).cli.launch(started);
+    expect(args(launch)).toStrictEqual([
+      "--plugin-dir",
+      join(started.files, "plugin"),
+      "--",
+      "--help me fix the build",
+    ]);
+  });
+
   test("a chat whose conversation is on disk resumes it", async () => {
     const asked: string[] = [];
     const claude = provider(settings({ koyoTools: null }), {
@@ -213,6 +224,7 @@ describe("what Claude Code's CLI is, for the settings", () => {
       arguments: ["--permission-mode", "auto"],
       setup: null,
       instructions: KOYO_TOOLS_PROMPT,
+      marksTitle: true,
     });
     expect(existsSync(join(files, "plugin"))).toBe(false);
   });
@@ -246,6 +258,19 @@ describe("what Claude Code's hooks say of a chat", () => {
     const stop = { session_id: CONVERSATION, last_assistant_message: "## Done\n\nAll **green**." };
     expect(claudeReport("Stop", stop)).toEqual({ state: "idle", said: "Done", output: "" });
     expect(claudeReport("StopFailure", {})).toEqual({ state: "idle", output: "" });
+  });
+
+  test("a turn's end says what it left running beside it, agents apart from the rest", () => {
+    const shell = { id: "b1", type: "shell", status: "running", command: "sleep 45" };
+    const agent = { id: "a1", type: "subagent", status: "running" };
+    const done = { id: "b2", type: "shell", status: "completed" };
+    const left = { session_id: CONVERSATION, background_tasks: [shell, agent, done] };
+    expect(claudeReport("Stop", left))
+      .toEqual({ state: "idle", beside: { subagents: 1, tasks: 1 }, output: "" });
+    expect(claudeReport("SubagentStop", { ...left, background_tasks: [shell] }))
+      .toEqual({ beside: { subagents: 0, tasks: 1 }, output: "" });
+    expect(claudeReport("Stop", { ...left, background_tasks: [] }))
+      .toEqual({ state: "idle", beside: { subagents: 0, tasks: 0 }, output: "" });
   });
 
   test("it needs the person while it waits on a permission or a question", () => {

@@ -16,6 +16,7 @@ use crate::new_worktree::NewWorktreeDialog;
 use crate::shell::Shell;
 use crate::test_support::{draw, press, repo, select, shell_with};
 
+mod chat_in;
 mod icons;
 mod on_page;
 mod unpinned;

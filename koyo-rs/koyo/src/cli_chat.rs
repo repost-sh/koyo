@@ -64,6 +64,17 @@ pub fn terminal_name(chat: &CliChat) -> String {
     chat.id.chars().filter(|c| *c != '-').collect()
 }
 
+/// The title of a chat whose CLI leads the title it gives its terminal with a mark of what
+/// it's doing (`CliStatus::marks_title`), as Claude Code leads its with `✳` and, at work, with
+/// a spinner: the terminal's title without the mark. Koyo marks a chat's tab itself, from what
+/// the CLI reports.
+pub fn unmarked(of_terminal: &str) -> &str {
+    let mut rest = of_terminal.chars();
+    let marked = rest.next().is_some_and(|mark| !mark.is_alphanumeric());
+    let named = rest.as_str().strip_prefix(' ').map(str::trim_start);
+    named.filter(|name| marked && !name.is_empty()).unwrap_or(of_terminal)
+}
+
 /// What `koyo cli-chat` is asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
@@ -138,6 +149,15 @@ mod tests {
     use super::*;
 
     const ID: &str = "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192";
+
+    #[test]
+    fn a_marked_title_is_its_terminals_without_the_mark_its_cli_leads_it_with() {
+        assert_eq!(unmarked("✳ Claude Code"), "Claude Code");
+        assert_eq!(unmarked("◐ Fix the build"), "Fix the build");
+        assert_eq!(unmarked("Fix the build"), "Fix the build");
+        assert_eq!(unmarked("~/work — agy"), "~/work — agy");
+        assert_eq!(unmarked("✳ "), "✳ ");
+    }
 
     fn chat(provider: &str) -> CliChat {
         CliChat {

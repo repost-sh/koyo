@@ -87,6 +87,14 @@ describe("starting agy as a chat", () => {
       .toStrictEqual({ title: { type: "command", command: title } });
   });
 
+  test("what the person asked as they opened it is its first message", async () => {
+    const started = chat({ ask: "Fix the build" });
+    expect(await provider().launch(started)).toMatchObject({
+      args: ["--settings", join(started.files, "settings.json"), "--prompt-interactive",
+        "Fix the build"],
+    });
+  });
+
   test("a chat in a conversation resumes it, as Koyo's settings say", async () => {
     const config: Config = {
       ...DEFAULT_CONFIG,
@@ -149,6 +157,7 @@ describe("starting agy as a chat", () => {
       arguments: [],
       setup: "needed",
       instructions: null,
+      marksTitle: false,
     });
   });
 });
@@ -337,6 +346,7 @@ describe("the person's own title command", () => {
     const payload = { conversation_title: "Koyo's", agent_state: "idle" };
     expect(antigravityReport("title-passed", payload, DEFAULT_CONFIG, null)).toEqual({
       state: "idle",
+      beside: { subagents: 0, tasks: 0 },
       title: "Koyo's",
       output: JSON.stringify(payload),
     });
@@ -363,6 +373,7 @@ describe("what agy's title command says of a chat", () => {
     };
     expect(antigravityReport("title", payload, DEFAULT_CONFIG, null)).toEqual({
       state: "working",
+      beside: { subagents: 0, tasks: 0 },
       conversation: CONVERSATION,
       title: "Fix the flaky test",
       output: "Fix the flaky test",
@@ -372,13 +383,19 @@ describe("what agy's title command says of a chat", () => {
   test("a tool that waits to be confirmed needs the person, whatever the state says", () => {
     const payload = { agent_state: "tool_use", tool_confirmation_pending: true };
     expect(antigravityReport("title", payload, DEFAULT_CONFIG, null))
-      .toEqual({ state: "needs_you", output: "" });
+      .toEqual({ state: "needs_you", beside: { subagents: 0, tasks: 0 }, output: "" });
+  });
+
+  test("it says how much it runs in the background beside its turn", () => {
+    const left = { agent_state: "idle", task_count: 1 };
+    expect(antigravityReport("title", left, DEFAULT_CONFIG, null))
+      .toMatchObject({ state: "idle", beside: { subagents: 0, tasks: 1 } });
   });
 
   test("a session that's starting says nothing of a turn, nor of a conversation", () => {
     const starting = { conversation_id: "", agent_state: "initializing" };
     expect(antigravityReport("title", starting, DEFAULT_CONFIG, null)).toEqual({ output: "" });
     expect(antigravityReport("title", { agent_state: "idle" }, DEFAULT_CONFIG, null))
-      .toEqual({ state: "idle", output: "" });
+      .toEqual({ state: "idle", beside: { subagents: 0, tasks: 0 }, output: "" });
   });
 });

@@ -64,7 +64,7 @@ pub(super) fn switch(
         super::pictures::retake(shown, cx);
         window.refresh();
     }
-    let picked = stepped(0, by, cards.len());
+    let picked = crate::list::around(0, by, cards.len());
     open(entity, cards, picked, window, cx);
 }
 
@@ -159,11 +159,6 @@ fn cards(shell: &Shell, cx: &mut App) -> Vec<Card> {
         .collect()
 }
 
-/// Where a step of `by` from `at` lands among `len`, round the ends.
-fn stepped(at: usize, by: isize, len: usize) -> usize {
-    (at as isize + by).rem_euclid(len.max(1) as isize) as usize
-}
-
 /// The switcher while ⌃ holds it up: what its panel's window shows.
 pub(super) struct Switcher {
     shell: Entity<Shell>,
@@ -188,7 +183,7 @@ impl Switcher {
     /// Moves the pick `by` cards, round the ends, and shows the panel: past the tab before, the
     /// person has to see where the pick is.
     fn step(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        self.select(stepped(self.picked, by, self.cards.len()), cx);
+        self.select(crate::list::around(self.picked, by, self.cards.len()), cx);
         self.show(window, cx);
     }
 

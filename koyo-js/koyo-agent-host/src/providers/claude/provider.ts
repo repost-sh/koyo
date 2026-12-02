@@ -156,6 +156,7 @@ export class ClaudeProvider implements Provider {
       arguments: claudeOwn(config),
       setup: null,
       instructions: claudeInstructions(config),
+      marksTitle: true,
     };
   }
 
@@ -178,7 +179,7 @@ export class ClaudeProvider implements Provider {
     return {
       state: "ready",
       program: found.executable,
-      args: claudeArgs(resumes ? conversation : null, config, files),
+      args: claudeArgs(resumes ? conversation : null, config, files, chat.ask),
       env: cliEnv(found.env, config, this.id),
     };
   }

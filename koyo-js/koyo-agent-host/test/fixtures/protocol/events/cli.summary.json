@@ -5,6 +5,7 @@
     "provider": "claude",
     "state": "needs_you",
     "title": null,
-    "said": "The test passes now."
+    "said": "The test passes now.",
+    "beside": { "subagents": 0, "tasks": 1 }
   }
 }

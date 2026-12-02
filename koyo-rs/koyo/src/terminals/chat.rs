@@ -6,6 +6,9 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use gpui_kit::{AnyElement, Context, IntoElement as _};
+use koyo_agent::protocol::cli::AskParams;
+use koyo_agent::protocol::ids::CliChatId;
+use koyo_agent::protocol::methods::CliAsk;
 use koyo_term::Source;
 use koyo_term_control::Handle;
 
@@ -14,12 +17,25 @@ use crate::model::Pane;
 use crate::shell::Shell;
 use crate::{cli_chat, settings};
 
+/// What a chat was asked as it was opened, on its way to the host that starts its CLI.
+pub(super) enum FirstMessage {
+    /// Not told yet: the host is told once the app has reached it.
+    Waiting(String),
+    /// Told, and the host hasn't said it heard.
+    Telling,
+}
+
 impl Terminals {
     /// A number for the terminal of a chat about to get its pane. What opens it is worked out
     /// from the pane as its view is made (`Shell::chat_source`).
     pub(crate) fn add_chat(&mut self) -> u64 {
         self.next += 1;
         self.next
+    }
+
+    /// The chat of terminal `id`, about to open, was asked `text` as it was opened.
+    pub(crate) fn ask(&mut self, id: u64, text: String) {
+        self.asked.insert(id, FirstMessage::Waiting(text));
     }
 
     /// The terminals to close in the daemon as their panes go: those that draw a chat's CLI
@@ -73,6 +89,7 @@ impl Terminals {
 
     /// Terminal `id` ended or never ran: it opens again as what its pane says it is.
     pub(super) fn forget_source(&mut self, id: u64) {
+        self.asked.remove(&id);
         self.sources.remove(&id);
         self.views.remove(&id);
     }
@@ -87,6 +104,36 @@ impl Shell {
         Pane::of_cli_chat(cli_chat::mint(provider), id)
     }
 
+    /// Tells the host what the chat of terminal `id` was asked as it was opened, which its CLI
+    /// then starts with. Whether the host is yet to say it heard: the terminal opens after, as
+    /// its command asks the host how to start. A host that can't be told holds nothing up: the
+    /// chat opens without the message, and its command says the host can't be reached.
+    fn telling(&mut self, id: u64, chat: CliChatId, cx: &mut Context<Self>) -> bool {
+        let text = match self.terminals.asked.get(&id) {
+            None => return false,
+            Some(FirstMessage::Telling) => return true,
+            Some(FirstMessage::Waiting(text)) => text.clone(),
+        };
+        let Some(client) = self.chats().read(cx).client() else {
+            log::warn!("no agent host to tell what a chat was asked");
+            self.terminals.asked.remove(&id);
+            return false;
+        };
+        let told = client.ordered::<CliAsk>(AskParams { chat, text });
+        self.terminals.asked.insert(id, FirstMessage::Telling);
+        cx.spawn(async move |shell, cx| {
+            if let Err(error) = told.await {
+                log::warn!("telling the host what a chat was asked: {error}");
+            }
+            (shell.update(cx, |shell, cx| {
+                shell.terminals.asked.remove(&id);
+                cx.notify();
+            }))
+            .ok();
+        })
+        .detach();
+        true
+    }
 
     /// What the pane of a chat's CLI shows once terminal `id`'s view is made: the CLI alone.
     /// The bar over a terminal's pane says who holds a terminal of the checkout's and stops
@@ -99,10 +146,11 @@ impl Shell {
 
     /// What opens terminal `id` when it draws a chat's CLI: the chat's one request, in the
     /// checkout its pane is on. None while the terminal the chat ran in before is still ending,
-    /// and while the app is reaching its agent host, which the chat's command asks how to start
-    /// its CLI: the host has the person's settings once the app has reached it. A host that
-    /// can't be reached holds nothing up: the command says so in the chat's terminal.
-    pub(super) fn chat_source(&self, id: u64, cx: &mut Context<Self>) -> Option<Source> {
+    /// while the app is reaching its agent host, which the chat's command asks how to start
+    /// its CLI: the host has the person's settings once the app has reached it; and while the
+    /// host is told what the chat was asked as it was opened (`telling`). A host that can't be
+    /// reached holds nothing up: the command says so in the chat's terminal.
+    pub(super) fn chat_source(&mut self, id: u64, cx: &mut Context<Self>) -> Option<Source> {
         let reaching = self.chats().update(cx, |chats, cx| {
             chats.connect(cx);
             chats.reaching()
@@ -118,7 +166,8 @@ impl Shell {
         let koyo = std::env::current_exe().ok()?;
         let data = settings::data_dir()?;
         let request = cli_chat::request(&koyo, &data, chat, worktree);
-        Some(Source::Open(Box::new(request)))
+        let chat = CliChatId(chat.id.clone());
+        (!self.telling(id, chat, cx)).then(|| Source::Open(Box::new(request)))
     }
 }
 

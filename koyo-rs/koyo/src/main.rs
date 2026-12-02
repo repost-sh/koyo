@@ -352,6 +352,10 @@ fn main() -> ExitCode {
         return language::visual::run();
     }
     #[cfg(feature = "visual-check")]
+    if std::env::args().any(|arg| arg == "--visual-check-launcher") {
+        return launcher::visual::run();
+    }
+    #[cfg(feature = "visual-check")]
     if std::env::args().any(|arg| arg == "--visual-check-settings") {
         return settings_view::visual::run();
     }

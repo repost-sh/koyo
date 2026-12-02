@@ -124,7 +124,14 @@ async function event(client: LineClient): Promise<object> {
 function summary(state: string, said: string | null = null): object {
   return {
     event: "cli.summary",
-    params: { chat: CHAT, provider: "fake", state, title: null, said },
+    params: {
+      chat: CHAT,
+      provider: "fake",
+      state,
+      title: null,
+      said,
+      beside: { subagents: 0, tasks: 0 },
+    },
   };
 }
 
@@ -150,9 +157,31 @@ describe("starting a chat's CLI", () => {
     expect(provider.launches).toStrictEqual([{
       cwd: "/work",
       conversation: null,
+      ask: null,
       koyo: { program: KOYO.koyo, dataDir: "/data" },
       files: `${folder(root).cli}/fake`,
     }]);
+  });
+
+  test("what a chat was asked as it was opened is what it starts with, once", async () => {
+    const { client, provider } = await started(scratch());
+    await told(client);
+    expect(await ask(client, "cli.ask", { chat: CHAT, text: "Fix the build" }))
+      .toStrictEqual({});
+    await ask(client, "cli.launch", LAUNCH);
+    await ask(client, "cli.launch", LAUNCH);
+    expect(provider.launches.map((launch) => launch.ask)).toStrictEqual(["Fix the build", null]);
+  });
+
+  test("what a chat was asked waits for a start that isn't refused", async () => {
+    const { client, provider } = await started(scratch());
+    await told(client);
+    await ask(client, "cli.ask", { chat: CHAT, text: "Fix the build" });
+    provider.refuseLaunch = "Fake isn't installed.";
+    await ask(client, "cli.launch", LAUNCH);
+    provider.refuseLaunch = undefined;
+    await ask(client, "cli.launch", LAUNCH);
+    expect(provider.launches.map((launch) => launch.ask)).toStrictEqual(["Fix the build"]);
   });
 
   test("the settings an app told outlive the host, for one a chat's CLI starts", async () => {

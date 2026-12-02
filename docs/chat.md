@@ -344,8 +344,17 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   turns each into the chat's state (`idle`, `working`, `needs_you`, `ended`), its
   conversation id, its title and how its last reply opens; the host says them as
   `cli.summary`, and the tab and the sidebar show them as a hosted chat's
-  (`docs/activity.md`). A report reaches only a host of the same build that already runs,
-  and waits 2 s at most, so a hook never starts a host or holds a turn up.
+  (`docs/activity.md`). The summary also says what the CLI runs beside its turn (`beside`,
+  as a hosted chat's): the agents and the tasks, a shell or the like, that it left in the
+  background and goes on from as each ends, so a chat whose turn ended with some running
+  shows as a hosted chat with work in the background does, and closing it asks first.
+  Claude Code's `Stop` and `SubagentStop` list them (`background_tasks`); `agy`'s `title`
+  command is given their number (`task_count`), all counted as tasks (measured on Claude
+  Code 2.1.334 and `agy` 1.5.22). The tab's title is the one the CLI gives its terminal, without
+  the mark a CLI that leads its title with one puts there (`CliStatus.marksTitle`: Claude
+  Code's `✳` and its spinner), as Koyo marks the tab itself. A report reaches only a host of
+  the same build that already runs, and waits 2 s at most, so a hook never starts a host or
+  holds a turn up.
 - **The conversation is kept.** The host keeps each chat's conversation id (`cli_chats`),
   so a chat that starts again, with the window, by ⌘⇧T or after its CLI exited, resumes it.
 - **Closing stops it, as C13.** A CLI chat no pane shows is ended: its terminal is closed in
@@ -376,8 +385,12 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   them off, not edit them. Their own go in a provider's Arguments (`--append-system-prompt`,
   which Claude Code appends beside Koyo's file).
 - **Who starts one.** A new chat tab (⌘T, the launcher's Chat kind, the control surface's
-  `tab_open` and `pane_split` of kind chat) follows the setting. What sends a first message
-  through the host stays a hosted chat: the launcher's typed prompt and `chat_create`.
+  `tab_open` and `pane_split` of kind chat) follows the setting, which the launcher's field
+  shows and its arrows change (`docs/new-tab.md`). A message typed in the launcher is the
+  CLI's first message: the app tells the host (`cli.ask`) before it opens the chat's
+  terminal, and the host adds it to what starts the CLI, once (`claude -- <message>`,
+  `agy --prompt-interactive <message>`); a CLI started again starts without it. The control
+  surface's `chat_create` stays a hosted chat.
 
 Known limits (2026-12-01), each named by what's missing:
 
@@ -613,6 +626,8 @@ cli.report  {provider, chat, event, payload} → {output}
             what the chat's CLI said of itself, passed on by `koyo cli-chat report` as it
             came: the hook or command that ran, and what the CLI gave it. `output` is what
             the reporter prints for the CLI to read.
+cli.ask     {chat, text} → {}                      what the person asked the chat as they
+                                                   opened it: its CLI starts with it, once
 cli.setup   {provider, on, koyo, dataDir} → {}     sets Koyo up in the provider's own CLI,
                                                    or takes it out: installed in the CLI
                                                    itself with its own command (C15)
@@ -623,7 +638,8 @@ cli.forget  {chat} → {}                            the chat can't come back: i
 #### 4.3.5 Events
 
 ```
-cli.summary      {chat, provider, state: "idle"|"working"|"needs_you"|"ended", title, said}:
+cli.summary      {chat, provider, state: "idle"|"working"|"needs_you"|"ended", title, said,
+                  beside: {subagents, tasks}}:
                  what a CLI chat's CLI last reported (4.3.4), to the threads' watchers
 thread.summary   ThreadSummary, when something a list shows changed
 thread.removed   {threadId}, a thread deleted

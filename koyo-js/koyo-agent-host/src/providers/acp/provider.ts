@@ -70,6 +70,8 @@ export interface AcpCli {
   readonly refusal: (config: Config) => string | null;
   /** The arguments that have it go on in `conversation`. */
   readonly resume: (conversation: string) => string[];
+  /** The arguments that have it start with `text` as the person's first message. */
+  readonly ask: (text: string) => string[];
   /** Koyo's own arguments, naming the files in the folder `files`. */
   readonly adds: (files: string) => string[];
   /** What the person's settings come to as its arguments, after Koyo's. */
@@ -294,6 +296,7 @@ export class AcpProvider implements Provider {
           program: bin.executable,
           adds: cli.adds(files),
           arguments: cli.own(this.#config),
+          marksTitle: false,
         };
         const done = await cli.isSetUp(bin);
         return done
@@ -313,6 +316,7 @@ export class AcpProvider implements Provider {
             ...(chat.conversation === null ? [] : cli.resume(chat.conversation)),
             ...cli.adds(chat.files),
             ...cli.own(this.#config),
+            ...(chat.ask === null ? [] : cli.ask(chat.ask)),
           ],
           env: cliEnv(bin.env, this.#config, this.id),
         };

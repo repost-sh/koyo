@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{Action, Modifiers};
 use koyo_agent::protocol::cli::{CliStatus, Setup};
-use koyo_agent::protocol::methods::{ProviderCapabilities, ProviderState, ProviderStatus};
+use koyo_agent::protocol::methods::ProviderStatus;
 
 use super::SettingsPage;
 use crate::files::Place;
@@ -177,19 +177,9 @@ fn file_in_its_fonts(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
 /// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI.
 fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> ProviderStatus {
     ProviderStatus {
-        provider: provider.id().to_owned(),
-        name: provider.display_name().to_owned(),
-        state: ProviderState::Ready,
         executable: None,
-        version: None,
-        account: None,
-        message: None,
-        capabilities: ProviderCapabilities::all(),
-        auth_method: None,
-        install_command: None,
-        sign_in_command: None,
         instructions: Some(instructions.to_owned()),
-        cli,
+        ..providers::said(provider, cli)
     }
 }
 
@@ -221,6 +211,7 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         arguments: vec!["--permission-mode".to_owned(), "bypassPermissions".to_owned()],
         setup: None,
         instructions: Some(in_cli.to_owned()),
+        marks_title: true,
     };
     let antigravity = CliStatus {
         program: "/Users/person/.local/bin/agy".to_owned(),
@@ -231,6 +222,7 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         arguments: vec!["--dangerously-skip-permissions".to_owned()],
         setup: Some(Setup::Needed),
         instructions: None,
+        marks_title: false,
     };
     let statuses = vec![
         said(KnownProvider::Claude, hosted, Some(claude)),

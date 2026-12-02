@@ -74,6 +74,11 @@ export function antigravityRefusal(config: Config): string | null {
       + "Koyo's chat view.";
 }
 
+/** The arguments that have a chat's `agy` start with `text` as the person's first message. */
+export function antigravityAsk(text: string): string[] {
+  return ["--prompt-interactive", text];
+}
+
 /** The argument that has a chat's `agy` go on in `conversation`. */
 export function antigravityResume(conversation: string): string[] {
   return ["--conversation", conversation];
@@ -264,6 +269,8 @@ const Given = z.object({
   conversation_title: z.string().optional(),
   agent_state: z.string().optional(),
   tool_confirmation_pending: z.boolean().optional(),
+  /** How many things the session runs in the background, while it has any. */
+  task_count: z.number().optional(),
   cycle_mode: z.string().optional(),
 });
 type Given = z.infer<typeof Given>;
@@ -374,8 +381,10 @@ export function antigravityReport(
   const parsed = Given.safeParse(payload);
   const given = parsed.success ? parsed.data : {};
   const title = filled(given.conversation_title)?.slice(0, TITLE_LENGTH);
+  const state = stateOf(given);
   return {
-    state: stateOf(given),
+    state,
+    beside: state === undefined ? undefined : { subagents: 0, tasks: given.task_count ?? 0 },
     conversation: filled(given.conversation_id),
     title,
     mode: modeOf(given.cycle_mode),
