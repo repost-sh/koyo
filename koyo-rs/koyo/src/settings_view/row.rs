@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 
-/// How wide the room for a row's mark is, and how far its details are set in under its name.
+/// How wide the room for a row's mark is, and the gap between it and the row's name.
 const MARK: f32 = 28.;
 const MARK_GAP: f32 = 12.;
 

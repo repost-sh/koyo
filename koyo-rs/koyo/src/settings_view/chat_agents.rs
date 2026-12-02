@@ -197,7 +197,7 @@ fn options(arguments: &[String]) -> Vec<SharedString> {
     (arguments.iter())
         .filter(|word| word.starts_with("--"))
         .filter_map(|word| word.split('=').next())
-        .map(|option| SharedString::from(option.to_owned()))
+        .map(|option| option.to_owned().into())
         .collect()
 }
 
