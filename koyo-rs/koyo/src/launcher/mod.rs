@@ -249,7 +249,8 @@ impl Shell {
     }
 
     /// Opens the launcher over the window for what's `asked` for where the person is, on `page`
-    /// when it's given (`here::Here::of`).
+    /// when it's given (`here::Here::of`). Opened on the Chat kind, it reaches the agent host, which
+    /// says where the new chat can open.
     fn open_launcher_on(
         &mut self,
         (asked, page): (Opens, Option<view::Page>),
@@ -258,6 +259,8 @@ impl Shell {
     ) {
         let here = here::Here::of(self, asked, cx);
         let pages = self.pages_shown();
-        view::open(cx.entity().downgrade(), here, page, &pages, window, cx);
+        if view::open(cx.entity().downgrade(), here, page, &pages, window, cx) == Kind::Chat {
+            self.reach_chats(cx);
+        }
     }
 }

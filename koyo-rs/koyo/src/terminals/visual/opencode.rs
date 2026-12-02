@@ -1,6 +1,8 @@
-//! A chat in `OpenCode`'s own CLI, opened as a person opens one (`docs/chat.md` C15): `OpenCode`
-//! is the agent new chats are on, which runs its chats in its CLI alone; a first message opens
-//! the chat's tab, whose terminal draws `OpenCode` while the turn works and once it answered; a
+//! A chat in `OpenCode`'s own CLI, opened as a person opens one (`docs/chat.md` C15): ⌘T, Tab to
+//! the launcher's Chat kind, which reaches the host, then → until the new chat opens on
+//! `OpenCode`, which runs its chats in its CLI alone (`docs/new-tab.md`); the first message typed
+//! there opens the chat's tab, whose terminal draws `OpenCode` while the turn works and once it
+//! answered; a
 //! second message asks it to use Koyo's own tools, and a third to ask the person a question,
 //! which it then waits on them for. Each step saved as a PNG in
 //! `.artifacts/qa/opencode/`, with what the chat's CLI reported to Koyo.
@@ -11,10 +13,10 @@
 //! the check gives the chat in `OpenCode`'s Environment setting (`OPENCODE_CONFIG_CONTENT`), as a
 //! person would, which Koyo's own joins. The window is off screen, which the check counts as
 //! seen (`sight::count_unseen`), so the chat's terminal makes frames. The daemon and the host
-//! run in the check's data folder:
+//! run in the check's data folder, which starts without a host, as a person's first does:
 //!
 //! ```sh
-//! Q=$PWD/.artifacts/qa/opencode && mkdir -p $Q/tmp &&
+//! Q=$PWD/.artifacts/qa/opencode && rm -rf $Q/data && mkdir -p $Q/tmp &&
 //!   script/agent-host && script/cargo build -p koyo --features visual-check &&
 //!   KOYO_CHECK_OPENCODE_CONFIG='{"model":"…"}' \
 //!   TMPDIR=$Q/tmp KOYO_DATA_DIR=$Q/data KOYO_CONFIG_DIR=$Q/config \
@@ -24,15 +26,16 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use gpui_kit::{Entity, Focusable as _};
+use gpui_kit::{AnyWindowHandle, Entity, Focusable as _};
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
 use koyo_term::TerminalView;
 
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
+use crate::modal;
 use crate::model::CliChatPane;
 use crate::providers::{self, KnownProvider};
-use crate::settings;
+use crate::settings::{self, Harness, Settings};
 use crate::visual::{Drawn, Result, checkout, stop_host};
 
 /// Where the pictures go, relative to the checkout.
@@ -71,32 +74,21 @@ fn draw() -> Result<Vec<String>> {
 
 /// The chat opened with a first message, answered, then asked to use Koyo's tools.
 fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
-    let shell = drawn.shell.clone();
     let own_folders = opencode_folders()?;
     drawn.cx.update(|cx| {
         let given = std::env::var("KOYO_CHECK_OPENCODE_CONFIG").ok();
         settings::update(cx, |settings| {
-            let opencode = KnownProvider::Opencode;
-            opencode.id().clone_into(&mut settings.default_chat_provider);
-            let environment = &mut settings.chat_cli_mut(opencode).cli.environment;
+            let environment = &mut settings.chat_cli_mut(KnownProvider::Opencode).cli.environment;
             environment.extend(own_folders.clone());
             if let Some(given) = given {
                 environment.insert("OPENCODE_CONFIG_CONTENT".to_owned(), given);
             }
         });
-        let chats = shell.read(cx).chats().clone();
-        chats.update(cx, crate::chat::Chats::connect);
     });
-    drawn.until(HOST, |drawn| {
-        let runs = |cx: &gpui_kit::App| {
-            providers::status(providers::OPENCODE, cx).is_some_and(|status| status.cli.is_some())
-        };
-        Ok(drawn.cx.read(runs))
-    }).map_err(|error| format!("waiting for the host to say OpenCode runs chats: {error}"))?;
-    let run_in = drawn.cx.read(|cx| settings::get(cx).new_chats_run_in());
-    said.push(format!("new chats on OpenCode run in: {run_in:?}"));
-
-    drawn.cx.update(|cx| shell.update(cx, |shell, cx| shell.ask_new_chat(ASK.into(), cx)));
+    let launcher = launcher_on_opencode(drawn, said)?;
+    drawn.cx.simulate_input(launcher, ASK);
+    drawn.press(launcher, "enter")?;
+    drawn.draw()?;
     let chat = cli_chat(drawn)?;
     drawn.until(HOST, |drawn| Ok(text(drawn, &chat).is_ok_and(|text| text.contains("Build"))))
         .map_err(|error| format!("waiting for OpenCode to draw: {error}"))?;
@@ -138,6 +130,40 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         drawn.save("needs-you.png")?.display(),
     ));
     Ok(())
+}
+
+/// The launcher opened with ⌘T, its Chat kind picked with Tab, and → pressed until the new
+/// chat opens on `OpenCode`, in its CLI, as the host says it can once the kind reached it.
+fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<AnyWindowHandle> {
+    let known = drawn.cx.read(|cx| providers::status(providers::OPENCODE, cx).is_some());
+    said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
+    drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
+    drawn.cx.run_until_parked();
+    let launcher = (drawn.cx.read(modal::window)).ok_or("⌘T opened no launcher")?;
+    drawn.press(launcher, "tab")?;
+    drawn.until(HOST, |drawn| {
+        let runs = |cx: &gpui_kit::App| {
+            providers::status(providers::OPENCODE, cx).is_some_and(|status| status.cli.is_some())
+        };
+        Ok(drawn.cx.read(runs))
+    }).map_err(|error| format!("waiting for the host to say OpenCode runs chats: {error}"))?;
+    let on_opencode = |settings: &Settings| {
+        settings.default_chat_provider == providers::OPENCODE
+            && settings.new_chats_run_in() == Harness::Cli
+    };
+    for _ in 0..KnownProvider::ALL.len() * 2 {
+        if drawn.cx.read(|cx| on_opencode(settings::get(cx))) {
+            break;
+        }
+        drawn.press(launcher, "right")?;
+        drawn.cx.run_until_parked();
+    }
+    if !drawn.cx.read(|cx| on_opencode(settings::get(cx))) {
+        return Err("→ in the launcher's Chat kind never got to OpenCode".into());
+    }
+    let saved = drawn.save_dialog("launcher.png")?;
+    said.push(format!("→ got the launcher to OpenCode: {}", saved.display()));
+    Ok(launcher)
 }
 
 /// The chat the tab shown runs in its provider's own CLI.

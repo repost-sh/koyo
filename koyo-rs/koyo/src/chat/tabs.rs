@@ -372,6 +372,12 @@ impl Shell {
         &self.chat_tabs.chats
     }
 
+    /// Reaches the agent host, which says which agents are ready, as a new chat is about to be
+    /// asked for.
+    pub(crate) fn reach_chats(&self, cx: &mut Context<Self>) {
+        self.chat_tabs.chats.update(cx, Chats::connect);
+    }
+
     /// The chats of the checkout at `worktree` no tab shows, latest first, with their titles.
     pub(crate) fn chats_without_tabs(
         &self,

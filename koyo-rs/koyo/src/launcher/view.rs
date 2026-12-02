@@ -64,7 +64,7 @@ fn take_dismissed(cx: &mut App) -> (String, Kind) {
 
 /// Opens the launcher over `window`, which `shell` shows, for a tab on the checkout `here` says,
 /// or on `page`, whose address it starts with; its glass takes its tone from `pages`, those of the
-/// tab shown, where it's over them.
+/// tab shown, where it's over them. The kind it opened on.
 pub fn open(
     shell: WeakEntity<Shell>,
     here: Here,
@@ -72,7 +72,7 @@ pub fn open(
     pages: &[Entity<BrowserView>],
     window: &mut Window,
     cx: &mut App,
-) {
+) -> Kind {
     let behind = window.window_handle();
     let tone = Tone::new(pages, window.bounds().origin);
     let (text, kind) = match &page {
@@ -99,6 +99,7 @@ pub fn open(
             cx,
         )
     });
+    kind
 }
 
 /// How high the launcher is with `rows` rows.
@@ -218,6 +219,17 @@ impl Launcher {
         }
     }
 
+    /// Reaches the agent host when the kind turns to Chat, as a first chat tab does: until it's
+    /// reached it hasn't said which agents are ready, and the new chat has nowhere to open but
+    /// where the settings say. The shell reaches it for a launcher that opens on Chat
+    /// (`Shell::open_launcher_on`).
+    fn reach_chats(&self, cx: &mut Context<Self>) {
+        if self.kind != Kind::Chat {
+            return;
+        }
+        self.shell.update(cx, |shell, cx| shell.reach_chats(cx)).ok();
+    }
+
     /// What's typed changed: a host completes it if it grew at its end, as Firefox autofills, and
     /// the rows and suggestions follow.
     fn typed_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -332,6 +344,7 @@ impl Launcher {
             }
         });
         self.list_devices(cx);
+        self.reach_chats(cx);
         self.requery(cx);
     }
 

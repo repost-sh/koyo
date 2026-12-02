@@ -1178,7 +1178,8 @@ No GPUI here: what doesn't draw is tested without compiling the app.
   another build, failed with why), the threads still to bring back, the catalog by cwd and the
   provider status. It knows nothing of the shell; views ask it for what they need, and the shell
   follows its events. A person who has no store yet (`chats.sqlite`) runs no host until their
-  first chat tab, which reaches it before making the chat, so the window lists its chats. The
+  first chat tab, which reaches it before making the chat, so the window lists its chats, or
+  until the launcher shows its Chat kind, which needs the host to say which agents are ready. The
   client keeps Koyo's settings from the start and on every change (5.1).
 - `ChatTabs`, in `Shell.chat_tabs`: each chat pane's view by pane id, and the threads the panes
   show.
