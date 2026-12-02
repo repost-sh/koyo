@@ -349,9 +349,11 @@ impl Accounts {
         self.view.rows.extend(self.google.rows());
     }
 
+    /// Follows `google-usage.json` as the status line writes it. Not in a test: the thread that
+    /// watches is a real one, and what it hears would wake the test from outside its scheduler.
     #[cfg(target_os = "macos")]
     fn ensure_google_watch(&mut self, seen: Option<SystemTime>, cx: &mut Context<Self>) {
-        if self.google.watching.is_some() {
+        if cfg!(test) || self.google.watching.is_some() {
             return;
         }
         let Some(path) = self.google.paths.as_ref().map(|paths| paths.usage.clone()) else {
