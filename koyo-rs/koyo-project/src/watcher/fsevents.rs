@@ -91,10 +91,6 @@ impl Platform {
 /// A started stream, stopped when dropped.
 struct Stream(fs::FSEventStreamRef);
 
-// SAFETY: a stream is only started and stopped, under the hub's lock on whichever thread
-// holds it; FSEvents hands its reports over on its own queue.
-unsafe impl Send for Stream {}
-
 impl Stream {
     fn start(folders: &[PathBuf], since: u64) -> Result<Stream, String> {
         let paths: Vec<CFRetained<CFString>> = (folders.iter())

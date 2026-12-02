@@ -1,7 +1,11 @@
 //! One watcher for the whole process, which every open checkout registers its folders with.
 //! The platform is slow to start watching (macOS can take a second for each watcher), so
 //! however many checkouts are open, one watcher covers them all; checkouts registering at
-//! once are covered by one restart.
+//! once are covered by one restart. One thread of the hub's own starts and stops it, told
+//! that the folders registered changed: a checkout that opens or closes waits on nothing and
+//! starts no thread of its own. Measured with a thread for each checkout instead, all
+//! waiting their turn at the platform: 348 of them in one process of the app's tests, and
+//! most of its 121 checkouts' own threads held up making theirs.
 //!
 //! The platform can report what changed since a moment past (every report has an id, and a
 //! stream can start from one), so a checkout doesn't wait for the watcher: it's registered with
@@ -9,6 +13,10 @@
 //! that moment, so what's written while it starts is reported too.
 //! Measured: `fseventsd` answering a stream's start in 1.7 to 1.9 s on a busy machine, which
 //! every checkout's first listing used to wait for, and each one opened after it as well.
+//! While it starts a stream it answers the process nothing else, the moment it's at included:
+//! a checkout registering meanwhile takes the moment the hub asked for just before the start
+//! (`Hub::moment`). Measured without that, in the app's tests: 224 checkouts in one process
+//! waiting to be told the moment, their first listings not begun after 30 s.
 //!
 //! What the platform reports is copied off its thread at once and sorted on a thread of
 //! the hub's own: the platform drops reports it can't hand over, and sorting them waits on
@@ -18,6 +26,7 @@ mod fsevents;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{
     Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard,
     RwLockWriteGuard,
@@ -72,14 +81,20 @@ impl Batch {
 struct Target {
     places: Places,
     shared: Arc<Shared>,
-    /// The platform's moment when it was registered: what's written from then on is reported.
+    /// The platform's moment when it was registered, or one a little before it
+    /// (`Hub::moment`): what's written from then on is reported.
     since: u64,
 }
 
 struct Hub {
     targets: RwLock<Vec<Arc<Target>>>,
-    /// The platform's watcher, once something is watched.
-    platform: Mutex<Option<Platform>>,
+    /// Whether the folders registered changed since the platform last covered them.
+    changed: Mutex<bool>,
+    registered: Condvar,
+    /// Why nothing is watched, when the thread that starts the platform couldn't start.
+    unwatched: Option<String>,
+    /// While the platform starts a watcher, the moment it was at just before; else 0.
+    starting: AtomicU64,
     waiting: Mutex<Waiting>,
     arrived: Condvar,
 }
@@ -100,9 +115,16 @@ static HUB: LazyLock<Hub> = LazyLock::new(|| {
     if let Err(error) = started {
         log::error!("couldn't start sorting what the platform reports: {error}");
     }
+    let covering = std::thread::Builder::new()
+        .name("project watch".to_owned())
+        .spawn(|| HUB.cover_as_registered());
     Hub {
         targets: RwLock::default(),
-        platform: Mutex::default(),
+        changed: Mutex::default(),
+        registered: Condvar::new(),
+        unwatched: (covering.err())
+            .map(|error| format!("couldn't start watching the checkout: {error}")),
+        starting: AtomicU64::new(0),
         waiting: Mutex::default(),
         arrived: Condvar::new(),
     }
@@ -120,35 +142,20 @@ pub(crate) fn watch(shared: &Arc<Shared>, places: Places) -> Watching {
     let target = Arc::new(Target {
         places,
         shared: shared.clone(),
-        since: Platform::now(),
+        since: HUB.moment(),
     });
     write(&HUB.targets).push(target.clone());
-    let unwatched = shared.clone();
-    let started = std::thread::Builder::new()
-        .name("project watch".to_owned())
-        .spawn(move || {
-            if let Err(error) = HUB.cover() {
-                unwatched.set_unwatched(error);
-            }
-        });
-    if let Err(error) = started {
-        shared.set_unwatched(format!("couldn't start watching the checkout: {error}"));
+    match &HUB.unwatched {
+        Some(why) => shared.set_unwatched(why.clone()),
+        None => HUB.registered(),
     }
     Watching { target }
 }
 
 impl Drop for Watching {
     fn drop(&mut self) {
-        let mut targets = write(&HUB.targets);
-        targets.retain(|target| !Arc::ptr_eq(target, &self.target));
-        let none = targets.is_empty();
-        drop(targets);
-        if none {
-            let mut platform = lock(&HUB.platform);
-            if read(&HUB.targets).is_empty() {
-                *platform = None;
-            }
-        }
+        write(&HUB.targets).retain(|target| !Arc::ptr_eq(target, &self.target));
+        HUB.registered();
     }
 }
 
@@ -171,30 +178,74 @@ pub(crate) fn report(batch: Batch) {
 }
 
 impl Hub {
-    /// Has the platform watch every folder registered, started again with them all unless
-    /// it watches them already. Whoever registered meanwhile is covered too, so checkouts
-    /// opened together wait on one start, not one each.
-    fn cover(&self) -> Result<(), String> {
-        let mut platform = lock(&self.platform);
-        let (folders, since) = {
+    /// The platform's moment for a checkout registering now: what's reported from it on is
+    /// the checkout's. While the platform starts a watcher it can't be asked, so the moment
+    /// asked for just before stands in: an earlier one, from which what's reported is still
+    /// all that's written from now on, and a little written before, read again for nothing.
+    fn moment(&self) -> u64 {
+        match self.starting.load(Ordering::Acquire) {
+            0 => Platform::now(),
+            before => before,
+        }
+    }
+
+    /// The folders registered changed: the hub's thread has the platform cover them.
+    fn registered(&self) {
+        *lock(&self.changed) = true;
+        self.registered.notify_one();
+    }
+
+    /// Has the platform cover the folders registered each time they change, for as long as
+    /// the process runs. The platform's watcher is this thread's alone.
+    fn cover_as_registered(&self) {
+        let mut platform = None;
+        loop {
+            {
+                let mut changed = lock(&self.changed);
+                while !*changed {
+                    let waited = self.registered.wait(changed);
+                    changed = waited.unwrap_or_else(PoisonError::into_inner);
+                }
+                *changed = false;
+            }
+            self.cover(&mut platform);
+        }
+    }
+
+    /// Has `platform` watch every folder registered, started again with them all unless it
+    /// watches them already, and stopped once none is. Whoever registered while it started is
+    /// covered by the next start, so checkouts opened together wait on one start, not one
+    /// each. A checkout it can't watch is told so.
+    fn cover(&self, platform: &mut Option<Platform>) {
+        let (folders, uncovered) = {
             let targets = read(&self.targets);
             let watched = platform.as_ref().map_or(&[][..], Platform::folders);
             let within = |folder: &PathBuf| watched.iter().any(|outer| folder.starts_with(outer));
-            let since = (targets.iter())
+            let uncovered: Vec<Arc<Target>> = (targets.iter())
                 .filter(|target| !target.places.folders().all(|folder| within(&folder)))
-                .map(|target| target.since)
-                .min();
+                .cloned()
+                .collect();
             let folders = outermost(targets.iter().flat_map(|t| t.places.folders()));
-            (folders, since)
+            (folders, uncovered)
         };
-        let Some(since) = since else {
-            return Ok(());
-        };
-        if let Some(platform) = platform.as_mut() {
-            return platform.cover(folders, since);
+        if folders.is_empty() {
+            *platform = None;
+            return;
         }
-        *platform = Some(Platform::start(folders, since)?);
-        Ok(())
+        let Some(since) = uncovered.iter().map(|target| target.since).min() else {
+            return;
+        };
+        self.starting.store(Platform::now(), Ordering::Release);
+        let covered = match platform.as_mut() {
+            Some(platform) => platform.cover(folders, since),
+            None => Platform::start(folders, since).map(|started| *platform = Some(started)),
+        };
+        self.starting.store(0, Ordering::Release);
+        if let Err(error) = covered {
+            for target in uncovered {
+                target.shared.set_unwatched(error.clone());
+            }
+        }
     }
 
     /// Sorts what the platform reports, for as long as the process runs.
