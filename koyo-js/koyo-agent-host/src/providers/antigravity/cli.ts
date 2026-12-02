@@ -74,23 +74,22 @@ export function antigravityRefusal(config: Config): string | null {
       + "Koyo's chat view.";
 }
 
+/** The argument that has a chat's `agy` go on in `conversation`. */
+export function antigravityResume(conversation: string): string[] {
+  return ["--conversation", conversation];
+}
+
 /**
- * The arguments a chat's `agy` starts with, in `conversation` if it's in one: Koyo's first and
- * the person's last. `agy` takes no MCP server and no instructions for one session, so the
- * chat has neither of Koyo's.
+ * Koyo's own arguments for a chat's `agy`: the session's settings. `agy` takes no MCP server
+ * and no instructions for one session: those reach it by Koyo's plugin, once it's set up.
  */
-export function antigravityCliArgs(
-  conversation: string | null,
-  config: Config,
-  folder: string,
-): string[] {
-  return [
-    ...(conversation === null ? [] : ["--conversation", conversation]),
-    "--settings",
-    sessionSettings(folder),
-    ...modeArgs(cliMode(config, "antigravity")),
-    ...ownArgs(config, "antigravity"),
-  ];
+export function antigravityAdds(folder: string): string[] {
+  return ["--settings", sessionSettings(folder)];
+}
+
+/** What the person's settings come to as `agy`'s arguments: the mode, then their own. */
+export function antigravityOwn(config: Config): string[] {
+  return [...modeArgs(cliMode(config, "antigravity")), ...ownArgs(config, "antigravity")];
 }
 
 /** `agy`'s own word for each of Koyo's modes; asking is what it does when told nothing. */
@@ -113,7 +112,7 @@ function modeArgs(mode: Mode | null): string[] {
 }
 
 /**
- * Writes the session settings `antigravityCliArgs` names, for the `agy` at `bin` that
+ * Writes the session settings `antigravityAdds` names, for the `agy` at `bin` that
  * `chat`'s Koyo starts. Its `title` command is Koyo's reporter, with the person's own `title`
  * command after it when their settings have one. The settings are the session's alone: the
  * person's settings file is read, never written. Koyo's plugin, if

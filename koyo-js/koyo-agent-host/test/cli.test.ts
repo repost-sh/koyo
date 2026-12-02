@@ -310,7 +310,7 @@ describe("a provider's status", () => {
   test("says how its chats run in its own CLI", async () => {
     const { client } = await started(scratch());
     expect(await ask(client, "providers.status", { refresh: false })).toMatchObject([
-      { provider: "fake", instructions: null, cli: { command: ["/bin/sh"], setup: null } },
+      { provider: "fake", instructions: null, cli: { program: "/bin/sh", setup: null } },
     ]);
   });
 });

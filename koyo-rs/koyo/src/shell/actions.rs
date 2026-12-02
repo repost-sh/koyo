@@ -16,7 +16,7 @@ use crate::model::SettingsTab;
 use crate::navigation::{CloseSettings, GoBack, GoForward};
 use crate::projects::{self, NewWorktree};
 use crate::settings_view::{
-    self, EditBranchPrefix, EditCliText, EditPagesOpenAt, EditProviderPath, ShowPage,
+    self, EditBranchPrefix, EditPagesOpenAt, ShowPage,
 };
 use crate::{browser, picker, terminals};
 
@@ -134,12 +134,6 @@ impl Shell {
             .map(|root| terminals::handle_actions(root, cx))
             .on_action(|_: &EditBranchPrefix, window, cx| {
                 settings_view::edit_branch_prefix(window, cx);
-            })
-            .on_action(|EditProviderPath(provider): &EditProviderPath, window, cx| {
-                settings_view::edit_provider_path(*provider, window, cx);
-            })
-            .on_action(|EditCliText(provider, text): &EditCliText, window, cx| {
-                settings_view::edit_cli_text(*provider, *text, window, cx);
             })
             .on_action(|_: &EditPagesOpenAt, window, cx| {
                 settings_view::edit_pages_open_at(window, cx);

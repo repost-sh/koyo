@@ -68,9 +68,13 @@ export interface CliBin {
 export interface AcpCli {
   /** Why it can't under Koyo's settings, if it can't. */
   readonly refusal: (config: Config) => string | null;
-  /** The arguments it starts with, in `conversation` if the chat is in one. */
-  readonly args: (conversation: string | null, config: Config, files: string) => string[];
-  /** Writes the files `args` names, and brings its setup, if it's done, up to the chat's Koyo. */
+  /** The arguments that have it go on in `conversation`. */
+  readonly resume: (conversation: string) => string[];
+  /** Koyo's own arguments, naming the files in the folder `files`. */
+  readonly adds: (files: string) => string[];
+  /** What the person's settings come to as its arguments, after Koyo's. */
+  readonly own: (config: Config) => string[];
+  /** Writes the files `adds` names, and brings its setup, if it's done, up to the chat's Koyo. */
   readonly prepare: (chat: CliChat, bin: CliBin) => Promise<void>;
   readonly report: (
     event: string,
@@ -286,11 +290,15 @@ export class AcpProvider implements Provider {
         if (typeof bin === "string") {
           return null;
         }
-        const command = [bin.executable, ...cli.args(null, this.#config, files)];
+        const command = {
+          program: bin.executable,
+          adds: cli.adds(files),
+          arguments: cli.own(this.#config),
+        };
         const done = await cli.isSetUp(bin);
         return done
-          ? { command, setup: "done", instructions: cli.instructions(this.#config) }
-          : { command, setup: "needed", instructions: null };
+          ? { ...command, setup: "done", instructions: cli.instructions(this.#config) }
+          : { ...command, setup: "needed", instructions: null };
       },
       launch: async (chat) => {
         const bin = await found();
@@ -301,7 +309,11 @@ export class AcpProvider implements Provider {
         return {
           state: "ready",
           program: bin.executable,
-          args: cli.args(chat.conversation, this.#config, chat.files),
+          args: [
+            ...(chat.conversation === null ? [] : cli.resume(chat.conversation)),
+            ...cli.adds(chat.files),
+            ...cli.own(this.#config),
+          ],
           env: cliEnv(bin.env, this.#config, this.id),
         };
       },

@@ -141,7 +141,13 @@ export class FakeProvider implements Provider {
   /** Its CLI, a few lines of shell, as the chat it's started as. */
   readonly cli: ProviderCli = {
     status: async () =>
-      await Promise.resolve({ command: [FAKE_CLI], setup: null, instructions: null }),
+      await Promise.resolve({
+        program: FAKE_CLI,
+        adds: [],
+        arguments: [],
+        setup: null,
+        instructions: null,
+      }),
     launch: async (chat) => {
       if (this.refuseLaunch !== undefined) {
         return await Promise.resolve(refused(this.refuseLaunch));

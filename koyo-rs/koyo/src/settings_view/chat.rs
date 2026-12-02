@@ -1,47 +1,35 @@
-//! The Chat settings page: what chats run on and whether they have Koyo's tools, what an agent
-//! may do and how hard it works in a new chat, how wide a chat is, whether its prompts float, what
-//! its composer shows while it works, whether its agent keeps a plan of its task, and how much of
-//! its work shows, its verbosity.
+//! The Chat settings page: what an agent may do and how hard it works in a new chat, the
+//! agents and how each one's chats start (`chat_agents`), what Koyo adds to a chat, how wide a
+//! chat is, whether its prompts float, what its composer shows while it works, whether its
+//! agent keeps a plan of its task, and how much of its work shows, its verbosity.
 
-use std::path::Path;
-
-use gpui_kit::component::native_menu::NativeMenu;
-use gpui_kit::{Action, App, SharedString, Window};
+use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div};
 use koyo_agent::protocol::model::Effort;
 use koyo_agent::words::effort_label;
 
+use super::chat_agents;
 use super::components::{MenuButton, SettingRow, SettingsSection};
-use super::field_dialog::{self, Field};
+use super::details::DetailRow;
 use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use super::ticked_slider::nearest;
-use crate::projects::display_path;
 use crate::providers::{self, KnownProvider};
-use crate::settings::{
-    self, ClearProviderPath, Step, antigravity_auth_label, antigravity_auth_menu, chat_mode_label,
-    chat_mode_menu, default_chat_provider_menu, provider_path, provider_path_mut, unset_or_custom,
-};
-
-/// Opens the dialog that sets a custom binary path for a built-in provider.
-#[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = settings, no_json)]
-pub struct EditProviderPath(pub KnownProvider);
+use crate::settings::{self, Step, chat_mode_label, chat_mode_menu};
+use crate::theme;
 
 /// The stops of the effort slider, one for each of [`Effort::ALL`].
 const EFFORT_STOPS: [f32; 5] = [0., 1., 2., 3., 4.];
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
-    [providers(cx)]
-        .into_iter()
-        .chain(super::chat_cli::sections(cx))
-        .chain([
-            new_chats(cx),
-            layout(cx),
-            composer(cx),
-            progress(),
-            verbosity(cx),
-        ])
-        .collect()
+    vec![
+        new_chats(cx),
+        chat_agents::section(cx),
+        koyo(cx),
+        layout(cx),
+        composer(cx),
+        progress(),
+        verbosity(cx),
+    ]
 }
 
 fn effort_stop(effort: Effort) -> f32 {
@@ -58,166 +46,51 @@ fn effort_at(stop: f32) -> Effort {
         .unwrap_or(Effort::Xhigh)
 }
 
-struct PathFieldSpec {
-    ids: [&'static str; 2],
-    note: &'static str,
-    placeholder: &'static str,
-}
-
-/// Asks where `provider`'s CLI program is. Saving it empty leaves discovery to Koyo.
-pub fn edit_provider_path(provider: KnownProvider, window: &mut Window, cx: &mut App) {
-    let spec = match provider {
-        KnownProvider::Claude => PathFieldSpec {
-            ids: ["claude-path-cancel", "claude-path-save"],
-            note: "The program chats run on. Leave it empty for Koyo to look for it.",
-            placeholder: "e.g. /opt/homebrew/bin/claude",
-        },
-        KnownProvider::Antigravity => PathFieldSpec {
-            ids: ["agy-path-cancel", "agy-path-save"],
-            note: "The `agy` program chats run on. Leave it empty for Koyo to look for it.",
-            placeholder: "e.g. ~/.local/bin/agy",
-        },
-        KnownProvider::Gemini => PathFieldSpec {
-            ids: ["gemini-path-cancel", "gemini-path-save"],
-            note: "The `gemini` program chats run on. Leave it empty for Koyo to look for it.",
-            placeholder: "e.g. /opt/homebrew/bin/gemini",
-        },
+/// What Koyo adds to a chat: its tools, and its instructions, whose words for each agent
+/// are folded under their switch, to read and not to change.
+fn koyo(cx: &App) -> SettingsSection {
+    let p = theme::palette(cx);
+    let gemini = settings::get(cx).gemini_enabled;
+    let words = |title: String, words: Option<String>| {
+        let text = div().text_xs().text_color(p.muted);
+        words.map(|words| DetailRow::new(title).under(text.child(words)))
     };
-    let field = Field {
-        ids: spec.ids,
-        title: provider.display_name(),
-        note: spec.note.into(),
-        placeholder: Some(spec.placeholder),
-        value: provider_path(settings::get(cx), provider)
-            .unwrap_or_default()
-            .to_owned(),
-        save: Box::new(move |value, cx| save_path(value, provider, cx)),
-    };
-    field_dialog::open(field, window, cx);
-}
-
-fn save_path(value: &str, provider: KnownProvider, cx: &mut App) -> Result<(), SharedString> {
-    let path = (!value.is_empty()).then(|| value.to_owned());
-    if path
-        .as_deref()
-        .is_some_and(|path| !Path::new(path).is_file())
-    {
-        return Err("There's no such file.".into());
-    }
-    settings::update(cx, |settings| *provider_path_mut(settings, provider) = path);
-    Ok(())
-}
-
-fn program_label(path: Option<&str>) -> SharedString {
-    path.map_or_else(
-        || "Found by Koyo".into(),
-        |path| display_path(Path::new(path)).into(),
-    )
-}
-
-fn program_menu(provider: KnownProvider, path: Option<&str>) -> NativeMenu {
-    let (clear, edit) = (ClearProviderPath(provider), EditProviderPath(provider));
-    unset_or_custom("Found by Koyo", path.is_some(), Box::new(clear), Box::new(edit))
-}
-
-fn program_row(
-    id: &'static str,
-    title: &'static str,
-    description: &'static str,
-    provider: KnownProvider,
-    current: &settings::Settings,
-) -> SettingRow {
-    SettingRow::new(title)
-        .description(description)
-        .control(MenuButton::new(
-            id,
-            program_label(provider_path(current, provider)),
-            move |cx| program_menu(provider, provider_path(settings::get(cx), provider)),
-        ))
-}
-
-fn providers(cx: &App) -> SettingsSection {
-    let current = settings::get(cx);
-    let mut section = SettingsSection::new("Providers")
+    let said = (KnownProvider::ALL.into_iter())
+        .filter(|provider| providers::is_enabled(provider.id(), gemini))
+        .flat_map(|provider| {
+            let name = provider.display_name();
+            let status = providers::status(provider, cx);
+            let hosted = status.and_then(|status| status.instructions.clone());
+            let in_cli = status.and_then(|status| status.cli.as_ref()?.instructions.clone());
+            [
+                words(format!("In Koyo's chat on {name}"), hosted),
+                words(format!("In {name}'s own CLI"), in_cli),
+            ]
+        })
+        .flatten();
+    SettingsSection::new("Koyo in chats")
         .row(
-            SettingRow::new("Default provider")
-                .description(
-                    "Which harness new chats start on. You can still pick any installed provider \
-                     from the model menu before sending the first message.",
-                )
-                .control(MenuButton::new(
-                    "default-chat-provider",
-                    providers::display_name(&current.default_chat_provider),
-                    |cx| {
-                        let s = settings::get(cx);
-                        default_chat_provider_menu(&s.default_chat_provider, s.gemini_enabled)
-                    },
-                )),
-        )
-        .row(program_row(
-            "claude-path",
-            KnownProvider::Claude.display_name(),
-            "Where the `claude` CLI is. Koyo looks on your shell's PATH and standard install \
-             locations.",
-            KnownProvider::Claude,
-            current,
-        ))
-        .row(program_row(
-            "antigravity-path",
-            KnownProvider::Antigravity.display_name(),
-            "Where the `agy` CLI is (`agy acp`). Supports Free, Google AI Plus/Pro/Ultra, Gemini \
-             Enterprise, and API key sign-in.",
-            KnownProvider::Antigravity,
-            current,
-        ))
-        .row(
-            SettingRow::new("Antigravity sign-in")
-                .description(
-                    "Default authentication method for isolated Antigravity profiles added in \
-                     Settings → Accounts.",
-                )
-                .control(MenuButton::new(
-                    "antigravity-auth-method",
-                    antigravity_auth_label(current.antigravity_auth_method),
-                    |cx| antigravity_auth_menu(settings::get(cx).antigravity_auth_method),
+            SettingRow::new("Koyo tools")
+                .description("Chats drive Koyo's window: worktrees, pages, terminals.")
+                .control(NativeSwitch::new(
+                    "koyo-tools",
+                    |settings| settings.koyo_tools,
+                    |settings, on| settings.koyo_tools = on,
                 )),
         )
         .row(
-            SettingRow::new(KnownProvider::Gemini.display_name())
+            SettingRow::new("Koyo's instructions")
                 .description(
-                    "Show Gemini CLI (`gemini --acp`) in the model menu. Intended for Enterprise \
-                     Gemini Code Assist or paid Gemini API keys; personal Google subscriptions \
-                     should use Google Antigravity.",
+                    "What Koyo adds to a chat's instructions. Add your own with \
+                     --append-system-prompt in an agent's arguments.",
                 )
                 .control(NativeSwitch::new(
-                    "gemini-enabled",
-                    |settings| settings.gemini_enabled,
-                    |settings, on| settings.gemini_enabled = on,
-                )),
-        );
-    if current.gemini_enabled {
-        section = section.row(program_row(
-            "gemini-path",
-            "Gemini CLI program",
-            "Where the `gemini` CLI is when not discovered on your shell's PATH.",
-            KnownProvider::Gemini,
-            current,
-        ));
-    }
-    section.row(
-        SettingRow::new("Koyo tools")
-            .description(
-                "Chats work in Koyo with its own tools: they make worktrees, open pages in \
-                 its browser and run programs in its terminals, where you see them. What a \
-                 tool changes asks you first, as the chat's permissions say. Chats follow a \
-                 change from the next time they start.",
-            )
-            .control(NativeSwitch::new(
-                "koyo-tools",
-                |settings| settings.koyo_tools,
-                |settings, on| settings.koyo_tools = on,
-            )),
-    )
+                    "chat-instructions",
+                    |settings| settings.chat_instructions,
+                    |settings, on| settings.chat_instructions = on,
+                ))
+                .details("koyo-instructions", said),
+        )
 }
 
 fn new_chats(cx: &App) -> SettingsSection {
@@ -225,17 +98,14 @@ fn new_chats(cx: &App) -> SettingsSection {
     SettingsSection::new("New chats")
         .row(
             SettingRow::new("Permissions")
-                .description("What the agent may do without asking, until a chat says otherwise.")
+                .description("What every agent may do without asking.")
                 .control(MenuButton::new("chat-mode", chat_mode_label(mode), |cx| {
                     chat_mode_menu(settings::get(cx).chat_mode)
                 })),
         )
         .row(
             SettingRow::new("Effort")
-                .description(
-                    "How hard the agent works in a chat, until it's set to something else from the \
-                 chat. A model that can't work that hard takes the nearest it can.",
-                )
+                .description("How hard an agent works in a new chat.")
                 .control(
                     NativeSlider::new(
                         "chat-effort",

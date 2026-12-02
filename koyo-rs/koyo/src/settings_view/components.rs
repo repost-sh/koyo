@@ -15,6 +15,7 @@ use gpui_kit::{
 };
 
 use super::SettingsPage;
+pub use super::row::SettingRow;
 use super::native_slider::NativeSlider;
 use crate::shell::icon;
 use crate::theme::{self, Palette};
@@ -100,18 +101,14 @@ impl SettingsSection {
     /// Whether the section's title or any of its rows mentions `query`, which must already be
     /// lowercase.
     pub fn matches(&self, query: &str) -> bool {
-        let mentions = |text: &str| text.to_lowercase().contains(query);
-        mentions(&self.title)
-            || self
-                .rows
-                .iter()
-                .any(|row| mentions(&row.title) || row.description.as_deref().is_some_and(mentions))
+        self.title.to_lowercase().contains(query)
+            || self.rows.iter().any(|row| row.mentions(query))
     }
 
     /// Its rows' titles, in the order it shows them.
     #[cfg(test)]
     pub fn titles(&self) -> Vec<&str> {
-        self.rows.iter().map(|row| &*row.title).collect()
+        self.rows.iter().map(SettingRow::title).collect()
     }
 }
 
@@ -144,84 +141,6 @@ impl RenderOnce for SettingsSection {
                             .child(row)
                     })),
             )
-    }
-}
-
-/// One setting: its name and what it does on the left, the controls that change it on the
-/// right.
-#[derive(IntoElement)]
-pub struct SettingRow {
-    title: SharedString,
-    description: Option<SharedString>,
-    controls: Vec<AnyElement>,
-    disabled: bool,
-}
-
-impl SettingRow {
-    pub fn new(title: impl Into<SharedString>) -> Self {
-        SettingRow {
-            title: title.into(),
-            description: None,
-            controls: Vec::new(),
-            disabled: false,
-        }
-    }
-
-    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    /// Adds a control after any added before it.
-    pub fn control(mut self, control: impl IntoElement) -> Self {
-        self.controls.push(control.into_any_element());
-        self
-    }
-
-    /// Whether it's dimmed, as a setting another turns off is; its controls say so too.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl RenderOnce for SettingRow {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = theme::palette(cx);
-        div()
-            .min_h(px(56.))
-            .px_4()
-            .py(px(10.))
-            .flex()
-            .items_center()
-            .gap_6()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .text_sm()
-                            .when(self.disabled, |title| title.text_color(p.muted))
-                            .child(self.title),
-                    )
-                    .when_some(self.description, |text, description| {
-                        text.child(div().text_xs().text_color(p.muted).child(description))
-                    }),
-            )
-            .when(!self.controls.is_empty(), |row| {
-                row.child(
-                    div()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .children(self.controls),
-                )
-            })
     }
 }
 
@@ -306,10 +225,12 @@ impl RenderOnce for PillButton {
 }
 
 /// A pill naming the current choice; pressing it lists the choices in a native menu below it.
+/// One that shows a glyph alone lists what can be done with its row.
 #[derive(IntoElement)]
 pub struct MenuButton {
     id: ElementId,
     label: SharedString,
+    glyph: Option<IconName>,
     menu: Rc<dyn Fn(&App) -> NativeMenu>,
 }
 
@@ -323,6 +244,21 @@ impl MenuButton {
         MenuButton {
             id: id.into(),
             label: label.into(),
+            glyph: None,
+            menu: Rc::new(menu),
+        }
+    }
+
+    /// A button that shows `glyph` alone, and opens the menu `menu` builds.
+    pub fn glyph(
+        id: impl Into<ElementId>,
+        glyph: IconName,
+        menu: impl Fn(&App) -> NativeMenu + 'static,
+    ) -> Self {
+        MenuButton {
+            id: id.into(),
+            label: SharedString::default(),
+            glyph: Some(glyph),
             menu: Rc::new(menu),
         }
     }
@@ -335,14 +271,18 @@ impl RenderOnce for MenuButton {
         let measured = bounds.clone();
         let menu = self.menu;
         pill(self.id, false, p)
-            .gap_1()
-            .pr(px(6.))
             .on_click(move |_, window, cx| {
                 let below = bounds.get().bottom_left() + point(px(0.), px(4.));
                 menu(cx).show(below, window, cx);
             })
-            .child(self.label)
-            .child(icon(IconName::ChevronDown, 12.).text_color(p.muted))
+            .map(|pill| match self.glyph {
+                Some(glyph) => pill.px(px(6.)).child(icon(glyph, 14.).text_color(p.muted)),
+                None => pill
+                    .gap_1()
+                    .pr(px(6.))
+                    .child(self.label)
+                    .child(icon(IconName::ChevronDown, 12.).text_color(p.muted)),
+            })
             .on_prepaint(move |bounds, _, _| measured.set(bounds))
     }
 }

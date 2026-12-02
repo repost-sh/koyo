@@ -144,7 +144,9 @@ describe("starting agy as a chat", () => {
   test("its settings show a new chat's command, and that Koyo isn't set up in it", async () => {
     const files = scratch();
     expect(await provider({ ...DEFAULT_CONFIG, koyoTools: KOYO }).status(files)).toStrictEqual({
-      command: [AGY, "--settings", join(files, "settings.json")],
+      program: AGY,
+      adds: ["--settings", join(files, "settings.json")],
+      arguments: [],
       setup: "needed",
       instructions: null,
     });

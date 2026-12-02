@@ -65,22 +65,38 @@ export function claudeInstructions(config: Config): string | null {
 
 /**
  * The arguments a chat's Claude Code starts with, in `conversation` if it's in one. Koyo's
- * come first and the person's last, so theirs win where the CLI takes one value. The options
- * that take several values are written as one word each, so none takes the word after it.
- * The instructions go by file, which leaves `--append-system-prompt` to the person: Claude
- * Code appends both.
+ * come first and the person's last, so theirs win where the CLI takes one value.
  */
 export function claudeArgs(
   conversation: string | null,
   config: Config,
   files: ClaudeFiles,
 ): string[] {
-  const mode = cliMode(config, "claude");
   return [
     ...(conversation === null ? [] : ["--resume", conversation]),
+    ...claudeAdds(config, files),
+    ...claudeOwn(config),
+  ];
+}
+
+/**
+ * Koyo's own arguments for a chat's Claude Code: its tools, its instructions and the plugin
+ * that reports. The options that take several values are written as one word each, so none
+ * takes the word after it. The instructions go by file, which leaves `--append-system-prompt`
+ * to the person: Claude Code appends both.
+ */
+export function claudeAdds(config: Config, files: ClaudeFiles): string[] {
+  return [
     ...(config.koyoTools === null ? [] : toolArgs(config.koyoTools, config.instructions, files)),
     "--plugin-dir",
     files.plugin,
+  ];
+}
+
+/** What the person's settings come to as Claude Code's arguments: the mode, then their own. */
+export function claudeOwn(config: Config): string[] {
+  const mode = cliMode(config, "claude");
+  return [
     ...(mode === null ? [] : ["--permission-mode", PERMISSION[mode]]),
     ...ownArgs(config, "claude"),
   ];

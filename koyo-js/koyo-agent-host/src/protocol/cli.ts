@@ -26,14 +26,18 @@ export const CliSetup = z.enum(["needed", "done"]);
 export type CliSetup = z.infer<typeof CliSetup>;
 
 /**
- * How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
- * what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
- * the CLI's own instructions, whether its instructions are on or off, `null` when Koyo has none
- * for it or isn't set up in it. `setup` is `null` for a CLI that takes Koyo's tools and
- * instructions for one chat, and so needs no setup.
+ * How a provider's chats run in its own CLI under Koyo's settings as they are. A new chat
+ * starts `program` with `adds`, Koyo's own arguments, then `arguments`, what the person's
+ * settings come to as they'd type them: their permissions, model and effort in the CLI's own
+ * words, then their own arguments. `instructions` is what Koyo adds to the CLI's own
+ * instructions, whether its instructions are on or off, `null` when Koyo has none for it or
+ * isn't set up in it. `setup` is `null` for a CLI that takes Koyo's tools and instructions for
+ * one chat, and so needs no setup.
  */
 export const CliStatus = z.object({
-  command: z.array(z.string()),
+  program: z.string().min(1),
+  adds: z.array(z.string()),
+  arguments: z.array(z.string()),
   setup: CliSetup.nullable(),
   instructions: z.string().nullable(),
 });

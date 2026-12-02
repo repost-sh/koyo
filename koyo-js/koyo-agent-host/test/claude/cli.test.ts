@@ -202,16 +202,15 @@ describe("what Claude Code's CLI is, for the settings", () => {
     const files = scratch();
     const status = await provider(settings({ defaultMode: "auto" })).cli.status(files);
     expect(status).toStrictEqual({
-      command: [
-        CLAUDE,
+      program: CLAUDE,
+      adds: [
         ...tools(files),
         "--append-system-prompt-file",
         join(files, "instructions.md"),
         "--plugin-dir",
         join(files, "plugin"),
-        "--permission-mode",
-        "auto",
       ],
+      arguments: ["--permission-mode", "auto"],
       setup: null,
       instructions: KOYO_TOOLS_PROMPT,
     });

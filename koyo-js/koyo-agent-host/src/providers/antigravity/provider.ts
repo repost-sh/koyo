@@ -4,11 +4,13 @@ import { type Capabilities, NO_CAPABILITIES } from "../provider";
 import type { Env } from "../shared/environment";
 import { koyoSystemPrompt } from "../shared/prompts";
 import {
-  antigravityCliArgs,
+  antigravityAdds,
   antigravityCliInstructions,
   antigravityIsSetUp,
+  antigravityOwn,
   antigravityRefusal,
   antigravityReport,
+  antigravityResume,
   prepareAntigravity,
   setUpAntigravity,
 } from "./cli";
@@ -123,7 +125,9 @@ export class AntigravityProvider extends AcpProvider {
       instructions: (config) => koyoSystemPrompt(config.koyoTools),
       cli: {
         refusal: antigravityRefusal,
-        args: antigravityCliArgs,
+        resume: antigravityResume,
+        adds: antigravityAdds,
+        own: antigravityOwn,
         prepare: prepareAntigravity,
         report: antigravityReport,
         isSetUp: antigravityIsSetUp,

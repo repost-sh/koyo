@@ -37,9 +37,11 @@ import {
   readyStatus,
 } from "./catalog";
 import {
+  claudeAdds,
   claudeArgs,
   claudeFiles,
   claudeInstructions,
+  claudeOwn,
   claudeReport,
   writeClaudeFiles,
 } from "./cli";
@@ -149,7 +151,9 @@ export class ClaudeProvider implements Provider {
     }
     const config = this.#config;
     return {
-      command: [found.executable, ...claudeArgs(null, config, claudeFiles(files))],
+      program: found.executable,
+      adds: claudeAdds(config, claudeFiles(files)),
+      arguments: claudeOwn(config),
       setup: null,
       instructions: claudeInstructions(config),
     };

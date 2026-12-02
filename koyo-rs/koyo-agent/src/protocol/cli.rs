@@ -34,13 +34,17 @@ pub enum Setup {
     Done,
 }
 
-/// How a provider's chats run in its own CLI under Koyo's settings as they are: `command` is
-/// what a new chat starts, the program then its arguments, and `instructions` what Koyo adds to
-/// the CLI's own instructions, whether its instructions are on or off, `None` when Koyo has
-/// none for it or isn't set up in it.
+/// How a provider's chats run in its own CLI under Koyo's settings as they are. A new chat
+/// starts `program` with `adds`, Koyo's own arguments, then `arguments`, what the person's
+/// settings come to as they'd type them: their permissions, model and effort in the CLI's own
+/// words, then their own arguments. `instructions` is what Koyo adds to the CLI's own
+/// instructions, whether its instructions are on or off, `None` when Koyo has none for it or
+/// isn't set up in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliStatus {
-    pub command: Vec<String>,
+    pub program: String,
+    pub adds: Vec<String>,
+    pub arguments: Vec<String>,
     /// `None` for a CLI that takes Koyo's tools and instructions for one chat, and so needs no
     /// setup.
     pub setup: Option<Setup>,

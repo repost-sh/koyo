@@ -35,15 +35,17 @@
         "signInCommand": "claude auth login",
         "instructions": "Koyo shows your replies as Markdown, and opens a link to a file in a tab when it's clicked.",
         "cli": {
-          "command": [
-            "/Users/ana/.local/bin/claude",
+          "program": "/Users/ana/.local/bin/claude",
+          "adds": [
             "--mcp-config=/Users/ana/Library/Application Support/Koyo/agents/cli/claude/mcp.json",
             "--allowedTools=mcp__koyo__app_status,mcp__koyo__tab_list",
             "--disallowedTools=EnterWorktree,ExitWorktree",
             "--append-system-prompt-file",
             "/Users/ana/Library/Application Support/Koyo/agents/cli/claude/instructions.md",
             "--plugin-dir",
-            "/Users/ana/Library/Application Support/Koyo/agents/cli/claude/plugin",
+            "/Users/ana/Library/Application Support/Koyo/agents/cli/claude/plugin"
+          ],
+          "arguments": [
             "--permission-mode",
             "acceptEdits"
           ],

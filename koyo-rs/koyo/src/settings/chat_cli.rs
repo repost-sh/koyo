@@ -10,7 +10,7 @@ use koyo_agent::protocol::model::{Effort, Mode};
 use koyo_agent::words::{effort_label, mode_label};
 use serde::{Deserialize, Serialize};
 
-use super::{Settings, checked_menu, get, update};
+use super::{Settings, checked_menu, get, provider_path_mut, update};
 use crate::providers::KnownProvider;
 
 /// Where a provider's chats run.
@@ -38,7 +38,6 @@ pub struct ChatCli {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliText {
     Model,
-    Arguments,
     Environment,
 }
 
@@ -47,7 +46,6 @@ impl ChatCli {
     pub fn written(&self, text: CliText) -> String {
         match text {
             CliText::Model => self.cli.model.clone().unwrap_or_default(),
-            CliText::Arguments => line(&self.cli.arguments),
             CliText::Environment => variables_line(&self.cli.environment),
         }
     }
@@ -56,20 +54,22 @@ impl ChatCli {
     fn write(&mut self, text: CliText, value: &str) -> Result<(), &'static str> {
         match text {
             CliText::Model => self.cli.model = (!value.is_empty()).then(|| value.to_owned()),
-            CliText::Arguments => self.cli.arguments = words(value)?,
             CliText::Environment => self.cli.environment = variables(value)?,
         }
         Ok(())
     }
+}
 
-    /// Leaves `text` of its CLI as it comes.
-    fn clear(&mut self, text: CliText) {
-        match text {
-            CliText::Model => self.cli.model = None,
-            CliText::Arguments => self.cli.arguments.clear(),
-            CliText::Environment => self.cli.environment.clear(),
-        }
-    }
+/// Adds the words of `typed`, read as a command line's, to `provider`'s own arguments, or says
+/// why they can't be read.
+pub fn add_cli_arguments(
+    provider: KnownProvider,
+    typed: &str,
+    cx: &mut App,
+) -> Result<(), SharedString> {
+    let more = words(typed)?;
+    update(cx, |settings| settings.chat_cli_mut(provider).cli.arguments.extend(more));
+    Ok(())
 }
 
 /// Keeps `value` as `text` of `provider`'s CLI, or says why it can't be read.
@@ -101,18 +101,7 @@ impl Settings {
     }
 }
 
-impl Harness {
-    const ALL: [Harness; 2] = [Harness::Koyo, Harness::Cli];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Harness::Koyo => "Koyo's chat",
-            Harness::Cli => "Its own CLI",
-        }
-    }
-}
-
-/// Sets where a provider's chats run, from the Chat settings' menu.
+/// Sets where a provider's chats run, from its row in the Chat settings.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
 pub struct SetChatHarness(pub KnownProvider, pub Harness);
@@ -133,15 +122,42 @@ pub struct SetCliMode(pub KnownProvider, pub Option<Mode>);
 #[action(namespace = settings, no_json)]
 pub struct SetUpCli(pub KnownProvider, pub bool);
 
-/// Clears what the person wrote for a provider's CLI, leaving it as it comes.
+/// Takes one of a provider's own arguments out, by its place among them.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct ClearCliText(pub KnownProvider, pub CliText);
+pub struct RemoveCliArgument(pub KnownProvider, pub usize);
+
+/// Puts everything set for a provider back as it comes: where its chats run, how its CLI
+/// starts, and where its program is.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = settings, no_json)]
+pub struct ResetChatCli(pub KnownProvider);
+
+/// Takes all of a provider's own arguments out, as Reset does.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = settings, no_json)]
+pub struct ClearCliArguments(pub KnownProvider);
 
 pub(super) fn init(cx: &mut App) {
-    cx.on_action(|ClearCliText(provider, text): &ClearCliText, cx| {
-        let (provider, text) = (*provider, *text);
-        update(cx, |settings| settings.chat_cli_mut(provider).clear(text));
+    cx.on_action(|RemoveCliArgument(provider, at): &RemoveCliArgument, cx| {
+        let (provider, at) = (*provider, *at);
+        update(cx, |settings| {
+            let arguments = &mut settings.chat_cli_mut(provider).cli.arguments;
+            if at < arguments.len() {
+                arguments.remove(at);
+            }
+        });
+    });
+    cx.on_action(|ResetChatCli(provider): &ResetChatCli, cx| {
+        let provider = *provider;
+        update(cx, |settings| {
+            settings.chat_clis.remove(provider.id());
+            *provider_path_mut(settings, provider) = None;
+        });
+    });
+    cx.on_action(|ClearCliArguments(provider): &ClearCliArguments, cx| {
+        let provider = *provider;
+        update(cx, |settings| settings.chat_cli_mut(provider).cli.arguments.clear());
     });
     cx.on_action(|SetChatHarness(provider, runs_in): &SetChatHarness, cx| {
         let (provider, runs_in) = (*provider, *runs_in);
@@ -167,13 +183,6 @@ impl Settings {
     pub fn chat_cli_mut(&mut self, provider: KnownProvider) -> &mut ChatCli {
         self.chat_clis.entry(provider.id().to_owned()).or_default()
     }
-}
-
-/// A menu of where `provider`'s chats run, with `current` checked.
-pub fn chat_harness_menu(provider: KnownProvider, current: Harness) -> NativeMenu {
-    checked_menu(Harness::ALL, current, Harness::label, move |runs_in| {
-        Box::new(SetChatHarness(provider, runs_in))
-    })
 }
 
 pub fn cli_effort_label(effort: Option<Effort>) -> &'static str {
@@ -271,7 +280,8 @@ mod tests {
     use gpui_kit::TestAppContext;
 
     use super::{
-        ClearCliText, CliText, Harness, line, variables, variables_line, words, write_cli_text,
+        ClearCliArguments, CliText, Harness, add_cli_arguments, line, variables, variables_line,
+        words, write_cli_text,
     };
     use crate::providers::KnownProvider;
     use crate::settings;
@@ -284,11 +294,11 @@ mod tests {
         let kept = |cx: &mut TestAppContext| cx.update(|cx| settings::get(cx).chat_cli(claude));
         cx.update(|cx| {
             let prompt = r#"--append-system-prompt "Answer in Portuguese.""#;
-            assert_eq!(write_cli_text(claude, CliText::Arguments, prompt, cx), Ok(()));
+            assert_eq!(add_cli_arguments(claude, prompt, cx), Ok(()));
             let variables = "A=1 B='two words'";
             assert_eq!(write_cli_text(claude, CliText::Environment, variables, cx), Ok(()));
             assert_eq!(write_cli_text(claude, CliText::Model, "opus", cx), Ok(()));
-            let refused = write_cli_text(claude, CliText::Arguments, "--name 'open", cx);
+            let refused = add_cli_arguments(claude, "--name 'open", cx);
             assert_eq!(refused, Err("Close the quote.".into()));
         });
         let chat = kept(cx);
@@ -296,10 +306,9 @@ mod tests {
         assert_eq!(chat.cli.environment["B"], "two words");
         assert_eq!(chat.cli.model.as_deref(), Some("opus"));
         assert_eq!(chat.runs_in, Harness::Koyo, "writing its arguments doesn't move its chats");
-        let line = r"--append-system-prompt 'Answer in Portuguese.'";
-        assert_eq!(chat.written(CliText::Arguments), line);
+        assert_eq!(chat.written(CliText::Environment), "A=1 'B=two words'");
 
-        cx.update(|cx| cx.dispatch_action(&ClearCliText(claude, CliText::Arguments)));
+        cx.update(|cx| cx.dispatch_action(&ClearCliArguments(claude)));
         assert!(kept(cx).cli.arguments.is_empty());
     }
 

@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use gpui_kit::Context;
+use gpui_kit::{AnyElement, Context, IntoElement as _};
 use koyo_term::Source;
 use koyo_term_control::Handle;
 
@@ -87,6 +87,15 @@ impl Shell {
         Pane::of_cli_chat(cli_chat::mint(provider), id)
     }
 
+
+    /// What the pane of a chat's CLI shows once terminal `id`'s view is made: the CLI alone.
+    /// The bar over a terminal's pane says who holds a terminal of the checkout's and stops
+    /// it, and its activity opens beside it; a chat's terminal is its CLI's own, which the
+    /// chat's tab speaks for and closing the tab stops.
+    pub(crate) fn cli_chat_content(&self, id: u64) -> Option<AnyElement> {
+        let view = self.terminals.views.get(&id)?.responsive.clone();
+        Some(view.into_any_element())
+    }
 
     /// What opens terminal `id` when it draws a chat's CLI: the chat's one request, in the
     /// checkout its pane is on. None while the terminal the chat ran in before is still ending,

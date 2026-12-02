@@ -7,9 +7,10 @@ mod agent_desktop;
 mod appearance;
 mod browser;
 mod chat;
-mod chat_cli;
+mod chat_agents;
 mod chat_backdrop;
 mod components;
+mod details;
 mod devices;
 mod editor;
 mod field_dialog;
@@ -25,6 +26,7 @@ mod native_switch;
 #[cfg(all(target_os = "macos", feature = "visual-check"))]
 pub mod native_visual;
 mod page_list;
+mod row;
 pub mod ticked_slider;
 #[cfg(feature = "visual-check")]
 pub mod visual;
@@ -32,8 +34,6 @@ pub mod visual;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, IntoElement, ParentElement as _};
 
-pub use chat::{EditProviderPath, edit_provider_path};
-pub use chat_cli::{EditCliText, edit_cli_text};
 pub use components::MenuButton;
 pub use general::{EditBranchPrefix, edit_branch_prefix};
 pub use mcp_agents::{EditPagesOpenAt, edit_pages_open_at};

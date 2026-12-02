@@ -71,7 +71,7 @@ impl Shell {
                 (id.and_then(|id| self.terminal_pane(id, p, cx))).unwrap_or_else(|| terminal(p))
             }
             Content::CliChat(chat) => {
-                (self.terminal_pane(chat.terminal, p, cx)).unwrap_or_else(|| terminal(p))
+                (self.cli_chat_content(chat.terminal)).unwrap_or_else(|| terminal(p))
             }
             Content::Browser(browser) => view_or_empty(browser.view()),
             Content::Editor(Editor::File(EditorFile::Open(file))) => {

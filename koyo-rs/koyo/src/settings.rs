@@ -38,14 +38,15 @@ pub use accounts::{AccountSettings, SetAccountsThreshold};
 pub use chat_activity::{ChatActivity, SetChatActivity};
 pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
 pub use chat_cli::{
-    ChatCli, ClearCliText, CliText, Harness, SetUpCli, chat_harness_menu, cli_effort_label,
-    cli_effort_menu, cli_mode_label, cli_mode_menu, line, write_cli_text,
+    ChatCli, ClearCliArguments, CliText, Harness, RemoveCliArgument, ResetChatCli, SetChatHarness,
+    SetUpCli, add_cli_arguments, cli_effort_label, cli_effort_menu, cli_mode_label,
+    cli_mode_menu, line, write_cli_text,
 };
 pub use chat_details::{ChatDetails, DetailsItem, FlipDetailsItem};
 pub use chat_mode::{SetChatMode, chat_mode_label, chat_mode_menu};
 pub use chat_provider::{
-    ClearProviderPath, antigravity_auth_label, antigravity_auth_menu, default_chat_provider_menu,
-    provider_path, provider_path_mut,
+    SetDefaultChatProvider, antigravity_auth_label, antigravity_auth_menu, provider_path,
+    provider_path_mut,
 };
 pub use chat_verbosity::{Preset, SetChatVerbosity, Shows, Step, Verbosity};
 pub use chat_width::{ChatWidth, SetChatWidth};
@@ -58,7 +59,7 @@ pub use fonts::{
 pub use language_servers::{LanguageServers, Scope, SetLanguageServer};
 pub use layout::{INDENT, INDENT_STOPS};
 pub use loose_pages::{LoosePages, SetLoosePages};
-pub use menus::{checked_items, checked_menu, unset_or_custom};
+pub use menus::{checked_items, checked_menu};
 pub use picks::{SetBranchPrefix, SetMostLanguageServers, SetPreviewFiles};
 pub use placement::{AddressBar, ChangesAndFiles, SetTabs, Tabs};
 #[cfg(test)]

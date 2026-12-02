@@ -290,7 +290,10 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
 
 - **The pane.** `Content::CliChat {chat: {provider, id}, terminal}`, a `PaneKind::Chat`
   pane like a hosted chat's. The chat's id is minted by the window; the host has no thread
-  for it.
+  for it. The pane draws the CLI alone, without the bar a terminal's pane has
+  (`docs/terminals.md` 7.4): who holds a terminal, Stop and its activity are a shell's, and
+  the chat's tab speaks for the chat (owner, 2026-12-02: the bar made a chat look like an
+  agent's terminal).
 - **One fixed command.** The pane's terminal runs `koyo cli-chat run <provider> <id>
   --data-dir <dir>` and nothing else, and the daemon stamps the terminal as that chat
   (`docs/terminals.md` 5.2). The command asks the host `cli.launch` (4.3.4) and replaces
@@ -351,7 +354,22 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   closing one at work is asked first, by the chat's title. A terminal stamped as a chat that
   no pane shows when the window comes back is closed; a chat reopened while its old terminal
   is still ending waits for it to go.
-- **Koyo's instructions.** `config.set.instructions` (Settings → Chat → Add Koyo's
+- **The settings page.** Settings → Chat lists the agents in one card, a row each, after
+  the permissions and effort of all chats: its mark and name ("Default" beside the one new
+  chats start on), under it the command a chat on it starts as the person would type it
+  (`claude --permission-mode bypassPermissions`: the program's name and `cli.arguments`,
+  never Koyo's own), a Chat | CLI pair for where its chats run, a menu (Default for New
+  Chats, Reset to Defaults) and a chevron. Folded under the row: Command, where its program
+  is, typed in place and empty for Koyo to find it; then, for its own CLI, Model, Effort,
+  Permissions (Same as all chats, or its own), Arguments as chips typed in and taken out one
+  by one, with Reset, and Environment; Antigravity's sign-in and its setup step; and what
+  Koyo adds, by its options' names. What's typed is kept on Return or on leaving the field,
+  and what can't be read stays typed with why under it. Owner, 2026-12-02: the page before
+  it gave each agent a section of paragraphs and printed Koyo's whole command line, which
+  nobody could scan; Orca's agent list is the model. Rejected: menus that open a dialog for
+  each text (two steps to change a word); checking a program's path as it's typed (a probe
+  on the main thread: the host says a path has no program, under the agent's name).
+- **Koyo's instructions.** `config.set.instructions` (Settings → Chat → Koyo's
   instructions) switches off what Koyo adds to a chat's instructions, in both harnesses.
   `providers.status` carries the words for each (`instructions`, `cli.instructions`), and
   the settings page shows them as the host says them: the person reads them and can turn
@@ -523,12 +541,15 @@ config.set  {claudePath, defaultMode, koyoTools, progress, instructions,
 providers.status {refresh: bool} → [ProviderStatus]
             {provider, state: "ready"|"missing"|"signed_out"|"error", executable, version,
              account: {email, plan}, message, instructions,
-             cli: {command, setup: "needed"|"done"|null, instructions} | null}
+             cli: {program, adds, arguments, setup: "needed"|"done"|null,
+                   instructions} | null}
             `instructions` is what Koyo adds to a hosted chat's, under the settings as they
             are; `cli` how a chat starts in the provider's own CLI, null while none can:
-            its command line, whether Koyo is set up in a CLI that takes its tools and
-            instructions only from what's installed in it (null for one that takes them for
-            one chat), and what Koyo adds to its instructions.
+            its program, Koyo's own arguments (`adds`) apart from what the person's settings
+            come to as they'd type them (`arguments`: permissions, model, effort, their own),
+            whether Koyo is set up in a CLI that takes its tools and instructions only from
+            what's installed in it (null for one that takes them for one chat), and what
+            Koyo adds to its instructions.
 catalog     {provider: id | null, cwd, commands?: bool} → {models: [Model], commands: [Command],
               defaultMode, defaultModel}
             Model = {id, name, label, runs, efforts, fast, auto} (4.5.9)

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use gpui_kit::Action;
+use gpui_kit::{Action, Modifiers};
 use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::{ProviderCapabilities, ProviderState, ProviderStatus};
 
@@ -26,7 +26,7 @@ use crate::key_repeat::KeyRepeat;
 use crate::providers::{self, KnownProvider};
 use crate::settings::{self, CHAT_SIZES, Fonts, LARGEST_CHAT_SIZE};
 use crate::theme::{UseDarkTheme, UseLightTheme};
-use crate::visual::{Drawn, Result, checkout};
+use crate::visual::{Drawn, Result, checkout, noted};
 
 /// Where the pictures go, relative to the checkout.
 const OUT: &str = ".artifacts/qa/settings";
@@ -209,8 +209,8 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
                   at: use them rather than other tools.\n- A worktree: worktree_create.\n- A web \
                   page: tab_open with `kind: \"browser\"`.";
     let claude = CliStatus {
-        command: vec![
-            "/Users/person/.local/bin/claude".to_owned(),
+        program: "/Users/person/.local/bin/claude".to_owned(),
+        adds: vec![
             "--mcp-config=/Users/person/Library/Koyo/agents/cli/claude/mcp.json".to_owned(),
             format!("--allowedTools={}", allowed.join(",")),
             "--append-system-prompt-file".to_owned(),
@@ -218,15 +218,17 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
             "--plugin-dir".to_owned(),
             "/Users/person/Library/Koyo/agents/cli/claude/plugin".to_owned(),
         ],
+        arguments: vec!["--permission-mode".to_owned(), "bypassPermissions".to_owned()],
         setup: None,
         instructions: Some(in_cli.to_owned()),
     };
     let antigravity = CliStatus {
-        command: vec![
-            "/Users/person/.local/bin/agy".to_owned(),
+        program: "/Users/person/.local/bin/agy".to_owned(),
+        adds: vec![
             "--settings".to_owned(),
             "/Users/person/Library/Koyo/agents/cli/antigravity/settings.json".to_owned(),
         ],
+        arguments: vec!["--dangerously-skip-permissions".to_owned()],
         setup: Some(Setup::Needed),
         instructions: None,
     };
@@ -240,11 +242,24 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         providers::statuses_heard(statuses, cx);
         shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Chat), cx));
     });
-    let mut saved = vec![drawn.save("chat-page-1.png")?];
-    for part in 2..=5 {
-        drawn.scroll(800.)?;
-        saved.push(drawn.save(&format!("chat-page-{part}.png"))?);
+    let mut saved = vec![drawn.save("chat-page-closed.png")?];
+    let window = drawn.window;
+    for (opens, name) in [
+        ("agent-claude-details-opens", "chat-page-claude.png"),
+        ("agent-antigravity-details-opens", "chat-page-antigravity.png"),
+        ("koyo-instructions-opens", "chat-page-instructions.png"),
+    ] {
+        let chevron = noted(opens).ok_or("a row's chevron isn't drawn")?.center();
+        (drawn.cx).simulate_click(window, chevron, Modifiers::default());
+        saved.push(drawn.save(name)?);
+        let chevron = noted(opens).ok_or("a row's chevron isn't drawn")?.center();
+        (drawn.cx).simulate_click(window, chevron, Modifiers::default());
+        drawn.draw()?;
     }
+    drawn.cx.update(|cx| cx.dispatch_action(&UseDarkTheme));
+    let chevron = noted("agent-claude-details-opens").ok_or("a row's chevron isn't drawn")?;
+    (drawn.cx).simulate_click(window, chevron.center(), Modifiers::default());
+    saved.push(drawn.save("chat-page-claude-dark.png")?);
     Ok(saved)
 }
 

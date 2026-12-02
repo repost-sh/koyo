@@ -36,7 +36,6 @@ koyo/src/language/server_log.rs 3
 koyo/src/language/status.rs 1
 koyo/src/language/watch.rs 1
 koyo/src/launcher/suggest.rs 3
-koyo/src/settings_view/chat.rs 1
 koyo/src/shell/kept/shape.rs 1
 koyo/src/shell/switcher/avatar.rs 1
 koyo/src/viewer/svg.rs 2
