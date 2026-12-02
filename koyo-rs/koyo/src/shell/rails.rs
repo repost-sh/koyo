@@ -1,7 +1,7 @@
 //! The rails round the islands: the top rail, with room for the traffic lights and the window's
 //! buttons, across the window while the tabs are on it, over the sidebar on the glass and the
 //! islands, after them the pinned pages, the space's loose pages and the selected checkout's tabs
-//! (`top_rail::strip`), and the selected worktree's Changes and Files buttons at
+//! (`top_rail::pages_and_tabs`), and the selected worktree's Changes and Files buttons at
 //! its end; with the tabs in the sidebar, the sidebar's top row over the sidebar alone, where the
 //! islands rise beside it to the gutter along the window's top, as they stop at the one along its
 //! bottom; and the status bar along the bottom. Down the left there's only the gutter, as on the
@@ -237,7 +237,7 @@ impl Shell {
                     .children(DownloadsButton::in_bar(&self.downloads, cx))
                     .children(UpdateButton::in_bar(&self.update, cx))
                     .children(controls)
-                    .child(super::top_rail::strip(self, cx))
+                    .child(super::top_rail::pages_and_tabs(self, cx))
                     .child(
                         drag_area("title")
                             .debug_selector(|| "rail-title".to_owned())

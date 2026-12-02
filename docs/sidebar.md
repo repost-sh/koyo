@@ -46,7 +46,7 @@ Q=$PWD/.artifacts/qa/sidebar && mkdir -p $Q/tmp &&
      whenever a branch is selected; the unpinned pages' **+** always precedes it. **[asked]**
   6. Empty glass that moves the window, at least 96 pt of it. Each tab is as wide as its title
      has it, up to 220 pt; with more pages and tabs than fit, a wheel or a swipe scrolls them
-     along the rail, the pinned pages' pill with them.
+     along the rail after the pinned pages' pill, which stays put.
   7. At the rail's end, Changes and Files when they are set to the top rail (section 5).
 - **Tabs on the sidebar.** There is no rail: the sidebar's top row holds the traffic lights,
   the toggle and the Downloads button, with back, forward and reload on the right when the

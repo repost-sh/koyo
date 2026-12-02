@@ -6,7 +6,7 @@ use gpui_kit::{
 use crate::model::{Pane, PaneKind, SplitAxis, Tab};
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
-use crate::test_support::{draw, drawn, repo, select, shell_with, wheel};
+use crate::test_support::{draw, drawn, pin, repo, select, shell_with, wheel};
 
 /// The checkout's tabs, each by its panes' ids, and the one shown.
 fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<Vec<u64>>, usize) {
@@ -96,12 +96,14 @@ fn sidebar_tabs_join_and_reorder_by_dragging(cx: &mut TestAppContext) {
 
 /// However many tabs a checkout has, the top rail keeps each as wide as its title has it, none
 /// over the next, and keeps empty glass to move the window by: with more than it has room for,
-/// a wheel over them scrolls them along to the last and its + button.
+/// a wheel over them scrolls them along to the last and its + button, the pinned pages staying
+/// where they are, before them.
 #[gpui_kit::test]
 fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppContext) {
     let root = repo("tab-list-scrolling", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
+    pin(window, &shell, &["https://mail.example.com/"], cx);
     for count in [8, 40] {
         shell.update(cx, |shell, cx| {
             let shown = |shell: &Shell| shell.workspace.branch().map_or(0, |unit| unit.tabs().len());
@@ -117,7 +119,14 @@ fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppCo
             empty.size.width
         );
         let strip = drawn(window, "rail-strip", cx).expect("the rail's strip");
+        let pill = drawn(window, "rail-pinned", cx).expect("the pinned pages' pill");
         wheel(window, strip.center(), point(px(0.), px(-100_000.)), cx);
+        assert_eq!(
+            drawn(window, "rail-pinned", cx),
+            Some(pill),
+            "with {count} tabs scrolled, the pinned pages' pill moved"
+        );
+        assert!(pill.right() <= strip.left(), "with {count} tabs the pill is under the strip");
         let tabs: Vec<_> = (0..count).map(|at| listed(window, at, cx)).collect();
         let width = tabs[0].size.width;
         for (at, pair) in tabs.windows(2).enumerate() {

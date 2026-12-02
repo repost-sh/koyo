@@ -1,6 +1,7 @@
 //! The top rail crowded (`docs/sidebar.md` 1): pages pinned, and more loose pages and checkout's
 //! tabs than the rail has room for, each tab as wide as its title has it, none over another; then
-//! the strip scrolled along to its end by a wheel, its last tab in sight.
+//! the strip scrolled along to its end by a wheel, its last tab in sight and the pinned pages' pill
+//! where it was.
 
 use gpui_kit::{Bounds, Pixels, point, px};
 
@@ -62,9 +63,12 @@ pub fn crowded(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     said.push(format!(
         "the rail crowded, {LOOSE} loose pages and {TABS} tabs, none narrowed or over another: {saved}"
     ));
-    let strip = bounds("rail-strip")?;
+    let (strip, pill) = (bounds("rail-strip")?, bounds("rail-pinned")?);
     drawn.scroll_at(strip.center(), point(px(0.), px(-10_000.)))?;
     settle(drawn)?;
+    if bounds("rail-pinned")? != pill || pill.right() > strip.left() {
+        return Err(format!("scrolled, the pinned pages' pill left {pill:?} or is under the strip"));
+    }
     let tabs = drawn_tabs(drawn)?;
     apart(&tabs)?;
     let last = tabs.last().ok_or("the rail has no tabs")?;
@@ -74,7 +78,7 @@ pub fn crowded(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         ));
     }
     said.push(format!(
-        "scrolled along by a wheel, the last tab in sight: {}",
+        "scrolled along by a wheel, the last tab in sight and the pinned pages where they were: {}",
         save_with(drawn, "rail-crowded-scrolled-dark", Part::Rail)?
     ));
     Ok(())

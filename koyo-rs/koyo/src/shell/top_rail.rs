@@ -7,7 +7,7 @@
 //! the checkout's tabs, and the loose pages while each space has its own, each within its own
 //! place on the rail, so none runs over what stays put (`sliding`). Each tab is as wide as its
 //! title has it, up to a width of its own, and with more than the rail has room for, they scroll
-//! along it (`strip`). That's while **Tabs**
+//! along it after the pinned pages, which stay in sight (`strip`). That's while **Tabs**
 //! puts the tabs on the top rail; with them in the sidebar there's no rail, and the sidebar lists
 //! them all (`sidebar/tab_rows.rs`).
 
@@ -31,10 +31,21 @@ use crate::theme::{self, Palette};
 mod pinned;
 mod unpinned;
 
-/// The top rail's pages and tabs, those that are no checkout's (`pages`) and then the selected
-/// checkout's (`tabs`), in a strip that narrows to fit beside the empty glass after it: with more
-/// than it has room for, a wheel or a swipe scrolls them along it, none narrowing.
-pub fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+/// The top rail's pages and tabs: the pinned pages in their pill, or the zone that says where one
+/// goes, which stays put, then the rest in a strip (`strip`). Right-clicked where nothing has a
+/// menu of its own, they open the tab area's (`layout_menus::tab_area`).
+pub fn pages_and_tabs(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+    let p = theme::palette(cx);
+    let pinned = pinned::region(shell, shell.pinned_taking(), p, cx);
+    tab_area(div().min_w_0().h_full().flex().items_center().gap_1())
+        .children(pinned)
+        .child(strip(shell, p, cx))
+}
+
+/// The pages that are no checkout's (`pages`) and then the selected checkout's tabs (`tabs`), in
+/// a strip that narrows to fit between the pinned pages' pill and the empty glass after it: with
+/// more than it has room for, a wheel or a swipe scrolls them along it, none narrowing.
+fn strip(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
     let strip = (div().id("rail-strip"))
         .debug_selector(|| "rail-strip".to_owned())
         .h_full()
@@ -42,8 +53,8 @@ pub fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
         .items_center()
         .gap_1()
         .overflow_x_scroll()
-        .child(pages(shell, cx))
-        .child(tabs(shell, cx));
+        .child(pages(shell, p, cx))
+        .child(tabs(shell, p, cx));
     #[cfg(feature = "visual-check")]
     let strip = {
         use gpui_kit::base::ElementExt as _;
@@ -52,17 +63,13 @@ pub fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
     strip
 }
 
-/// What the top rail shows after the window's buttons and before the selected checkout's tabs:
-/// the pinned pages in their pill, or the zone that says where one goes; the space's loose pages,
-/// or the spot that takes the first while a page's tab is in hand, and the Settings tab, while
-/// it's open, as tabs; their +, always there, which opens the launcher for a loose page only
-/// (`docs/layout.md`); and, while a checkout is selected, a hairline between them and its tabs.
-/// The loose pages move with the sidebar's space on a switch while each space lists its own;
-/// shared by every space, they stay put, as the pinned pages do. Right-clicked where nothing has
-/// a menu of its own, they open the tab area's (`layout_menus::tab_area`).
-fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
-    let p = theme::palette(cx);
-    let pinned = pinned::region(shell, shell.pinned_taking(), p, cx);
+/// What the top rail shows after the pinned pages and before the selected checkout's tabs: the
+/// space's loose pages, or the spot that takes the first while a page's tab is in hand, and the
+/// Settings tab, while it's open, as tabs; their +, always there, which opens the launcher for a
+/// loose page only (`docs/layout.md`); and, while a checkout is selected, a hairline between them
+/// and its tabs. The loose pages move with the sidebar's space on a switch while each space lists
+/// its own; shared by every space, they stay put, as the pinned pages do.
+fn pages(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Div {
     let loose = unpinned::tabs(shell, p, cx).map(|tabs| {
         let tabs = shell.carry_loose(div().flex().items_center().child(tabs), cx);
         sliding(tabs)
@@ -75,8 +82,7 @@ fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .debug_selector(|| "rail-separator".to_owned())
             .bg(p.muted.opacity(0.35))
     });
-    tab_area(div().flex_shrink_0().h_full().flex().items_center().gap_1())
-        .children(pinned)
+    (div().flex_shrink_0().h_full().flex().items_center().gap_1())
         .children(loose)
         .children(settings)
         .child(new_page)
@@ -88,8 +94,7 @@ fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 /// likes, lit while it's the tab shown, rather than a pinned or a loose page. The button opens a
 /// tab of the checkout, whichever page shows. They move with the sidebar's space on a switch, as
 /// the space's branch is theirs.
-fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
-    let p = theme::palette(cx);
+fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
     let workspace = &shell.workspace;
     let project_index = workspace.active_project().unwrap_or_default();
     let branch_index = workspace
@@ -118,7 +123,7 @@ fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
         })
         .collect();
     let list = ((project_index, branch_index), Axis::Horizontal);
-    let tabs = tab_area(shell.carry(div(), cx))
+    let tabs = (shell.carry(div(), cx))
         .h_full()
         .flex()
         .items_center()
