@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { CliChatSummary, CliStatus, Launch } from "../protocol/cli";
 import type { CliChatId } from "../protocol/ids";
 import type { Params, Result } from "../protocol/methods";
-import type { Mode, ProviderId } from "../protocol/model";
+import { type Mode, NOTHING_BESIDE, type ProviderId } from "../protocol/model";
 import { eventLine, HostError } from "../protocol/wire";
 import { type CliReport, refused } from "../providers/cli";
 import type { Provider } from "../providers/provider";
@@ -13,7 +13,6 @@ import type { Threads } from "../threads/threads";
 const NEVER_TOLD = "Koyo hasn't told its agent host its settings yet. Open Koyo, then open the "
   + "chat again.";
 const NO_CLI = "This agent has no CLI Koyo runs a chat in: its chats run in Koyo's chat view.";
-const NOTHING_BESIDE = { subagents: 0, tasks: 0 };
 const NO_SETUP = "This agent's CLI takes no setup of Koyo's.";
 
 export interface Options {
@@ -77,6 +76,7 @@ export class CliChats {
     if (launch.state === "ready") {
       store.addCliChat(params.chat, provider.id);
       this.#asked.delete(params.chat);
+      this.#tell(params.chat, (before) => ({ ...before, beside: NOTHING_BESIDE }));
     }
     return launch;
   }
@@ -126,7 +126,9 @@ export class CliChats {
 
   /**
    * Keeps what `said` says of the chat. A conversation that starts under a running chat has no
-   * title and nothing said yet: the ones of the conversation before it go.
+   * title and nothing said yet: the ones of the conversation before it go. What its CLI runs
+   * beside its turn is the process's, so it stays through a new conversation, and goes as the
+   * CLI ends or starts again.
    */
   #take(chat: CliChatId, row: CliChatRow, said: CliReport): void {
     const { conversation } = said;
@@ -143,18 +145,32 @@ export class CliChats {
       return;
     }
     const kept = fresh ? undefined : before;
-    const after: CliChatSummary = {
+    const running = said.beside ?? before?.beside ?? NOTHING_BESIDE;
+    this.#keep({
       chat,
       provider: row.provider,
       state,
       title: said.title ?? kept?.title ?? null,
       said: said.said ?? kept?.said ?? null,
-      beside: said.beside ?? kept?.beside ?? NOTHING_BESIDE,
-    };
+      beside: state === "ended" ? NOTHING_BESIDE : running,
+    });
+  }
+
+  /** Chat `chat`'s summary becomes what `change` makes of it, if lists show the chat. */
+  #tell(chat: CliChatId, change: (before: CliChatSummary) => CliChatSummary): void {
+    const before = this.#summaries.get(chat);
+    if (before !== undefined) {
+      this.#keep(change(before));
+    }
+  }
+
+  /** Keeps `after` as its chat's summary, and tells the clients that watch if it changed. */
+  #keep(after: CliChatSummary): void {
+    const before = this.#summaries.get(after.chat);
     if (before !== undefined && same(before, after)) {
       return;
     }
-    this.#summaries.set(chat, after);
+    this.#summaries.set(after.chat, after);
     this.#options.threads.tell(eventLine("cli.summary", after));
   }
 }

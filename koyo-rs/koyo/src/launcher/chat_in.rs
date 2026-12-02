@@ -5,6 +5,7 @@
 
 use gpui_kit::App;
 
+use crate::list::around;
 use crate::providers::{self, KnownProvider};
 use crate::settings::{self, Harness};
 
@@ -33,7 +34,7 @@ pub fn places(cx: &App) -> Vec<ChatIn> {
     let gemini = settings::get(cx).gemini_enabled;
     let mut places = Vec::new();
     for provider in KnownProvider::ALL {
-        let offered = providers::status(provider, cx)
+        let offered = providers::status(provider.id(), cx)
             .filter(|status| providers::offered(status, gemini));
         let Some(status) = offered else {
             continue;
@@ -61,7 +62,7 @@ pub fn next(by: isize, cx: &App) -> Option<ChatIn> {
     let places = places(cx);
     let now = current(cx);
     let next = match places.iter().position(|place| Some(*place) == now) {
-        Some(at) => places[crate::list::around(at, by, places.len())],
+        Some(at) => places[around(at, by, places.len())],
         None => *places.first()?,
     };
     (Some(next) != now).then_some(next)

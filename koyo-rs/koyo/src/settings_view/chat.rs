@@ -59,7 +59,7 @@ fn koyo(cx: &App) -> SettingsSection {
         .filter(|provider| providers::is_enabled(provider.id(), gemini))
         .flat_map(|provider| {
             let name = provider.display_name();
-            let status = providers::status(provider, cx);
+            let status = providers::status(provider.id(), cx);
             let hosted = status.and_then(|status| status.instructions.clone());
             let in_cli = status.and_then(|status| status.cli.as_ref()?.instructions.clone());
             [

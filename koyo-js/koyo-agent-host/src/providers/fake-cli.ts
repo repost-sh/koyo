@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CliChatState, type Launch } from "../protocol/cli";
-import { Mode, type ProviderId } from "../protocol/model";
+import { Beside, Mode, type ProviderId } from "../protocol/model";
 import { type CliReport, type Koyo, reporter } from "./cli";
 
 /** The fake provider's CLI is the shell, given a few lines to run. */
@@ -36,6 +36,7 @@ const Said = z.object({
   conversation: z.string().optional(),
   title: z.string().optional(),
   said: z.string().optional(),
+  beside: Beside.optional(),
   mode: Mode.optional(),
 });
 

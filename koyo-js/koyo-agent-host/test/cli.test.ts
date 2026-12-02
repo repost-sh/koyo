@@ -121,7 +121,7 @@ async function event(client: LineClient): Promise<object> {
   return lineOf(await client.next());
 }
 
-function summary(state: string, said: string | null = null): object {
+function summary(state: string, said: string | null = null, tasks = 0): object {
   return {
     event: "cli.summary",
     params: {
@@ -130,7 +130,7 @@ function summary(state: string, said: string | null = null): object {
       state,
       title: null,
       said,
-      beside: { subagents: 0, tasks: 0 },
+      beside: { subagents: 0, tasks },
     },
   };
 }
@@ -288,6 +288,32 @@ describe("what a chat's CLI reports", () => {
     expect(await event(watcher)).toStrictEqual(summary("idle"));
     await ask(client, "cli.launch", LAUNCH);
     expect(provider.launches.at(-1)?.conversation).toBe("c-2");
+  });
+});
+
+describe("what a chat's CLI runs beside its turn", () => {
+  test("stays through a new conversation, and goes as the CLI ends or starts again", async () => {
+    const root = scratch();
+    const { client } = await started(root);
+    await told(client);
+    await ask(client, "cli.launch", LAUNCH);
+    const watcher = await connected(root);
+    await ask(watcher, "threads.watch", {});
+    const shell = { subagents: 0, tasks: 1 };
+
+    await report(client, "idle", { conversation: "c-1", beside: shell });
+    expect(await event(watcher)).toStrictEqual(summary("idle", null, 1));
+    await report(client, "working");
+    expect(await event(watcher)).toStrictEqual(summary("working", null, 1));
+    await report(client, "idle", { conversation: "c-2" });
+    expect(await event(watcher)).toStrictEqual(summary("idle", null, 1));
+    await report(client, "ended");
+    expect(await event(watcher)).toStrictEqual(summary("ended"));
+
+    await report(client, "idle", { beside: shell });
+    expect(await event(watcher)).toStrictEqual(summary("idle", null, 1));
+    await ask(client, "cli.launch", LAUNCH);
+    expect(await event(watcher)).toStrictEqual(summary("idle"));
   });
 });
 

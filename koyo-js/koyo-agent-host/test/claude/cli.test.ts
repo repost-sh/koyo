@@ -269,6 +269,9 @@ describe("what Claude Code's hooks say of a chat", () => {
       .toEqual({ state: "idle", beside: { subagents: 1, tasks: 1 }, output: "" });
     expect(claudeReport("SubagentStop", { ...left, background_tasks: [shell] }))
       .toEqual({ beside: { subagents: 0, tasks: 1 }, output: "" });
+    const kept = { id: "m1", type: "monitor", status: "running", ambient: true };
+    expect(claudeReport("PostToolUse", { ...left, background_tasks: [kept, shell] }))
+      .toEqual({ state: "working", beside: { subagents: 0, tasks: 1 }, output: "" });
     expect(claudeReport("Stop", { ...left, background_tasks: [] }))
       .toEqual({ state: "idle", beside: { subagents: 0, tasks: 0 }, output: "" });
   });

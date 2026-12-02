@@ -6,19 +6,8 @@
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 use super::{Kind, kind, launch, shell};
-use crate::providers::{self, KnownProvider};
 use crate::settings::{self, Harness};
-use crate::test_support::{drawn, press, pressed};
-
-/// The host says Claude Code and Antigravity are installed, each with a CLI of its own, and
-/// Gemini CLI isn't.
-fn two_agents(cx: &mut TestAppContext) {
-    let said = vec![
-        providers::said(KnownProvider::Claude, Some(providers::cli_said("/bin/claude"))),
-        providers::said(KnownProvider::Antigravity, Some(providers::cli_said("/bin/agy"))),
-    ];
-    cx.update(|cx| providers::statuses_heard(said, cx));
-}
+use crate::test_support::{drawn, press, pressed, two_agents};
 
 /// Where new chats open, as the settings have it: the agent, and where its chats run.
 fn opens_in(cx: &TestAppContext) -> (String, Harness) {
@@ -31,7 +20,7 @@ fn opens_in(cx: &TestAppContext) -> (String, Harness) {
 /// The launcher open on its Chat kind, over a shell of its own.
 fn chat_launcher(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, AnyWindowHandle) {
     let (window, _, _) = shell(name, cx);
-    two_agents(cx);
+    cx.update(two_agents);
     let (launcher_window, launcher) = launch(window, cx);
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Chat);

@@ -56,7 +56,7 @@ fn part_id(provider: KnownProvider, part: &str) -> SharedString {
 /// `provider`'s row.
 fn agent(provider: KnownProvider, cx: &App) -> SettingRow {
     let current = settings::get(cx);
-    let status = providers::status(provider, cx);
+    let status = providers::status(provider.id(), cx);
     let chat = current.chat_cli(provider);
     let id = |part: &str| part_id(provider, part);
     let off = provider == KnownProvider::Gemini && !current.gemini_enabled;
@@ -262,12 +262,12 @@ mod tests {
         let cli = CliStatus {
             adds: vec!["--plugin-dir".into(), "/host/plugin".into()],
             arguments: vec!["--permission-mode".into(), "bypassPermissions".into()],
-            ..providers::cli_said("/bin/claude")
+            ..crate::test_support::cli_said("/bin/claude")
         };
-        let claude = providers::said(KnownProvider::Claude, Some(cli));
+        let claude = crate::test_support::said(KnownProvider::Claude, Some(cli));
         let command = "claude --permission-mode bypassPermissions";
         assert_eq!(under(Some(&claude)).as_deref(), Some(command));
-        let gemini = providers::said(KnownProvider::Gemini, None);
+        let gemini = crate::test_support::said(KnownProvider::Gemini, None);
         assert_eq!(under(Some(&gemini)).as_deref(), Some("gemini"));
         assert_eq!(under(None), None);
     }
@@ -277,9 +277,9 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::test_support::init);
-        let cli = providers::cli_said("/bin/claude");
+        let cli = crate::test_support::cli_said("/bin/claude");
         let claude = KnownProvider::Claude;
-        cx.update(|cx| providers::statuses_heard(vec![providers::said(claude, Some(cli))], cx));
+        cx.update(|cx| providers::statuses_heard(vec![crate::test_support::said(claude, Some(cli))], cx));
         let (window, _) = in_window(size(px(900.), px(1700.)), cx, |_, cx| cx.new(|_| Page));
         in_front(window, true, cx);
         let cx = &mut VisualTestContext::from_window(window, cx);

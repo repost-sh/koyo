@@ -133,9 +133,7 @@ impl Shell {
     /// CLI that ended.
     fn cli_chat_summary<'a>(&self, chat: &CliChatPane, cx: &'a App) -> Option<&'a CliChatSummary> {
         let chats = self.chat_tabs.chats.read(cx);
-        (self.terminal_runs(chat.terminal))
-            .then(|| chats.cli_summary(&chat.chat.id))
-            .flatten()
+        (chats.cli_summary(&chat.chat.id)).filter(|_| self.terminal_runs(chat.terminal))
     }
 
     /// What goes on in `chat`, which runs in its provider's own CLI.

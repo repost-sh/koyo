@@ -4,7 +4,9 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::cli::{AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams};
+use super::cli::{
+    AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams,
+};
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
 pub use super::providers::{

@@ -108,7 +108,7 @@ impl Shell {
     /// then starts with. Whether the host is yet to say it heard: the terminal opens after, as
     /// its command asks the host how to start. A host that can't be told holds nothing up: the
     /// chat opens without the message, and its command says the host can't be reached.
-    fn telling(&mut self, id: u64, chat: CliChatId, cx: &mut Context<Self>) -> bool {
+    fn tell_first_message(&mut self, id: u64, chat: CliChatId, cx: &mut Context<Self>) -> bool {
         let text = match self.terminals.asked.get(&id) {
             None => return false,
             Some(FirstMessage::Telling) => return true,
@@ -148,7 +148,7 @@ impl Shell {
     /// checkout its pane is on. None while the terminal the chat ran in before is still ending,
     /// while the app is reaching its agent host, which the chat's command asks how to start
     /// its CLI: the host has the person's settings once the app has reached it; and while the
-    /// host is told what the chat was asked as it was opened (`telling`). A host that can't be
+    /// host is told what the chat was asked as it was opened (`tell_first_message`). A host that can't be
     /// reached holds nothing up: the command says so in the chat's terminal.
     pub(super) fn chat_source(&mut self, id: u64, cx: &mut Context<Self>) -> Option<Source> {
         let reaching = self.chats().update(cx, |chats, cx| {
@@ -167,7 +167,7 @@ impl Shell {
         let data = settings::data_dir()?;
         let request = cli_chat::request(&koyo, &data, chat, worktree);
         let chat = CliChatId(chat.id.clone());
-        (!self.telling(id, chat, cx)).then(|| Source::Open(Box::new(request)))
+        (!self.tell_first_message(id, chat, cx)).then(|| Source::Open(Box::new(request)))
     }
 }
 

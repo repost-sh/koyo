@@ -421,7 +421,7 @@ impl Shell {
         };
         let named = |chat: Option<&CliChat>| {
             let marked = chat
-                .and_then(|chat| providers::status_of(&chat.provider, cx)?.cli.as_ref())
+                .and_then(|chat| providers::status(&chat.provider, cx)?.cli.as_ref())
                 .is_some_and(|cli| cli.marks_title);
             let title = if marked { cli_chat::unmarked(&title) } else { &title };
             title.to_owned().into()

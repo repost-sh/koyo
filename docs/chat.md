@@ -348,9 +348,12 @@ its tab and in the sidebar, Koyo's tools and instructions, stopped when its tab 
   as a hosted chat's): the agents and the tasks, a shell or the like, that it left in the
   background and goes on from as each ends, so a chat whose turn ended with some running
   shows as a hosted chat with work in the background does, and closing it asks first.
-  Claude Code's `Stop` and `SubagentStop` list them (`background_tasks`); `agy`'s `title`
-  command is given their number (`task_count`), all counted as tasks (measured on Claude
-  Code 2.1.334 and `agy` 1.5.22). The tab's title is the one the CLI gives its terminal, without
+  The count is the CLI process's: it stays through a new conversation, and goes as the CLI
+  ends or starts again. Whichever of Claude Code's hooks lists what's in the background
+  says it, as `Stop` and `SubagentStop` do (`background_tasks`: those running, `subagent`
+  the agents among them, without what's `ambient`); `agy`'s `title` command is given their
+  number (`task_count`), all counted as tasks (measured on Claude Code 2.1.334 and `agy`
+  1.5.22). A host started again says nothing of a chat until its CLI next reports. The tab's title is the one the CLI gives its terminal, without
   the mark a CLI that leads its title with one puts there (`CliStatus.marksTitle`: Claude
   Code's `✳` and its spinner), as Koyo marks the tab itself. A report reaches only a host of
   the same build that already runs, and waits 2 s at most, so a hook never starts a host or

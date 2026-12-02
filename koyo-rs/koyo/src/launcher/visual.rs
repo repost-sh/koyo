@@ -15,7 +15,6 @@ use std::process::ExitCode;
 
 use super::chat_in;
 use crate::modal;
-use crate::providers::{self, KnownProvider};
 use crate::visual::{self, Drawn, Result};
 
 /// Where the pictures go, relative to the checkout.
@@ -28,11 +27,7 @@ pub fn run() -> ExitCode {
 
 fn check() -> Result<Vec<String>> {
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
-    let said = vec![
-        providers::said(KnownProvider::Claude, Some(providers::cli_said("/bin/claude"))),
-        providers::said(KnownProvider::Antigravity, Some(providers::cli_said("/bin/agy"))),
-    ];
-    drawn.cx.update(|cx| providers::statuses_heard(said, cx));
+    drawn.cx.update(crate::test_support::two_agents);
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
     drawn.cx.run_until_parked();
     let mut lines = Vec::new();

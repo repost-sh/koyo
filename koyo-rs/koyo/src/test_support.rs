@@ -36,6 +36,7 @@ mod panes;
 mod pinned;
 #[cfg(test)]
 mod pointer;
+mod providers;
 mod started;
 #[cfg(test)]
 pub use keys::{act, frames, press, pressed};
@@ -49,6 +50,7 @@ pub use pointer::{
 };
 #[cfg(test)]
 pub use started::init_settings;
+pub use providers::{cli_said, said, two_agents};
 pub use started::init;
 
 /// A folder for one test under the target folder, empty, named after `name` and a number of its

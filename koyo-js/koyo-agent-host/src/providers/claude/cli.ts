@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import type { Beside } from "../../protocol/model";
 import { opening } from "../../threads/records";
 import {
   cliMode,
@@ -152,24 +153,30 @@ const Given = z.object({
   notification_type: z.string().optional(),
   last_assistant_message: z.string().optional(),
   /** What the session has going in the background: its agents, shells and the like. */
-  background_tasks: z.array(z.object({ type: z.string(), status: z.string() })).optional(),
+  background_tasks: z.array(z.object({
+    type: z.string(),
+    status: z.string(),
+    ambient: z.boolean().optional(),
+  })).optional(),
 });
 type Given = z.infer<typeof Given>;
 
-/** The kinds of background task that are an agent at work, as Claude Code names them. */
-const AGENTS = new Set(["subagent", "teammate"]);
+/** A hook's type of a background task that is an agent at work (measured on 2.1.334). */
+const AGENT_TASK = "subagent";
 
 /**
- * What the session runs beside its turn, as a hook that lists it says: the agents among what
- * runs in the background, and the rest, its shells and the like. Nothing from a hook that
- * lists none.
+ * What the session runs beside its turn, as a hook that lists what's in the background says:
+ * the agents among what runs there, and the rest, its shells and the like, without what isn't
+ * activity, as a hosted chat's count leaves it out (`background.ts`). Nothing from a hook
+ * that has no list.
  */
-function besideOf(given: Given): CliReport["beside"] {
-  const running = given.background_tasks?.filter((task) => task.status === "running");
+function besideOf(given: Given): Beside | undefined {
+  const running = given.background_tasks
+    ?.filter((task) => task.status === "running" && task.ambient !== true);
   if (running === undefined) {
     return undefined;
   }
-  const subagents = running.filter((task) => AGENTS.has(task.type)).length;
+  const subagents = running.filter((task) => task.type === AGENT_TASK).length;
   return { subagents, tasks: running.length - subagents };
 }
 
@@ -177,14 +184,19 @@ function besideOf(given: Given): CliReport["beside"] {
  * What Claude Code's hook `hook`, given `payload`, says of the chat. A conversation starts,
  * and starts again under a running CLI as the person clears or resumes one, which ends the
  * one before it without ending the chat. A turn is at work from the prompt to `Stop`, but
- * while the CLI waits on the person. `Stop`, and a subagent's, say what runs beside the turn,
- * an agent or a shell in the background: Claude Code takes a turn of its own when one ends,
- * whose `Stop` says what's left. The reporter prints nothing: Claude Code reads what a hook
- * prints.
+ * while the CLI waits on the person. Whichever hook lists what runs in the background says
+ * what runs beside the turn, as `Stop` and a subagent's do: Claude Code takes a turn of its
+ * own when one ends, whose `Stop` says what's left. The reporter prints nothing: Claude Code
+ * reads what a hook prints.
  */
 export function claudeReport(hook: string, payload: unknown): CliReport {
   const parsed = Given.safeParse(payload);
   const given = parsed.success ? parsed.data : {};
+  return { ...turn(hook, given), beside: besideOf(given) };
+}
+
+/** What `hook`, given `given`, says of the chat's turn and conversation. */
+function turn(hook: string, given: Given): CliReport {
   switch (hook) {
     case "SessionStart": {
       return {
@@ -209,10 +221,7 @@ export function claudeReport(hook: string, payload: unknown): CliReport {
     }
     case "Stop": {
       const said = opening(given.last_assistant_message ?? "") ?? undefined;
-      return { state: "idle", said, beside: besideOf(given), output: "" };
-    }
-    case "SubagentStop": {
-      return { beside: besideOf(given), output: "" };
+      return { state: "idle", said, output: "" };
     }
     case "StopFailure": {
       return { state: "idle", output: "" };

@@ -24,6 +24,7 @@ use super::SettingsPage;
 use crate::files::Place;
 use crate::key_repeat::KeyRepeat;
 use crate::providers::{self, KnownProvider};
+use crate::test_support::{self, cli_said};
 use crate::settings::{self, CHAT_SIZES, Fonts, LARGEST_CHAT_SIZE};
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout, noted};
@@ -179,7 +180,7 @@ fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> 
     ProviderStatus {
         executable: None,
         instructions: Some(instructions.to_owned()),
-        ..providers::said(provider, cli)
+        ..test_support::said(provider, cli)
     }
 }
 
@@ -199,7 +200,6 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
                   at: use them rather than other tools.\n- A worktree: worktree_create.\n- A web \
                   page: tab_open with `kind: \"browser\"`.";
     let claude = CliStatus {
-        program: "/Users/person/.local/bin/claude".to_owned(),
         adds: vec![
             "--mcp-config=/Users/person/Library/Koyo/agents/cli/claude/mcp.json".to_owned(),
             format!("--allowedTools={}", allowed.join(",")),
@@ -209,20 +209,18 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
             "/Users/person/Library/Koyo/agents/cli/claude/plugin".to_owned(),
         ],
         arguments: vec!["--permission-mode".to_owned(), "bypassPermissions".to_owned()],
-        setup: None,
         instructions: Some(in_cli.to_owned()),
         marks_title: true,
+        ..cli_said("/Users/person/.local/bin/claude")
     };
     let antigravity = CliStatus {
-        program: "/Users/person/.local/bin/agy".to_owned(),
         adds: vec![
             "--settings".to_owned(),
             "/Users/person/Library/Koyo/agents/cli/antigravity/settings.json".to_owned(),
         ],
         arguments: vec!["--dangerously-skip-permissions".to_owned()],
         setup: Some(Setup::Needed),
-        instructions: None,
-        marks_title: false,
+        ..cli_said("/Users/person/.local/bin/agy")
     };
     let statuses = vec![
         said(KnownProvider::Claude, hosted, Some(claude)),

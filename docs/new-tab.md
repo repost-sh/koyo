@@ -82,8 +82,8 @@ in `koyo-rs/koyo/src/launcher/` and `koyo-rs/koyo/src/history/`.
   selected row if it comes from history; so does the × on that row.
 - In the Chat kind, **←** at the start of the field and **→** at its end, with nothing to
   take, go through where the new chat opens, as do the arrows either side of its name: each
-  agent the host says is ready and that's turned on, in Koyo's chat view, then in its own CLI if its chats run
-  in one. The one shown is the person's from then on: the same settings as Settings › Chat
+  agent the host says is ready and that's turned on, in Koyo's chat view, then in its own
+  CLI if its chats run in one. The one shown is the person's from then on: the same settings as Settings › Chat
   keeps, the agent new chats are on and where its chats run. Inside what's typed the arrows
   move the caret.
 - Text typed and then dismissed is offered again if the launcher reopens within 45 seconds,
