@@ -127,10 +127,14 @@ pub(super) fn let_go(drawn: &mut Drawn, at: Point<Pixels>) -> Result<()> {
     settle(drawn)
 }
 
+/// Where what `name` names was drawn.
+pub(super) fn bounds(name: &str) -> Result<Bounds<Pixels>> {
+    noted(name).ok_or_else(|| format!("{name} isn't drawn"))
+}
+
 /// Where what `name` names was drawn, by its middle.
 pub(super) fn middle(name: &str) -> Result<Point<Pixels>> {
-    let at = noted(name).ok_or_else(|| format!("{name} isn't drawn"))?;
-    Ok(at.center())
+    Ok(bounds(name)?.center())
 }
 
 /// Removes every pinned page.

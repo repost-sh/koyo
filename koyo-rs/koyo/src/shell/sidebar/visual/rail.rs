@@ -51,9 +51,14 @@ fn listed(drawn: &Drawn) -> (Vec<String>, Vec<String>) {
     })
 }
 
-/// The tabs on the top rail, dark, on this checkout's project in the first space: three pages
-/// pinned, two loose ones, and two pages among the checkout's tabs, the last of them shown.
-fn start(drawn: &mut Drawn) -> Result<()> {
+/// The pages `start` opens, by their addresses and titles: those pinned, those left loose and
+/// those left as the checkout's tabs.
+pub(super) type Opened = [Vec<(String, String)>; 3];
+
+/// The tabs on the top rail, dark, on this checkout's project in the first space, with none
+/// pinned or loose but the pages `opened` says, the last of the checkout's tabs shown.
+pub(super) fn start(drawn: &mut Drawn, opened: Opened) -> Result<()> {
+    let [to_pin, to_loosen, to_keep] = opened;
     let (shell, root) = (drawn.shell.clone(), checkout()?);
     drawn.cx.update(|cx| {
         cx.dispatch_action(&UseDarkTheme);
@@ -72,15 +77,15 @@ fn start(drawn: &mut Drawn) -> Result<()> {
             for key in loose {
                 shell.close_loose(key, cx);
             }
-            let mut opened = |(address, title): (&str, &str)| {
-                let tab = web_page(address, title);
+            let mut opened = |(address, title): (String, String)| {
+                let tab = web_page(&address, &title);
                 let key = tab.first().id;
                 shell.workspace.push_tab(tab);
                 key
             };
-            let pinned: Vec<u64> = PINNED.into_iter().map(&mut opened).collect();
-            let loose: Vec<u64> = LOOSE.into_iter().map(&mut opened).collect();
-            for tab in TABS {
+            let pinned: Vec<u64> = to_pin.into_iter().map(&mut opened).collect();
+            let loose: Vec<u64> = to_loosen.into_iter().map(&mut opened).collect();
+            for tab in to_keep {
                 opened(tab);
             }
             for key in pinned {
@@ -189,7 +194,11 @@ fn zone(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
 /// The pages that are no checkout's on the top rail, from several to none.
 pub fn rail_pages(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
-    start(drawn)?;
+    let owned = |pages: &[(&str, &str)]| {
+        let pages = pages.iter().map(|(address, title)| ((*address).to_owned(), (*title).to_owned()));
+        pages.collect()
+    };
+    start(drawn, [owned(&PINNED), owned(&LOOSE), owned(&TABS)])?;
     rail(drawn, said)?;
     chat_tab(drawn, said)?;
     landing(drawn, said)?;

@@ -88,6 +88,23 @@ pub fn let_go_on(window: AnyWindowHandle, to: &'static str, cx: &mut TestAppCont
     let_go(window, target, cx);
 }
 
+/// A mouse's wheel turned over `at` in `window` by `delta`, and what that changed drawn: a
+/// negative delta moves what's scrolled towards its end.
+pub fn wheel(
+    window: AnyWindowHandle,
+    at: Point<Pixels>,
+    delta: Point<Pixels>,
+    cx: &mut TestAppContext,
+) {
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    vcx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(delta),
+        ..ScrollEvent::default()
+    });
+    draw(window, cx);
+}
+
 /// Two fingers on the trackpad over the middle of the sidebar, in `phase`, moved `dx` across, and
 /// what that changed drawn.
 pub fn fingers(window: AnyWindowHandle, phase: TouchPhase, dx: f32, cx: &mut TestAppContext) {

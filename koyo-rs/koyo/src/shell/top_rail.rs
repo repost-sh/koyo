@@ -5,7 +5,9 @@
 //! branch's Changes and Files buttons are at the top rail's end (`shell/rails.rs`). On a space
 //! switch the rail's pieces that are the space's move with the sidebar's space (`docs/layout.md`):
 //! the checkout's tabs, and the loose pages while each space has its own, each within its own
-//! place on the rail, so none runs over what stays put (`sliding`). That's while **Tabs**
+//! place on the rail, so none runs over what stays put (`sliding`). Each tab is as wide as its
+//! title has it, up to a width of its own, and with more than the rail has room for, they scroll
+//! along it (`strip`). That's while **Tabs**
 //! puts the tabs on the top rail; with them in the sidebar there's no rail, and the sidebar lists
 //! them all (`sidebar/tab_rows.rs`).
 
@@ -13,7 +15,8 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Stateful, Styled as _, div, px,
+    MouseButton, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled as _, div,
+    px,
 };
 
 use crate::chat::Sign;
@@ -28,6 +31,27 @@ use crate::theme::{self, Palette};
 mod pinned;
 mod unpinned;
 
+/// The top rail's pages and tabs, those that are no checkout's (`pages`) and then the selected
+/// checkout's (`tabs`), in a strip that narrows to fit beside the empty glass after it: with more
+/// than it has room for, a wheel or a swipe scrolls them along it, none narrowing.
+pub fn strip(shell: &Shell, cx: &mut Context<Shell>) -> Stateful<Div> {
+    let strip = (div().id("rail-strip"))
+        .debug_selector(|| "rail-strip".to_owned())
+        .h_full()
+        .flex()
+        .items_center()
+        .gap_1()
+        .overflow_x_scroll()
+        .child(pages(shell, cx))
+        .child(tabs(shell, cx));
+    #[cfg(feature = "visual-check")]
+    let strip = {
+        use gpui_kit::base::ElementExt as _;
+        strip.on_prepaint(crate::visual::noting("rail-strip".to_owned()))
+    };
+    strip
+}
+
 /// What the top rail shows after the window's buttons and before the selected checkout's tabs:
 /// the pinned pages in their pill, or the zone that says where one goes; the space's loose pages,
 /// or the spot that takes the first while a page's tab is in hand, and the Settings tab, while
@@ -36,12 +60,12 @@ mod unpinned;
 /// The loose pages move with the sidebar's space on a switch while each space lists its own;
 /// shared by every space, they stay put, as the pinned pages do. Right-clicked where nothing has
 /// a menu of its own, they open the tab area's (`layout_menus::tab_area`).
-pub fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
+fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
     let p = theme::palette(cx);
     let pinned = pinned::region(shell, shell.pinned_taking(), p, cx);
     let loose = unpinned::tabs(shell, p, cx).map(|tabs| {
-        let tabs = shell.carry_loose(div().min_w_0().flex().items_center().child(tabs), cx);
-        sliding(div().min_w_0(), tabs)
+        let tabs = shell.carry_loose(div().flex().items_center().child(tabs), cx);
+        sliding(tabs)
     });
     let settings = unpinned::settings_tab(shell, p, cx);
     let new_page = (new_page_button("rail-new-page", cx).small())
@@ -51,7 +75,7 @@ pub fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
             .debug_selector(|| "rail-separator".to_owned())
             .bg(p.muted.opacity(0.35))
     });
-    tab_area(div().min_w_0().h_full().flex().items_center().gap_1())
+    tab_area(div().flex_shrink_0().h_full().flex().items_center().gap_1())
         .children(pinned)
         .children(loose)
         .children(settings)
@@ -62,9 +86,9 @@ pub fn pages(shell: &Shell, cx: &mut Context<Shell>) -> Div {
 /// The selected checkout's tabs, in the top rail after the pages that are no checkout's, and the
 /// new-tab button after them: each picked, kept, closed and dragged along the list as the person
 /// likes, lit while it's the tab shown, rather than a pinned or a loose page. The button opens a
-/// tab of the checkout, whichever page shows. They narrow to fit beside what's after them in the
-/// rail, and move with the sidebar's space on a switch, as the space's branch is theirs.
-pub fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
+/// tab of the checkout, whichever page shows. They move with the sidebar's space on a switch, as
+/// the space's branch is theirs.
+fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> {
     let p = theme::palette(cx);
     let workspace = &shell.workspace;
     let project_index = workspace.active_project().unwrap_or_default();
@@ -95,7 +119,6 @@ pub fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> 
         .collect();
     let list = ((project_index, branch_index), Axis::Horizontal);
     let tabs = tab_area(shell.carry(div(), cx))
-        .min_w_0()
         .h_full()
         .flex()
         .items_center()
@@ -113,7 +136,7 @@ pub fn tabs(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement + use<> 
                     .on_mouse_down(MouseButton::Left, select),
             )
         });
-    sliding(div().min_w_0(), tabs)
+    sliding(tabs)
 }
 
 /// A tab's sign where its row shows it: after a single pane's icon (the first), or one for
@@ -137,24 +160,28 @@ fn signs(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> (Option<Div>, Op
 }
 
 /// `piece`, the space's own on the top rail, carried with the sidebar's space on a switch
-/// (`Shell::carry`) inside `place`, its own place on the rail, as tall as the rail: the place
-/// stays put and clips it, so sliding out and in it never runs over what stays beside it, the
-/// pinned pages, the pages' + and the window's buttons (`docs/layout.md`, Motion).
-pub(super) fn sliding(place: Div, piece: impl IntoElement) -> Div {
-    place.h_full().flex().items_center().overflow_hidden().child(piece)
+/// (`Shell::carry`) inside its own place on the rail, as tall as the rail and as wide as it: the
+/// place stays put and clips it, so sliding out and in it never runs over what stays beside it,
+/// the pinned pages, the pages' + and the window's buttons (`docs/layout.md`, Motion). It never
+/// narrows, as clipping, it would to nothing.
+pub(super) fn sliding(piece: impl IntoElement) -> Div {
+    (div().flex_shrink_0().h_full())
+        .flex()
+        .items_center()
+        .overflow_hidden()
+        .child(piece)
 }
 
-/// A tab in the top rail, a checkout's or a loose page's: a row 28 high that narrows to fit
-/// beside the others, its text muted unless it's `active`.
+/// A tab in the top rail, a checkout's or a loose page's: a row 28 high, its text muted unless
+/// it's `active`.
 fn rail_tab(id: impl Into<ElementId>, active: bool, p: Palette) -> Stateful<Div> {
     selectable(rail_shape(id), active, (p.selected, p.hover))
         .when(!active, |tab| tab.text_color(p.muted))
 }
 
-/// A tab's shape in the top rail, without what the pointer does to it: a row 28 high that
-/// narrows to fit beside the others.
+/// A tab's shape in the top rail, without what the pointer does to it: a row 28 high.
 fn rail_shape(id: impl Into<ElementId>) -> Stateful<Div> {
-    row_shape(id).h(px(28.)).flex_shrink(1.).min_w_0().overflow_hidden()
+    row_shape(id).h(px(28.)).overflow_hidden()
 }
 
 /// What a rail tab of a single page or of Settings shows, at most 220 wide: its `icon`, `sign`

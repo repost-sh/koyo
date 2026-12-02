@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::base::Root;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Pixels,
-    PlatformInput, ScrollDelta, ScrollEvent, VisualTestAppContext, Window, point, px, size,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, VisualTestAppContext, Window, point, px, size,
 };
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::Delivery;
@@ -203,9 +203,15 @@ impl Drawn {
 
     /// Scrolls what's under the middle of the window down by `by`, as a wheel would.
     pub fn scroll(&mut self, by: f32) -> Result<()> {
+        self.scroll_at(point(px(1000.), px(600.)), point(px(0.), px(-by)))
+    }
+
+    /// Scrolls what's under `at` by `delta`, as a wheel would: a negative delta moves what's
+    /// scrolled towards its end.
+    pub fn scroll_at(&mut self, at: Point<Pixels>, delta: Point<Pixels>) -> Result<()> {
         let event = ScrollEvent {
-            position: point(px(1000.), px(600.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(-by))),
+            position: at,
+            delta: ScrollDelta::Pixels(delta),
             ..ScrollEvent::default()
         };
         (self.cx)

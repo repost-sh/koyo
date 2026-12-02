@@ -8,7 +8,8 @@
 //! drop, a tab in hand making room among the tiles, dragged, shown as the space changes, closed and
 //! put away (`pins`), the loose pages half-way through a swipe, each space's own and shared
 //! (`unpinned_swipe`), and the same pinned and loose pages with the tabs on the top rail, a tab in
-//! hand making room among the pinned ones there, and their zone (`rail`). It shows a chat, so it
+//! hand making room among the pinned ones there, and their zone (`rail`), then more tabs than the
+//! rail has room for, scrolled along (`crowded_rail`). It shows a chat, so it
 //! runs on a data folder and an agent host of its own:
 //!
 //! ```sh
@@ -34,6 +35,7 @@ use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
 
 mod acts;
+mod crowded_rail;
 mod keys;
 mod pins;
 mod rail;
@@ -210,6 +212,7 @@ fn draw() -> Result<Vec<String>> {
     let held = |path: &Path| path.display().to_string();
     said.push(format!("the second space's project: {}", held(&site)));
     rail::rail_pages(&mut drawn, &mut said)?;
+    crowded_rail::crowded(&mut drawn, &mut said)?;
     acts::split_mark(&mut drawn, &mut said)?;
     edge_fade(&mut drawn, &mut said)?;
     Ok(said)

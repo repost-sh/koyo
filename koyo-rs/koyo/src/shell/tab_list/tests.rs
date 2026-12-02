@@ -6,7 +6,7 @@ use gpui_kit::{
 use crate::model::{Pane, PaneKind, SplitAxis, Tab};
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
-use crate::test_support::{draw, repo, select, shell_with};
+use crate::test_support::{draw, drawn, repo, select, shell_with, wheel};
 
 /// The checkout's tabs, each by its panes' ids, and the one shown.
 fn tabs(shell: &Entity<Shell>, cx: &mut TestAppContext) -> (Vec<Vec<u64>>, usize) {
@@ -94,12 +94,12 @@ fn sidebar_tabs_join_and_reorder_by_dragging(cx: &mut TestAppContext) {
     tabs_join_and_reorder(Tabs::Sidebar, cx);
 }
 
-/// However many tabs a checkout has, the top rail narrows them to fit beside its + button: each
-/// stays on screen to pick, none runs over the button or what's beside them, and the rail keeps
-/// empty glass to move the window by.
+/// However many tabs a checkout has, the top rail keeps each as wide as its title has it, none
+/// over the next, and keeps empty glass to move the window by: with more than it has room for,
+/// a wheel over them scrolls them along to the last and its + button.
 #[gpui_kit::test]
-fn the_rail_narrows_its_tabs_to_fit_beside_the_new_tab_button(cx: &mut TestAppContext) {
-    let root = repo("tab-list-narrowing", &[("README.md", "hi\n")]);
+fn the_rail_scrolls_its_tabs_along_rather_than_narrowing_them(cx: &mut TestAppContext) {
+    let root = repo("tab-list-scrolling", &[("README.md", "hi\n")]);
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     for count in [8, 40] {
@@ -110,32 +110,30 @@ fn the_rail_narrows_its_tabs_to_fit_beside_the_new_tab_button(cx: &mut TestAppCo
             }
             cx.notify();
         });
-        draw(window, cx);
-        let mut vcx = VisualTestContext::from_window(window, cx);
-        let button = vcx
-            .debug_bounds("new-tab-button")
-            .expect("the + button is shown");
-        assert!(
-            button.size.width > px(0.),
-            "with {count} tabs the + button has no width"
-        );
-        let empty = vcx.debug_bounds("rail-title").expect("the rail's empty glass");
+        let empty = drawn(window, "rail-title", cx).expect("the rail's empty glass");
         assert!(
             empty.size.width >= px(96.),
             "with {count} tabs the rail keeps {:?} to move the window by",
             empty.size.width
         );
-        let last = listed(window, count - 1, cx);
-        assert!(
-            last.right() <= button.left(),
-            "with {count} tabs the last ends at {:?}, past the + button at {:?}",
-            last.right(),
-            button.left()
-        );
-        for at in 0..count {
-            let tab = listed(window, at, cx);
-            assert!(tab.size.width > px(0.), "tab {at} of {count} has no width");
+        let strip = drawn(window, "rail-strip", cx).expect("the rail's strip");
+        wheel(window, strip.center(), point(px(0.), px(-100_000.)), cx);
+        let tabs: Vec<_> = (0..count).map(|at| listed(window, at, cx)).collect();
+        let width = tabs[0].size.width;
+        for (at, pair) in tabs.windows(2).enumerate() {
+            assert_eq!(pair[1].size.width, width, "with {count} tabs tab {} narrowed", at + 1);
+            assert!(
+                pair[0].right() <= pair[1].left(),
+                "with {count} tabs tab {at} ends at {:?}, past the next's start at {:?}",
+                pair[0].right(),
+                pair[1].left()
+            );
         }
+        let button = drawn(window, "new-tab-button", cx).expect("the + button is shown");
+        assert!(
+            tabs[count - 1].right() <= button.left() && button.right() <= strip.right(),
+            "with {count} tabs scrolled to their end, the + button at {button:?} isn't in the strip at {strip:?}"
+        );
     }
 }
 

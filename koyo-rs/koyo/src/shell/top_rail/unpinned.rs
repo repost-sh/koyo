@@ -71,7 +71,6 @@ fn spot(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> Stateful<Div> {
     let spot = rail_shape("rail-unpinned-spot")
         .debug_selector(|| "rail-unpinned-spot".to_owned())
         .px_3()
-        .flex_shrink_0()
         .on_prepaint(move |bounds, _, _| hand.takes_for(List::Loose, bounds));
     loose_spot(spot, (p.text, p.hover), cx)
 }

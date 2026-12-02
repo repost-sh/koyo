@@ -1,7 +1,7 @@
 //! The rails round the islands: the top rail, with room for the traffic lights and the window's
 //! buttons, across the window while the tabs are on it, over the sidebar on the glass and the
 //! islands, after them the pinned pages, the space's loose pages and the selected checkout's tabs
-//! (`top_rail::pages`, `top_rail::tabs`), and the selected worktree's Changes and Files buttons at
+//! (`top_rail::strip`), and the selected worktree's Changes and Files buttons at
 //! its end; with the tabs in the sidebar, the sidebar's top row over the sidebar alone, where the
 //! islands rise beside it to the gutter along the window's top, as they stop at the one along its
 //! bottom; and the status bar along the bottom. Down the left there's only the gutter, as on the
@@ -41,7 +41,7 @@ const LIGHTS_GONE: f32 = (theme::TRAFFIC_LIGHTS_TOP + theme::TRAFFIC_LIGHT_SIZE 
 const RAIL_GLYPH: f32 = 16.;
 
 /// The least of the top rail left empty after its tabs, to move the window by and double-click: the
-/// tabs narrow before it does.
+/// tabs scroll along rather than take it.
 const EMPTY_RAIL: f32 = 96.;
 
 /// How strong the traffic lights are while the pointer isn't on them, as Arc dims its own, and how
@@ -237,8 +237,7 @@ impl Shell {
                     .children(DownloadsButton::in_bar(&self.downloads, cx))
                     .children(UpdateButton::in_bar(&self.update, cx))
                     .children(controls)
-                    .child(super::top_rail::pages(self, cx))
-                    .child(super::top_rail::tabs(self, cx))
+                    .child(super::top_rail::strip(self, cx))
                     .child(
                         drag_area("title")
                             .debug_selector(|| "rail-title".to_owned())
@@ -270,7 +269,7 @@ impl Shell {
         let buttons = self.panel_buttons((at, root), (RAIL_GLYPH, lit), true, cx);
         let row = self.carry(div(), cx).flex().items_center().gap_1();
         let row = row.children(buttons.into_iter().map(|(b, _)| b));
-        Some(super::top_rail::sliding(div().flex_shrink_0(), row))
+        Some(super::top_rail::sliding(row))
     }
 
     pub(super) fn status_rail(&self, shown: Shown, cx: &App) -> Div {
