@@ -59,7 +59,8 @@ impl ChatComposer {
         }
     }
 
-    /// Sends what's typed and what's attached: a turn of its own, or into the one that's on.
+    /// Sends what's typed and what's attached: a turn of its own, or steered into the one that's
+    /// on (⌘Enter).
     pub(in crate::chat) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.send_as(Delivery::Auto, window, cx);
     }
@@ -72,7 +73,8 @@ impl ChatComposer {
         self.send(window, cx);
     }
 
-    /// Sends what's typed and what's attached, after the turn that's on.
+    /// Sends what's typed and what's attached, after the turn that's on, or as a turn of its own
+    /// with none on: what Enter does.
     pub(super) fn queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.send_as(Delivery::Queue, window, cx);
     }

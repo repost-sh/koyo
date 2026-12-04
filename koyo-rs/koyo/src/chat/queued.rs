@@ -177,7 +177,8 @@ impl Timeline {
 }
 
 impl Drawing {
-    /// A message waiting its turn: dashed, as it hasn't been said yet, and what can be done with it.
+    /// A message waiting its turn: dashed, as it hasn't been said yet, and what can be done with
+    /// it: steered into the turn that's on, or sent now with none on, changed, or removed.
     pub(super) fn queued(&self, run: &Run) -> Div {
         let p = self.p;
         let prompt = &run.prompt;
@@ -213,12 +214,13 @@ impl Drawing {
         let edits = self.on_timeline(move |this, window, cx| {
             this.edit_queued(id.clone(), window, cx);
         });
+        let now = if self.running_since.is_some() {
+            "Steer"
+        } else {
+            "Send now"
+        };
         row.child(said).child(self.queue_actions().children([
-            self.queue_action(
-                run,
-                "Send now",
-                says(self, Box::new(SendQueuedNow(run.id.clone()))),
-            ),
+            self.queue_action(run, now, says(self, Box::new(SendQueuedNow(run.id.clone())))),
             self.queue_action(run, "Edit", edits),
             self.queue_action(
                 run,

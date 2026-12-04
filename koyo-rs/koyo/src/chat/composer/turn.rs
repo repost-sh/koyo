@@ -280,7 +280,8 @@ impl ChatComposer {
     }
 
     /// The button at the end of the footer: it sends what there is to send, and with nothing to
-    /// send, stops the turn if there's one on.
+    /// send, stops the turn if there's one on. While a turn is on, what's sent waits in the queue
+    /// after it, with a Steer of its own (`queued.rs`); with ⌘ held it steers into the turn.
     pub(super) fn send_or_stop(
         &self,
         typed: &str,
@@ -298,7 +299,7 @@ impl ChatComposer {
             .rounded_full();
         let off = p.text.opacity(0.08);
         if self.can_send(typed) {
-            let queues = self.turn.is_on() && self.secondary_held;
+            let queues = self.turn.is_on() && !self.secondary_held;
             let mark = if queues {
                 IconName::ListEnd
             } else {
@@ -311,9 +312,9 @@ impl ChatComposer {
                 .child(icon(mark, 15.))
                 .on_click(cx.listener(|this, click: &ClickEvent, window, cx| {
                     if click.modifiers().secondary(cx) {
-                        this.queue(window, cx);
-                    } else {
                         this.send(window, cx);
+                    } else {
+                        this.queue(window, cx);
                     }
                 }));
         }

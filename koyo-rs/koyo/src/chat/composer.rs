@@ -275,8 +275,8 @@ impl ChatComposer {
                 InputEvent::PressEnter {
                     secondary: true,
                     shift: false,
-                } => this.queue(window, cx),
-                InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+                } => this.send(window, cx),
+                InputEvent::PressEnter { shift: false, .. } => this.queue(window, cx),
                 _ => {}
             }),
             cx.observe(chats, |this, chats, cx| {
@@ -402,11 +402,10 @@ impl Render for ChatComposer {
             .pt_3()
             .pb_2()
             .px_3()
-            .rounded(px(RADIUS))
             .debug_selector(|| "chat-composer".to_owned())
             .children(crate::marks::mark("chat-composer"))
             .occlude();
-        let surface = Self::takes_drops(crate::chat_backdrop::floating(surface, p, cx), p, cx)
+        let surface = Self::takes_drops(theme::frosted::card(surface, px(RADIUS), p), p, cx)
             .children(self.drawer(&typed, p, cx))
             .children(self.held_queue(p, cx))
             .children(self.tiles(p, cx))

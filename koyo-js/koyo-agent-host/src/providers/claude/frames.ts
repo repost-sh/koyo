@@ -62,6 +62,11 @@ export class Frames {
     this.#texts = new Texts(emit);
   }
 
+  /** Whether a subagent or a task runs beside the turns now, which ending the process ends. */
+  runsBeside(): boolean {
+    return this.background.running() || this.subagents.runsBeside();
+  }
+
   /** Readies for a new turn, named `turn`; `compact` when it compacts the conversation. */
   begin(turn: string, compact: boolean): void {
     this.#turn = turn;

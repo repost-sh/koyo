@@ -61,7 +61,7 @@ fn queued_is_asked(method: &'static str, run: &str) -> (&'static str, Value) {
 }
 
 #[gpui_kit::test]
-fn with_a_turn_on_enter_goes_into_it_and_cmd_enter_after_it(cx: &mut TestAppContext) {
+fn with_a_turn_on_enter_queues_after_it_and_cmd_enter_steers_into_it(cx: &mut TestAppContext) {
     let chat = chat_on("chat-turn-delivery", RunStatus::Running, cx);
 
     chat.keys("n o enter", cx);
@@ -75,7 +75,7 @@ fn with_a_turn_on_enter_goes_into_it_and_cmd_enter_after_it(cx: &mut TestAppCont
     let sent = chat
         .composer
         .read_with(cx, |composer, _| composer.sent_as.clone());
-    assert_eq!(sent, [Delivery::Auto, Delivery::Queue]);
+    assert_eq!(sent, [Delivery::Queue, Delivery::Auto]);
 }
 
 #[gpui_kit::test]

@@ -108,6 +108,16 @@ export class Subagents {
     this.#stopMs = stopMs;
   }
 
+  /** Whether a subagent runs on past the turn that started it now. */
+  runsBeside(): boolean {
+    for (const agent of this.#agents.values()) {
+      if (agent.running && agent.background) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** An Agent call was seen, in its block or its permission request. */
   start(key: string, input: unknown, parentKey: string | null): void {
     if (!this.#agents.has(key)) {

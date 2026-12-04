@@ -171,6 +171,13 @@ export class ClaudeSession implements ProviderSession {
     return true;
   }
 
+  /**
+   * Stops the turn. Claude's process is closed when Claude doesn't stop in time or a message of
+   * the stopped turn's is still queued, which would otherwise run, unless a subagent or a task
+   * runs beside the turn: ending the process would end it, so the queued message runs as a turn
+   * of its own, and a turn that won't stop is the person's to force. The SDK's
+   * `cancel_async_message`, which would drop the message alone, isn't a method of its `Query`.
+   */
   async interrupt(): Promise<void> {
     const prompts = new Set(this.#turns.prompts());
     const conversation = this.#conversation;
@@ -179,14 +186,22 @@ export class ClaudeSession implements ProviderSession {
     }
     clearTimeout(this.#stopping);
     this.#stopping = setTimeout(() => {
-      log.warn("Claude didn't stop its turn in time; its process is closed.");
-      this.#end();
+      this.#endUnlessBeside("Claude didn't stop its turn in time");
     }, this.#deps.stopMs);
     const receipt = await conversation.interrupt();
     if (receipt?.still_queued.some((id) => prompts.has(id)) === true) {
-      log.info("A stopped turn's message was still queued; Claude's process is closed.");
-      this.#end();
+      this.#endUnlessBeside("A stopped turn's message was still queued");
     }
+  }
+
+  /** Closes Claude's process for `why`, unless a subagent or a task runs beside the turn. */
+  #endUnlessBeside(why: string): void {
+    if (this.#frames.runsBeside()) {
+      log.info(`${why}; Claude's process is kept for what runs beside the turn.`);
+      return;
+    }
+    log.info(`${why}; Claude's process is closed.`);
+    this.#end();
   }
 
   stopSubagent(key: string): void {

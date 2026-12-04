@@ -24,6 +24,11 @@ export class Background {
     return true;
   }
 
+  /** Whether anything runs in the background now. */
+  running(): boolean {
+    return this.#tasks > 0;
+  }
+
   /** The process started again, with nothing in the background. */
   reset(): void {
     this.#count(0);
