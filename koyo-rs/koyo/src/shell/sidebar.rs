@@ -1,4 +1,4 @@
-//! The sidebar on the glass (`docs/layout.md`, Sidebar; `docs/sidebar.md`): its frame
+//! The sidebar on a card of its own (`docs/layout.md`, Sidebar; `docs/sidebar.md`): its frame
 //! (`frame.rs`); the projects' rows and their branches' rows (`projects.rs`); the tabs, while
 //! **Tabs** puts them here (`tab_rows.rs`): the pinned pages' tiles (`pinned.rs`), the unpinned
 //! pages' rows (`unpinned.rs`) and each branch's tabs' rows (`rows.rs`); the address bar with
@@ -7,7 +7,9 @@
 //! `shell/spaces.rs`.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::{App, Div, Hsla, InteractiveElement, Stateful, Styled};
+use gpui_kit::{
+    App, Div, Hsla, InteractiveElement, IntoElement, ParentElement as _, Stateful, Styled, div, px,
+};
 
 use crate::shell::selectable;
 use crate::theme::{self, Palette, gray};
@@ -36,9 +38,12 @@ pub use projects::sidebar;
 
 /// The corners of a tile and a row alike.
 const ROUNDED: f32 = 10.;
+/// The rounded square an icon sits in at the head of a row (`Look::badge`), and its corners.
+pub(crate) const BADGE: f32 = 24.;
+const BADGE_ROUNDED: f32 = 7.;
 
-/// The shades the sidebar lays on the glass, brighter than the rest of the window's, as the Arc
-/// browser's are: white over the colours in either appearance, the tab shown a pill of it.
+/// The shades the sidebar lays on its card, as the panes' islands are laid on the glass: white
+/// over the card in the dark, black in the light, the tab shown a pill of it.
 #[derive(Clone, Copy)]
 pub(crate) struct Look {
     pub p: Palette,
@@ -52,6 +57,8 @@ pub(crate) struct Look {
     /// A row under the pointer, or under what it takes as that's in hand: a tab's, an unpinned
     /// page's, a project's, a branch's.
     pub row_hover: Hsla,
+    /// The square under a row's icon (`Look::badge`).
+    pub badge: Hsla,
     /// What's said in the sidebar beside the rows rather than as one: what a chat's tab says
     /// under its title, the pinned pages' zone and the unpinned pages' strip, and their dashes.
     pub label: Hsla,
@@ -63,32 +70,49 @@ impl Look {
         if cx.theme().mode.is_dark() {
             Look {
                 p,
-                field: gray(1., 0.1),
-                tile: gray(1., 0.1),
-                tile_hover: gray(1., 0.15),
-                tile_selected: gray(1., 0.24),
-                pill: gray(1., 0.18),
-                row_hover: gray(1., 0.08),
-                label: gray(1., 0.55),
+                field: gray(1., 0.07),
+                tile: gray(1., 0.06),
+                tile_hover: gray(1., 0.1),
+                tile_selected: gray(1., 0.16),
+                pill: gray(1., 0.09),
+                row_hover: gray(1., 0.05),
+                badge: gray(1., 0.07),
+                label: gray(1., 0.5),
             }
         } else {
             Look {
                 p,
-                field: gray(1., 0.4),
-                tile: gray(1., 0.35),
-                tile_hover: gray(1., 0.5),
-                tile_selected: gray(1., 0.8),
-                pill: gray(1., 0.6),
-                row_hover: gray(1., 0.3),
+                field: gray(0., 0.05),
+                tile: gray(0., 0.04),
+                tile_hover: gray(0., 0.07),
+                tile_selected: gray(0., 0.11),
+                pill: gray(0., 0.07),
+                row_hover: gray(0., 0.04),
+                badge: gray(0., 0.05),
                 label: gray(0., 0.5),
             }
         }
     }
 
-    /// `row` on the glass, as the Arc browser's rows are: the pill while it's `selected`, the
-    /// tab shown or the branch selected, and lit under the pointer otherwise.
+    /// `row` on the card: the pill while it's `selected`, the tab shown or the branch selected,
+    /// and lit under the pointer otherwise.
     pub fn lit(self, row: Stateful<Div>, selected: bool) -> Stateful<Div> {
         selectable(row, selected, (self.pill, self.row_hover))
+    }
+
+    /// `icon` at the head of a row, centred on a rounded square of its own, a little fainter than
+    /// the row's title: a tab's, an unpinned page's, a project's.
+    pub fn badge(self, icon: impl IntoElement) -> Div {
+        div()
+            .size(px(BADGE))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(BADGE_ROUNDED))
+            .bg(self.badge)
+            .text_color(self.p.text.opacity(0.75))
+            .child(icon)
     }
 }
 

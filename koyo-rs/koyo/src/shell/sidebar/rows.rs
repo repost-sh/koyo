@@ -18,7 +18,6 @@ use crate::shell::{
     MOTION, Shell, ellipsized, inset, row_shape, tab_area, tab_close_button, tab_list, tab_row,
     title_with_end,
 };
-use crate::theme::Palette;
 
 /// A tab's row, and an unpinned page's.
 const ROW: f32 = 36.;
@@ -30,23 +29,14 @@ pub(super) const TAB_ICON: f32 = 16.;
 /// or what it says, a branch's, a project's New worktree button (`end_place`).
 pub(super) const ROW_END: f32 = 6.;
 
-/// A row in the sidebar, as the Arc browser's are: a tab's, an unpinned page's. A row's shape
-/// (`row_shape`), taller and rounder, its icon first, in a column `TAB_ICON` wide, its text
-/// after.
+/// A row in the sidebar: a tab's, an unpinned page's. A row's shape (`row_shape`), taller and
+/// rounder, its icon first, on its badge (`Look::badge`), its text after.
 pub(super) fn sidebar_row(id: impl Into<ElementId>) -> Stateful<Div> {
     row_shape(id)
         .h(px(ROW))
         .gap(px(10.))
         .rounded(px(super::ROUNDED))
         .cursor_pointer()
-}
-
-/// A tab's `icon`, `TAB_ICON` wide, at the head of its row, a little fainter than its title.
-pub(super) fn tab_icon(icon: AnyElement, p: Palette) -> Div {
-    div()
-        .flex_shrink_0()
-        .text_color(p.text.opacity(0.75))
-        .child(icon)
 }
 
 /// The tabs of the branch `unit` at `at`, as `(project, branch)` and known by `key` as it moves,
@@ -126,7 +116,7 @@ fn tab_row_of(
         let shown = !hidden || mark.is_some();
         let close = tab_close_button(close, at, (face.dirty, ROW_GLYPH), p, cx);
         let close = row_sized(close).when(hidden, |close| shown_on_hover(close, "sidebar-tab"));
-        let icon = tab_icon(face.icon(TAB_ICON), p).debug_selector(move || {
+        let icon = look.badge(face.icon(TAB_ICON)).debug_selector(move || {
             format!("tab-icon-{project_index}-{branch_index}-{tab_index}")
         });
         let end = end_place().children(mark).child(close);

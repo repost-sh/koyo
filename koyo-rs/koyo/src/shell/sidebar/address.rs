@@ -4,7 +4,9 @@
 //! address, a terminal's program, a chat's name, "File" or "Settings". Clicked with a page
 //! shown, it opens the launcher on the page, as ⌘L does; with no tab open it asks for an
 //! address, and a click opens a new page with its address ready to type in; right-clicked, the
-//! menu of where the address bar is. With the address bar in the page, each page's toolbar has them instead
+//! menu of where the address bar is. It's a field as a search field is: a magnifier at its head,
+//! and while a click on it opens the launcher, ⌘L's keys at its end, which give way to the page's
+//! buttons as the pointer comes onto it. With the address bar in the page, each page's toolbar has them instead
 //! (`Settings::address_in_sidebar`).
 //!
 //! Both are views of their own, which the shell tells what's shown (`Shell::tell_sidebar_top`).
@@ -12,6 +14,7 @@
 use gpui_kit::Focusable as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
+use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -26,7 +29,7 @@ use crate::browser::{BrowserView, Controls};
 use crate::launcher::OpenAddress;
 use crate::model::{Content, Front, Pane, SettingsTab};
 use crate::settings;
-use crate::shell::{Shell, action_button, address_bar_menu, with_menu};
+use crate::shell::{Shell, action_button, address_bar_menu, icon, with_menu};
 
 /// What the bar says while it has no address to say: with no tab open, where a click opens a
 /// page to type one in, and on a new page's start page.
@@ -255,15 +258,39 @@ impl Render for AddressBar {
             let pinned = crate::browser::pinned_extensions(page, cx);
             crate::browser::site_buttons(page.read(cx), page, p.text.opacity(0.7), hovered, pinned, cx)
         });
+        let keys = (*takes_address && editing.is_none())
+            .then(|| Kbd::global_binding_for_action(&OpenAddress, window))
+            .flatten()
+            .map(|keys| {
+                div()
+                    .debug_selector(|| "sidebar-address-keys".to_owned())
+                    .flex_shrink_0()
+                    .px(px(4.))
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(keys.appearance(false))
+            });
+        let end = match (ends, keys) {
+            (Some(ends), Some(keys)) => {
+                let buttons = (page.as_ref())
+                    .map_or(hovered, |page| crate::browser::site_buttons_shown(page.read(cx), hovered, cx));
+                let keys = (div().absolute().inset_0().flex().items_center().justify_end())
+                    .opacity(1. - buttons)
+                    .child(keys);
+                Some(div().relative().flex_shrink_0().child(ends).child(keys))
+            }
+            (Some(ends), None) => Some(div().flex_shrink_0().child(ends)),
+            (None, keys) => keys,
+        };
         div()
             .id("sidebar-address")
             .on_hover(hover)
             .debug_selector(|| "sidebar-address".to_owned())
             .h(px(34.))
             .flex_shrink_0()
-            .pl(px(12.))
+            .pl(px(10.))
             .pr(px(6.))
-            .gap(px(4.))
+            .gap(px(8.))
             .flex()
             .items_center()
             .rounded(px(10.))
@@ -274,6 +301,7 @@ impl Render for AddressBar {
             } else {
                 p.text.opacity(0.85)
             })
+            .child(icon(IconName::Search, 14.).text_color(p.muted))
             .map(|bar| {
                 if let Some(field) = editing {
                     bar.cursor_text().key_context("BrowserAddress").child(
@@ -289,7 +317,7 @@ impl Render for AddressBar {
                                 window.dispatch_action(Box::new(OpenAddress), cx);
                             })
                         });
-                    with_menu(bar, |_, cx| address_bar_menu(cx)).children(ends)
+                    with_menu(bar, |_, cx| address_bar_menu(cx)).children(end)
                 }
             })
     }

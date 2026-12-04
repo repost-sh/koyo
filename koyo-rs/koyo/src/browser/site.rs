@@ -132,8 +132,9 @@ pub fn buttons(
     pinned: Vec<AnyElement>,
     cx: &App,
 ) -> Option<AnyElement> {
+    let row = (div().flex().items_center().flex_shrink_0().gap(px(2.)))
+        .opacity(shown(page, hovered, cx));
     if !page.has_site() {
-        let row = div().flex().items_center().flex_shrink_0().gap(px(2.)).opacity(hovered);
         return (!pinned.is_empty()).then(|| row.children(pinned).into_any_element());
     }
     let p = theme::palette(cx);
@@ -171,9 +172,16 @@ pub fn buttons(
             opens.toggle_panel(|cx| cx.new(|cx| SitePanel::new(page, parent, at, cx)), window, cx);
         })
     };
-    let shown = if open || copied { 1. } else { hovered };
-    let row = div().flex().items_center().flex_shrink_0().gap(px(2.)).opacity(shown);
     Some(row.children(pinned).child(copy).child(controls).into_any_element())
+}
+
+/// How much of the address field's buttons for `page` show (`buttons`): `hovered` of the way in,
+/// as the pointer is, and all of them while its site's popover is up or its address was just
+/// copied.
+pub fn shown(page: &BrowserView, hovered: f32, cx: &App) -> f32 {
+    let copied = (page.link_copied).is_some_and(|at| at.elapsed() < COPIED_FOR);
+    let held = page.has_site() && (page.site_trigger.is_open(cx) || copied);
+    if held { 1. } else { hovered }
 }
 
 /// A button in the address field.

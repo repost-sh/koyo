@@ -1,4 +1,4 @@
-//! The sidebar, on the window's glass (`docs/layout.md`): the projects of the space shown as rows,
+//! The sidebar, on a card of its own (`docs/layout.md`): the projects of the space shown as rows,
 //! each with its branches' rows under it, scrolling between the sidebar's top and its foot, which
 //! stays: the Claude accounts' button, the spaces' marks and the + (`foot.rs`). A space with no
 //! project shows the row that adds one. Two fingers across the sidebar swipe between the spaces,
@@ -24,8 +24,8 @@ use gpui_kit::{
 };
 
 use super::edge_fade::edge_fade;
-use super::rows::{ROW_END, at_end, branch_tabs, end_place, sign};
-use super::{Look, noted, shown_on_hover, tab_rows};
+use super::rows::{ROW_END, TAB_ICON, at_end, branch_tabs, end_place, sidebar_row, sign};
+use super::{BADGE, Look, ROUNDED, noted, shown_on_hover, tab_rows};
 use crate::model::{BranchUnit, Front, Project};
 use crate::pane::ROW_GLYPH;
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
@@ -209,16 +209,15 @@ fn project_row(
         IconName::FolderOpen
     };
     let (toggled, menu) = (Rc::clone(path), Rc::clone(path));
-    let row = (look.lit(row_shape(("sidebar-project", project_index)), false))
+    let row = (look.lit(sidebar_row(("sidebar-project", project_index)), false))
         .debug_selector(move || format!("sidebar-project-{project_index}"))
         .group("sidebar-project")
         .on_click(move |_, _, cx| {
             settings::update(cx, |settings| settings.toggle_folded(&toggled));
         })
         .child(
-            div()
-                .debug_selector(move || format!("sidebar-project-icon-{project_index}"))
-                .child(icon(folder_icon, 14.).text_color(p.muted)),
+            look.badge(icon(folder_icon, TAB_ICON).text_color(p.muted))
+                .debug_selector(move || format!("sidebar-project-icon-{project_index}")),
         )
         .child(ellipsized(project.name.clone()).flex_1())
         .pr(px(ROW_END))
@@ -291,7 +290,8 @@ fn branch_row(
     let (menu, is_main) = (Rc::<Path>::from(root), branch.is_main());
     let weak = cx.weak_entity();
     let id = ("sidebar-branch", project_index * 100 + branch_index);
-    let row = with_menu(look.lit(row_shape(id), selected && !listed).pl(inset(1, cx)).pr(px(ROW_END)), move |_, cx| {
+    let shape = row_shape(id).rounded(px(ROUNDED)).pl(inset(1, cx)).pr(px(ROW_END));
+    let row = with_menu(look.lit(shape, selected && !listed), move |_, cx| {
         let terminals = weak.read_with(cx, |shell, _| shell.has_terminals(&menu));
         worktree_menu(&menu, is_main, terminals.unwrap_or(false))
     })
@@ -311,6 +311,10 @@ fn branch_row(
     row.child(
         div()
             .debug_selector(move || format!("sidebar-branch-icon-{project_index}-{branch_index}"))
+            .w(px(BADGE))
+            .flex_shrink_0()
+            .flex()
+            .justify_center()
             .child(icon(IconName::GitBranch, 13.)),
     )
     .child(ellipsized(branch.title(prefix)))

@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use super::pinned::takes_pins;
-use super::rows::{GAP, ROW_END, TAB_ICON, sidebar_row, tab_icon};
+use super::rows::{GAP, ROW_END, TAB_ICON, sidebar_row};
 use super::{Look, noted, shown_on_hover};
 use crate::launcher::NewUnpinnedPage;
 use crate::model::{Loose, SettingsTab};
@@ -54,7 +54,7 @@ pub(super) fn new_tab(look: Look) -> Stateful<Div> {
     look.lit(sidebar_row("sidebar-new-page"), false)
         .debug_selector(|| "sidebar-new-page".to_owned())
         .text_color(p.muted)
-        .child(tab_icon(icon(IconName::Plus, TAB_ICON).into_any_element(), p))
+        .child(look.badge(icon(IconName::Plus, TAB_ICON)))
         .child(ellipsized("New Tab"))
         .tooltip(|window, cx| {
             Tooltip::new(NEW_PAGE).action(&NewUnpinnedPage, None).build(window, cx)
@@ -99,7 +99,7 @@ fn settings(active: bool, look: Look, cx: &mut Context<Shell>) -> Stateful<Div> 
     let row = look
         .lit(row, active)
         .pr(px(ROW_END))
-        .child(tab_icon(icon(SettingsTab::ICON, TAB_ICON).into_any_element(), p))
+        .child(look.badge(icon(SettingsTab::ICON, TAB_ICON)))
         .child(title_with_end(title, close, active, "sidebar-settings-tab"));
     settings_row(row, cx)
 }
@@ -152,7 +152,7 @@ fn row(
             .id(("sidebar-unpinned-title", key))
             .flex()
             .child(face.label());
-        row.child(tab_icon(face.icon(TAB_ICON), p))
+        row.child(look.badge(face.icon(TAB_ICON)))
             .child(title_with_end(title, close, active, "sidebar-unpinned-row"))
     });
     let row = noted(row, move || format!("sidebar-unpinned-{at}"));
