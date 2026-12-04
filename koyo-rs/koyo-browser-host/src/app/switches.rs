@@ -1,5 +1,6 @@
 //! The switches the browser process starts with: Chrome's own windows and prompts turned off,
-//! a page hidden only by the app, and its timers run at least once a second while hidden, the
+//! a page hidden only by the app, its timers run at least once a second while hidden, and its
+//! last frame let go of as a background tab's is, the
 //! work Chrome does for its metrics turned off, which a build of Koyo's never sends, and what
 //! Chrome fetches in the background for its omnibox, its AI and translate features and
 //! autofill's server, which no page of Koyo's shows, and the copy of its own bundle Chrome
@@ -77,6 +78,17 @@ const AUTOFILL_SERVER_OFF: [&str; 1] = ["AutofillServerCommunication"];
 /// 150 of 400 MB in three days, 13 GB on disk once their shared blocks are counted once.
 const BUNDLE_CLONE_OFF: [&str; 1] = ["MacAppCodeSignClone"];
 
+/// Chromium's release of a hidden page's last frame on macOS (`kHideDelegatedFrameHostMac`,
+/// off by default in Chromium 158 and meant for a field trial). A page's views stay attached to
+/// its holder's layers while it's hidden (`native.rs`), where Chrome detaches a tab in the
+/// background, and Chromium keeps the frame of a page hidden so, with every tile it draws from,
+/// locked in the GPU process for as long as the page lives
+/// (`browser_compositor_view_mac.mm`, `SetRenderWidgetHostIsHidden`). With it the frames of
+/// hidden pages are kept as Chrome keeps a background tab's: the last few, the rest evicted and
+/// drawn again as the page is shown. 100 hidden pages held 1.7 GB of the GPU process's
+/// surfaces without it and 0.17 GB with it (2026-12-04, `docs/native-pages.md` 5).
+const HIDDEN_FRAMES_RELEASED: [&str; 1] = ["HideDelegatedFrameHostMac"];
+
 /// Chromium's separate key for a profile outside Chrome's own data directory
 /// (`browser_process_impl.cc`, since Chromium 158), off for Koyo's own data folder alone. Outside
 /// its own directory Chromium marks the key the profiles' cookies and passwords were saved under,
@@ -108,6 +120,11 @@ fn features_off(data_folder: DataFolder) -> impl Iterator<Item = &'static str> {
         .chain(own.iter().copied())
 }
 
+/// Every feature the browser process turns on.
+fn features_on() -> impl Iterator<Item = &'static str> {
+    HIDDEN_FRAMES_RELEASED.into_iter()
+}
+
 /// Every switch the browser process starts with.
 fn switches() -> impl Iterator<Item = &'static str> {
     CHROME_UI
@@ -120,10 +137,17 @@ pub(super) fn browser(command_line: &mut CommandLine, data_folder: DataFolder) {
     for switch in switches() {
         command_line.append_switch(Some(&switch.into()));
     }
-    let name = CefString::from("disable-features");
-    let had = CefString::from(&command_line.switch_value(Some(&name))).to_string();
     let off: Vec<&str> = features_off(data_folder).collect();
-    let features = with_features(&had, &off);
+    add_features(command_line, "disable-features", &off);
+    let on: Vec<&str> = features_on().collect();
+    add_features(command_line, "enable-features", &on);
+}
+
+/// Adds `features` to `command_line`'s list `switch`, after those it has.
+fn add_features(command_line: &mut CommandLine, switch: &str, features: &[&str]) {
+    let name = CefString::from(switch);
+    let had = CefString::from(&command_line.switch_value(Some(&name))).to_string();
+    let features = with_features(&had, features);
     command_line.append_switch_with_value(Some(&name), Some(&features.as_str().into()));
 }
 
@@ -142,7 +166,7 @@ fn with_features(had: &str, more: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{DataFolder, features_off, switches, with_features};
+    use super::{DataFolder, features_off, features_on, switches, with_features};
 
     /// What a fresh profile fetched in its first minutes, and every launch asked Google, for
     /// nothing a page of Koyo's shows: each stays off.
@@ -227,6 +251,18 @@ mod tests {
         let given: Vec<&str> = switches().collect();
         for switch in HIDDEN_RESTS {
             assert!(!given.contains(&switch), "no --{switch}");
+        }
+    }
+
+    /// A hidden page's last frame is let go of as a background tab's is, never kept for the
+    /// page's life, and nothing the engine turns on is also turned off.
+    #[test]
+    fn a_hidden_pages_frame_is_let_go_of() {
+        let on: Vec<&str> = features_on().collect();
+        assert!(on.contains(&"HideDelegatedFrameHostMac"));
+        for data_folder in [DataFolder::Own, DataFolder::Other] {
+            let off: Vec<&str> = features_off(data_folder).collect();
+            assert!(on.iter().all(|feature| !off.contains(feature)), "on and off in {data_folder:?}");
         }
     }
 

@@ -305,6 +305,34 @@ the GPU process 152.8 MB against 144-157 MB, and the first frame back 14-42 ms a
 nothing to draw draws nothing, and showing it again is one more thing to go wrong as a page
 comes back.
 
+**A hidden page's last frame is let go of** (2026-12-04). A page's views stay attached to its
+holder's layers while it's hidden, where Chrome detaches a tab in the background, and in that
+case Chromium 158 keeps the page's last frame locked in the GPU process, with every tile it
+draws from, for as long as the page lives: `BrowserCompositorMac::SetRenderWidgetHostIsHidden`
+unlocks it only under `kHideDelegatedFrameHostMac`, off by default and meant for a field trial
+(`components/viz/common/features.cc`). The browser process turns it on
+(`app/switches.rs`), so hidden pages' frames are kept as a background tab's are: the last few,
+the rest evicted (`FrameEvictionManager`) and drawn again as the page is shown. `[measured]` in
+the debug build on the agent desktop, 100 pages of 100 sites hidden and nothing else shown,
+sampled 30 s by `script/perf-sample` (`.superpowers/perf/`):
+
+| | Without | With |
+| --- | --- | --- |
+| Static pages: the GPU process's footprint (its `IOSurface`s) | 492 MB (406 MB) | 121 MB (41 MB) |
+| Busy pages (a big heap, a timer, polling, a worker): the GPU process (`IOSurface`s) | 1,859 MB (1,702 MB) | 323 MB (165 MB) |
+| Busy pages: every process, footprint | 9.7 GB | 8.1 GB |
+| Busy pages: the 100 opened one after another | 86 s, the main thread stalled 92 times for 10.9 s, at worst 1.4 s | 25 s, 52 times for 2.8 s, at worst 125 ms |
+
+A page hidden long enough for its frame to go draws again when it's needed: an agent's
+screenshot of one hidden among 20 came back with the page as it is now in 160-370 ms.
+
+At 100 pages, ordering a hidden page's holder out does cost less than leaving it shown: with
+100 static pages hidden the app took 1.5% of a core and woke 72 times a second against 4.9%
+and 306, about two wakeups a second for each idle holder. It isn't done all the same: an
+evicted frame's surface goes only once the holder's compositor draws a frame without it, which
+an ordered-out holder never draws, so with both the GPU process kept 1.66 GB of surfaces for
+100 busy pages hidden, as without either (`[measured]`, 2026-12-04).
+
 **A holder that carried Chrome's toolbar always had something to draw** (2026-11-27). On the
 installed 0.1.1 (CEF 156), sampled on its main thread: the engine took 0.1% of it with no page
 open, 54% with one page that had been hidden for a minute, and 74-78% with seven or eight
