@@ -56,7 +56,8 @@ fi
 pkill -f "^$DEST/Contents/MacOS/koyo-agent-host([[:space:]]|\$)" >/dev/null 2>&1 || true
 
 rm -rf "$STAGED"
-ditto "$BUILT" "$STAGED"
+# Cloned, not copied: on APFS the bundle's few hundred megabytes of engine cost nothing to place.
+cp -cR "$BUILT" "$STAGED"
 rm -rf "$DEST"
 mv "$STAGED" "$DEST"
 codesign --verify --strict "$DEST"

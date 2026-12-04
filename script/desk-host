@@ -20,13 +20,13 @@ SOURCE=koyo-rs/koyo-desk-host/loader/main.c
 ICON=koyo-rs/koyo/icons/Koyo.icns
 
 profile=debug
-cargo_profile=dev
+release=""
 # The workspace's KOYO_TARGET_DIR (koyo-rs/.cargo/config.toml), where a debug app looks.
 out="koyo-rs/target/desk-host"
 sign=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --release) profile=release; cargo_profile=release ;;
+    --release) profile=release; release=--release ;;
     --out) out="$2"; shift ;;
     --sign) sign="$2"; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
@@ -34,7 +34,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-script/cargo build -p koyo-desk-host --profile "$cargo_profile"
+# The host's library, built with the other two hosts (script/hosts).
+script/hosts $release
 built="koyo-rs/target/$profile/$LIBRARY"
 
 app="$out/$NAME.app"

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Builds the hosts Koyo starts beside itself, each where cargo puts it in koyo-rs/target: the
+# browser host (koyo-browser-host), the agent desktop's (koyo-desk-host) and a device's
+# (koyo-device-host, docs/devices.md 3):
+#
+#   script/hosts [--release]
+#
+# The three in one cargo invocation, because cargo gives a package built on its own only the
+# features that package asks of its dependencies, and a crate built with other features is
+# another build of it, as is every crate built on it. Each host built alone compiled its own
+# serde, syn, tokio and objc2 and all that stands on them; built together they share one of
+# each. Whatever needs a host builds the three here, script/browser-engine, script/desk-host,
+# script/dev and script/bundle alike, so all of them use that one build, and asking again
+# when nothing changed costs a second.
+#
+# The app is built on its own (`script/cargo build -p koyo`): built with the hosts it would
+# take on the features only they ask for, objc2's and tokio's among them, and be a build that
+# script/dev-bundle and a plain `script/cargo build -p koyo` don't share.
+set -eu
+cd "$(dirname "$0")/.."
+
+profile=dev
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --release) profile=release ;;
+    *) echo "script/hosts: unknown option $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+exec script/cargo build -p koyo-browser-host -p koyo-desk-host -p koyo-device-host \
+  --profile "$profile"

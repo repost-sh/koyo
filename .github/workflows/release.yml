@@ -132,7 +132,7 @@ jobs:
       # built at its commit, from source, which is the hours after a move and seconds otherwise.
       - name: Build the CEF framework
         run: |
-          script/cargo build --release -p koyo-browser-host
+          script/hosts --release
           script/cef
 
       - name: Check

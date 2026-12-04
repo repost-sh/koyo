@@ -7,8 +7,8 @@ cd "$(dirname "$0")/.."
 # Nothing builds until git runs this checkout's hooks (see script/hooks-path).
 script/hooks-path
 
-# The checkout's own cargo home, as its other builds use. Builds share one build directory,
-# which rebuilds every crate read from a different place than it was built from last.
+# The checkout's own cargo home, as its other builds use: dx builds in koyo-rs/target as they
+# do, and cargo rebuilds every crate it reads from another place than it was built from last.
 export CARGO_HOME="${CARGO_HOME:-$PWD/.cargo-home}"
 # And no SDKROOT or CPATH from whoever runs it, for the reason script/cargo gives.
 unset SDKROOT CPATH
@@ -35,8 +35,8 @@ script/browser-engine
 script/agent-host
 # The agent desktop's host, packaged where a debug app finds it (see script/desk-host).
 script/desk-host
-# A device's host, built where a debug app finds it (docs/devices.md 3).
-script/cargo build -p koyo-device-host
+# A device's host is built where a debug app finds it (docs/devices.md 3) with the other two,
+# by the scripts above (script/hosts).
 
 # dx works on the Cargo workspace, which is koyo-rs/.
 cd koyo-rs

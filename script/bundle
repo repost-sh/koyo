@@ -92,6 +92,19 @@ app="$out/$APP_NAME.app"
 engine="$out/engine"
 mkdir -p "$out"
 
+# A dev bundle is built as script/dev builds the app: cargo's dev profile, every dependency
+# optimized and the workspace's own crates not (koyo-rs/Cargo.toml), and those compiled
+# incrementally, as the dev profile compiles them, so a change rebuilds in a fraction of what
+# optimizing the app's crate again takes. A bundle to keep is a release build, which cargo
+# builds whole.
+if [ "$dev" = yes ]; then
+  release=""
+  built=koyo-rs/target/debug
+else
+  release=--release
+  built=koyo-rs/target/release
+fi
+
 # The profile, read and checked: it names the team, is for this app, and carries the passkey
 # entitlement. What the app claims of it is written from it, so the two can't disagree.
 granted_by_profile=""
@@ -169,37 +182,43 @@ signing_ready() {
 }
 signing_ready
 
-# The browser engine first: it's packaged only from the framework script/cef builds from this
-# checkout's patches, with H.264 and AAC, and refuses any other before the app's long build
-# (script/browser-engine). Packaged afresh, so the one version here is the lockfile's CEF.
-rm -rf "$engine"
-if [ -n "$identity" ]; then
-  script/browser-engine --release --out "$PWD/$engine" --sign "$identity"
-else
-  script/browser-engine --release --out "$PWD/$engine"
+# The browser engine first: a release bundle's is packaged only from the framework script/cef
+# builds from this checkout's patches, with H.264 and AAC, and refuses any other before the
+# app's long build; a dev bundle's from any, as script/dev's is (script/browser-engine). A
+# release's is packaged afresh, so the one version here is the lockfile's CEF; a dev bundle's
+# is kept while nothing it's packaged from changed. The CEF version is the lockfile's, as
+# script/browser-engine reads it.
+cef_version=$(awk '/^name = "cef-dll-sys"$/ { getline; sub(/^version = "[^+]*\+/, ""); sub(/"$/, ""); print }' koyo-rs/Cargo.lock)
+if [ "$dev" != yes ]; then
+  rm -rf "$engine"
 fi
-script/cargo build -p koyo --release
-# A device's host: a plain executable beside the app's own, holding no grant (docs/devices.md 3).
-script/cargo build -p koyo-device-host --release
+if [ -n "$identity" ]; then
+  script/browser-engine $release --out "$PWD/$engine" --sign "$identity"
+else
+  script/browser-engine $release --out "$PWD/$engine"
+fi
+script/cargo build -p koyo $release
+# A device's host, a plain executable beside the app's own holding no grant (docs/devices.md 3),
+# was built with the other two hosts as the engine was above (script/hosts).
 script/agent-host
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
-cp koyo-rs/target/release/koyo "$app/Contents/MacOS/koyo"
+cp "$built/koyo" "$app/Contents/MacOS/koyo"
 cp koyo-js/koyo-agent-host/dist/koyo-agent-host "$app/Contents/MacOS/koyo-agent-host"
-cp koyo-rs/target/release/koyo-device-host "$app/Contents/MacOS/koyo-device-host"
+cp "$built/koyo-device-host" "$app/Contents/MacOS/koyo-device-host"
 cp koyo-rs/koyo/icons/Koyo.icns "$app/Contents/Resources/Koyo.icns"
 # The code font is embedded in the binary; its licence has to travel with it.
 cp koyo-rs/koyo/fonts/OFL.txt "$app/Contents/Resources/JetBrainsMono-OFL.txt"
 # -R keeps the framework's symlinks, which its signature covers; -c clones rather than copies.
-cp -cR "$engine"/*/"Koyo Browser Host.app" "$app/Contents/Frameworks/"
+cp -cR "$engine/$cef_version/Koyo Browser Host.app" "$app/Contents/Frameworks/"
 # The agent desktop's host: its loader app and, beside it, the library the loader loads, each
 # signed by script/desk-host. The loader comes out the same binary from every build, so the
 # privacy grants the person gave it hold across builds signed ad hoc (docs/agent-desktop.md 3).
 if [ -n "$identity" ]; then
-  script/desk-host --release --out "$PWD/$app/Contents/Frameworks" --sign "$identity"
+  script/desk-host $release --out "$PWD/$app/Contents/Frameworks" --sign "$identity"
 else
-  script/desk-host --release --out "$PWD/$app/Contents/Frameworks"
+  script/desk-host $release --out "$PWD/$app/Contents/Frameworks"
 fi
 # Koyo opens web pages, and says so: the http and https addresses, which is what has macOS
 # hand it a link (koyo's links.rs opens it as an unpinned page) and what Apple asks of a

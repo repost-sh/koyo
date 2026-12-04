@@ -39,7 +39,7 @@ if [ -z "$IPC_PROTOCOL" ]; then
 fi
 
 profile=debug
-cargo_profile=dev
+release=""
 # The workspace's KOYO_TARGET_DIR (koyo-rs/.cargo/config.toml), where a debug app looks.
 out="koyo-rs/target/browser-engine"
 cef=""
@@ -47,7 +47,7 @@ locales=""
 sign=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --release) profile=release; cargo_profile=release ;;
+    --release) profile=release; release=--release ;;
     --out) out="$2"; shift ;;
     --cef) cef="$2"; shift ;;
     --locales) locales="$2"; shift ;;
@@ -72,18 +72,24 @@ target="$arch-apple-darwin"
 # folder from the checkout's root.
 cef="${cef:-${CEF_PATH:-.tools/cef}/$version/cef_macos_$arch}"
 
-script/cargo build -p koyo-browser-host --profile "$cargo_profile"
+# The host, built with the other two so that they share one build of what they stand on
+# (script/hosts).
+script/hosts $release
 binary="koyo-rs/target/$profile/koyo-browser-host"
 
 dir="$out/$version"
 app="$dir/$HOST_NAME.app/Contents"
 packaged="$app/MacOS/$HOST_NAME"
-# A debug engine is packaged again once the host, its icon, this script or the CEF
-# distribution (script/cef puts a framework built with H.264 and AAC in it) is newer than the
-# package; a release engine every time, so that its framework is always checked.
-if [ "$profile" = debug ] && [ -f "$packaged" ] && [ -f "$dir/engine.json" ] &&
-  ! [ "$binary" -nt "$packaged" ] && ! [ "$ICON" -nt "$packaged" ] && ! [ "$0" -nt "$packaged" ] &&
-  ! [ "$cef/archive.json" -nt "$packaged" ]; then
+# An engine is packaged again once the host, its icon, this script or the CEF distribution
+# (script/cef puts a framework built with H.264 and AAC in it) is newer than the package. A
+# debug engine is kept before its framework is looked at; a release engine only once its
+# framework has passed the check below, which runs every time.
+fresh() {
+  [ -f "$packaged" ] && [ -f "$dir/engine.json" ] &&
+    ! [ "$binary" -nt "$packaged" ] && ! [ "$ICON" -nt "$packaged" ] &&
+    ! [ "$0" -nt "$packaged" ] && ! [ "$cef/archive.json" -nt "$packaged" ]
+}
+if [ "$profile" = debug ] && fresh; then
   echo "Browser engine $version is packaged in $dir"
   exit 0
 fi
@@ -99,6 +105,10 @@ if [ "$profile" = release ]; then
   script/cef-framework check "$cef/$FRAMEWORK" --release
 else
   script/cef-framework check "$cef/$FRAMEWORK"
+fi
+if fresh; then
+  echo "Browser engine $version is packaged in $dir"
+  exit 0
 fi
 
 # The oldest macOS the engine starts on, which its Info.plists say: the newer of what the host

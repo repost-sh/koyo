@@ -9,6 +9,15 @@
 #
 # Paths among the arguments are koyo-rs's; paths in the environment, expanded before it
 # runs, are the caller's.
+#
+# Cargo runs through cargo-gc (https://github.com/leostera/cargo-gc), which hands it the
+# command as it is, with its output and its exit code, and then takes out of koyo-rs/target
+# what no build can use any more: the builds of dependency versions and toolchains the
+# workspace moved on from, those no recent build used, and the object files every earlier
+# compile of a crate leaves beside the newest on macOS, a few hundred for each rebuild of the
+# app. Cargo removes none of them, and rustc lists the whole folder each time it starts, so
+# they cost disk and then time. It reads what a build used from cargo's own log, so nothing
+# a build here uses is ever taken. With no command, it collects without building.
 set -eu
 cd "$(dirname "$0")/.."
 # Nothing builds until git runs this checkout's hooks (see script/hooks-path).
@@ -16,9 +25,36 @@ script/hooks-path
 export CARGO_HOME="${CARGO_HOME:-$PWD/.cargo-home}"
 # Apple's /usr/bin/git sets SDKROOT to Xcode's SDK when it's unset, and adds /usr/local/include
 # to CPATH, for what it runs: the pre-commit hook, `git rebase -x`. C build scripts rerun
-# when either changes, so a build under git would rebuild dozens of crates in the shared build
-# directory, and the next build outside git rebuild them back. Builds take neither from whoever
-# runs them, a developer included: cc finds the SDK Xcode selects, as in a plain shell.
+# when either changes, so a build under git would rebuild dozens of crates in koyo-rs/target,
+# and the next build outside git rebuild them back. Builds take neither from whoever runs
+# them, a developer included: cc finds the SDK Xcode selects, as in a plain shell.
 unset SDKROOT CPATH
+
+# cargo-gc, pinned into .tools as script/bun pins Bun.
+GC_VERSION=0.2
+case "$(uname -m)" in
+  arm64)
+    GC_TARGET=aarch64-apple-darwin
+    GC_SHA256=1dd6e44687254c6e2d8581faaf655de76583465ad520135109809e73be99a846
+    ;;
+  *)
+    GC_TARGET=x86_64-apple-darwin
+    GC_SHA256=c37b356b112004f19a7702e4db724e8a37aa9698d78987f9dfffd330d807efac
+    ;;
+esac
+GC_DIR=".tools/cargo-gc-$GC_VERSION"
+GC="$GC_DIR/cargo-gc"
+
+if [ ! -x "$GC" ]; then
+  echo "Installing cargo-gc $GC_VERSION into $GC_DIR" >&2
+  mkdir -p "$GC_DIR"
+  curl -fsSL -o "$GC_DIR/cargo-gc.tar.gz" \
+    "https://github.com/leostera/cargo-gc/releases/download/v$GC_VERSION/cargo-gc-v$GC_VERSION-$GC_TARGET.tar.gz"
+  echo "$GC_SHA256  $GC_DIR/cargo-gc.tar.gz" | shasum -a 256 -c - >&2
+  tar -xzf "$GC_DIR/cargo-gc.tar.gz" -C "$GC_DIR"
+  rm "$GC_DIR/cargo-gc.tar.gz"
+fi
+
 cd koyo-rs
-exec cargo "$@"
+# Everything after `--` is cargo's, its own options included.
+exec "../$GC" -- "$@"
