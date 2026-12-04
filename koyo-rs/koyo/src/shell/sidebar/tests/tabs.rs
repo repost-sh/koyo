@@ -96,28 +96,22 @@ fn a_tabs_row_says_its_chat_works_and_then_that_it_waits(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
-fn a_chats_row_says_what_was_said_last_unless_its_tab_is_shown(cx: &mut TestAppContext) {
-    let (window, shell, roots) = sidebar_shell(&["sidebar-tab-said"], cx);
+fn a_chats_row_has_its_title_alone_whatever_was_said_last(cx: &mut TestAppContext) {
+    let (window, shell, roots) = sidebar_shell(&["sidebar-tab-title"], cx);
     let pane = unseen_chat(&shell, cx);
+    let title = format!("sidebar-tab-title-{pane}");
+    draw(window, cx);
+    let quiet = drawn(window, title.clone(), cx).expect("its title");
     let summary = ThreadSummary {
         said: Some("It shares a folder.".into()),
         ..crate::chat::tests::summary("0001", &roots[0], "A chat", true)
     };
     crate::chat::tests::tell(&shell, summary, cx);
     draw(window, cx);
-    let said = format!("sidebar-tab-said-{pane}");
-    assert!(
-        drawn(window, said.clone(), cx).is_some(),
-        "under its title, its tab not shown"
-    );
-    shell.update(cx, |shell, cx| {
-        shell.workspace.select_tab(0, 0, 0);
-        cx.notify();
-    });
-    draw(window, cx);
-    assert!(
-        drawn(window, said, cx).is_none(),
-        "shown, its chat says it beside the sidebar"
+    assert_eq!(
+        drawn(window, title, cx),
+        Some(quiet),
+        "what was said went under its title"
     );
 }
 

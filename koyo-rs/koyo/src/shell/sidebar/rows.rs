@@ -15,7 +15,7 @@ use crate::chat::{Activity, Sign};
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
 use crate::shell::{
-    MOTION, Shell, ellipsized, row_shape, tab_area, tab_close_button, tab_list, tab_row,
+    MOTION, Shell, row_shape, tab_area, tab_close_button, tab_list, tab_row,
     title_with_end,
 };
 
@@ -75,12 +75,10 @@ pub(super) fn branch_tabs(
     Some(tab_area(sliding))
 }
 
-/// The tab `tab` at `at` as its row in the sidebar, what's in it a step further in than in its
-/// branch's: the one shown (`active`) a pill, the others tinted while hovered, and at its end how
-/// it's doing (`sign`), or its × while it's hovered, or shown with nothing to say; a split's says
-/// it after its panes, whose own × are theirs. A pinned
-/// page's tile let go on it is unpinned there. A chat's, but for the tab shown's, says under its
-/// title what was said last in it.
+/// The tab `tab` at `at` as its row in the sidebar, its title alone: the one shown (`active`) a
+/// pill, the others tinted while hovered, and at its end how it's doing (`sign`), or its × while
+/// it's hovered, or shown with nothing to say; a split's says it after its panes, whose own × are
+/// theirs. A pinned page's tile let go on it is unpinned there.
 fn tab_row_of(
     shell: &Shell,
     at: (usize, usize, usize),
@@ -99,7 +97,6 @@ fn tab_row_of(
         Tab::Single(_) => (None, says),
     };
     let split_end = split_says.map(|sign| end_place().child(sign.in_column()));
-    let said = (!active).then(|| shell.tab_said(tab, cx)).flatten();
     let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = takes_pins(row, look, cx, move |this, key, cx| {
@@ -118,23 +115,11 @@ fn tab_row_of(
             format!("tab-icon-{project_index}-{branch_index}-{tab_index}")
         });
         let end = end_place().children(mark).child(close);
-        let said = said.map(|said| {
-            ellipsized(said)
-                .debug_selector(move || format!("sidebar-tab-said-{first}"))
-                .text_xs()
-                .line_height(px(15.))
-                .text_color(look.label.opacity(0.75))
-        });
         let title = div()
             .id(("sidebar-tab-title", first))
             .debug_selector(move || format!("sidebar-tab-title-{first}"))
             .flex()
-            .flex_col()
-            .child(
-                face.label()
-                    .when(said.is_some(), |label| label.line_height(px(18.))),
-            )
-            .children(said);
+            .child(face.label());
         let title = title_with_end(title, end, shown, "sidebar-tab");
         row.child(icon).child(title)
     })

@@ -62,8 +62,8 @@ pub(crate) struct Look {
     pub row_hover: Hsla,
     /// The square under a row's icon (`Look::badge`).
     pub badge: Hsla,
-    /// What's said in the sidebar beside the rows rather than as one: what a chat's tab says
-    /// under its title, the pinned pages' zone and the unpinned pages' strip, and their dashes.
+    /// What's said in the sidebar beside the rows rather than as one: the pinned pages' zone and
+    /// the unpinned pages' strip, and their dashes.
     pub label: Hsla,
 }
 

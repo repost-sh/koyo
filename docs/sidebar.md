@@ -237,19 +237,15 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
   icon on a badge (a 24 pt square with 7 pt corners, a shade over the card, `Look::badge`), the
   title cut short, the selected tab a pill laid
   thin over the card, white in the dark and black in the light, with no shadow; a hover tint, and a close button at its end on hover and on the
-  tab shown. While nothing's at its end, the title and what was said under it run on to the row's
-  end.
-  - **Indentation.** A branch's row isn't indented: its glyph starts where its project's name
-    does, in the place the project's folder had. Its tab rows are indented one step under it
-    (`shell/elements.rs`, `tab_inset`, `INDENT`). **[asked, 2026-12-04]** The indent is the row's
-    inner padding before its content, never a margin, so every row's hover and selected background
-    stays the sidebar's full width, branch rows and tab rows alike. **[asked, 2026-11-24]**
+  tab shown. While nothing's at its end, the title runs on to the row's end.
+  - **Indentation.** No row is indented: a branch's glyph starts where its project's name does,
+    and its tab rows' icons start where its glyph does. **[asked, 2026-12-04]** Every row's hover
+    and selected background stays the sidebar's full width, branch rows and tab rows alike.
+    **[asked, 2026-11-24]**
   - A chat's icon is Claude's logo in its colour, claude.ai's own, as a page shows its own
     (`Pane::favicon`), wherever a tab shows its icon.
-  - A chat's row, but for the tab shown's, says under its title the start of what was said last
-    in it, the person's message or the agent's reply, smaller and in the labels' grey, the two
-    lines in the row's height. The tab shown shows the chat beside the sidebar, so its row has
-    the title alone. Pages' rows don't.
+  - A row has its title alone: a chat's doesn't say under it what was said last in the chat.
+    **[asked, 2026-12-04]**
   - A split tab's row shows its panes side by side: each pane's icon and title, sharing the row,
     a hairline between them and no fill of their own. Each pane shows its × while the pointer's
     on it; one with unsaved edits shows its dot always.

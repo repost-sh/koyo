@@ -192,27 +192,23 @@ fn reports(shell: &Entity<Shell>, chat: &CliChat, state: CliChatState, said: &st
 }
 
 #[gpui_kit::test]
-fn its_row_says_what_its_cli_last_said_while_its_terminal_runs(cx: &mut TestAppContext) {
+fn its_row_says_how_its_cli_is_doing_while_its_terminal_runs(cx: &mut TestAppContext) {
     let (_, shell, chat, id) = chatting("cli-chat-row", cx);
     running(&shell, id, "term_chat", &chat, cx);
     let row = |cx: &mut TestAppContext| {
         shell.read_with(cx, |shell, cx| {
-            let tab = shell.workspace.tab_shown().unwrap();
-            let said = shell.tab_said(tab, cx).map(|said| said.to_string());
-            (shell.tab_activity(tab, cx), said)
+            shell.tab_activity(shell.workspace.tab_shown().unwrap(), cx)
         })
     };
-    let (quiet, said) = row(cx);
-    assert!(!quiet.work.any() && said.is_none(), "nothing's known until its CLI says");
+    assert!(!row(cx).work.any(), "nothing's known until its CLI says");
 
     reports(&shell, &chat, CliChatState::Working, "On it.", cx);
-    let (working, said) = row(cx);
+    let working = row(cx);
     assert!(working.work.turn);
     assert_eq!(working.attention, None);
-    assert_eq!(said.as_deref(), Some("On it."));
 
     reports(&shell, &chat, CliChatState::NeedsYou, "May I?", cx);
-    assert_eq!(row(cx).0.attention, Some(Attention::NeedsYou));
+    assert_eq!(row(cx).attention, Some(Attention::NeedsYou));
 
     let worktree = shell.read_with(cx, |shell, _| {
         assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().worktree.path), 0);
@@ -224,7 +220,7 @@ fn its_row_says_what_its_cli_last_said_while_its_terminal_runs(cx: &mut TestAppC
         shell.terminals.states.upsert(&ended);
         cx.notify();
     });
-    assert_eq!(row(cx).0.attention, None, "a CLI that ended waits for nobody");
+    assert_eq!(row(cx).attention, None, "a CLI that ended waits for nobody");
     assert!(worktree.is_dir());
 }
 

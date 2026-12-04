@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, Context, SharedString};
+use gpui_kit::{App, Context};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{ThreadParams, ThreadsRead};
 use koyo_agent::protocol::cli::CliChatSummary;
@@ -63,7 +63,6 @@ pub(super) struct Shown<'a> {
     cwd: &'a str,
     activity: Activity,
     tab_open: bool,
-    said: Option<&'a str>,
 }
 
 impl<'a> Shown<'a> {
@@ -73,7 +72,6 @@ impl<'a> Shown<'a> {
             cwd: &summary.cwd,
             activity: Activity::of(summary),
             tab_open: summary.tab_open,
-            said: summary.said.as_deref(),
         }
     }
 }
@@ -153,20 +151,6 @@ impl Shell {
         titles.extend(panes.iter().filter(at_work).map(|pane| pane.title.to_string()));
         titles.sort();
         titles
-    }
-
-    /// What a single pane's `tab` says under its title (`docs/sidebar.md` 5): the start of what
-    /// was said last in its chat, as the host sums it up.
-    pub fn tab_said(&self, tab: &Tab, cx: &App) -> Option<SharedString> {
-        let Tab::Single(pane) = tab else {
-            return None;
-        };
-        let chats = self.chat_tabs.chats.read(cx);
-        let said = match pane.cli_chat() {
-            Some(chat) => chats.cli_summary(&chat.chat.id)?.said.clone(),
-            None => chats.summary(pane.chat()?)?.said.clone(),
-        };
-        said.map(SharedString::from)
     }
 
     /// What goes on in the checkout at `worktree`, as its row says, and how many of its terminals
