@@ -3,7 +3,7 @@
 //! of its own, then stopped by `embedded::finish`. Each test has its page do one thing
 //! (`inside.rs`): load and draw, sit idle on screen, have Chromium put work off, leave the
 //! app's window and come back with a bubble of Chromium's up, be hidden as it leaves that window
-//! and visible as it comes to it, be driven by an agent once its tab was left, say its tone, be
+//! and visible as it comes to it, be driven by an agent once its tab was left, say its canvas, be
 //! zoomed, download a file with no bubble of Chromium's opening, play and stop with a line in
 //! the log for each, or say the key its profiles are saved under on Koyo's own data folder and
 //! on another.

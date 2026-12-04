@@ -90,7 +90,7 @@ wrap_client! {
                 return c_int::from(asked);
             }
             if crate::session::from_renderer(self.pane, message)
-                || crate::tone::from_renderer(self.pane, message)
+                || crate::canvas::from_renderer(self.pane, message)
                 || crate::sight::from_renderer(self.pane, frame, message)
             {
                 return 1;

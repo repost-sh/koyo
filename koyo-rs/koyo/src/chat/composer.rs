@@ -1,4 +1,4 @@
-//! The composer (`docs/chat.md` 5.3): one surface of glass where a chat's messages are written and
+//! The composer (`docs/chat.md` 5.3): one floating card where a chat's messages are written and
 //! sent from. A view of its own, as its caret blinks and what's typed changes with every key, none
 //! of which is the timeline's to draw. If a message doesn't go the text comes back, with why.
 //!
@@ -43,7 +43,7 @@ use gpui_kit::base::{ElementExt as _, TextViewDefaults};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyContext, MouseButton, ParentElement as _, Render,
     SharedString, Styled as _, Subscription, Task, Window, div, px,
 };
@@ -70,11 +70,10 @@ use super::drafts::{self, DraftOf};
 use super::thread::ChatThread;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
-use crate::native::liquid;
 use crate::theme::fonts::at_chat_size;
 use crate::theme;
 
-/// How round the composer's corners are, its glass's and its edge's.
+/// How round the composer's corners are, and its edge's.
 const RADIUS: f32 = 18.;
 
 pub(super) fn bind_keys(cx: &mut App) {
@@ -152,7 +151,7 @@ pub(super) struct ChatComposer {
     turn: Turn,
     /// The edge that shows the chat working, which the tab lays over it.
     pub(super) activity: Entity<Activity>,
-    /// Where it and its glass were last laid out, for the edge.
+    /// Where it and its card were last laid out, for the edge.
     placement: Rc<Placement>,
     /// Waits for a stop to have taken too long.
     forcing: Option<Task<()>>,
@@ -387,14 +386,12 @@ impl Focusable for ChatComposer {
 
 /// The composer, with the note over it and, in an empty chat, where the chat is.
 impl Render for ChatComposer {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         {
             self.renders += 1;
         }
         let p = theme::palette(cx);
-        let keyed = ElementId::NamedInteger("chat-composer-glass".into(), cx.entity_id().as_u64());
-        let on_glass = liquid::backdrop(keyed, px(RADIUS), window, cx);
         let typed = self.text.read(cx).value();
         let surface = div()
             .relative()
@@ -409,7 +406,7 @@ impl Render for ChatComposer {
             .debug_selector(|| "chat-composer".to_owned())
             .children(crate::marks::mark("chat-composer"))
             .occlude();
-        let surface = Self::takes_drops(crate::chat_backdrop::floating(surface, on_glass, p, cx), p, cx)
+        let surface = Self::takes_drops(crate::chat_backdrop::floating(surface, p, cx), p, cx)
             .children(self.drawer(&typed, p, cx))
             .children(self.held_queue(p, cx))
             .children(self.tiles(p, cx))
@@ -420,7 +417,7 @@ impl Render for ChatComposer {
                 cx,
             ))
             .child(self.footer(&typed, p, cx))
-            .children(self.suggestions(p, window, cx))
+            .children(self.suggestions(p, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| window.focus(&this.focus_handle(cx), cx)),
@@ -429,7 +426,7 @@ impl Render for ChatComposer {
         let surface = div()
             .w_full()
             .child(surface)
-            .on_prepaint(move |bounds, _, _| placement.glass_at(bounds));
+            .on_prepaint(move |bounds, _, _| placement.card_at(bounds));
         let keys = self.key_context(&typed);
         let composer = cx.weak_entity();
         let labels = self.labels;

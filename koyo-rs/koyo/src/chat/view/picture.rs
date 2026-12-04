@@ -47,8 +47,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The picture open over the chat, if one is: over all that floats there, as the glass of the
-    /// composer is drawn under what's deferred.
+    /// The picture open over the chat, if one is: over all that floats there, deferred above it.
     pub(super) fn picture_over(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let viewer = self.picture.clone()?;
         let close = icon_button("chat-picture-close", IconName::X, "Close", cx)

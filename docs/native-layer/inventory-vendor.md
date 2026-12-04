@@ -75,9 +75,9 @@ LOGIC means the fork decides. `LOGIC (state)` is data the LOGIC rows keep.
 ### 1b. gpui-fast-apple (all marks, and the unmarked hunks grouped)
 
 None of these touch the seam's input, keyboard or window behaviour. They draw BGRA surfaces and take
-pictures for the tab switcher. Two items do mention native views: `set_surface_pane` (A29), which
-stands in for a native view in a picture, and `draws_over` (A03), which orders the overlay layers'
-renderers.
+pictures for the tab switcher. Two items did mention native views: `set_surface_pane` (A27), which
+stood in for a native view in a picture and is gone since 2026-12-04 with the Liquid Glass that
+used it, and `draws_over` (A03), which orders the overlay layers' renderers.
 
 | id | file:line | item | concern | mark | kind | what it does |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -106,8 +106,8 @@ renderers.
 | A23 | src/metal_renderer.rs:1597 | `set_surface_picture` | unrelated | yes | HOOK | Pub API with no caller in `koyo-rs/` (left from the off-screen page path). |
 | A24 | src/metal_renderer.rs:1606 | `PICTURE_EVERY` | unrelated | yes | n/a | 250 ms. |
 | A25 | src/metal_renderer.rs:1610 | `set_surface_capture` | unrelated | yes | HOOK | Pub API: take a picture into this buffer. |
-| A26 | src/metal_renderer.rs:1628 | `struct SurfacePane` | unrelated | yes | HOOK | Pub type: radius, fill, edge. |
-| A27 | src/metal_renderer.rs:1637 | `set_surface_pane` | unrelated | yes | HOOK | Pub API: a buffer standing for a native view in pictures. |
+| A26 | src/metal_renderer.rs:1628 | `struct SurfacePane` | unrelated | yes | HOOK | Pub type: radius, fill, edge. Gone 2026-12-04. |
+| A27 | src/metal_renderer.rs:1637 | `set_surface_pane` | unrelated | yes | HOOK | Pub API: a buffer standing for a native view in pictures. Gone 2026-12-04, with `Mark::Pane` and `fill_panes`. |
 | A28 | src/metal_renderer.rs:1646 | `struct Pictures` | unrelated | yes | n/a | Per renderer. |
 | A29 | src/metal_renderer.rs:1662 | `struct WindowPictures` | unrelated | yes | n/a | Shared by a window's layers. |
 | A30 | src/metal_renderer.rs:1675 | `struct Taken` | unrelated | yes | n/a | One picture. |
@@ -138,11 +138,11 @@ renderers.
 | B11 | gpui-component/src/message_scroller.rs:94 | `is_scrollbar_dragging` | unrelated | yes | n/a | Chat list. |
 | B12 | gpui-component/src/message_scroller.rs:99 | `scroll_offset` | unrelated | yes | n/a | Chat list. |
 | B13 | gpui-component/src/message_scroller.rs:105 | `viewport_bounds` | unrelated | yes | n/a | Chat list. |
-| B14 | gpui-component/src/input/popovers/cards.rs:25-48 | `trait PopoverBackdrop`, `set_popover_backdrop` | lifecycle | no | HOOK | The app puts a backdrop behind the editor's hover and diagnostic cards, placed as the card is prepainted "so a native view goes under the card rather than over". Koyo puts an `NSVisualEffectView` native surface there (`koyo-rs/koyo/src/native/glass.rs:9,21,26`). This is the only seam-aware code in either editor crate. |
+| B14 | gpui-component/src/input/popovers/cards.rs:25-48 | `trait PopoverBackdrop`, `set_popover_backdrop` | lifecycle | no | HOOK | **Gone 2026-12-04**, with the native glass on floating surfaces (the owner asked for solid card surfaces in place of it **[asked]**). It let the app put a backdrop behind the editor's hover and diagnostic cards, placed as the card is prepainted "so a native view goes under the card rather than over". Koyo put an `NSVisualEffectView` native surface there (`koyo-rs/koyo/src/native/glass.rs:9,21,26`, also gone). It was the only seam-aware code in either editor crate; the cards are opaque popover surfaces now, `framed(id, cx)` takes no backdrop flag and a `BoxBuilder` takes `(window, cx)`. |
 
 The unmarked diff of these two crates is editor and text work, and none of it is on the seam.
 Commits are listed per file. Searching the added lines for `focus|mouse|NSView|NSMenu|NSWindow|first_responder|native|msg_send|Hitbox`
-finds only editor focus handling, `NSWorkspace` (B02) and B14.
+finds only editor focus handling, `NSWorkspace` (B02) and B14 (gone 2026-12-04).
 
 | file | +/- | commits | concern |
 | --- | --- | --- | --- |
@@ -219,9 +219,9 @@ without rounding.
 | `Offers`, `Offerer`, `Answer` | `pub fn again(&mut self, at: f64, from: Offerer) -> Option<Answer>`, `pub fn first(&mut self, at: f64, gpui_first: bool) -> Answer` | responders.rs:64, 75, 95, 102, 118 | tests only: `koyo-rs/koyo/src/keyboard/tests/keys.rs:7, 32-34` |
 | GPUI view `performKeyEquivalent:` (hand-back) | ObjC selector, not a Rust API | window.rs:111-114 → `handle_key_equivalent` :2624 | `koyo-rs/koyo-browser-host/src/native.rs:424` (`unhandled_key`), probe `browser/native/probe.rs:412` |
 | `set_surface_capture` | `pub fn set_surface_capture(buffer: &CVPixelBuffer, request: u32)` | gpui-fast-apple metal_renderer.rs:1624 | `koyo-rs/koyo/src/shell/pictures.rs:18, 72, 145` |
-| `SurfacePane`, `set_surface_pane` | `pub struct SurfacePane { pub radius: f32, pub fill: Hsla, pub edge: Hsla }`, `pub fn set_surface_pane(buffer: &CVPixelBuffer, pane: SurfacePane)` | metal_renderer.rs:1631, 1642 | `native/surface.rs:11, 91`, `native/liquid.rs:28, 261` |
+| `SurfacePane`, `set_surface_pane` | `pub struct SurfacePane { pub radius: f32, pub fill: Hsla, pub edge: Hsla }`, `pub fn set_surface_pane(buffer: &CVPixelBuffer, pane: SurfacePane)` | metal_renderer.rs:1631, 1642 | `native/surface.rs:11, 91`, `native/liquid.rs:28, 261`. Gone 2026-12-04 |
 | `set_surface_picture` | `pub fn set_surface_picture(buffer: &CVPixelBuffer, size: Size<DevicePixels>)` | metal_renderer.rs:1601 | no caller |
-| `PopoverBackdrop`, `set_popover_backdrop` | `fn shows(&self, &mut Window, &mut App) -> bool`, `fn place(&self, Bounds<Pixels>, Pixels, &mut Window, &mut App)`, `pub fn set_popover_backdrop(impl PopoverBackdrop, &mut App)` | gpui-component cards.rs:27-43 | `native/glass.rs:9, 21, 26` |
+| `PopoverBackdrop`, `set_popover_backdrop` | `fn shows(&self, &mut Window, &mut App) -> bool`, `fn place(&self, Bounds<Pixels>, Pixels, &mut Window, &mut App)`, `pub fn set_popover_backdrop(impl PopoverBackdrop, &mut App)` | gpui-component cards.rs:27-43 | `native/glass.rs:9, 21, 26`. Gone 2026-12-04 |
 
 Upstream's composition and presentation APIs are unchanged by the fork, and Koyo reaches them through core.
 

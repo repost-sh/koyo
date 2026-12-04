@@ -57,19 +57,10 @@ fn a_page_shows_centred_at_the_top_past_the_gutter() {
 }
 
 #[test]
-fn pointer_positions_map_through_the_scale_both_ways() {
+fn a_page_point_maps_to_the_window_through_the_scale() {
     let origin = point(px(500.), px(66.));
     let at = point(px(600.), px(166.));
-    assert_eq!(
-        to_page(at, origin, 1.),
-        point(px(100.), px(100.)),
-        "unscaled"
-    );
-    assert_eq!(
-        to_page(at, origin, 0.5),
-        point(px(200.), px(200.)),
-        "shown at half"
-    );
+    assert_eq!(to_window(point(px(100.), px(100.)), origin, 1.), at, "unscaled");
     assert_eq!(to_window(point(px(200.), px(200.)), origin, 0.5), at);
 }
 
@@ -414,11 +405,6 @@ fn the_page_shows_scaled_and_the_pointer_reaches_it_through_the_scale(cx: &mut T
         );
         assert_eq!(view.shown_percent(), (fit * 100.).round() as u32);
         let inside = view.origin + point(px(100. * fit), px(50. * fit));
-        let at = view.page_point(inside);
-        assert!(
-            (at.x.as_f32() - 100.).abs() < 0.01 && (at.y.as_f32() - 50.).abs() < 0.01,
-            "{at:?}"
-        );
         let back = view.window_point(koyo_browser_ipc::Point { x: 100., y: 50. });
         assert!((back - inside).x.abs() < px(0.01));
     });

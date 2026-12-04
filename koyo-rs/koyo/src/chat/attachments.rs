@@ -238,7 +238,7 @@ pub(super) fn shows_picture(attachment: &Attachment) -> bool {
     attachment.mime.starts_with("image/")
 }
 
-/// A tile with nothing in it yet, in the theme's colours over the glass or a bubble.
+/// A tile with nothing in it yet, in the theme's colours over the composer or a bubble.
 pub(super) fn bare_tile(id: impl Into<ElementId>, p: Palette) -> Tile {
     Tile::new()
         .id(id)

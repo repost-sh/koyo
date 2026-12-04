@@ -1,7 +1,7 @@
 //! The theme picker: a popup over the rails for picking the window's gradient. Dots on a
 //! disc pick its colors, presets fill them in, a wavy slider sets how opaque they lie over
-//! the blur, and a dial sets the grain. It sits in a blurred window of its own, like the
-//! dropdown menus, and closes on Escape, a press in the window behind it, or that window
+//! the blur, and a dial sets the grain. It sits in a window of its own, like the dropdown menus,
+//! and closes on Escape, a press in the window behind it, or that window
 //! losing focus.
 
 use std::time::{Duration, Instant};
@@ -91,11 +91,11 @@ pub fn open(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         origin.x = origin.x.min(area.right() - px(WIDTH)).max(area.left());
         origin.y = origin.y.min(area.bottom() - px(HEIGHT)).max(area.top());
     }
-    let bounds = gpui_kit::Bounds::new(origin, size(px(WIDTH), px(HEIGHT)));
     let opening = Opening {
         kind: Kind::Picker,
-        bounds,
+        bounds: gpui_kit::Bounds::new(origin, size(px(WIDTH), px(HEIGHT))),
         kept: false,
+        shaped: false,
         source: None,
     };
     popup::open(opening, window, cx, |_, cx| Picker {
@@ -601,7 +601,7 @@ impl Render for Picker {
         div()
             .size_full()
             .relative()
-            .bg(p.menu)
+            .bg(p.floating())
             .text_color(p.text)
             .on_mouse_down(
                 MouseButton::Left,

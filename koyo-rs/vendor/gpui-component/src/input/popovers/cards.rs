@@ -8,7 +8,7 @@ use std::{
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, AvailableSpace, Bounds, Context, Element, ElementId, Entity,
-    Focusable as _, Global, HitboxBehavior, InteractiveElement, IntoElement, MouseDownEvent,
+    Focusable as _, HitboxBehavior, InteractiveElement, IntoElement, MouseDownEvent,
     MouseMoveEvent, ParentElement as _, Pixels, Render, SharedString, Size,
     Styled, Window, deferred, div, point, px, size,
 };
@@ -18,34 +18,9 @@ use crate::{
     highlighter::DiagnosticEntry,
     input::{
         EditorState,
-        popovers::{GAP, RADIUS, SNAP_TO_EDGE, card_body, framed, render_diagnostic, render_markdown},
+        popovers::{GAP, SNAP_TO_EDGE, card_body, framed, render_diagnostic, render_markdown},
     },
 };
-
-/// What an app puts behind the editor's hover and diagnostic cards, a platform's blur say,
-/// the cards then drawn clear over it. Set with [`set_popover_backdrop`].
-pub trait PopoverBackdrop: 'static {
-    /// Whether it shows behind cards in `window`. Asked as a card is laid out, under the
-    /// card's element id, which [`Self::place`] is called under too.
-    fn shows(&self, window: &mut Window, cx: &mut App) -> bool;
-    /// Puts it behind the card at `bounds` for this frame, rounded by `radius`. Called as the
-    /// card's editor is prepainted, so a native view goes under the card rather than over.
-    fn place(&self, bounds: Bounds<Pixels>, radius: Pixels, window: &mut Window, cx: &mut App);
-}
-
-struct GlobalPopoverBackdrop(Rc<dyn PopoverBackdrop>);
-
-impl Global for GlobalPopoverBackdrop {}
-
-/// Puts `backdrop` behind the editor's hover and diagnostic cards from now on.
-pub fn set_popover_backdrop(backdrop: impl PopoverBackdrop, cx: &mut App) {
-    cx.set_global(GlobalPopoverBackdrop(Rc::new(backdrop)));
-}
-
-pub(super) fn popover_backdrop(cx: &App) -> Option<Rc<dyn PopoverBackdrop>> {
-    cx.try_global::<GlobalPopoverBackdrop>()
-        .map(|backdrop| backdrop.0.clone())
-}
 
 /// How long a card takes to open, change size or close.
 const MOTION: Duration = Duration::from_millis(180);
@@ -305,7 +280,6 @@ pub(crate) struct CardsLayout {
     trigger: Option<Bounds<Pixels>>,
     /// Whether the cards are stacked above it.
     above: bool,
-    backdrop: Option<Rc<dyn PopoverBackdrop>>,
     /// Whether another frame is wanted: a card is on its way, waiting on the other, or gone
     /// and to be forgotten.
     moving: bool,
@@ -343,7 +317,6 @@ impl Cards {
         laid_out: Size<Pixels>,
         drawn: Size<Pixels>,
         max_width: Pixels,
-        backdrop: bool,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -352,7 +325,7 @@ impl Cards {
             .w(laid_out.width)
             .h(laid_out.height);
         deferred(
-            framed("card", backdrop, cx)
+            framed("card", cx)
                 .when(card.wanted, |this| this.occlude())
                 .w(drawn.width)
                 .h(drawn.height)
@@ -390,7 +363,6 @@ impl Element for Cards {
             drawn: Vec::new(),
             trigger,
             above: false,
-            backdrop: popover_backdrop(cx),
             moving: false,
         };
         let Some(trigger) = trigger else {
@@ -455,9 +427,7 @@ impl Element for Cards {
             };
             reach += gap + drawn.height;
             let element = window.with_id(card.key, |window| {
-                let shows = (layout.backdrop.as_ref())
-                    .is_some_and(|backdrop| backdrop.shows(window, cx));
-                let mut element = Self::card(card, laid_out, drawn, max_width, shows, window, cx);
+                let mut element = Self::card(card, laid_out, drawn, max_width, window, cx);
                 element.layout_as_root(AvailableSpace::min_size(), window, cx);
                 element
             });
@@ -492,9 +462,6 @@ impl Element for Cards {
         }
         for (card, (bounds, element)) in self.cards.iter().zip(&mut layout.drawn) {
             window.with_id(card.key, |window| {
-                if let Some(backdrop) = &layout.backdrop {
-                    backdrop.place(*bounds, RADIUS, window, cx);
-                }
                 window.with_absolute_element_offset(bounds.origin, |window| {
                     element.prepaint(window, cx);
                 });

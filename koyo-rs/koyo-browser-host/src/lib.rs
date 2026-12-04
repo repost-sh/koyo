@@ -15,6 +15,7 @@
 )]
 mod app;
 mod blocking;
+mod canvas;
 mod devtools;
 mod dialogs;
 mod downloads;
@@ -32,7 +33,6 @@ mod pending;
 mod printing;
 mod session;
 mod sight;
-mod tone;
 
 use std::process::ExitCode;
 

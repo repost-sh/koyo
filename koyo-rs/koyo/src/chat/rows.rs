@@ -39,7 +39,7 @@ use crate::theme::Palette;
 /// The room over the first row.
 const TOP: f32 = 16.;
 /// How round a message's corners are.
-pub(super) const BUBBLE_RADIUS: f32 = 16.;
+const BUBBLE_RADIUS: f32 = 16.;
 /// The room over a prompt's bubble in its row: where it floats, so the two meet as it settles.
 pub(super) const PROMPT_ROOM: f32 = 8.;
 /// How big a picture a message attached shows.

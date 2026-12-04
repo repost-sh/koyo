@@ -20,6 +20,7 @@ use gpui_kit::{App, Entity, KeyBinding, actions};
 pub mod agent;
 #[cfg(test)]
 mod budget;
+mod canvas;
 pub(crate) mod control;
 mod dialog;
 mod dock;
@@ -34,7 +35,6 @@ mod host;
 mod host_tests;
 mod input;
 pub(crate) mod keys;
-mod lightness;
 mod menu;
 #[cfg(all(target_os = "macos", not(test)))]
 pub(crate) mod native;
@@ -49,7 +49,6 @@ mod responsive;
 mod search;
 mod site;
 mod tabs;
-mod tone;
 mod toolbar;
 mod view;
 
@@ -63,7 +62,6 @@ pub use dock::{DevtoolsPlace, Dock, SetDevtoolsDock};
 pub use downloads::{CameOrWent, DownloadsButton, ToggleDownloads};
 #[cfg(feature = "visual-check")]
 pub use downloads::check as check_downloads;
-pub use lightness::glass_dark;
 pub use menu::handle_actions;
 pub use responsive::{Responsive, devices};
 pub use search::{SearchEngine, SetSearchEngine};

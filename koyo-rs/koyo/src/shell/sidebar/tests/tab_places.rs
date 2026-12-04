@@ -176,9 +176,9 @@ fn new_tab_is_a_row_as_the_unpinned_pages_are_lit_only_under_the_pointer(cx: &mu
     assert_eq!((alone.left(), alone.size), (page.left(), page.size));
 }
 
-/// With the tabs in the sidebar a branch's tabs start a step further in than its row, as its row
-/// does than its project's, the same step, and every row, the tab shown's lit one too, is as wide
-/// as its project's: the sidebar's width.
+/// With the tabs in the sidebar a branch's glyph starts where its project's name does and its tabs
+/// a step further in, and every row, the tab shown's lit one too, is as wide as its project's:
+/// the sidebar's width.
 #[gpui_kit::test]
 fn a_branchs_tabs_are_a_step_in_from_its_row_and_as_wide(cx: &mut TestAppContext) {
     let (window, _) = shell_on_chat("sidebar-tabs-indent", cx);
@@ -189,9 +189,9 @@ fn a_branchs_tabs_are_a_step_in_from_its_row_and_as_wide(cx: &mut TestAppContext
         let wide = (row.left(), row.size.width);
         assert_eq!(wide, (project.left(), project.size.width), "{row:?} as {project:?}");
     }
-    let icons = ["sidebar-project-icon-0", "sidebar-branch-icon-0-0", "tab-icon-0-0-0"];
-    let [folder, glyph, page] = icons.map(|icon| bounds(window, icon, cx));
-    assert_eq!(glyph.left() - folder.left(), px(settings::INDENT), "{glyph:?} in from {folder:?}");
+    let icons = ["sidebar-project-name-0", "sidebar-branch-icon-0-0", "tab-icon-0-0-0"];
+    let [name, glyph, page] = icons.map(|icon| bounds(window, icon, cx));
+    assert_eq!(glyph.left(), name.left(), "{glyph:?} under {name:?}");
     assert_eq!(page.left() - glyph.left(), px(settings::INDENT), "{page:?} in from {glyph:?}");
 }
 
@@ -265,7 +265,8 @@ fn the_selected_branchs_row_is_lit_only_while_its_tabs_arent_listed(cx: &mut Tes
     assert!(lit("sidebar-branch-0-0", cx), "collapsed");
 }
 
-/// The sidebar's rows step in as far as Sidebar indentation says, and stay as wide.
+/// A branch's tabs step in from its glyph as far as Sidebar indentation says, its glyph under its
+/// project's name whatever it says, and the rows stay as wide.
 #[gpui_kit::test]
 fn the_rows_step_in_as_far_as_set_and_stay_as_wide(cx: &mut TestAppContext) {
     let (window, _) = shell_on_chat("sidebar-indent-set", cx);
@@ -273,9 +274,9 @@ fn the_rows_step_in_as_far_as_set_and_stay_as_wide(cx: &mut TestAppContext) {
     for step in settings::INDENT_STOPS {
         cx.update(|cx| settings::update(cx, |settings| settings.sidebar_indent = step));
         draw(window, cx);
-        let icons = ["sidebar-project-icon-0", "sidebar-branch-icon-0-0", "tab-icon-0-0-0"];
-        let [folder, glyph, page] = icons.map(|icon| bounds(window, icon, cx));
-        assert_eq!(glyph.left() - folder.left(), px(step), "{step}");
+        let icons = ["sidebar-project-name-0", "sidebar-branch-icon-0-0", "tab-icon-0-0-0"];
+        let [name, glyph, page] = icons.map(|icon| bounds(window, icon, cx));
+        assert_eq!(glyph.left(), name.left(), "{step}");
         assert_eq!(page.left() - glyph.left(), px(step), "{step}");
         let rows = ["sidebar-project-0", "sidebar-branch-0-0", "tab-0-0-0"];
         let [project, branch, tab] = rows.map(|row| bounds(window, row, cx));

@@ -1,8 +1,7 @@
 //! What the sidebar shows of something hovered (`docs/sidebar.md` 4, 11): a pinned
 //! page's card by its tile, its icon, title and host; or a space's name over its dot. A tile's
-//! card is under it, or over it where there's no room under. It's
-//! on glass, a blurred window of its own tinted as the launcher's is, so it reads as the launcher
-//! and the menus do over whatever the window shows. It never takes the keyboard, fades in as it
+//! card is under it, or over it where there's no room under. It's a floating window of its own,
+//! filled as the launcher's and the menus' are (`popup.rs`). It never takes the keyboard, fades in as it
 //! comes, and goes when the pointer leaves what it's about, the window goes to the back, or
 //! another opens.
 
@@ -97,6 +96,7 @@ pub fn show(card: Card, anchor: Bounds<Pixels>, parent: &mut Window, cx: &mut Ap
         kind: Kind::Card,
         bounds,
         kept: false,
+        shaped: false,
         source: None,
     };
     popup::open(opening, parent, cx, |_, _| Surface { card });
@@ -138,7 +138,7 @@ fn label_width(name: Pixels) -> f32 {
     (name.as_f32() + 2. * LABEL_PADDING + 14.).clamp(64., 240.)
 }
 
-/// The glass a card sits on, and what it shows.
+/// The window a card sits in, and what it shows.
 struct Surface {
     card: Card,
 }
@@ -152,7 +152,7 @@ impl Render for Surface {
         };
         div()
             .size_full()
-            .bg(p.menu)
+            .bg(p.floating())
             .text_color(p.text)
             .child(content)
             .with_animation(

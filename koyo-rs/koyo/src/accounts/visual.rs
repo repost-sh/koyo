@@ -2,9 +2,8 @@
 //! state: the active one near auto-switch's line with a model's window, a team's at the line,
 //! one rate-limited on an old reading, auto-switch on with what it last did; and a Mac's login
 //! Koyo doesn't keep yet, with what went wrong. Saved as PNGs in `.artifacts/qa/accounts/`,
-//! dark and light. The panel is on a menu's tint and the button on a strip like the sidebar's
-//! foot; the glass's blur is the menu window's, which an off-screen window doesn't have. The
-//! check's own settings keep Koyo off the Mac's login, which it never reads.
+//! dark and light. The panel is on a menu's fill and the button on a strip like the sidebar's
+//! foot, on its card. The check's own settings keep Koyo off the Mac's login, which it never reads.
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/accounts
@@ -115,7 +114,7 @@ impl Render for Stage {
             .flex()
             .items_center()
             .rounded(px(10.))
-            .bg(p.menu)
+            .bg(p.card)
             .child(
                 div()
                     .flex_1()
@@ -152,7 +151,7 @@ impl Render for Stage {
                     .h(extent.height + px(2. * PADDING))
                     .p(px(PADDING))
                     .rounded(px(12.))
-                    .bg(p.menu)
+                    .bg(p.floating())
                     .child(self.panel.clone()),
             )
             .child(foot)

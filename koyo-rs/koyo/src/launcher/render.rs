@@ -27,7 +27,7 @@ use crate::modal;
 use crate::pane::{close_button, tab_button};
 use crate::providers;
 use crate::shell::{self, ellipsized, icon};
-use crate::theme::{Palette, glass};
+use crate::theme::{self, Palette};
 
 /// The size of the field's text, and of a row's icon.
 const TEXT: f32 = 18.;
@@ -40,14 +40,13 @@ impl Render for Launcher {
             self.fitted = fits;
             crate::popup::fit_height(fits, window, cx);
         }
-        let (p, tint) = glass::look(self.tone.dark(), cx);
+        let p = theme::palette(cx);
         let rows: Vec<AnyElement> = (0..self.rows.len()).map(|at| self.row(at, p, cx)).collect();
         div()
             .key_context("Launcher")
             .size_full()
             .flex()
             .flex_col()
-            .when_some(tint, gpui_kit::Styled::bg)
             .text_color(p.text)
             .on_action(cx.listener(|this, _: &NextKind, window, cx| this.step_kind(1, window, cx)))
             .on_action(

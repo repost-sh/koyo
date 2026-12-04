@@ -174,7 +174,7 @@ impl BrowserView {
             (false, 0) => "No matches".to_owned(),
             (false, count) => format!("{} of {count}", find.active),
         };
-        let bar = div()
+        let bar = theme::card::floating(div(), p)
             .absolute()
             .top(px(8.))
             .right(px(12.))
@@ -186,10 +186,6 @@ impl BrowserView {
             .items_center()
             .gap_1()
             .rounded(px(10.))
-            .border_1()
-            .border_color(p.hairline)
-            .bg(p.floating())
-            .shadow_md()
             .occlude()
             .key_context("BrowserFind")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {

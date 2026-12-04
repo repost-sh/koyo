@@ -9,7 +9,7 @@ use gpui_kit::component::text::TextView;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, ElementId, InteractiveElement as _, IntoElement,
+    AnyElement, App, Bounds, ClickEvent, Context, InteractiveElement as _, IntoElement,
     ListOffset, ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, deferred, div, px,
 };
@@ -19,9 +19,8 @@ use super::ChatView;
 use crate::chat::composer::ChatComposer;
 use crate::chat::message::longer_than;
 use crate::chat::rows::{
-    BUBBLE_RADIUS, PROMPT_ROOM, bubble, markdown, message_of, room_over, show_more,
+    PROMPT_ROOM, bubble, markdown, message_of, room_over, show_more,
 };
-use crate::native::liquid;
 use crate::pane::tab_button;
 use crate::settings;
 use crate::shell::icon;
@@ -102,7 +101,7 @@ pub(in crate::chat) fn pushed(distance: Pixels, height: Pixels) -> Pixels {
 }
 
 impl ChatView {
-    /// How far the timeline's last row has to stay from the bottom to clear the glass.
+    /// How far the timeline's last row has to stay from the bottom to clear the composer.
     pub(super) fn inset(&self) -> Pixels {
         self.composer_height + px(FLOAT + CLEARANCE)
     }
@@ -261,13 +260,10 @@ impl ChatView {
         }
     }
 
-    /// The prompt floating at the top of the timeline, where its bubble would be, on glass: cut to
-    /// a few lines until it's opened, which it is in place, and a way to where it really is.
-    pub(super) fn floating_prompt(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// The prompt floating at the top of the timeline, where its bubble would be, on a floating
+    /// card: cut to a few lines until it's opened, which it is in place, and a way to where it
+    /// really is.
+    pub(super) fn floating_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let floating = self.floating.as_ref()?;
         let p = theme::palette(cx);
         let words = TextView::markdown(("chat-floating", floating.at), floating.said.clone());
@@ -285,8 +281,6 @@ impl ChatView {
             .tooltip(|window, cx| Tooltip::new("Scroll to this message").build(window, cx))
             .child(icon(IconName::ArrowUp, 12.))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.go_to_floating(cx)));
-        let keyed = ElementId::NamedInteger("chat-prompt-glass".into(), cx.entity_id().as_u64());
-        let on_glass = liquid::backdrop(keyed, px(BUBBLE_RADIUS), window, cx);
         let height = self.card_height.clone();
         let card = bubble()
             .id("chat-floating-prompt")
@@ -298,7 +292,7 @@ impl ChatView {
             .max_h_full()
             .occlude()
             .text_color(p.text);
-        let card = crate::chat_backdrop::floating(card, on_glass, p, cx)
+        let card = crate::chat_backdrop::floating(card, p, cx)
             .child(
                 div()
                     .id("chat-floating-words")
@@ -360,19 +354,13 @@ impl ChatView {
     }
 
     /// The pill back to the end of the timeline, once a person left it.
-    pub(super) fn scroll_pill(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    pub(super) fn scroll_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let composer = self.composer_on_show().map(|composer| composer.read(cx));
         if !self.pill || composer.is_some_and(ChatComposer::suggesting) {
             return None;
         }
         let queued = composer.map_or(0, ChatComposer::queued);
         let p = theme::palette(cx);
-        let keyed = ElementId::NamedInteger("chat-pill-glass".into(), cx.entity_id().as_u64());
-        let on_glass = liquid::backdrop(keyed, px(14.), window, cx);
         let pill = div()
             .id("chat-scroll-to-end")
             .relative()
@@ -386,7 +374,7 @@ impl ChatView {
             .cursor_pointer()
             .text_xs()
             .text_color(p.text);
-        let pill = liquid::floating(pill, on_glass, p)
+        let pill = theme::card::floating(pill, p)
             .child(icon(IconName::ChevronDown, 13.))
             .child("Scroll to end")
             .when(queued > 0, |pill| pill.child(format!("· {queued} queued")))

@@ -89,7 +89,7 @@ fn open_tabs(shell: &mut Shell) {
         .push_tab(web_page("https://www.example.com/docs", "Example Domain"));
     shell
         .workspace
-        .push_tab(titled(PaneKind::Chat, "Sidebar on the glass"));
+        .push_tab(titled(PaneKind::Chat, "Sidebar on its card"));
     shell
         .workspace
         .push_tab(titled(PaneKind::Terminal, "cargo test"));

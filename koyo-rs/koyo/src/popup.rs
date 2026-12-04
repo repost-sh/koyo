@@ -1,7 +1,8 @@
 //! The app's floating windows: menus and their panels (`menu.rs`), dialogs (`modal.rs`), the
 //! theme picker (`picker.rs`), the sidebar's hover cards (`shell/sidebar/card.rs`) and the tab switcher's
-//! panel (`shell/switcher.rs`). Each is a glass window over the window it belongs to, opened
-//! here, one of each kind up at a time, and they all float and go the same way:
+//! panel (`shell/switcher.rs`). Each is a window over the window it belongs to, see-through
+//! where it draws nothing and filled where it does with the floating card's solid colour
+//! (`Palette::floating`), opened here, one of each kind up at a time, and they all float and go the same way:
 //!
 //! - It stays on the Space it opened on, and goes unseen while Koyo isn't the app in front. GPUI
 //!   has a pop-up panel join every Space, so one left open went with the person to another
@@ -87,6 +88,9 @@ pub struct Opening {
     /// Whether it stays while the person is away, a dialog they leave Koyo for and come back to:
     /// only unseen meanwhile.
     pub kept: bool,
+    /// Whether it draws its own shape, a callout's arrow or corners rounder than the frame's,
+    /// in a window without the frame macOS gives it (`native::window::borderless`).
+    pub shaped: bool,
     pub source: Option<Source>,
 }
 
@@ -131,7 +135,7 @@ fn options(bounds: Bounds<Pixels>, kind: Kind, parent: &Window, cx: &App) -> Win
         is_movable: false,
         is_resizable: false,
         is_minimizable: false,
-        window_background: WindowBackgroundAppearance::Blurred,
+        window_background: WindowBackgroundAppearance::Transparent,
         display_id: parent.display(cx).map(|display| display.id()),
         ..crate::window_options::base()
     }
@@ -149,6 +153,7 @@ pub fn open<V: Render>(
         kind,
         bounds,
         kept,
+        shaped,
         source,
     } = opening;
     close(kind, cx);
@@ -158,6 +163,10 @@ pub fn open<V: Render>(
     let opened = cx.open_window(options, |window, cx| {
         #[cfg(target_os = "macos")]
         crate::native::window::float_on_its_space(window);
+        #[cfg(target_os = "macos")]
+        if shaped {
+            crate::native::window::borderless(window, cx);
+        }
         crate::keyboard::opened_over(window, over);
         cx.new(|cx| {
             watching.push(crate::settings::observe(cx));

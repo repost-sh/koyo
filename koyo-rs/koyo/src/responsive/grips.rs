@@ -14,7 +14,7 @@ use gpui_kit::{
     Point, Styled as _, Window, anchored, deferred, div, fill, point, px, size,
 };
 
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 
 /// A grip's thickness, and its length along its edge.
 const THICK: f32 = 8.;
@@ -220,13 +220,10 @@ pub fn paint<V: Resizable>(
 /// The content's size, `width` × `height`, by the pointer while `drag` is in hand.
 pub fn label(drag: Option<&Drag>, width: u32, height: u32, p: Palette) -> Option<AnyElement> {
     let drag = drag?;
-    let tag = div()
+    let tag = theme::card::window(div(), p)
         .px(px(6.))
         .py(px(2.))
         .rounded(px(4.))
-        .bg(p.floating())
-        .border_1()
-        .border_color(p.hairline)
         .text_xs()
         .text_color(p.text)
         .child(format!("{width} × {height}"));

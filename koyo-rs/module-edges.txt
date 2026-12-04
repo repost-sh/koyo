@@ -105,7 +105,6 @@ files go_to_file
 files language
 files modal
 files model
-files native
 files projects
 files right_panel
 files settings
@@ -119,7 +118,6 @@ go_to_file right_panel
 go_to_file shell
 go_to_file theme
 gradient settings
-held native
 held theme
 history browser
 history settings

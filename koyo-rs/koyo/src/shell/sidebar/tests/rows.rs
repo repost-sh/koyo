@@ -166,16 +166,16 @@ fn a_branch_row_says_its_chat_works_at_its_end(cx: &mut TestAppContext) {
 }
 
 /// A branch's row is as wide as its project's, so its background lit under the pointer or
-/// selected is the sidebar's width, and what's in it starts one step further in.
+/// selected is the sidebar's width, and its glyph starts where its project's name does.
 #[gpui_kit::test]
-fn a_branchs_row_is_one_step_in_from_its_projects_and_as_wide(cx: &mut TestAppContext) {
+fn a_branchs_glyph_starts_where_its_projects_name_does_and_its_row_is_as_wide(cx: &mut TestAppContext) {
     let (window, _, _) = shell_on("sidebar-indent", cx);
     let bounds = |selector: &'static str, cx: &mut TestAppContext| {
         drawn(window, selector, cx).unwrap_or_else(|| panic!("{selector} is drawn"))
     };
     let (project, branch) = (bounds("sidebar-project-0", cx), bounds("sidebar-branch-0-0", cx));
     assert_eq!((branch.left(), branch.size.width), (project.left(), project.size.width));
-    let folder = bounds("sidebar-project-icon-0", cx);
+    let name = bounds("sidebar-project-name-0", cx);
     let glyph = bounds("sidebar-branch-icon-0-0", cx);
-    assert_eq!(glyph.left() - folder.left(), px(settings::INDENT), "{glyph:?} in from {folder:?}");
+    assert_eq!(glyph.left(), name.left(), "{glyph:?} under {name:?}");
 }

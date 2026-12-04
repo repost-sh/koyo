@@ -138,13 +138,13 @@ pub fn row_shape(id: impl Into<ElementId>) -> Stateful<Div> {
         .text_sm()
 }
 
-/// How far in from a sidebar row's edge what's in it starts, `depth` steps in, each as far as
-/// Sidebar indentation says (`Settings::sidebar_step`): a project's none, a branch's one, and a
-/// branch's tab's two, under the branch's row while the tabs are in the sidebar
-/// (`docs/layout.md`). The row's own room before what's in it, never a margin, so the row, and its
-/// background lit under the pointer or selected, stays as wide as the sidebar.
-pub fn inset(depth: u8, cx: &App) -> Pixels {
-    px(ROW_INSET + settings::get(cx).sidebar_step() * f32::from(depth))
+/// How far in from its row's edge what's in a branch's tab's row starts, under the branch's row
+/// while the tabs are in the sidebar: a step in, as far as Sidebar indentation says
+/// (`Settings::sidebar_step`), a project's and a branch's rows having none (`docs/layout.md`).
+/// The row's own room before what's in it, never a margin, so the row, and its background lit
+/// under the pointer or selected, stays as wide as the sidebar.
+pub fn tab_inset(cx: &App) -> Pixels {
+    px(ROW_INSET + settings::get(cx).sidebar_step())
 }
 
 /// `row` under the pointer, as a selectable row is: `lit` when `selected`, tinted `hover` under

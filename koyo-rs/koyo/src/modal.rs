@@ -1,7 +1,6 @@
-//! Dialogs on glass. A dialog sits in a blurred window of its own over the window that opened
-//! it, like the menus and the theme picker, so the desktop shows through it, tinted with the
-//! palette so it follows light and dark; it floats as the app's floating windows do
-//! (`popup.rs`). One is open at a time; Escape closes it, and so do a press in the window behind
+//! Dialogs. A dialog sits in a window of its own over the window that opened it, like the menus
+//! and the theme picker, filled in the palette so it follows light and dark; it floats as the
+//! app's floating windows do (`popup.rs`). One is open at a time; Escape closes it, and so do a press in the window behind
 //! it and focus leaving them both. Also the pieces dialogs are made of, and the dialog that asks
 //! for a name (`rename`).
 
@@ -167,6 +166,7 @@ fn open_at<V: Render>(
         kind: Kind::Dialog,
         bounds,
         kept,
+        shaped: false,
         source: None,
     };
     popup::open(opening, parent, cx, |window, cx| {
@@ -206,7 +206,7 @@ pub fn dismiss(window: &mut Window, cx: &mut App) {
     popup::close_from_inside(window, cx);
 }
 
-/// The glass a dialog's view sits on.
+/// The surface a dialog's view sits on.
 struct Surface {
     content: AnyView,
     /// The room round the view.
@@ -220,7 +220,7 @@ impl Render for Surface {
         crate::key_repeat::track(div(), window, cx)
             .size_full()
             .p(px(self.padding))
-            .bg(p.menu)
+            .bg(p.floating())
             .text_color(p.text)
             .text_sm()
             .child(self.content.clone())
@@ -333,7 +333,7 @@ pub fn cancel(id: &'static str) -> Button {
     Button::new(id, "Cancel", Tone::Plain).on_click(|_, window, cx| dismiss(window, cx))
 }
 
-/// A text field on the glass, around an `input` that draws none of its own.
+/// A text field on a dialog, around an `input` that draws none of its own.
 pub fn field(input: Input, p: Palette) -> gpui_kit::Div {
     div()
         .h(px(FIELD))

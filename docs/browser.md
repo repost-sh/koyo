@@ -892,12 +892,13 @@ leaves out. Zen's is `ZenSiteDataPanel.sys.mjs` and `zen-panels/site-data.inc`
 
 A menu's window (`menu::Trigger::toggle_panel`), 232 points wide, as a callout
 (`MenuBody::callout`): centred under the sliders, kept within the window, an arrow on its
-top edge pointing at the button's middle, its corners 16 points round. It lies over the
-sidebar and the page both, so it's on glass of its own (`MenuBody::backdrop`), thicker than
-a menu's: dark with a dark theme and light with a light one, what's behind tinting it as in
-Arc, and what's on it reading over a white page. The owner turned down a menu's own thin
-glass (white text washed out over a light page) and a nearly opaque dark one (too dark),
-2026-11-14. A press anywhere else in the window closes it, and so do Escape, the window
+top edge pointing at the button's middle, its corners 16 points round. It's on the menu
+window's solid fill (`Palette::floating()`), as every menu is, its buttons and rows in the
+site controls' colours (`site/panel.rs`, `Tones`), dark with a dark theme and light with a
+light one. Until 2026-12-04 it was on glass of its own, thicker than a menu's (the owner
+turned down a menu's thin glass and a nearly opaque dark one, 2026-11-14); the owner then
+asked for solid card surfaces in place of native glass on floating surfaces. **[asked]** A
+press anywhere else in the window closes it, and so do Escape, the window
 showing something else, and Koyo no longer being the app in front. Top to bottom:
 
 - **Actions:** a row of four buttons of one width, 32 points high, an icon each:
@@ -970,16 +971,16 @@ question comes out of the sliders button, a callout as the popover is (`site/pro
 
 ### 12.5 The callout's window [decided]
 
-`native::window::callout`, asked for by the menu's surface each time its window's size
-changes (`menu/view.rs`).
+`native::window::borderless`, asked for once as the menu's window opens (`menu.rs`,
+`open_surface`).
 
 - macOS frames a window as a rectangle, whatever is in it, so a callout's window gives up
-  the frame: the bits of its style that make one go (titled, closable, resizable, content
-  under the title bar), the rest of what it is stays, and it's clear and not opaque.
-- Its blur is cut to the callout's shape by a mask on its effect view, a point inside the
-  outline the app draws, stretched only in the straight between its corners so the shape
-  holds while the window fits what it lists.
-- The app draws the rest: the body as a bordered, rounded surface, as any panel's, so its
+  the frame: it's made borderless (and a non-activating panel, with a shadow), and, as every
+  floating window since 2026-12-04, it's see-through with no blur
+  (`WindowBackgroundAppearance::Transparent`, `popup.rs`). What GPUI draws in it is all there
+  is, and macOS draws the shadow round that. Until then its blur was cut to the callout's
+  shape by a mask on its effect view (`native::window::callout`), which went with the blur.
+- The app draws the rest (`menu/view.rs`), on the solid `floating()` fill: the body as a bordered, rounded surface, as any panel's, so its
   edge is a sharp one-point line, in three strips side by side with the one under the arrow
   left open at the top; and the arrow over it, its fill and its two slants. A first go drew
   the whole frame as stroked outlines, which came out soft; the owner turned it down, and
@@ -1509,7 +1510,8 @@ quit. It's shown as Safari shows its downloads (`koyo/src/browser/downloads/butt
   downloads button.
 - **Nothing opens by itself.** A press on the button or ⌥⌘L (Safari's Show Downloads) opens
   the list under it, and again closes it; with nothing listed ⌥⌘L does nothing.
-- **The list** is a callout on the site controls' glass (`site/panel.rs`, `Tones`), the latest
+- **The list** is a callout in the site controls' colours (`site/panel.rs`, `Tones`), on the
+  menu window's solid fill, the latest
   eight, newest first. Each row has the mark of its file's kind (a document, an image, an
   archive, audio, video, a sheet, code, or a plain file), its name, and how it stands: how much
   has come of how much and a bar while it comes, `1.2 MB · Done`, `Failed · ` and why,

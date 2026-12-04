@@ -13,7 +13,7 @@ use crate::shell::resize_handle;
 use crate::theme::{self, card::island};
 
 /// How far in from the card's edge what's on it starts.
-pub(super) const PADDING: f32 = 8.;
+const PADDING: f32 = 8.;
 
 /// A sidebar of the given width on a card of its own, a gutter's margin before the islands.
 #[derive(IntoElement)]
@@ -91,12 +91,27 @@ pub fn slide_out(sidebar: impl IntoElement, width: f32, reveal: f32) -> impl Int
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{Corners, Edges, TestAppContext, VisualTestContext, point, px};
+    use gpui_kit::{Bounds, Corners, Edges, Pixels, Quad, TestAppContext, VisualTestContext, point, px};
 
     use crate::settings::{self, Tabs};
     use crate::shell::sidebar::tests::painted;
     use crate::test_support::{draw, shell_on_chat};
     use crate::theme;
+
+    /// The card painted over `at`, checked to be one: in the card's colour, every corner rounded,
+    /// no edge.
+    fn card_over(at: Bounds<Pixels>, visual: &mut VisualTestContext, what: &str) -> Quad {
+        let (quad, radius, card) = visual.update(|window, cx| {
+            let scaled = at.scale(window.scale_factor());
+            let quad = (window.painted_quads().into_iter()).find(|quad| quad.bounds == scaled);
+            (quad, px(theme::CARD_RADIUS).scale(window.scale_factor()), theme::palette(cx).card)
+        });
+        let quad = quad.unwrap_or_else(|| panic!("{what}: no card over {at:?}"));
+        assert_eq!(quad.background, card.into(), "{what}");
+        assert_eq!(quad.corner_radii, Corners::all(radius), "{what}");
+        assert_eq!(quad.border_widths, Edges::default(), "{what}");
+        quad
+    }
 
     /// The sidebar is on a card of its own, as the islands are, wherever the tabs are: the card's
     /// colour, every corner rounded, no edge, and the glass the rail is on between it and the
@@ -104,7 +119,6 @@ mod tests {
     #[gpui_kit::test]
     fn the_sidebar_is_on_a_card_of_its_own_a_gutter_from_the_island(cx: &mut TestAppContext) {
         let (window, _) = shell_on_chat("sidebar-on-its-card", cx);
-        let card = cx.read(|cx| theme::palette(cx).card);
         for tabs in Tabs::ALL {
             cx.update(|cx| settings::update(cx, |settings| settings.tabs = tabs));
             draw(window, cx);
@@ -117,17 +131,7 @@ mod tests {
             let surface = visual.debug_bounds("sidebar-card").unwrap();
             let island = visual.debug_bounds("shell-card").unwrap();
             assert_eq!(island.left(), surface.right() + px(theme::GUTTER), "{tabs:?}");
-            let quad = visual.update(|window, _| {
-                let at = surface.scale(window.scale_factor());
-                let radius = px(theme::CARD_RADIUS).scale(window.scale_factor());
-                let quads = window.painted_quads();
-                let quad = quads.into_iter().find(|quad| quad.bounds == at);
-                quad.map(|quad| (quad, radius))
-            });
-            let (quad, radius) = quad.unwrap_or_else(|| panic!("{tabs:?}: no card under the sidebar"));
-            assert_eq!(quad.background, card.into(), "{tabs:?}");
-            assert_eq!(quad.corner_radii, Corners::all(radius), "{tabs:?}");
-            assert_eq!(quad.border_widths, Edges::default(), "{tabs:?}");
+            card_over(surface, visual, &format!("{tabs:?}, the sidebar"));
             let glass = painted(rail, window, cx);
             let mut x = surface.right() + px(0.5);
             while x < island.left() {
@@ -144,23 +148,12 @@ mod tests {
     #[gpui_kit::test]
     fn the_island_beside_the_sidebar_is_rounded_at_every_corner(cx: &mut TestAppContext) {
         let (window, _) = shell_on_chat("island-beside-the-sidebar", cx);
-        let card = cx.read(|cx| theme::palette(cx).card);
         for tabs in Tabs::ALL {
             cx.update(|cx| settings::update(cx, |settings| settings.tabs = tabs));
             draw(window, cx);
             let visual = &mut VisualTestContext::from_window(window, cx);
             let at = visual.debug_bounds("shell-card").unwrap();
-            let island = visual.update(|window, _| {
-                let at = at.scale(window.scale_factor());
-                let radius = px(theme::CARD_RADIUS).scale(window.scale_factor());
-                let quads = window.painted_quads();
-                let island = quads.into_iter().find(|quad| quad.bounds == at);
-                island.map(|island| (island, radius))
-            });
-            let (island, radius) = island.unwrap_or_else(|| panic!("{tabs:?}: no island over {at:?}"));
-            assert_eq!(island.background, card.into(), "{tabs:?}");
-            assert_eq!(island.corner_radii, Corners::all(radius), "{tabs:?}");
-            assert_eq!(island.border_widths, Edges::default(), "{tabs:?}");
+            let island = card_over(at, visual, &format!("{tabs:?}, the island"));
             let shown = island.content_mask.bounds.intersect(&island.bounds);
             assert_eq!(shown, island.bounds, "{tabs:?}");
         }

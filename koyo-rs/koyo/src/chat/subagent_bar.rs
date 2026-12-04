@@ -4,7 +4,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable,
+    App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window, actions, div, px,
 };
@@ -18,7 +18,6 @@ use super::rows::word_button;
 use super::subagents::avatar;
 use super::thread::ChatThread;
 use super::timeline::tick_later;
-use crate::native::liquid;
 use crate::shell::ellipsized;
 use crate::theme::{self, Palette};
 
@@ -136,8 +135,6 @@ impl Focusable for SubagentBar {
 impl Render for SubagentBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
-        let keyed = ElementId::NamedInteger("chat-subagent-glass".into(), cx.entity_id().as_u64());
-        let on_glass = liquid::backdrop(keyed, px(18.), window, cx);
         let (badge, running, stoppable) = {
             let replica = self.thread.read(cx).replica();
             let provider = replica.map_or(crate::providers::CLAUDE, |r| r.thread.provider.as_str());
@@ -159,7 +156,7 @@ impl Render for SubagentBar {
             .py_3()
             .rounded(px(18.))
             .occlude();
-        let surface = liquid::floating(surface, on_glass, p)
+        let surface = theme::card::floating(surface, p)
             .child(badge)
             .child(self.words(p, cx))
             .when(stoppable, |bar| {

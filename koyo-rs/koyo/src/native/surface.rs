@@ -1,16 +1,11 @@
 //! A view in a native surface of GPUI's window composition: put where the page lays it out,
 //! shown only as far as the page shows it, and taken out of the window with the page.
-//!
-//! No frame GPUI draws holds such a view, so neither does a picture taken of what the window
-//! draws, a tab's for the tab switcher (`shell/pictures.rs`): there a pane can stand for it
-//! ([`Surface::mark`]).
 
-use std::cell::{Cell, OnceCell};
+use std::cell::Cell;
 use std::ptr::NonNull;
 
-use gpui_apple::metal_renderer::{SurfacePane, set_surface_pane};
 use gpui_kit::{
-    AnyWindowHandle, App, Bounds, Corners, DevicePixels, ElementId, Entity, Pixels,
+    AnyWindowHandle, App, Bounds, Corners, DevicePixels, Pixels,
     PlatformSurfaceAttachment, Size, Window, WindowCompositionSurface, point,
 };
 use objc2::Message as _;
@@ -39,11 +34,6 @@ pub struct Surface {
     /// Which of the view's corners its layer was last rounded at, and by how much.
     #[cfg_attr(test, expect(dead_code, reason = "a page's view is what's rounded, and tests show none"))]
     rounded: Cell<Option<(Corners<bool>, f64)>>,
-    /// What stands for the view in a picture of the window ([`Surface::mark`]): a buffer that
-    /// draws nothing, made when first asked for, none if the system gives none; and how a
-    /// picture was last told to fill it.
-    marker: OnceCell<Option<CFRetained<CVPixelBuffer>>>,
-    marked: Cell<Option<SurfacePane>>,
 }
 
 impl Surface {
@@ -75,22 +65,7 @@ impl Surface {
             visible: Cell::new(None),
             frame: Cell::new(None),
             rounded: Cell::new(None),
-            marker: OnceCell::new(),
-            marked: Cell::new(None),
         })
-    }
-
-    /// Paints what stands for the view in a picture of the window, over `bounds`: it draws
-    /// nothing in the window, and a picture fills it as `pane` says, under what GPUI draws
-    /// over the view (`gpui_apple::metal_renderer::set_surface_pane`).
-    pub fn mark(&self, bounds: Bounds<Pixels>, pane: SurfacePane, window: &mut Window) {
-        let Some(marker) = self.marker.get_or_init(marker) else {
-            return;
-        };
-        if self.marked.replace(Some(pane)) != Some(pane) {
-            set_surface_pane(marker, pane);
-        }
-        window.paint_surface(bounds, marker.clone());
     }
 
     /// Puts the view over `bounds`, showing only what of it lies within `clip`.
@@ -101,8 +76,7 @@ impl Surface {
     /// placed later, as the frame is painted, is taken for where it was a frame before, until
     /// the pointer's next event (`docs/native-pages.md` 6). The prepaint it's placed in also
     /// says which side of GPUI's overlays the view stacks on, the root view's or a deferred
-    /// element's; glass under a deferred bar is the one view placed as it's painted, to stay
-    /// under what's drawn on it (`liquid.rs`), where a frame painted so costs nothing.
+    /// element's.
     pub fn place(&self, bounds: Bounds<Pixels>, clip: Bounds<Pixels>, window: &Window) {
         let Ok(surface) = self.composited.platform_surface() else {
             return;
@@ -199,8 +173,8 @@ impl Surface {
     }
 }
 
-/// A buffer to mark as a pane ([`Surface::mark`]), or as a chat's backdrop
-/// (`chat_backdrop::texture`): a pixel of it, as none is ever drawn.
+/// A buffer to mark as a chat's backdrop (`chat_backdrop::texture`): a pixel of it, as none is
+/// ever drawn.
 pub(crate) fn marker() -> Option<CFRetained<CVPixelBuffer>> {
     let mut buffer = std::ptr::null_mut();
     // SAFETY: `buffer` is a valid out-pointer; the default allocator, no attributes.
@@ -239,34 +213,6 @@ pub fn on_whole_points(bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> Bounds<P
             edge(bounds.bottom(), bounds.bottom() >= clip.bottom(), false),
         ),
     )
-}
-
-/// What holds a native view in a surface of its own, given up when the view goes.
-pub trait Hosted: 'static {
-    fn into_surface(self) -> Surface;
-}
-
-/// A native view an element keeps under one id for as long as it's drawn: made by `make`
-/// the frame it first shows, none where `make` makes none, and its surface taken out of the
-/// window the frame it isn't drawn.
-pub struct Kept<T>(pub Option<T>);
-
-/// The native view kept under `id`, made by `make` the frame it first shows.
-pub fn keep<T: Hosted>(
-    id: impl Into<ElementId>,
-    window: &mut Window,
-    cx: &mut App,
-    make: impl FnOnce(&Window) -> Option<T>,
-) -> Entity<Kept<T>> {
-    window.use_keyed_state(id.into(), cx, |window, cx| {
-        cx.on_release(|kept: &mut Kept<T>, cx| {
-            if let Some(native) = kept.0.take() {
-                native.into_surface().remove(cx);
-            }
-        })
-        .detach();
-        Kept(make(window))
-    })
 }
 
 #[cfg(test)]

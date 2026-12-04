@@ -1,10 +1,10 @@
-//! Looking at a page a pane draws, which no agent uses: it says its tone for the glass over it
-//! (`tone.rs`), and zoomed it's laid out afresh.
+//! Looking at a page a pane draws, which no agent uses: it says its canvas's colour, which the
+//! app paints behind it (`canvas.rs`), and zoomed it's laid out afresh.
 
 use std::sync::mpsc::Receiver;
 
 use koyo_browser_ipc::client::{Connection, Incoming};
-use koyo_browser_ipc::{AppRequest, HostEvent, Tone, ViewAction, Zoom};
+use koyo_browser_ipc::{AppRequest, HostEvent, ViewAction, Zoom};
 use serde_json::json;
 
 use crate::asking::{evaluate, kept, until};
@@ -16,29 +16,26 @@ fn page(colour: &str) -> String {
     format!("data:text/html,<title>{colour}</title><body style='margin:0;background:{colour}'></body>")
 }
 
-/// Painted white while it was hidden, the page a pane draws says it's white once it's drawn, and
-/// the black page gone to in it that it's black.
-pub fn tone(host: &mut Connection, incoming: &Receiver<Incoming>) -> Result<(), String> {
+/// Painted white while it was hidden, the page a pane draws says its canvas is white once it's
+/// drawn, and the black page gone to in it that it's black.
+pub fn canvas(host: &mut Connection, incoming: &Receiver<Incoming>) -> Result<(), String> {
     open_at(host, incoming, 1, &page("gray"), "gray")?;
     window::within(|| {
         kept(host, false)?;
         until(host, incoming, "document.visibilityState", &json!("hidden"))?;
         evaluate(host, incoming, "document.body.style.background = 'white'")?;
         window::show(1)?;
-        says(incoming, "white", |light| light > 0.95)?;
+        says(incoming, "white", [255, 255, 255])?;
         let black = AppRequest::Navigate { pane: 1, url: page("black") };
         host.send(&black).map_err(|error| format!("navigate: {error}"))?;
-        says(incoming, "black", |light| light < 0.05)
+        says(incoming, "black", [0, 0, 0])
     })
 }
 
-/// Waits for the page to say it's as light as `light` holds, all over.
-fn says(incoming: &Receiver<Incoming>, what: &str, light: impl Fn(f32) -> bool) -> Result<(), String> {
-    wait(incoming, &format!("the page to say it's {what}"), |event| match event {
-        HostEvent::Tone { pane: 1, tone } => {
-            let cells = &tone.lightness;
-            (cells.len() == Tone::ACROSS * Tone::DOWN && cells.iter().all(|cell| light(*cell))).then_some(())
-        }
+/// Waits for the page to say its canvas is `colour`.
+fn says(incoming: &Receiver<Incoming>, what: &str, colour: [u8; 3]) -> Result<(), String> {
+    wait(incoming, &format!("the page to say its canvas is {what}"), |event| match event {
+        HostEvent::Canvas { pane: 1, canvas } => (*canvas == colour).then_some(()),
         _ => None,
     })
 }

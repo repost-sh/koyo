@@ -22,7 +22,6 @@ mod rows;
 mod suggest;
 #[cfg(test)]
 mod tests;
-mod tone;
 mod view;
 #[cfg(feature = "visual-check")]
 pub mod visual;
@@ -258,8 +257,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let here = here::Here::of(self, asked, cx);
-        let pages = self.pages_shown();
-        if view::open(cx.entity().downgrade(), here, page, &pages, window, cx) == Kind::Chat {
+        if view::open(cx.entity().downgrade(), here, page, window, cx) == Kind::Chat {
             self.reach_chats(cx);
         }
     }

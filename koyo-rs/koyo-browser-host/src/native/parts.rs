@@ -4,14 +4,14 @@
 use cef::{
     BrowserSettings, BrowserView, BrowserViewDelegate, ChromeToolbarType, Client, DictionaryValue,
     ImplBrowser, ImplBrowserHost, ImplBrowserView, ImplBrowserViewDelegate, ImplDictionaryValue,
-    ImplPanelDelegate, ImplViewDelegate, ImplWindowDelegate, Rect, RuntimeStyle, Window,
-    WindowDelegate, WrapBrowserViewDelegate, WrapWindowDelegate, rc::Rc, wrap_browser_view_delegate,
+    ImplPanelDelegate, ImplView, ImplViewDelegate, ImplWindowDelegate, Rect, RuntimeStyle, View,
+    Window, WindowDelegate, WrapBrowserViewDelegate, WrapWindowDelegate, rc::Rc, wrap_browser_view_delegate,
     wrap_window_delegate,
 };
 use koyo_browser_ipc::PaneId;
 use std::os::raw::c_int;
 
-use super::{adopted, adopting, window_created, window_destroyed};
+use super::{PAGE_BASE, adopted, adopting, window_created, window_destroyed};
 
 /// The `extra_info` of a browser the host makes for a pane or lets CEF make from one, a page's
 /// or a `DevTools` one's: its [`mark`], if it has one. Always a dictionary of the host's own,
@@ -40,7 +40,17 @@ wrap_browser_view_delegate! {
         pane: PaneId,
     }
 
-    impl ViewDelegate {}
+    impl ViewDelegate {
+        /// The page's colour where its document names none, white, in place of the theme's
+        /// that was just given the view, which is dark with the app's dark appearance and
+        /// showed through every page that leaves its background to the browser ([`PAGE_BASE`]).
+        /// It's called as the view goes into its holder and whenever the appearance changes.
+        fn on_theme_changed(&self, view: Option<&mut View>) {
+            if let Some(view) = view {
+                view.set_background_color(PAGE_BASE);
+            }
+        }
+    }
 
     impl BrowserViewDelegate {
         /// No toolbar of Chrome's: the app draws the page's controls, its extensions' icons

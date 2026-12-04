@@ -1,6 +1,6 @@
 //! ⌃⇥ (`docs/tab-switcher.md`): the tabs looked at last, the latest first, wherever they are,
 //! then the open ones not looked at yet; five at most, the one shown among them, as cards on a
-//! panel of the app switcher's glass.
+//! floating panel.
 //!
 //! The panel is a floating window that never has the keyboard: every key goes on being heard
 //! where the person was, in the window behind, so none is missed while one window takes the
@@ -13,7 +13,6 @@
 
 use std::time::Duration;
 
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyWindowHandle, App, Bounds, Context, Entity, IntoElement, ParentElement as _, Pixels, Render,
     Styled as _, Subscription, Task, Window, WindowHandle, div, px, size,
@@ -35,7 +34,7 @@ const MOST: usize = 5;
 /// How long ⌃ is held after ⌃⇥ before the panel shows: let go sooner, the tab picked shows
 /// without it, as with Arc's and macOS's.
 const HOLD: Duration = Duration::from_millis(200);
-/// The glass round the cards, and the panel's corners, concentric with theirs: at the panel's
+/// The room round the cards, and the panel's corners, concentric with theirs: at the panel's
 /// full size, as the cards' sizes are.
 const PADDING: f32 = 21.;
 const RADIUS: f32 = CARD_RADIUS + PADDING;
@@ -119,6 +118,7 @@ fn open(shell: Entity<Shell>, cards: Vec<Card>, picked: usize, window: &mut Wind
         kind: Kind::Switcher,
         bounds,
         kept: false,
+        shaped: true,
         source: None,
     };
     let behind = window.window_handle();
@@ -133,10 +133,6 @@ fn open(shell: Entity<Shell>, cards: Vec<Card>, picked: usize, window: &mut Wind
                 cx.stop_propagation();
             }
         });
-        #[cfg(target_os = "macos")]
-        let glass = crate::native::window_glass::fill(window, RADIUS * scale, cx);
-        #[cfg(not(target_os = "macos"))]
-        let glass = false;
         Switcher {
             shell,
             behind,
@@ -144,7 +140,6 @@ fn open(shell: Entity<Shell>, cards: Vec<Card>, picked: usize, window: &mut Wind
             picked,
             scale,
             shown: false,
-            glass,
             _reveal: reveal,
             _escape: escape,
         }
@@ -170,9 +165,6 @@ pub(super) struct Switcher {
     scale: f32,
     /// Whether its window shows yet.
     shown: bool,
-    /// Whether its window is glass; one that isn't is tinted, as the app's other floating
-    /// windows are.
-    glass: bool,
     /// The wait for ⌃ to have been held, which shows it.
     _reveal: Task<()>,
     /// Escape, which closes it.
@@ -225,7 +217,7 @@ impl Render for Switcher {
         let cards: Vec<_> = (self.cards.iter().enumerate())
             .map(|(index, card)| card.element(index, index == self.picked, self.scale, p, cx))
             .collect();
-        div()
+        theme::card::window(div(), p)
             .size_full()
             .relative()
             .children(crate::marks::mark("tab-switcher"))
@@ -233,8 +225,8 @@ impl Render for Switcher {
             .items_center()
             .p(px(PADDING * self.scale))
             .gap(px(CARD_GAP * self.scale))
+            .rounded(px(RADIUS * self.scale))
             .text_color(p.text)
-            .when(!self.glass, |panel| panel.bg(p.menu))
             .children(cards)
     }
 }

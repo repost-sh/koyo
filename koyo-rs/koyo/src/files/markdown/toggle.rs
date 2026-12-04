@@ -1,24 +1,22 @@
 //! The toggle floating at the top right of a markdown file's tab: two segments, Code and
-//! Preview, on Liquid Glass where the system has it, the one shown under a thumb that slides
+//! Preview, on a floating card, the one shown under a thumb that slides
 //! across when the other's picked.
 
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, ClickEvent, Context, ElementId, FontWeight,
     InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _,
-    Styled as _, Window, deferred, div, px,
+    Styled as _, deferred, div, px,
 };
 
 use super::Mode;
 use crate::files::{FilePane, TogglePreview};
-use crate::native::liquid;
 use crate::shell::icon;
-use crate::theme::{Palette, gray};
+use crate::theme::{self, Palette};
 
 /// How tall the toggle is, the room between it and its thumb, and what it keeps from the
 /// tab's top and right edges.
@@ -36,23 +34,9 @@ const SLIDE: Duration = Duration::from_millis(320);
 
 /// The toggle for a tab showing its markdown file in `mode`, picked `flips` times: its thumb
 /// slides across each time, not when it's first drawn.
-pub fn toggle(
-    mode: Mode,
-    flips: usize,
-    window: &mut Window,
-    cx: &mut Context<FilePane>,
-) -> AnyElement {
-    let p = crate::theme::palette(cx);
+pub fn toggle(mode: Mode, flips: usize, cx: &mut Context<FilePane>) -> AnyElement {
+    let p = theme::palette(cx);
     let id = cx.entity_id().as_u64();
-    let glass_id = ElementId::NamedInteger("markdown-toggle-glass".into(), id);
-    let glass = liquid::backdrop(glass_id, px(HEIGHT / 2.), window, cx);
-    let on_glass = glass.is_some();
-    let dark = cx.theme().mode.is_dark();
-    let thumb_fill = match (on_glass, dark) {
-        (true, true) => gray(1., 0.16),
-        (true, false) => gray(1., 0.92),
-        (false, _) => p.selected,
-    };
     let (from, to) = (place(mode.flipped()), place(mode));
     let thumb = div()
         .absolute()
@@ -61,8 +45,7 @@ pub fn toggle(
         .left(px(to.0))
         .w(px(to.1))
         .rounded_full()
-        .bg(thumb_fill)
-        .when(on_glass && !dark, gpui_kit::Styled::shadow_sm);
+        .bg(p.selected);
     let thumb = if flips == 0 || cx.reduce_motion() {
         thumb.into_any_element()
     } else {
@@ -86,7 +69,7 @@ pub fn toggle(
         .occlude()
         .text_xs()
         .font_weight(FontWeight::MEDIUM);
-    let pill = liquid::floating(pill, glass, p)
+    let pill = theme::card::floating(pill, p)
         .child(thumb)
         .child(segment(Mode::Code, mode, p, cx))
         .child(segment(Mode::Preview, mode, p, cx));

@@ -3,7 +3,7 @@
 //!
 //! Each space is a mark in the text's colour. The space shown stretches into a capsule at full
 //! strength; the others are dots, dimmed, brightening while the pointer's on them, which also
-//! brings up the space's name on glass over its dot. Switching moves both at once: the capsule
+//! brings up the space's name on a hover card over its dot. Switching moves both at once: the capsule
 //! shrinks back to a dot as the next one grows, its width going a little past and settling, the
 //! strength easing, so the eye follows the switch rather than seeing it jump.
 //!

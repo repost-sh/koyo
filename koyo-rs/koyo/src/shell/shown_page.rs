@@ -24,8 +24,7 @@ pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
 }
 
 impl Shell {
-    /// Every page in the tab shown, each pane's own, `DevTools` too: what the launcher may float
-    /// over, and takes its tone from (`theme::glass`).
+    /// Every page in the tab shown, each pane's own, `DevTools` too.
     pub fn pages_shown(&self) -> Vec<Entity<BrowserView>> {
         let Some(tab) = self.workspace.tab_shown() else {
             return Vec::new();

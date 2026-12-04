@@ -3232,9 +3232,20 @@ impl Window {
     /// painted output without rasterizing the frame. Quad bounds are in scaled pixels and are
     /// not clipped; each quad carries the content mask it will be clipped to when drawn. Quads
     /// whose bounds don't intersect their content mask are culled at paint time and won't appear.
+    ///
+    /// Koyo: in the order they were painted, read from the scene's paint operations, so a quad in
+    /// a rounded clip, which the finished scene moves into its group's layer
+    /// (`fast::rounded_clip_scene`), is among them.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_quads(&self) -> Vec<Quad> {
-        self.rendered_frame.scene.quads.clone()
+        (self.rendered_frame.scene.paint_operations.iter())
+            .filter_map(|operation| match operation {
+                crate::scene::PaintOperation::Primitive(crate::scene::Primitive::Quad(quad)) => {
+                    Some(*quad)
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// Returns the underlines in the most recently rendered frame's scene.

@@ -56,6 +56,13 @@ const COMPOSITOR: &CStr = c"ViewsCompositorSuperview";
 const WEB_CONTENTS: &CStr = c"WebContentsViewCocoa";
 const KEYS: &CStr = c"RenderWidgetHostViewCocoa";
 
+/// What a page shows where its document names no colour, as a browser does: opaque white. A page
+/// whose root asks for a dark scheme (`color-scheme: dark`) gets Chromium's dark canvas over it,
+/// as in Chrome. Chromium takes it from the page's view, whose own colour a Chrome-style browser
+/// takes from the theme, dark with the app's dark appearance, so the view is given it each time a
+/// theme is (`PageViewDelegate::on_theme_changed`), besides the browser's settings and CEF's.
+pub(crate) const PAGE_BASE: u32 = 0xFFFF_FFFF;
+
 struct Entry {
     /// CEF's window the page is made in, and the `NSWindow` under it.
     holder: Option<(Window, Retained<NSWindow>)>,
@@ -177,7 +184,7 @@ fn make(pane: PaneId, url: &str, mut context: Option<RequestContext>) {
     let mut client = crate::pane::client(pane, devtools);
     let mut delegate = PageViewDelegate::new(pane);
     let settings = BrowserSettings {
-        background_color: 0xFFFF_FFFF,
+        background_color: PAGE_BASE,
         ..BrowserSettings::default()
     };
     let mut info = extra_info(devtools);

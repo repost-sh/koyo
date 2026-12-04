@@ -1,7 +1,7 @@
-# Koyo's tab switcher: ⌃⇥ on glass, with a picture of each tab
+# Koyo's tab switcher: ⌃⇥ on a floating panel, with a picture of each tab
 
 Written 2026-11-13 on branch `schulzfel/tab-switcher`. Drafted with Claude. A mix of macOS's
-app switcher (⌘⇥) and Arc's tab switcher: the glass, size, shape and rounded corners of the
+app switcher (⌘⇥) and Arc's tab switcher: the size, shape and rounded corners of the
 first, and inside it the second's cards, a picture of each tab with its icon and title under
 it. It goes by Arc's rules: the tabs the person looked at last, wherever they are, five at
 most. It takes the place of the list ⌃⇥ opened before. What the owner decided is marked
@@ -78,16 +78,16 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
 ## 3. The panel
 
 - **Its own window**, floating over Koyo's, as macOS's switcher floats over the apps: a
-  borderless window exactly the panel's size, so macOS draws its shadow and its bright rim.
-  Glass drawn inside Koyo's window (`native/liquid.rs`) can't: its shadow is cut off at the
-  element's edge and its rim is left out. **[ours]**
-- **Its glass is the app switcher's own:** `NSGlassEffectView` with the private subvariant
-  `appSwitcher`, the name macOS gives that glass, set the way `liquid.rs` sets its private
-  `adaptiveAppearance`, only where the view answers to it. Without it, the public Regular
-  style: frosted, never Clear, which the chat's prompt uses and which shows too sharply what's
-  behind. **[asked: frostier than the chat's prompt, and the App switcher glass, picked over
-  the Dock's against ⌘⇥ (section 6); ours: how]** Before macOS 26, the blur the app's other
-  floating windows have.
+  borderless window exactly the panel's size, so macOS draws its shadow round what's drawn in
+  it, which a card drawn inside Koyo's window can't have past the element's edge. **[ours]**
+- **A solid card, as the app's other floating windows:** GPUI draws the panel itself, its
+  corners rounded (42 pt at full size, scaled with it), filled with the palette's `floating()`
+  and a 1 pt `hairline` round it, in a window that's see-through
+  (`WindowBackgroundAppearance::Transparent`) and has no blur of its own (`shell/switcher.rs`,
+  `Switcher::render`). Until 2026-12-04 it was the app switcher's own glass,
+  `NSGlassEffectView` with the private subvariant `appSwitcher` (section 6); the owner
+  reversed that: solid card surfaces in place of native glass on floating surfaces.
+  **[asked]**
 - **Size and shape**, from a photo of ⌘⇥ on macOS 27 (its icons taken as 128 pt; about ±10%):
   ⌘⇥ is about 213 pt high and, with five apps, about 860 pt wide, its corners about a quarter
   of its height round, the app picked in a lighter rounded square. The panel is a little
@@ -97,7 +97,7 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
 
   | | |
   |---|---|
-  | Panel | 960 × 185 pt for five cards, 21 pt of glass round them, 42 pt corners |
+  | Panel | 960 × 185 pt for five cards, 21 pt of panel round them, 42 pt corners |
   | Card | 174 × 143 pt, 21 pt corners, 12 pt apart |
   | Picture | 156 × 98 pt (about 16:10), 12 pt corners, 9 pt inside the card |
   | Title | under the picture: the tab's icon (a page's favicon), 16 pt, then its title, 14 pt |
@@ -108,10 +108,10 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
   the Dock, the menu bar and the screen's sides. On a screen too small for it at that size
   it shrinks as a whole, cards, text and corners alike, to fit. **[asked: that it goes by
   the screen; ours: how]**
-- The panel's window is borderless: a titled one, as GPUI opens floating windows, has corners,
-  a rim and a shadow of its own, which showed round the glass's as a second edge. It's made
-  borderless once GPUI has built it, not while: `AppKit` tells GPUI of the change as it makes
-  it, which GPUI can't hear mid-build. **[ours]**
+- The panel's window is borderless (`native::window::borderless`): a titled one, as GPUI
+  opens floating windows, has corners, a rim and a shadow of its own, which showed round the
+  panel's as a second edge. It's made borderless once GPUI has built it, not while: `AppKit`
+  tells GPUI of the change as it makes it, which GPUI can't hear mid-build. **[ours]**
 - A tab of another project than the one shown carries that project's picture on its picture's
   corner, small: its git host's avatar, or its initials until it has one, so two `zsh`
   terminals are told apart. **[ours]**
@@ -129,19 +129,18 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
   is painted from the window's root, where the tab's panes were laid out, not among them:
   they're drawn into a layer of their own, where the corners of the card they're on clip them,
   and the renderer takes pictures of what's painted in the frame itself.
-- **Across the window's two layers.** Where the window has glass or another native view in it,
-  it draws in two layers, one under the view and one over it, each a frame of its own: what's
-  on glass, a chat's prompt, is in the upper. The lower layer's renderer takes the picture, and
-  the upper's draws its own part of the frame over it (`metal_renderer::set_surface_capture`
-  says how). macOS draws the glass itself, between the two, so no frame holds it: each glass
-  element paints a marker over itself, which draws nothing (`native/surface.rs`), and the
-  picture has a pane there, under what's on the glass, filled as the element is where there's
-  no glass, its edge a pixel of the picture wide so it shows at that size. **[ours]**
+- **Across the window's layers.** Where the window has a native view in it, it draws in
+  layers, one under the view and one over it, each a frame of its own. The lower layer's
+  renderer takes the picture, and the upper's draws its own part of the frame over it
+  (`metal_renderer::set_surface_capture` says how). macOS draws the native view itself,
+  between the two, so no frame holds it and the picture has nothing standing in for it.
+  **[ours]** Until 2026-12-04 a chat's prompt was on Liquid Glass, and each glass element
+  painted a marker that gave the picture a pane in its place; that went with the glass.
 - **What's in it:** all the tab is drawn in, across its whole width from its top, as high as
   a card's picture's shape makes that; or, in a window wider than that shape, its whole height
-  across its middle. A split's panes are in it side by side. What the app draws on glass is
-  in it, on a pane that stands for the glass: a new chat, which is nearly all prompt, shows
-  its prompt.
+  across its middle. A split's panes are in it side by side. A chat's floating composer and
+  cards are drawn by GPUI, so they're in it as drawn: a new chat, which is nearly all prompt,
+  shows its prompt.
 - Each tab keeps one, by its first pane, in memory only **[asked]**: taken again while the
   window is drawn anew with the tab shown, at most four times a second (Koyo draws only what
   changes), and once more as the switcher opens. A tab left has a picture at most a quarter
@@ -154,7 +153,7 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
   from nothing it could tell to 3.5 ms to a frame, about a millisecond in most, in a debug
   build on a MacBook Pro with an M4 Max, the middle of 40 frames each, with the machine busy. In
   the app nothing waits for it, and it's four frames a second at most. The check times a frame
-  drawn as one; in a window of two layers the upper one's part is copied and drawn as well,
+  drawn as one; in a window of layers the upper one's part is copied and drawn as well,
   which isn't timed. Reading a frame back
   takes the window's layer off its display-only mode (`framebufferOnly`), from the first
   picture on; what that costs a frame that takes none isn't measured: the check's frames are
@@ -174,8 +173,9 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
    project into its space (`follow_space`, `docs/sidebar.md` 9), for app control and
    links as for ⌃⇥. Unit tests, and a shell test across two spaces and a loose page.
    **Built.**
-2. The glass, compared with ⌘⇥ (section 6). **The owner picked the App switcher's.**
-3. The panel: its window (`popup.rs`'s switcher kind, `native/window_glass.rs`), the cards
+2. The glass, compared with ⌘⇥ (section 6). **The owner picked the App switcher's;
+   dropped 2026-12-04 for a solid panel (section 3).**
+3. The panel: its window (`popup.rs`'s switcher kind, `native::window::borderless`), the cards
    with their icons and badges (`switcher/card.rs`), the keys. It replaces the list. **Built;
    reworked once (section 6).**
 4. The pictures (`shell/pictures.rs`, the renderer's `set_surface_capture`), and their cost
@@ -186,7 +186,9 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
 - **The glass was picked by eye.** A debug build showed the looks side by side to set against
   ⌘⇥: the app switcher's `appSwitcher` subvariant, the Regular and Clear styles, and the
   Dock's, a video player's and Control Center's variants. The owner picked the app
-  switcher's, and the comparison went.
+  switcher's, and the comparison went. **Glass dropped 2026-12-04**: the owner asked for solid
+  card surfaces in place of native glass on floating surfaces, and the panel is a solid card
+  (section 3). **[asked]**
 - **A panel that took the keyboard**, as the list it replaced did, showed only some of the
   time. With the keys in the panel, Koyo's window never heard ⌃ let go; GPUI then didn't tell
   it of the next ⌃ pressed, taking nothing to have changed, and the switcher, which asked the
@@ -205,13 +207,12 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
 
 The switcher in real windows off screen: the shell on this checkout with a new chat's tab and
 three files', ⌃⇥ as typed, and what macOS says of the panel's window: unseen until ⌃ has been
-held, never with the keyboard, with no edge of its own and the glass behind what GPUI draws;
-then ⌃⇥ again and ⌃ let go, heard in the shell's window, and the tab picked shown. Each tab's
-frame is first presented as the app presents one, in the window's two layers, and its picture
-read once the GPU has drawn it. The chat's, saved as `chat-picture.png`, is looked at for its
-prompt: the pane that stands for the glass, and what's on it. The check says what a picture
-adds to a frame (section 4). It saves what GPUI draws of the panel, the cards with their
-tabs' pictures and without the glass, as `.artifacts/qa/switcher/switcher.png`.
+held, never with the keyboard, with no edge of its own (borderless); then ⌃⇥ again and ⌃ let
+go, heard in the shell's window, and the tab picked shown. Each tab's frame is first
+presented as the app presents one, and its picture read once the GPU has drawn it. The
+chat's is saved as `chat-picture.png`. The check says what a picture adds to a frame
+(section 4). It saves what GPUI draws of the panel, the cards with their tabs' pictures, as
+`.artifacts/qa/switcher/switcher.png`.
 
 ```sh
 Q=$PWD/.artifacts/qa/switcher && mkdir -p $Q/tmp &&

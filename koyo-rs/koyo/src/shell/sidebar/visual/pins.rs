@@ -58,12 +58,14 @@ fn region() -> Result<Bounds<Pixels>> {
 
 /// Where the row of the tab at `tab` of the selected worktree was drawn.
 fn row(drawn: &Drawn, tab: usize) -> Result<Point<Pixels>> {
-    let project = drawn.cx.read(|cx| {
-        let project = drawn.shell.read(cx).workspace.project();
-        project.map(|project| project.active_branch)
+    let shown = drawn.cx.read(|cx| {
+        let workspace = &drawn.shell.read(cx).workspace;
+        let branch = workspace.project().map(|project| project.active_branch);
+        workspace.active_project().zip(branch)
     });
-    let branch = project.ok_or("no project is shown")?;
-    let row = noted(&format!("sidebar-tab-{branch}-{tab}")).ok_or("the tab's row isn't drawn")?;
+    let (project, branch) = shown.ok_or("no project is shown")?;
+    let row = noted(&format!("sidebar-tab-{project}-{branch}-{tab}"))
+        .ok_or("the tab's row isn't drawn")?;
     Ok(row.center())
 }
 

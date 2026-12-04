@@ -126,8 +126,7 @@ fn sidebar_indent_row() -> SettingRow {
     slider(
         (
             "Sidebar indentation",
-            "How far in a branch sits under its project in the sidebar, and a tab under its \
-             branch: the left end is none.",
+            "How far in a tab sits under its branch in the sidebar: the left end is none.",
         ),
         indent,
         ("None", "More"),

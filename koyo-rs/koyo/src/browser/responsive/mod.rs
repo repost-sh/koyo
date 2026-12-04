@@ -241,13 +241,6 @@ pub fn place(area: Bounds<Pixels>, width: u32, height: u32, fit: f32) -> Bounds<
     crate::responsive::place(area, width as f32 * fit, height as f32 * fit)
 }
 
-/// A point of the window as a point of the page shown at `origin` at `fit`, in the page's
-/// own logical pixels.
-pub fn to_page(position: Point<Pixels>, origin: Point<Pixels>, fit: f32) -> Point<Pixels> {
-    let at = position - origin;
-    point(at.x / fit, at.y / fit)
-}
-
 /// A point of the page shown at `origin` at `fit` as a point of the window.
 pub fn to_window(at: Point<Pixels>, origin: Point<Pixels>, fit: f32) -> Point<Pixels> {
     origin + point(at.x * fit, at.y * fit)

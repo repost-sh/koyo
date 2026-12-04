@@ -151,10 +151,6 @@ impl MenuBody for Prompt {
         size(px(WIDTH), px(PAD + words.max(ROUND) + 12. + BUTTON + PAD))
     }
 
-    fn backdrop(&self, cx: &App) -> Option<Hsla> {
-        Some(Tones::of(theme::palette(cx)).glass)
-    }
-
     fn callout(&self) -> bool {
         true
     }

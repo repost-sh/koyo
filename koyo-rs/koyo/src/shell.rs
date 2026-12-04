@@ -73,9 +73,9 @@ pub use switcher::visual::run as check_switcher;
 use elements::drag_area;
 use sidebar::{SidebarFrame, slide_out};
 pub use elements::{
-    NEW_PAGE, action_button, add_project_row, ellipsized, glass, icon, icon_button, inset,
+    NEW_PAGE, action_button, add_project_row, ellipsized, glass, icon, icon_button,
     new_page_button, new_tab_button, project_error, resize_handle, row, row_button, row_shape,
-    section_label, selectable, solid, tab_close_button,
+    section_label, selectable, solid, tab_close_button, tab_inset,
 };
 pub use kept::{KeptWindow, reopen};
 pub(crate) use closing::{ToAsk, confirm};

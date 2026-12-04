@@ -206,19 +206,13 @@ fn a_page_icon_travels_as_its_address_then_its_png() {
 }
 
 #[test]
-fn a_pages_tone_progress_and_whose_command_have_stable_wire_names() {
+fn a_pages_canvas_progress_and_whose_command_have_stable_wire_names() {
     use serde_json::json;
-    let tone = HostEvent::Tone {
-        pane: 3,
-        tone: Tone {
-            lightness: vec![1.; Tone::ACROSS * Tone::DOWN],
-            canvas: [18, 18, 18],
-        },
-    };
-    let json = serde_json::to_value(&tone).expect("json");
-    assert_eq!(json["type"], "tone");
-    assert_eq!(json["tone"]["canvas"], json!([18, 18, 18]));
-    assert_eq!(json["tone"]["lightness"].as_array().map(Vec::len), Some(96));
+    let canvas = HostEvent::Canvas { pane: 3, canvas: [18, 18, 18] };
+    assert_eq!(
+        serde_json::to_value(&canvas).expect("json"),
+        json!({"type": "canvas", "pane": 3, "canvas": [18, 18, 18]})
+    );
     let progress = HostEvent::Progress { pane: 3, percent: 40 };
     assert_eq!(
         serde_json::to_value(&progress).expect("json"),
@@ -238,7 +232,7 @@ fn a_pages_tone_progress_and_whose_command_have_stable_wire_names() {
     let in_frame = json!({"type": "cdpEvent", "pane": 3, "session": "AB12", "method": "Page.frameResized", "params": {}});
     let heard: HostEvent = serde_json::from_value(in_frame).expect("a frame's event");
     assert!(matches!(heard, HostEvent::CdpEvent { session: Some(session), .. } if session == "AB12"));
-    for message in [tone, progress] {
+    for message in [canvas, progress] {
         let mut buf = Vec::new();
         write_frame(&mut buf, &message).expect("write");
         assert_eq!(read_frame::<HostEvent>(&mut buf.as_slice()).expect("read"), Some(message));

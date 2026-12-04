@@ -8,19 +8,16 @@ pub(crate) use caret_anchored::*;
 pub(crate) use code_action_menu::*;
 pub(crate) use completion_menu::*;
 pub(crate) use cards::EditorCards;
-pub use cards::{PopoverBackdrop, set_popover_backdrop};
 pub(crate) use diagnostic::render_diagnostic;
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AbsoluteLength, App, Div, EdgesRefinement, ElementId, HighlightStyle, InteractiveElement as _,
+    App, Div, ElementId, HighlightStyle, InteractiveElement as _,
     Pixels, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled as _,
     Window, div, px, rems,
 };
 
 use crate::{
     ActiveTheme, ThemeStyled as _,
-    styled::popover_ring,
     text::{TextView, TextViewStyle},
 };
 
@@ -31,28 +28,14 @@ pub(super) const GAP: Pixels = px(4.);
 /// The least space kept between a card and the window's edge.
 pub(super) const SNAP_TO_EDGE: Pixels = px(8.);
 
-/// A card's frame: the popover surface, rounded, clipping what's in it. Over a backdrop the
-/// card is clear, and the shadow's ring that edges it would tint it all through; a hairline
-/// border in its ink edges it instead.
-pub(super) fn framed(id: impl Into<ElementId>, backdrop: bool, cx: &App) -> Stateful<Div> {
+/// A card's frame: the popover surface, rounded, clipping what's in it.
+pub(super) fn framed(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
         .overflow_hidden()
         .popover_style(cx)
         .rounded(RADIUS)
-        .when(backdrop, |mut this| {
-            let hairline = Some(AbsoluteLength::Pixels(px(0.5)));
-            this.style().border_widths = EdgesRefinement {
-                top: hairline,
-                right: hairline,
-                bottom: hairline,
-                left: hairline,
-            };
-            this.bg(cx.theme().transparent)
-                .shadow_none()
-                .border_color(popover_ring(cx))
-        })
 }
 
 /// A card's body: padded, in the UI's font, scrolling past its height.

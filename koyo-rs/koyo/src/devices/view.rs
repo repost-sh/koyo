@@ -253,7 +253,7 @@ impl Render for DeviceView {
             window.defer(cx, super::setup::offer);
         }
         let marks = picture.as_ref().and_then(|link| self.marks(link, cx));
-        let control = self.control_bar(window, cx);
+        let control = self.control_bar(cx);
         div()
             .id("device")
             .key_context("Device")

@@ -131,11 +131,8 @@ pub struct BrowserView {
     /// The page that opened this one in a tab or a window of its own, which the person goes
     /// back to when this one closes itself in front of them, as a sign-in's popup does.
     opener: Option<WeakEntity<BrowserView>>,
-    /// Whether the glass of the bar over the page is dark, as the page under it last said; none
-    /// while it's the theme's.
-    pub(super) bar_dark: Option<bool>,
-    /// How light the page is, as it last said (`tone.rs`).
-    pub(super) tone: Option<super::tone::Tone>,
+    /// The colour of the page's canvas, as it last said (`canvas.rs`).
+    pub(super) canvas: Option<gpui_kit::Hsla>,
     /// How much of the loading page has loaded, in percents, as the host last said.
     pub(super) progress: u8,
     /// What the page's site is allowed and blocked from, as the host last said, the button
@@ -310,8 +307,7 @@ impl BrowserView {
             opened: None,
             leaving: None,
             opener: None,
-            bar_dark: None,
-            tone: None,
+            canvas: None,
             progress: 0,
             site: None,
             site_trigger: super::site::trigger(pane),

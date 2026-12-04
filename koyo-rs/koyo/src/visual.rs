@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::pin::{Pin, pin};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -42,20 +41,6 @@ const PARK: Duration = Duration::from_secs(5);
 const FRAME: Duration = Duration::from_millis(100);
 /// How long the host gets to start a chat, or to take what's said in it.
 const HOST_PATIENCE: Duration = Duration::from_secs(20);
-
-/// Whether glass is drawn as its fallback, a fill of its own: a picture is of what GPUI draws,
-/// which the native glass isn't, so what's under the glass would show through it.
-static GLASS_AS_FILL: AtomicBool = AtomicBool::new(false);
-
-/// From now on glass is drawn as its fallback fill, for pictures of what's on it.
-pub fn draw_glass_as_fill() {
-    GLASS_AS_FILL.store(true, Ordering::Relaxed);
-}
-
-/// Whether glass is drawn as its fallback fill.
-pub fn glass_as_fill() -> bool {
-    GLASS_AS_FILL.load(Ordering::Relaxed)
-}
 
 thread_local! {
     /// Where what the app notes for the checks was last drawn, by name (`noting`).

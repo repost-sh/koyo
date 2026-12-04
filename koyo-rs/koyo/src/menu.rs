@@ -1,7 +1,6 @@
-//! Dropdown menus in a popup window of their own, so the system blurs what lies behind them
-//! like the window's glass: GPUI can only blur behind a whole window, never behind an element.
-//! The window holds a body: rows, each dispatching an action to a focus handle in the window that
-//! opened the menu, or a panel, a view of its own. The menu closes itself on a pick, and on a key
+//! Dropdown menus in a popup window of their own, a floating card (`popup.rs`). The window
+//! holds a body: rows, each dispatching an action to a focus handle in the window that opened
+//! the menu, or a panel, a view of its own. The menu closes itself on a pick, and on a key
 //! it has no use for, which then goes on to the window behind; and as every floating window goes
 //! (`popup.rs`): on a press anywhere else in that window, its page changing, or the person
 //! leaving it. That window keeps the keys while it's up, so what the body has a use for is heard
@@ -123,12 +122,6 @@ pub trait MenuBody: Render {
     /// How big its window is, drawn in `window`: asked as it opens, and again each time it
     /// changes, as the window fits it.
     fn extent(&self, window: &Window, cx: &App) -> Size<Pixels>;
-
-    /// What its window is filled with over the blur, where a menu's own thin glass won't do:
-    /// a panel that has to read over whatever is behind it, a page as much as the sidebar.
-    fn backdrop(&self, _: &App) -> Option<gpui_kit::Hsla> {
-        None
-    }
 
     /// Whether it's a callout, as a browser's popover off its address field: centred under
     /// its trigger, an arrow at its top pointing at it, its corners rounder.
@@ -352,47 +345,47 @@ fn open_surface<B: MenuBody>(
     });
     let origin = window.bounds().origin + point(left, top);
     let hearing = body.downgrade();
-    let backdrop = body.read(cx).backdrop(cx);
     let opening = Opening {
         kind: Kind::Menu,
         bounds: Bounds::new(origin, extent),
         kept: false,
+        shaped: tip.is_some(),
         source: Some(source),
     };
-    popup::open(opening, window, cx, |menu, cx: &mut Context<Menu>| Menu {
-        _keys: cx.intercept_keystrokes(move |event, _, cx| {
-            let keystroke = &event.keystroke;
-            let key = keystroke.key.as_str();
-            let plain = !keystroke.modifiers.modified();
-            let heard = plain
-                && hearing
-                    .update(cx, |body, cx| body.hears(key, cx))
-                    .unwrap_or(false);
-            if heard {
-                cx.stop_propagation();
-            } else if plain && matches!(key, "escape" | "enter") {
-                close(cx);
-                cx.stop_propagation();
-            } else {
-                let up = popup::window(Kind::Menu, cx);
-                cx.defer(move |cx| {
-                    if up.is_some() && popup::window(Kind::Menu, cx) == up {
-                        close(cx);
-                    }
-                });
-            }
-        }),
-        _fits: cx.observe_in(&body, menu, move |_, body, window, cx| {
-            let mut extent = padded(body.read(cx).extent(window, cx));
-            if tip.is_some() {
-                extent.height += px(TIP);
-            }
-            popup::fit(window, extent, corner, cx);
-        }),
-        body: body.into(),
-        backdrop,
-        tip,
-        shaped: None,
+    popup::open(opening, window, cx, |menu, cx: &mut Context<Menu>| {
+        Menu {
+            _keys: cx.intercept_keystrokes(move |event, _, cx| {
+                let keystroke = &event.keystroke;
+                let key = keystroke.key.as_str();
+                let plain = !keystroke.modifiers.modified();
+                let heard = plain
+                    && hearing
+                        .update(cx, |body, cx| body.hears(key, cx))
+                        .unwrap_or(false);
+                if heard {
+                    cx.stop_propagation();
+                } else if plain && matches!(key, "escape" | "enter") {
+                    close(cx);
+                    cx.stop_propagation();
+                } else {
+                    let up = popup::window(Kind::Menu, cx);
+                    cx.defer(move |cx| {
+                        if up.is_some() && popup::window(Kind::Menu, cx) == up {
+                            close(cx);
+                        }
+                    });
+                }
+            }),
+            _fits: cx.observe_in(&body, menu, move |_, body, window, cx| {
+                let mut extent = padded(body.read(cx).extent(window, cx));
+                if tip.is_some() {
+                    extent.height += px(TIP);
+                }
+                popup::fit(window, extent, corner, cx);
+            }),
+            body: body.into(),
+            tip,
+        }
     });
 }
 

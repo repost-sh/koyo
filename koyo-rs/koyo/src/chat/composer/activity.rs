@@ -1,9 +1,9 @@
 //! The composer's edge while the chat works (`docs/chat.md` 5.3, 5.4): a short, soft stretch of
-//! the faint line round the glass goes slowly round, fading in as work starts and out as it ends.
+//! the hairline round the composer goes slowly round, fading in as work starts and out as it ends.
 //!
 //! A view of its own beside the composer, not in it, as a view's step draws every view it's in
 //! again: the chat's tab lays it over the composer and it draws where the composer last said its
-//! glass is (`Placement`). So a step draws it and the tab, never the composer, and it takes none
+//! card is (`Placement`). So a step draws it and the tab, never the composer, and it takes none
 //! once it holds still or has gone. It steps at the beat (`crate::beat`), in the frames the
 //! spinners turn in.
 
@@ -21,7 +21,6 @@ use gpui_kit::{
 use super::RADIUS;
 use crate::beat;
 use crate::fade::Fade;
-use crate::native::liquid;
 use crate::settings::{self, ChatActivity};
 use crate::theme;
 
@@ -35,7 +34,7 @@ const FADE_OUT: Duration = Duration::from_millis(1100);
 const PIECES: usize = 32;
 /// How far apart the points are that a stretch is drawn through round a corner, in points.
 const STEP: f32 = 1.5;
-/// How opaque the edge's colour is all round where it holds still, over the faint edge itself.
+/// How opaque the edge's colour is all round where it holds still, over the hairline itself.
 const STILL: f32 = 0.1;
 
 /// How the line looks: how long it is, how opaque its middle in the edge's colour, how wide.
@@ -52,25 +51,25 @@ impl Look {
             ChatActivity::Subtle => Some(Look {
                 length: 120.,
                 peak: 0.32,
-                width: liquid::EDGE_WIDTH,
+                width: theme::card::HAIRLINE,
             }),
             ChatActivity::Clear => Some(Look {
                 length: 170.,
                 peak: 0.55,
-                width: liquid::EDGE_WIDTH * 1.5,
+                width: theme::card::HAIRLINE * 1.5,
             }),
             ChatActivity::Still | ChatActivity::Off => None,
         }
     }
 }
 
-/// Where the composer and its glass were as it was last laid out, which it says as it's prepainted
-/// for the edge to be drawn over the glass: the glass is where it was within the composer, whose
+/// Where the composer and its card were as it was last laid out, which it says as it's prepainted
+/// for the edge to be drawn over the card's: the card is where it was within the composer, whose
 /// place the edge is laid out in, even when the composer is drawn again from an earlier frame.
 #[derive(Default)]
 pub(super) struct Placement {
     composer: Cell<Option<Bounds<Pixels>>>,
-    glass: Cell<Option<Bounds<Pixels>>>,
+    card: Cell<Option<Bounds<Pixels>>>,
 }
 
 impl Placement {
@@ -78,19 +77,19 @@ impl Placement {
         self.composer.set(Some(bounds));
     }
 
-    pub(super) fn glass_at(&self, bounds: Bounds<Pixels>) {
-        self.glass.set(Some(bounds));
+    pub(super) fn card_at(&self, bounds: Bounds<Pixels>) {
+        self.card.set(Some(bounds));
     }
 
-    /// The glass, for an edge laid out where the composer is now, at `composer`.
-    fn glass_in(&self, composer: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
-        let (was, glass) = (self.composer.get()?, self.glass.get()?);
-        Some(glass + (composer.origin - was.origin))
+    /// The card, for an edge laid out where the composer is now, at `composer`.
+    fn card_in(&self, composer: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+        let (was, card) = (self.composer.get()?, self.card.get()?);
+        Some(card + (composer.origin - was.origin))
     }
 }
 
 pub(in crate::chat) struct Activity {
-    /// Where the composer's glass is.
+    /// Where the composer's card is.
     placement: Rc<Placement>,
     /// How much of the line shows, on while the chat works.
     fade: Fade,
@@ -160,24 +159,24 @@ impl Render for Activity {
         if !shows {
             return edge.into_any_element();
         }
-        let (colour, level) = (theme::palette(cx).glass_edge, self.fade.level(now));
+        let (colour, level) = (theme::palette(cx).hairline, self.fade.level(now));
         let travelled = SPEED * now.saturating_duration_since(self.set_off).as_secs_f32();
         let placement = self.placement.clone();
         edge.child(
             canvas(
                 |_, _, _| (),
                 move |composer, (), window, _| {
-                    let Some(glass) = placement.glass_in(composer) else {
+                    let Some(card) = placement.card_in(composer) else {
                         return;
                     };
                     match look {
                         Some(look) => {
-                            let outline = Outline::new(glass, RADIUS, look.width / 2.);
+                            let outline = Outline::new(card, RADIUS, look.width / 2.);
                             let head = outline.send_button() + travelled;
                             let colour = colour.alpha(look.peak * level);
                             paint_line(&outline, head, look, colour, window);
                         }
-                        None => paint_ring(glass, colour.alpha(STILL * level), window),
+                        None => paint_ring(card, colour.alpha(STILL * level), window),
                     }
                 },
             )
@@ -187,13 +186,13 @@ impl Render for Activity {
     }
 }
 
-/// The edge a little brighter all round, inside the glass's corners as its faint line is.
-fn paint_ring(glass: Bounds<Pixels>, colour: Hsla, window: &mut Window) {
-    let corners = Corners::all(px(RADIUS)).clamp_radii_for_quad_size(glass.size);
-    let ring = outline(glass, colour, BorderStyle::default());
+/// The edge a little brighter all round, inside the card's corners as its hairline is.
+fn paint_ring(card: Bounds<Pixels>, colour: Hsla, window: &mut Window) {
+    let corners = Corners::all(px(RADIUS)).clamp_radii_for_quad_size(card.size);
+    let ring = outline(card, colour, BorderStyle::default());
     window.paint_quad(
         ring.corner_radii(corners)
-            .border_widths(px(liquid::EDGE_WIDTH)),
+            .border_widths(px(theme::card::HAIRLINE)),
     );
 }
 
@@ -375,20 +374,20 @@ mod tests {
     }
 
     #[test]
-    fn the_glass_is_where_it_was_within_the_composer_wherever_the_composer_is_now() {
+    fn the_card_is_where_it_was_within_the_composer_wherever_the_composer_is_now() {
         let placement = Placement::default();
         let at = |x: f32, y: f32, width: f32, height: f32| {
             bounds(point(px(x), px(y)), size(px(width), px(height)))
         };
         assert_eq!(
-            placement.glass_in(at(0., 0., 760., 140.)),
+            placement.card_in(at(0., 0., 760., 140.)),
             None,
             "before it's laid out"
         );
         placement.composer_at(at(400., 800., 760., 140.));
-        placement.glass_at(at(424., 830., 712., 110.));
+        placement.card_at(at(424., 830., 712., 110.));
         assert_eq!(
-            placement.glass_in(at(300., 650., 760., 140.)),
+            placement.card_in(at(300., 650., 760., 140.)),
             Some(at(324., 680., 712., 110.)),
             "the composer moved, drawn again from an earlier frame"
         );

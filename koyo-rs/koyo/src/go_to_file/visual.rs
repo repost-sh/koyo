@@ -1,9 +1,8 @@
 //! Go to File drawn as the app draws it: the real shell off screen on this repository's own
 //! checkout with a file open in the Files viewer, ⌘P typed into it, the arrow keys held over
 //! what it lists, a query typed and Enter pressed, saved as PNGs in `.artifacts/qa/finder/`.
-//! The palette is a window of its own, glass the system blurs; the pictures of it over the
-//! shell paste it onto the shell's, with the shell blurred where it lies, which is what the
-//! system shows.
+//! The palette is a window of its own; the pictures of it over the shell paste it onto the
+//! shell's, which is what the system shows.
 //!
 //! ```sh
 //! KOYO_CONFIG_DIR=$PWD/.artifacts/qa/finder/config \
@@ -255,8 +254,7 @@ fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.
 }
 
-/// Saves the shell with the palette over it, the shell blurred under it as the system blurs
-/// what's behind a glass window.
+/// Saves the shell with the palette over it.
 fn save_over(drawn: &mut Drawn, palette: AnyWindowHandle, name: &str) -> Result<String> {
     drawn.draw()?;
     frame(drawn, palette)?;
@@ -275,13 +273,6 @@ fn save_over(drawn: &mut Drawn, palette: AnyWindowHandle, name: &str) -> Result<
     let below = palette_bounds.origin.y - shell_bounds.origin.y;
     let x = picture.width().saturating_sub(over.width()) / 2;
     let y = (below.as_f32() * scale) as u32;
-    let under = imageops::crop_imm(&picture, x, y, over.width(), over.height()).to_image();
-    imageops::replace(
-        &mut picture,
-        &imageops::blur(&under, 12. * scale),
-        x.into(),
-        y.into(),
-    );
     imageops::overlay(&mut picture, &over, x.into(), y.into());
     let path = visual::checkout()?.join(OUT).join(name);
     picture.save(&path).map_err(|error| error.to_string())?;

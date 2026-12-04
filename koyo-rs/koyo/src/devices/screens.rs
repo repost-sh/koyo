@@ -3,7 +3,7 @@
 //! Every state has a way out or moves on by itself: a dead end is what angered the owner most.
 
 use gpui_kit::{
-    AnyElement, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px,
+    AnyElement, ClickEvent, Context, Entity, IntoElement, ParentElement as _, Styled as _, div, px,
 };
 use koyo_device_wire::{Mark, Missing, Step};
 
@@ -169,7 +169,7 @@ impl DeviceView {
     /// The browser's own pill at the pane's foot: who has the device while it's contested, with
     /// the person's way to take it or give it back; and for a device of the person's own lent to
     /// agents, what the agent is doing with it or that it's lent, with the way to take it back.
-    pub(super) fn control_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn control_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let link = self.link.as_ref()?;
         let (name, contested) = {
             let link = link.read(cx);
@@ -220,8 +220,7 @@ impl DeviceView {
             },
             (None, None) => return None,
         };
-        let glass = gpui_kit::ElementId::NamedInteger("device-control-glass".into(), cx.entity_id().as_u64());
-        Some(crate::held::bar(glass, held, None, window, cx))
+        Some(crate::held::bar(held, cx))
     }
 
     /// An agent's last touch, marked where it is on the picture.

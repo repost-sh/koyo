@@ -9,7 +9,7 @@
 //! The first box goes under the caret's line, or over it when there's no
 //! room under; each next box goes to the right of the one before while the
 //! window has room, else under it, or over it when the first is over the
-//! caret. Each is framed as the editor's cards are, over the same backdrop.
+//! caret. Each is framed as the editor's cards are.
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
@@ -19,10 +19,10 @@ use gpui::{
 
 use crate::input::{EditorState, PrepaintCaretGeometry};
 
-use super::{GAP, RADIUS, SNAP_TO_EDGE, cards::popover_backdrop};
+use super::{GAP, SNAP_TO_EDGE};
 
-/// Builds one box, told whether a backdrop shows behind it.
-pub(crate) type BoxBuilder = Box<dyn Fn(bool, &mut Window, &mut App) -> AnyElement>;
+/// Builds one box.
+pub(crate) type BoxBuilder = Box<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 pub(crate) struct CaretAnchoredPopup {
     editor: WeakEntity<EditorState>,
@@ -131,15 +131,11 @@ impl Element for CaretAnchoredPopup {
         };
         let caret = caret_line(geometry);
         let viewport = window.viewport_size();
-        let backdrop = popover_backdrop(cx);
         self.placed.clear();
         self.content.clear();
         for (i, build) in self.boxes.iter().enumerate() {
             window.with_id(ElementId::from(("caret-box", i)), |window| {
-                let shows = backdrop
-                    .as_ref()
-                    .is_some_and(|backdrop| backdrop.shows(window, cx));
-                let mut content = build(shows, window, cx);
+                let mut content = build(window, cx);
                 let size = content.layout_as_root(
                     Size {
                         width: AvailableSpace::Definite(viewport.width),
@@ -150,9 +146,6 @@ impl Element for CaretAnchoredPopup {
                 );
                 let origin = placement(size, &self.placed, caret, viewport);
                 let bounds = Bounds::new(origin, size);
-                if let Some(backdrop) = backdrop.as_ref().filter(|_| shows) {
-                    backdrop.place(bounds, RADIUS, window, cx);
-                }
                 content.prepaint_at(origin, window, cx);
                 self.placed.push(bounds);
                 self.content.push(content);

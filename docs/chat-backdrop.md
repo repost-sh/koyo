@@ -48,13 +48,14 @@ default (sections 2 and 6). The name stays `chat_backdrop`, in the code and the 
   bottom. Where the fade starts and ends are settings. **[asked]**
 - **The composer and the floating cards are see-through** over it: the prompt, the details
   card and the floating prompt take a translucent fill, so the backdrop shows through. Their
-  text's contrast is checked at every Opacity stop (section 9). **[asked]** Where macOS has
-  Liquid Glass (26 on), the three are glass, as they were, and glass shows what's under it
-  already. Where it hasn't, and in the visual check, which draws glass as the fill it falls
-  back to, they're filled in the card's own colour, as see-through as the card is (60 % in
-  the dark appearance, 65 % in the light), where they were the card's colour solid
-  (`chat_backdrop::fill`, `native/liquid.rs`, `floating_filled`). **[proposed: the fill]** The
-  scroll pill and the details card's buttons keep theirs.
+  text's contrast is checked at every Opacity stop (section 9). **[asked]** They're filled in
+  the card's own colour, as see-through as the card is (60 % in the dark appearance, 65 % in
+  the light), where elsewhere a floating card is the card's colour solid
+  (`chat_backdrop::floating`, `fill`, `theme::card::floating_filled`). **[proposed: the fill]**
+  Until 2026-12-04 the three were Liquid Glass where macOS has it (26 on), and took this fill
+  only without it; the owner reversed that: solid card surfaces in place of native glass on
+  floating surfaces, so the fill is all there is. **[asked]** The scroll pill and the details
+  card's buttons keep the solid fill.
 - **With nothing to show, the plain card**, as today: when the setting is off, when the
   wallpaper is a moving one macOS gives no still of, or when its file can't be read.
   **[asked]**
@@ -391,9 +392,9 @@ is 489 lines, so its new field and default may need something moved out of it fi
 ## 8. What was considered and dropped
 
 - **macOS's own blur or Liquid Glass, dithered.** The window is blurred today
-  (`WindowBackgroundAppearance::Blurred`, `main.rs`), and the switcher's glass is an
-  `NSGlassEffectView` (`native/window_glass.rs`). Both are drawn by the window server, with
-  Apple's filters, from pixels Koyo never sees, and take no shader of Koyo's.
+  (`WindowBackgroundAppearance::Blurred`, `main.rs`), and the switcher's panel was an
+  `NSGlassEffectView` until 2026-12-04. Both are drawn by the window server, with Apple's
+  filters, from pixels Koyo never sees, and take no shader of Koyo's.
 - **The windows behind Koyo's, captured live** with ScreenCaptureKit, as the agent desktop
   captures its windows (`koyo-desk-host/src/capture.rs`), excluding Koyo's own. It would show
   what's really behind, but needs Screen Recording, shows macOS's recording indicator for as

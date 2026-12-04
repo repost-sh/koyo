@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action as _, AnyElement, App, AppContext as _, ClickEvent, Context, Div, ElementId, FontWeight,
+    Action as _, AnyElement, App, AppContext as _, ClickEvent, Context, Div, FontWeight,
     InteractiveElement as _, IntoElement as _, KeyBinding, ParentElement as _, ScrollStrategy,
     Stateful, StatefulInteractiveElement as _, Styled as _, Task, UniformListScrollHandle, Window,
     actions, div, px,
@@ -22,9 +22,8 @@ use crate::checkouts;
 use crate::files::ROW;
 use crate::go_to_file::{self, Row, follow_files};
 use crate::list::{self, Activate, PageDown, PageUp, SelectNext, SelectPrevious};
-use crate::native::liquid;
 use crate::shell::{self, NewChat};
-use crate::theme::Palette;
+use crate::theme::{self, Palette};
 
 mod matching;
 
@@ -102,11 +101,9 @@ impl Suggestions {
     }
 }
 
-/// What the rows are in, on glass over the footer. No press in it takes the keyboard from what's
+/// What the rows are in, a card floating over the footer. No press in it takes the keyboard from what's
 /// typed, where its keys are heard.
-fn popover(p: Palette, window: &mut Window, cx: &mut Context<ChatComposer>) -> Stateful<Div> {
-    let keyed = ElementId::NamedInteger("chat-suggestions".into(), cx.entity_id().as_u64());
-    let on_glass = liquid::backdrop(keyed, px(14.), window, cx);
+fn popover(p: Palette) -> Stateful<Div> {
     let popover = div()
         .id("chat-suggestions")
         .absolute()
@@ -122,12 +119,12 @@ fn popover(p: Palette, window: &mut Window, cx: &mut Context<ChatComposer>) -> S
         .occlude()
         .text_color(p.text)
         .capture_any_mouse_down(|_, window, _| window.prevent_default());
-    liquid::floating(popover, on_glass, p)
+    theme::card::floating(popover, p)
 }
 
 impl ChatComposer {
-    /// Whether rows show, over what's above the composer, which has to go: glass only hides what's
-    /// drawn under the glass. A token that completes to nothing doesn't take the keys.
+    /// Whether rows show, over what's above the composer, which has to go, as it would be drawn over
+    /// them. A token that completes to nothing doesn't take the keys.
     pub(in crate::chat) fn suggesting(&self) -> bool {
         self.suggest
             .as_ref()
@@ -324,12 +321,7 @@ impl ChatComposer {
     }
 
     /// The rows, while there are any.
-    pub(super) fn suggestions(
-        &self,
-        p: Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
+    pub(super) fn suggestions(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let open = self.suggest.as_ref().filter(|open| open.found.len() > 0)?;
         let count = open.found.len();
         let rows = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
@@ -339,7 +331,7 @@ impl ChatComposer {
         });
         let list = list::scrolling("chat-suggestion-rows", count, &open.scroll, rows);
         Some(
-            popover(p, window, cx)
+            popover(p)
                 .w_full()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_suggestions(cx)))
                 .child(

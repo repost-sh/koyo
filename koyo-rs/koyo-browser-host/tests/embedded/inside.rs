@@ -96,9 +96,9 @@ pub const TESTS: [(&str, DataFolder, Step); 14] = [
         crate::sight::driven,
     ),
     (
-        "a_page_a_pane_draws_says_its_tone",
+        "a_page_a_pane_draws_says_its_canvas",
         DataFolder::Other,
-        crate::looking::tone,
+        crate::looking::canvas,
     ),
     (
         "zooming_lays_the_page_a_pane_draws_out_afresh",

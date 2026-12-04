@@ -54,7 +54,7 @@ pub struct Placed {
     open: bool,
     /// The page's native view, placed there, while the page is open with no notice over it.
     #[cfg(all(target_os = "macos", not(test)))]
-    native: Option<Entity<crate::native::surface::Kept<super::native::NativePage>>>,
+    native: Option<Entity<super::native::Kept>>,
 }
 
 impl Element for PageSurface {
@@ -224,10 +224,10 @@ impl PageSurface {
         rounded: Corners<bool>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Entity<crate::native::surface::Kept<super::native::NativePage>> {
+    ) -> Entity<super::native::Kept> {
         let clip = window.content_mask().bounds;
         let key = ElementId::NamedInteger("browser-native-page".into(), pane);
-        let kept = crate::native::surface::keep(key, window, cx, |window| {
+        let kept = super::native::keep(key, window, cx, |window| {
             super::native::NativePage::new(window, pane)
                 .inspect_err(|why| log::error!("no place for a page: {why}"))
                 .ok()
@@ -265,9 +265,9 @@ impl BrowserView {
         let start = self.is_start_page();
         let inspector = self.is_inspector();
         let responsive = self.responsive.mode.is_some();
-        let blank = self.tone.is_none() || inspector;
+        let canvas = self.canvas.filter(|_| !inspector);
         let overlay = toolbar::overlay(self, &status, cx);
-        let bar = toolbar::control_bar(self, window, cx);
+        let bar = toolbar::control_bar(self, cx);
         let marks = pointer::overlay(self, window, cx);
         let page = div()
             .id(ElementId::NamedInteger("browser-page".into(), self.pane))
@@ -276,15 +276,15 @@ impl BrowserView {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(match (responsive, blank) {
+            .bg(match (responsive, canvas) {
                 (true, _) => p.sunken,
-                (false, true) => p.card,
-                (false, false) => (self.tone.as_ref()).map_or_else(white, super::tone::Tone::canvas),
+                (false, None) => p.card,
+                (false, Some(canvas)) => canvas,
             })
             .child(PageSurface {
                 view: cx.entity(),
                 covered: overlay.is_some(),
-                blank,
+                blank: canvas.is_none(),
                 palette: p,
             })
             .when(start, |page| page.child(toolbar::start_page(p)))

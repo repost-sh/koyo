@@ -39,7 +39,7 @@ pub use projects::sidebar;
 /// The corners of a tile and a row alike.
 const ROUNDED: f32 = 10.;
 /// The rounded square an icon sits in at the head of a row (`Look::badge`), and its corners.
-pub(crate) const BADGE: f32 = 24.;
+const BADGE: f32 = 24.;
 const BADGE_ROUNDED: f32 = 7.;
 
 /// The shades the sidebar lays on its card, as the panes' islands are laid on the glass: white
@@ -101,7 +101,7 @@ impl Look {
     }
 
     /// `icon` at the head of a row, centred on a rounded square of its own, a little fainter than
-    /// the row's title: a tab's, an unpinned page's, a project's.
+    /// the row's title: a tab's, an unpinned page's.
     pub fn badge(self, icon: impl IntoElement) -> Div {
         div()
             .size(px(BADGE))

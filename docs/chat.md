@@ -21,7 +21,7 @@ The host outlives the window, as the terminal daemon does: quitting or updating 
 running turn running, unless the person stops everything as they quit, and reopening Koyo shows
 where it got to, approvals still waiting. The
 app is a typed client that renders: a timeline that streams the answer as it is written and
-folds the work behind it, and a Liquid Glass composer floating over it with the model, effort,
+folds the work behind it, and a composer on a card floating over it with the model, effort,
 permission and plan controls. Every behaviour T3 Code learned the hard way about driving
 Claude is kept; where T3 is thin (streaming text, approval context, keys, a stop key), Koyo
 does better. Claude is the only provider, behind a seam another one (Codex) can plug into.
@@ -43,13 +43,13 @@ does better. Claude is the only provider, behind a seam another one (Codex) can 
 - Tabs and panes: `koyo-rs/koyo/src/model.rs`, `model/tab.rs`. `PaneKind::Chat` exists as a
   placeholder ("New chat", `IconName::MessageSquare`) rendered by `crate::pane::pane`. Pane
   contents are chosen in `Shell::pane_content` (`terminals.rs`).
-- Liquid Glass: `native/liquid.rs::backdrop(id, radius, dark, window, cx)` puts an
-  `NSGlassEffectView` in a native surface above GPUI's base layer and below its overlays;
-  what is drawn on the glass goes in `deferred(...)` (pattern: `browser/toolbar.rs`,
-  `control_bar`). The glass's own bright edge is cut off; `liquid::floating` draws a faint line
-  of the palette's `glass_edge` just inside the element's corners instead. Without the glass
-  (older macOS, Reduce Transparency) the fallback is the palette's `floating()` fill with a
-  hairline and a shadow.
+- Floating cards: `theme::card::floating(surface, p)` fills what floats over the panes with the
+  palette's `floating()` (the card's colour, solid), a 1 pt `hairline` round it and a shadow
+  under it; `theme::card::floating_filled` takes another fill. Over a chat whose backdrop is on,
+  `chat_backdrop::floating` fills it with the card's own see-through colour instead
+  (`docs/chat-backdrop.md`). Until 2026-12-04 these were Liquid Glass (`NSGlassEffectView` in a
+  native surface); the owner reversed that: solid card surfaces in place of native glass on
+  floating surfaces. **[asked]**
 - Theme: `theme::palette(cx)` (the card tinted by the gradient theme, `floating()`,
   `hairline`, `mono`, `accent`, and the washes: `wash`, `faint_wash`, `wash_line`, shades of the
   gradient theme's hue laid thin over the card for what stands apart from text), `CARD_RADIUS =
@@ -117,8 +117,9 @@ is one 12k-line file behind a provider-neutral contract. It does not stream assi
 - **No Node for the user.** The host is one executable from `bun build --compile`.
 - **Everything a task creates stays in the checkout** while developing: `script/bun` pins
   Bun 1.4.4 in `.tools/`, with its caches; tests run with `KOYO_DATA_DIR` in the checkout.
-- **Native feel.** Liquid Glass for the composer and everything floating; the theme's
-  palette everywhere; system conventions for keys (⌘. stops), menus and focus.
+- **Native feel.** A solid floating card for the composer and everything floating (Liquid
+  Glass until 2026-12-04, section 1.1); the theme's palette everywhere; system conventions for
+  keys (⌘. stops), menus and focus.
 - **Performance.** A token delta repaints one message, never the list. History loads lazily.
 
 ---
@@ -1264,7 +1265,7 @@ Layout, top to bottom inside the pane's card:
 │   ⌁ Running cargo test · 41s                                  │
 │                       [ ⌄ Scroll to end ]                     │
 │  ╭────────────────────────────────────────────────────────╮  │
-│  │ attached drawers: question · plan ready · todos · queue │  │  Liquid Glass,
+│  │ attached drawers: question · plan ready · todos · queue │  │  floating card,
 │  │────────────────────────────────────────────────────────│  │  one surface
 │  │ Ask Claude…                                            │  │
 │  │ [+]             Opus 5.5 · High ▾   Ask ▾   Plan   ◔   ⏎ │  │
@@ -1272,7 +1273,7 @@ Layout, top to bottom inside the pane's card:
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- **The details card.** A floating glass card at the top right of a chat says where it works:
+- **The details card.** A floating card at the top right of a chat says where it works:
   its branch and folder, an editor to open that in, a project's scripts, which run in a terminal
   tab and are kept in settings by project, what can be done next with its work (commit,
   publish or push, pull, create a pull request, or the one it has, which opens in a browser tab
@@ -1298,20 +1299,20 @@ Layout, top to bottom inside the pane's card:
   with a dot for how it's doing; what it's called; what it's doing or the start of its report;
   its status and how long it took. Subagents one after the other sit under one line saying how
   many and how they're doing, open until a person closes it. A card opens the subagent's chat in
-  the same tab, over the one that started it, with a glass bar in the composer's place: its
+  the same tab, over the one that started it, with a floating bar in the composer's place: its
   status, what it runs with, Stop while it runs, and Open parent (`escape`).
-- **Glass.** The composer and its drawers are one `liquid::backdrop` (radius 18) floating
-  12 px above the card's bottom edge, its content in `deferred`; the scroll-to-end pill, a
-  floating prompt, the suggestions and the menus are glass too. On a dark theme it's the clear
-  style with a 45% tint of the card's colour, a deep shade of the theme, so the page shows
-  through; on a light one, glass as `AppKit` makes it. Every glass
-  element has a faint line just inside its edge, round its own corners, in place of the bright
-  one the glass draws, which is cut off: `glass_edge`, 1 pt, the theme's tint (the hue of the
-  gradient theme's first colour, as the card's) at 8 % (dark) or 7 % (light), an inset shadow
-  that takes no room. Fallback: `floating()` + hairline + shadow.
+- **Floating cards.** The composer and its drawers are one floating card (radius 18) 12 px
+  above the card's bottom edge; the scroll-to-end pill, a floating prompt, the suggestions, a
+  subagent's bar, the details card and its controls are floating cards too
+  (`theme::card::floating`: `floating()`, solid, a 1 pt `hairline` and a shadow), and the menus
+  are popup windows filled with `floating()`. Over a chat with its backdrop on, the composer,
+  the details card and the floating prompt take the card's own see-through colour instead
+  (`chat_backdrop::floating`). Until 2026-12-04 all of these were Liquid Glass, with a faint
+  `glass_edge` line in place of the glass's own; the owner reversed that: solid card surfaces
+  in place of native glass on floating surfaces. **[asked]**
   The timeline's bottom inset is the composer's measured height plus 24 px, so the last
-  row clears the glass.
-- **Working edge.** While the chat works, a brighter stretch of the composer's faint edge goes
+  row clears the composer.
+- **Working edge.** While the chat works, a brighter stretch of the composer's hairline goes
   slowly round it, clockwise from the send button's corner: 120 pt long, brightest in its middle
   and fading to nothing at its ends, at 110 pt/s, at most 24 steps a second. It fades in over
   0.7 s as work starts and out over 1.1 s as it ends, going on round meanwhile. A chat works
@@ -1319,13 +1320,15 @@ Layout, top to bottom inside the pane's card:
   after the turn that started it), or while the agent has a shell or a Monitor running in the
   background that it'll go on from (`docs/activity.md`), a dev server left running among
   them; waiting on a person alone, it doesn't. Settings › Chat › Composer › While it works:
-  "Subtle line" (the default), "Clear line" (brighter, 170 pt, 1.5 pt wide), "Still edge" (the
-  whole edge a little brighter, holding still) or "Off" (the faint edge only). A line holds still
+  "Subtle line" (the default, 1 pt wide), "Clear line" (brighter, 170 pt, 1.5 pt wide), "Still
+  edge" (the whole edge a little brighter, holding still) or "Off" (the hairline only). The line
+  is the hairline's colour (`p.hairline`), drawn over it. A line holds still
   as that brighter edge where motion isn't wanted: Reduce motion (read as the app starts). It
   goes round whichever app is in front (2026-11-14: until then it held still while Koyo wasn't,
   which read as a chat that had stopped). Nothing is drawn for it once nothing works. Only the composer has it; a
-  subagent's bar and the other glass keep the faint edge. It's laid over the composer by the tab,
-  not drawn in it, and draws where the composer last said its glass is.
+  subagent's bar and the other floating cards keep the plain hairline. It's laid over the
+  composer by the tab, not drawn in it, and draws where the composer last said its card is
+  (`Placement`).
 - **Empty chat.** The composer sits centred with the worktree's name above it ("Chat in
   koyo / claude-chat-agent-sdk") and moves to the bottom on the first send.
 - **Width and text size.** The timeline, the composer and a subagent's bar share one column, as
@@ -1479,7 +1482,8 @@ Layout, top to bottom inside the pane's card:
   the effort it was on or the nearest below, else the least it has; Fast if it can; Auto if it can
   (else Ask).
 - **Effort** (the chip, or `/effort`): the same dropdown holding the system's slider over the
-  efforts of the chat's model, as in Settings, with its Liquid Glass thumb. ←/→ move it, Enter or
+  efforts of the chat's model, as in Settings, with the thumb `AppKit` gives it (Liquid Glass
+  while held, on macOS 26). ←/→ move it, Enter or
   Esc closes. A move goes to the host as it's made. A chat shows what it's set to, or else
   Settings › Chat's "Effort" (Extra high unless changed), fitted to its model the same way, and
   takes that with its next message, so what shows is what runs.
@@ -1490,7 +1494,7 @@ Layout, top to bottom inside the pane's card:
 - **Floating prompts.** Each prompt heads a section of the chat: it and all that follows, up to
   the next. Nothing floats while a person reads down a chat, at its end or after a jump. As they
   scroll up in a section whose prompt has gone up past the top, that prompt comes down from above
-  the top as far as they scroll, until it's in place, on glass where its bubble would be, 8 px from
+  the top as far as they scroll, until it's in place, on a floating card where its bubble would be, 8 px from
   the top; scrolling down takes it back up as far, out of sight. It's cut to 3 lines if it's
   longer, as a bubble is to 8, by the same guess; "Show more" opens it in place, scrolling within
   itself past the room the chat has, the timeline staying where it is, and "Show less" closes it.
@@ -1673,7 +1677,7 @@ section and a terminal pane), and changed where 199 of its past sessions showed 
   `script/daemon-version`.
 - **M3 App client.** `koyo-agent`, the shared daemon start and stop, the chat model, the tab
   restored from its thread id.
-- **M4 Chat tab.** Timeline, streaming markdown, work rows and folds, the glass composer.
+- **M4 Chat tab.** Timeline, streaming markdown, work rows and folds, the floating composer.
 - **M5 The agent's asks.** Approvals, questions, plans, the model and effort menus, permission and plan
   controls, `@` and `/`, images, queue, stop.
 - **M6 Koyo-wide.** Tab and sidebar status, notifications, the chat settings page, keys,

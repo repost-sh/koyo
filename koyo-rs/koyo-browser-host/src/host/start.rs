@@ -92,7 +92,7 @@ fn initialize(args: &Args, root: &Root) -> Result<(), String> {
         persist_session_cookies: 1,
         log_file: path(profiles.join("host.log")),
         log_severity: cef::LogSeverity::WARNING,
-        background_color: 0xFFFF_FFFF,
+        background_color: crate::native::PAGE_BASE,
         keychain_service_name: "Koyo Browser Engine".into(),
         main_bundle_path: crate::own_bundle().unwrap_or_default().as_str().into(),
         external_message_pump: i32::from(engine.is_some()),

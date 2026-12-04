@@ -20,6 +20,7 @@
 )]
 
 mod agents;
+mod canvas;
 mod extensions;
 mod leaving;
 mod location;
@@ -29,7 +30,6 @@ mod popups;
 mod saves;
 mod sight;
 mod support;
-mod tone;
 
 use koyo_browser_ipc::client::Connection;
 use koyo_browser_ipc::{AppRequest, HostEvent, Viewport};

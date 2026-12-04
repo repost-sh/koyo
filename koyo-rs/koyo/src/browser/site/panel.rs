@@ -36,13 +36,10 @@ const EXTENSION: f32 = 26.;
 const EXTENSION_GAP: f32 = 4.;
 const PER_LINE: usize = 7;
 
-/// The popover's colours. It lies over the sidebar and the page both, so it's its own glass,
-/// dark or light with the theme and thicker than a menu's: what's behind tints it, as in Arc,
-/// and what's on it still reads over a white page.
+/// The popover's colours, over the floating card a menu's window is, dark or light with the
+/// theme.
 #[derive(Clone, Copy)]
 pub(in crate::browser) struct Tones {
-    /// The glass itself.
-    pub(in crate::browser) glass: Hsla,
     /// An action's button, and its edge.
     pub(in crate::browser) button: Hsla,
     pub(in crate::browser) edge: Hsla,
@@ -60,7 +57,6 @@ impl Tones {
     pub(in crate::browser) fn of(p: Palette) -> Tones {
         if p.text.l > 0.5 {
             Tones {
-                glass: theme::gray(0.2, 0.62),
                 button: theme::gray(0.05, 0.62),
                 edge: theme::gray(1., 0.1),
                 hover: theme::gray(1., 0.1),
@@ -72,7 +68,6 @@ impl Tones {
             }
         } else {
             Tones {
-                glass: theme::gray(0.96, 0.74),
                 button: theme::gray(1., 0.85),
                 edge: theme::gray(0., 0.1),
                 hover: theme::gray(0., 0.06),
@@ -392,10 +387,6 @@ impl MenuBody for SitePanel {
     fn extent(&self, _: &Window, cx: &App) -> Size<Pixels> {
         let extensions = (self.page.upgrade()).and_then(|page| page.read(cx).extension_count(cx));
         size(px(WIDTH), px(height(self.settings(cx).len(), extensions)))
-    }
-
-    fn backdrop(&self, cx: &App) -> Option<Hsla> {
-        Some(Tones::of(theme::palette(cx)).glass)
     }
 
     fn callout(&self) -> bool {

@@ -451,8 +451,8 @@ impl Render for CompletionMenu {
                 lsp_types::Documentation::MarkupContent(markup) => markup.value,
             });
 
-        let rows: BoxBuilder = Box::new(move |backdrop, _, cx| {
-            framed("completion-menu", backdrop, cx)
+        let rows: BoxBuilder = Box::new(move |_, cx| {
+            framed("completion-menu", cx)
                 .occlude()
                 .test_support()
                 .text_sm()
@@ -466,8 +466,8 @@ impl Render for CompletionMenu {
         });
         let mut boxes = vec![rows];
         if let Some(documentation) = documentation {
-            boxes.push(Box::new(move |backdrop, window, cx| {
-                framed("completion-docs", backdrop, cx)
+            boxes.push(Box::new(move |window, cx| {
+                framed("completion-docs", cx)
                     .occlude()
                     .w(max_width)
                     .child(

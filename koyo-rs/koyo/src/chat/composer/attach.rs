@@ -189,7 +189,7 @@ impl ChatComposer {
     }
 
     /// `surface`, which takes files let go over it. It's the surface rather than what holds it, as
-    /// what's on the glass blocks the pointer from what's behind.
+    /// what's on the card blocks the pointer from what's behind.
     pub(super) fn takes_drops(surface: Div, p: Palette, cx: &Context<Self>) -> Div {
         surface
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.selected))

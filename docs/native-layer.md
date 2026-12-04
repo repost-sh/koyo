@@ -63,7 +63,7 @@ figures could not be reproduced by any grep tried. The figures below can.
 | 4. Windows and panels | 0 | 15 | 22 |
 | 5. Geometry | 0 | 12 | 7 |
 | 6. Native views' lifecycle | 1 | 9 | 12 |
-| Native views in GPUI's window that are not pages (sliders, switches, glass) | 0 | 12 | 0 |
+| Native views in GPUI's window that are not pages (sliders, switches, glass until 2026-12-04) | 0 | 12 | 0 |
 | Not the seam | 52 | 21 | 16 |
 | Total | 85 | 95 | 65 |
 
@@ -71,7 +71,9 @@ figures could not be reproduced by any grep tried. The figures below can.
   33 are the seam's. All 32 keyboard and mouse sites are in `gpui-fast-macos` (`window.rs`,
   `fast/composition.rs`, `responders.rs`). Of those 32, 18 decide something, 11 are hooks, and
   3 are neither. `gpui-fast-apple`'s 39 sites are the renderer's and not the seam's.
-  `gpui-component` has one seam hook, `PopoverBackdrop`.
+  `gpui-component` had one seam hook, `PopoverBackdrop`, gone since 2026-12-04 with the
+  editor cards' blur (solid card surfaces in place of native glass on floating surfaces,
+  **[asked]**).
 - **App.** 35 files touch `AppKit`, CoreGraphics or the ObjC runtime. 13 are seam files, 9 put
   a native view in a GPUI window, 13 are not the seam.
 - **Host.** 65 touchpoints in 9 files. It patches two classes for the whole process: CEF's
@@ -168,7 +170,7 @@ struct WindowSeam {
     kind: WindowKind,                            // Main, Float { kind, parent }, Holder(PageId), Chromium, System
     keyboard: Keyboard,                          // today's Held: surface, key, dialog, menus, tabs
     presses: HashMap<Button, Press>,             // who took each button's press, and its label
-    natives: Vec<Native>,                        // each native view in it: Page, Control, Glass
+    natives: Vec<Native>,                        // each native view in it: Page, Control
     keys_down: HashMap<KeyCode, Went>,           // where each key's last key-down went, for its key-up
 }
 
@@ -191,7 +193,7 @@ have a fake for the pure tier and the real one for the rig (section 9).
 | Keyboard | The holder per window. The one mover of the first responder. Every key's route (section 4.1) | `koyo/src/keyboard/*`, `gpui_first` and `Offers` from the fork, `unhandled_key` from the host | What the person asked for (⌘L, ⌃⇥, a tab shown): the shell still says it, through `seam::keyboard::set` |
 | Presses | Whose each button's press is. Which presses are over (section 4.2) | `hooks::pressed`, `CLICKED`, the fork's `lost_releases` rule | The mechanics of routing an event to a view, which need the fork's private state |
 | Menus | The gate. The patches on `NSMenu` and `NSPopUpButtonCell`. The debug net | `koyo/src/native/menus*` | Building a menu's rows |
-| Windows and panels | The registry of windows by kind. Space, level, parent, `hidesOnDeactivate`. Every move of the key window. The holders. The `NSApp` patches | `native/window.rs` (`float_on_its_space`, `show`), `window_glass::borderless`, `keyboard/appkit.rs` (`make_key`, `closing`), host `native/holder.rs`, host `embedded/nsapp.rs` | Opening a GPUI window, which is GPUI's. A window's look (glass, callout mask) |
+| Windows and panels | The registry of windows by kind. Space, level, parent, `hidesOnDeactivate`. Every move of the key window. The holders. The `NSApp` patches | `native/window.rs` (`float_on_its_space`, `show`, `borderless`), `keyboard/appkit.rs` (`make_key`, `closing`), host `native/holder.rs`, host `embedded/nsapp.rs` | Opening a GPUI window, which is GPUI's. A window's look (what GPUI draws in it) |
 | Geometry | One function from a pane's bounds to a native frame. Every `setFrame:` on a native view or holder. Presenting in the transaction | `surface::on_whole_points`, `Surface::place`, `NativePage::place`, host `native::place`'s frames, `draw_in_transaction`, `fit` | Layout, which is GPUI's |
 | Lifecycle | Each page's state (asleep, parked, shown, closed) and the only `addSubview:` and `removeFromSuperview` on a native view | `native/surface.rs` (`new`, `remove`, `keep`), host `native.rs` (`place`, `release`, `settle`, `closed`) | Making the browser and its views, which is CEF's |
 
@@ -552,7 +554,7 @@ marks allowed, which is the number that matters.
 
 ### 6.2 The other crates
 
-- `gpui-component` keeps `PopoverBackdrop`, its one seam hook.
+- `gpui-component` has no seam hook: `PopoverBackdrop` went on 2026-12-04.
 - `gpui-fast-apple` has no seam patch and gets none.
 - gpui-fast's core is not vendored and stays so (section 4.2).
 - The browser host keeps CEF's side: making the browser and its views, the handlers, the
@@ -685,7 +687,7 @@ out of a window first moves the keyboard off them (K4) inside the same call, so 
 callbacks through the host (`Views::Leaving`, `Views::Arrived`) goes. L1 refuses a second
 container for a page in one frame, which is the one mechanism found that could show a page's
 views in the wrong place. The fork reorders a window's native views in place, never taking
-one out, so a change of composition leaves the keyboard where it was (finding 6). Hosted controls and glass are
+one out, so a change of composition leaves the keyboard where it was (finding 6). Hosted controls are
 registered as natives that take no keys, with `refusesFirstResponder` set (K5).
 
 ## 8. What happens to `69581c0a3`

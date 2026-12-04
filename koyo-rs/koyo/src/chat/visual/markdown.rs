@@ -6,8 +6,7 @@
 //! as far down as it went), the next prompt pushing a floating one up, a floating prompt opened
 //! and gone to, the same places with the setting off and Settings › Chat, and a picture clicked
 //! open in the viewer and closed with Esc. What each picture should show is checked before it's
-//! saved. Glass is drawn as its fallback fill, as a picture leaves the native glass out, and
-//! native controls, a switch among them, aren't in it either.
+//! saved. Native controls, a switch among them, aren't in a picture.
 //!
 //! ```sh
 //! mkdir -p .artifacts/c/tmp &&
@@ -74,7 +73,6 @@ const PROMPTS: [&str; 3] = [
 ];
 
 pub(super) fn draw() -> Result<Vec<String>> {
-    crate::visual::draw_glass_as_fill();
     let mut check = Check {
         drawn: Drawn::open_on_checkout(OUT, &[])?,
         saved: Vec::new(),

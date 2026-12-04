@@ -3,8 +3,8 @@ use crate::metal_atlas::MetalAtlas;
 use anyhow::{Context as _, Result};
 use block2::RcBlock;
 use gpui::{
-    AtlasTextureId, Background, Bounds, ContentMask, Corners, DevicePixels, Edges, Hsla,
-    PaintSurface, Path, Point, PrimitiveBatch, Quad, ScaledPixels, Scene, Size, point, size,
+    AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, PaintSurface, Path, Point,
+    PrimitiveBatch, ScaledPixels, Scene, Size, point, size,
 };
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 use image::RgbaImage;
@@ -759,7 +759,6 @@ impl MetalRenderer {
         // Koyo: what the frame's own scene asks of pictures is noted as its surfaces are drawn,
         // not what a layer's content, drawn into its tiles above, would.
         self.pictures.asked.clear();
-        self.pictures.panes.clear();
         let command_buffer = self.draw_primitives_to_texture(
             scene,
             &instance_bindings,
@@ -1619,15 +1618,11 @@ impl MetalRenderer {
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
         let image_buffer = &surface.image_buffer;
-        // Koyo: a surface a picture is taken into draws nothing, the frame is drawn into it;
-        // nor does a pane, which only a picture shows. Both are noted for `take_pictures`.
+        // Koyo: a surface a picture is taken into draws nothing, the frame is drawn into it. It's
+        // noted for `take_pictures`.
         let picture = match surface_mark(image_buffer) {
             Some(Mark::Capture(request)) => {
                 self.pictures.asked.push((surface.clone(), request));
-                return;
-            }
-            Some(Mark::Pane(pane)) => {
-                self.pictures.panes.push((surface.clone(), pane));
                 return;
             }
             Some(Mark::Picture(picture)) => Some(picture),
@@ -1809,8 +1804,6 @@ enum Mark {
     Picture([f32; 2]),
     /// A picture is taken into it, for this request (`set_surface_capture`).
     Capture(u32),
-    /// It stands for a native view in a picture (`set_surface_pane`).
-    Pane(SurfacePane),
     /// It stands for a chat's backdrop, a texture of the app's own (`set_surface_backdrop`).
     Backdrop(Backdrop),
 }
@@ -1821,12 +1814,6 @@ impl Mark {
         match self {
             Mark::Picture(size) => iter::once(0).chain(size.map(f32::to_bits)).collect(),
             Mark::Capture(request) => vec![1, request],
-            Mark::Pane(SurfacePane { radius, fill, edge }) => {
-                let said = [
-                    radius, fill.h, fill.s, fill.l, fill.a, edge.h, edge.s, edge.l, edge.a,
-                ];
-                iter::once(2).chain(said.map(f32::to_bits)).collect()
-            }
             Mark::Backdrop(backdrop) => {
                 let [start, end] = backdrop.fade.unwrap_or([f32::NAN; 2]);
                 let id = backdrop.texture;
@@ -1837,7 +1824,7 @@ impl Mark {
                     start,
                     end,
                 ];
-                [3, id as u32, (id >> 32) as u32]
+                [2, id as u32, (id >> 32) as u32]
                     .into_iter()
                     .chain(said.map(f32::to_bits))
                     .collect()
@@ -1848,23 +1835,10 @@ impl Mark {
     /// The mark whose words, as `words` wrote them, `word` gives by their place.
     fn read(word: impl Fn(usize) -> Option<u32>) -> Option<Mark> {
         let part = |at: usize| word(at).map(f32::from_bits);
-        let colour = |at: usize| {
-            Some(Hsla {
-                h: part(at)?,
-                s: part(at + 1)?,
-                l: part(at + 2)?,
-                a: part(at + 3)?,
-            })
-        };
         match word(0)? {
             0 => Some(Mark::Picture([part(1)?, part(2)?])),
             1 => Some(Mark::Capture(word(1)?)),
-            2 => Some(Mark::Pane(SurfacePane {
-                radius: part(1)?,
-                fill: colour(2)?,
-                edge: colour(6)?,
-            })),
-            3 => {
+            2 => {
                 let (start, end) = (part(6)?, part(7)?);
                 Some(Mark::Backdrop(Backdrop {
                     texture: u64::from(word(1)?) | (u64::from(word(2)?) << 32),
@@ -1932,27 +1906,9 @@ const PICTURE_EVERY: Duration = Duration::from_millis(250);
 /// root view, whose renderer takes the picture; the renderer of each layer over it
 /// ([`MetalRenderer::draws_over`]) then draws its own part of the frame over that picture, so
 /// the picture is of all GPUI draws there. The native views between the layers are in no
-/// frame: in the picture a pane stands for one ([`set_surface_pane`]).
+/// frame, so not in the picture.
 pub fn set_surface_capture(buffer: &CVPixelBuffer, request: u32) {
     mark_surface(buffer, Mark::Capture(request));
-}
-
-/// Koyo: how a pane shows in a picture (`set_surface_pane`): how round its corners are, in the
-/// frame's pixels, its fill, and the line just inside its edge.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SurfacePane {
-    pub radius: f32,
-    pub fill: Hsla,
-    pub edge: Hsla,
-}
-
-/// Koyo: marks `buffer`, a BGRA one of any size, as a pane: what stands, in a picture
-/// (`set_surface_capture`), for a native view the window shows between its layers, glass say,
-/// which no frame holds. Painted in a scene, it draws nothing. Painted on a layer over the
-/// window's lowest, it's filled in a picture as `pane` says, over its bounds as far as its
-/// content mask shows them, under what that layer draws.
-pub fn set_surface_pane(buffer: &CVPixelBuffer, pane: SurfacePane) {
-    mark_surface(buffer, Mark::Pane(pane));
 }
 
 /// Koyo: the compressed formats a texture of the app's may be in (`register_texture`): ASTC in
@@ -2073,10 +2029,9 @@ pub fn set_surface_backdrop(buffer: &CVPixelBuffer, backdrop: Backdrop) {
 /// Koyo: what a renderer keeps of the pictures taken of its frames.
 #[derive(Default)]
 struct Pictures {
-    /// The surfaces the scene being drawn has pictures taken into, with their requests, and
-    /// its panes: noted as its surfaces are drawn.
+    /// The surfaces the scene being drawn has pictures taken into, with their requests: noted
+    /// as its surfaces are drawn.
     asked: Vec<(PaintSurface, u32)>,
-    panes: Vec<(PaintSurface, SurfacePane)>,
     /// The request the last picture answered, and when: the lowest layer's.
     last: Option<(u32, Instant)>,
     /// For the renderer of a layer over the window's lowest (`draws_over`), how many pictures
@@ -2209,7 +2164,7 @@ impl MetalRenderer {
 
     /// Koyo: copies the part of `frame` at `part` out, with smaller copies of it to shrink it
     /// from, and draws it shrunk over all of `into`'s own surface: in place of what was there,
-    /// or, `over` it, blended into it, the scene's panes filled under it. Whether it was drawn:
+    /// or, `over` it, blended into it. Whether it was drawn:
     /// not if none of the part is in the frame.
     fn shrink(
         &mut self,
@@ -2280,13 +2235,6 @@ impl MetalRenderer {
                 }
             };
         let copied = [extent.width as f32, extent.height as f32];
-        if over {
-            let scale = [
-                size.width.0 as f32 / copied[0],
-                size.height.0 as f32 / copied[1],
-            ];
-            self.fill_panes([left, top], scale, size, &command_encoder);
-        }
         // The copy, all of it, over the whole picture: drawn as a page's frame is, which
         // samples the smaller copies as it shrinks.
         let whole = Bounds {
@@ -2320,84 +2268,6 @@ impl MetalRenderer {
         command_encoder.endEncoding();
         self.page_surfaces_in_flight.push((into.clone(), picture));
         true
-    }
-
-    /// Koyo: fills the scene's panes (`set_surface_pane`) in a picture `size` large that
-    /// `command_encoder` draws into: each where it lies in the part of the frame the picture
-    /// is of, which starts at `origin` and is `scale` as large in the picture, its edge a
-    /// pixel of the picture wide so it shows at that size.
-    fn fill_panes(
-        &self,
-        origin: [f32; 2],
-        scale: [f32; 2],
-        size: Size<DevicePixels>,
-        command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-    ) {
-        if self.pictures.panes.is_empty() {
-            return;
-        }
-        command_encoder.setRenderPipelineState(&self.quads_pipeline_state);
-        // SAFETY: the unit vertices and the copied size match the quad shaders' layouts and
-        // slots; Metal retains the buffer and copies the bytes.
-        unsafe {
-            command_encoder.setVertexBuffer_offset_atIndex(
-                Some(&self.unit_vertices),
-                0,
-                QuadInputIndex::Vertices as usize,
-            );
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&size).cast(),
-                mem::size_of_val(&size),
-                QuadInputIndex::ViewportSize as usize,
-            );
-        }
-        let shrunk = |bounds: Bounds<ScaledPixels>| Bounds {
-            origin: point(
-                ScaledPixels((bounds.origin.x.0 - origin[0]) * scale[0]),
-                ScaledPixels((bounds.origin.y.0 - origin[1]) * scale[1]),
-            ),
-            size: gpui::size(
-                ScaledPixels(bounds.size.width.0 * scale[0]),
-                ScaledPixels(bounds.size.height.0 * scale[1]),
-            ),
-        };
-        for (surface, pane) in &self.pictures.panes {
-            let bounds = shrunk(surface.bounds);
-            let radius = (pane.radius * scale[0])
-                .min(bounds.size.width.0 / 2.)
-                .min(bounds.size.height.0 / 2.);
-            let quad = Quad {
-                bounds,
-                content_mask: ContentMask {
-                    bounds: shrunk(surface.content_mask.bounds),
-                },
-                background: pane.fill.into(),
-                border_color: pane.edge,
-                corner_radii: Corners::all(ScaledPixels(radius)),
-                border_widths: Edges::all(ScaledPixels(1.)),
-                ..Quad::default()
-            };
-            // SAFETY: one `Quad`, laid out as the quad shaders read their instances at this
-            // slot, which Metal copies before the calls return. Six unit vertices draw it.
-            unsafe {
-                command_encoder.setVertexBytes_length_atIndex(
-                    ptr::NonNull::from(&quad).cast(),
-                    mem::size_of_val(&quad),
-                    QuadInputIndex::Quads as usize,
-                );
-                command_encoder.setFragmentBytes_length_atIndex(
-                    ptr::NonNull::from(&quad).cast(),
-                    mem::size_of_val(&quad),
-                    QuadInputIndex::Quads as usize,
-                );
-                command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(
-                    MTLPrimitiveType::Triangle,
-                    0,
-                    6,
-                    1,
-                );
-            }
-        }
     }
 
     /// Koyo: a texture `extent` in size to copy a part of a frame into, with room for the

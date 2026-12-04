@@ -5,6 +5,13 @@ Read-only inventory of `koyo-rs/koyo/src` for `docs/native-layer.md`, taken 2026
 start with `vendor/` or `koyo-browser-host/` (relative to `koyo-rs/`). Nothing was built or run.
 Every fact is `[read]` from source unless it carries `[inferred]`.
 
+Since 2026-12-04, when the owner asked for solid card surfaces in place of native glass on
+floating surfaces **[asked]**, these are gone: `native/liquid.rs` (Liquid Glass),
+`native/glass.rs` (the editor cards' `NSVisualEffectView`), `native/window_glass.rs` (its
+`borderless` became `native::window::borderless`), `native::window::callout` and its effect
+view mask, and `Surface::mark`. Their rows below are marked; the counts are still the
+snapshot's.
+
 Concerns: (1) keyboard and first responder, (2) mouse press ownership and capture, (3) menus,
 (4) windows and panels (Space, level, key window, parent and child, `hidesOnDeactivate`,
 collection behaviour, ordering, style mask), (5) geometry (frames, whole points, transactions,
@@ -58,7 +65,7 @@ name is from the command in section 2.
 | --- | --- | --- | --- |
 | `src/native/window.rs:22-62` | `fit` | Sets `layerContentsPlacement` to the kept corner, then (deferred) `setFrame:display:` for the new content size and `layer.display` so the frame presents in the resize's transaction. | 5 |
 | `src/native/window.rs:71-90` | `draw_in_transaction` (not in tests) | Deferred `layer.display` on GPUI's view so GPUI's frame presents in the transaction a native view's move commits in; a thread-local flag folds repeated asks into one draw. | 5 |
-| `src/native/window.rs:99-181` | `callout`, `effect_view` | Deferred: clears Titled, closable, miniaturizable, resizable and full-size-content from `styleMask`, clear background, `setOpaque(false)`, draws an `NSImage` mask with `NSBezierPath` and sets it on the window's `NSVisualEffectView`, `invalidateShadow`. | 4 |
+| `src/native/window.rs:99-181` | `callout`, `effect_view` | **Gone 2026-12-04** (solid floating surfaces, no native glass): replaced by `borderless`. Deferred: clears Titled, closable, miniaturizable, resizable and full-size-content from `styleMask`, clear background, `setOpaque(false)`, draws an `NSImage` mask with `NSBezierPath` and sets it on the window's `NSVisualEffectView`, `invalidateShadow`. | 4 |
 | `src/native/window.rs:188-206` | `refresh_edge` | `invalidateShadow` at 100, 400 and 1000 ms. | 0 |
 | `src/native/window.rs:209-213` | `show` | `orderFront:` without making the window key. | 4 |
 | `src/native/window.rs:219-226` | `float_on_its_space` | `setCollectionBehavior(Managed + FullScreenAuxiliary)` and `setHidesOnDeactivate(true)`. | 4 |
@@ -69,14 +76,14 @@ name is from the command in section 2.
 | Site | Function | What it does | Concern |
 | --- | --- | --- | --- |
 | `src/native/surface.rs:53-81` | `Surface::new` | GPUI's `enable_window_composition` and `create_native_surface`; the container `NSView` from the platform handle; `addSubview:` of the view. | 6 |
-| `src/native/surface.rs:86-94` | `Surface::mark` | `gpui_apple::set_surface_pane` on a 1-pixel buffer painted as a GPUI surface, so a capture of the window fills the native view's place. | 5 |
+| `src/native/surface.rs:86-94` | `Surface::mark` | **Gone 2026-12-04** (solid floating surfaces, no native glass): `gpui_apple::set_surface_pane` on a 1-pixel buffer painted as a GPUI surface, so a capture of the window fills the native view's place. | 5 |
 | `src/native/surface.rs:106-144` | `Surface::place` | Surface `set_bounds` in device pixels, visibility, then the view's `setFrame:` inside it; nothing is told when nothing changed. | 5 |
 | `src/native/surface.rs:150-172` | `Surface::round` | Layer `cornerRadius`, `maskedCorners`, `masksToBounds`. | 5 |
 | `src/native/surface.rs:175-182` | `Surface::show` | Surface `set_visible`. | 6 |
 | `src/native/surface.rs:186-204` | `Surface::remove` | `removeFromSuperview` at once; `remove_surface` deferred to when the window is free. | 6 |
 | `src/native/surface.rs:208-220` | `marker` | `CVPixelBufferCreate`, 1 by 1. | 0 |
 | `src/native/surface.rs:230-246` | `on_whole_points` | Pure: edges at the clip go outwards to whole points, edges inside it to the nearest. | 5 |
-| `src/native/surface.rs:249-274` | `Hosted`, `Kept`, `keep` | Keyed GPUI state holding a native view; on release `into_surface().remove()`. | 6 |
+| `src/browser/native/mod.rs` | `Kept`, `keep` | Keyed GPUI state holding a page's native view; on release the host lets go of its container and its surface is removed. Moved from `native/surface.rs`, generic over `Hosted`, on 2026-12-04, the page being the one view left. | 6 |
 
 ### native/host.rs (6), native/target.rs (12)
 
@@ -90,12 +97,12 @@ name is from the command in section 2.
 
 | Site | Function | What it does | Concern |
 | --- | --- | --- | --- |
-| `src/native/liquid.rs:116-158` | `glass` | `surface::keep` of an `NSGlassEffectView` holder, placed from a paint-time `canvas`, not prepaint, so it stays under GPUI's overlays. | 0* |
-| `src/native/liquid.rs:188-230` | `has_glass`, `new_glass`, `appear`, `glass_in` | `NSGlassEffectView`, private `set_adaptiveAppearance:`, appearance, `addSubview:`. | 0* |
-| `src/native/liquid.rs:239-313` | `Native::new`, `mark`, `place`, `end_at` | Holder `NSView` and glass in a `Surface`; style, tint, corner radius; `removeFromSuperview` of the old glass on a theme flip. | 0* |
-| `src/native/glass.rs:20-99` | `init`, `Glass`, `pane`, `Native` | `NSVisualEffectView` (menu material) in a `Surface` behind gpui-component's popovers (`set_popover_backdrop`). | 0* |
-| `src/native/window_glass.rs:29-64` | `fill` | `NSGlassEffectView` added under GPUI's view in a floating window's content view (`addSubview:positioned:relativeTo:`). | 0* |
-| `src/native/window_glass.rs:73-79` | `borderless` | Deferred `setStyleMask(Borderless + NonactivatingPanel)` and `setHasShadow(true)` on the tab switcher's panel. | 4 |
+| `src/native/liquid.rs:116-158` | `glass` | **Gone 2026-12-04** (solid floating surfaces, no native glass): `surface::keep` of an `NSGlassEffectView` holder, placed from a paint-time `canvas`, not prepaint, so it stays under GPUI's overlays. | 0* |
+| `src/native/liquid.rs:188-230` | `has_glass`, `new_glass`, `appear`, `glass_in` | **Gone 2026-12-04** (solid floating surfaces, no native glass): `NSGlassEffectView`, private `set_adaptiveAppearance:`, appearance, `addSubview:`. | 0* |
+| `src/native/liquid.rs:239-313` | `Native::new`, `mark`, `place`, `end_at` | **Gone 2026-12-04** (solid floating surfaces, no native glass): Holder `NSView` and glass in a `Surface`; style, tint, corner radius; `removeFromSuperview` of the old glass on a theme flip. | 0* |
+| `src/native/glass.rs:20-99` | `init`, `Glass`, `pane`, `Native` | **Gone 2026-12-04** (solid floating surfaces, no native glass): `NSVisualEffectView` (menu material) in a `Surface` behind gpui-component's popovers (`set_popover_backdrop`). | 0* |
+| `src/native/window_glass.rs:29-64` | `fill` | **Gone 2026-12-04** (solid floating surfaces, no native glass): `NSGlassEffectView` added under GPUI's view in a floating window's content view (`addSubview:positioned:relativeTo:`). | 0* |
+| `src/native/window_glass.rs:73-79` | `borderless` | Deferred `setStyleMask(Borderless + NonactivatingPanel)` and `setHasShadow(true)` on the tab switcher's panel. Since 2026-12-04 `native::window::borderless`, for the switcher's panel and callout menus. | 4 |
 | `src/native/traffic_lights.rs:21-54` | `fade` | `standardWindowButton` alpha and `setHidden`, left alone in full screen. | 0 |
 | `src/native/slider.rs:9-30` | `over_stops`, `stop`, `show_stop` | Builds and reads an `NSSlider` with tick marks. | 0* |
 | `src/native/switch.rs:6-20` | `is_on`, `show` | Reads and sets an `NSSwitch`. | 0* |
@@ -162,7 +169,7 @@ name is from the command in section 2.
 | `src/viewer/picture.rs:12-353` | image decode | ImageIO `CGImageSource`. | 0 |
 | `src/settings_view/native_visual.rs:45-414` | `run` and helpers | Visual check (feature `visual-check`): opens the shell, `cx.activate(true)`, finds `NSSlider` and `NSSwitch` views, `sendAction:to:`. | 0 |
 | `src/shell/switcher/visual.rs:96-98` | panel check | Visual check (feature `visual-check`): `setHidesOnDeactivate(false)` on the switcher's panel. | 0 |
-| `src/shell/switcher/visual.rs:225-324` | `present`, `seen`, `made`, `native` | Visual check: `displayLayer:`, `isVisible`, `isKeyWindow`, `styleMask`, glass presence. | 0 |
+| `src/shell/switcher/visual.rs:225-324` | `present`, `seen`, `made`, `native` | Visual check: `displayLayer:`, `isVisible`, `isKeyWindow`, `styleMask`, glass presence (no glass check since 2026-12-04). | 0 |
 
 ### 1b. Seam code with no direct AppKit call
 
@@ -175,7 +182,7 @@ These call the modules above, or decide seam behaviour in GPUI terms. They are n
 | src/popup.rs:200, 343, 365 | `native::window::show`, `fit`, `refresh_edge`. | 4 |
 | src/popup.rs:256-277 | `listener` and `pressed`: a GPUI capture-phase press anywhere in the parent closes its floating windows. | 2 |
 | src/popup.rs:307-326 | `settle`: 80 ms after an activation change, closes a popup when neither it nor its parent `is_window_active`. | 4 |
-| src/browser/page.rs:125-126, 204-225 | `place_native` in prepaint: `surface::keep` of a `NativePage` and `place`, so GPUI's hit map has the page where it is this frame. | 6 |
+| src/browser/page.rs:125-126, 204-225 | `place_native` in prepaint: `native::keep` of a `NativePage` and `place`, so GPUI's hit map has the page where it is this frame. | 6 |
 | src/browser/page.rs:155-168 | Capture-phase mouse move during an active drag while a page `resizing()`: `draw_in_transaction`. | 5 |
 | src/browser/page.rs:230-237 | Capture-phase `MouseDownEvent` inside the page's bounds: `BrowserView::pressed_at`. | 2 |
 | src/browser/input.rs:23-45 | `pressed_at` (focus, `person_acts`, `resolve_menu`) and `typed` (`person_acts`). | 2 |
@@ -185,9 +192,9 @@ These call the modules above, or decide seam behaviour in GPUI terms. They are n
 | src/browser/dock.rs:141, 354 | ⌥⌘I out of DevTools: `keyboard::set`; docked tools' size rounded to whole points. | 1 |
 | src/shell.rs:139-146, 165 | Window activation observer: `keyboard::follow_focus` and `key_state`; GPUI's focus into the shell's root: `follow_focus`. | 1 |
 | src/shell/keys.rs:97-103, 250-278, 285 | `focus_pane`, the tab shown, `keys_follow_settings` (each frame): `keyboard::set`, `tab_shown`, `key_state`. | 1 |
-| src/shell/switcher.rs:139, 210 | `window_glass::fill` on the panel; `popup::show`. | 4 |
+| src/shell/switcher.rs:139, 210 | `window_glass::fill` on the panel (since 2026-12-04 `native::window::borderless`); `popup::show`. | 4 |
 | src/shell/rails.rs:144 | `traffic_lights::fade`. | 0 |
-| src/menu/view.rs:58 | `native::window::callout` as a menu window's size changes. | 4 |
+| src/menu/view.rs:58 | `native::window::callout` as a menu window's size changes (since 2026-12-04 `native::window::borderless` once, in `menu.rs`). | 4 |
 | src/agent_desktop/mod.rs:247 | `native::menus::desk_host(Some(pid))`. | 3 |
 | src/control/exec/app.rs:84-85 | `app_focus` tool: `cx.activate(true)` and `activate_window()`. | 4 |
 | src/control/auth.rs:181, src/chat/tabs.rs:34 | `activate_window()`; `cx.activate(true)` on a notification click. | 4 |
@@ -433,7 +440,7 @@ No state but `draw_in_transaction`'s `ASKED` flag.
 | --- | --- |
 | `pub fn fit(window: &Window, extent: Size<Pixels>, corner: Corner, cx: &mut App) -> bool` | popup.rs:343 |
 | `pub fn draw_in_transaction(window: &Window, cx: &mut App)` (not test) | browser/page.rs:165 |
-| `pub fn callout(window: &Window, at: f32, tip: f32, half: f32, radius: f32, cx: &mut App)` | menu/view.rs:58 |
+| `pub fn callout(window: &Window, at: f32, tip: f32, half: f32, radius: f32, cx: &mut App)` (gone 2026-12-04; `pub fn borderless(window: &Window, cx: &mut App)` in its place) | menu/view.rs:58 |
 | `pub fn refresh_edge(window: AnyWindowHandle, cx: &mut App)` | popup.rs:365 |
 | `pub fn show(window: &Window)` | popup.rs:200 |
 | `pub fn float_on_its_space(window: &Window)` | popup.rs:155 |
@@ -449,12 +456,10 @@ what `AppKit` was last told.
 | --- | --- |
 | `Surface::new(window: &Window, view: &NSView) -> Result<Surface, String>` | native/host.rs:131; native/glass.rs:80; native/liquid.rs:247; browser/native/mod.rs:97 |
 | `Surface::place(&self, bounds, clip, window: &Window)` | native/host.rs:69; native/glass.rs:36; native/liquid.rs:302; browser/native/mod.rs:120 |
-| `Surface::mark(&self, bounds, pane: SurfacePane, window: &mut Window)` | native/liquid.rs:266 |
+| `Surface::mark(&self, bounds, pane: SurfacePane, window: &mut Window)` (gone 2026-12-04) | native/liquid.rs:266 |
 | `Surface::round(&self, corners: Corners<bool>, radius: f64)` | browser/native/mod.rs:137 |
 | `Surface::remove(self, cx: &mut App)` | `keep`'s release; native/host.rs:143 |
 | `pub fn on_whole_points(bounds, clip) -> Bounds<Pixels>` | browser/native/mod.rs:119; its own test |
-| `pub trait Hosted { fn into_surface(self) -> Surface }` | implemented by `NativePage`, liquid's and glass's `Native` |
-| `pub fn keep<T: Hosted>(id, window, cx, make) -> Entity<Kept<T>>` | browser/page.rs:214; native/liquid.rs:127; native/glass.rs:44 |
 
 ### native/host.rs
 
@@ -490,7 +495,7 @@ Global `Popups { up: HashMap<Kind, Up>, showing: HashMap<AnyWindowHandle, u64> }
 | API | Owns | Callers |
 | --- | --- | --- |
 | `pub fn start(launch: &Launch, sink: impl Sink) -> io::Result<Connection>` | The host started in Koyo's process. | browser/host/starting.rs:47 |
-| `NativePage { pane, container, surface, size, resized }`; `new(window, pane) -> Result<NativePage, String>`, `place(&self, bounds, clip, window)`, `resizing(&self) -> bool`; `impl Hosted` | A page's container view in a GPUI surface, and the host told where to put the page. | browser/page.rs:162, 214-222 |
+| `NativePage { pane, container, surface, size, resized }`; `new(window, pane) -> Result<NativePage, String>`, `place(&self, bounds, clip, window)`, `resizing(&self) -> bool`; kept by `keep` | A page's container view in a GPUI surface, and the host told where to put the page. | browser/page.rs:162, 214-222 |
 | `PageSurface { view, covered, blank, palette }`, an `Element` | Prepaint lays out, places the native page and inserts the hitbox; paint asks for transaction draws, tells sight, sets the cursor, listens for presses. | `BrowserView::page_element`, page.rs:275 |
 | `PageSurface::place_native` (private, not test) | `surface::keep` and `NativePage::place` in prepaint. | page.rs:125-126 |
 | `BrowserView::pressed_at(&mut self, event: &MouseDownEvent, window, cx)` | Focus into the page, `person_acts(Implicit)`, `resolve_menu`; side buttons step history. | browser/page.rs:234; browser/view/tests.rs:272 |
@@ -623,7 +628,7 @@ which only the log has; tell whether a menu is tracking.
    vendor/gpui-fast-macos/src/window.rs:1266-1272 sets `NSPopUpWindowLevel` and
    `CanJoinAllSpaces + FullScreenAuxiliary` for `WindowKind::PopUp`. Then
    native/window.rs:219-226, called from popup.rs:155 inside the open callback, overwrites it
-   with `Managed + FullScreenAuxiliary` and `hidesOnDeactivate` (`[inferred]`: GPUI makes the platform window before it runs the build callback). native/window_glass.rs:75 adds
+   with `Managed + FullScreenAuxiliary` and `hidesOnDeactivate` (`[inferred]`: GPUI makes the platform window before it runs the build callback). native/window_glass.rs:75 (since 2026-12-04 `native::window::borderless`) adds
    `NonactivatingPanel` to the switcher's panel. The result depends on call order.
 5. The key window has many movers. The keyboard (`Real::make_key` after a floating window
    closes with the keys), the vendored window's four `makeKeyAndOrderFront:`, GPUI opening a
@@ -657,6 +662,7 @@ which only the log has; tell whether a menu is tracking.
     GPUI's hit map has them where they are. Liquid glass is placed in paint
     (native/liquid.rs:136-150), which surface.rs:96-105 says GPUI notes a frame late, at no cost for glass under a bar.
     native/glass.rs places from gpui-component's `PopoverBackdrop::place`, called at a time
-    this crate doesn't show `[inferred: unknown]`.
+    this crate doesn't show `[inferred: unknown]`. Both gone 2026-12-04, so pages and hosted
+    controls, placed in prepaint, are all there is.
 12. "The person just acted here" has three different lengths: 1 s (`CLICK_LASTS`), 5 s
     (`WITHIN`), 5 s (`IMPLICIT_HOLD`). The host's `Typed` adds a fourth rate, twice a second.

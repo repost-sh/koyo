@@ -5,7 +5,7 @@ Written 2026-11-11 on branch `main`. Drafted with Claude. Author of the vision: 
 Koyo keeps several Claude Code logins and makes one of them the Mac's login, the way
 claude-swap (`cswap`) does, so every Claude Code on the Mac follows: Koyo's chats, Koyo's
 terminals, other terminals, the VS Code extension. A button at the left of the sidebar's foot
-opens a glass panel with each account's weekly usage and switches with a click. Auto-switch
+opens a floating panel with each account's weekly usage and switches with a click. Auto-switch
 moves to another account at a threshold the person sets, or when an account hits its limit.
 
 The account logic is a port of claude-swap at commit `0fe22a8` (2026-11-11), not a redesign:
@@ -124,9 +124,11 @@ cswap's engine with its `weekly-first` strategy:
 - **The button:** the 24 px spacer at the left of the sidebar's foot
   (`koyo-rs/koyo/src/shell/sidebar/foot.rs`, `bar`), so the spaces' marks stay centred. It shows the
   active account's weekly usage as a small ring, amber near auto-switch's threshold, red at it.
-- **The panel:** a glass panel anchored to the button, opening away from it
+- **The panel:** a floating panel anchored to the button, opening away from it
   (`menu::Trigger::toggle_panel` with a `MenuBody`, as `chat/composer/context.rs`), and fitting
-  what it holds as that changes. The accounts are grouped by provider, each group headed once
+  what it holds as that changes. It's a menu's window, solid in `Palette::floating()` (on
+  glass until 2026-12-04, when the owner asked for solid card surfaces in place of native glass
+  on floating surfaces **[asked]**). The accounts are grouped by provider, each group headed once
   by its provider's mark: a monochrome vector 14 pt high in the small print's grey, its left
   edge where the emails start, as far from the panel's edge over it as from the first email's
   letters under it (16 pt each; a hovered account's tint stays 4 pt clear of it), counted in

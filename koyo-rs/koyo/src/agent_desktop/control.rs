@@ -2,7 +2,7 @@
 //! device's, for the one desktop that agents share. The bar at the tab's bottom says who has it,
 //! the same bar a page has.
 
-use gpui_kit::{AnyElement, ClickEvent, Context, ElementId, Window};
+use gpui_kit::{AnyElement, ClickEvent, Context};
 
 use super::Desk;
 use super::view::DeskView;
@@ -34,11 +34,7 @@ impl DeskView {
     /// The bar that says who has the desktop while it's contested: an agent using it, with
     /// the person's way to take it; or the person having taken it from an agent, with the
     /// way to give it back.
-    pub(super) fn control_bar(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    pub(super) fn control_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (agent, displaced, using) = {
             let control = &self.desk.read(cx).lease.control;
             let label = |actor: &Actor| actor.label.clone();
@@ -72,7 +68,6 @@ impl DeskView {
             label,
             on_click,
         };
-        let glass = ElementId::Name("agent-desktop-control-glass".into());
-        Some(crate::held::bar(glass, held, None, window, cx))
+        Some(crate::held::bar(held, cx))
     }
 }

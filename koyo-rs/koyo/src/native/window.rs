@@ -1,7 +1,7 @@
 //! A GPUI window's `NSWindow`, for what GPUI doesn't do with it: fitting a window to its content
 //! from the corner it keeps, where GPUI's resize keeps the bottom left, as `AppKit` does; keeping
-//! a floating window to its Space; showing one that opened unseen; and its traffic lights
-//! (`traffic_lights.rs`).
+//! a floating window to its Space; showing one that opened unseen; taking a floating one's frame
+//! off; and its traffic lights (`traffic_lights.rs`).
 
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Pixels, Size, Window};
 use objc2::rc::Retained;
@@ -86,89 +86,24 @@ pub fn draw_in_transaction(window: &Window, cx: &mut App) {
     .detach();
 }
 
-/// Makes `window` a callout: a rounded rectangle with an arrow on its top edge, `tip` high and
-/// twice `half` wide, its point `at` points along from the window's left. The window loses the
-/// frame macOS gives it, whose rounded edge is drawn round the whole rectangle whatever is in
-/// it, and its blur is cut to the callout's shape, so nothing but the callout is there and
-/// macOS draws the shadow round that. Done once the app is free of the update asking for it:
-/// `AppKit` tells GPUI of a window's changes as they happen. Nothing where the window has no
-/// blur of its own, as a test's hasn't.
-pub fn callout(window: &Window, at: f32, tip: f32, half: f32, radius: f32, cx: &mut App) {
-    use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
-    use objc2::{class, msg_send};
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
+/// Takes the frame macOS gives `window`, a floating one being opened, whose rounded edge and rim
+/// are drawn round the whole rectangle whatever is in it: what GPUI draws in it is then all there
+/// is, a callout's arrow or corners rounder than the frame's, and macOS draws the shadow round
+/// that. Done once the app is free of the update asking for it: `AppKit` makes the window's frame
+/// anew, telling GPUI of what changes with it as it happens, which can't be heard mid-update.
+/// Nothing where the window has no `NSWindow`, as a test's hasn't.
+pub fn borderless(window: &Window, cx: &mut App) {
+    use objc2_app_kit::NSWindowStyleMask;
 
     let Some(ns_window) = ns_window(window) else {
         return;
     };
-    let Some(blur) = blur_view(window) else {
-        return;
-    };
-    let (at, tip, half, radius) = (f64::from(at), f64::from(tip), f64::from(half), f64::from(radius));
     cx.spawn(async move |_: &mut AsyncApp| {
-        // SAFETY: AppKit's own, on the main thread: the window's style and colour, an image
-        // its size drawn into while it has the focus, and the effect view, which keeps it.
-        unsafe {
-            let style: usize = msg_send![&*ns_window, styleMask];
-            let bare = style & !(0b1111 | (1 << 15));
-            if bare != style {
-                let _: () = msg_send![&*ns_window, setStyleMask: bare];
-            }
-            let clear: Retained<AnyObject> = msg_send![class!(NSColor), clearColor];
-            let _: () = msg_send![&*ns_window, setBackgroundColor: &*clear];
-            ns_window.setOpaque(false);
-            let extent = ns_window.frame().size;
-            let inset = 1.;
-            let body = NSRect::new(
-                NSPoint::new(inset, inset),
-                NSSize::new(extent.width - 2. * inset, extent.height - tip - inset),
-            );
-            let radius = radius - inset / 2.;
-            let image: Retained<AnyObject> = msg_send![msg_send![class!(NSImage), alloc], initWithSize: extent];
-            let _: () = msg_send![&*image, lockFocus];
-            let black: Retained<AnyObject> = msg_send![class!(NSColor), blackColor];
-            let _: () = msg_send![&*black, setFill];
-            let rounded: Retained<AnyObject> = msg_send![
-                class!(NSBezierPath),
-                bezierPathWithRoundedRect: body,
-                xRadius: radius,
-                yRadius: radius
-            ];
-            let _: () = msg_send![&*rounded, fill];
-            let arrow: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPath];
-            let _: () = msg_send![&*arrow, moveToPoint: NSPoint::new(at - half + inset, extent.height - tip)];
-            let _: () = msg_send![&*arrow, lineToPoint: NSPoint::new(at, extent.height - inset)];
-            let _: () = msg_send![&*arrow, lineToPoint: NSPoint::new(at + half - inset, extent.height - tip)];
-            let _: () = msg_send![&*arrow, closePath];
-            let _: () = msg_send![&*arrow, fill];
-            let _: () = msg_send![&*image, unlockFocus];
-            let caps = objc2_foundation::NSEdgeInsets {
-                top: tip + radius + inset,
-                left: 0.,
-                bottom: radius + inset,
-                right: 0.,
-            };
-            let _: () = msg_send![&*image, setCapInsets: caps];
-            let _: () = msg_send![&*blur, setMaskImage: &*image];
-        }
+        ns_window.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
+        ns_window.setHasShadow(true);
         ns_window.invalidateShadow();
     })
     .detach();
-    refresh_edge(window.window_handle(), cx);
-}
-
-/// The `BlurredView` GPUI puts under a blurred window's content, if `window` has one.
-fn blur_view(window: &Window) -> Option<Retained<NSView>> {
-    use objc2::msg_send;
-    use objc2::runtime::AnyClass;
-
-    let class = AnyClass::get(c"BlurredView")?;
-    let content = ns_window(window)?.contentView()?;
-    content.subviews().iter().find(|view| {
-        // SAFETY: NSObject's own.
-        unsafe { msg_send![&**view, isKindOfClass: class] }
-    })
 }
 
 /// Has macOS work out `window`'s shadow and edge again from what's drawn in it by now. It works

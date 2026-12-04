@@ -6,7 +6,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Bounds, BoxShadow, Corners, Div, ElementId, EmptyView, Hsla,
     InteractiveElement as _, ParentElement as _, Pixels, Point, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, canvas, div, px,
+    StatefulInteractiveElement as _, Styled, canvas, div, px,
 };
 
 use super::{CARD_RADIUS, Palette};
@@ -49,6 +49,32 @@ pub fn island(p: Palette) -> Div {
                 .size_full(),
         )
         .on_children_prepainted(|_, _, _| PREPAINTED.set(None))
+}
+
+/// How wide the hairline round what floats is, in points.
+pub const HAIRLINE: f32 = 1.;
+
+/// What floats over the panes: a card in the theme's colour, solid, a hairline round it and a
+/// shadow under it.
+pub fn floating<E: Styled>(surface: E, p: Palette) -> E {
+    floating_filled(surface, p.floating(), p)
+}
+
+/// [`floating`], filled in `fill`: over a chat's backdrop, the card's own see-through colour
+/// (`chat_backdrop::floating`).
+pub fn floating_filled<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
+    edged(surface, fill, p).shadow_md()
+}
+
+/// What fills a floating window drawn in its own shape, whose shadow macOS draws round it
+/// (`native::window::borderless`), or sits on what floats: [`floating`] without the shadow.
+pub fn window<E: Styled>(surface: E, p: Palette) -> E {
+    edged(surface, p.floating(), p)
+}
+
+/// `surface` filled in `fill`, the hairline round it.
+fn edged<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
+    surface.bg(fill).border(px(HAIRLINE)).border_color(p.hairline)
 }
 
 thread_local! {

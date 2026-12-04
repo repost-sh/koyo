@@ -39,7 +39,6 @@ pub(super) use room::measure;
 use super::ChatView;
 use crate::checkout::Checkout;
 use crate::menu::{self, MenuItem};
-use crate::native::liquid;
 use crate::right_panel::ToggleChanges;
 use crate::settings::{self, ChatDetails, DetailsItem, FlipDetailsItem};
 use crate::shell::{ellipsized, icon};
@@ -111,16 +110,9 @@ impl Details {
 }
 
 /// The card's controls and, if it's up, the card.
-pub(super) fn floating(
-    view: &ChatView,
-    window: &mut Window,
-    cx: &mut Context<ChatView>,
-) -> AnyElement {
+pub(super) fn floating(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
     let p = theme::palette(cx);
     let up = view.details.is_up(cx);
-    let id = cx.entity_id().as_u64();
-    let glass = ElementId::NamedInteger("chat-details-controls".into(), id);
-    let on_glass = liquid::backdrop(glass, px(CONTROLS / 2.), window, cx);
     let controls = div()
         .relative()
         .flex()
@@ -134,7 +126,7 @@ pub(super) fn floating(
         .showing()
         .and_then(|shown| shown.thread.read(cx).replica());
     let share = (!up).then(|| progress::pill(replica, p, cx)).flatten();
-    let controls = liquid::floating(controls, on_glass, p)
+    let controls = theme::card::floating(controls, p)
         .when(up, |controls| controls.child(choosing(view, p, cx)))
         .when_some(share, |controls, share| {
             controls.child(share.on_click(cx.listener(toggled)))
@@ -142,7 +134,7 @@ pub(super) fn floating(
         .child(
             control("chat-details-toggle", IconName::PanelRight, p).on_click(cx.listener(toggled)),
         );
-    let card = up.then(|| card(view, window, cx));
+    let card = up.then(|| card(view, cx));
     let drawn = view.details.drawn.clone();
     deferred(
         div()
@@ -199,11 +191,8 @@ fn choosing(view: &ChatView, p: Palette, cx: &App) -> impl IntoElement + use<> {
     )
 }
 
-fn card(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> AnyElement {
+fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
     let p = theme::palette(cx);
-    let id = cx.entity_id().as_u64();
-    let glass = ElementId::NamedInteger("chat-details-glass".into(), id);
-    let on_glass = liquid::backdrop(glass, px(RADIUS), window, cx);
     let choice = settings::get(cx).chat_details.clone();
     let replica = view
         .showing()
@@ -273,7 +262,7 @@ fn card(view: &ChatView, window: &mut Window, cx: &mut Context<ChatView>) -> Any
                     .border_color(p.hairline)
             })
         }));
-    crate::chat_backdrop::floating(surface, on_glass, p, cx)
+    crate::chat_backdrop::floating(surface, p, cx)
         .child(body)
         .children(resize::handles(&view.details, p, cx))
         .into_any_element()

@@ -1,7 +1,7 @@
 //! A markdown file, shown as its code or as it reads: a preview of the text in its editor,
 //! unsaved edits and all, its Mermaid blocks drawn as diagrams. A tab opens it as Settings →
 //! Editor says, as it reads unless set otherwise, or as code when it's opened at a place in its
-//! text; the other is picked on a floating Liquid Glass toggle at its top right, or with ⌘⇧V.
+//! text; the other is picked on a floating toggle at its top right, or with ⌘⇧V.
 
 mod diagram;
 mod mermaid;

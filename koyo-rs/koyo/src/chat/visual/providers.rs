@@ -51,7 +51,7 @@ impl Render for MenuStage {
                     .h(self.height + px(2. * PADDING))
                     .p(px(PADDING))
                     .rounded(px(12.))
-                    .bg(p.menu)
+                    .bg(p.floating())
                     .text_color(p.text)
                     .child(self.rows.clone()),
             )
@@ -148,7 +148,6 @@ fn save_grouped_menu(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
 }
 
 pub(super) fn draw() -> Result<Vec<String>> {
-    crate::visual::draw_glass_as_fill();
     #[cfg(debug_assertions)]
     crate::sight::count_unseen(true);
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;

@@ -72,7 +72,11 @@ Q=$PWD/.artifacts/qa/sidebar && mkdir -p $Q/tmp &&
 
 With the address bar in the sidebar (`shell/sidebar/address.rs`):
 
-- A rounded, translucent field at the top of the sidebar, under its top row when it has one.
+- A rounded field at the top of the sidebar's card, under its top row when it has one, drawn as
+  a search field is: a magnifier at its head and, while a click on it opens the launcher, ⌘L's
+  keys at its end, as the key map has them (`Kbd::global_binding_for_action`). The keys fade out
+  as the page's site buttons fade in under the pointer (`browser::site_buttons_shown`), in their
+  place. **[asked, 2026-12-04]**
 - It says what's shown: a browser tab's page address, host style (`example.com`); a terminal's
   running program, as its title says; a chat's name; "File" on a file tab; "Settings" on the
   Settings tab.
@@ -108,9 +112,9 @@ pressed (`Shell::keys_to_shown_tab`; section 9).
 The sidebar lists the projects of the space shown as rows, each with its branches under it
 (section 5).
 
-- A row has a folder icon, the project's name, a **New worktree** button that shows on hover,
-  and the activity mark below while it's folded. **[asked]** The folder is open while its
-  branches show and closed while they're folded away. The row is lit under the pointer.
+- A row is 36 pt high, as a tab's, with the project's name, a **New worktree** button that shows
+  on hover, and the activity mark below while it's folded. It has no icon: the folder it had went
+  on 2026-12-04. **[asked]** The row is lit under the pointer.
 - There is no "Projects" label and no Add project button in the sidebar; the foot's **+** has
   New Project…. A space with no project shows the add-project row. **[asked]**
 - **A click on the row folds the project's branches away**, tabs and all, or brings them back,
@@ -184,7 +188,8 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
   name", `main` as "Main" (`BranchUnit::title`). A detached checkout keeps "detached at …", and
   the main checkout's has a muted "checkout" after it.
   **[asked]**
-- The row is a project's row's structure one step in: the branch's glyph, its name cut short
+- The row is a project's row's structure, its corners rounded as a tab's: the branch's glyph,
+  where the project's name starts, as the project's row has no icon, its name cut short
   with an ellipsis, muted unless it's selected, the selected branch's the pill; at its end the
   count of terminals waiting on the person, and what goes on in its checkout (`docs/activity.md`). What's going on is said once, on the last row in
   sight: a tab's on its own row while it's listed, on its branch's once that's collapsed, and on
@@ -230,15 +235,16 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
   over. It joins no other project. The order is the project's (`Project::branches`), kept for the
   next launch (section 9); a branch it doesn't name, as a new one, comes last.
 - **Tab rows** (with **Tabs** on the sidebar): 36 pt high with 10 pt corners, a 16 pt
-  icon, the title cut short, the selected tab a pill of white laid thin over the colours, so it
-  takes their hue, with no shadow; a hover tint, and a close button at its end on hover and on the
+  icon on a badge (a 24 pt square with 7 pt corners, a shade over the card, `Look::badge`), the
+  title cut short, the selected tab a pill laid
+  thin over the card, white in the dark and black in the light, with no shadow; a hover tint, and a close button at its end on hover and on the
   tab shown. While nothing's at its end, the title and what was said under it run on to the row's
   end.
-  - **Indentation.** A branch's tab rows are indented under the branch's row by the same step the
-    branch's row is under its project's: project, branch, tab, one equal step each, one shared
-    constant (`shell/elements.rs`, `INDENT`). The indent is the row's inner padding before its
-    content, never a margin, so every row's hover and selected background stays the sidebar's full
-    width, branch rows and tab rows alike. **[asked, 2026-11-24]**
+  - **Indentation.** A branch's row isn't indented: its glyph starts where its project's name
+    does, in the place the project's folder had. Its tab rows are indented one step under it
+    (`shell/elements.rs`, `tab_inset`, `INDENT`). **[asked, 2026-12-04]** The indent is the row's
+    inner padding before its content, never a margin, so every row's hover and selected background
+    stays the sidebar's full width, branch rows and tab rows alike. **[asked, 2026-11-24]**
   - A chat's icon is Claude's logo in its colour, claude.ai's own, as a page shows its own
     (`Pane::favicon`), wherever a tab shows its icon.
   - A chat's row, but for the tab shown's, says under its title the start of what was said last
@@ -360,29 +366,32 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
 
 ## 10. Frame, islands and glass
 
-- **The frame.** **[asked]** The sidebar is on the window's glass (`SidebarFrame`, the shades of
-  `sidebar::Look`) and the panes are on islands (`theme::card::island`). With **Tabs** on the top
+- **The frame.** **[asked]** The sidebar is on a card of its own (`SidebarFrame`, `sidebar-card`),
+  an island as the panes' are (`theme::card::island`): the card's colour, every corner rounded,
+  what's on it 8 pt in from its edge (`frame::PADDING`), the shades of `sidebar::Look` laid over
+  it. The panes are on islands too. With **Tabs** on the top
   rail, the rail runs across the whole window above the sidebar and the islands. With **Tabs** on
   the sidebar there is no rail: the sidebar's top row holds the traffic lights and the toggle,
   and the islands rise to the gutter at the window's top (`Shell::frame`).
-- Right of the sidebar, each part of the window is an island: a rounded card in the theme's
-  colour with a barely-there shadow, the window's glass between them as a margin as thin as the
-  window's edge.
+- The sidebar's card and, right of it, each part of the window is an island: a rounded card in
+  the theme's colour with a barely-there shadow, the window's glass between them as a margin as
+  thin as the window's edge.
   - Each pane of the tab shown; a split's sides are islands of their own, the glass between them
     the handle that resizes them.
   - The Changes or Files panel, the glass before it the handle that resizes it.
   - The places a symbol led to, and the bottom panel, under the panes.
   - The Settings tab, and what's said where there's no tab.
-- **The sidebar is one with the rail.** **[asked]** The sidebar lies on the window's
-  glass with nothing of its own on it, as the top rail does, blurred by the window's own blur as
-  the rest of the window is: no fill, no wallpaper (`docs/chat-backdrop.md` 2), and no hairline
-  before the islands, whose corners are all rounded, those beside the sidebar among them.
+- **The sidebar is a card of its own.** **[asked, 2026-12-04]** Before, the sidebar lay on the
+  window's glass with nothing of its own on it, one with the rail; the owner moved it onto a
+  card, as the mockup they shared has it. The window's blur shows through the card as through
+  the islands; there's no wallpaper on it (`docs/chat-backdrop.md` 2), and no hairline between it
+  and the islands, the glass between them a gutter wide.
 - **The scrolling rows fade** over 24 points as they reach an end of the area they scroll in, while
   there's more past it: at the end they're scrolled to they're whole, and the fade comes as they
-  leave it. The rows themselves fade, as they're on glass (`shell/sidebar/edge_fade.rs`).
+  leave it. The rows themselves fade, as the card is see-through (`shell/sidebar/edge_fade.rs`).
   **[asked, 2026-11-25; ours: the 24 points]**
-- **Sidebar indentation** is how far in a branch's row starts from its project's, and a tab's from
-  its branch's: 0, 8, 16, 24 or 32 points, 16 by default (`Settings::sidebar_step`, `inset`). The
+- **Sidebar indentation** is how far in a tab's row starts from its branch's: 0, 8, 16, 24 or 32
+  points, 16 by default (`Settings::sidebar_step`, `tab_inset`). The
   rows stay as wide as the sidebar. **[asked, 2026-11-25; ours: the stops]**
 - **The branch selected** is lit, but while its tabs are listed under its row, where the tab shown
   is: collapsed, with no tab, or with the tabs on the rail, its row is. **[asked, 2026-11-25; ours:

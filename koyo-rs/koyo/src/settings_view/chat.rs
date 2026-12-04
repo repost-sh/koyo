@@ -189,7 +189,7 @@ fn composer(cx: &App) -> SettingsSection {
                 "How the composer's edge shows the agent or one of its subagents working: a subtle \
                  line going slowly round it, a clearer one, or the edge a little brighter, holding \
                  still, as a line does with Reduce motion on or Koyo in the background. Off leaves \
-                 it as faint as any glass's.",
+                 it the hairline any floating card has.",
             )
             .control(MenuButton::new("chat-activity", activity.label(), |cx| {
                 settings::get(cx).chat_activity.menu()

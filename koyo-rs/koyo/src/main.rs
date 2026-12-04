@@ -112,7 +112,7 @@ fn init(cx: &mut App, may: Blocking<'_>) {
     koyo_term::init(cx);
     terminals::init(cx);
     #[cfg(target_os = "macos")]
-    native::init(cx);
+    native::init();
     keyboard::init(cx);
     edit_menu::init(cx);
 }

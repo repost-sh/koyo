@@ -95,12 +95,11 @@ in `koyo-rs/koyo/src/launcher/` and `koyo-rs/koyo/src/history/`.
   typed, and isn't offered; one typed over is.
 - The window grows and shrinks with its rows, keeping its top edge where it is
   (`native/window.rs`: AppKit's `setContentSize` would keep the bottom edge instead).
-- Over a web page, its glass takes the opposite tone to the page: dark over a light page,
-  light over a dark one, with its text, rows and field in that tone's palette. It reads the
-  page's own frame under it, from the surface the browser host shares with the app, as it
-  opens and every 400 ms while it's open. A page near mid-grey doesn't make it flicker
-  (`theme/glass.rs`). Over anything else, or over less than half a page, it keeps the theme's
-  tone, as dialogs do. The bar over a page an agent is using does the same.
+- It's drawn in the theme's palette on its dialog's solid fill (`Palette::floating()`),
+  whatever is under it, as dialogs are. Until 2026-12-04 it was on glass, which over a web
+  page took the opposite tone to the page; the owner reversed that: solid card surfaces in
+  place of native glass on floating surfaces, and floating surfaces no longer take a tone from
+  the page under them. **[asked]**
 
 ## 2. Terminal commands are typed into a shell
 
@@ -295,7 +294,6 @@ sends. No host or IPC change was needed.
 | `koyo/src/launcher/render.rs` | How it looks |
 | `koyo/src/launcher/chat_in.rs` | Where a new chat opens: the places there are, the one the settings have, and choosing one |
 | `koyo/src/launcher/visual.rs` | Its Chat kind drawn off screen, ← and → as typed (`--visual-check-launcher`) |
-| `koyo/src/launcher/tone.rs`, `koyo/src/theme/glass.rs`, `koyo/src/browser/lightness.rs` | Its glass's tone over a page, and how light the page under it is |
 | `koyo/src/launcher/rows.rs` | What it lists for what's typed (section 3) |
 | `koyo/src/launcher/here.rs` | The checkout it opened on, its open tabs, and its chats with no tab |
 | `koyo/src/launcher/act.rs` | What a pick does in the window behind, or in the page it opened on |

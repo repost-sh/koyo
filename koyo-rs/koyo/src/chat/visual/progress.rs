@@ -140,7 +140,6 @@ fn shot(drawn: &mut Drawn, name: &str) -> Result<PathBuf> {
 }
 
 pub(super) fn draw() -> Result<Vec<String>> {
-    crate::visual::draw_glass_as_fill();
     #[cfg(debug_assertions)]
     crate::sight::count_unseen(true);
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;

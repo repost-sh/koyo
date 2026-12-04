@@ -1,6 +1,6 @@
 //! What the composer's edge does while a chat works (`docs/chat.md` 5.3): a short, soft line going
-//! slowly round it, a brighter one, the edge only a little brighter, or nothing more than any
-//! glass's faint edge.
+//! slowly round it, a brighter one, the edge only a little brighter, or nothing more than its
+//! hairline.
 
 use gpui_kit::Action;
 use gpui_kit::component::native_menu::NativeMenu;
@@ -18,7 +18,7 @@ pub enum ChatActivity {
     Clear,
     /// The edge is a little brighter all round, and holds still.
     Still,
-    /// The edge stays as faint as any glass's.
+    /// The edge stays the hairline any floating card has.
     Off,
 }
 

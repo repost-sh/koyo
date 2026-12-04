@@ -15,7 +15,7 @@ use crate::chat::{Activity, Sign};
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
 use crate::shell::{
-    MOTION, Shell, ellipsized, inset, row_shape, tab_area, tab_close_button, tab_list, tab_row,
+    MOTION, Shell, ellipsized, row_shape, tab_area, tab_inset, tab_close_button, tab_list, tab_row,
     title_with_end,
 };
 
@@ -102,12 +102,12 @@ fn tab_row_of(
     let said = (!active).then(|| shell.tab_said(tab, cx)).flatten();
     let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index))
         .group("sidebar-tab")
-        .pl(inset(2, cx));
+        .pl(tab_inset(cx));
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = takes_pins(row, look, cx, move |this, key, cx| {
         this.unpin_onto(key, (project_index, branch_index), tab_index, cx);
     });
-    let row = noted(row, move || format!("sidebar-tab-{branch_index}-{tab_index}"));
+    let row = noted(row, move || format!("sidebar-tab-{project_index}-{branch_index}-{tab_index}"));
     let list = (Axis::Vertical, &shell.tab_hand);
     tab_row(row, (at, tab), list, split_end, p, cx, |row, face, cx| {
         let close = ("sidebar-tab-close", branch_index * 100 + tab_index);

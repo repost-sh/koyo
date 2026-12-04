@@ -8,7 +8,7 @@ use koyo_browser_ipc::{self as ipc, Viewport};
 
 use super::bar::HEIGHT as BAR;
 use super::devices::{self, Device};
-use super::{Emulation, Responsive, SetBy, Zoom, commands, place, to_page, to_window};
+use super::{Emulation, Responsive, SetBy, Zoom, commands, place, to_window};
 use crate::browser::control::{Actor, Refused};
 use crate::browser::view::BrowserView;
 use crate::responsive::Drag;
@@ -194,11 +194,6 @@ impl BrowserView {
     /// told to show it at (`Emulation.setDeviceMetricsOverride`'s `scale`), else 1.
     pub fn input_scale(&self) -> f64 {
         (self.responsive.emulated.shown).map_or(1., |shown| f64::from(shown.fit))
-    }
-
-    /// A point of the window as a point of the page, in its own logical pixels.
-    pub(in crate::browser) fn page_point(&self, position: Point<Pixels>) -> Point<Pixels> {
-        to_page(position, self.origin, self.responsive.fit)
     }
 
     /// Where the page is in the window, at the size it shows at: none until it's laid out.

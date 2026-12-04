@@ -220,6 +220,8 @@ pub(super) fn host_of(address: &str) -> String {
 #[derive(Default)]
 pub struct AddressBar {
     shown: Shown,
+    /// The keys that open the address, ⌘L, looked up in the keymap once it has them.
+    keys: Option<Kbd>,
 }
 
 impl AddressBar {
@@ -254,12 +256,16 @@ impl Render for AddressBar {
             window,
             cx,
         );
+        let shown = (page.as_ref()).map_or(hovered, |page| crate::browser::site_buttons_shown(page.read(cx), hovered, cx));
         let ends = page.as_ref().filter(|_| editing.is_none()).and_then(|page| {
             let pinned = crate::browser::pinned_extensions(page, cx);
-            crate::browser::site_buttons(page.read(cx), page, p.text.opacity(0.7), hovered, pinned, cx)
+            crate::browser::site_buttons(page.read(cx), page, p.text.opacity(0.7), shown, pinned, cx)
         });
+        if self.keys.is_none() {
+            self.keys = Kbd::global_binding_for_action(&OpenAddress, window);
+        }
         let keys = (*takes_address && editing.is_none())
-            .then(|| Kbd::global_binding_for_action(&OpenAddress, window))
+            .then(|| self.keys.clone())
             .flatten()
             .map(|keys| {
                 div()
@@ -272,15 +278,13 @@ impl Render for AddressBar {
             });
         let end = match (ends, keys) {
             (Some(ends), Some(keys)) => {
-                let buttons = (page.as_ref())
-                    .map_or(hovered, |page| crate::browser::site_buttons_shown(page.read(cx), hovered, cx));
                 let keys = (div().absolute().inset_0().flex().items_center().justify_end())
-                    .opacity(1. - buttons)
+                    .opacity(1. - shown)
                     .child(keys);
-                Some(div().relative().flex_shrink_0().child(ends).child(keys))
+                Some(div().relative().flex_shrink_0().child(ends).child(keys).into_any_element())
             }
-            (Some(ends), None) => Some(div().flex_shrink_0().child(ends)),
-            (None, keys) => keys,
+            (Some(ends), None) => Some(ends),
+            (None, keys) => keys.map(IntoElement::into_any_element),
         };
         div()
             .id("sidebar-address")

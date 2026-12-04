@@ -404,7 +404,7 @@ impl Render for DeskView {
             })
             .children(marks)
             .children(self.notices(cx))
-            .children(self.control_bar(window, cx))
+            .children(self.control_bar(cx))
             .when(empty, |view| {
                 view.child(
                     div()

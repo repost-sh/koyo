@@ -406,7 +406,7 @@ impl FilePane {
 }
 
 impl Render for FilePane {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let style = StyleRefinement::default().flex_1().min_w_0().min_h_0();
         let cached = |view: AnyView| view.cached(style.clone()).into_any_element();
@@ -427,7 +427,7 @@ impl Render for FilePane {
                 .into_any_element(),
         };
         let toggle = (self.markdown.as_ref())
-            .map(|markdown| markdown::toggle(markdown.mode, markdown.flips, window, cx));
+            .map(|markdown| markdown::toggle(markdown.mode, markdown.flips, cx));
         let body = div()
             .relative()
             .flex_1()

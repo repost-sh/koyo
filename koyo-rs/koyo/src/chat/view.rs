@@ -1,9 +1,9 @@
 //! A chat tab: the timeline, and what floats over it (`docs/chat.md` 5.3). The two are views of
 //! their own, each drawn only for its own changes; this is what's left: where they go, left of the
 //! details card while it's up beside them, the pill back to the end, and the older runs as the top
-//! gets near. What floats is among the window's overlays, as the glass hides what's drawn under
-//! it. That draws this view again for any change under it (a deferred element's reads aren't told
-//! apart), so it's kept to very little.
+//! gets near. What floats is among the window's overlays, drawn over the timeline. That draws
+//! this view again for any change under it (a deferred element's reads aren't told apart), so
+//! it's kept to very little.
 
 mod context_menu;
 pub(super) mod details;
@@ -486,9 +486,9 @@ impl Render for ChatView {
             .map(|chat| with_menu(chat, context_menu::menu))
             .child(details::measure(cx))
             .children(timeline)
-            .children(self.floating_prompt(window, cx))
-            .children(self.scroll_pill(window, cx))
-            .child(details::floating(self, window, cx))
+            .children(self.floating_prompt(cx))
+            .children(self.scroll_pill(cx))
+            .child(details::floating(self, cx))
             .child(self.composer_in_place(cx))
             .children(self.picture_over(cx))
     }

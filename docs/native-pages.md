@@ -387,13 +387,24 @@ Two things are out of step in such a drag, and each has its own answer.
    holds the picture a frame of its own, the picture's size, at the view's top left
    (the harness's `layers`). What shows beside it in a pane made wider is what's behind the
    page, which is now the colour the page's own canvas is painted (the root's background,
-   else the body's, else white; said with the page's tone, `tone.rs`), where it was white
+   else the body's, else white; said by the page, `canvas.rs`), where it was white
    whatever the page. A dark page no longer flashes a white strip at the edge.
 
 `[proven]` on the agent desktop, software compositing: a split's divider dragged 200 points
 along a page drew eleven frames in the transaction and none after the drag, and the page was
 822 points wide before and 1023 after; the canvas's colour was read (238 246 255, and
 20 24 28 once the page was made dark).
+
+**A page that names no background is white, as in a browser.** With the app's appearance dark,
+pages whose root and body leave their background to the browser showed dark, the window's
+colour, between what they draw (Apple's pages, an auction site's; the owner, 2026-12-04).
+Chromium paints such a page in the colour of the page's view, and a Chrome-style browser's view
+takes its colour from the theme, dark with a dark appearance, over the browser's
+`background_color` and CEF's. The view is given white each time a theme is
+(`native::PAGE_BASE`, `PageViewDelegate::on_theme_changed`, called as it goes into its holder
+and as the appearance changes). A page whose root asks for a dark scheme still gets Chromium's
+dark canvas, as in Chrome. `[read]`: from CEF's `cef_view.h` and `cef_view_delegate.h`, which
+say the view's colour is reset to the theme's on each theme change; not run on screen yet.
 
 **A page sits on whole points.** A pane's edges fall between points whenever a pointer set
 them: on a screen of two pixels a point a pointer is on half points, and a split's ratio
@@ -414,7 +425,7 @@ out to the next whole point, and the pane, which clips the page's view, trims wh
 the page covers all of its pane, up to a point over at an edge and never under. Put on the
 nearest whole points at first, a pane's edge half a point in rounded inwards as often as
 not, and what GPUI draws behind the page showed in that half point: the page's canvas as
-Koyo guesses it (`tone.rs`), white for a page whose root and body are transparent, a white
+Koyo guesses it (`canvas.rs`), white for a page whose root and body are transparent, a white
 line down the left of Google Meet's dark page (the owner, 2026-11-15; his sidebar, dragged,
 was 321.3164 points wide). `[read]`: the line's place, one pixel just left of the page and
 down its whole height, fits this; not run on screen. An edge within its pane, a device's in responsive mode, goes to
@@ -660,7 +671,7 @@ on, what a page shows with it off.
 | Permissions | the host's handlers, in Koyo's process now; Koyo's own prompt | checked, agent desktop: notifications asked, Allow, the page told `granted`; put away, `denied`. Location and the camera asked and blocked, the page told so. Allowed, those two go on to macOS's own prompt, which shows on the person's screen: not tried. `script/bundle` and `script/dev-bundle` give Koyo the usage reasons macOS asks for |
 | Passkeys | the host's bridge, as off screen | checked, agent desktop: turned down at once (`NotAllowedError` in 2 ms), as an unsigned build does (`docs/browser.md` 9). The sheet itself needs a signed build |
 | Trackpad swipe back, pinch | Chromium's own | not checked |
-| The bar's glass dark or light by the page | the page says how light it is: the background colour at a 12 by 8 grid of its points, worked out by a watcher in its renderer as it first shows and after what could change it (the document changing, a scroll, a transition or animation ending, a resize, the system's appearance, the page shown again), at most once a second, never while hidden, and told only when it changed (`koyo-browser-host/src/tone/renderer.rs`, `browser/tone.rs`). A page left alone is asked nothing. Pictures and gradients read as what's behind them | checked: the bar changed tone over a page turned dark |
+| The page's canvas colour behind it | the page says the colour its canvas is painted, worked out by a watcher in its renderer as it first shows and after what could change it (the document changing, a transition or animation ending, a resize, the system's appearance, the page shown again), at most once a second, never while hidden, and told only when it changed (`HostEvent::Canvas`, `koyo-browser-host/src/canvas/renderer.rs`, `browser/canvas.rs`). A page left alone is asked nothing. Until 2026-12-04 the watcher also read how light the page was, at a 12 by 8 grid of its points, for the tone of the glass over it; that went when the owner asked for solid card surfaces in place of native glass on floating surfaces **[asked]** | checked: the host's smoke test (`koyo-browser-host/tests/smoke/canvas.rs`) and `browser/canvas.rs`'s tests |
 | The person "has" a page by typing in it | the host says a key of the person's was pressed (`Typed`) | checked: after typing with no press, an agent's command was told the person has the page |
 | Clearing browsing data | every profile to a fresh folder, pages closed and opened again (section 3) | checked: a cookie, `localStorage` and a granted permission gone, the page back at its address; the old folder deleted at the next start |
 | A window moved | GPUI draws the window again, and the holder is put over the pane | checked, agent desktop: the window moved 80 by 45 points, the holder with it |
@@ -733,7 +744,7 @@ pumped from the run loop `NSApp` runs, and a page loads and draws there, an idle
 leaves the main thread asleep (about one wakeup a second on CEF's own build), and work Chromium
 puts off runs once it's due. Its pages are drawn in a real window of the app's
 (`tests/embedded/window.rs`), so what a page has only while a pane draws it is proven there: its
-sight as its tab is left and come back to, its tone, its size once zoomed.
+sight as its tab is left and come back to, its canvas's colour, its size once zoomed.
 `koyo/src/browser/host_tests` has no such window (GPUI's test one, the engine a process of its
 own), so its pages are out of sight unless an agent uses them.
 `script/check`
@@ -771,7 +782,7 @@ during and after each.
 | `koyo/src/native/surface.rs` | A view in a native surface; a pane's bounds on whole points, as a page takes them |
 | `koyo/src/surfaces.rs` | Rings of shared surfaces, which the simulator's and the agent desktop's pictures come as (a page's no longer do) |
 | `koyo/src/browser/responsive/` | The size and scale a page is told |
-| `koyo/src/browser/tone.rs`, `lightness.rs`, `koyo-browser-host/src/tone.rs` | How light a page says it is, for the glass over it, and its canvas's colour, for what's behind it; the host's watcher in the page's renderer that says it |
+| `koyo/src/browser/canvas.rs`, `koyo-browser-host/src/canvas.rs` | The colour a page's canvas is painted, for what's behind it; the host's watcher in the page's renderer that says it |
 | `script/dev-bundle`, `script/dev` | The debug build as a bundle round the engine; the hot-reload build with the engine put in the bundle `dx` runs it from |
 
 ## 11. Koyo doesn't fork itself [proven]

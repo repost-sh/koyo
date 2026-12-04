@@ -2,8 +2,7 @@
 //! tabs in the sidebar and on the top rail, light and dark: a page shown, its address field with no downloads
 //! button; the button with a download coming in, its ring part full; and the list open under
 //! it, with a download of each state. Saved as PNGs in `.artifacts/qa/downloads/`: the top
-//! of the window, then the same with the list laid over it where it opens. The list's glass is
-//! its fill alone, as an off-screen window has no blur.
+//! of the window, then the same with the list laid over it where it opens.
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/downloads && mkdir -p $Q/tmp &&
@@ -39,8 +38,6 @@ const GAP: f32 = 4.;
 /// A frame of the display's, and enough of them for the button's arrival to have played.
 const FRAME: Duration = Duration::from_millis(100);
 const ARRIVAL_FRAMES: usize = 8;
-/// How much the system's glass blurs what's behind it, as a Gaussian's sigma in pixels.
-const BLUR: f32 = 14.;
 
 pub fn run() -> ExitCode {
     crate::visual::run(draw)
@@ -160,18 +157,9 @@ fn picture(drawn: &mut Drawn) -> Result<RgbaImage> {
     drawn.cx.capture_screenshot(drawn.window).map_err(|error| error.to_string())
 }
 
-/// `list` laid over `window` at `(x, y)` in pixels, on the blur the system puts behind it: what
-/// lies under its shape blurred, then the list's own glass and content.
+/// `list` laid over `window` at `(x, y)` in pixels.
 fn laid_over(window: &RgbaImage, list: &RgbaImage, (x, y): (u32, u32)) -> RgbaImage {
-    let (wide, high) = (list.width().min(window.width() - x), list.height().min(window.height() - y));
-    let under = imageops::crop_imm(window, x, y, wide, high).to_image();
-    let blurred = imageops::blur(&under, BLUR);
     let mut laid = window.clone();
-    for (dx, dy, pixel) in blurred.enumerate_pixels() {
-        if list.get_pixel(dx, dy)[3] > 0 {
-            laid.put_pixel(x + dx, y + dy, *pixel);
-        }
-    }
     imageops::overlay(&mut laid, list, i64::from(x), i64::from(y));
     laid
 }

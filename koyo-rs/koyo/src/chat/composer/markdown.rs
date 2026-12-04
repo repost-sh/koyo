@@ -17,7 +17,7 @@ use markdown::mdast::Node;
 
 use super::ChatComposer;
 
-/// How faint a mark is: as faint as muted text is on the glass.
+/// How faint a mark is: as faint as muted text is on the composer.
 const MARK_FADE: f32 = 0.55;
 /// Past this many bytes what's typed shows plain: parsed again for each key, it would be felt.
 const MOST_STYLED: usize = 32 * 1024;

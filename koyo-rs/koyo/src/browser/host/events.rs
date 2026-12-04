@@ -147,7 +147,7 @@ impl Browsers {
             }
             event @ (HostEvent::Page { .. }
             | HostEvent::Progress { .. }
-            | HostEvent::Tone { .. }
+            | HostEvent::Canvas { .. }
             | HostEvent::Session { .. }
             | HostEvent::Favicon { .. }
             | HostEvent::Fullscreen { .. }
@@ -232,8 +232,8 @@ impl Browsers {
             HostEvent::Progress { pane, percent } => {
                 self.update_view(pane, cx, |view, cx| view.progressed(percent, cx));
             }
-            HostEvent::Tone { pane, tone } => {
-                self.update_view(pane, cx, |view, cx| view.toned(tone, cx));
+            HostEvent::Canvas { pane, canvas } => {
+                self.update_view(pane, cx, |view, cx| view.painted(canvas, cx));
             }
             HostEvent::Session { pane, session } => {
                 self.update_view(pane, cx, |view, cx| view.session_changed(session, cx));

@@ -300,8 +300,8 @@ impl Render for CodeActionMenu {
         // input's current-frame geometry.
         let list = self.list.clone();
         let menu = cx.weak_entity();
-        let rows: BoxBuilder = Box::new(move |backdrop, _, cx| {
-            framed("code-action-menu", backdrop, cx)
+        let rows: BoxBuilder = Box::new(move |_, cx| {
+            framed("code-action-menu", cx)
                 .occlude()
                 .test_support()
                 .p_1()

@@ -1,7 +1,7 @@
 //! What the host tells the app: pages changing, and what each page asks.
 use crate::{
     Bytes, DevToolsAsk, Dialog, Extension, ExtensionAction, MenuEntry, MenuTarget, PaneId,
-    PasskeyAsk, Permission, Session, Tone,
+    PasskeyAsk, Permission, Session,
 };
 use serde::{Deserialize, Serialize};
 
@@ -157,13 +157,15 @@ pub enum HostEvent {
         /// How much.
         percent: u8,
     },
-    /// How light the page is and what its canvas is painted: as it first shows, and as that
-    /// changes.
-    Tone {
+    /// The colour the page's canvas is painted, as red, green and blue (the root's background,
+    /// else the body's, else white), for what the app draws behind the page: as it first shows,
+    /// and as that changes. The page works it out itself, and the host says it only when it
+    /// changed.
+    Canvas {
         /// The pane.
         pane: PaneId,
-        /// Its tone.
-        tone: Tone,
+        /// Its colour.
+        canvas: [u8; 3],
     },
     /// The page's history around the page it shows changed, or where that page is scrolled
     /// to, which the app keeps with the window ([`crate::Session`]).

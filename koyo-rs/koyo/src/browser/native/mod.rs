@@ -10,7 +10,7 @@
 
 use std::io;
 
-use gpui_kit::{Bounds, Pixels, Window};
+use gpui_kit::{App, Bounds, ElementId, Entity, Pixels, Window};
 use koyo_browser_ipc::PaneId;
 use koyo_browser_ipc::client::{Connection, Embedded, Launch, Sink};
 use objc2::MainThreadMarker;
@@ -18,7 +18,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::NSView;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use crate::native::surface::{Hosted, Surface};
+use crate::native::surface::Surface;
 
 #[cfg(debug_assertions)]
 pub mod probe;
@@ -83,11 +83,28 @@ pub struct NativePage {
 /// far closer together than this.
 const RESIZING_FOR: std::time::Duration = std::time::Duration::from_millis(250);
 
-impl Hosted for NativePage {
-    fn into_surface(self) -> Surface {
-        koyo_browser_host::native::release(self.pane, &self.container);
-        self.surface
-    }
+/// A page's view an element keeps under one id for as long as it's drawn: made the frame it
+/// first shows, none where it couldn't be, and its surface taken out of the window the frame it
+/// isn't drawn.
+pub struct Kept(pub Option<NativePage>);
+
+/// The page's view kept under `id`, made by `make` the frame it first shows.
+pub fn keep(
+    id: impl Into<ElementId>,
+    window: &mut Window,
+    cx: &mut App,
+    make: impl FnOnce(&Window) -> Option<NativePage>,
+) -> Entity<Kept> {
+    window.use_keyed_state(id.into(), cx, |window, cx| {
+        cx.on_release(|kept: &mut Kept, cx| {
+            if let Some(page) = kept.0.take() {
+                koyo_browser_host::native::release(page.pane, &page.container);
+                page.surface.remove(cx);
+            }
+        })
+        .detach();
+        Kept(make(window))
+    })
 }
 
 impl NativePage {

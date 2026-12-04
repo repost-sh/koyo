@@ -31,7 +31,6 @@ mod input;
 mod passkeys;
 mod requests;
 mod session;
-mod tone;
 
 pub use devtools::{DevToolsAsk, DevToolsDock};
 pub use dialogs::{Answer, Dialog, FileMode, MenuEntry, MenuTarget, Permission};
@@ -48,7 +47,6 @@ pub use passkeys::{
 };
 pub use requests::{AppRequest, CdpCaller, Edit, Go, ViewAction};
 pub use session::{Scroll, Session, SessionEntry};
-pub use tone::Tone;
 
 /// The protocol version. The app only starts engines whose `engine.json`
 /// names this version; both sides refuse a [`Hello`] that differs.
@@ -88,7 +86,7 @@ pub use tone::Tone;
 /// ([`HostEvent::DownloadAsked`], [`AppRequest::Download`]) and how it stands
 /// ([`HostEvent::Download`]), and the page printed or saved as a PDF ([`AppRequest::Print`],
 /// [`HostEvent::PdfSaved`]).
-/// 19: lighter traffic: a page says its tone itself as it changes ([`HostEvent::Tone`]) where
+/// 19: lighter traffic: a page says its tone itself as it changes (`HostEvent::Tone`) where
 /// the app asked each second, its loading progress comes on its own and in steps
 /// ([`HostEvent::Progress`]) where the whole [`PageState`] came for each percent, a page's icon
 /// travels as base64 ([`Bytes`]), and a page's events reach the app only for the domains an
@@ -107,7 +105,9 @@ pub use tone::Tone;
 /// 23: a page the person leaves is asked and stays open ([`HostEvent::LeaveAnswered`]), for the
 /// app to close once every page the person closes may be left; and
 /// a download goes by the host's number alone ([`AppRequest::Download`], [`HostEvent::Download`]).
-pub const PROTOCOL: u32 = 23;
+/// 24: a page says only the colour of its canvas ([`HostEvent::Canvas`]), where it said how light
+/// it was at a grid of its points too, which only the app's glass over it read.
+pub const PROTOCOL: u32 = 24;
 
 /// Surfaces in a ring sent over a mach service ([`mach`]): one shown, one being drawn, one
 /// spare. The device and desktop hosts send their pictures so.

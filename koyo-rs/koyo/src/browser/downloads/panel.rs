@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton,
+    App, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton,
     ParentElement as _, Pixels, Render, Size, Stateful, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px, relative, size,
 };
@@ -177,10 +177,6 @@ impl MenuBody for DownloadsPanel {
 
     fn extent(&self, _: &Window, cx: &App) -> Size<Pixels> {
         size(px(WIDTH), px(height(Downloads::listed(cx).len())))
-    }
-
-    fn backdrop(&self, cx: &App) -> Option<Hsla> {
-        Some(Tones::of(theme::palette(cx)).glass)
     }
 
     fn callout(&self) -> bool {

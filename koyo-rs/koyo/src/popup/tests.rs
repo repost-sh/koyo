@@ -65,6 +65,7 @@ fn float(
         kind,
         bounds: Bounds::new(point(px(100.), px(100.)), size(px(200.), px(100.))),
         kept,
+        shaped: false,
         source,
     };
     let opened = cx.update_window(over, |_, window, cx| {

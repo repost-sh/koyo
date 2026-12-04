@@ -22,12 +22,8 @@ use crate::theme::{self, Palette};
 
 pub(super) struct Menu {
     pub(super) body: AnyView,
-    /// What the window is filled with instead of a menu's glass (`MenuBody::backdrop`).
-    pub(super) backdrop: Option<gpui_kit::Hsla>,
-    /// A callout's arrow, by how far along the window's top it points (`MenuBody::callout`),
-    /// and the size the window's glass was last cut to that shape at.
+    /// A callout's arrow, by how far along the window's top it points (`MenuBody::callout`).
     pub(super) tip: Option<Pixels>,
-    pub(super) shaped: Option<Size<Pixels>>,
     pub(super) _keys: Subscription,
     pub(super) _fits: Subscription,
 }
@@ -35,7 +31,7 @@ pub(super) struct Menu {
 impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
-        let fill = self.backdrop.unwrap_or(p.menu);
+        let fill = p.floating();
         let Some(tip) = self.tip else {
             return div()
                 .size_full()
@@ -53,10 +49,6 @@ impl Render for Menu {
             px(super::TIP_HALF),
             px(super::CALLOUT_RADIUS),
         );
-        if self.shaped.replace(extent) != Some(extent) {
-            let (at, tall, half, round) = (tip.as_f32(), tall.as_f32(), half.as_f32(), round.as_f32());
-            crate::native::window::callout(window, at, tall, half, round, cx);
-        }
         let edge = if p.text.l > 0.5 {
             theme::gray(1., 0.24)
         } else {

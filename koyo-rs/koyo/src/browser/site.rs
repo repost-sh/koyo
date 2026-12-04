@@ -121,19 +121,16 @@ pub const FADE: Duration = Duration::from_millis(150);
 /// The buttons at the end of the address field of `page`, which `view` is: copy link, and site
 /// controls, for a page with a site; and before them `pinned`, the pinned extensions' icons
 /// where the layout has no toolbar for them (`extensions::pinned`). None when there's
-/// neither. Their icons are `tint`. They're there while the pointer is over the field,
-/// `hovered` of the way in (`theme::hover::eased`), as a tab's close button is; and whatever
-/// the pointer does while the popover is up or the address was just copied.
+/// neither. Their icons are `tint`, and they're `shown` of the way in ([`shown`]).
 pub fn buttons(
     page: &BrowserView,
     view: &Entity<BrowserView>,
     tint: Hsla,
-    hovered: f32,
+    shown: f32,
     pinned: Vec<AnyElement>,
     cx: &App,
 ) -> Option<AnyElement> {
-    let row = (div().flex().items_center().flex_shrink_0().gap(px(2.)))
-        .opacity(shown(page, hovered, cx));
+    let row = (div().flex().items_center().flex_shrink_0().gap(px(2.))).opacity(shown);
     if !page.has_site() {
         return (!pinned.is_empty()).then(|| row.children(pinned).into_any_element());
     }
@@ -175,8 +172,9 @@ pub fn buttons(
     Some(row.children(pinned).child(copy).child(controls).into_any_element())
 }
 
-/// How much of the address field's buttons for `page` show (`buttons`): `hovered` of the way in,
-/// as the pointer is, and all of them while its site's popover is up or its address was just
+/// How much of the address field's buttons for `page` show (`buttons`): `hovered` of the way in
+/// as the pointer is over the field (`theme::hover::eased`), as a tab's close button is, and all
+/// of them, whatever the pointer does, while its site's popover is up or its address was just
 /// copied.
 pub fn shown(page: &BrowserView, hovered: f32, cx: &App) -> f32 {
     let copied = (page.link_copied).is_some_and(|at| at.elapsed() < COPIED_FOR);

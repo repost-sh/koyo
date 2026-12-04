@@ -14,13 +14,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, Focusable as _,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, point, px, relative, size,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 use koyo_browser_ipc::Go;
 
 use super::control::{Leased as _, Mode};
 use super::host::HostStatus;
-use super::lightness::glass_dark;
 use super::view::{BrowserView, Notice};
 use crate::held::{self, Held};
 use crate::responsive::bar::toggle_button;
@@ -199,7 +198,8 @@ fn address(
     let secure = view.page.url.starts_with("https://");
     let id = ElementId::NamedInteger("browser-address".into(), view.pane);
     let (hovered, hover) = theme::hover::eased(id.clone(), super::site::FADE, window, cx);
-    let ends = (!editing).then(|| super::site::buttons(view, &cx.entity(), p.muted, hovered, Vec::new(), cx)).flatten();
+    let shown = super::site::shown(view, hovered, cx);
+    let ends = (!editing).then(|| super::site::buttons(view, &cx.entity(), p.muted, shown, Vec::new(), cx)).flatten();
     div()
         .id(id)
         .debug_selector(|| "browser-address".to_owned())
@@ -241,13 +241,8 @@ fn address(
 
 /// The bar at the bottom of the page while it's contested: an agent using it, with the
 /// person's way to take it; or the person having taken it from an agent, with the way to
-/// give it back. Liquid Glass where the system has it, dark over a light page and light over a
-/// dark one (`theme::glass`).
-pub(super) fn control_bar(
-    view: &mut BrowserView,
-    window: &mut Window,
-    cx: &mut Context<BrowserView>,
-) -> Option<AnyElement> {
+/// give it back.
+pub(super) fn control_bar(view: &BrowserView, cx: &mut Context<BrowserView>) -> Option<AnyElement> {
     let control = &view.lease.control;
     let (text, id, label, on_click): (_, _, _, OnClick) = if let Some(agent) = control.agent() {
         let take = cx.listener(|this, _: &ClickEvent, _, cx| this.person_acts(Mode::Explicit, cx));
@@ -263,32 +258,13 @@ pub(super) fn control_bar(
         };
         (text, "browser-give-back", "Give back", Box::new(give_back))
     };
-    let dark = view.read_bar_dark();
-    let glass = ElementId::NamedInteger("browser-control-glass".into(), view.pane);
     let held = Held {
         text,
         id,
         label,
         on_click,
     };
-    Some(held::bar(glass, held, dark, window, cx))
-}
-
-impl BrowserView {
-    /// Whether the control bar's glass is dark, the page under it read again (`glass_dark`), as
-    /// it is each time the bar is drawn; none while its tone is the theme's.
-    pub(super) fn read_bar_dark(&mut self) -> Option<bool> {
-        self.bar_dark = self.page_bounds().and_then(|page| {
-            let width = page.size.width.min(px(held::WIDTH));
-            let origin = point(
-                page.center().x - width / 2.,
-                page.bottom() - px(held::BOTTOM + held::HEIGHT),
-            );
-            let region = Bounds::new(origin, size(width, px(held::HEIGHT)));
-            glass_dark([&*self], region, self.bar_dark)
-        });
-        self.bar_dark
-    }
+    Some(held::bar(held, cx))
 }
 
 /// What a notice's button does.
@@ -335,7 +311,7 @@ pub(super) fn overlay(
                     .child(message),
             )
             .children(action.map(|(label, on_click)| {
-                held::button("browser-notice-action", label, false, p)
+                held::button("browser-notice-action", label, p)
                     .text_sm()
                     .text_color(p.text)
                     .on_click(on_click)

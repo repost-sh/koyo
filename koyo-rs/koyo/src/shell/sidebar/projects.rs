@@ -24,13 +24,13 @@ use gpui_kit::{
 };
 
 use super::edge_fade::edge_fade;
-use super::rows::{ROW_END, TAB_ICON, at_end, branch_tabs, end_place, sidebar_row, sign};
-use super::{BADGE, Look, ROUNDED, noted, shown_on_hover, tab_rows};
+use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
+use super::{Look, ROUNDED, noted, shown_on_hover, tab_rows};
 use crate::model::{BranchUnit, Front, Project};
 use crate::pane::ROW_GLYPH;
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::shell::{
-    List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, inset, key_of,
+    List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
     on_move, project_error, row_shape, sidebar_menu, with_menu,
 };
 use crate::{settings, theme};
@@ -169,8 +169,8 @@ fn project_group(
         })
 }
 
-/// A project's row: its folder, open while its branches show under it and closed while they're
-/// `folded` away, its name, and under the pointer its New worktree button. Clicked, it folds them
+/// A project's row: its name, and under the pointer its New worktree button, its branches under
+/// it unless they're `folded` away. Clicked, it folds them
 /// away or brings them back, kept for the next launch. Folded, it says at its end what goes on in
 /// the project, as a branch's row does (`docs/activity.md`); the New worktree button takes that
 /// place under the pointer. It's the `place`th listed, known by `key`, its folder `path`.
@@ -181,7 +181,6 @@ fn project_row(
     look: Look,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
-    let p = look.p;
     let mark = folded.then(|| {
         let place = || format!("sidebar-project-{}", project.path.display());
         sign(shell.project_activity(project, cx), place, look, cx)
@@ -203,11 +202,6 @@ fn project_row(
         cx.stop_propagation();
         window.dispatch_action(Box::new(NewWorktreeIn(new.to_path_buf())), cx);
     });
-    let folder_icon = if folded {
-        IconName::Folder
-    } else {
-        IconName::FolderOpen
-    };
     let (toggled, menu) = (Rc::clone(path), Rc::clone(path));
     let row = (look.lit(sidebar_row(("sidebar-project", project_index)), false))
         .debug_selector(move || format!("sidebar-project-{project_index}"))
@@ -216,10 +210,10 @@ fn project_row(
             settings::update(cx, |settings| settings.toggle_folded(&toggled));
         })
         .child(
-            look.badge(icon(folder_icon, TAB_ICON).text_color(p.muted))
-                .debug_selector(move || format!("sidebar-project-icon-{project_index}")),
+            ellipsized(project.name.clone())
+                .debug_selector(move || format!("sidebar-project-name-{project_index}"))
+                .flex_1(),
         )
-        .child(ellipsized(project.name.clone()).flex_1())
         .pr(px(ROW_END))
         .child(
             end_place()
@@ -290,7 +284,7 @@ fn branch_row(
     let (menu, is_main) = (Rc::<Path>::from(root), branch.is_main());
     let weak = cx.weak_entity();
     let id = ("sidebar-branch", project_index * 100 + branch_index);
-    let shape = row_shape(id).rounded(px(ROUNDED)).pl(inset(1, cx)).pr(px(ROW_END));
+    let shape = row_shape(id).rounded(px(ROUNDED)).pr(px(ROW_END));
     let row = with_menu(look.lit(shape, selected && !listed), move |_, cx| {
         let terminals = weak.read_with(cx, |shell, _| shell.has_terminals(&menu));
         worktree_menu(&menu, is_main, terminals.unwrap_or(false))
@@ -311,10 +305,7 @@ fn branch_row(
     row.child(
         div()
             .debug_selector(move || format!("sidebar-branch-icon-{project_index}-{branch_index}"))
-            .w(px(BADGE))
             .flex_shrink_0()
-            .flex()
-            .justify_center()
             .child(icon(IconName::GitBranch, 13.)),
     )
     .child(ellipsized(branch.title(prefix)))

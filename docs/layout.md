@@ -43,7 +43,7 @@ Koyo writes every setting into `settings.json` on save, defaults included. A new
 
 **Address bar** is chosen independently of **Tabs**.
 
-- **In the sidebar**: a rounded field at the top of the sidebar, under its top row when it has one. Pages have no toolbar. ⌘L, or a click on the field, opens the launcher on the page shown. With no tab open the field reads "Search or enter address", and ⌘L or a click opens a new page with its address ready to type in.
+- **In the sidebar**: a rounded field at the top of the sidebar, under its top row when it has one, drawn as a search field: a magnifier at its head, ⌘L at its end. Pages have no toolbar. ⌘L, or a click on the field, opens the launcher on the page shown. With no tab open the field reads "Search or enter address", and ⌘L or a click opens a new page with its address ready to type in.
 - **In the page**: each page keeps its own toolbar with its address, back, forward and reload.
 
 Back, forward and reload go wherever the address goes, so they are never shown twice. With the address bar in the page they live only in the page's toolbar, and the window has none. With the address bar in the sidebar they sit together, reload right after forward, in the window's top row: packed into the top rail after the sidebar toggle when **Tabs** is on the top rail, on the right of the sidebar's top row when **Tabs** is on the sidebar.
@@ -96,6 +96,8 @@ From the top, with **Tabs** on the sidebar and **Address bar** in the sidebar:
 ```
 
 Rows 2, 3 and 4 leave the sidebar when their setting puts them elsewhere, and back, forward and reload leave row 1 with the address bar.
+
+Rows 2 to 6 sit on the sidebar's card, a rounded island as the panes' are, the window's glass between it and them; row 1 is on the glass above it. Tabs' and pages' rows show their icons on small rounded squares. A project's row has no icon, and its branches' glyphs start where its name does; a branch's tabs sit one step in.
 
 When the content is taller than the sidebar, rows 4 and 5 scroll together. The top row, the address bar, the pinned tiles and the foot stay fixed. The search box is removed, and project tiles are removed: projects are rows.
 

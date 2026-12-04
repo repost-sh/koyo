@@ -8,8 +8,8 @@
 //! macOS asks no permission. A tab has one from the first time it's shown until it's closed,
 //! in memory only.
 //!
-//! What's on glass, a chat's prompt, is in it, on a pane that stands for the glass, which
-//! macOS draws and no frame of the window's holds (`native/surface.rs`).
+//! Native controls, which macOS draws in surfaces of their own (`native/surface.rs`), aren't in
+//! it.
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;

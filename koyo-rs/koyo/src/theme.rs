@@ -13,7 +13,6 @@ mod accent;
 pub use accent::hex;
 pub mod card;
 pub mod fonts;
-pub mod glass;
 pub mod hover;
 #[cfg(target_os = "macos")]
 mod system_accent;
@@ -65,10 +64,6 @@ pub struct Palette {
     pub sunken: Hsla,
     pub raised: Hsla,
     pub hairline: Hsla,
-    /// The line round Liquid Glass, inside its edge: fainter than a hairline, as the glass reads
-    /// as its own surface already and the line only keeps it from melting into a page like it.
-    /// Tinted by the gradient theme's first colour, as the card is.
-    pub glass_edge: Hsla,
     /// What stands apart from the text it's in, in a chat and wherever markdown shows: a message a
     /// person sent, code inline, a table's head. A shade of the theme laid thin over the card, so
     /// the card shows through it as the window shows through the card. Tinted by the gradient
@@ -86,8 +81,6 @@ pub struct Palette {
     pub muted: Hsla,
     pub hover: Hsla,
     pub selected: Hsla,
-    /// Dropdown menus sit in a blurred window of their own; this tints that glass.
-    pub menu: Hsla,
     /// Switched-on switches and links: the system's accent on macOS, `ACCENT` elsewhere. It has
     /// nothing to do with the theme, so what stands in the theme's colours isn't drawn in it.
     pub accent: Hsla,
@@ -112,8 +105,9 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The fill of what floats over a page with no glass under it: the card's colour, solid,
-    /// as the page under it is no blurred glass that `card`'s tint would read on.
+    /// The fill of what floats over the panes, and of the floating windows (`theme::card::floating`):
+    /// the card's colour, solid, as what's under it is no blurred glass that `card`'s tint would
+    /// read on.
     pub fn floating(self) -> Hsla {
         Hsla { a: 1., ..self.card }
     }
@@ -176,7 +170,6 @@ const DARK: Palette = Palette {
     sunken: gray(0., 0.2),
     raised: gray(1., 0.05),
     hairline: gray(1., 0.08),
-    glass_edge: gray(0.85, 0.08),
     wash: gray(0.78, 0.14),
     faint_wash: gray(0.78, 0.05),
     wash_line: gray(0.8, 0.12),
@@ -185,7 +178,6 @@ const DARK: Palette = Palette {
     muted: gray(1., 0.5),
     hover: gray(1., 0.05),
     selected: gray(1., 0.1),
-    menu: gray(1., 0.06),
     accent: ACCENT,
     danger: DANGER,
     added: hsl(0.38, 0.55, 0.58),
@@ -204,7 +196,6 @@ const LIGHT: Palette = Palette {
     sunken: gray(0., 0.03),
     raised: gray(0., 0.05),
     hairline: gray(0., 0.09),
-    glass_edge: gray(0.2, 0.07),
     wash: gray(0.35, 0.07),
     faint_wash: gray(0.35, 0.03),
     wash_line: gray(0.3, 0.12),
@@ -213,7 +204,6 @@ const LIGHT: Palette = Palette {
     muted: gray(0., 0.5),
     hover: gray(0., 0.04),
     selected: gray(0., 0.07),
-    menu: gray(1., 0.35),
     accent: ACCENT,
     danger: DANGER,
     added: hsl(0.38, 0.6, 0.36),
@@ -321,20 +311,13 @@ pub fn follow_window_appearance(window: &Window) {
 
 /// The palette of the appearance on screen, in the accent in use.
 pub fn palette(cx: &App) -> Palette {
-    palette_for(cx.theme().mode.is_dark(), cx)
-}
-
-/// The dark palette if `dark`, else the light one, whatever the appearance on screen, in the
-/// accent in use: for what's drawn on glass whose tone the page under it sets rather than the
-/// theme (`glass`).
-pub fn palette_for(dark: bool, cx: &App) -> Palette {
+    let dark = cx.theme().mode.is_dark();
     let palette = if dark { DARK } else { LIGHT };
     let primary = gradient::current(cx).primary();
     Palette {
         mono: fonts::code(cx),
         accent: accent::get(dark, cx),
         card: tinted(palette.card, primary, CARD_SATURATION),
-        glass_edge: tinted(palette.glass_edge, primary, EDGE_SATURATION),
         wash: tinted(palette.wash, primary, WASH_SATURATION),
         faint_wash: tinted(palette.faint_wash, primary, WASH_SATURATION),
         wash_line: tinted(palette.wash_line, primary, WASH_SATURATION),
@@ -345,10 +328,6 @@ pub fn palette_for(dark: bool, cx: &App) -> Palette {
 /// How much of the theme colour's saturation the card keeps: enough to read as a shade of
 /// it, little enough not to compete with what's on the card.
 const CARD_SATURATION: f32 = 0.5;
-
-/// How much of the theme colour's saturation the line round glass keeps: more than the card, as
-/// so faint a line shows little of any hue.
-const EDGE_SATURATION: f32 = 0.7;
 
 /// How much of the theme colour's saturation the washes keep: more than the card, as they're laid
 /// thinner over it, and their hue is what sets them apart from it.
