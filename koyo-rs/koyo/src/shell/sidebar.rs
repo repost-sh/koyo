@@ -38,6 +38,9 @@ pub use projects::sidebar;
 
 /// The corners of a tile and a row alike.
 const ROUNDED: f32 = 10.;
+/// A pill's room round what it holds, and its corners: a row's, and that room.
+const PILL_PADDING: f32 = 4.;
+const PILL_ROUNDED: f32 = ROUNDED + PILL_PADDING;
 /// The rounded square an icon sits in at the head of a row (`Look::badge`), and its corners.
 const BADGE: f32 = 24.;
 const BADGE_ROUNDED: f32 = 7.;
@@ -114,6 +117,18 @@ impl Look {
             .text_color(self.p.text.opacity(0.75))
             .child(icon)
     }
+}
+
+/// `element` as a pill: what holds the pinned pages' tiles, and each project with its branches
+/// and their tabs, in the tile shade with a faint edge, round what it holds (`docs/sidebar.md`
+/// 11.2). What's in it has no fill of its own but the one shown, lit inside it.
+fn pill<E: Styled>(element: E, look: Look) -> E {
+    element
+        .p(px(PILL_PADDING))
+        .rounded(px(PILL_ROUNDED))
+        .bg(look.tile)
+        .border_1()
+        .border_color(look.badge)
 }
 
 /// `element` unseen until the pointer's on its `group`, a row's: a row's × and buttons.

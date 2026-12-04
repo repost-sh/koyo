@@ -54,16 +54,12 @@ pub fn island(p: Palette) -> Div {
 /// How wide the hairline round what floats is, in points.
 pub const HAIRLINE: f32 = 1.;
 
-/// What floats over the panes: a card in the theme's colour, solid, a hairline round it and a
-/// shadow under it.
+/// What floats over a browser page: a card in the theme's colour, solid, a hairline round it
+/// and a shadow under it. The page is a native view the renderer can't see under a card, so it
+/// couldn't show through one blurred; what floats over the app's own content is frosted
+/// (`theme::frosted`).
 pub fn floating<E: Styled>(surface: E, p: Palette) -> E {
-    floating_filled(surface, p.floating(), p)
-}
-
-/// [`floating`], filled in `fill`: over a chat's backdrop, the card's own see-through colour
-/// (`chat_backdrop::floating`).
-pub fn floating_filled<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
-    edged(surface, fill, p).shadow_md()
+    edged(surface, p.floating(), p).shadow_md()
 }
 
 /// What fills a floating window drawn in its own shape, whose shadow macOS draws round it
@@ -74,7 +70,12 @@ pub fn window<E: Styled>(surface: E, p: Palette) -> E {
 
 /// `surface` filled in `fill`, the hairline round it.
 fn edged<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
-    surface.bg(fill).border(px(HAIRLINE)).border_color(p.hairline)
+    hairlined(surface.bg(fill), p)
+}
+
+/// `surface` with the hairline round it that sets what floats off what's under it.
+pub fn hairlined<E: Styled>(surface: E, p: Palette) -> E {
+    surface.border(px(HAIRLINE)).border_color(p.hairline)
 }
 
 thread_local! {

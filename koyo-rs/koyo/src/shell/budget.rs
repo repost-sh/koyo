@@ -221,32 +221,6 @@ fn a_change_to_the_shell_leaves_the_open_right_panel_alone(cx: &mut TestAppConte
     ratchet(built, shell_alone, "a change to the shell, its files open");
 }
 
-/// With the tabs in the sidebar the pointer coming onto a branch's row fades its Changes and
-/// Files in over 150 ms, and each frame of the fade renders the shell, which runs the fade as it
-/// draws the row. With the fade in a view of its own, the shell renders in none of its frames.
-#[gpui_kit::test]
-fn a_branch_rows_hover_fade_renders_the_shell_at_each_frame(cx: &mut TestAppContext) {
-    let (window, shell, _) = shell_on("budget-branch-hover", cx);
-    tabs_in_the_sidebar(cx);
-    open_page_view(window, &shell, "https://example.com/", cx);
-    let row = center_of(window, "sidebar-branch-0-0", cx);
-    let away = point(row.x, row.y + px(400.));
-    hover(window, away, cx);
-    settle(cx);
-
-    let nothing = built_after(window, cx, |cx| {
-        hover(window, away + point(px(4.), px(0.)), cx);
-    });
-    assert_eq!(nothing, Built::default(), "a move over nothing");
-    let held = Built {
-        shell: 10,
-        views: 10,
-        frames: 10,
-    };
-    let built = built_after(window, cx, |cx| hover(window, row, cx));
-    ratchet(built, held, "the pointer onto a branch's row");
-}
-
 /// ⌘B closing the sidebar renders the shell at each frame of the rails' spring as they fold
 /// away, as the shell runs the spring as it renders. With the rails in a view of their own, the
 /// shell would render once and the rails at each frame. The sidebar's search field, a view of

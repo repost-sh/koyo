@@ -2,7 +2,7 @@
 //! top rail and the sidebar together, the rail going with them; a branch's tabs a step further in
 //! than its row, every row as wide as the sidebar; a branch's row collapsing its tabs in the
 //! sidebar and selecting it with them on the rail; ⌥↑ and ⌥↓ along the tabs where they are; the
-//! Changes and Files buttons where their setting and the tabs put them; and the unpinned pages'
+//! Changes and Files buttons floating by the panes, open panel or not; and the unpinned pages'
 //! rows in the one scroll area with the projects, under the address bar and the pinned tiles.
 
 use std::path::PathBuf;
@@ -16,12 +16,10 @@ use crate::model::tests::chat;
 use crate::navigation::OpenSettings;
 use crate::projects::read_worktrees;
 use crate::right_panel::View;
-use crate::settings::{
-    self, ChangesAndFiles, LoosePages, SetChangesAndFiles, SetLoosePages, SetTabs, Tabs,
-};
+use crate::settings::{self, LoosePages, SetLoosePages, SetTabs, Tabs};
 use crate::shell::Shell;
 use crate::test_support::{
-    act, center_of, click, draw, drawn, git, hover, open_page, pin, shell_on, shell_on_chat,
+    act, click, draw, drawn, git, hover, open_page, pin, shell_on, shell_on_chat,
 };
 use crate::theme::TITLE_BAR_HEIGHT;
 
@@ -176,23 +174,35 @@ fn new_tab_is_a_row_as_the_unpinned_pages_are_lit_only_under_the_pointer(cx: &mu
     assert_eq!((alone.left(), alone.size), (page.left(), page.size));
 }
 
-/// With the tabs in the sidebar a branch's glyph starts where its project's name does and its tabs
-/// a step further in, and every row, the tab shown's lit one too, is as wide as its project's:
+/// With the tabs in the sidebar a branch's glyph and its tabs' icons start where its project's
+/// name does, no step in, and every row, the tab shown's lit one too, is as wide as its project's:
 /// the sidebar's width.
 #[gpui_kit::test]
-fn a_branchs_tabs_are_a_step_in_from_its_row_and_as_wide(cx: &mut TestAppContext) {
+fn a_branchs_tabs_start_under_its_glyph_and_are_as_wide(cx: &mut TestAppContext) {
     let (window, _) = shell_on_chat("sidebar-tabs-indent", cx);
     act(window, SetTabs(Tabs::Sidebar), cx);
     let [project, branch, tab] =
         ["sidebar-project-0", "sidebar-branch-0-0", "tab-0-0-0"].map(|row| bounds(window, row, cx));
     for row in [branch, tab] {
         let wide = (row.left(), row.size.width);
-        assert_eq!(wide, (project.left(), project.size.width), "{row:?} as {project:?}");
+        assert_eq!(
+            wide,
+            (project.left(), project.size.width),
+            "{row:?} as {project:?}"
+        );
     }
-    let icons = ["sidebar-project-name-0", "sidebar-branch-icon-0-0", "tab-icon-0-0-0"];
+    let icons = [
+        "sidebar-project-name-0",
+        "sidebar-branch-icon-0-0",
+        "tab-icon-0-0-0",
+    ];
     let [name, glyph, page] = icons.map(|icon| bounds(window, icon, cx));
     assert_eq!(glyph.left(), name.left(), "{glyph:?} under {name:?}");
-    assert_eq!(page.left() - glyph.left(), px(settings::INDENT), "{page:?} in from {glyph:?}");
+    assert_eq!(
+        page.left(),
+        glyph.left(),
+        "{page:?} under {glyph:?}, no step in"
+    );
 }
 
 /// With the tabs in the sidebar a branch's row collapses its tabs and brings them back, kept for
@@ -263,26 +273,6 @@ fn the_selected_branchs_row_is_lit_only_while_its_tabs_arent_listed(cx: &mut Tes
     click(window, "sidebar-branch-0-0", cx);
     assert!(drawn(window, "tab-0-0-0", cx).is_none());
     assert!(lit("sidebar-branch-0-0", cx), "collapsed");
-}
-
-/// A branch's tabs step in from its glyph as far as Sidebar indentation says, its glyph under its
-/// project's name whatever it says, and the rows stay as wide.
-#[gpui_kit::test]
-fn the_rows_step_in_as_far_as_set_and_stay_as_wide(cx: &mut TestAppContext) {
-    let (window, _) = shell_on_chat("sidebar-indent-set", cx);
-    act(window, SetTabs(Tabs::Sidebar), cx);
-    for step in settings::INDENT_STOPS {
-        cx.update(|cx| settings::update(cx, |settings| settings.sidebar_indent = step));
-        draw(window, cx);
-        let icons = ["sidebar-project-name-0", "sidebar-branch-icon-0-0", "tab-icon-0-0-0"];
-        let [name, glyph, page] = icons.map(|icon| bounds(window, icon, cx));
-        assert_eq!(glyph.left(), name.left(), "{step}");
-        assert_eq!(page.left() - glyph.left(), px(step), "{step}");
-        let rows = ["sidebar-project-0", "sidebar-branch-0-0", "tab-0-0-0"];
-        let [project, branch, tab] = rows.map(|row| bounds(window, row, cx));
-        assert_eq!(branch.size.width, project.size.width, "{step}");
-        assert_eq!(tab.size.width, project.size.width, "{step}");
-    }
 }
 
 /// What the panes show: "loose" for an unpinned page, else the title of the branch's tab.
@@ -359,47 +349,45 @@ fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) 
     assert_eq!(folded, ["loose", "loose"], "nothing of the folded project's");
 }
 
-/// The Changes and Files buttons are at the rail's end while they're placed there and the tabs
-/// are on the rail; placed on the worktree, they're on the branch's row under the pointer, and
-/// the one whose panel is open stays; with the tabs in the sidebar there's no rail, so they're on
-/// the row wherever they're placed.
+/// The Changes and Files buttons are never in the top rail, the sidebar nor on a branch's row:
+/// they float round at the panes' top right, and stay there while the right panel is open,
+/// left of it, each opening and closing the panel, wherever the tabs are.
 #[gpui_kit::test]
-fn changes_and_files_sit_on_the_rail_or_on_the_branchs_row(cx: &mut TestAppContext) {
+fn changes_and_files_float_by_the_panes_open_panel_or_not(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("sidebar-tabs-panel-buttons", cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     draw(window, cx);
-    let away = point(px(900.), px(450.));
-    let files = |cx: &mut TestAppContext| drawn(window, "toggle-files-0-0", cx);
-    let on_row = |cx: &mut TestAppContext| {
-        let row = bounds(window, "sidebar-branch-0-0", cx);
-        files(cx).is_some_and(|button| within(button, row))
-    };
-    let pointed = |cx: &mut TestAppContext| {
-        hover(window, center_of(window, "sidebar-branch-0-0", cx), cx);
-        on_row(cx)
-    };
-
-    hover(window, away, cx);
-    assert!(files(cx).is_some_and(in_rail), "at the rail's end");
-    assert!(!pointed(cx), "not on the branch's row");
-
-    act(window, SetChangesAndFiles(ChangesAndFiles::Worktree), cx);
-    hover(window, away, cx);
-    assert!(files(cx).is_none(), "off the rail, and off the row away from the pointer");
-    assert!(pointed(cx), "on the branch's row under the pointer");
-    click(window, "toggle-files-0-0", cx);
+    let files = |cx: &mut TestAppContext| bounds(window, "toggle-files-0-0", cx);
     let open = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shows(View::Files));
-    assert!(open(cx));
-    hover(window, away, cx);
-    assert!(on_row(cx), "kept on the row while its panel is open");
-    click(window, "toggle-files-0-0", cx);
-    assert!(!open(cx));
-
-    act(window, SetChangesAndFiles(ChangesAndFiles::TopRail), cx);
-    act(window, SetTabs(Tabs::Sidebar), cx);
-    hover(window, away, cx);
-    assert!(files(cx).is_none(), "no rail to hold them");
-    assert!(pointed(cx), "on the branch's row, the tabs being in the sidebar");
+    for tabs in [Tabs::TopRail, Tabs::Sidebar] {
+        act(window, SetTabs(tabs), cx);
+        let card = bounds(window, "shell-card", cx);
+        let sidebar = bounds(window, "sidebar", cx);
+        let closed = files(cx);
+        assert!(
+            !in_rail(closed) && !within(closed, sidebar),
+            "{tabs:?}: by the panes"
+        );
+        assert!(
+            closed.right() > card.right() - px(60.),
+            "{tabs:?}: at their right: {closed:?}"
+        );
+        assert!(
+            closed.top() < card.top() + px(120.),
+            "{tabs:?}: at their top: {closed:?}"
+        );
+        click(window, "toggle-files-0-0", cx);
+        assert!(open(cx));
+        let opened = files(cx);
+        let panel = bounds(window, "right-panel-resize", cx);
+        assert!(
+            opened.right() <= panel.left(),
+            "{tabs:?}: left of the open panel: {opened:?}"
+        );
+        assert_eq!(opened.top(), closed.top(), "{tabs:?}: at the same height");
+        click(window, "toggle-files-0-0", cx);
+        assert!(!open(cx));
+    }
 }
 
 /// With the tabs in the sidebar the unpinned pages' rows and New Tab's are in the one scroll area

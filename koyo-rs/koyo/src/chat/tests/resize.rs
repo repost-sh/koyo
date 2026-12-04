@@ -117,7 +117,8 @@ fn the_bottom_edge_gives_the_card_a_height_and_the_corner_both(cx: &mut TestAppC
 }
 
 /// The card's width is kept within 240 and 640 points, and beside the chat to what leaves the
-/// chat 480 of the pane; its height from 160 points to the pane's bottom.
+/// chat 480 of the pane, its margins and the panel buttons' column; its height from 160 points to
+/// the pane's bottom.
 #[gpui_kit::test]
 fn the_card_is_kept_within_its_limits(cx: &mut TestAppContext) {
     let window = with_card("chat-details-resize-limits", cx);
@@ -126,7 +127,8 @@ fn the_card_is_kept_within_its_limits(cx: &mut TestAppContext) {
     drag_by(window, LEFT, point(px(-2000.), px(0.)), cx);
     let pane = VisualTestContext::from_window(window, cx).debug_bounds("chat");
     let pane = pane.expect("the chat is drawn");
-    let widest = (pane.size.width.as_f32() - 480. - 24.).min(640.);
+    let room = 24. + crate::right_panel::COLUMN_ROOM;
+    let widest = (pane.size.width.as_f32() - 480. - room).min(640.);
     assert!(near(card(window, cx).size.width, widest), "the widest, beside the chat");
     let kept_width = kept(cx).0;
     assert!(kept_width.is_some_and(|width| (width - widest).abs() < 0.5), "{kept_width:?}");

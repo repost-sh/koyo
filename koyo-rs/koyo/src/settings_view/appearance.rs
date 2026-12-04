@@ -6,12 +6,11 @@
 use gpui_kit::App;
 use gpui_kit::component::ActiveTheme as _;
 
-use super::components::{MenuButton, PillButton, SettingRow, SettingsSection, slider};
-use super::native_slider::NativeSlider;
+use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::{chat_backdrop, fonts};
 use crate::gradient::{self, GradientTheme};
 use crate::picker;
-use crate::settings::{self, INDENT_STOPS, Settings};
+use crate::settings::{self, Settings};
 use crate::theme;
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
@@ -75,13 +74,10 @@ fn layout(cx: &App) -> SettingsSection {
                     settings::get(cx).loose_pages.menu()
                 })),
         )
-        .row(sidebar_indent_row())
 }
 
-/// The rows for where the tabs, the address bar and the Changes and Files buttons go, each
-/// showing where it is: Changes and Files on the branch's row while the tabs are in the sidebar,
-/// its menu's Top rail greyed then.
-fn placement_rows(current: &Settings) -> [SettingRow; 3] {
+/// The rows for where the tabs and the address bar go, each showing where it is.
+fn placement_rows(current: &Settings) -> [SettingRow; 2] {
     [
         SettingRow::new("Tabs")
             .description(
@@ -101,36 +97,7 @@ fn placement_rows(current: &Settings) -> [SettingRow; 3] {
                 current.address_bar.label(),
                 |cx| settings::get(cx).address_bar.menu(),
             )),
-        SettingRow::new("Changes and Files")
-            .description(
-                "Where the selected branch's Changes and Files buttons go: on its row in the \
-                 sidebar, or at the top rail's right end. Top rail is offered only while the \
-                 tabs are on it.",
-            )
-            .control(MenuButton::new(
-                "changes-and-files",
-                current.changes_and_files_shown().label(),
-                |cx| settings::get(cx).changes_and_files_menu(),
-            )),
     ]
-}
-
-/// The row for how far in the sidebar's rows step.
-fn sidebar_indent_row() -> SettingRow {
-    let indent = NativeSlider::new(
-        "sidebar-indent",
-        &INDENT_STOPS,
-        |settings| settings.sidebar_indent,
-        |settings, stop| settings.sidebar_indent = stop,
-    );
-    slider(
-        (
-            "Sidebar indentation",
-            "How far in a tab sits under its branch in the sidebar: the left end is none.",
-        ),
-        indent,
-        ("None", "More"),
-    )
 }
 
 #[cfg(test)]
@@ -153,13 +120,7 @@ mod tests {
                     .map(str::to_owned)
                     .collect::<Vec<_>>()
             });
-            let order = [
-                "Tabs",
-                "Address bar",
-                "Changes and Files",
-                "Unpinned pages",
-                "Sidebar indentation",
-            ];
+            let order = ["Tabs", "Address bar", "Unpinned pages"];
             assert_eq!(titles, order, "{tabs:?}");
         }
     }
@@ -170,14 +131,7 @@ mod tests {
     fn the_layouts_rows_show_together_in_appearance_alone(cx: &mut TestAppContext) {
         cx.update(crate::test_support::init);
         cx.read(|cx| {
-            let rows = [
-                "layout",
-                "tabs",
-                "address bar",
-                "changes and files",
-                "unpinned pages",
-                "sidebar indentation",
-            ];
+            let rows = ["layout", "tabs", "address bar", "unpinned pages"];
             let together = sections(cx)
                 .iter()
                 .filter(|section| rows.iter().all(|row| section.matches(row)))

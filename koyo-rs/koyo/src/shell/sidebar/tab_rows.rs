@@ -1,7 +1,7 @@
 //! The tabs in the sidebar, while **Tabs** puts them there (`docs/layout.md`, Tabs): the pinned
 //! pages as tiles over the rows that scroll, the unpinned pages as rows at their head, the Settings
 //! tab's row while it's open, then New Tab's, and under each branch's row its tabs' rows, what's in
-//! each a step further in than in the branch's, sliding closed as a click on the branch's row
+//! each starting where the branch's does, sliding closed as a click on the branch's row
 //! collapses them and open as the next brings them back. With the tabs on the top rail none of them
 //! are here, the rail having them (`top_rail::pages`, `top_rail::tabs`), and a click on a branch's
 //! row selects the branch. The rows are `pinned.rs`'s, `unpinned.rs`'s and `rows.rs`'s

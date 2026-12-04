@@ -154,9 +154,8 @@ impl Render for SubagentBar {
             .gap_4()
             .px_4()
             .py_3()
-            .rounded(px(18.))
             .occlude();
-        let surface = theme::card::floating(surface, p)
+        let surface = theme::frosted::card(surface, px(18.), p)
             .child(badge)
             .child(self.words(p, cx))
             .when(stoppable, |bar| {

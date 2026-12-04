@@ -43,11 +43,14 @@ does better. Claude is the only provider, behind a seam another one (Codex) can 
 - Tabs and panes: `koyo-rs/koyo/src/model.rs`, `model/tab.rs`. `PaneKind::Chat` exists as a
   placeholder ("New chat", `IconName::MessageSquare`) rendered by `crate::pane::pane`. Pane
   contents are chosen in `Shell::pane_content` (`terminals.rs`).
-- Floating cards: `theme::card::floating(surface, p)` fills what floats over the panes with the
-  palette's `floating()` (the card's colour, solid), a 1 pt `hairline` round it and a shadow
-  under it; `theme::card::floating_filled` takes another fill. Over a chat whose backdrop is on,
-  `chat_backdrop::floating` fills it with the card's own see-through colour instead
-  (`docs/chat-backdrop.md`). Until 2026-12-04 these were Liquid Glass (`NSGlassEffectView` in a
+- Floating cards: `theme::frosted::card(surface, radius, p)` makes what floats over the app's
+  own content a card rounded `radius` round, filled in the card's own see-through colour, with
+  what's under it showing through blurred: GPUI's renderer draws the frame under it so far
+  blurred, a Gaussian of 20 pt, before the tint and the card's content
+  (`gpui_apple::metal_renderer::set_surface_blur`). A 1 pt `hairline` goes round it and a shadow
+  under it. **[asked 2026-12-04: every floating card frosted, backdrop or not]** What floats over
+  a browser page, the find bar, is `theme::card::floating`, the palette's `floating()` solid:
+  the page is a native view the renderer can't see under it. Until 2026-12-04 these were Liquid Glass (`NSGlassEffectView` in a
   native surface); the owner reversed that: solid card surfaces in place of native glass on
   floating surfaces. **[asked]**
 - Theme: `theme::palette(cx)` (the card tinted by the gradient theme, `floating()`,
@@ -806,9 +809,11 @@ outlives its run (4.5.10).
 #### 4.5.1 Send
 
 `turns.send` with `delivery`:
-- `auto` (the composer's Enter): idle → start; running → steer, unless the provider can't
+- `auto` (the composer's ⌘↩): idle → start; running → steer, unless the provider can't
   steer or compaction runs → queue; stopping → queue (T3 orchestration pitfalls 3, 4, 19).
-- `queue` (⌘↩ while running): append to the queue.
+- `queue` (the composer's Enter): idle → start; running → append to the queue, where the
+  message waits with a Steer that steers it into the running turn (`queue.sendNow`).
+  **[asked 2026-12-04: queue by default and steer on request, as ChatGPT does]**
 The step that starts a turn answers every pending request the agent stopped waiting on
 (a plan: refined; a question that isn't live: answered by the message) (C14). A live request
 the app answers itself: with an approval shown, composer text sent declines it with the
@@ -844,7 +849,11 @@ queue, then calls the session's interrupt. The `stopping` status is the barrier:
 queued start or a late tool finds it, and the transition function refuses every move out of
 it but to a settled status. The run settles `interrupted` on the provider's result or the
 process's end. `force: true` kills the CLI's process group and settles it at once (T3 adapter
-pitfall 46, orchestration 8). A stop and a turn's natural end race for the same run; the first
+pitfall 46, orchestration 8). A stop never ends Claude's process while a subagent or a
+background task runs beside the turn, which would end it too **[asked 2026-12-04]**: a
+message of the stopped turn's still queued in the CLI then runs as a turn of its own rather
+than the process being closed to drop it (the SDK's `Query` has no `cancel_async_message`
+to drop it alone), and a turn that doesn't stop in time is left to the person's Force stop. A stop and a turn's natural end race for the same run; the first
 step wins and the second finds it settled (orchestration pitfall 7).
 
 `threads.tab {open: false}`, once no tab shows a chat, stops all of it: the run stops as
@@ -1303,11 +1312,10 @@ Layout, top to bottom inside the pane's card:
   status, what it runs with, Stop while it runs, and Open parent (`escape`).
 - **Floating cards.** The composer and its drawers are one floating card (radius 18) 12 px
   above the card's bottom edge; the scroll-to-end pill, a floating prompt, the suggestions, a
-  subagent's bar, the details card and its controls are floating cards too
-  (`theme::card::floating`: `floating()`, solid, a 1 pt `hairline` and a shadow), and the menus
-  are popup windows filled with `floating()`. Over a chat with its backdrop on, the composer,
-  the details card and the floating prompt take the card's own see-through colour instead
-  (`chat_backdrop::floating`). Until 2026-12-04 all of these were Liquid Glass, with a faint
+  subagent's bar, the details card and its controls are floating cards too, all frosted
+  (`theme::frosted::card`: the card's see-through colour over what's under it blurred, a 1 pt
+  `hairline` and a shadow), and the menus are popup windows filled with `floating()`, solid,
+  as the renderer can't blur what's under another window. Until 2026-12-04 all of these were Liquid Glass, with a faint
   `glass_edge` line in place of the glass's own; the owner reversed that: solid card surfaces
   in place of native glass on floating surfaces. **[asked]**
   The timeline's bottom inset is the composer's measured height plus 24 px, so the last
@@ -1425,9 +1433,10 @@ Layout, top to bottom inside the pane's card:
   - stop: from the run, a divider "You stopped this response".
   - changed files: under the final answer, "3 files changed +42 −7"; a row opens the file
     (a file tab).
-  - queued: dashed user bubbles at the end, "Send now · Edit · Remove".
+  - queued: dashed user bubbles at the end, "Steer · Edit · Remove" while a turn runs and
+    "Send now · Edit · Remove" with none.
 - **Composer.** `textarea` growing from 1 to 12 lines; Enter sends, ⇧↩ adds a line; while
-  running, Enter steers and ⌘↩ queues (the button's icon follows ⌘); ↑ on an empty composer
+  running, Enter queues and ⌘↩ steers (the button's icon follows ⌘); ↑ on an empty composer
   recalls the last prompt; ⌘., or Esc on an empty composer, stops.
 - **Markdown as it's typed.** What's typed is formatted where it's typed, as in Typora or
   Obsidian's live preview, with no preview beside it: a heading's line and `**bold**` bold,

@@ -120,20 +120,17 @@ pub(super) fn floating(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElemen
         .h(px(CONTROLS))
         .px_1()
         .gap_1()
-        .rounded_full()
         .occlude();
     let replica = view
         .showing()
         .and_then(|shown| shown.thread.read(cx).replica());
     let share = (!up).then(|| progress::pill(replica, p, cx)).flatten();
-    let controls = theme::card::floating(controls, p)
+    let controls = theme::frosted::card(controls, theme::frosted::ROUND, p)
         .when(up, |controls| controls.child(choosing(view, p, cx)))
         .when_some(share, |controls, share| {
             controls.child(share.on_click(cx.listener(toggled)))
         })
-        .child(
-            control("chat-details-toggle", IconName::PanelRight, p).on_click(cx.listener(toggled)),
-        );
+        .child(control("chat-details-toggle", IconName::Info, p).on_click(cx.listener(toggled)));
     let card = up.then(|| card(view, cx));
     let drawn = view.details.drawn.clone();
     deferred(
@@ -235,9 +232,9 @@ fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
     let surface = div()
         .debug_selector(|| "chat-details-card".into())
         .relative()
+        .mr(px(crate::right_panel::COLUMN_ROOM))
         .w(px(view.details.width(cx)))
         .when_some(height, |surface, height| surface.h(px(height)))
-        .rounded(px(RADIUS))
         .occlude()
         .text_sm();
     let body = div()
@@ -262,7 +259,7 @@ fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
                     .border_color(p.hairline)
             })
         }));
-    crate::chat_backdrop::floating(surface, p, cx)
+    theme::frosted::card(surface, px(RADIUS), p)
         .child(body)
         .children(resize::handles(&view.details, p, cx))
         .into_any_element()

@@ -330,18 +330,18 @@ fn the_glass_and_the_windows_blur_picked_before_are_dropped() {
 #[test]
 fn the_sidebars_blur_and_its_wallpaper_picked_before_are_dropped_and_the_rest_stays() {
     let mut old = serde_json::json!({
-        "sidebar_indent": 24.,
+        "sidebar_width": 300.,
         "sidebar_blur": 1.,
         "chat_backdrop": { "surfaces": { "chat": false, "sidebar": true } },
     });
     let path = scratch("settings-sidebar-blur").join(FILE);
     std::fs::write(&path, old.to_string()).unwrap();
     let settings = read(&path).unwrap();
-    assert_eq!(settings.sidebar_indent.to_bits(), 24_f32.to_bits());
+    assert_eq!(settings.sidebar_width.to_bits(), 300_f32.to_bits());
     assert!(!settings.chat_backdrop.surfaces.chat);
     migrate(&mut old);
     let kept = serde_json::json!({
-        "sidebar_indent": 24.,
+        "sidebar_width": 300.,
         "chat_backdrop": { "surfaces": { "chat": false } },
     });
     assert_eq!(old, kept);

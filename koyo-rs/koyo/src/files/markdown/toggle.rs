@@ -65,11 +65,10 @@ pub fn toggle(mode: Mode, flips: usize, cx: &mut Context<FilePane>) -> AnyElemen
         .items_center()
         .h(px(HEIGHT))
         .px(px(INSET))
-        .rounded_full()
         .occlude()
         .text_xs()
         .font_weight(FontWeight::MEDIUM);
-    let pill = theme::card::floating(pill, p)
+    let pill = theme::frosted::card(pill, theme::frosted::ROUND, p)
         .child(thumb)
         .child(segment(Mode::Code, mode, p, cx))
         .child(segment(Mode::Preview, mode, p, cx));

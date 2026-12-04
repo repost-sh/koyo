@@ -2,7 +2,6 @@
 //! shown only as far as the page shows it, and taken out of the window with the page.
 
 use std::cell::Cell;
-use std::ptr::NonNull;
 
 use gpui_kit::{
     AnyWindowHandle, App, Bounds, Corners, DevicePixels, Pixels,
@@ -11,10 +10,6 @@ use gpui_kit::{
 use objc2::Message as _;
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
-use objc2_core_foundation::CFRetained;
-use objc2_core_video::{
-    CVPixelBuffer, CVPixelBufferCreate, kCVPixelFormatType_32BGRA, kCVReturnSuccess,
-};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 use objc2_quartz_core::CACornerMask;
 
@@ -171,22 +166,6 @@ impl Surface {
             drop(surface);
         });
     }
-}
-
-/// A buffer to mark as a chat's backdrop (`chat_backdrop::texture`): a pixel of it, as none is
-/// ever drawn.
-pub(crate) fn marker() -> Option<CFRetained<CVPixelBuffer>> {
-    let mut buffer = std::ptr::null_mut();
-    // SAFETY: `buffer` is a valid out-pointer; the default allocator, no attributes.
-    let status = unsafe {
-        let made = NonNull::from(&mut buffer);
-        CVPixelBufferCreate(None, 1, 1, kCVPixelFormatType_32BGRA, None, made)
-    };
-    if status != kCVReturnSuccess {
-        return None;
-    }
-    // SAFETY: a buffer created for the caller, who owns it.
-    NonNull::new(buffer).map(|buffer| unsafe { CFRetained::from_raw(buffer) })
 }
 
 /// `bounds` with each edge on a whole point, for a view that has to be a whole number of

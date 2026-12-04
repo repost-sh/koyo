@@ -6,9 +6,9 @@ A released Koyo looks for a newer release at launch, every hour after, and when 
 
 ## 1. What the person sees
 
-The pill sits in the top bar beside the downloads button, in both layouts. It is absent while there is nothing to tell.
+While the sidebar is open the update is a card at its foot, over the Claude accounts and the spaces, as Arc has it: a title, "New Koyo Version Available", "Updating Koyo" or "Koyo Couldn't Update", over the one button there is, or the ring while it's under way, the tooltip saying the rest. While the sidebar is closed it's a pill in the top bar beside the downloads button, in both layouts. Either is absent while there is nothing to tell. Arc's card also has an Automatic Updates switch; Koyo has no setting for updates, so it has none. **[asked 2026-12-04]**
 
-| Where the update stands | Pill | Tooltip, and Settings → About |
+| Where the update stands | Pill, and the card's button | Tooltip, and Settings → About |
 |---|---|---|
 | A newer release is published | **Update Koyo** | Koyo 0.2.0 is available. Koyo downloads it, then restarts to install it. |
 | It is downloading | A ring that fills, **Updating…** | Downloading Koyo 0.2.0: 120 of 254 MB. |

@@ -221,10 +221,10 @@ fn option_up_and_down_step_the_tabs_in_the_order_the_rail_lists_them(cx: &mut Te
     assert!(offset(&shell, cx).abs() < f32::EPSILON, "and springs back");
 }
 
-/// Where the rail's pieces are drawn: the pinned pages' pill, the loose page's tab, the
-/// checkout's tab and its Changes button.
-fn rail(window: AnyWindowHandle, cx: &mut TestAppContext) -> [Bounds<Pixels>; 4] {
-    ["rail-pinned", "rail-unpinned-0", "tab-0-0-0", "toggle-changes-0-0"]
+/// Where the rail's pieces are drawn: the pinned pages' pill, the loose page's tab and the
+/// checkout's tab.
+fn rail(window: AnyWindowHandle, cx: &mut TestAppContext) -> [Bounds<Pixels>; 3] {
+    ["rail-pinned", "rail-unpinned-0", "tab-0-0-0"]
         .map(|piece| drawn(window, piece, cx).unwrap_or_else(|| panic!("{piece} is drawn")))
 }
 
@@ -235,7 +235,7 @@ fn moved(
     pages: LoosePages,
     pulled: f32,
     cx: &mut TestAppContext,
-) -> [f32; 4] {
+) -> [f32; 3] {
     cx.update(|cx| settings::update(cx, |settings| settings.loose_pages = pages));
     let rest = rail(window, cx);
     shell.update(cx, |shell, cx| {
@@ -248,12 +248,11 @@ fn moved(
         cx.notify();
     });
     draw(window, cx);
-    [0, 1, 2, 3].map(|piece| (now[piece].left() - rest[piece].left()).as_f32())
+    [0, 1, 2].map(|piece| (now[piece].left() - rest[piece].left()).as_f32())
 }
 
-/// As the space moves, the checkout's tabs and its Changes and Files buttons move with it, and
-/// the loose pages while each space lists its own; the pinned pages, and the loose pages every
-/// space shares, stay put.
+/// As the space moves, the checkout's tabs move with it, and the loose pages while each space
+/// lists its own; the pinned pages, and the loose pages every space shares, stay put.
 #[gpui_kit::test]
 fn the_rails_pieces_of_the_space_move_with_it(cx: &mut TestAppContext) {
     let (window, shell) = shell_on_chat("rail-slide", cx);
@@ -265,13 +264,13 @@ fn the_rails_pieces_of_the_space_move_with_it(cx: &mut TestAppContext) {
         cx.notify();
     });
     draw(window, cx);
-    let near = |got: [f32; 4], by: [f32; 4]| {
+    let near = |got: [f32; 3], by: [f32; 3]| {
         got.iter().zip(by).all(|(got, by)| (got - by).abs() < 0.5)
     };
     let shared = moved((window, &shell), LoosePages::Shared, 40., cx);
-    assert!(near(shared, [0., 0., 40., 40.]), "shared: {shared:?}");
+    assert!(near(shared, [0., 0., 40.]), "shared: {shared:?}");
     let own = moved((window, &shell), LoosePages::PerSpace, -40., cx);
-    assert!(near(own, [0., -40., -40., -40.]), "per space: {own:?}");
+    assert!(near(own, [0., -40., -40.]), "per space: {own:?}");
 }
 
 /// Two fingers across the sidebar drag the space; with reduced motion, let go far enough, the

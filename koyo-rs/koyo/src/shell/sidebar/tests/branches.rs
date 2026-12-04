@@ -195,60 +195,50 @@ fn with_the_tabs_in_the_sidebar_a_tabless_branchs_row_selects_it_for_cmd_t(
     a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t("sidebar-tabless-side", Tabs::Sidebar, cx);
 }
 
-/// Presses `button` on the branch's row `row` names, the pointer brought onto the row first, as
-/// a person's is: its buttons show only then.
-fn press_on(
-    window: AnyWindowHandle,
-    (row, button): (&'static str, &'static str),
-    cx: &mut TestAppContext,
-) {
-    hover(window, center_of(window, row, cx), cx);
-    draw(window, cx);
-    click(window, button, cx);
-}
-
-/// With Changes and Files on the worktree, a branch's row's changes' and files' buttons show the
-/// worktree's panel on them, selecting the worktree first if it isn't, and close it pressed
-/// again; the row stays as it was.
+/// The Changes and Files buttons are the selected branch's: they show its panel on their view
+/// and close it pressed again, and once another branch is selected, they're that one's. A
+/// branch's row has none.
 #[gpui_kit::test]
-fn a_branchs_row_buttons_show_its_worktrees_panel_and_close_it(cx: &mut TestAppContext) {
+fn the_panel_buttons_show_the_selected_branchs_panel_and_close_it(cx: &mut TestAppContext) {
     let (window, shell, root) = with_worktrees("sidebar-panel-buttons", cx);
-    let worktree = settings::ChangesAndFiles::Worktree;
-    cx.update(|cx| settings::update(cx, |settings| settings.changes_and_files = worktree));
     let feat = cx.read(|cx| folder_of(shell.read(cx), "feat"));
     let shown = |cx: &TestAppContext| {
         cx.read(|cx| {
             let shell = shell.read(cx);
-            let selected = shell.workspace.branch().map(|unit| unit.worktree.path.clone());
+            let selected = shell
+                .workspace
+                .branch()
+                .map(|unit| unit.worktree.path.clone());
             (selected, shell.right_panel.shown_view())
         })
     };
     let main = Some(root);
     assert_eq!(shown(cx), (main.clone(), None));
-    assert!(drawn(window, "toggle-files-0-1", cx).is_none(), "away from the row, none");
-
-    press_on(window, ("sidebar-branch-0-1", "toggle-files-0-1"), cx);
-    assert_eq!(shown(cx), (Some(feat.clone()), Some(View::Files)), "feat selected, its files");
-    let collapsed = cx.read(|cx| shell.read(cx).workspace.projects[0].branches[1].is_collapsed());
-    assert!(!collapsed, "the press is the button's, not the row's");
-
-    hover(window, center_of(window, "sidebar-branch-0-0", cx), cx);
+    hover(window, center_of(window, "sidebar-branch-0-1", cx), cx);
     draw(window, cx);
-    assert!(drawn(window, "toggle-files-0-1", cx).is_some(), "lit, it stays");
-    assert!(drawn(window, "toggle-changes-0-1", cx).is_none());
-    press_on(window, ("sidebar-branch-0-1", "toggle-changes-0-1"), cx);
-    assert_eq!(shown(cx), (Some(feat.clone()), Some(View::Changes)));
-    press_on(window, ("sidebar-branch-0-1", "toggle-changes-0-1"), cx);
-    assert_eq!(shown(cx), (Some(feat), None), "pressed again, closed");
+    let row = drawn(window, "sidebar-branch-0-1", cx).expect("feat's row");
+    let files = drawn(window, "toggle-files-0-0", cx).expect("main's Files");
+    assert!(!row.contains(&files.center()), "none on a branch's row");
 
-    press_on(window, ("sidebar-branch-0-0", "toggle-changes-0-0"), cx);
-    assert_eq!(shown(cx), (main, Some(View::Changes)), "main selected, its changes");
+    click(window, "toggle-files-0-0", cx);
+    assert_eq!(shown(cx), (main.clone(), Some(View::Files)), "main's files");
+    click(window, "toggle-changes-0-0", cx);
+    assert_eq!(shown(cx), (main.clone(), Some(View::Changes)));
+    click(window, "toggle-changes-0-0", cx);
+    assert_eq!(shown(cx), (main, None), "pressed again, closed");
+
+    click(window, "sidebar-branch-0-1", cx);
+    draw(window, cx);
+    assert!(
+        drawn(window, "toggle-files-0-0", cx).is_none(),
+        "main's are gone"
+    );
+    click(window, "toggle-files-0-1", cx);
+    assert_eq!(shown(cx), (Some(feat), Some(View::Files)), "feat's files");
 }
 
 #[gpui_kit::test]
-fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(
-    cx: &mut TestAppContext,
-) {
+fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(cx: &mut TestAppContext) {
     let (window, shell, root) = with_worktrees("sidebar-reorder", cx);
     shell.update(cx, |shell, cx| {
         shell.workspace.select_branch(0, 2);

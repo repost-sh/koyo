@@ -61,6 +61,21 @@ const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
 pub type Context = Arc<Mutex<InstanceBufferPool>>;
 pub type Renderer = MetalRenderer;
 
+mod blur;
+pub use blur::{Blur, set_surface_blur};
+
+/// Koyo: the colour pass a scene's batches are drawn in, into `target`: a surface that blurs
+/// what's under it (`set_surface_blur`) ends its encoder to read what it drew, and starts it
+/// again.
+pub(crate) struct ColourPass<'a> {
+    pub(crate) commands: &'a ProtocolObject<dyn MTLCommandBuffer>,
+    pub(crate) target: &'a ProtocolObject<dyn MTLTexture>,
+    pub(crate) viewport: Size<DevicePixels>,
+    /// Binds again, on an encoder started again, what the pass's own encoder had bound beyond
+    /// what every new encoder has: the rounded clips it's in.
+    pub(crate) rebind: &'a dyn Fn(&ProtocolObject<dyn MTLRenderCommandEncoder>),
+}
+
 pub fn new_renderer(
     context: self::Context,
     transparent: bool,
@@ -181,6 +196,10 @@ pub struct MetalRenderer {
     page_surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     /// Koyo: a chat's backdrop (`set_surface_backdrop`).
     backdrop_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    /// Koyo: what blurs what's under it (`set_surface_blur`).
+    blur_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    /// Koyo: the textures parts of frames are copied into to be blurred.
+    blur_copies: blur::BlurCopies,
     /// Koyo: the BGRA surfaces the frame being encoded samples, and their textures, held until
     /// the GPU is done with the frame. A pixel buffer made over an `IOSurface` marks the surface
     /// in use while it lives, which every process sees: so the process that shares the surface
@@ -458,6 +477,14 @@ impl MetalRenderer {
             "backdrop_fragment",
             MTLPixelFormat::BGRA8Unorm,
         )?;
+        let blur_pipeline_state = build_pipeline_state(
+            &device,
+            &library,
+            "blur",
+            "blur_vertex",
+            "blur_fragment",
+            MTLPixelFormat::BGRA8Unorm,
+        )?;
 
         let command_queue = crate::fast::dynamic_textures::command_queue(&device)?;
         let supports_shared_storage = cfg!(target_os = "ios") || is_apple_gpu;
@@ -499,6 +526,8 @@ impl MetalRenderer {
             surfaces_pipeline_state,
             page_surfaces_pipeline_state,
             backdrop_pipeline_state,
+            blur_pipeline_state,
+            blur_copies: blur::BlurCopies::default(),
             page_surfaces_in_flight: Vec::new(),
             pictures: Pictures::default(),
             unit_vertices,
@@ -737,6 +766,7 @@ impl MetalRenderer {
         if self.path_intermediate_texture.is_none() {
             self.update_path_intermediate_textures(viewport_size)?;
         }
+        self.blur_copies.begin_frame();
         crate::fast::layers::raster::rasterize_tiles(self, scene);
         let mut writer = InstanceBufferWriter::new(
             &self.device,
@@ -1030,17 +1060,20 @@ impl MetalRenderer {
                         &command_encoder,
                     ),
                 PrimitiveBatch::Surfaces(range) => {
-                    if let Err(error) = self.draw_surfaces(
+                    let pass = ColourPass {
+                        commands: &command_buffer,
+                        target: texture,
+                        viewport: viewport_size,
+                        rebind: &|_| {},
+                    };
+                    self.draw_surfaces(
                         &scene.surfaces[range.clone()],
                         range.start,
                         instance_bindings,
-                        viewport_size,
-                        &command_encoder,
+                        &pass,
+                        &mut command_encoder,
                         surface_textures,
-                    ) {
-                        command_encoder.endEncoding();
-                        return Err(error);
-                    }
+                    )?;
                 }
                 PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
             }
@@ -1485,39 +1518,22 @@ impl MetalRenderer {
         }
     }
 
+    /// Draws `surfaces`, the scene's from `first_surface` on, in `pass` with `encoder`, which a
+    /// surface that blurs what's under it ends and starts again. Koyo: an error leaves no
+    /// encoder open.
     pub(crate) fn draw_surfaces(
         &mut self,
         surfaces: &[PaintSurface],
         first_surface: usize,
         instance_bindings: &InstanceBindings,
-        viewport_size: Size<DevicePixels>,
-        command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+        pass: &ColourPass<'_>,
+        encoder: &mut Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
         surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
     ) -> Result<()> {
         if surfaces.is_empty() {
             return Ok(());
         }
-
-        command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
-        // SAFETY: The unit vertices, SurfaceBounds instances, and copied viewport match the shader layouts and slots.
-        // Metal retains the buffers, and writer.finish publishes CPU writes before submission.
-        unsafe {
-            command_encoder.setVertexBuffer_offset_atIndex(
-                Some(&self.unit_vertices),
-                0,
-                SurfaceInputIndex::Vertices as usize,
-            );
-            command_encoder.setVertexBuffer_offset_atIndex(
-                Some(&instance_bindings.surfaces.buffer),
-                instance_bindings.surfaces.offset,
-                SurfaceInputIndex::Surfaces as usize,
-            );
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&viewport_size).cast(),
-                mem::size_of_val(&viewport_size),
-                SurfaceInputIndex::ViewportSize as usize,
-            );
-        }
+        self.bind_surfaces(instance_bindings, pass.viewport, encoder);
 
         for (index, surface) in surfaces.iter().enumerate() {
             let image_buffer = &surface.image_buffer;
@@ -1529,78 +1545,149 @@ impl MetalRenderer {
             let pixel_format = CVPixelBufferGetPixelFormatType(image_buffer);
             // Koyo: a BGRA surface, as a browser page's frame is, has a pipeline of its own.
             if pixel_format == kCVPixelFormatType_32BGRA {
-                self.draw_page_surface(surface, texture_size, command_encoder);
-                command_encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
+                // One attachment says what it is beyond pixels to draw, read once.
+                match surface_mark(image_buffer) {
+                    // A surface a picture is taken into draws nothing, the frame is drawn into
+                    // it. It's noted for `take_pictures`.
+                    Some(Mark::Capture(request)) => {
+                        self.pictures.asked.push((surface.clone(), request));
+                    }
+                    // A chat's backdrop is a texture of the app's own, dithered and faded.
+                    Some(Mark::Backdrop(backdrop)) => self.draw_backdrop(surface, backdrop, encoder),
+                    // A blur starts the pass again, which binds nothing but the clips.
+                    Some(Mark::Blur(blur)) => {
+                        self.draw_blur(surface, blur, pass, encoder)?;
+                        self.bind_surfaces(instance_bindings, pass.viewport, encoder);
+                    }
+                    Some(Mark::Picture(picture)) => {
+                        self.draw_page_surface(surface, Some(picture), texture_size, encoder);
+                    }
+                    None => self.draw_page_surface(surface, None, texture_size, encoder),
+                }
+                encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
                 continue;
             }
-            anyhow::ensure!(
-                pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                "unsupported surface pixel format: {pixel_format:#x}"
+            if let Err(error) = self.draw_yuv_surface(
+                image_buffer,
+                pixel_format,
+                first_surface + index,
+                texture_size,
+                encoder,
+                surface_textures,
+            ) {
+                encoder.endEncoding();
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    /// Koyo: binds what drawing the scene's surfaces with `encoder` takes.
+    fn bind_surfaces(
+        &self,
+        instance_bindings: &InstanceBindings,
+        viewport_size: Size<DevicePixels>,
+        encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+    ) {
+        encoder.setRenderPipelineState(&self.surfaces_pipeline_state);
+        // SAFETY: The unit vertices, SurfaceBounds instances, and copied viewport match the shader layouts and slots.
+        // Metal retains the buffers, and writer.finish publishes CPU writes before submission.
+        unsafe {
+            encoder.setVertexBuffer_offset_atIndex(
+                Some(&self.unit_vertices),
+                0,
+                SurfaceInputIndex::Vertices as usize,
             );
+            encoder.setVertexBuffer_offset_atIndex(
+                Some(&instance_bindings.surfaces.buffer),
+                instance_bindings.surfaces.offset,
+                SurfaceInputIndex::Surfaces as usize,
+            );
+            encoder.setVertexBytes_length_atIndex(
+                ptr::NonNull::from(&viewport_size).cast(),
+                mem::size_of_val(&viewport_size),
+                SurfaceInputIndex::ViewportSize as usize,
+            );
+        }
+    }
 
-            let plane_texture = |plane, format| -> Result<CFRetained<CVMetalTexture>> {
-                let width = CVPixelBufferGetWidthOfPlane(image_buffer, plane);
-                let height = CVPixelBufferGetHeightOfPlane(image_buffer, plane);
-                let mut texture = ptr::null_mut();
-                // SAFETY: The buffer has two planes matching these formats and dimensions, and the output pointer is writable.
-                let status = unsafe {
-                    CVMetalTextureCache::create_texture_from_image(
-                        None,
-                        &self.core_video_texture_cache,
-                        image_buffer,
-                        None,
-                        format,
-                        width,
-                        height,
-                        plane,
-                        ptr::NonNull::from(&mut texture),
-                    )
-                };
-                anyhow::ensure!(
-                    status == kCVReturnSuccess,
-                    "creating CoreVideo Metal texture for plane {plane}: status {status}"
-                );
-                let texture =
-                    ptr::NonNull::new(texture).context("retrieving CoreVideo Metal texture")?;
-                // SAFETY: The successful create call transfers ownership of this non-null texture.
-                Ok(unsafe { CFRetained::from_raw(texture) })
+    /// Draws the scene's surface at `instance`, a YCbCr one.
+    fn draw_yuv_surface(
+        &self,
+        image_buffer: &CVPixelBuffer,
+        pixel_format: u32,
+        instance: usize,
+        texture_size: Size<DevicePixels>,
+        command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+        surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            "unsupported surface pixel format: {pixel_format:#x}"
+        );
+
+        let plane_texture = |plane, format| -> Result<CFRetained<CVMetalTexture>> {
+            let width = CVPixelBufferGetWidthOfPlane(image_buffer, plane);
+            let height = CVPixelBufferGetHeightOfPlane(image_buffer, plane);
+            let mut texture = ptr::null_mut();
+            // SAFETY: The buffer has two planes matching these formats and dimensions, and the output pointer is writable.
+            let status = unsafe {
+                CVMetalTextureCache::create_texture_from_image(
+                    None,
+                    &self.core_video_texture_cache,
+                    image_buffer,
+                    None,
+                    format,
+                    width,
+                    height,
+                    plane,
+                    ptr::NonNull::from(&mut texture),
+                )
             };
-            let y_texture = plane_texture(0, MTLPixelFormat::R8Unorm)?;
-            let cb_cr_texture = plane_texture(1, MTLPixelFormat::RG8Unorm)?;
-            let y_metal_texture =
-                CVMetalTextureGetTexture(&y_texture).context("retrieving luma Metal texture")?;
-            let cb_cr_metal_texture = CVMetalTextureGetTexture(&cb_cr_texture)
-                .context("retrieving chroma Metal texture")?;
+            anyhow::ensure!(
+                status == kCVReturnSuccess,
+                "creating CoreVideo Metal texture for plane {plane}: status {status}"
+            );
+            let texture =
+                ptr::NonNull::new(texture).context("retrieving CoreVideo Metal texture")?;
+            // SAFETY: The successful create call transfers ownership of this non-null texture.
+            Ok(unsafe { CFRetained::from_raw(texture) })
+        };
+        let y_texture = plane_texture(0, MTLPixelFormat::R8Unorm)?;
+        let cb_cr_texture = plane_texture(1, MTLPixelFormat::RG8Unorm)?;
+        let y_metal_texture =
+            CVMetalTextureGetTexture(&y_texture).context("retrieving luma Metal texture")?;
+        let cb_cr_metal_texture = CVMetalTextureGetTexture(&cb_cr_texture)
+            .context("retrieving chroma Metal texture")?;
 
-            // SAFETY: The size is copied from a live value, and both planes match their shader texture slots.
-            // The frame completion handler retains the CoreVideo wrappers until GPU reads finish.
-            unsafe {
-                command_encoder.setVertexBytes_length_atIndex(
-                    ptr::NonNull::from(&texture_size).cast(),
-                    mem::size_of_val(&texture_size),
-                    SurfaceInputIndex::TextureSize as usize,
-                );
-                command_encoder.setFragmentTexture_atIndex(
-                    Some(&y_metal_texture),
-                    SurfaceInputIndex::YTexture as usize,
-                );
-                command_encoder.setFragmentTexture_atIndex(
-                    Some(&cb_cr_metal_texture),
-                    SurfaceInputIndex::CbCrTexture as usize,
-                );
-            }
-            surface_textures.extend([y_texture, cb_cr_texture]);
+        // SAFETY: The size is copied from a live value, and both planes match their shader texture slots.
+        // The frame completion handler retains the CoreVideo wrappers until GPU reads finish.
+        unsafe {
+            command_encoder.setVertexBytes_length_atIndex(
+                ptr::NonNull::from(&texture_size).cast(),
+                mem::size_of_val(&texture_size),
+                SurfaceInputIndex::TextureSize as usize,
+            );
+            command_encoder.setFragmentTexture_atIndex(
+                Some(&y_metal_texture),
+                SurfaceInputIndex::YTexture as usize,
+            );
+            command_encoder.setFragmentTexture_atIndex(
+                Some(&cb_cr_metal_texture),
+                SurfaceInputIndex::CbCrTexture as usize,
+            );
+        }
+        surface_textures.extend([y_texture, cb_cr_texture]);
 
-            // SAFETY: Six unit vertices draw one instance within the uploaded scene's surface range.
-            unsafe {
-                command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
-                    MTLPrimitiveType::Triangle,
-                    0,
-                    6,
-                    1,
-                    first_surface + index,
-                );
-            }
+        // SAFETY: Six unit vertices draw one instance within the uploaded scene's surface range.
+        unsafe {
+            command_encoder.drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
+                MTLPrimitiveType::Triangle,
+                0,
+                6,
+                1,
+                instance,
+            );
         }
         Ok(())
     }
@@ -1614,25 +1701,11 @@ impl MetalRenderer {
     fn draw_page_surface(
         &mut self,
         surface: &PaintSurface,
+        picture: Option<[f32; 2]>,
         texture_size: Size<DevicePixels>,
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
         let image_buffer = &surface.image_buffer;
-        // Koyo: a surface a picture is taken into draws nothing, the frame is drawn into it. It's
-        // noted for `take_pictures`.
-        let picture = match surface_mark(image_buffer) {
-            Some(Mark::Capture(request)) => {
-                self.pictures.asked.push((surface.clone(), request));
-                return;
-            }
-            Some(Mark::Picture(picture)) => Some(picture),
-            // Koyo: a chat's backdrop is a texture of the app's own, dithered and faded.
-            Some(Mark::Backdrop(backdrop)) => {
-                self.draw_backdrop(surface, backdrop, command_encoder);
-                return;
-            }
-            None => None,
-        };
         let mask = surface.content_mask.bounds;
         let quad = if picture.is_some() {
             mask
@@ -1671,25 +1744,7 @@ impl MetalRenderer {
         texture: &ProtocolObject<dyn MTLTexture>,
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
-        command_encoder.setRenderPipelineState(&self.page_surfaces_pipeline_state);
-        // SAFETY: `PageSurface` is laid out as the page shaders read it at this slot, Metal
-        // copies the bytes before the calls return, and the texture matches the shader's slot.
-        // Six unit vertices draw the one quad.
-        unsafe {
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(page).cast(),
-                mem::size_of_val(page),
-                SurfaceInputIndex::Page as usize,
-            );
-            command_encoder.setFragmentBytes_length_atIndex(
-                ptr::NonNull::from(page).cast(),
-                mem::size_of_val(page),
-                SurfaceInputIndex::Page as usize,
-            );
-            command_encoder
-                .setFragmentTexture_atIndex(Some(texture), SurfaceInputIndex::YTexture as usize);
-            command_encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
-        }
+        draw_one(&self.page_surfaces_pipeline_state, page, texture, command_encoder);
     }
 
     /// Koyo: draws `backdrop`'s texture (`register_texture`) whole over `surface`'s bounds, as
@@ -1722,25 +1777,37 @@ impl MetalRenderer {
             fade_start,
             fade_end,
         };
-        command_encoder.setRenderPipelineState(&self.backdrop_pipeline_state);
-        // SAFETY: `BackdropSurface` is laid out as the backdrop shaders read it at this slot,
-        // Metal copies the bytes before the calls return, and the command buffer retains the
-        // texture. Six unit vertices draw the one quad.
-        unsafe {
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&params).cast(),
-                mem::size_of_val(&params),
-                SurfaceInputIndex::Page as usize,
-            );
-            command_encoder.setFragmentBytes_length_atIndex(
-                ptr::NonNull::from(&params).cast(),
-                mem::size_of_val(&params),
-                SurfaceInputIndex::Page as usize,
-            );
-            command_encoder
-                .setFragmentTexture_atIndex(Some(&texture), SurfaceInputIndex::YTexture as usize);
-            command_encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
-        }
+        draw_one(&self.backdrop_pipeline_state, &params, &texture, command_encoder);
+    }
+}
+
+/// Koyo: draws one quad with `pipeline`: `params`, laid out as its shaders read them
+/// (`#[repr(C)]`), at `SurfaceInputIndex::Page` for both shaders and `texture` at `YTexture`.
+/// `encoder` has its unit vertices and viewport set; the command buffer keeps the texture until
+/// the GPU is done with it.
+fn draw_one<T>(
+    pipeline: &ProtocolObject<dyn MTLRenderPipelineState>,
+    params: &T,
+    texture: &ProtocolObject<dyn MTLTexture>,
+    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+) {
+    encoder.setRenderPipelineState(pipeline);
+    // SAFETY: `params` is laid out as the pipeline's shaders read it at this slot, Metal copies
+    // its bytes before the calls return, and the texture matches the shader's slot. Six unit
+    // vertices draw the one quad.
+    unsafe {
+        encoder.setVertexBytes_length_atIndex(
+            ptr::NonNull::from(params).cast(),
+            mem::size_of_val(params),
+            SurfaceInputIndex::Page as usize,
+        );
+        encoder.setFragmentBytes_length_atIndex(
+            ptr::NonNull::from(params).cast(),
+            mem::size_of_val(params),
+            SurfaceInputIndex::Page as usize,
+        );
+        encoder.setFragmentTexture_atIndex(Some(texture), SurfaceInputIndex::YTexture as usize);
+        encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
     }
 }
 
@@ -1806,6 +1873,8 @@ enum Mark {
     Capture(u32),
     /// It stands for a chat's backdrop, a texture of the app's own (`set_surface_backdrop`).
     Backdrop(Backdrop),
+    /// It blurs what's under it (`set_surface_blur`).
+    Blur(Blur),
 }
 
 impl Mark {
@@ -1829,6 +1898,7 @@ impl Mark {
                     .chain(said.map(f32::to_bits))
                     .collect()
             }
+            Mark::Blur(blur) => vec![3, blur.radius.to_bits(), blur.corner.to_bits()],
         }
     }
 
@@ -1848,6 +1918,10 @@ impl Mark {
                     fade: (!start.is_nan()).then_some([start, end]),
                 }))
             }
+            3 => Some(Mark::Blur(Blur {
+                radius: part(1)?,
+                corner: part(2)?,
+            })),
             _ => None,
         }
     }

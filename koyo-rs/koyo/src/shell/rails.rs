@@ -22,7 +22,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::update_button::UpdateButton;
+use super::update_prompt;
 use super::{Shell, ToggleSidebar, action_button, drag_area, sidebar_menu, with_menu};
 use crate::browser::DownloadsButton;
 use crate::settings;
@@ -36,9 +36,6 @@ const MOTION: Spring = Spring::new(Duration::from_millis(120));
 /// gone.
 const LIGHTS_GONE: f32 = (theme::TRAFFIC_LIGHTS_TOP + theme::TRAFFIC_LIGHT_SIZE - theme::GUTTER)
     / (theme::TITLE_BAR_HEIGHT - theme::GUTTER);
-
-/// How big the glyphs of the top rail's Changes and Files buttons are.
-const RAIL_GLYPH: f32 = 16.;
 
 /// The least of the top rail left empty after its tabs, to move the window by and double-click: the
 /// tabs scroll along rather than take it.
@@ -229,14 +226,14 @@ impl Shell {
                     .child(lights_area(hover))
                     .child(toggle)
                     .children(DownloadsButton::in_bar(&self.downloads, cx))
-                    .children(UpdateButton::in_bar(&self.update, cx))
+                    .children(self.shown_update_pill(cx))
                     .child(drag_area("sidebar-lights-title").flex_1())
                     .children(controls)
             } else {
                 row.child(lights_area(hover))
                     .child(toggle)
                     .children(DownloadsButton::in_bar(&self.downloads, cx))
-                    .children(UpdateButton::in_bar(&self.update, cx))
+                    .children(self.shown_update_pill(cx))
                     .children(controls)
                     .child(super::top_rail::pages_and_tabs(self, cx))
                     .child(
@@ -245,7 +242,6 @@ impl Shell {
                             .flex_1()
                             .min_w(px(EMPTY_RAIL)),
                     )
-                    .children(self.panel_buttons_in_rail(cx))
             }
         })
         .when(shown.top.0 <= 0., |rail| {
@@ -253,24 +249,10 @@ impl Shell {
         })
     }
 
-    /// The selected worktree's Changes and Files buttons at the end of the top rail while
-    /// they're placed there (`right_panel::buttons`), the changes' with how many lines they add
-    /// and remove, moving with the sidebar's space on a switch, as its tabs do; none with no
-    /// worktree selected, nor while they're on the branch's row
-    /// (`Settings::panel_buttons_on_rail`).
-    fn panel_buttons_in_rail(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if !settings::get(cx).panel_buttons_on_rail() {
-            return None;
-        }
-        let workspace = &self.workspace;
-        let project = workspace.project()?;
-        let at = (workspace.active_project()?, project.active_branch);
-        let root = project.branch()?.worktree.path.as_path();
-        let lit = theme::palette(cx).selected;
-        let buttons = self.panel_buttons((at, root), (RAIL_GLYPH, lit), true, cx);
-        let row = self.carry(div(), cx).flex().items_center().gap_1();
-        let row = row.children(buttons.into_iter().map(|(b, _)| b));
-        Some(super::top_rail::sliding(row, None))
+    /// The update's pill in the window's top row, while the sidebar's closed: open, the
+    /// sidebar has the update's card instead (`update_prompt.rs`).
+    fn shown_update_pill(&self, cx: &App) -> Option<AnyElement> {
+        (!self.sidebar_open).then(|| update_prompt::pill(cx)).flatten()
     }
 
     pub(super) fn status_rail(&self, shown: Shown, cx: &App) -> Div {

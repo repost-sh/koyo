@@ -13,6 +13,7 @@ mod accent;
 pub use accent::hex;
 pub mod card;
 pub mod fonts;
+pub mod frosted;
 pub mod hover;
 #[cfg(target_os = "macos")]
 mod system_accent;

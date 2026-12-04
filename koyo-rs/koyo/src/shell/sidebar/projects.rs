@@ -13,7 +13,6 @@
 
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -25,19 +24,15 @@ use gpui_kit::{
 
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
-use super::{Look, ROUNDED, noted, shown_on_hover, tab_rows};
+use super::{Look, ROUNDED, noted, pill, shown_on_hover, tab_rows};
 use crate::model::{BranchUnit, Front, Project};
-use crate::pane::ROW_GLYPH;
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
+use crate::settings;
+use crate::shell::update_prompt;
 use crate::shell::{
     List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
     on_move, project_error, row_shape, sidebar_menu, with_menu,
 };
-use crate::{settings, theme};
-
-/// How long a branch's row's buttons take to fade in or out as the pointer comes onto the row or
-/// leaves, as the sidebar's other hovers do.
-const HOVER_FADE: Duration = Duration::from_millis(150);
 
 /// What every project's rows are drawn by, read once for them all as the sidebar is: its shades,
 /// whether the tabs are in it, each branch's under the branch's row, and the checkout's tab in
@@ -99,6 +94,7 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         .children(address)
         .children(tabs.then(|| tab_rows::pinned(shell, look, cx)).flatten())
         .child(space)
+        .children(update_prompt::card(cx))
         .child(super::foot::bar(shell, window, cx))
 }
 
@@ -123,12 +119,13 @@ fn project_list(
         this.move_project_among(&projects, from, to, cx);
     });
     let list = (List::Projects, Axis::Vertical, false);
-    Reorder::rows(list, groups, shell.row_hand.clone(), px(1.), on_drop)
+    Reorder::rows(list, groups, shell.row_hand.clone(), px(tab_rows::GAP), on_drop)
 }
 
 /// A project's row, the `place`th listed and known by `key` as it moves, and, unless they're
 /// folded away, its branches' rows, each dragged by its row to another place among them, the
-/// order kept for the next launch.
+/// order kept for the next launch: all of it on a pill of its own, as the pinned pages' tiles
+/// are (`docs/sidebar.md` 10), which goes with it as it's dragged.
 fn project_group(
     shell: &Shell,
     (place, key, project_index): (usize, u64, usize),
@@ -155,7 +152,7 @@ fn project_group(
         this.move_worktree(project_index, from, to, cx);
     });
     let at = (place, key, project_index);
-    div()
+    pill(div(), shared.look)
         .flex()
         .flex_col()
         .gap_px()
@@ -209,6 +206,7 @@ fn project_row(
         .on_click(move |_, _, cx| {
             settings::update(cx, |settings| settings.toggle_folded(&toggled));
         })
+        .text_color(look.p.muted)
         .child(
             ellipsized(project.name.clone())
                 .debug_selector(move || format!("sidebar-project-name-{project_index}"))
@@ -241,7 +239,7 @@ fn branch_rows(
         branch_tabs(shell, at, branch.0, drawn, window, cx)
     });
     let tabs = tabs.flatten();
-    let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, window, cx);
+    let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, cx);
     match tabs {
         Some(tabs) => (div().flex().flex_col().child(row).child(tabs)).into_any_element(),
         None => row.into_any_element(),
@@ -256,25 +254,18 @@ fn branch_rows(
 /// window for the next launch, and nothing's selected: a tab picked selects its branch
 /// (`docs/layout.md`, Sidebar). A branch with no tab has none to collapse, and is selected
 /// wherever the tabs are.
-/// Dragged, it goes to another place among them. Its Changes and Files buttons are at its end
-/// while they're placed on the branch's row, under the pointer, fading in and out, and the one
-/// whose panel is open always (`Shell::row_panel_buttons`).
+/// Dragged, it goes to another place among them.
 fn branch_row(
     shell: &Shell,
     (project_index, branch_index, key): (usize, usize, u64),
     ((branch, selected), listed): ((&BranchUnit, bool), bool),
     prefix: Option<&str>,
     shared: Shared,
-    window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
     let (look, tabs) = (shared.look, shared.tabs);
     let p = look.p;
-    let (hovered, hover) =
-        theme::hover::eased(("sidebar-branch-hover", key), HOVER_FADE, window, cx);
-    let at = (project_index, branch_index);
     let root = branch.worktree.path.as_path();
-    let panel = shell.row_panel_buttons((at, root), (ROW_GLYPH, look.pill), hovered, cx);
     let (activity, waiting) = shell.checkout_status(root, listed, cx);
     let place = || format!("sidebar-branch-{}", root.display());
     let mark = sign(activity, place, look, cx).map(|mark| {
@@ -291,7 +282,6 @@ fn branch_row(
     })
     .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
     .when(!selected, |row| row.text_color(p.muted))
-    .on_hover(hover)
     .on_click(cx.listener(move |this, _, _, cx| {
         let unit = this.workspace.unit_mut(project_index, branch_index);
         let folded = tabs && unit.is_some_and(BranchUnit::toggle_collapsed);
@@ -316,6 +306,5 @@ fn branch_row(
         row.child(crate::terminals::waiting_badge(waiting, p))
     })
     .child(div().flex_1())
-    .children(panel)
     .children(mark.map(|mark| end_place().child(mark)))
 }

@@ -23,7 +23,6 @@ mod devices;
 mod file;
 mod fonts;
 mod language_servers;
-mod layout;
 mod loose_pages;
 mod menus;
 mod migration;
@@ -57,13 +56,12 @@ pub use fonts::{
     CHAT_SIZES, Fonts, SetChatTextSize, SetCodeFont, SetInterfaceFont, chat_size_menu,
 };
 pub use language_servers::{LanguageServers, Scope, SetLanguageServer};
-pub use layout::{INDENT, INDENT_STOPS};
 pub use loose_pages::{LoosePages, SetLoosePages};
 pub use menus::{checked_items, checked_menu};
 pub use picks::{SetBranchPrefix, SetMostLanguageServers, SetPreviewFiles};
-pub use placement::{AddressBar, ChangesAndFiles, SetTabs, Tabs};
 #[cfg(test)]
-pub use placement::{SetAddressBar, SetChangesAndFiles};
+pub use placement::SetAddressBar;
+pub use placement::{AddressBar, SetTabs, Tabs};
 pub use project_scripts::{ProjectScript, ProjectScripts};
 pub use save_scope::{SaveScope, SetSaveScope};
 
@@ -102,12 +100,6 @@ pub struct Settings {
     pub tabs: Tabs,
     /// Where the address of the page shown is, with back, forward and reload.
     pub address_bar: AddressBar,
-    /// Where the person put the Changes and Files buttons; where they are is
-    /// [`Settings::changes_and_files_shown`].
-    pub changes_and_files: ChangesAndFiles,
-    /// How far in what's in the sidebar's rows starts from the row they're under, in points
-    /// (`sidebar_step`).
-    pub sidebar_indent: f32,
     pub sidebar_width: f32,
     pub changes_files_width: f32,
     /// The Files panel's width, its tree's.
@@ -281,8 +273,6 @@ impl Default for Settings {
             fonts: Fonts::default(),
             tabs: Tabs::default(),
             address_bar: AddressBar::default(),
-            changes_and_files: ChangesAndFiles::default(),
-            sidebar_indent: INDENT,
             sidebar_width: theme::SIDEBAR_WIDTH,
             changes_files_width: theme::CHANGES_FILES_WIDTH,
             files_tree_width: theme::FILES_TREE_WIDTH,

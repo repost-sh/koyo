@@ -33,7 +33,7 @@ use objc2_metal::{
 };
 
 use crate::metal_renderer::{
-    InstanceBinding, InstanceBindings, InstanceBufferWriter, MetalRenderer,
+    ColourPass, InstanceBinding, InstanceBindings, InstanceBufferWriter, MetalRenderer,
     PathRasterizationInputIndex, PathRasterizationVertex, new_command_encoder_for_texture,
 };
 
@@ -187,17 +187,20 @@ pub(crate) fn draw_primitives_to_texture(
                     &command_encoder,
                 ),
             PrimitiveBatch::Surfaces(range) => {
-                if let Err(error) = renderer.draw_surfaces(
+                let pass = ColourPass {
+                    commands: &command_buffer,
+                    target: texture,
+                    viewport: viewport_size,
+                    rebind: &|_| {},
+                };
+                renderer.draw_surfaces(
                     &scene.surfaces[range.clone()],
                     range.start,
                     instance_bindings,
-                    viewport_size,
-                    &command_encoder,
+                    &pass,
+                    &mut command_encoder,
                     surface_textures,
-                ) {
-                    command_encoder.endEncoding();
-                    return Err(error);
-                }
+                )?;
             }
             PrimitiveBatch::SubpixelSprites { .. } => unreachable!(),
         }

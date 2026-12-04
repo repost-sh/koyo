@@ -7,15 +7,14 @@ use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, AppContext as _, Context, Div, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled, div, px,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled, div, px,
 };
 
 use super::Shell;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::{row_sized, sized_close_button, tab_button, unsaved_dot};
 use crate::projects::AddProject;
-use crate::settings;
 use crate::theme::{self, Palette};
 
 /// The + that opens the launcher (`docs/new-tab.md`), for a tab on the selected branch unit.
@@ -136,15 +135,6 @@ pub fn row_shape(id: impl Into<ElementId>) -> Stateful<Div> {
         .gap_2()
         .rounded(px(6.))
         .text_sm()
-}
-
-/// How far in from its row's edge what's in a branch's tab's row starts, under the branch's row
-/// while the tabs are in the sidebar: a step in, as far as Sidebar indentation says
-/// (`Settings::sidebar_step`), a project's and a branch's rows having none (`docs/layout.md`).
-/// The row's own room before what's in it, never a margin, so the row, and its background lit
-/// under the pointer or selected, stays as wide as the sidebar.
-pub fn tab_inset(cx: &App) -> Pixels {
-    px(ROW_INSET + settings::get(cx).sidebar_step())
 }
 
 /// `row` under the pointer, as a selectable row is: `lit` when `selected`, tinted `hover` under

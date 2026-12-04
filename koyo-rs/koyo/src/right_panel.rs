@@ -431,6 +431,7 @@ pub fn note(p: Palette) -> Div {
 }
 
 mod buttons;
+pub use buttons::COLUMN_ROOM;
 mod side;
 #[cfg(test)]
 mod tests;

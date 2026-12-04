@@ -8,9 +8,8 @@ the code is. Keep it in step with `koyo-rs/koyo/src/shell/sidebar/`, `shell/top_
 `shell/spaces/`, `shell/rails.rs` and `spaces.rs`. What the owner decided is marked **[asked]**;
 what was decided while building, and is the owner's to change, **[ours]**.
 
-The settings are **Tabs**, **Address bar**, **Changes and Files**, **Unpinned pages** and
-**Sidebar indentation**, in Settings → Appearance → Layout (`settings/layout.rs`), each but the last also
-in the right-click menu of the piece it changes. Their choices and defaults are in
+The settings are **Tabs**, **Address bar** and **Unpinned pages**, in Settings → Appearance →
+Layout, each also in the right-click menu of the piece it changes. Their choices and defaults are in
 `docs/layout.md`. The icon rail down the window's left is gone, a gutter in its place:
 **Settings…** is in the app's Koyo menu, and ⌘, opens it, as a tab among the unpinned pages that
 stays open until it's closed (11.9).
@@ -317,8 +316,8 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
 
 - `settings.json` keeps the spaces (`spaces`: name, projects in the sidebar's order, the project
   selected) and the space shown (`space`); a theme or an `icon` a space has from an earlier build
-  is dropped, and so are a `sidebar_blur` and a `sidebar_glass`. It keeps the layout's settings: `tabs`, `address_bar`,
-  `changes_and_files`, `loose_pages` and `sidebar_indent`, and `pinned_zone_dismissed`. Koyo writes
+  is dropped, and so are a `sidebar_blur` and a `sidebar_glass`. It keeps the layout's settings: `tabs`, `address_bar`
+  and `loose_pages`, and `pinned_zone_dismissed`. Koyo writes
   every setting on save, defaults included, so a new default reaches only a file without that
   key.
 - `project_looks` keeps, for each project, how its branches show in the sidebar (section 5):
@@ -390,9 +389,9 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
   there's more past it: at the end they're scrolled to they're whole, and the fade comes as they
   leave it. The rows themselves fade, as the card is see-through (`shell/sidebar/edge_fade.rs`).
   **[asked, 2026-11-25; ours: the 24 points]**
-- **Sidebar indentation** is how far in a tab's row starts from its branch's: 0, 8, 16, 24 or 32
-  points, 16 by default (`Settings::sidebar_step`, `tab_inset`). The
-  rows stay as wide as the sidebar. **[asked, 2026-11-25; ours: the stops]**
+- **No indentation**: a tab's row starts where its branch's does, and the rows stay as wide as
+  the sidebar. The Sidebar indentation setting is gone for now, and a stored `sidebar_indent` is
+  dropped. **[asked, 2026-12-04]**
 - **The branch selected** is lit, but while its tabs are listed under its row, where the tab shown
   is: collapsed, with no tab, or with the tabs on the rail, its row is. **[asked, 2026-11-25; ours:
   that it's lit while they aren't listed]**
@@ -423,9 +422,12 @@ address bar, over the projects (`docs/layout.md`). **[asked]**
 
 ### 11.2 The pinned pages
 
-- A tile per pinned page: 44 pt high, 10 pt corners, 8 pt apart, sharing the sidebar's width, up
-  to four to a row and three for five or six, in the `Look`'s tile shades, the page shown's lit.
-  **[ours]**
+- The pinned pages sit in one pill, as Helium's do and as the top rail's pinned pages are
+  icon buttons in a pill: the pill in the `Look`'s tile shade with a faint edge, 4 pt round
+  its buttons, its corners 14 pt; a compact button per page, its icon alone, 40 pt high, 10 pt
+  corners, 2 pt apart, sharing the pill's width, up to four to a row and three for five or six.
+  A button has no fill of its own: it lights under the pointer, and the page shown's is lit
+  inside the pill. **[asked 2026-12-04]**
 - A tile shows its page's site icon, the favicon the browser fetched, 16 pt as a tab row's icon
   is; with none kept, the first letter of its host; a globe for a page with no host, as a start
   page. **[asked: icon, initials or a globe, and the row's size; ours: one letter]**

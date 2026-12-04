@@ -50,12 +50,15 @@ default (sections 2 and 6). The name stays `chat_backdrop`, in the code and the 
   card and the floating prompt take a translucent fill, so the backdrop shows through. Their
   text's contrast is checked at every Opacity stop (section 9). **[asked]** They're filled in
   the card's own colour, as see-through as the card is (60 % in the dark appearance, 65 % in
-  the light), where elsewhere a floating card is the card's colour solid
-  (`chat_backdrop::floating`, `fill`, `theme::card::floating_filled`). **[proposed: the fill]**
+  the light), as every floating card over the app's own content is (`theme::frosted::card`).
+  **[proposed: the fill]**
   Until 2026-12-04 the three were Liquid Glass where macOS has it (26 on), and took this fill
   only without it; the owner reversed that: solid card surfaces in place of native glass on
-  floating surfaces, so the fill is all there is. **[asked]** The scroll pill and the details
-  card's buttons keep the solid fill.
+  floating surfaces. **[asked]** Since then the backdrop and the timeline show through the
+  fill blurred, drawn by GPUI's renderer, not by macOS (`theme::frosted::card`,
+  `gpui_apple::metal_renderer::set_surface_blur`): the text under a card no longer reads
+  through it. **[asked]** A card on a layer over a browser page's view, as the chat's deferred
+  cards are in a window showing a page, blurs only what that layer draws.
 - **With nothing to show, the plain card**, as today: when the setting is off, when the
   wallpaper is a moving one macOS gives no still of, or when its file can't be read.
   **[asked]**

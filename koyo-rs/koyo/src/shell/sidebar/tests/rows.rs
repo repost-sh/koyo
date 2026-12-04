@@ -114,14 +114,12 @@ fn projects_and_their_branches_are_dragged_into_the_order_the_person_likes(
     assert_eq!(kept, 3, "the order saved");
 }
 
-/// With the tabs on the top rail the selected worktree's Changes and Files buttons are at the top
-/// rail's end, not on its row, and open and close its panel.
+/// The selected worktree's round Changes and Files buttons open and close its panel on their
+/// view (where they float: `tab_places.rs`).
 #[gpui_kit::test]
-fn the_rails_buttons_open_and_close_the_selected_worktrees_panel(cx: &mut TestAppContext) {
+fn the_panel_buttons_open_and_close_the_selected_worktrees_panel(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("rail-buttons", cx);
     draw(window, cx);
-    let button = center_of(window, "toggle-files-0-0", cx);
-    assert!(button.y < px(crate::theme::TITLE_BAR_HEIGHT), "in the rail: {button:?}");
     let shown = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shown_view());
     click(window, "toggle-files-0-0", cx);
     assert_eq!(shown(cx), Some(View::Files));

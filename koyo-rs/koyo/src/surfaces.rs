@@ -1,11 +1,15 @@
 //! Pictures another process paints into surfaces it shares with the app: a ring of them,
 //! looked up from the mach ports the host sends once (a device's picture), or one surface a
-//! frame (the agent desktop's windows), each drawn by GPUI as a pixel buffer over it; and the
-//! tab switcher's own small surfaces, which the renderer draws into and a card reads.
+//! frame (the agent desktop's windows), each drawn by GPUI as a pixel buffer over it; the
+//! tab switcher's own small surfaces, which the renderer draws into and a card reads; and the
+//! buffers that stand for what the renderer draws of its own once they're marked (`marker`).
 
 use koyo_browser_ipc::mach;
 use objc2_core_foundation::CFRetained;
-use objc2_core_video::{CVPixelBuffer, CVPixelBufferCreateWithIOSurface, kCVReturnSuccess};
+use objc2_core_video::{
+    CVPixelBuffer, CVPixelBufferCreate, CVPixelBufferCreateWithIOSurface,
+    kCVPixelFormatType_32BGRA, kCVReturnSuccess,
+};
 use objc2_io_surface::IOSurfaceRef;
 
 /// A ring of surfaces for one generation.
@@ -43,6 +47,22 @@ pub fn pixel_buffer(surface: &IOSurfaceRef) -> Option<CFRetained<CVPixelBuffer>>
     };
     if status != kCVReturnSuccess {
         log::warn!("a shared surface can't be drawn: CoreVideo said {status}");
+        return None;
+    }
+    // SAFETY: a buffer created for the caller, who owns it.
+    std::ptr::NonNull::new(buffer).map(|buffer| unsafe { CFRetained::from_raw(buffer) })
+}
+
+/// A buffer to mark with what the renderer draws in its place (`gpui_apple::metal_renderer`'s
+/// `set_surface_backdrop`, `set_surface_blur`): a pixel of it, as none is ever drawn.
+pub fn marker() -> Option<CFRetained<CVPixelBuffer>> {
+    let mut buffer = std::ptr::null_mut();
+    // SAFETY: `buffer` is a valid out-pointer; the default allocator, no attributes.
+    let status = unsafe {
+        let made = std::ptr::NonNull::from(&mut buffer);
+        CVPixelBufferCreate(None, 1, 1, kCVPixelFormatType_32BGRA, None, made)
+    };
+    if status != kCVReturnSuccess {
         return None;
     }
     // SAFETY: a buffer created for the caller, who owns it.

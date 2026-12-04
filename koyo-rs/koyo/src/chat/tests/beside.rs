@@ -138,10 +138,8 @@ fn beside_the_card_the_chat_keeps_to_its_left_at_every_width(cx: &mut TestAppCon
             "{what} is centred in what the card leaves: {bounds:?} in {pane:?} to {left:?}"
         );
     }
-    assert!(near(
-        bounds_of(window, "chat-row-0", cx).size.width,
-        px(760.)
-    ));
+    let narrow = px(760.).min(left - pane.left());
+    assert!(near(bounds_of(window, "chat-row-0", cx).size.width, narrow));
 }
 
 #[gpui_kit::test]

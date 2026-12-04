@@ -75,13 +75,6 @@ pub fn address_bar_menu(cx: &App) -> NativeMenu {
     with_settings(settings::get(cx).address_bar.menu())
 }
 
-/// The menu a Changes or Files button opens as it's right-clicked (`docs/layout.md`): where
-/// the two are placed, the place they're shown at checked and the top rail greyed while the
-/// tabs are in the sidebar, then Settings….
-pub fn placement_menu(cx: &App) -> NativeMenu {
-    with_settings(settings::get(cx).changes_and_files_menu())
-}
-
 /// `menu` with the items the sidebar's and the top rail's menus share appended: the theme, the
 /// sidebar, each layout setting's choices with the current one checked, and Settings. Appended
 /// to an empty menu, it's the menu of the top rail's empty glass, and of what else in the window
@@ -94,7 +87,6 @@ pub(super) fn layout_items(menu: NativeMenu, cx: &App) -> NativeMenu {
         .menu("Toggle Sidebar", Box::new(ToggleSidebar))
         .submenu("Tabs", settings.tabs.menu())
         .submenu("Address bar", settings.address_bar.menu())
-        .submenu("Changes and Files", settings.changes_and_files_menu())
         .submenu("Unpinned pages", settings.loose_pages.menu());
     with_settings(menu)
 }

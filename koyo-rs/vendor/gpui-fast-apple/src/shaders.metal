@@ -1023,6 +1023,64 @@ fragment float4 backdrop_fragment(BackdropVarying input [[stage_in]],
   return float4(shade, shows);
 }
 
+// Koyo: what blurs what's under it (`metal_renderer::set_surface_blur`): the part of the
+// frame copied out from under it, with smaller copies of it, blurred and drawn back over its
+// bounds, rounded at its corners. Each pixel is a Gaussian's weighted mean of 5 x 5 samples a
+// radius apart, each taken from the copy whose pixels are a radius wide, so a sample is itself
+// the mean of the frame round it: the samples' grid doesn't show.
+struct BlurSurface {
+  Bounds_ScaledPixels quad;
+  Bounds_ScaledPixels shape;
+  Bounds_ScaledPixels source;
+  Corners_ScaledPixels corners;
+  float radius;
+  float level;
+};
+
+struct BlurVarying {
+  float4 position [[position]];
+};
+
+vertex BlurVarying blur_vertex(
+    uint unit_vertex_id [[vertex_id]],
+    constant float2 *unit_vertices [[buffer(SurfaceInputIndex_Vertices)]],
+    constant Size_DevicePixels *viewport_size
+    [[buffer(SurfaceInputIndex_ViewportSize)]],
+    constant BlurSurface *surface [[buffer(SurfaceInputIndex_Page)]]) {
+  float2 unit_vertex = unit_vertices[unit_vertex_id];
+  return BlurVarying{
+      to_device_position(unit_vertex, surface->quad, viewport_size)};
+}
+
+
+fragment float4 blur_fragment(BlurVarying input [[stage_in]],
+                              constant BlurSurface *surface
+                              [[buffer(SurfaceInputIndex_Page)]],
+                              texture2d<float> copy
+                              [[texture(SurfaceInputIndex_YTexture)]]) {
+  constexpr sampler copy_sampler(mag_filter::linear, min_filter::linear,
+                                 mip_filter::linear, address::clamp_to_edge);
+  float2 origin = float2(surface->source.origin.x, surface->source.origin.y);
+  float2 extent = float2(surface->source.size.width, surface->source.size.height);
+  float2 at = input.position.xy - origin;
+  float4 sum = float4(0.);
+  float weights = 0.;
+  for (int y = -2; y <= 2; ++y) {
+    for (int x = -2; x <= 2; ++x) {
+      float weight = exp(-0.5 * float(x * x + y * y));
+      float2 offset = float2(x, y) * surface->radius;
+      sum += weight * copy.sample(copy_sampler, (at + offset) / extent,
+                                  level(surface->level));
+      weights += weight;
+    }
+  }
+  float4 color = sum / weights;
+  // The frame's colours are premultiplied; GPUI blends straight ones.
+  color.rgb = color.a > 0. ? color.rgb / color.a : color.rgb;
+  color.a *= saturate(0.5 - quad_sdf(input.position.xy, surface->shape, surface->corners));
+  return color;
+}
+
 float4 hsla_to_rgba(Hsla hsla) {
   float h = hsla.h * 6.0; // Now, it's an angle but scaled in [0, 6) range
   float s = hsla.s;

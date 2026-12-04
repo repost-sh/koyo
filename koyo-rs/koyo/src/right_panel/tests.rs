@@ -7,11 +7,10 @@ use gpui_kit::{
 
 use super::*;
 use crate::files::tests::shell_showing;
-use crate::settings::{ChangesAndFiles, SetChangesAndFiles, Tabs};
 use crate::shell::ToggleRightPanel;
 use crate::test_support::{
-    GRAB, act, center_of, click, cursor_at, drag, draw, drawn, hover, open_page, pin, repo, select,
-    shell_on, shell_on_chat, shell_with,
+    GRAB, act, center_of, click, cursor_at, drag, draw, drawn, open_page, pin, repo, select,
+    shell_on_chat, shell_with,
 };
 
 /// The width the Files panel is set to.
@@ -195,41 +194,6 @@ fn toggles(
         let shows = cx.read(|cx| shell.read(cx).right_panel.shows(view));
         assert_eq!(shows, open, "{view:?} after toggling it to {open}");
     }
-}
-
-/// Changes and Files placed on the worktree from the buttons' menu, the branch's row has them
-/// while the pointer's on it; placed on the top rail, the row has none, the rail having them.
-/// With the tabs in the sidebar there's no top rail, so they're on the worktree whatever's
-/// stored, and what's stored is kept for the tabs going back to the rail.
-#[gpui_kit::test]
-fn the_changes_and_files_buttons_go_where_their_menu_places_them(cx: &mut TestAppContext) {
-    let (window, _, root) = shell_on("right-panel-placement", cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
-    let on_row = |cx: &mut TestAppContext| {
-        hover(window, center_of(window, "sidebar-branch-0-0", cx), cx);
-        let row = drawn(window, "sidebar-branch-0-0", cx).expect("the branch's row");
-        drawn(window, "toggle-files-0-0", cx).is_some_and(|button| row.contains(&button.center()))
-    };
-    let on_rail = |cx: &TestAppContext| cx.read(|cx| settings::get(cx).panel_buttons_on_rail());
-    let tabs_in = |tabs: Tabs, cx: &mut TestAppContext| {
-        cx.update(|cx| settings::update(cx, |settings| settings.tabs = tabs));
-    };
-
-    cx.dispatch_action(window, SetChangesAndFiles(ChangesAndFiles::Worktree));
-    assert!(on_row(cx), "on the worktree");
-    assert!(!on_rail(cx));
-    cx.dispatch_action(window, SetChangesAndFiles(ChangesAndFiles::TopRail));
-    assert!(!on_row(cx), "on the rail, not the worktree");
-    assert!(on_rail(cx));
-
-    tabs_in(Tabs::Sidebar, cx);
-    assert!(on_row(cx), "no rail with the tabs in the sidebar: on the worktree");
-    assert!(!on_rail(cx));
-    let kept = cx.read(|cx| settings::get(cx).changes_and_files);
-    assert_eq!(kept, ChangesAndFiles::TopRail, "the choice kept");
-    tabs_in(Tabs::TopRail, cx);
-    assert!(on_rail(cx), "back on the rail with the tabs");
-    let _ = std::fs::remove_dir_all(root);
 }
 
 /// A branch's panel is beside its own tabs alone: a pinned or an unpinned page shown, no branch's,

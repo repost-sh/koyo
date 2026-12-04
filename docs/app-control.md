@@ -769,7 +769,6 @@ Accounts, and `settings_set` doesn't reach them (a test holds the catalog to it)
 settings_get [read] R {} → the allowlisted settings, camelCase
 settings_set [settings] I { appearance?: "system"|"light"|"dark",
              tabs?: "top_rail"|"sidebar", addressBar?: "page"|"sidebar",
-             changesAndFiles?: "worktree"|"top_rail",
              loosePages?: "per_space"|"shared", previewFiles?,
              saveScope?: "shown"|"all", inlayHints?, semanticColouring?, sidebarOpenOnLaunch?,
              worktreesDir?: path|null, branchPrefix?: { githubUser } | { custom } | { none },
@@ -777,10 +776,8 @@ settings_set [settings] I { appearance?: "system"|"light"|"dark",
              devtools? } → the settings after
 ```
 
-`tabs`, `addressBar` and `changesAndFiles` are Settings → Appearance → Layout's
-(`docs/layout.md`). While `tabs` is `sidebar` the Changes and Files buttons are on the
-worktree's row whatever `changesAndFiles` says, and a `top_rail` set then is kept for the tabs'
-return to the top rail.
+`tabs` and `addressBar` are Settings → Appearance → Layout's (`docs/layout.md`). The Changes
+and Files buttons have one place, so no setting moves them.
 
 Not reachable: `projects` (project tools), `externalControl` (the person only), themes'
 gradients, fonts and language server tables `[not built]`.

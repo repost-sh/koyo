@@ -11,8 +11,8 @@ use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVPixelBuffer;
 
 use super::astc::{Astc, Blocks};
-use crate::native::surface::marker;
 use crate::settings::ChatBackdrop;
+use crate::surfaces::marker;
 
 /// A texture the renderer holds, let go when this is dropped.
 pub struct Texture {

@@ -14,12 +14,15 @@ use crate::settings;
 pub(super) const CHAT_ROOM: f32 = 480.;
 /// The narrowest the card gets, beside the chat or over it.
 pub(super) const NARROWEST: f32 = 240.;
+/// What the card leaves at its right: its margin and, beside it, the column of the panel's round
+/// buttons (`right_panel::COLUMN_ROOM`), which float down the same edge of the panes.
+const RIGHT: f32 = MARGIN + crate::right_panel::COLUMN_ROOM;
 
 impl Details {
     /// Whether the pane has room for the card beside the chat: the chat at its narrowest and the
-    /// card at its narrowest, a margin either side of it.
+    /// card at its narrowest, a margin at its left and its room at its right.
     pub(super) fn has_room(&self) -> bool {
-        self.pane.0 >= px(CHAT_ROOM + NARROWEST + 2. * MARGIN)
+        self.pane.0 >= px(CHAT_ROOM + NARROWEST + MARGIN + RIGHT)
     }
 
     pub(in super::super) fn is_up(&self, cx: &App) -> bool {
@@ -32,21 +35,21 @@ impl Details {
         }
     }
 
-    /// How much of the pane's right the chat leaves the card: the card and a margin either side of
-    /// it while it's up beside the chat, nothing while it's down or over the chat.
+    /// How much of the pane's right the chat leaves the card: the card, a margin at its left and
+    /// its room at its right while it's up beside the chat, nothing while it's down or over it.
     pub(in super::super) fn aside(&self, cx: &App) -> Pixels {
         if self.has_room() && self.is_up(cx) {
-            px(self.width(cx) + 2. * MARGIN)
+            px(self.width(cx) + MARGIN + RIGHT)
         } else {
             Pixels::ZERO
         }
     }
 
     /// The widest the card can be: beside the chat, as leaves the chat its narrowest; over it, the
-    /// pane less its margins.
+    /// pane less its margin and its room at its right.
     pub(super) fn widest(&self) -> f32 {
         let chat = if self.has_room() { CHAT_ROOM } else { 0. };
-        self.pane.0.as_f32() - chat - 2. * MARGIN
+        self.pane.0.as_f32() - chat - MARGIN - RIGHT
     }
 
     /// The tallest the card can be: the pane's height less its controls and a margin under it,

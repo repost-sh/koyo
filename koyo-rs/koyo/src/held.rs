@@ -43,11 +43,10 @@ pub fn bar(held: Held, cx: &App) -> AnyElement {
         .pl_3()
         .pr(px(5.))
         .py(px(5.))
-        .rounded_full()
         .occlude()
         .text_xs()
         .text_color(p.text);
-    let pill = theme::card::floating(pill, p);
+    let pill = theme::frosted::card(pill, theme::frosted::ROUND, p);
     let bar = div()
         .absolute()
         .bottom(px(BOTTOM))

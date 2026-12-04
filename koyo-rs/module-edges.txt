@@ -44,7 +44,6 @@ changes shell
 changes theme
 chat accounts
 chat changes
-chat chat_backdrop
 chat checkout
 chat files
 chat go_to_file
@@ -61,9 +60,7 @@ chat shell
 chat theme
 chat viewer
 chat_backdrop model
-chat_backdrop native
 chat_backdrop settings
-chat_backdrop theme
 chat_backdrop viewer
 checkout changes
 checkout viewer

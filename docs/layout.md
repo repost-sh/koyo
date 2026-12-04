@@ -12,15 +12,12 @@ Settings → Appearance → Layout:
 |---|---|---|---|
 | Tabs | Top rail / Sidebar | Top rail | `tabs` |
 | Address bar | In the page / In the sidebar | In the sidebar | `address_bar` |
-| Changes and Files | Worktree / Top rail | Top rail | `changes_and_files` |
 | Unpinned pages | Per space / Shared | Shared | `loose_pages` |
-| Sidebar indentation | Slider, None to More | 16 points (middle) | `sidebar_indent` |
 
 ```json
 {
   "tabs": "TopRail",
   "address_bar": "Sidebar",
-  "changes_and_files": "TopRail",
   "loose_pages": "Shared",
   "pinned_zone_dismissed": false
 }
@@ -57,14 +54,9 @@ Back, forward and reload go wherever the address goes, so they are never shown t
 
 ### Changes and Files
 
-**Changes and Files** places the selected branch's two panel buttons.
+The selected branch's two panel buttons are round buttons floating at the top right of the panes, under a chat's own controls, Changes over Files, and stay there whether the right panel is open or not: the one whose view the panel shows is lit. While the branch has changes, the Changes button shows a dot alone; its tooltip says how many lines they add and remove. No setting moves them.
 
-- **Top rail**: at the rail's right end, after the empty glass that moves the window.
-- **Worktree**: on the branch's row in the sidebar, shown on hover and kept while its panel is open.
-
-Either way they act on the selected branch: Changes opens its changed files, Files its file tree, and Changes counts the lines added and removed.
-
-**Top rail** is offered only while **Tabs** is on the top rail. With **Tabs** on the sidebar there is no top rail: the window's top row is the sidebar's, the panes reach the window's top edge, and the buttons sit on the branch's row. The Settings row and the button's right-click menu show **Top rail** greyed out then. The stored choice is kept, so moving the tabs back to the top rail puts the buttons back there.
+They act on the selected branch: Changes opens its changed files, Files its file tree, and pressed while their view is shown they close the panel. They are never on a branch's row, in the sidebar nor on the top rail. Until 2026-12-04 a **Changes and Files** setting put them on the branch's row or at the top rail's end; the owner dropped both places. **[asked]**
 
 ## Right-click menus
 
@@ -72,9 +64,8 @@ Each piece of the window changes its own setting from a native menu. A choice ap
 
 | Right-click on | Menu |
 |---|---|
-| Empty space in the sidebar | The space shown: Rename Space…, Delete Space, then Edit Theme…, Appearance ▸, Toggle Sidebar, Tabs ▸, Address bar ▸, Changes and Files ▸, Unpinned pages ▸, Settings… |
-| Empty glass on the top rail | Edit Theme…, Appearance ▸, Toggle Sidebar, Tabs ▸, Address bar ▸, Changes and Files ▸, Unpinned pages ▸, Settings… |
-| The Changes or Files button | Show on Worktree / Show on Top rail (one checked), Settings… |
+| Empty space in the sidebar | The space shown: Rename Space…, Delete Space, then Edit Theme…, Appearance ▸, Toggle Sidebar, Tabs ▸, Address bar ▸, Unpinned pages ▸, Settings… |
+| Empty glass on the top rail | Edit Theme…, Appearance ▸, Toggle Sidebar, Tabs ▸, Address bar ▸, Unpinned pages ▸, Settings… |
 | The address bar, in the sidebar or the page | Address bar in the Sidebar / in the Page (one checked), Settings… |
 | Empty space in the tab area | Tabs on the Top rail / on the Sidebar, Unpinned pages: Shared / Per space, Settings… |
 | A space's mark | That space: Rename Space…, Delete Space |
@@ -97,7 +88,7 @@ From the top, with **Tabs** on the sidebar and **Address bar** in the sidebar:
 
 Rows 2, 3 and 4 leave the sidebar when their setting puts them elsewhere, and back, forward and reload leave row 1 with the address bar.
 
-Rows 2 to 6 sit on the sidebar's card, a rounded island as the panes' are, the window's glass between it and them; row 1 is on the glass above it. Tabs' and pages' rows show their icons on small rounded squares. A project's row has no icon, and its branches' glyphs start where its name does; a branch's tabs sit one step in.
+Rows 2 to 6 sit on the sidebar's card, a rounded island as the panes' are, the window's glass between it and them; row 1 is on the glass above it. Each project, its branches and their tabs sit on a pill of their own, as the pinned pages' tiles do: the tile shade, a faint edge, 4 points round what's in it, the project's name muted at its head; the pills stand 10 points apart. A folded project's pill holds its name alone, and a project dragged takes its pill with it. **[asked 2026-12-04]** Tabs' and pages' rows show their icons on small rounded squares. A project's row has no icon, and its branches' glyphs start where its name does, and a branch's tabs start there too: there is no indentation.
 
 When the content is taller than the sidebar, rows 4 and 5 scroll together. The top row, the address bar, the pinned tiles and the foot stay fixed. The search box is removed, and project tiles are removed: projects are rows.
 
@@ -115,7 +106,6 @@ From the left, with **Tabs** on the top rail:
 3. Unpinned pages, the Settings tab while open, then +
 4. Hairline, the selected branch's tabs, then +
 5. Empty glass that moves the window
-6. Changes and Files, when set to Top rail
 ```
 
 Items 1 to 4 are packed together from the left.
@@ -171,7 +161,6 @@ On a space switch the top rail slides with the sidebar, in the same direction, o
 | Unpinned pages, Shared | Stay put |
 | Unpinned pages, Per space | Slide out, the new space's slide in |
 | The selected branch's tabs | Slide out, the new space's branch's slide in |
-| Changes and Files, on the rail | Slide with the branch's tabs |
 
 ### Space marks
 

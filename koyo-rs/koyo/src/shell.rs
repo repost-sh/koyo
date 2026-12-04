@@ -59,7 +59,7 @@ mod tab_list;
 mod tile_grid;
 mod top_rail;
 mod unmade;
-mod update_button;
+mod update_prompt;
 mod visits;
 
 pub use actions::{
@@ -75,13 +75,11 @@ use sidebar::{SidebarFrame, slide_out};
 pub use elements::{
     NEW_PAGE, action_button, add_project_row, ellipsized, glass, icon, icon_button,
     new_page_button, new_tab_button, project_error, resize_handle, row, row_button, row_shape,
-    section_label, selectable, solid, tab_close_button, tab_inset,
+    section_label, selectable, solid, tab_close_button,
 };
 pub use kept::{KeptWindow, reopen};
 pub(crate) use closing::{ToAsk, confirm};
-pub use layout_menus::{
-    address_bar_menu, placement_menu, sidebar_menu, tab_area, with_menu,
-};
+pub use layout_menus::{address_bar_menu, sidebar_menu, tab_area, with_menu};
 pub use loose::{loose_close, loose_list, loose_row, loose_spot, takes_tabs};
 pub(crate) use one_tab::Place;
 pub use settings_tab::{settings_close, settings_row};
@@ -130,8 +128,8 @@ pub struct Shell {
     pub(crate) sidebar_top: sidebar::Top,
     /// The top bar's downloads button, beside the sidebar's toggle.
     downloads: Entity<crate::browser::DownloadsButton>,
-    /// The top bar's update pill, beside the downloads button.
-    update: Entity<update_button::UpdateButton>,
+    /// Draws the shell again as the update moves (`update_prompt`).
+    _updates: Option<Subscription>,
     /// The tab being dragged along its list, shared by every list of tabs.
     pub tab_hand: Rc<TabHand>,
     /// The row being dragged along its list in the sidebar: a worktree among its project's, or a
@@ -146,7 +144,7 @@ pub struct Shell {
     pub locations: Option<Entity<Locations>>,
     /// What the walks that let go of what's gone went by when they last ran (`gone`).
     let_go_at: gone::Keys,
-    _subscriptions: [Subscription; 14],
+    _subscriptions: [Subscription; 13],
 }
 
 impl Shell {
@@ -158,7 +156,6 @@ impl Shell {
         Self::keep_on_the_way_out(cx);
         let status_bar = StatusBar::new(cx);
         let downloads = cx.new(crate::browser::DownloadsButton::new);
-        let update = cx.new(update_button::UpdateButton::new);
         let _subscriptions = [
             settings::observe(cx),
             cx.observe_window_bounds(window, |_, window, cx| {
@@ -207,7 +204,6 @@ impl Shell {
                 cx.notify();
             }),
             cx.subscribe(&downloads, |_, _, _: &crate::browser::CameOrWent, cx| cx.notify()),
-            cx.subscribe(&update, |_, _, _: &update_button::CameOrWent, cx| cx.notify()),
         ];
         Self::guard_closing(window, cx);
         let mut shell = Shell {
@@ -230,7 +226,7 @@ impl Shell {
             sidebar_hover: sidebar::Hover::default(),
             sidebar_top: sidebar::Top::new(cx),
             downloads,
-            update,
+            _updates: update_prompt::observe(cx),
             tab_hand: Rc::default(),
             row_hand: Rc::default(),
             mark_hand: Rc::default(),
@@ -407,6 +403,7 @@ impl Render for Shell {
         let beside = rails::left_of_chat(self.sidebar_open, width);
         let has_panel = self.has_right_panel();
         let right_panel = (self.right_panel).render(has_panel, beside, window, cx);
+        let panes = self.main(window, cx);
         let card = div()
             .debug_selector(|| "shell-card".to_owned())
             .flex_1()
@@ -415,7 +412,7 @@ impl Render for Shell {
             .mr(px(theme::GUTTER))
             .relative()
             .flex()
-            .child(self.main(window, cx))
+            .child(self.with_panel_buttons(panes, cx))
             .children(right_panel)
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
 

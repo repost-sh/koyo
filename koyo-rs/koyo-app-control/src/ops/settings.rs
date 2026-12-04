@@ -60,17 +60,6 @@ pub enum AddressBar {
     Sidebar,
 }
 
-/// Where the selected worktree's Changes and Files buttons go (`docs/layout.md`, Changes and
-/// Files).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ChangesAndFiles {
-    /// On the worktree's row in the sidebar.
-    Worktree,
-    /// At the top rail's right end, while the tabs are on the top rail.
-    TopRail,
-}
-
 /// What new worktrees' branches are named under: `"githubUser"`, `"none"`, or
 /// `{"custom": "<prefix>"}`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -136,10 +125,6 @@ pub struct SettingsValues {
     pub tabs: Tabs,
     /// Where the address bar is: `page` or `sidebar`.
     pub address_bar: AddressBar,
-    /// Where the Changes and Files buttons are put: `worktree` or `top_rail`. While the tabs are
-    /// in the sidebar the buttons are on the worktree's row, and `top_rail` is kept for the
-    /// tabs' return to the top rail.
-    pub changes_and_files: ChangesAndFiles,
     /// Whose the unpinned pages are: each space's (`per_space`) or every space's (`shared`).
     pub loose_pages: LoosePages,
     /// Whether a file picked in the tree opens in a preview tab the next one takes over.
@@ -197,10 +182,6 @@ pub struct SettingsSetInput {
     /// Where the address bar is: `page` or `sidebar`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address_bar: Option<AddressBar>,
-    /// Where the Changes and Files buttons are put: `worktree` or `top_rail`, which takes effect
-    /// while the tabs are on the top rail.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changes_and_files: Option<ChangesAndFiles>,
     /// Whose the unpinned pages are: each space's (`per_space`) or every space's (`shared`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loose_pages: Option<LoosePages>,

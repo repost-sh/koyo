@@ -9,7 +9,7 @@
 //! from, exchanges the two in one step, and opens it. A staged release is put in place however
 //! Koyo quits. A bundle made here names no feed and never checks.
 //!
-//! The views (`shell/update_button.rs`, `settings_view/about.rs`) ask one question, [`shown`],
+//! The views (`shell/update_prompt.rs`, `settings_view/about.rs`) ask one question, [`shown`],
 //! and call one verb, [`act`]; the menu's item calls [`check`]. Nothing here draws, and the
 //! restart reaches `quitting` as an action, so no import of this module closes a cycle.
 //! `quitting` asks one question of its own, [`restart_brings`], which says what the release
