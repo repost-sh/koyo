@@ -5,6 +5,7 @@ import type { Catalog } from "../protocol/methods";
 import type { Mode, ProviderId, RequestPayload, Response } from "../protocol/model";
 import { type CliChat, type ProviderCli, refused } from "./cli";
 import { FAKE_CLI, fakeLaunch, fakeReport } from "./fake-cli";
+import { carry, loadOf } from "./fake-load";
 import {
   ALL_CAPABILITIES,
   type Capabilities,
@@ -459,6 +460,11 @@ function work(session: FakeSession, turn: number): void {
 export function answer(session: FakeSession, turn: TurnInput): void {
   const count = session.turns.length;
   session.started();
+  const load = loadOf(turn.text);
+  if (load !== undefined) {
+    carry(session, load, count);
+    return;
+  }
   if (turn.text.startsWith(SHOW_PLAN)) {
     const paused = turn.text.startsWith(PAUSE_PLAN);
     const calls = paused ? SHOWN_PLAN.slice(0, PAUSED_AFTER) : SHOWN_PLAN;

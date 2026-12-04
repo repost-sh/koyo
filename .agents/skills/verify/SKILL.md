@@ -198,7 +198,9 @@ and `wait <ms>` pauses between them.
 | `escape` | `escape posted` | Closes a native menu |
 | `drag <ms> x y x y …`, `scroll <dy>` | | |
 | `quit` | | `$B stop` sends it |
-| `tick`, `front`, `frame`, `draw` | | `confirm` already sends `tick`, and a second `tick` turns it off |
+| `tick`, `front`, `frame`, `draw` | | `confirm` already sends `tick`, and a second `tick` turns it off. While ticking, the probe has the window drawn 60 times a second whenever anything in it changed, as a display would (`probe/ticker.rs`): GPUI draws nothing of its own for a window on the agent desktop |
+| `awake on\|off` | `awake <bool>` | Holds the app out of App Nap, ticking or not, as a Koyo on screen is. Napping, its timers run about nine a second |
+| `fps <ms>` | each window's frames over the span, the longest gap, the longest draw, how many the ticks offered | Needs a bundle built with `script/dev-bundle --no-run --features profiler` |
 
 Key codes (macOS virtual keys): Return 36, Tab 48, Escape 53, Delete 51, Space 49, A 0, L 37,
 T 17, W 13, = 24, 0 29, ← 123, → 124, ↓ 125, ↑ 126. For example, ⌘L is `key 37 l cmd`, ⌃Tab is
@@ -350,6 +352,15 @@ Run `$B stop` after every failed attempt too, so no process or socket outlives i
 - **Worktrees.** Creating one in the test instance runs git on the fixture repository and puts
   the worktree under `.superpowers/v/worktrees`. Never point the test instance at the
   checkout you work in.
+
+## Perf scenes
+
+`bin/perf-scenes <pid> <scene> <label>` measures what many things open cost the test Koyo:
+`floor`, `terminals` (100), `pages` (100), `chats-idle` (100 and 200) and `chats-stream` (a
+2,000-item chat streaming in front of 5 streaming out of sight). Build the bundle with
+`script/dev-bundle --no-run --features profiler`, launch a fresh instance per scene, and read
+`.superpowers/perf/<label>/summary.txt`. What each scene holds to, and the numbers, are in
+[docs/scale.md](../../../docs/scale.md). `bin/perf-run` is the older three-scene measure.
 
 ## Other harnesses
 

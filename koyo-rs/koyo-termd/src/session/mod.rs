@@ -6,6 +6,7 @@ mod activity;
 mod cmd;
 mod commands;
 mod control;
+mod due;
 mod effects;
 mod handoff;
 mod integration;
@@ -23,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use crossbeam_channel::{Receiver, Sender, after, bounded, never, tick, unbounded};
+use crossbeam_channel::{Receiver, Sender, after, at, bounded, never, unbounded};
 use koyo_term_control::{
     Actor, Controller, ErrorCode, EventKind, Exit, ProtocolError, Size, Status, TerminalRecord,
     Theme, now_ms,
@@ -89,7 +90,8 @@ pub struct Session {
     exit_rx: Receiver<Exit>,
     /// Set by `Close`: the program was told to go, and is killed after the grace period.
     pub(super) closing: Option<Instant>,
-    preview_dirty: bool,
+    /// When the preview is read again, after output came: a moment on, once for a burst.
+    preview_due: Option<Instant>,
     kept: persist::Kept,
 }
 
@@ -189,7 +191,7 @@ impl Session {
             flowing: false,
             exit_rx: never(),
             closing: None,
-            preview_dirty: false,
+            preview_due: None,
             kept: persist::Kept::default(),
         };
         if let Some(theme) = session.daemon.theme() {
@@ -293,13 +295,13 @@ impl Session {
     }
 
     fn run(mut self, cmd_rx: &Receiver<Cmd>) {
-        let ticker = tick(Duration::from_millis(250));
         let ended = loop {
             let look = if self.flowing {
                 after(LOOK_AGAIN)
             } else {
                 never()
             };
+            let due = self.next_due(Instant::now()).map_or_else(never, at);
             crossbeam_channel::select! {
                 recv(self.woken) -> _ => self.take_output(),
                 recv(look) -> _ => self.take_output(),
@@ -316,7 +318,7 @@ impl Session {
                     Ok(cmd) => if let Some(ended) = self.command(cmd) { break ended },
                     Err(_) => break Ended::Shutdown,
                 },
-                recv(ticker) -> _ => self.tick(),
+                recv(due) -> _ => self.tick(),
             }
         };
         self.flush_typing();
@@ -332,7 +334,7 @@ impl Session {
         self.status.output(Instant::now(), &marks);
         self.effects();
         self.follow_status();
-        self.preview_dirty = true;
+        self.preview_due.get_or_insert_with(|| Instant::now() + due::SOON);
         self.kept.changed = true;
         self.fan_out(start, chunk);
     }
@@ -398,8 +400,8 @@ impl Session {
         self.resume_lagging();
         self.keep_if_due();
         self.follow_status();
-        if self.preview_dirty {
-            self.preview_dirty = false;
+        if self.preview_due.is_some_and(|due| due <= Instant::now()) {
+            self.preview_due = None;
             self.refresh_preview();
         }
     }

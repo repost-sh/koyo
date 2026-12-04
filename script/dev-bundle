@@ -1,7 +1,10 @@
 #!/bin/sh
 # Lays the debug build out as an app bundle with the browser engine inside, and runs it:
 #
-#   script/dev-bundle [--no-run] [-- <arguments for Koyo>]
+#   script/dev-bundle [--no-run] [--features <list>] [-- <arguments for Koyo>]
+#
+# --features builds Koyo with those of its cargo features: `profiler` for the perf scenes
+# (.agents/skills/verify/bin/perf-scenes), whose frame counts read GPUI's journal.
 #
 # Pages need it (docs/native-pages.md): the browser engine runs in Koyo's own process, and its
 # helpers only start when Koyo runs from a bundle that holds the engine, as a packaged Koyo does
@@ -15,9 +18,11 @@ set -eu
 cd "$(dirname "$0")/.."
 
 run=yes
+features=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-run) run=no ;;
+    --features) features="$2"; shift ;;
     --) shift; break ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -26,7 +31,7 @@ done
 
 script/browser-engine
 script/agent-host
-script/cargo build -p koyo
+script/cargo build -p koyo ${features:+--features "$features"}
 
 version=$(awk '/^name = "cef-dll-sys"$/ { getline; sub(/^version = "[^+]*\+/, ""); sub(/"$/, ""); print }' koyo-rs/Cargo.lock)
 engine="koyo-rs/target/browser-engine/$version/Koyo Browser Host.app"

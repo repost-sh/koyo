@@ -83,6 +83,18 @@ impl Tracker {
         self.bell = None;
     }
 
+    /// When the status changes next though no output comes: a bell's quiet asks for the person,
+    /// and output with no marks to go by goes still. `None` while neither is to come.
+    pub fn next_change(&self, now: Instant) -> Option<Instant> {
+        let asks = self.bell.map(|rang| rang + ATTENTION);
+        let still = (!self.marked)
+            .then_some(self.last_output)
+            .flatten()
+            .map(|last| last + STILL)
+            .filter(|still| *still > now);
+        asks.into_iter().chain(still).min()
+    }
+
     /// The status now and why, or `None` to keep the one it has.
     pub fn status(&mut self, now: Instant) -> Option<(Status, String)> {
         if let Some(rang) = self.bell
@@ -122,6 +134,30 @@ mod tests {
 
     fn status(tracker: &mut Tracker, now: Instant) -> Option<(Status, String)> {
         tracker.status(now)
+    }
+
+    /// What the session sleeps until: the quiet that makes unmarked output idle, and the quiet
+    /// after a bell that asks for the person; nothing once each has come, or for a shell that
+    /// marks its prompts, whose status changes only with its output.
+    #[test]
+    fn the_status_says_when_it_changes_next_without_output() {
+        let (start, mut tracker) = (Instant::now(), Tracker::default());
+        assert_eq!(tracker.next_change(start), None, "nothing came yet");
+        tracker.output(start, &[]);
+        assert_eq!(tracker.next_change(at(start, 10)), Some(at(start, 1500)));
+        let _ = status(&mut tracker, at(start, 1500));
+        assert_eq!(tracker.next_change(at(start, 1500)), None, "idle, and nothing more to come");
+        tracker.bell(at(start, 1600));
+        assert_eq!(tracker.next_change(at(start, 1700)), Some(at(start, 3600)));
+        assert_eq!(
+            status(&mut tracker, at(start, 3600)),
+            Some((Status::NeedsInput, "bell".into()))
+        );
+        assert_eq!(tracker.next_change(at(start, 3600)), None);
+
+        let mut marked = Tracker::default();
+        marked.output(start, &[Mark::PromptStart]);
+        assert_eq!(marked.next_change(at(start, 10)), None);
     }
 
     #[test]

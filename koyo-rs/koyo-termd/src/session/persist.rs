@@ -39,6 +39,13 @@ impl Default for Kept {
     }
 }
 
+impl Kept {
+    /// When the screen is next written, while it has changed since it last was.
+    pub(super) fn due(&self) -> Option<Instant> {
+        self.changed.then_some(self.at + EVERY)
+    }
+}
+
 impl Session {
     /// Writes the screen when it changed and its time came.
     pub(super) fn keep_if_due(&mut self) {

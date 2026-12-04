@@ -350,7 +350,10 @@ cmd_probe() {
   need_running
   local waits=0 c
   for c in "$@"; do
-    case "$c" in wait\ *) waits=$((waits + ${c#wait })) ;; esac
+    case "$c" in
+      wait\ *) waits=$((waits + ${c#wait })) ;;
+      fps\ *) waits=$((waits + ${c#fps })) ;;
+    esac
   done
   : > "$P/out"
   printf '%s\n' "$@" > "$P/cmd.tmp"

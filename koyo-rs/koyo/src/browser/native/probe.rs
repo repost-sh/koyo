@@ -46,7 +46,8 @@
 //!                          browser-address, page-<pane>, tab-switcher
 //! state                    the window's first responder and whether it's key
 //! cursor                   the cursor the app has set, and where the window is on screen
-//! tick                     windows nothing shows drawn all the same, ten times a second (again: off)
+//! tick                     windows nothing shows drawn all the same, at the display's pace
+//!                          (again: off; `probe/ticker.rs`)
 //! views                    the window's views, by class
 //! layers                   the layers under GPUI's view, by class, and what each holds
 //! frame <x> <y> <w> <h>    the window's frame set, in screen points from the bottom left
@@ -55,6 +56,9 @@
 //! eval <pane> <script>     a script evaluated in a page, the developer tools' own too
 //! drag <ms> <x> <y> <x> <y> …           a left drag through the points, a pause a move
 //! burst <keys|wheels> <n> <gap ms> [x y]   n inputs, each stamped as it's handed to the window
+//! awake on|off             the app kept out of App Nap, ticking or not (`probe/ticker.rs`)
+//! fps <ms>                 the frames each window presented over the next <ms>, in a build with
+//!                          the `profiler` feature (`probe/frames.rs`)
 //! ```
 
 use std::ffi::c_void;
@@ -68,8 +72,12 @@ use objc2::{MainThreadMarker, class, msg_send};
 use objc2_app_kit::{NSApplication, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
+#[cfg(feature = "profiler")]
+mod frames;
+mod commands;
 mod keys;
 mod look;
+mod ticker;
 use look::{draw, quit, state, views, windows};
 
 #[repr(C)]
@@ -111,17 +119,11 @@ pub fn start(cx: &mut App) {
         return;
     };
     log::info!("native pages: taking commands from {}", folder.display());
+    let mut commands = commands::arriving(folder.clone());
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let (cmd, out) = (folder.join("cmd"), folder.join("out"));
-        loop {
-            cx.background_executor().timer(Duration::from_millis(100)).await;
-            if crate::sight::unseen_counts() {
-                look::draw_unseen();
-            }
-            let Ok(text) = std::fs::read_to_string(&cmd) else {
-                continue;
-            };
-            let _ = std::fs::remove_file(&cmd);
+        use futures::StreamExt as _;
+        let out = folder.join("out");
+        while let Some(text) = commands.next().await {
             for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
                 let mut words = line.splitn(2, ' ');
                 let (verb, rest) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
@@ -141,7 +143,20 @@ pub fn start(cx: &mut App) {
                 } else if verb == "burst" {
                     keys::burst(rest, &folder, cx).await
                 } else if verb == "tick" {
-                    cx.update(tick)
+                    cx.update(ticker::tick)
+                } else if verb == "awake" {
+                    ticker::awake(rest)
+                } else if verb == "fps" {
+                    let said: String;
+                    #[cfg(feature = "profiler")]
+                    {
+                        said = frames::fps(rest, cx).await;
+                    }
+                    #[cfg(not(feature = "profiler"))]
+                    {
+                        said = "no frames: a build without the `profiler` feature keeps no journal of them".into();
+                    }
+                    said
                 } else {
                     run(verb, rest, &folder)
                 };
@@ -271,17 +286,6 @@ fn run(verb: &str, rest: &str, folder: &Path) -> String {
         }
         _ => "unknown".into(),
     }
-}
-
-/// Has a window nothing shows count as seen, or no longer, as it did ([`crate::sight`]), and
-/// the shell drawn again, which tells what it holds whether it's in sight now.
-fn tick(cx: &mut App) -> String {
-    let on = !crate::sight::unseen_counts();
-    crate::sight::count_unseen(on);
-    if let Some((_, shell)) = crate::control::main_shell(cx) {
-        shell.update(cx, |_, cx| cx.notify());
-    }
-    format!("ticking {on}")
 }
 
 /// The app in front and the window key, as when the person works in it.

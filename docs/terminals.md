@@ -1125,9 +1125,11 @@ half or more (another app's background work held a bare PTY at 73 MiB/s for days
 ratios taken in the same run compare. The longest the client's engine takes over one output
 frame is under a millisecond, so a view's thread is never held for anything near a frame.
 The prompt scanner finds OSC 133 marks by jumping from one ESC to the next (`memchr`); read
-byte by byte it cost the session thread as much as the VT parse. Idle CPU isn't measured
-yet: each terminal's thread in the daemon wakes four times a second for its timers (keeping
-its screen, ending leases), whether or not anything happened.
+byte by byte it cost the session thread as much as the VT parse. An idle terminal wakes the
+daemon for nothing: its thread sleeps until the soonest of what it has to do of its own accord
+(its lease running out, its screen kept, its status gone still, its preview read after output;
+`koyo-termd/src/session/due.rs`). Until 2026-12-04 it woke four times a second whatever there
+was, and 100 idle terminals woke the daemon 463 times a second; now 6 (`docs/scale.md`).
 
 ---
 

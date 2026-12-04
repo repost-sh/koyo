@@ -12,7 +12,7 @@ koyo/src/agent_desktop/host.rs 1
 koyo/src/browser/dialog.rs 1
 koyo/src/browser/engine.rs 1
 koyo/src/browser/extensions.rs 1
-koyo/src/browser/native/probe.rs 3
+koyo/src/browser/native/probe.rs 1
 koyo/src/browser/native/probe/keys.rs 1
 koyo/src/chat/attachments.rs 9
 koyo/src/chat/composer/asked.rs 1

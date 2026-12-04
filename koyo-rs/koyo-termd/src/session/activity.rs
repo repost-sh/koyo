@@ -24,6 +24,13 @@ pub struct Typing {
     last: Instant,
 }
 
+impl Typing {
+    /// When the pause after the last key ends the line.
+    pub(super) fn ends(&self) -> Instant {
+        self.last + TYPING_PAUSE
+    }
+}
+
 impl Session {
     /// Logs what `actor` wrote, text typed joined to the text before it, a key pressed again
     /// counted.
