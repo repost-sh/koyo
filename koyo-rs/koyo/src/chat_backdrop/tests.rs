@@ -433,6 +433,7 @@ fn each_kind_of_pane_has_the_backdrop_of_what_it_shows(cx: &mut TestAppContext) 
     for surface in Surface::ALL {
         cx.update(|cx| {
             crate::settings::update(cx, |settings| {
+                settings.chat_backdrop.on = true;
                 for each in Surface::ALL {
                     *settings.chat_backdrop.surfaces.switch(each) = each == surface;
                 }
@@ -450,12 +451,15 @@ fn each_kind_of_pane_has_the_backdrop_of_what_it_shows(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn only_what_is_in_the_islands_has_a_backdrop(cx: &mut TestAppContext) {
     let (window, _) = shell_with(&[], cx);
+    cx.update(|cx| crate::settings::update(cx, |settings| settings.chat_backdrop.on = true));
     for tabs in Tabs::ALL {
         cx.update(|cx| crate::settings::update(cx, |settings| settings.tabs = tabs));
         draw(window, cx);
         assert_eq!(cx.update(screens::tick), None, "{tabs:?}, the sidebar out and no tab");
     }
-    shell_on_chat("chat-backdrop-islands", cx);
+    let (window, _) = shell_on_chat("chat-backdrop-islands", cx);
+    cx.update(|cx| crate::settings::update(cx, |settings| settings.chat_backdrop.on = true));
+    draw(window, cx);
     assert!(cx.update(screens::tick).is_some(), "a chat shown");
 }
 

@@ -11,6 +11,7 @@ use crate::chat_backdrop::Blocks;
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatBackdrop {
+    /// Whether it shows at all: off until it's turned on.
     pub on: bool,
     /// What it shows behind, while it's on.
     pub surfaces: Surfaces,
@@ -31,7 +32,7 @@ pub struct ChatBackdrop {
 impl Default for ChatBackdrop {
     fn default() -> Self {
         ChatBackdrop {
-            on: true,
+            on: false,
             surfaces: Surfaces::default(),
             opacity: 0.24,
             cell: 2.,
@@ -231,7 +232,7 @@ mod tests {
     fn it_is_kept_as_the_doc_shows_it() {
         let json = serde_json::to_value(ChatBackdrop::default()).unwrap();
         let expected = serde_json::json!({
-            "on": true,
+            "on": false,
             "surfaces": {
                 "chat": true,
                 "explorer": true,
@@ -251,11 +252,11 @@ mod tests {
         let back: ChatBackdrop = serde_json::from_value(expected).unwrap();
         assert_eq!(back, ChatBackdrop::default());
         assert_eq!(json["quality"], "astc8_full");
-        let partial: ChatBackdrop = serde_json::from_str(r#"{"on": false}"#).unwrap();
+        let partial: ChatBackdrop = serde_json::from_str(r#"{"on": true}"#).unwrap();
         assert_eq!(
             partial,
             ChatBackdrop {
-                on: false,
+                on: true,
                 ..ChatBackdrop::default()
             },
             "what the file leaves out is the default"
@@ -265,7 +266,7 @@ mod tests {
     #[test]
     fn each_surface_shows_it_while_it_and_the_backdrop_are_on() {
         let terminal_off: ChatBackdrop =
-            serde_json::from_str(r#"{"surfaces": {"terminal": false}}"#).unwrap();
+            serde_json::from_str(r#"{"on": true, "surfaces": {"terminal": false}}"#).unwrap();
         assert!(!terminal_off.shows(Surface::Terminal));
         assert!(
             terminal_off.shows(Surface::Files) && terminal_off.shows(Surface::Chat),

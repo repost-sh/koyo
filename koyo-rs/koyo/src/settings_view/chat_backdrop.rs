@@ -174,7 +174,9 @@ mod tests {
             "ends",
             "quality",
         ];
-        assert!(finds(&all, cx) && shows(cx), "on, as it starts");
+        assert!(finds(&all, cx) && !shows(cx), "off, as it starts: the switch names every row");
+        cx.update(|cx| settings::update(cx, |settings| settings.chat_backdrop.on = true));
+        assert!(finds(&all, cx) && shows(cx), "on, its rows shown");
         assert!(finds(&["is gone"], cx), "the fade's rows with it");
         assert!(!finds(&["sidebar"], cx), "it's on the window's glass alone");
         cx.update(|cx| settings::update(cx, |settings| settings.chat_backdrop.fade = false));

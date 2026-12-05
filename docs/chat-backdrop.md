@@ -306,11 +306,11 @@ screen is made at a time, and the last one asked for next (`chat_backdrop/screen
 
 In Settings → Appearance, a section of its own, "Wallpaper background" (first "Chat
 background", renamed once it showed behind more), under "Theme". **[asked:
-on by default, customizable, in Appearance]**
+on by default, customizable, in Appearance; 2026-12-05 off by default]**
 
 | Row | Control | Default | Shown |
 |---|---|---|---|
-| Wallpaper background | switch | on | always |
+| Wallpaper background | switch | off | always |
 | Chats, Explorers, Files, Diffs, Terminals, Simulators and agent desktop | a switch each: what it shows behind | on | when on |
 | Opacity | slider, Less to More | 24 %, as Monodrive's | when on |
 | Cell size | slider, Fine to Coarse: how many screen pixels a cell is a side | 2, as Monodrive's | when on |
