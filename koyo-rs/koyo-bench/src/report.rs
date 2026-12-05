@@ -194,10 +194,12 @@ pub fn table(results: &Results) -> Result<String, std::fmt::Error> {
     Ok(out)
 }
 
-pub fn write_json(results: &Results) -> Result<PathBuf> {
+/// `results` written to the results folder as `name.json`, `name` a timestamp, with colons
+/// taken out as file names can't have them everywhere.
+pub fn write_json(name: &str, results: &impl Serialize) -> Result<PathBuf> {
     let dir = fixtures::in_checkout(RESULTS_DIR);
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let path = dir.join(format!("{}.json", results.timestamp.replace(':', "-")));
+    let path = dir.join(format!("{}.json", name.replace(':', "-")));
     let json = serde_json::to_string_pretty(results)?;
     fs::write(&path, json).with_context(|| format!("writing {}", path.display()))?;
     Ok(path)

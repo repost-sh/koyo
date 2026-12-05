@@ -35,6 +35,115 @@ crossbeam-channel = "0.5"
 # what `term-cat` shows, its master read non-blocking (`fcntl`, `poll`) as fast as it goes.
 portable-pty = "0.9"
 libc = "0.2"
+# The pictures command: a tab's frame made smaller, compressed, kept and shown again, by every
+# way there is to do it on a Mac. Today's way, through `image` as the browser's stand-in does
+# it, its CDP picture's base64 included; SIMD scaling and faster JPEG codecs (libjpeg-turbo
+# built from source by its cmake, the one script/cmake pins, never a library the machine
+# happens to have); and the system's own: Accelerate's vImage, ImageIO's JPEG and HEIC, and
+# VideoToolbox's GPU scaler and JPEG and HEVC codecs on IOSurface-backed buffers, and Metal
+# Performance Shaders' scalers on textures of the same IOSurfaces. Quartz and Core Text draw the
+# pages the pictures are taken of.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# The CPU time of the services VideoToolbox runs this process's codecs in, which the kernel
+# counts in Mach time.
+mach2 = "0.6"
+base64 = "0.22"
+fast_image_resize = "6"
+jpeg-encoder = "0.7"
+zune-jpeg = "0.5"
+turbojpeg = { version = "1.5", default-features = false, features = ["cmake", "require-simd"] }
+block2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "CFAttributedString",
+  "CFBase",
+  "CFCGTypes",
+  "CFData",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+  "std",
+  "CGBitmapContext",
+  "CGColor",
+  "CGColorSpace",
+  "CGContext",
+  "CGDataProvider",
+  "CGImage",
+  "CGPath",
+] }
+objc2-core-text = { version = "0.3", default-features = false, features = [
+  "std",
+  "CTFont",
+  "CTFrame",
+  "CTFramesetter",
+  "CTStringAttributes",
+  "objc2-core-graphics",
+] }
+objc2-image-io = { version = "0.3", default-features = false, features = [
+  "std",
+  "CGImageDestination",
+  "CGImageSource",
+  "objc2-core-graphics",
+] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation"] }
+objc2-core-video = { version = "=0.3.2", default-features = false, features = [
+  "std",
+  "CVBase",
+  "CVBuffer",
+  "CVImageBuffer",
+  "CVPixelBuffer",
+  "CVPixelBufferIOSurface",
+  "CVReturn",
+  "objc2-io-surface",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = [
+  "std",
+  "CMBase",
+  "CMBlockBuffer",
+  "CMFormatDescription",
+  "CMSampleBuffer",
+  "CMTime",
+] }
+objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = [
+  "std",
+  "MTLAllocation",
+  "MTLCommandBuffer",
+  "MTLCommandQueue",
+  "MTLDevice",
+  "MTLPixelFormat",
+  "MTLResource",
+  "MTLTexture",
+  "MTLTypes",
+  "objc2-io-surface",
+] }
+objc2-metal-performance-shaders = { version = "0.3", default-features = false, features = [
+  "std",
+  "MPSCore",
+  "MPSCoreTypes",
+  "MPSImage",
+  "MPSImageKernel",
+  "MPSImageResampling",
+  "MPSKernel",
+] }
+objc2-video-toolbox = { version = "0.3", default-features = false, features = [
+  "std",
+  # The handlers frames come back to are blocks, which need their arguments' encodings.
+  "block2",
+  "objc2",
+  "objc2-core-media",
+  "objc2-core-video",
+  "VTCompressionProperties",
+  "VTCompressionSession",
+  "VTDecompressionProperties",
+  "VTDecompressionSession",
+  "VTErrors",
+  "VTPixelTransferProperties",
+  "VTPixelTransferSession",
+  "VTSession",
+] }
 
 [lints]
 workspace = true

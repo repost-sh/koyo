@@ -64,7 +64,7 @@ pub fn run_all(scenarios: &[Scenario], timeout: Duration) -> Result<Vec<(Scenari
 }
 
 /// Progress goes to stderr, leaving stdout to the table.
-fn progress(line: &str) -> Result<()> {
+pub fn progress(line: &str) -> Result<()> {
     writeln!(std::io::stderr().lock(), "{line}")?;
     Ok(())
 }

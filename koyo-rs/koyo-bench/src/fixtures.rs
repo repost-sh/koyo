@@ -350,7 +350,7 @@ pub fn ensure(wanted: impl Fn(&Fixture) -> bool) -> Result<Vec<FixtureInfo>> {
 }
 
 /// Through a temporary file, so a run cut short never leaves half a fixture to be measured.
-pub fn write_atomically(path: &Path, contents: &str) -> Result<()> {
+pub fn write_atomically(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     let partial = path.with_extension("partial");
     fs::write(&partial, contents).with_context(|| format!("writing {}", partial.display()))?;
     fs::rename(&partial, path).with_context(|| format!("moving {}", path.display()))

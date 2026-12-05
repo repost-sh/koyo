@@ -7,6 +7,7 @@ mod finder;
 mod fixtures;
 mod generate;
 mod harness;
+mod pictures;
 mod repo;
 mod report;
 mod rows;
@@ -37,12 +38,18 @@ usage: koyo-bench <command>
                                        print the table, write the JSON
   fixtures                             make every fixture only
   list                                 list the scenario ids
+  pictures [--only TEXT,..] [--runs N] a tab's picture kept and shown again, every way there
+                                       is (or those whose description contains one of the
+                                       TEXTs), N timed runs each (default 21): tables, JSON
   run ID [--timeout SECS]              run one scenario here and print its samples as JSON
 
 Build with --release: that's the reference.";
 
 /// How long one scenario may take, setup included, before it's cut short.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Timed runs of each picture pipeline, by default.
+const PICTURE_RUNS: usize = 21;
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -78,6 +85,14 @@ fn cli() -> Result<()> {
                 )?;
             }
             Ok(())
+        }
+        Some("pictures") => {
+            let runs = flag(&args, "--runs")?
+                .map(str::parse::<usize>)
+                .transpose()
+                .context("--runs takes a whole number")?
+                .unwrap_or(PICTURE_RUNS);
+            pictures::run(flag(&args, "--only")?.unwrap_or(""), runs)
         }
         Some("list") => {
             let mut out = std::io::stdout().lock();
@@ -145,7 +160,7 @@ fn all(only: &str, timeout: Duration) -> Result<()> {
         fixtures,
         scenarios: rows,
     };
-    let path = report::write_json(&results)?;
+    let path = report::write_json(&results.timestamp, &results)?;
     let mut out = std::io::stdout().lock();
     write!(out, "{}", report::table(&results)?)?;
     writeln!(out, "\nresults: {}", path.display())?;
