@@ -167,6 +167,12 @@ pub enum HostEvent {
         /// Its colour.
         canvas: [u8; 3],
     },
+    /// The page made a frame after it was shown again: the app takes away what it showed of
+    /// the page meanwhile (`docs/native-pages.md` 5).
+    Drawn {
+        /// The pane.
+        pane: PaneId,
+    },
     /// The page's history around the page it shows changed, or where that page is scrolled
     /// to, which the app keeps with the window ([`crate::Session`]).
     Session {

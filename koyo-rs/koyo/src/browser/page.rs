@@ -7,7 +7,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Bounds, Context, Corners, DispatchPhase, Div, Element, ElementId, Entity, GlobalElementId,
+    App, AvailableSpace, Bounds, Context, Corners, DispatchPhase, Div, Element, ElementId, Entity, GlobalElementId,
     Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement as _, LayoutId,
     MouseDownEvent, ParentElement as _, Pixels, Stateful, Style, Styled as _, Window, div, fill,
     relative, white,
@@ -110,6 +110,9 @@ impl Element for PageSurface {
                 view.place_page(laid, bounds.size, window, cx);
             });
         }
+        if open && !self.covered && !responsive {
+            self.stand_in_over(shown, window, cx);
+        }
         let hitbox = window.insert_hitbox(shown, HitboxBehavior::Normal);
         #[cfg(debug_assertions)]
         crate::marks::note(format!("page-{pane}"), shown, window);
@@ -187,6 +190,28 @@ impl Element for PageSurface {
 }
 
 impl PageSurface {
+    /// The page's picture over it while it comes back into sight (`stand_in.rs`): as the page is
+    /// prepainted, which it is for every frame it's drawn in, whether or not its view was built
+    /// again, it's noticed coming back (it was out of sight, and hidden for the engine: a page
+    /// an agent kept awake meanwhile kept drawing, and comes back as it is), and the picture is
+    /// drawn over its place, above its native view, among the window's overlays.
+    fn stand_in_over(&self, shown: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let view = self.view.read(cx);
+        let returning = view.shown.is_none() && !view.kept_awake();
+        let over = self.view.update(cx, |view, cx| {
+            if returning {
+                view.stand_in.returning(std::time::Instant::now());
+                view.picture_due(super::stand_in::Due::Changed, cx);
+            }
+            view.stand_in(shown, window)
+        });
+        if let Some(mut over) = over {
+            over.layout_as_root(shown.size.map(AvailableSpace::Definite), window, cx);
+            let mask = window.content_mask();
+            window.defer_draw(over, shown.origin, 1, Some(mask));
+        }
+    }
+
     /// Which of the corners of a page over `shown` its view rounds: those it shares with the
     /// island it's on, as the island said where it is when last prepainted around the page
     /// ([`Island`]).

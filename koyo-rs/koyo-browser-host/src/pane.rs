@@ -91,6 +91,7 @@ wrap_client! {
             }
             if crate::session::from_renderer(self.pane, message)
                 || crate::canvas::from_renderer(self.pane, message)
+                || crate::drawn::from_renderer(self.pane, message)
                 || crate::sight::from_renderer(self.pane, frame, message)
             {
                 return 1;

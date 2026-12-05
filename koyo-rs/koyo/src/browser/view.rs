@@ -204,6 +204,8 @@ pub struct BrowserView {
     pub(super) marks: super::pointer::Marks,
     /// The passkey the page asked for, while it waits on the system's sheet.
     pub(super) passkey: super::passkeys::Passkey,
+    /// What the page last looked like, shown over it as it comes back (`stand_in.rs`).
+    pub(super) stand_in: super::stand_in::StandIn,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -345,6 +347,7 @@ impl BrowserView {
             responsive,
             marks: super::pointer::Marks::default(),
             passkey: super::passkeys::Passkey::default(),
+            stand_in: super::stand_in::StandIn::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -395,6 +398,7 @@ impl BrowserView {
         self.settle.address_stale = true;
         if changed {
             cx.emit(BrowserEvent::Changed);
+            self.picture_due(super::stand_in::Due::Changed, cx);
         }
         if loaded || (moved && !self.page.loading) {
             self.loaded(cx);

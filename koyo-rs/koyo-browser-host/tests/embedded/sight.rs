@@ -7,11 +7,12 @@
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use koyo_browser_ipc::HostEvent;
 use koyo_browser_ipc::client::{Connection, Incoming};
 use serde_json::{Value, json};
 
 use crate::asking::{cdp, evaluate, kept, until};
-use crate::inside::{open, open_as, open_at};
+use crate::inside::{open, open_as, open_at, wait};
 use crate::pump::idle;
 use crate::window;
 
@@ -99,6 +100,36 @@ pub fn driven(host: &mut Connection, incoming: &Receiver<Incoming>) -> Result<()
         }
         kept(host, false)?;
         until(host, incoming, STATE, &json!("hidden"))
+    })
+}
+
+/// A page left and shown again says it drew once it has (`HostEvent::Drawn`), and once: the
+/// app takes away what it showed of the page meanwhile.
+pub fn drawn_again(host: &mut Connection, incoming: &Receiver<Incoming>) -> Result<(), String> {
+    open(host, incoming)?;
+    window::within(|| {
+        window::show(1)?;
+        until(host, incoming, STATE, &json!("visible"))?;
+        window::leave(1)?;
+        kept(host, false)?;
+        until(host, incoming, STATE, &json!("hidden"))?;
+        window::show(1)?;
+        let shown = Instant::now();
+        wait(incoming, "the page to say it drew", |event| {
+            matches!(event, HostEvent::Drawn { pane: 1 }).then_some(())
+        })?;
+        eprintln!("the page said it drew {:?} after it was shown again", shown.elapsed());
+        let quiet = Instant::now() + Duration::from_secs(1);
+        while let Some(left) = quiet.checked_duration_since(Instant::now()) {
+            match incoming.recv_timeout(left) {
+                Ok(Incoming::Event(HostEvent::Drawn { pane: 1 })) => {
+                    return Err("the page said it drew twice for one showing".into());
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        Ok(())
     })
 }
 

@@ -48,6 +48,7 @@ pub mod profiles;
 mod responsive;
 mod search;
 mod site;
+mod stand_in;
 mod tabs;
 mod toolbar;
 mod view;

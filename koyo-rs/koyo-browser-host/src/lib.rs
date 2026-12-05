@@ -19,6 +19,7 @@ mod canvas;
 mod devtools;
 mod dialogs;
 mod downloads;
+mod drawn;
 mod extensions;
 pub mod embedded;
 mod framework;

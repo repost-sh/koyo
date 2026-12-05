@@ -326,6 +326,27 @@ sampled 30 s by `script/perf-sample` (`.superpowers/perf/`):
 A page hidden long enough for its frame to go draws again when it's needed: an agent's
 screenshot of one hidden among 20 came back with the page as it is now in 160-370 ms.
 
+**A page coming back comes into focus** (2026-12-05, `browser/stand_in.rs`). Shown again, a
+page whose frame went shows only its background until it draws, a refresh or a few on. So the
+app keeps a picture of each page, taken while it's in sight (`Page.captureScreenshot`, 1.2 s
+after it loads or changes or comes into sight, and every 10 s it stays there), made 720 px
+across, blurred (12 px) and kept as a JPEG of some 10-16 KB, in memory only, never on disk, let
+go of with the page. As a page that was hidden for the engine comes back, the picture is drawn
+over its place from the first frame, above its native view, at its corners; once the page says
+it drew (`HostEvent::Drawn`: its renderer hears it made visible and answers two animation
+frames on, `drawn/renderer.rs`; protocol 25), the picture fades out over 180 ms, easing out
+(a cubic), or after 400 ms whatever it says. It goes over every page that comes back, not only
+one whose frame went: Chromium tells no one which kept their frames, and both kinds take a few
+refreshes to say they drew (23-58 ms, measured), so a picture shown only for a page late to draw
+would come in over pages already drawn. Coming back is always the same short coming into focus,
+which the owner chose for every page (2026-12-05). A page an agent kept awake never stopped
+drawing, and comes back as it is. The picture is noticed and drawn as the page's element is
+prepainted, which it is for every frame it's drawn in, whether or not its view was built again.
+`[proven]` on the agent desktop: ten switches by the tab bar, each a page drawn 21-43 ms after it
+came back and its picture faded then; no stall; a page that played (a looping tone, and
+YouTube Music, signed out) went on playing hidden for 30 s and through coming back, and one held
+open by a stream of server-sent events got every message while hidden.
+
 At 100 pages, ordering a hidden page's holder out does cost less than leaving it shown: with
 100 static pages hidden the app took 1.5% of a core and woke 72 times a second against 4.9%
 and 306, about two wakeups a second for each idle holder. It isn't done all the same: an

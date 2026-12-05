@@ -107,7 +107,8 @@ pub use session::{Scroll, Session, SessionEntry};
 /// a download goes by the host's number alone ([`AppRequest::Download`], [`HostEvent::Download`]).
 /// 24: a page says only the colour of its canvas ([`HostEvent::Canvas`]), where it said how light
 /// it was at a grid of its points too, which only the app's glass over it read.
-pub const PROTOCOL: u32 = 24;
+/// 25: a page shown again says once it has drawn ([`HostEvent::Drawn`]).
+pub const PROTOCOL: u32 = 25;
 
 /// Surfaces in a ring sent over a mach service ([`mach`]): one shown, one being drawn, one
 /// spare. The device and desktop hosts send their pictures so.

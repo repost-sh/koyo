@@ -54,7 +54,7 @@ type Step = fn(&mut Connection, &Receiver<Incoming>) -> Result<(), String>;
 
 /// The tests, by name, each with whose data folder the engine's root is in and what it has the
 /// page do.
-pub const TESTS: [(&str, DataFolder, Step); 14] = [
+pub const TESTS: [(&str, DataFolder, Step); 15] = [
     (
         "a_page_loads_and_draws_in_the_engine_started_in_this_process",
         DataFolder::Other,
@@ -94,6 +94,11 @@ pub const TESTS: [(&str, DataFolder, Step); 14] = [
         "an_agent_drives_a_page_whose_tab_was_left",
         DataFolder::Other,
         crate::sight::driven,
+    ),
+    (
+        "a_page_shown_again_says_once_that_it_drew",
+        DataFolder::Other,
+        crate::sight::drawn_again,
     ),
     (
         "a_page_a_pane_draws_says_its_canvas",
