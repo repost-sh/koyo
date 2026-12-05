@@ -54,6 +54,21 @@ fn a_framework_script_cef_built_plays_h264_and_names_its_patches() {
 }
 
 #[test]
+fn the_host_starts_only_on_a_framework_with_the_patch_that_says_a_page_is_on_screen() {
+    let koyos = Framework {
+        codecs: true,
+        patches: vec!["devtools-pipe-embedder".into(), crate::presented::PATCH.into()],
+    };
+    assert_eq!(lacks(&koyos), Ok(()));
+    let without = Framework {
+        codecs: true,
+        patches: vec!["devtools-pipe-embedder".into()],
+    };
+    let said = lacks(&without).unwrap_err();
+    assert!(said.contains(crate::presented::PATCH) && said.contains("script/cef"), "{said}");
+}
+
+#[test]
 fn a_framework_built_without_both_codec_switches_plays_no_h264() {
     let branded_only = built_with("ffmpeg_branding=\"Chrome\"\n", &["extension-tab-activate"]);
     assert!(!branded_only.codecs);

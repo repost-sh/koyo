@@ -28,6 +28,8 @@ pub mod native_visual;
 mod page_list;
 mod row;
 pub mod ticked_slider;
+#[cfg(debug_assertions)]
+mod transitions;
 #[cfg(feature = "visual-check")]
 pub mod visual;
 

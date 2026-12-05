@@ -166,6 +166,7 @@ fn run_connected(
     if let Some(engine) = crate::own_bundle() {
         crate::framework::read(may, &crate::embedded::framework(Path::new(&engine)));
     }
+    crate::framework::has_needed().map_err(said)?;
     crate::mac_app::install()?;
     let mut app = crate::app::HostApp::new();
     let code = cef::execute_process(
@@ -232,7 +233,7 @@ pub(crate) fn ready_embedded(
             crate::embedded::load(&engine)?;
             crate::framework::check()?;
             crate::framework::read(may, &crate::embedded::framework(&engine));
-            Ok::<_, String>(())
+            crate::framework::has_needed()
         })?;
         steps.time("root", || root(may, &profiles))
     })();

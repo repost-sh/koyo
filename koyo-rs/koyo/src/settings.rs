@@ -22,6 +22,7 @@ mod chat_width;
 mod devices;
 mod file;
 mod fonts;
+mod into_focus;
 mod language_servers;
 mod loose_pages;
 mod menus;
@@ -96,6 +97,14 @@ pub struct Settings {
     pub dark_theme: GradientTheme,
     /// What text is in, and how big a chat's is.
     pub fonts: Fonts,
+    /// How long a tab shown in another's place, or a page coming back, takes to come into
+    /// focus from blurred, in milliseconds (`docs/layout.md`, Coming into focus). Read through
+    /// [`Settings::focus_fade`].
+    pub focus_fade_ms: u64,
+    /// How blurred a tab shown in another's place is at first, in points: how far the renderer
+    /// spreads each colour (a standard deviation), which eases to nothing over `focus_fade_ms`
+    /// (`theme::into_focus::paint`).
+    pub focus_blur_pt: f32,
     /// Where every tab is.
     pub tabs: Tabs,
     /// Where the address of the page shown is, with back, forward and reload.
@@ -271,6 +280,8 @@ impl Default for Settings {
             light_theme: GradientTheme::default(),
             dark_theme: GradientTheme::default(),
             fonts: Fonts::default(),
+            focus_fade_ms: 300,
+            focus_blur_pt: 8.,
             tabs: Tabs::default(),
             address_bar: AddressBar::default(),
             sidebar_width: theme::SIDEBAR_WIDTH,

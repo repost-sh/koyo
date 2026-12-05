@@ -1,13 +1,13 @@
 //! A page's views moving, as the app's keyboard hears of it, and what its browser tells
-//! Chromium of it.
+//! Chromium of it. A page says a frame of it is on screen once each time it's shown.
 
 use std::cell::Cell;
 
 use objc2_foundation::NSSize;
 
 use super::parts::mark;
-use super::settle::{Spot, spot};
-use super::{Entry, PAGES, PaneId, Views, closed, page};
+use super::settle::{Spot, settle, spot};
+use super::{Entry, PAGES, PaneId, Screen, Views, closed, page, presented};
 
 thread_local! {
     /// What the keyboard last heard: the page, how its views move, and whether the page was
@@ -29,7 +29,7 @@ pub(crate) fn opened(pane: PaneId) {
         home: None,
         kept: true,
         seen: true,
-        on_screen: true,
+        screen: Screen::Shown,
         size: NSSize::new(800., 600.),
     };
     PAGES.with(|pages| pages.borrow_mut().insert(pane, entry));
@@ -55,6 +55,26 @@ fn a_page_no_pane_draws_and_no_agent_keeps_is_in_no_window() {
     assert_eq!(spot(true, false, true), Spot::Pane, "a tab the person sees");
     assert_eq!(spot(true, false, false), Spot::Nowhere, "its window covered or minimized");
     assert_eq!(spot(true, true, false), Spot::Pane, "an agent uses it, its window unseen");
+}
+
+/// Chromium's word that a frame of a page is on screen is news once a showing: the app is told
+/// once, and again only after the page was hidden and shown again.
+#[test]
+fn a_frame_of_a_page_on_screen_is_news_once_each_time_it_is_shown() {
+    let kept = |kept| {
+        page(8, |entry| entry.kept = kept);
+        settle(8);
+    };
+    opened(8);
+    assert!(presented(8), "the first frame of a page opened");
+    assert!(!presented(8), "said again of the same showing");
+    kept(true);
+    assert!(!presented(8), "said again as nothing hid it");
+    kept(false);
+    assert!(!presented(8), "said of a page hidden");
+    kept(true);
+    assert!(presented(8), "the first frame since it was shown again");
+    closed(8);
 }
 
 /// Chromium keeps the extensions' actions, popups and shortcuts of a browser marked for them

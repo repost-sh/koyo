@@ -36,6 +36,7 @@ mod adopt;
 mod holder;
 mod parts;
 mod report;
+mod reveal;
 mod settle;
 mod strays;
 #[cfg(test)]
@@ -46,7 +47,8 @@ use adopt::{adopted, adopting};
 use holder::{closing, hold};
 pub(crate) use parts::extra_info;
 use parts::{HolderDelegate, PageViewDelegate};
-use settle::{park, settle};
+pub(crate) use reveal::fade_in_over;
+use settle::{Spot, park, settle, spot};
 pub(crate) use strays::{client as stray_client, close_all as close_strays, count as strays};
 pub use report::describe;
 
@@ -77,10 +79,22 @@ struct Entry {
     /// engine, and whether the window its pane draws it in counts as seen.
     kept: bool,
     seen: bool,
-    /// Whether the page is on screen for the engine, as its views were last put.
-    on_screen: bool,
+    /// Where the page is for the engine, as its views were last put.
+    screen: Screen,
     /// The page's size in points, for its holder while no pane says where it is.
     size: NSSize,
+}
+
+/// Where a page is for the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Screen {
+    /// Out of every window: hidden.
+    Off,
+    /// On screen, with no frame of it put on screen by Chromium since it showed it
+    /// (`presented.rs`): its view in a pane shows nothing until there is (`reveal.rs`).
+    Shown,
+    /// On screen, a frame of it on screen since Chromium showed it.
+    Presented,
 }
 
 /// What waits for a profile's request context, or that it's ready.
@@ -152,7 +166,7 @@ pub(crate) fn create(
         home: None,
         kept: true,
         seen: true,
-        on_screen: true,
+        screen: Screen::Shown,
         size: NSSize::new(f64::from(viewport.width.max(1)), f64::from(viewport.height.max(1))),
     };
     PAGES.with(|pages| pages.borrow_mut().insert(pane, entry));
@@ -303,9 +317,30 @@ pub(crate) fn size(pane: PaneId, width: u32, height: u32) {
     }
 }
 
+/// Chromium put a frame of `pane`'s page on screen since it last showed it (`presented.rs`):
+/// its view shows again, fading in where a pane draws it. Whether it hadn't yet, once a showing;
+/// never of a page hidden since.
+pub(crate) fn presented(pane: PaneId) -> bool {
+    let news = page(pane, |entry| {
+        let news = entry.screen == Screen::Shown;
+        if news {
+            entry.screen = Screen::Presented;
+        }
+        let in_pane = spot(entry.shown_in.is_some(), entry.kept, entry.seen) == Spot::Pane;
+        news.then(|| (entry.views.clone(), in_pane))
+    });
+    let Some((views, in_pane)) = news.flatten() else {
+        return false;
+    };
+    if let Some((compositor, web)) = views {
+        reveal::reveal([&compositor, &web], in_pane);
+    }
+    true
+}
+
 /// Whether `pane` has a page, and it's out of every window for the engine.
 pub(crate) fn off_screen(pane: PaneId) -> bool {
-    PAGES.with(|pages| pages.try_borrow().ok()?.get(&pane).map(|entry| !entry.on_screen)) == Some(true)
+    PAGES.with(|pages| pages.try_borrow().ok()?.get(&pane).map(|entry| entry.screen == Screen::Off)) == Some(true)
 }
 
 /// What the app says of `pane`'s page's sight: whether an agent keeps it on screen for the

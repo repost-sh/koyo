@@ -15,6 +15,7 @@ pub mod card;
 pub mod fonts;
 pub mod frosted;
 pub mod hover;
+pub mod into_focus;
 #[cfg(target_os = "macos")]
 mod system_accent;
 mod text;

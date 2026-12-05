@@ -1,0 +1,534 @@
+diff --git a/cef/libcef/browser/browser_contents_delegate.cc b/cef/libcef/browser/browser_contents_delegate.cc
+--- a/cef/libcef/browser/browser_contents_delegate.cc
++++ b/cef/libcef/browser/browser_contents_delegate.cc
+@@ -5,6 +5,7 @@
+ #include "cef/libcef/browser/browser_contents_delegate.h"
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/time/time.h"
+ #include "cef/libcef/browser/browser_event_util.h"
+ #include "cef/libcef/browser/browser_host_base.h"
+ #include "cef/libcef/browser/browser_info_manager.h"
+@@ -111,6 +112,15 @@ void CefBrowserContentsDelegate::ObserveWebContents(
+     // is registered too late to catch the initial creation.
+     RenderWidgetCreated(new_contents->GetRenderViewHost()->GetWidget());
+   }
++
++  // Koyo: a page that opens visible has no showing to start the measurement
++  // (OnVisibilityWillChange), so it starts as the page comes.
++  awaiting_presentation_ =
++      new_contents &&
++      new_contents->GetVisibility() == content::Visibility::VISIBLE;
++  if (awaiting_presentation_) {
++    MeasurePresentation();
++  }
+ }
+ 
+ void CefBrowserContentsDelegate::AddObserver(Observer* observer) {
+@@ -435,6 +445,12 @@ void CefBrowserContentsDelegate::RenderFrameHostChanged(
+     content::RenderFrameHost* new_host) {
+   // Update tracking for the RFH.
+   RenderFrameCreated(new_host);
++
++  // Koyo: a measurement still running went with the main frame replaced, its
++  // widget hidden; the new one's is measured as it's shown in its place.
++  if (awaiting_presentation_ && new_host->IsInPrimaryMainFrame()) {
++    MeasurePresentation();
++  }
+ }
+ 
+ void CefBrowserContentsDelegate::RenderFrameHostStateChanged(
+@@ -468,6 +484,12 @@ void CefBrowserContentsDelegate::RenderWidgetCreated(
+ void CefBrowserContentsDelegate::RenderViewReady() {
+   platform_delegate()->RenderViewReady();
+ 
++  // Koyo: a measurement started before the page's renderer was up is taken by
++  // its widget only now.
++  if (awaiting_presentation_) {
++    MeasurePresentation();
++  }
++
+   if (auto browser_host = browser_info_->browser()) {
+     browser_host->ConfigureAutoResize();
+   }
+@@ -806,6 +828,34 @@ void CefBrowserContentsDelegate::ResizeDueToAutoResize(
+   UpdatePreferredSize(source, new_size);
+ }
+ 
++// Koyo: a page about to be shown, for the first time or again, has the time
++// until its content is on screen measured, and the client is told once it is
++// (DidPresentFrameAfterShown). A page hidden again first is told nothing.
++void CefBrowserContentsDelegate::OnVisibilityWillChange(
++    content::Visibility visibility) {
++  awaiting_presentation_ = visibility == content::Visibility::VISIBLE;
++  if (awaiting_presentation_) {
++    MeasurePresentation();
++  }
++}
++
++// Koyo: delivered as a "Koyo.presented" message from PID_BROWSER (no
++// arguments).
++void CefBrowserContentsDelegate::DidPresentFrameAfterShown() {
++  if (!awaiting_presentation_) {
++    return;
++  }
++  awaiting_presentation_ = false;
++  auto b = browser();
++  auto c = client();
++  if (!b || !c) {
++    return;
++  }
++  CefRefPtr<CefProcessMessage> message =
++      CefProcessMessage::Create("Koyo.presented");
++  c->OnProcessMessageReceived(b, b->GetMainFrame(), PID_BROWSER, message);
++}
++
+ void CefBrowserContentsDelegate::WebContentsDestroyed() {
+   auto wc = web_contents();
+   ObserveWebContents(nullptr);
+@@ -845,6 +895,16 @@ CefRefPtr<CefBrowser> CefBrowserContentsDelegate::browser() const {
+   return browser_info_->browser();
+ }
+ 
++void CefBrowserContentsDelegate::MeasurePresentation() {
++  const content::RenderWidgetHostView* view =
++      web_contents()->GetRenderWidgetHostView();
++  web_contents()->SetTabSwitchStartTime(
++      base::TimeTicks::Now(),
++      /*destination_is_loaded=*/!web_contents()->IsLoading(),
++      /*had_saved_frame_at_start=*/view && view->HasSavedCompositorFrame(),
++      /*destination_is_frozen=*/false);
++}
++
+ CefBrowserPlatformDelegate* CefBrowserContentsDelegate::platform_delegate()
+     const {
+   auto browser = browser_info_->browser();
+diff --git a/cef/libcef/browser/browser_contents_delegate.h b/cef/libcef/browser/browser_contents_delegate.h
+--- a/cef/libcef/browser/browser_contents_delegate.h
++++ b/cef/libcef/browser/browser_contents_delegate.h
+@@ -164,6 +164,8 @@
+                            const gfx::Size& pref_size) override;
+   void ResizeDueToAutoResize(content::WebContents* source,
+                              const gfx::Size& new_size) override;
++  void OnVisibilityWillChange(content::Visibility visibility) override;
++  void DidPresentFrameAfterShown() override;
+   void WebContentsDestroyed() override;
+ 
+   // FindResultObserver methods:
+@@ -201,6 +203,10 @@
+ 
+   void OnStateChanged(State state_changed);
+ 
++  // Koyo: has Chromium measure the time until the page's content is on screen,
++  // as it measures a tab switch (WebContents::SetTabSwitchStartTime).
++  void MeasurePresentation();
++
+   scoped_refptr<CefBrowserInfo> browser_info_;
+ 
+   bool is_loading_ = false;
+@@ -221,6 +227,10 @@
+   // True if the focus is currently on an editable field on the page.
+   bool focus_on_editable_field_ = false;
+ 
++  // Koyo: true from the page being shown until its content is on screen, or
++  // until it is hidden again.
++  bool awaiting_presentation_ = false;
++
+   base::ScopedObservation<find_in_page::FindTabHelper,
+                           find_in_page::FindResultObserver>
+       find_observation_{this};
+diff --git a/components/plugins/renderer/webview_plugin.h b/components/plugins/renderer/webview_plugin.h
+--- a/components/plugins/renderer/webview_plugin.h
++++ b/components/plugins/renderer/webview_plugin.h
+@@ -218,6 +218,8 @@
+             render_frame_metadata_observer_client_receiver,
+         mojo::PendingRemote<cc::mojom::RenderFrameMetadataObserver>
+             render_frame_metadata_observer) override {}
++    void DidPresentFrameAfterShown(base::TimeTicks presentation_time) override {
++    }
+ 
+     // This function sets the "title" attribute to the text value passed by
+     // parameter on the container's element, if possible.
+diff --git a/content/browser/renderer_host/delegated_frame_host.cc b/content/browser/renderer_host/delegated_frame_host.cc
+--- a/content/browser/renderer_host/delegated_frame_host.cc
++++ b/content/browser/renderer_host/delegated_frame_host.cc
+@@ -118,14 +118,16 @@
+ }
+ 
+ void DelegatedFrameHost::RequestSuccessfulPresentationTimeForNextFrame(
+-    blink::RecordContentToVisibleTimeRequest visible_time_request) {
++    blink::RecordContentToVisibleTimeRequest visible_time_request,
++    base::OnceCallback<void(base::TimeTicks)> presented) {
+   if (!compositor_)
+     return;
+ 
+   // Tab was shown while widget was already painting, eg. due to being
+   // captured.
+   compositor_->RequestSuccessfulPresentationTimeForNextFrame(
+-      tab_switch_time_recorder_.TabWasShown(std::move(visible_time_request)));
++      tab_switch_time_recorder_.TabWasShown(std::move(visible_time_request),
++                                            std::move(presented)));
+ }
+ 
+ void DelegatedFrameHost::CancelSuccessfulPresentationTimeRequest() {
+diff --git a/content/browser/renderer_host/delegated_frame_host.h b/content/browser/renderer_host/delegated_frame_host.h
+--- a/content/browser/renderer_host/delegated_frame_host.h
++++ b/content/browser/renderer_host/delegated_frame_host.h
+@@ -10,6 +10,7 @@
+ #include <optional>
+ #include <vector>
+ 
++#include "base/functional/callback.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -129,8 +130,11 @@
+   // Called to request the presentation time for the next frame or cancel any
+   // requests when the RenderWidget's visibility state is not changing. If the
+   // visibility state is changing call WasHidden or WasShown instead.
++  // Koyo: `presented`, if given, runs with the presentation time once that
++  // frame is presented (blink::ContentToVisibleTimeReporter::TabWasShown).
+   void RequestSuccessfulPresentationTimeForNextFrame(
+-      blink::RecordContentToVisibleTimeRequest visible_time_request);
++      blink::RecordContentToVisibleTimeRequest visible_time_request,
++      base::OnceCallback<void(base::TimeTicks)> presented = {});
+   void CancelSuccessfulPresentationTimeRequest();
+ 
+   void EmbedSurface(const viz::LocalSurfaceId& local_surface_id,
+diff --git a/content/browser/renderer_host/render_widget_host_delegate.h b/content/browser/renderer_host/render_widget_host_delegate.h
+--- a/content/browser/renderer_host/render_widget_host_delegate.h
++++ b/content/browser/renderer_host/render_widget_host_delegate.h
+@@ -337,6 +337,11 @@
+   // the WebContents.
+   virtual VisibleTimeRequestTrigger& GetVisibleTimeRequestTrigger() = 0;
+ 
++  // Koyo: `render_widget_host` presented the frame measured as it was shown
++  // (GetVisibleTimeRequestTrigger's request).
++  virtual void DidPresentFrameAfterShown(
++      RenderWidgetHostImpl* render_widget_host) {}
++
+   // Notifies the delegate that a drag has started.
+   virtual void OnStartDragging(
+       DropData* drop_data,
+diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -4268,6 +4268,16 @@
+   render_frame_metadata_provider_.Bind(
+       std::move(render_frame_metadata_observer_client_receiver),
+       std::move(render_frame_metadata_observer));
++}
++
++// Koyo: a frame presented before the widget was last shown is of a showing
++// that's over, its report crossing the widget's hiding and showing again.
++void RenderWidgetHostImpl::DidPresentFrameAfterShown(
++    base::TimeTicks presentation_time) {
++  if (is_hidden_ || presentation_time < latest_shown_time_ || !delegate_) {
++    return;
++  }
++  delegate_->DidPresentFrameAfterShown(this);
+ }
+ 
+ bool RenderWidgetHostImpl::HasGestureStopped() {
+diff --git a/content/browser/renderer_host/render_widget_host_impl.h b/content/browser/renderer_host/render_widget_host_impl.h
+--- a/content/browser/renderer_host/render_widget_host_impl.h
++++ b/content/browser/renderer_host/render_widget_host_impl.h
+@@ -387,6 +387,9 @@
+           render_frame_metadata_observer_client_receiver,
+       mojo::PendingRemote<cc::mojom::RenderFrameMetadataObserver>
+           render_frame_metadata_observer) override;
++  // Koyo: also called by the view as the browser's compositor presents a frame
++  // kept while hidden (RenderWidgetHostViewMac).
++  void DidPresentFrameAfterShown(base::TimeTicks presentation_time) override;
+ 
+   // blink::mojom::PopupWidgetHost implementation.
+   void RequestClosePopup() override;
+diff --git a/content/browser/renderer_host/render_widget_host_view_mac.mm b/content/browser/renderer_host/render_widget_host_view_mac.mm
+--- a/content/browser/renderer_host/render_widget_host_view_mac.mm
++++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
+@@ -122,11 +122,13 @@
+ 
+ // Extract any events in `visible_time_request` that should go to the
+ // DelegatedFrameHost and sends them to `delegated_frame_host`. Modifies
+-// `visible_time_request` in place.
++// `visible_time_request` in place. Koyo: `host` is told once the frame is
++// presented, as the renderer tells it of the rest.
+ void SendVisibleTimeRequestToDelegatedFrameHost(
+     blink::RecordContentToVisibleTimeRequest& visible_time_request,
+     DelegatedFrameHost* delegated_frame_host,
+-    bool has_saved_frame) {
++    bool has_saved_frame,
++    RenderWidgetHostImpl* host) {
+   CHECK(delegated_frame_host);
+   std::optional<blink::RecordContentToVisibleTimeRequest> delegated_request;
+   // If there's already a Surface available, send all tab switch events to
+@@ -142,7 +144,9 @@
+ 
+   if (delegated_request) {
+     delegated_frame_host->RequestSuccessfulPresentationTimeForNextFrame(
+-        std::move(*delegated_request));
++        std::move(*delegated_request),
++        base::BindOnce(&RenderWidgetHostImpl::DidPresentFrameAfterShown,
++                       host->GetWeakPtr()));
+   }
+ }
+ 
+@@ -589,7 +593,7 @@
+   if (tab_switch_start_state) {
+     SendVisibleTimeRequestToDelegatedFrameHost(
+         *tab_switch_start_state, browser_compositor_->GetDelegatedFrameHost(),
+-        has_saved_frame);
++        has_saved_frame, host());
+   }
+ 
+   host()->WasShown(std::move(tab_switch_start_state));
+@@ -604,7 +608,7 @@
+   // time is the presentation time for the browser-compositor.
+   SendVisibleTimeRequestToDelegatedFrameHost(
+       visible_time_request, browser_compositor_->GetDelegatedFrameHost(),
+-      browser_compositor_->GetDelegatedFrameHost()->HasSavedFrame());
++      browser_compositor_->GetDelegatedFrameHost()->HasSavedFrame(), host());
+ 
+   if (!visible_time_request.events.empty()) {
+     host()->RequestSuccessfulPresentationTimeForNextFrame(
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -13227,12 +13227,33 @@ void WebContentsImpl::SetTabSwitchStartTime(base::TimeTicks start_time,
+           .destination_is_loaded = destination_is_loaded,
+           .had_saved_frame_at_start = had_saved_frame_at_start,
+           .destination_is_frozen = destination_is_frozen}});
++
++  // Koyo: a page already on screen has no showing to come that would take the
++  // request, so the view its renderer draws takes it now, as it does when the
++  // page turns visible while its widget renders.
++  if (GetVisibility() != Visibility::VISIBLE) {
++    return;
++  }
++  auto* view =
++      static_cast<RenderWidgetHostViewBase*>(GetRenderWidgetHostView());
++  if (view && view->IsShowing() && !view->host()->IsHidden() &&
++      view->host()->renderer_initialized()) {
++    view->ShowWithVisibility(PageVisibilityState::kVisible);
++  }
+ }
+ 
+ VisibleTimeRequestTrigger& WebContentsImpl::GetVisibleTimeRequestTrigger() {
+   return visible_time_request_trigger_;
+ }
+ 
++void WebContentsImpl::DidPresentFrameAfterShown(
++    RenderWidgetHostImpl* render_widget_host) {
++  if (!IsWidgetForPrimaryMainFrame(render_widget_host)) {
++    return;
++  }
++  observers_.NotifyObservers(&WebContentsObserver::DidPresentFrameAfterShown);
++}
++
+ gfx::mojom::DelegatedInkPointRenderer* WebContentsImpl::GetDelegatedInkRenderer(
+     ui::Compositor* compositor) {
+   if (!delegated_ink_point_renderer_.is_bound()) {
+diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
+--- a/content/browser/web_contents/web_contents_impl.h
++++ b/content/browser/web_contents/web_contents_impl.h
+@@ -1268,6 +1268,8 @@
+   void DidChangeScreenOrientation() override;
+   gfx::Rect GetWindowsControlsOverlayRect() const override;
+   VisibleTimeRequestTrigger& GetVisibleTimeRequestTrigger() final;
++  void DidPresentFrameAfterShown(
++      RenderWidgetHostImpl* render_widget_host) override;
+   gfx::mojom::DelegatedInkPointRenderer* GetDelegatedInkRenderer(
+       ui::Compositor* compositor) override;
+ #if BUILDFLAG(IS_ANDROID)
+diff --git a/content/public/browser/web_contents_observer.h b/content/public/browser/web_contents_observer.h
+--- a/content/public/browser/web_contents_observer.h
++++ b/content/public/browser/web_contents_observer.h
+@@ -676,6 +676,12 @@
+ 
+   // Invoked every time the WebContents changes visibility.
+   virtual void OnVisibilityChanged(Visibility visibility) {}
++
++  // Koyo: a frame of the primary main frame's page is on screen since the
++  // WebContents was shown: the time from SetTabSwitchStartTime to the page's
++  // content visible, which Chromium measures for a tab switch, was measured.
++  // Not invoked if the WebContents is hidden again first.
++  virtual void DidPresentFrameAfterShown() {}
+ 
+   // Invoked when the primary main frame changes size.
+   virtual void PrimaryMainFrameWasResized(bool width_changed) {}
+diff --git a/content/public/test/fake_render_widget_host.cc b/content/public/test/fake_render_widget_host.cc
+--- a/content/public/test/fake_render_widget_host.cc
++++ b/content/public/test/fake_render_widget_host.cc
+@@ -84,6 +84,9 @@
+     mojo::PendingRemote<cc::mojom::RenderFrameMetadataObserver>
+         render_frame_metadata_observer) {}
+ 
++void FakeRenderWidgetHost::DidPresentFrameAfterShown(
++    base::TimeTicks presentation_time) {}
++
+ void FakeRenderWidgetHost::RequestClosePopup() {}
+ 
+ void FakeRenderWidgetHost::SetPopupBounds(const gfx::Rect& bounds,
+diff --git a/content/public/test/fake_render_widget_host.h b/content/public/test/fake_render_widget_host.h
+--- a/content/public/test/fake_render_widget_host.h
++++ b/content/public/test/fake_render_widget_host.h
+@@ -80,6 +80,7 @@
+           render_frame_metadata_observer_client_receiver,
+       mojo::PendingRemote<cc::mojom::RenderFrameMetadataObserver>
+           render_frame_metadata_observer) override;
++  void DidPresentFrameAfterShown(base::TimeTicks presentation_time) override;
+ 
+   // blink::mojom::PopupWidgetHost overrides.
+   void RequestClosePopup() override;
+diff --git a/third_party/blink/common/page/content_to_visible_time_reporter.cc b/third_party/blink/common/page/content_to_visible_time_reporter.cc
+--- a/third_party/blink/common/page/content_to_visible_time_reporter.cc
++++ b/third_party/blink/common/page/content_to_visible_time_reporter.cc
+@@ -175,7 +175,8 @@
+ 
+ ContentToVisibleTimeReporter::SuccessfulPresentationTimeCallback
+ ContentToVisibleTimeReporter::TabWasShown(
+-    RecordContentToVisibleTimeRequest start_state) {
++    RecordContentToVisibleTimeRequest start_state,
++    base::OnceCallback<void(base::TimeTicks)> presented) {
+ #if DCHECK_IS_ON()
+   for (const auto& event : start_state.events) {
+     DCHECK(!event.event_start_time.is_null());
+@@ -231,7 +232,8 @@
+   // the metrics have been emitted.
+   return base::BindOnce(
+       &ContentToVisibleTimeReporter::RecordHistogramsAndTraceEvents,
+-      weak_ptr_factory_.GetWeakPtr(), TabSwitchResult::kSuccess);
++      weak_ptr_factory_.GetWeakPtr(), TabSwitchResult::kSuccess,
++      std::move(presented));
+ }
+ 
+ void ContentToVisibleTimeReporter::TabWasHidden() {
+@@ -253,6 +255,7 @@
+ 
+ void ContentToVisibleTimeReporter::RecordHistogramsAndTraceEvents(
+     TabSwitchResult tab_switch_result,
++    base::OnceCallback<void(base::TimeTicks)> presented,
+     const viz::FrameTimingDetails& frame_timing_details) {
+   const base::TimeTicks presentation_timestamp =
+       frame_timing_details.presentation_feedback.timestamp;
+@@ -276,6 +279,10 @@
+   }
+ 
+   ResetTabSwitchStartState();
++
++  if (presented) {
++    std::move(presented).Run(presentation_timestamp);
++  }
+ }
+ 
+ void ContentToVisibleTimeReporter::OverwriteTabSwitchStartState(
+diff --git a/third_party/blink/public/common/page/content_to_visible_time_reporter.h b/third_party/blink/public/common/page/content_to_visible_time_reporter.h
+--- a/third_party/blink/public/common/page/content_to_visible_time_reporter.h
++++ b/third_party/blink/public/common/page/content_to_visible_time_reporter.h
+@@ -47,8 +47,12 @@
+ 
+   // Invoked when the tab associated with this recorder is shown. Returns a
+   // callback to invoke the next time a frame is presented for this tab.
++  // Koyo: `presented`, if given, runs with the presentation time once that
++  // frame is presented, after the histograms; never if the measurement ends
++  // otherwise (the tab hidden, or shown again, first).
+   SuccessfulPresentationTimeCallback TabWasShown(
+-      RecordContentToVisibleTimeRequest start_state);
++      RecordContentToVisibleTimeRequest start_state,
++      base::OnceCallback<void(base::TimeTicks)> presented = {});
+ 
+   // Indicates that the tab associated with this recorder was hidden. If no
+   // frame was presented since the last tab switch, failure is reported to UMA.
+@@ -58,6 +62,7 @@
+   // Records histograms and trace events for the current tab switch.
+   void RecordHistogramsAndTraceEvents(
+       TabSwitchResult tab_switch_result,
++      base::OnceCallback<void(base::TimeTicks)> presented,
+       const viz::FrameTimingDetails& frame_timing_details);
+ 
+   // Saves the given `state` and `has_saved_frames`, and invalidates all
+diff --git a/third_party/blink/public/mojom/widget/platform_widget.mojom b/third_party/blink/public/mojom/widget/platform_widget.mojom
+--- a/third_party/blink/public/mojom/widget/platform_widget.mojom
++++ b/third_party/blink/public/mojom/widget/platform_widget.mojom
+@@ -93,6 +93,12 @@
+         render_frame_metadata_observer_client_receiver,
+       pending_remote<cc.mojom.RenderFrameMetadataObserver>
+         render_frame_metadata_observer);
++
++  // Koyo: the frame the widget was asked to measure as it was shown
++  // (Widget.WasShown's or RequestSuccessfulPresentationTimeForNextFrame's
++  // `visible_time_request`) was presented, at `presentation_time`. Not sent if
++  // the measurement ended otherwise (the widget hidden, or shown again, first).
++  DidPresentFrameAfterShown(mojo_base.mojom.TimeTicks presentation_time);
+ };
+ 
+ // Implemented in Blink, this interface defines widget-specific methods that
+diff --git a/third_party/blink/renderer/core/frame/frame_test_helpers.cc b/third_party/blink/renderer/core/frame/frame_test_helpers.cc
+--- a/third_party/blink/renderer/core/frame/frame_test_helpers.cc
++++ b/third_party/blink/renderer/core/frame/frame_test_helpers.cc
+@@ -1183,6 +1183,9 @@
+     mojo::PendingRemote<cc::mojom::blink::RenderFrameMetadataObserver>
+         render_frame_metadata_observer) {}
+ 
++void TestWebFrameWidgetHost::DidPresentFrameAfterShown(
++    base::TimeTicks presentation_time) {}
++
+ void TestWebFrameWidgetHost::AnimateDoubleTapZoomInMainFrame(
+     const gfx::Point& tap_point,
+     const gfx::Rect& rect_to_zoom) {}
+diff --git a/third_party/blink/renderer/core/frame/frame_test_helpers.h b/third_party/blink/renderer/core/frame/frame_test_helpers.h
+--- a/third_party/blink/renderer/core/frame/frame_test_helpers.h
++++ b/third_party/blink/renderer/core/frame/frame_test_helpers.h
+@@ -216,6 +216,7 @@
+           render_frame_metadata_observer_client_receiver,
+       mojo::PendingRemote<cc::mojom::blink::RenderFrameMetadataObserver>
+           render_frame_metadata_observer) override;
++  void DidPresentFrameAfterShown(base::TimeTicks presentation_time) override;
+ 
+   // blink::mojom::FrameWidgetHost overrides.
+   void AnimateDoubleTapZoomInMainFrame(const gfx::Point& tap_point,
+diff --git a/third_party/blink/renderer/platform/widget/widget_base.cc b/third_party/blink/renderer/platform/widget/widget_base.cc
+--- a/third_party/blink/renderer/platform/widget/widget_base.cc
++++ b/third_party/blink/renderer/platform/widget/widget_base.cc
+@@ -649,7 +649,10 @@
+     CHECK(!record_tab_switch_time_request
+                ->AllEventsAreTabSwitchesWithSavedFrame());
+     LayerTreeHost()->RequestSuccessfulPresentationTimeForNextFrame(
+-        tab_switch_time_recorder_.TabWasShown(*record_tab_switch_time_request));
++        tab_switch_time_recorder_.TabWasShown(
++            *record_tab_switch_time_request,
++            base::BindOnce(&WidgetBase::DidPresentFrameAfterShown,
++                           weak_ptr_factory_.GetWeakPtr())));
+   }
+ 
+   client_->WasShown(was_evicted);
+@@ -669,7 +672,14 @@
+   // Tab was shown while widget was already painting, eg. due to being
+   // captured.
+   LayerTreeHost()->RequestSuccessfulPresentationTimeForNextFrame(
+-      tab_switch_time_recorder_.TabWasShown(visible_time_request));
++      tab_switch_time_recorder_.TabWasShown(
++          visible_time_request,
++          base::BindOnce(&WidgetBase::DidPresentFrameAfterShown,
++                         weak_ptr_factory_.GetWeakPtr())));
++}
++
++void WidgetBase::DidPresentFrameAfterShown(base::TimeTicks presentation_time) {
++  widget_host_->DidPresentFrameAfterShown(presentation_time);
+ }
+ 
+ void WidgetBase::CancelSuccessfulPresentationTimeRequest() {
+diff --git a/third_party/blink/renderer/platform/widget/widget_base.h b/third_party/blink/renderer/platform/widget/widget_base.h
+--- a/third_party/blink/renderer/platform/widget/widget_base.h
++++ b/third_party/blink/renderer/platform/widget/widget_base.h
+@@ -459,6 +459,10 @@
+   // should use this method so that we can properly inform the RenderThread of
+   // our state.
+   void SetHidden(bool hidden);
++
++  // Koyo: tells the browser the frame measured as the widget was shown was
++  // presented at `presentation_time` (tab_switch_time_recorder_'s success).
++  void DidPresentFrameAfterShown(base::TimeTicks presentation_time);
+ 
+   // Called after the delay given in `RequestAnimationAfterDelay()`.
+   void RequestAnimationAfterDelayTimerFired(TimerBase*);

@@ -2,8 +2,9 @@
 //! against, and what `script/cef` built it with, in its `Resources/koyo-build.txt`
 //! (`script/cef-framework`): the codec switches of its build and Koyo's patches. Both are
 //! asked once the framework is loaded and before CEF starts, off the main thread where the
-//! host runs in the app's process; the host then asks for nothing a patch it lacks would add,
-//! and tells the app what it has.
+//! host runs in the app's process. The host doesn't start without the patches it can't do
+//! without ([`NEEDED`]), asks for nothing another patch it lacks would add, and tells the app
+//! what it has.
 
 use std::ffi::CStr;
 use std::path::Path;
@@ -15,6 +16,10 @@ use crate::blocking::Blocking;
 
 /// What the framework says it was built with, beside its resources.
 const MANIFEST: &str = "Resources/koyo-build.txt";
+
+/// Koyo's patches the host can't do without: with no word of a frame of a page on screen, no
+/// page would ever show in a pane (`presented.rs`).
+const NEEDED: [&str; 1] = [crate::presented::PATCH];
 
 /// What the framework the engine runs on was built with: read once, as CEF starts once in a
 /// process.
@@ -45,11 +50,27 @@ pub(crate) fn built() -> Framework {
     BUILT.get().cloned().unwrap_or_default()
 }
 
+/// Checks that the engine's framework, once [`read`], was built with every patch the host
+/// can't do without ([`NEEDED`]); says which it lacks.
+pub(crate) fn has_needed() -> Result<(), String> {
+    lacks(&built())
+}
+
+/// The first patch the host can't do without that `built` lacks, said.
+fn lacks(built: &Framework) -> Result<(), String> {
+    match NEEDED.into_iter().find(|patch| !built.has(patch)) {
+        None => Ok(()),
+        Some(patch) => Err(format!(
+            "The browser engine's framework wasn't built with Koyo's patch {patch}, which the \
+             browser can't do without. Build it with script/cef, then package the engine again: \
+             script/browser-engine."
+        )),
+    }
+}
+
 /// Whether the engine's framework was built with Koyo's patch `patch` (`script/cef-patches`).
 pub(crate) fn patched(patch: &str) -> bool {
-    BUILT
-        .get()
-        .is_some_and(|built| built.patches.iter().any(|name| name == patch))
+    BUILT.get().is_some_and(|built| built.has(patch))
 }
 
 /// What a manifest says: H.264 and AAC where both codec switches are on, and every patch it

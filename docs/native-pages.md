@@ -327,28 +327,68 @@ A page hidden long enough for its frame to go draws again when it's needed: an a
 screenshot of one hidden among 20 came back with the page as it is now in 160-370 ms.
 
 **A page coming back comes into focus** (2026-12-05, `browser/stand_in.rs`). Shown again, a
-page whose frame went shows only its background until it draws, a refresh or a few on. So the
+page whose frame went has nothing of itself to show until its next frame is on screen. So the
 app keeps a picture of each page, taken while it's in sight (`Page.captureScreenshot`, 1.2 s
-after it loads, changes or comes into sight, and not again while nothing changes), made 360 px
-across, blurred (6 px) and kept as a JPEG of a few KB, in memory only, never on disk, let go of
-with the page. Coming back is the page's edge into sight (`tell_sight`): shown in its pane
-again, its window uncovered, or a notice over it gone. As a page that was hidden for the
-engine comes back, the picture is drawn over its place from the first frame, above its native
-view, at its corners; once the page says it drew (`HostEvent::Drawn`: its renderer hears it
-made visible and answers two animation frames on, `drawn/renderer.rs`; protocol 25), the
-picture fades out over 180 ms, easing out (a cubic), or after 400 ms whatever it says. Frames
-are asked for only while it fades. It goes over every page that comes back, not only one whose
-frame went: Chromium tells no one which kept their frames, and both kinds take a few refreshes
-to say they drew (23-58 ms, measured), so a picture shown only for a page late to draw would
-come in over pages already drawn. Coming back is always the same short coming into focus,
-which the owner chose for every page (2026-12-05). A page kept on screen for the engine (an
-agent's) never stopped drawing, and comes back as it is. The picture is drawn as the page's
-element is prepainted, which it is for every frame it's drawn in, whether or not its view was
-built again.
-`[proven]` on the agent desktop: ten switches by the tab bar, each a page drawn 21-43 ms after it
-came back and its picture faded then; no stall; a page that played (a looping tone, and
-YouTube Music, signed out) went on playing hidden for 30 s and through coming back, and one held
-open by a stream of server-sent events got every message while hidden.
+after it loads, changes or comes into sight, and not again while nothing changes), made 720 px
+across and kept as a JPEG, in memory only, never on disk, let go of with the page. Coming back
+is the page's edge into sight (`tell_sight`): shown in its pane again, its window uncovered, or
+a notice over it gone. As a page that was hidden for the engine comes back, the picture is
+drawn in its place from the first frame, in the window's own drawing under its native view, at
+its corners, blurred by the renderer (`set_surface_blur`) by the settings' `focus_blur_pt`
+(8 pt unless changed). The page's view shows nothing until a frame of it is on screen (below),
+however long that takes, so the picture is what shows there until then, never a blank; once
+the host says a frame is on screen (`HostEvent::Presented`), the view fades in over it, over
+the length every tab takes to come into focus, the settings' `focus_fade_ms` (300 ms unless
+changed; a debug build has sliders for both in Settings → Appearance → Transitions), and the
+picture goes once that has run. Meanwhile the picture comes sharp under the view, its blur
+easing to none over the same length and with the same cubic ease out, so the page comes in
+from blurred to sharp and not only from transparent: the fade is Core Animation's, in the
+host, and the blur's the app's, a frame drawn at each step of it. No timer ends the wait. A
+page with no picture yet shows the island's card in its place until its view fades in. A page kept on screen for the engine (an
+agent's) never stopped drawing, and comes back as it is. The picture is painted with the
+page's element, in every frame it's drawn in.
+
+**A page's view shows nothing until a frame of it is on screen** (2026-12-05,
+`koyo-browser-host/src/presented.rs`, `native/reveal.rs`,
+`script/cef-patches/page-presented-after-shown.patch`; protocol 26). Shown again, a page whose
+frame went is drawn by Chromium as its background first, white for most pages, a refresh or a
+few before the page itself. So the page's view shows nothing until Chromium says a frame of the
+page is on screen, and then fades in; the app's picture stays over it until then, however long
+that takes. Each time the engine shows a page, for the first time or again, CEF's delegate
+starts Chromium's own measure of a tab switch (`SetTabSwitchStartTime`), which ends once a
+frame shown after it is on screen: from the browser's compositor for a page that kept its last
+frame, from the renderer's for one whose frame went. The patch has that measure tell the page's
+`RenderWidgetHostImpl` too, which drops a word from a showing that's over (the page hidden, or
+shown again, since), and CEF's delegate sends the client a `Koyo.presented` message. A page
+hidden again before its frame is on screen says nothing, and nothing stands in for the word:
+no timer, and no word from the page's renderer. A page that opens visible is never shown, so
+CEF's delegate starts the measure as it takes the page's `WebContents`, and again once the
+page's renderer is up (`RenderViewReady`); a measure started while a page is already on screen
+has no showing to come that would take it, so Chromium hands it to the page's view at once, as
+it does for a page that turns visible while its widget renders (`SetTabSwitchStartTime`). CEF
+tells the client once a measure. The host tells the app once a showing
+(`HostEvent::Presented`). As a page's views go into a pane before its frame is on screen, the
+host sets both its views' layers to opacity 0, the compositor's, which holds its frames, and
+the web contents' over it, which Chromium paints the page's background colour in as it's shown
+(a white frame on screen for 48 ms on 2026-12-05, recorded on the owner's screen, before the
+web contents' view was hidden too), in the Core Animation transaction the views move in
+(`settle.rs`); on the word, both go to 1, and a `CABasicAnimation` fades them in
+from 0, easing out (a cubic, control points 0.33, 1, 0.68, 1), over the length the app gave
+(`AppRequest::FadeIn`, `browser/host/starting.rs`: the settings' `focus_fade_ms`, sent as
+the host starts and again as it changes). Chromium
+judges a page shown or hidden by its view's window and hidden ancestors only, never by opacity
+(`updateWebContentsVisibility`, `web_contents_view_cocoa.mm`), so a page at opacity 0 is
+visible to the engine, and draws. A page on screen for the engine already, in its holder (an
+agent's, or one just opened) or in another pane, isn't shown again as it moves into a pane:
+its frame is on screen, and it shows at once. A page leaving a window the person sees goes to opacity 0, sent to the
+screen at once (`CATransaction::flush`), before its views leave the window, which is what tells
+Chromium it's hidden (`reveal::vanish`): Chromium then drops its frame and paints the page's
+background in its own process, which reached the screen before the app's next commit for one
+frame in 48-120 ms of white on the owner's screen (2026-12-05, recorded frame by frame,
+YouTube and Google switched in dark mode; the frame showed the page leaving, the address bar
+still its own). The host doesn't start on a framework without the
+patch (`framework.rs`). Until protocol 26 the page's renderer said it drew two animation frames
+after it heard it was visible (`HostEvent::Drawn`), which is before its frame is on screen.
 
 At 100 pages, ordering a hidden page's holder out does cost less than leaving it shown: with
 100 static pages hidden the app took 1.5% of a core and woke 72 times a second against 4.9%
@@ -817,6 +857,7 @@ during and after each.
 | `koyo-browser-host/src/native.rs` | A pane's page: its browser view, its holder, where its views are, which tell the app's keyboard as they move |
 | `koyo-browser-host/src/native/holder.rs`, `parts.rs` | The holder's window made inert, and its answer to Chromium's full screen request; the delegates; the client of browsers Chrome makes on its own |
 | `koyo-browser-host/src/native/report.rs` | For the harness: where each page's views and its picture's layer are, and whether they fit the pane |
+| `koyo-browser-host/src/presented.rs`, `native/reveal.rs`, `script/cef-patches/page-presented-after-shown.patch` | Chromium's word that a frame of a page is on screen since it was shown; the page's view in a pane showing nothing until then, then fading in |
 | `koyo-browser-host/src/host/start.rs` | Hello, CEF's settings and start, in Koyo's process or the host's own |
 | `koyo-browser-host/src/host/edit.rs` | An editing command, the one thing of a page's input the app asks for |
 | `koyo-browser-host/src/pane/keys.rs` | Keys a page leaves, handed to the app's view; the person's keys told to the app; Escape out of full screen |

@@ -7,7 +7,7 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AvailableSpace, Bounds, Context, Corners, DispatchPhase, Div, Element, ElementId, Entity, GlobalElementId,
+    App, Bounds, Context, Corners, DispatchPhase, Div, Element, ElementId, Entity, GlobalElementId,
     Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement as _, LayoutId,
     MouseDownEvent, ParentElement as _, Pixels, Stateful, Style, Styled as _, Window, div, fill,
     relative, white,
@@ -112,9 +112,6 @@ impl Element for PageSurface {
         if !self.covered {
             self.note_shown(pane, window, cx);
         }
-        if self.view.read(cx).stand_in.revealing() {
-            self.stand_in_over(shown, window, cx);
-        }
         let hitbox = window.insert_hitbox(shown, HitboxBehavior::Normal);
         #[cfg(debug_assertions)]
         crate::marks::note(format!("page-{pane}"), shown, window);
@@ -154,6 +151,7 @@ impl Element for PageSurface {
             let held = (self.view.read(cx).responsive.drag.as_ref()).map(|drag| drag.grip);
             grips::paint(&placed.grips, held, &self.view, p, window);
         }
+        self.view.read(cx).paint_stand_in(bounds, window, cx);
         let open = placed.open;
         let cursor = self.view.read(cx).cursor;
         #[cfg(all(target_os = "macos", not(test)))]
@@ -180,8 +178,8 @@ impl Element for PageSurface {
 impl PageSurface {
     /// The page is drawn with no notice over it: its state says so for as long as it is
     /// (`Shown`), and its sight is told as it changes. As the page is prepainted, which it is for
-    /// every frame it's drawn in, whether or not its view was built again, and before what's
-    /// drawn over it is decided (`stand_in_over`).
+    /// every frame it's drawn in, whether or not its view was built again, and before its
+    /// picture is painted in its place (`stand_in.rs`).
     fn note_shown(&self, pane: koyo_browser_ipc::PaneId, window: &mut Window, cx: &mut App) {
         let key = ElementId::NamedInteger("browser-page-view".into(), pane);
         let owner = self.view.downgrade();
@@ -193,17 +191,6 @@ impl PageSurface {
                 view.shown = Some(shown);
                 view.tell_sight(cx);
             });
-        }
-    }
-
-    /// The page's picture over its place while it comes back into sight (`stand_in.rs`), above
-    /// its native view, among the window's overlays.
-    fn stand_in_over(&self, shown: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let over = self.view.update(cx, |view, _| view.stand_in(shown.size, window));
-        if let Some(mut over) = over {
-            over.layout_as_root(shown.size.map(AvailableSpace::Definite), window, cx);
-            let mask = window.content_mask();
-            window.defer_draw(over, shown.origin, 1, Some(mask));
         }
     }
 

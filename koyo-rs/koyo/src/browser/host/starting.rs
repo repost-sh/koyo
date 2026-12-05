@@ -7,13 +7,14 @@ use std::time::Instant;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 use koyo_browser_ipc::client::{Connection, Incoming};
 use koyo_browser_ipc::{self as ipc, AppRequest};
 
 #[cfg(test)]
 use super::TestLaunch;
 use super::{Browsers, Host, STARTING_QUIETLY};
+use crate::settings;
 
 impl Browsers {
     pub(super) fn start(&mut self, cx: &mut Context<Self>) {
@@ -109,6 +110,7 @@ impl Browsers {
                 }
             })
             .ok()?;
+        let _ = requests.send(AppRequest::FadeIn { ms: self.fade_in_ms });
         for request in std::mem::take(&mut self.queued) {
             let _ = requests.send(request);
         }
@@ -134,6 +136,15 @@ impl Browsers {
         Some(())
     }
 
+    /// The settings changed: a running host is told a new length to fade pages in over, and
+    /// one that starts later is told it as it starts.
+    pub(super) fn fade_in_changed(&mut self, cx: &mut Context<Self>) {
+        let ms = fade_in_ms(cx);
+        if std::mem::replace(&mut self.fade_in_ms, ms) != ms {
+            self.send(AppRequest::FadeIn { ms });
+        }
+    }
+
     /// The running host went away on its own. It can't be started again in this process:
     /// the panes say so, and that quitting Koyo and opening it again does.
     pub(super) fn stopped(&mut self, cx: &mut Context<Self>) {
@@ -154,4 +165,11 @@ impl Browsers {
         self.queued.clear();
         self.notify_views(cx);
     }
+}
+
+/// How long a page's view fades in over as a frame of it comes on screen, in milliseconds
+/// (`AppRequest::FadeIn`): as long as every tab takes to come into focus, the settings'
+/// `focus_fade_ms`.
+pub(super) fn fade_in_ms(cx: &App) -> u32 {
+    u32::try_from(settings::get(cx).focus_fade().as_millis()).unwrap_or(u32::MAX)
 }

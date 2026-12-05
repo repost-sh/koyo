@@ -53,6 +53,12 @@ impl Framework {
     pub fn is_koyos(&self) -> bool {
         self.codecs && !self.patches.is_empty()
     }
+
+    /// Whether it was built with Koyo's patch `patch`, by name.
+    #[must_use]
+    pub fn has(&self, patch: &str) -> bool {
+        self.patches.iter().any(|name| name == patch)
+    }
 }
 
 /// What a pane's page is doing.
@@ -167,9 +173,12 @@ pub enum HostEvent {
         /// Its colour.
         canvas: [u8; 3],
     },
-    /// The page made a frame after it was shown again: the app takes away what it showed of
-    /// the page meanwhile (`docs/native-pages.md` 5).
-    Drawn {
+    /// A frame of the page is on screen since the engine showed it, for the first time or
+    /// again: Chromium measured it as it measures a tab switch, until the frame was presented
+    /// (`page-presented-after-shown.patch`). Said once a showing, never for one the page was
+    /// hidden again before; the page's view, hidden in its pane until then, fades in, and the
+    /// app takes away what it showed of the page meanwhile (`docs/native-pages.md` 5).
+    Presented {
         /// The pane.
         pane: PaneId,
     },

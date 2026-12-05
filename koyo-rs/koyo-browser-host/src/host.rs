@@ -406,6 +406,7 @@ fn handle(request: AppRequest) {
             }
         }
         AppRequest::Download { download, act } => crate::downloads::act(download, act),
+        AppRequest::FadeIn { ms } => crate::native::fade_in_over(ms),
         AppRequest::ClearData => panes::clear_data(),
         AppRequest::Shutdown => shutdown(),
     }

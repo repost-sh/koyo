@@ -31,6 +31,7 @@ fn requests_round_trip_as_frames_of_json() {
             permission: Permission::Camera,
             allowed: false,
         },
+        AppRequest::FadeIn { ms: 180 },
         AppRequest::ClearData,
         AppRequest::Shutdown,
     ];
@@ -203,6 +204,18 @@ fn a_page_icon_travels_as_its_address_then_its_png() {
         read_frame::<HostEvent>(&mut buf.as_slice()).expect("read"),
         Some(icon)
     );
+}
+
+#[test]
+fn a_page_on_screen_and_the_length_it_fades_in_over_have_stable_wire_names() {
+    use serde_json::json;
+    let presented = HostEvent::Presented { pane: 3 };
+    assert_eq!(
+        serde_json::to_value(&presented).expect("json"),
+        json!({"type": "presented", "pane": 3})
+    );
+    let fade = AppRequest::FadeIn { ms: 180 };
+    assert_eq!(serde_json::to_value(&fade).expect("json"), json!({"type": "fadeIn", "ms": 180}));
 }
 
 #[test]

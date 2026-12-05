@@ -1,21 +1,23 @@
-//! A page drew again after it was out of sight ([`HostEvent::Drawn`]): the renderer's watcher
-//! hears the page made visible and says so once a frame of it has been made (`renderer`); the
-//! host tells the app, which shows what the page last looked like over it until then
-//! (`docs/native-pages.md` 5).
-use cef::{CefString, ImplProcessMessage, ProcessMessage};
+//! A frame of a page on screen since the engine showed it ([`HostEvent::Presented`]). Each time
+//! a page is shown, for the first time or again, Chromium measures the time until its content
+//! is on screen, as it measures a tab switch, and once the frame is presented, by the page's
+//! renderer or, where the frame it had was kept while it was hidden, by its window's compositor,
+//! tells the client with a process message from the browser process itself
+//! (`page-presented-after-shown.patch`). The page's view, hidden in its pane until then, fades
+//! in (`native.rs`), and the app is told, once a showing (`docs/native-pages.md` 5).
+
 use koyo_browser_ipc::{HostEvent, PaneId};
 
-pub(crate) mod renderer;
+/// Koyo's patch that has Chromium say when a page shown is on screen: the host runs on no
+/// framework without it (`framework.rs`).
+pub(crate) const PATCH: &str = "page-presented-after-shown";
 
-/// The watcher's process messages' name.
-const TOLD: &str = "koyo-drawn";
+/// The patch's process message, which comes from the browser process.
+pub(crate) const TOLD: &str = "Koyo.presented";
 
-/// A process message from a page's renderer: `true` when it was the watcher's, which the app is
-/// told.
-pub(crate) fn from_renderer(pane: PaneId, message: &ProcessMessage) -> bool {
-    if CefString::from(&message.name()).to_string() != TOLD {
-        return false;
+/// `pane`'s page has a frame on screen since it was shown.
+pub(crate) fn presented(pane: PaneId) {
+    if crate::native::presented(pane) {
+        crate::host::send(&HostEvent::Presented { pane });
     }
-    crate::host::send(&HostEvent::Drawn { pane });
-    true
 }

@@ -58,6 +58,30 @@ The selected branch's two panel buttons are round buttons floating at the top ri
 
 They act on the selected branch: Changes opens its changed files, Files its file tree, and pressed while their view is shown they close the panel. They are never on a branch's row, in the sidebar nor on the top rail. Until 2026-12-04 a **Changes and Files** setting put them on the branch's row or at the top rail's end; the owner dropped both places. **[asked]**
 
+## Coming into focus
+
+A tab shown in another's place comes into focus: a chat, a terminal, a file, the changes, a split, the Settings tab. Its first frame is drawn blurred by `focus_blur_pt`, 8 pt unless changed (the standard deviation of the renderer's Gaussian), and the blur eases away over `focus_fade_ms`, 300 ms unless changed: fast at first, then settling (a cubic ease-out, `1 - (1 - t)³` of the way at `t` of the length). **[asked]**
+
+- **When.** A tab switch, a tab opened and shown, the Settings tab opened over a tab or closed off it, another branch, project or space shown, a split whose first pane changes. What's shown is known as the tab switcher knows a tab, by its first pane (`docs/tab-switcher.md` 1). Not in the window's first frame, nor with the first tab a window shows after none, as it opens and its projects load; nor for a file taking over the preview tab, which stays the same tab.
+- **Where.** Over all the tab is drawn in, right after the tab and before what floats over it, as the Changes and Files buttons do. The sidebar, the rails, the right panel and the islands below the tab (a symbol's places, the bottom panel) stay sharp. The blur is the renderer's, as a frosted card's (`theme/frosted.rs`): one buffer for the window, marked at each frame with how far it blurs then (`shell/into_focus.rs`). Frames are asked for only while it runs.
+- **Pages.** A page is drawn by its engine in a view over the window's drawing, which the blur doesn't reach. A page coming back has its picture in its place under its view, blurred by `focus_blur_pt`, until a frame of it is on screen, and its view then fades in over the same length (`docs/native-pages.md` 5); a tab of pages alone asks for no frames. Native controls stay sharp as well: Settings' switches and sliders over a Settings page coming into focus.
+
+Both are in `settings.json`. A debug build shows them in Settings → Appearance → Transitions, each a slider with its value beside it, for the owner to pick the defaults; a release build has neither slider. **[asked]**
+
+| Row | Stops | Default | `settings.json` key |
+|---|---|---|---|
+| Coming into focus | 120, 180, 240, 300, 400, 500, 700, 1000 ms | 300 ms | `focus_fade_ms` |
+| Blur | 4, 8, 12, 16, 20, 28, 40, 56 pt | 8 pt | `focus_blur_pt` |
+
+```json
+{
+  "focus_fade_ms": 300,
+  "focus_blur_pt": 8
+}
+```
+
+A page coming back reads both: its picture is blurred by `focus_blur_pt`, and its view fades in over `focus_fade_ms` as the picture under it comes sharp over the same length (`docs/native-pages.md` 5).
+
 ## Right-click menus
 
 Each piece of the window changes its own setting from a native menu. A choice applies at once, exactly as the Settings row does.

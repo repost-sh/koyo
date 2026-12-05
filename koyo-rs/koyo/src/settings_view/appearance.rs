@@ -1,7 +1,8 @@
 //! Appearance: light, dark or the system's, and the gradient glass of each; the layout: where the
 //! tabs, the address bar and the Changes and Files buttons go, whether the unpinned pages are each
 //! space's or shared, and how far in the sidebar's rows step (`docs/layout.md`,
-//! Settings); the wallpaper behind chats; and the fonts.
+//! Settings); the wallpaper behind chats; the fonts; and, in debug builds, the transitions to
+//! tune.
 
 use gpui_kit::App;
 use gpui_kit::component::ActiveTheme as _;
@@ -21,7 +22,7 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
         "light"
     };
     let glass_is_default = *gradient::current(cx) == GradientTheme::default();
-    vec![
+    let mut sections = vec![
         SettingsSection::new("Theme")
             .row(
                 SettingRow::new("Appearance")
@@ -52,7 +53,10 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
         layout(cx),
         chat_backdrop::section(cx),
         fonts::section(cx),
-    ]
+    ];
+    #[cfg(debug_assertions)]
+    sections.push(super::transitions::section(cx));
+    sections
 }
 
 /// The layout, in `docs/layout.md`'s order: where the tabs, the address bar and the Changes and

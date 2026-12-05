@@ -148,7 +148,7 @@ impl Browsers {
             event @ (HostEvent::Page { .. }
             | HostEvent::Progress { .. }
             | HostEvent::Canvas { .. }
-            | HostEvent::Drawn { .. }
+            | HostEvent::Presented { .. }
             | HostEvent::Session { .. }
             | HostEvent::Favicon { .. }
             | HostEvent::Fullscreen { .. }
@@ -236,8 +236,8 @@ impl Browsers {
             HostEvent::Canvas { pane, canvas } => {
                 self.update_view(pane, cx, |view, cx| view.painted(canvas, cx));
             }
-            HostEvent::Drawn { pane } => {
-                self.update_view(pane, cx, BrowserView::drawn_again);
+            HostEvent::Presented { pane } => {
+                self.update_view(pane, cx, BrowserView::presented);
             }
             HostEvent::Session { pane, session } => {
                 self.update_view(pane, cx, |view, cx| view.session_changed(session, cx));

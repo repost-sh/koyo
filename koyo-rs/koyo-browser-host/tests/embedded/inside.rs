@@ -39,7 +39,7 @@ define_class!(
 );
 
 /// A page that says when it has loaded.
-const PAGE: &str = "data:text/html,<title>embedded</title><body>hi</body>";
+pub const PAGE: &str = "data:text/html,<title>embedded</title><body>hi</body>";
 
 /// How many animation frames the page gets in half a second.
 const FRAMES: &str = "new Promise(done => { let frames = 0; \
@@ -54,7 +54,7 @@ type Step = fn(&mut Connection, &Receiver<Incoming>) -> Result<(), String>;
 
 /// The tests, by name, each with whose data folder the engine's root is in and what it has the
 /// page do.
-pub const TESTS: [(&str, DataFolder, Step); 15] = [
+pub const TESTS: [(&str, DataFolder, Step); 17] = [
     (
         "a_page_loads_and_draws_in_the_engine_started_in_this_process",
         DataFolder::Other,
@@ -96,9 +96,19 @@ pub const TESTS: [(&str, DataFolder, Step); 15] = [
         crate::sight::driven,
     ),
     (
-        "a_page_shown_again_says_once_that_it_drew",
+        "a_page_opened_says_once_a_frame_of_it_is_on_screen_and_shows_in_a_pane_at_once",
         DataFolder::Other,
-        crate::sight::drawn_again,
+        crate::sight::opened_presented,
+    ),
+    (
+        "a_page_shown_again_shows_nothing_until_a_frame_of_it_is_on_screen_then_says_so_once_and_fades_in",
+        DataFolder::Other,
+        crate::sight::presented_again,
+    ),
+    (
+        "a_page_hidden_again_before_a_frame_of_it_is_on_screen_says_nothing_of_that_showing",
+        DataFolder::Other,
+        crate::sight::hidden_before_presented,
     ),
     (
         "a_page_a_pane_draws_says_its_canvas",
@@ -237,6 +247,21 @@ pub fn open_at(
     title: &str,
 ) -> Result<(), String> {
     let asked = Instant::now();
+    ask_to_open(host, pane, url)?;
+    wait(incoming, "the page to load", |event| {
+        let loaded = matches!(event, HostEvent::Page { pane: loading, state }
+            if *loading == pane && state.title == title && !state.loading);
+        loaded.then_some(())
+    })?;
+    eprintln!(
+        "the page loaded {:?} after it was asked for",
+        asked.elapsed()
+    );
+    Ok(())
+}
+
+/// Asks the engine to open the page at `url` as `pane`, in a pane's size, and waits for nothing.
+pub fn ask_to_open(host: &mut Connection, pane: PaneId, url: &str) -> Result<(), String> {
     let viewport = Viewport {
         width: 400,
         height: 300,
@@ -248,17 +273,7 @@ pub fn open_at(
         viewport,
         profile: "embedded".into(),
     };
-    host.send(&open).map_err(|error| format!("open: {error}"))?;
-    wait(incoming, "the page to load", |event| {
-        let loaded = matches!(event, HostEvent::Page { pane: loading, state }
-            if *loading == pane && state.title == title && !state.loading);
-        loaded.then_some(())
-    })?;
-    eprintln!(
-        "the page loaded {:?} after it was asked for",
-        asked.elapsed()
-    );
-    Ok(())
+    host.send(&open).map_err(|error| format!("open: {error}"))
 }
 
 /// Opens the page, and has it count its frames.

@@ -7,7 +7,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
-use super::{COMPOSITOR, Views, WEB_CONTENTS, find_view, holder, page, tell_keyboard};
+use super::{COMPOSITOR, Screen, Views, WEB_CONTENTS, find_view, holder, page, reveal, tell_keyboard};
 
 /// Puts a holder of `size` where it is while no pane shows its page: all but a point of it
 /// past the screen's bottom left corner, where it still counts as on screen.
@@ -50,16 +50,22 @@ pub(super) fn spot(drawn: bool, kept: bool, seen: bool) -> Spot {
 /// (`docs/native-pages.md` 5); the windows Chromium ties to it go where the views are
 /// ([`holder::rehome`]). Where a pane draws the page is the host's to know as the pane does
 /// ([`place`], [`release`]): a page a pane stops drawing that no agent keeps leaves every
-/// window at once, and is hidden once, not parked and woken first.
+/// window at once, and is hidden once, not parked and woken first. A page that goes into a pane
+/// before a frame of it is on screen since the engine showed it shows nothing there until one
+/// is ([`super::presented`]). A page leaving a window the person sees leaves the screen before
+/// Chromium is told it's hidden ([`reveal::vanish`]).
 pub(super) fn settle(pane: PaneId) {
     let settled = page(pane, |entry| {
         let spot = spot(entry.shown_in.is_some(), entry.kept, entry.seen);
         let on_screen = spot != Spot::Nowhere;
-        let changed = std::mem::replace(&mut entry.on_screen, on_screen) != on_screen;
+        let changed = (entry.screen != Screen::Off) != on_screen;
+        if changed {
+            entry.screen = if on_screen { Screen::Shown } else { Screen::Off };
+        }
         let made = (entry.holder.clone()).map(|(_, holder)| (holder, entry.views.clone(), entry.shown_in.clone(), entry.size));
-        (changed, spot, made)
+        (changed, spot, entry.screen == Screen::Presented, made)
     });
-    let Some((changed, spot, made)) = settled else {
+    let Some((changed, spot, presented, made)) = settled else {
         return;
     };
     if changed {
@@ -114,18 +120,29 @@ pub(super) fn settle(pane: PaneId) {
         tell_keyboard(pane, Views::Leaving);
     }
     let arriving = to_window.is_some();
+    let apps = |window: &&NSWindow| !std::ptr::eq(std::ptr::from_ref(*window), &raw const *holder);
     let from_window = web.window();
+    let from_app = from_window.as_deref().filter(apps);
+    if leaving && from_app.is_some() {
+        reveal::vanish([&compositor, &web]);
+    }
     if let Some(parent) = to {
         into(&parent);
     } else {
         compositor.removeFromSuperview();
         web.removeFromSuperview();
     }
+    if spot == Spot::Pane {
+        if presented {
+            reveal::reveal([&compositor, &web], false);
+        } else {
+            reveal::hide([&compositor, &web]);
+        }
+    }
     if shown_in.is_none() {
         park(&holder, size);
     }
-    let apps = |window: &&NSWindow| !std::ptr::eq(std::ptr::from_ref(*window), &raw const *holder);
-    holder::rehome(&holder, from_window.as_deref().filter(apps), to_window.as_deref().filter(apps));
+    holder::rehome(&holder, from_app, to_window.as_deref().filter(apps));
     if arriving {
         tell_keyboard(pane, Views::Arrived);
     }

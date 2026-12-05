@@ -1,9 +1,9 @@
 //! A page's watcher, the renderer side of what a page tells the browser process of itself (its
-//! canvas, its sound, its drawing again): as a page's main frame makes a script context, the
-//! watcher's script runs in it, given a native `report` that sends the browser process a
-//! process message of the watcher's name, with the one string it's given, if any. The script
-//! is a function of `report`, which stays in its closure so the page never sees it, and takes
-//! what it uses as it starts, before the page's own scripts run.
+//! canvas, its sound): as a page's main frame makes a script context, the watcher's script runs
+//! in it, given a native `report` that sends the browser process a process message of the
+//! watcher's name, with the one string it's given, if any. The script is a function of
+//! `report`, which stays in its closure so the page never sees it, and takes what it uses as it
+//! starts, before the page's own scripts run.
 
 use cef::{
     CefString, Frame, ImplFrame, ImplListValue, ImplProcessMessage, ImplV8Context, ImplV8Handler,

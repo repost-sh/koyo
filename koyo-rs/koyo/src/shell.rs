@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
     Styled, Subscription, Window, div, px,
 };
@@ -35,6 +35,7 @@ mod device_tabs;
 mod edges;
 mod elements;
 mod gone;
+mod into_focus;
 mod kept;
 mod keys;
 mod layout_menus;
@@ -313,7 +314,7 @@ impl Shell {
     }
 
     /// What the islands beside the sidebar show: the Settings tab while it's in front, else the
-    /// tab shown.
+    /// tab shown, coming into focus as it takes another's place (`into_focus`).
     fn main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette(cx);
         let column = div()
@@ -325,13 +326,15 @@ impl Shell {
             .gap(px(theme::GUTTER));
         if let Some(Front::Settings(tab)) = self.workspace.front() {
             let settings = settings_view::tab(&self.settings_pages, tab.page(), cx);
+            let shown = self.shown_in_place();
             return column
-                .child(island(p).flex_1().child(settings))
+                .child(into_focus::over(island(p).flex_1().child(settings), shown))
                 .into_any_element();
         }
         let content = self.workspace_content(p, window, cx);
+        let shown = self.shown_in_place();
         column
-            .child(content)
+            .child(into_focus::over(content, shown))
             .children(
                 (self.locations.clone())
                     .map(|locations| island(p).flex_shrink_0().child(locations)),
@@ -347,7 +350,7 @@ impl Shell {
         p: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> Div {
         self.make_shown(window, cx);
         self.tab_takes_keys(window, cx);
         let workspace = &self.workspace;

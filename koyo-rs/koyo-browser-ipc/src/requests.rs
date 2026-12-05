@@ -243,6 +243,14 @@ pub enum AppRequest {
         /// What's done with it.
         act: crate::DownloadAct,
     },
+    /// How long a page's view takes to fade in, in milliseconds, once a frame of it is on
+    /// screen after it came into a pane ([`crate::HostEvent::Presented`],
+    /// `docs/native-pages.md` 5): said as the host starts and whenever it changes. Until it's
+    /// said, a page shows at once.
+    FadeIn {
+        /// The length.
+        ms: u32,
+    },
     /// Forget what every profile keeps (cookies, sign-ins, caches, site storage) without
     /// stopping: every pane closes ([`HostEvent::Closed`]) and a page opened from then on is of
     /// a fresh profile. For a host in the app's own process, which can't be stopped and
@@ -281,6 +289,7 @@ impl AppRequest {
             | Self::Cdp { pane, .. } => Some(*pane),
             Self::ChangeExtension { .. }
             | Self::Download { .. }
+            | Self::FadeIn { .. }
             | Self::ClearData
             | Self::Shutdown => None,
         }

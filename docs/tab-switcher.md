@@ -66,7 +66,8 @@ As Arc and macOS have them. **[ours, but asked: Arc's behaviour]**
   in the sidebar does: a worktree's tab leaves a pinned or a loose page for it, a loose page
   the space shown doesn't list shows its own space, and a pinned page shows over whatever
   space is shown.
-  The tab picked takes the keyboard (`docs/sidebar.md` 9).
+  The tab picked takes the keyboard (`docs/sidebar.md` 9), and comes into focus as any tab
+  shown in another's place does (`docs/layout.md`, Coming into focus).
 - With the keyboard in a browser page, the page's view hears ⌃ let go in GPUI's place; the
   window hands GPUI each change of the modifiers all the same (`docs/native-pages.md` 6), so
   ⌃⇥ from a page, a pinned one's or a worktree's, switches as from anywhere.

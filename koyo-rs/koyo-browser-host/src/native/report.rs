@@ -8,7 +8,7 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::NSView;
 use objc2_foundation::NSRect;
 
-use super::{Entry, KEYS, PAGES, class_of, find_view};
+use super::{Entry, KEYS, PAGES, Screen, class_of, find_view};
 
 /// Every native page and where its views are.
 #[must_use]
@@ -26,7 +26,7 @@ pub fn describe() -> String {
                 text,
                 "\npage {pane}: {place}, drawn by a pane {}, on screen for the engine {}{}",
                 entry.shown_in.is_some(),
-                entry.on_screen,
+                entry.screen != Screen::Off,
                 fit(entry)
             );
         }
@@ -41,7 +41,7 @@ pub fn describe() -> String {
 /// size, which is how a page is meant to sit; `OFF` else.
 fn fit(entry: &Entry) -> String {
     let (true, Some(container), Some((compositor, web)), Some((_, holder))) =
-        (entry.on_screen, &entry.shown_in, &entry.views, &entry.holder)
+        (entry.screen != Screen::Off, &entry.shown_in, &entry.views, &entry.holder)
     else {
         return String::new();
     };

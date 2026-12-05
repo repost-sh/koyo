@@ -1,13 +1,16 @@
 //! The profiles' folder while no engine holds it: browsing data cleared then is gone before
 //! the engine starts, and what the engine writes as it starts stays; a deleted profile's
-//! folders go as the app launches, with no page asked for.
+//! folders go as the app launches, with no page asked for. The engine is told as it starts how
+//! long a page's view fades in over.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::TestAppContext;
+use koyo_browser_ipc::AppRequest;
 use koyo_browser_ipc::client::Launch;
 
+use super::fake::FakeHost;
 use super::{Browsers, TestLaunch};
 use crate::test_support::scratch;
 
@@ -72,4 +75,22 @@ fn a_deleted_profiles_folders_go_as_the_app_launches(cx: &mut TestAppContext) {
     assert!(!profiles.join("profile-work-1").exists(), "the deleted profile's folder");
     assert!(profiles.join("profile-home-2").exists(), "a kept profile's folder went");
     cx.update(|cx| assert!(crate::browser::engine_idle(cx), "an engine started for it"));
+}
+
+#[gpui_kit::test]
+fn the_engine_is_told_as_it_starts_how_long_a_page_fades_in_over(cx: &mut TestAppContext) {
+    cx.update(crate::test_support::init);
+    let host = FakeHost::serve("browser-fade-in-told", cx);
+    assert_eq!(host.asked(cx), [AppRequest::FadeIn { ms: 300 }], "before any page is opened");
+}
+
+#[gpui_kit::test]
+fn the_running_engine_is_told_each_new_length_a_page_fades_in_over(cx: &mut TestAppContext) {
+    cx.update(crate::test_support::init);
+    let host = FakeHost::serve("browser-fade-in-changed", cx);
+    cx.update(|cx| crate::settings::update(cx, |settings| settings.focus_fade_ms = 400));
+    cx.update(|cx| crate::settings::update(cx, |settings| settings.focus_blur_pt = 20.));
+    cx.run_until_parked();
+    let told = [AppRequest::FadeIn { ms: 300 }, AppRequest::FadeIn { ms: 400 }];
+    assert_eq!(host.asked(cx), told, "once as it started, once as the length changed");
 }

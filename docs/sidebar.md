@@ -736,6 +736,8 @@ something from the icon pack we already have in the app".
   pages are listed inside the tab, at its left, under their search field, and the page picked is
   beside them. They're the tab's content, on the card, not the sidebar's glass. There's
   no arrow back. **[asked]**
+- It comes into focus as it's shown over the tab under it, and that tab does as it shows again,
+  as any tab shown in another's place does (`docs/layout.md`, Coming into focus). **[asked]**
 - Anything else shown leaves it open behind: another tab, a pinned or an unpinned page, a branch, a
   project or a space, a tab or a file opened, the Changes or Files panel. Its tab picks it again, on
   the page it showed, in every space. **[asked, 2026-11-25: it doesn't close as another tab shows]**

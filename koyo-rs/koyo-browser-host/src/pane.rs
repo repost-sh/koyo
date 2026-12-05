@@ -83,15 +83,20 @@ wrap_client! {
                 return 0;
             };
             if source_process == ProcessId::BROWSER {
-                let asked = CefString::from(&message.name()).to_string() == "Koyo.activate";
-                if asked {
-                    host::send(&HostEvent::TabActivated { pane: self.pane });
-                }
-                return c_int::from(asked);
+                return c_int::from(match CefString::from(&message.name()).to_string().as_str() {
+                    "Koyo.activate" => {
+                        host::send(&HostEvent::TabActivated { pane: self.pane });
+                        true
+                    }
+                    crate::presented::TOLD => {
+                        crate::presented::presented(self.pane);
+                        true
+                    }
+                    _ => false,
+                });
             }
             if crate::session::from_renderer(self.pane, message)
                 || crate::canvas::from_renderer(self.pane, message)
-                || crate::drawn::from_renderer(self.pane, message)
                 || crate::sight::from_renderer(self.pane, frame, message)
             {
                 return 1;

@@ -16,6 +16,7 @@ use koyo_browser_ipc::client::Connection;
 use koyo_browser_ipc::{AppRequest, CdpCaller, PaneId};
 
 use super::view::BrowserView;
+use crate::settings;
 
 mod events;
 #[cfg(test)]
@@ -116,8 +117,12 @@ pub struct Browsers {
     /// Every protocol command asked for, for a test to read: the page, method and params.
     #[cfg(test)]
     pub(super) asked: Vec<(PaneId, String, serde_json::Value)>,
+    /// How long a page's view fades in over as a frame of it comes on screen, as the host was
+    /// last told (`AppRequest::FadeIn`): the settings' `focus_fade_ms`.
+    fade_in_ms: u32,
     _events: Option<Task<()>>,
     _profiles: Subscription,
+    _settings: Subscription,
 }
 
 pub(super) struct GlobalBrowsers(pub(super) Entity<Browsers>);
@@ -176,8 +181,10 @@ impl Browsers {
             next_call: 0,
             #[cfg(test)]
             asked: Vec::new(),
+            fade_in_ms: starting::fade_in_ms(cx),
             _events: None,
             _profiles: super::profiles::on_change(cx, Self::profiles_changed),
+            _settings: settings::on_change(cx, Self::fade_in_changed),
         });
         let quitting = browsers.downgrade();
         cx.on_app_quit(move |cx| {
