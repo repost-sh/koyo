@@ -11,12 +11,7 @@
 //! What it uses it takes as it starts, before the page's own scripts run, so a page that wraps
 //! timers or observers (as zone.js does) isn't woken by it.
 use super::TOLD;
-use cef::{
-    CefString, Frame, ImplFrame, ImplListValue, ImplProcessMessage, ImplV8Context, ImplV8Handler,
-    ImplV8Value, ProcessId, V8Context, V8Handler, V8Value, WrapV8Handler, process_message_create,
-    rc::Rc, v8_value_create_function, wrap_v8_handler,
-};
-use std::os::raw::c_int;
+use cef::{Frame, V8Context};
 
 /// The watcher, a function of the native one it reports through, which stays in its closure
 /// so the page never sees it. What it says: the canvas's colour (the root's opaque background,
@@ -46,60 +41,5 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', soon); soo
 
 /// Runs the watcher in the context `frame` just made, if it's a page's main frame.
 pub(crate) fn context_created(frame: &Frame, context: &mut V8Context) {
-    if frame.is_main() != 1 {
-        return;
-    }
-    let mut watcher = None;
-    let mut exception = None;
-    let ran = context.eval(
-        Some(&CefString::from(WATCHER)),
-        Some(&CefString::from("")),
-        0,
-        Some(&mut watcher),
-        Some(&mut exception),
-    );
-    let Some(watcher) = watcher.filter(|f| ran == 1 && f.is_function() == 1) else {
-        return;
-    };
-    let mut handler = Report::new(frame.clone());
-    let Some(report) =
-        v8_value_create_function(Some(&CefString::from("report")), Some(&mut handler))
-    else {
-        return;
-    };
-    let _ = watcher.execute_function_with_context(Some(context), None, Some(&[Some(report)]));
-}
-
-wrap_v8_handler! {
-    struct Report {
-        frame: Frame,
-    }
-
-    impl V8Handler {
-        fn execute(
-            &self,
-            _name: Option<&CefString>,
-            _object: Option<&mut V8Value>,
-            arguments: Option<&[Option<V8Value>]>,
-            _retval: Option<&mut Option<V8Value>>,
-            _exception: Option<&mut CefString>,
-        ) -> c_int {
-            let said = arguments
-                .and_then(|args| args.first()?.as_ref())
-                .filter(|value| value.is_string() == 1)
-                .map(|value| CefString::from(&value.string_value()));
-            let (Some(said), Some(mut message)) =
-                (said, process_message_create(Some(&CefString::from(TOLD))))
-            else {
-                return 1;
-            };
-            if let Some(args) = message.argument_list() {
-                args.set_string(0, Some(&said));
-            }
-            if self.frame.is_valid() == 1 {
-                self.frame.send_process_message(ProcessId::BROWSER, Some(&mut message));
-            }
-            1
-        }
-    }
+    crate::watcher::install(frame, context, WATCHER, TOLD);
 }

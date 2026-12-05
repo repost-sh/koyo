@@ -45,20 +45,16 @@ def main():
             total[1] += float(cells[6])
             total[2] += float(cells[8])
             total[3] += 1
-    lines = []
-    for name in ROLES:
-        cpu, csw, mib, count = sums[name]
-        if count:
-            lines.append(f"{label}\t{name}\t{count}\t{cpu:.1f}\t{csw:.1f}\t{mib:.1f}")
+    rows = [(name, *sums[name]) for name in ROLES if sums[name][3]]
     out = os.path.join(os.path.dirname(table), "roles.tsv")
     fresh = not os.path.exists(out)
     with open(out, "a") as kept:
         if fresh:
             kept.write("label\trole\tprocesses\tcpu_pct\twakeups_per_s\tfootprint_mib\n")
-        kept.write("\n".join(lines) + "\n")
-    for line in lines:
-        label_, name, count, cpu, csw, mib = line.split("\t")
-        print(f"{label_:<28} {name:<11} {count:>4} procs  {cpu:>6}% cpu  {csw:>8} wakeups/s  {mib:>8} MiB")
+        for name, cpu, csw, mib, count in rows:
+            kept.write(f"{label}\t{name}\t{count}\t{cpu:.1f}\t{csw:.1f}\t{mib:.1f}\n")
+    for name, cpu, csw, mib, count in rows:
+        print(f"{label:<28} {name:<11} {count:>4} procs  {cpu:>6.1f}% cpu  {csw:>8.1f} wakeups/s  {mib:>8.1f} MiB")
 
 
 main()

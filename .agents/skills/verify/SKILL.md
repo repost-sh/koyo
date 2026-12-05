@@ -110,7 +110,7 @@ Read these before every run. Each one protects the owner's machine.
    any is missing it kills the process and fails, and you drive nothing. It records the pid and
    start time. Then it waits up to 60 s for the control socket, for the log line
    `app control listens on`, and for `app_status` to answer. Last, it sends the probe one
-   `tick`, which keeps the window drawing on a desktop that isn't shown. When the instance is
+   `tick on`, which keeps the window drawing on a desktop that isn't shown. When the instance is
    ready, it prints
    `test Koyo pid N: isolated (KOYO_DATA_DIR=…), control socket up, probe ticking`.
 
@@ -198,7 +198,7 @@ and `wait <ms>` pauses between them.
 | `escape` | `escape posted` | Closes a native menu |
 | `drag <ms> x y x y …`, `scroll <dy>` | | |
 | `quit` | | `$B stop` sends it |
-| `tick`, `front`, `frame`, `draw` | | `confirm` already sends `tick`, and a second `tick` turns it off. While ticking, the probe has the window drawn 60 times a second whenever anything in it changed, as a display would (`probe/ticker.rs`): GPUI draws nothing of its own for a window on the agent desktop |
+| `tick on\|off`, `front`, `frame`, `draw` | | `confirm` already sends `tick on`. While ticking, the probe has the window drawn 60 times a second whenever anything in it changed, as a display would (`probe/ticker.rs`): GPUI draws nothing of its own for a window on the agent desktop |
 | `awake on\|off` | `awake <bool>` | Holds the app out of App Nap, ticking or not, as a Koyo on screen is. Napping, its timers run about nine a second |
 | `fps <ms>` | each window's frames over the span, the longest gap, the longest draw, how many the ticks offered | Needs a bundle built with `script/dev-bundle --no-run --features profiler` |
 
@@ -337,8 +337,8 @@ Run `$B stop` after every failed attempt too, so no process or socket outlives i
   `probe eval <hostPane>`.
 - **The probe's `type` sends key code 0 for every character.** A page sees the right
   `event.key`, but `event.code` is `KeyA` for every character. Assert on `key`.
-- **A second `tick` stops the window drawing.** If shots look frozen, run `$B doctor` before
-  you touch `tick`.
+- **`tick off` stops the window drawing.** If shots look frozen, run `$B doctor`, then
+  `$B probe 'tick on'`.
 - **The dev bundle goes stale.** `prepare` refuses a dev bundle older than `target/debug/koyo`,
   and `doctor` warns about sources newer than the bundle. Rebuild before proving a change.
 - **A worktree path can be too long.** The control socket must stay at or under 100 bytes, and

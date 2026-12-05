@@ -286,9 +286,9 @@ cmd_confirm() {
     sleep 0.5
   done
   [ -S "$SOCK" ] || die "no control socket after 60 s: see $L/Koyo.log"
-  # Windows on a desktop that isn't on screen are never told they're seen: drawn ten times a
-  # second all the same, or shots and pages go stale. `tick` toggles, so it's sent once here.
-  local tick; tick=$(cmd_probe tick)
+  # Windows on a desktop that isn't on screen are never told they're seen, and GPUI draws them
+  # nothing: the probe draws them as a display would, or shots and pages go stale.
+  local tick; tick=$(cmd_probe 'tick on')
   echo "$tick" | grep -q "ticking true" || die "the probe didn't start ticking: $tick"
   echo "ticking" > "$S/tick"
   record "## $(now) confirmed pid $pid, isolated, ticking"

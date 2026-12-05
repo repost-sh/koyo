@@ -67,7 +67,9 @@ mod tests {
     }
 
     /// A page drawn and left alone costs the engine nothing for its canvas: the app asks it
-    /// nothing, however long the page is shown; the canvas the host says is the page's.
+    /// nothing for it, however long the page is shown; the canvas the host says is the page's.
+    /// It's asked once for its picture, a while after it came into sight (`stand_in.rs`), and
+    /// never again while nothing changes.
     #[gpui_kit::test]
     fn a_drawn_page_left_alone_is_asked_nothing(cx: &mut TestAppContext) {
         cx.update(crate::test_support::init);
@@ -86,7 +88,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(asked.is_empty(), "ten seconds of a page shown, asked {asked:?}");
+        assert_eq!(asked, ["Page.captureScreenshot"], "ten seconds of a page shown, asked {asked:?}");
         let canvas = view.read_with(cx, |view, _| view.canvas);
         assert_eq!(canvas, Some(Hsla::from(rgb(0))), "the canvas is the colour the host said");
     }

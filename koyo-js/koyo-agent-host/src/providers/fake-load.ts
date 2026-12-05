@@ -6,24 +6,14 @@
  * - `Stream <rate> tokens a second for <seconds> seconds`: one `item.appended` a token.
  * - `Make <count> items`: that many answers of a paragraph each, every one completed.
  */
-import type { ItemBody } from "./provider";
+import type { ItemBody, ItemEvent } from "./provider";
 
 /** The few methods of a fake session these use. */
 export interface LoadSession {
-  report: (event: LoadEvent) => void;
+  report: (event: ItemEvent) => void;
   startsText: (key: string) => void;
   finished: () => void;
 }
-
-type LoadEvent =
-  | { readonly type: "item.started"; readonly key: string; readonly item: ItemBody }
-  | { readonly type: "item.appended"; readonly key: string; readonly text: string }
-  | {
-    readonly type: "item.updated";
-    readonly key: string;
-    readonly item: ItemBody;
-    readonly status: "completed";
-  };
 
 /** What a turn's text asks of the fake's load, if anything. */
 export type Load =
@@ -37,7 +27,7 @@ const FILL = /^Make (\d+) items/;
 const MOST_TOKENS = 1_000_000;
 const MOST_ITEMS = 100_000;
 
-/** How often the stream reports the tokens that came due. */
+/** The soonest the stream reports the tokens that came due again; a slow one waits a token. */
 const TICK_MS = 5;
 
 /** The load `text` asks for, or `undefined` for an ordinary turn. */
@@ -77,12 +67,11 @@ export function carry(session: LoadSession, load: Load, count: number): void {
   }
 }
 
-interface Rate {
-  readonly rate: number;
-  readonly seconds: number;
-}
-
-function stream(session: LoadSession, load: Rate, count: number): void {
+function stream(
+  session: LoadSession,
+  load: Extract<Load, { kind: "stream" }>,
+  count: number,
+): void {
   const key = `stream-${String(count)}`;
   const total = load.rate * load.seconds;
   const began = performance.now();
@@ -102,7 +91,7 @@ function stream(session: LoadSession, load: Rate, count: number): void {
       session.report({ type: "item.updated", key, item, status: "completed" });
       session.finished();
     }
-  }, TICK_MS);
+  }, Math.max(TICK_MS, 1000 / load.rate));
 }
 
 function fill(session: LoadSession, items: number, count: number): void {

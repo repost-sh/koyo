@@ -398,7 +398,7 @@ impl BrowserView {
         self.settle.address_stale = true;
         if changed {
             cx.emit(BrowserEvent::Changed);
-            self.picture_due(super::stand_in::Due::Changed, cx);
+            self.picture_due(cx);
         }
         if loaded || (moved && !self.page.loading) {
             self.loaded(cx);

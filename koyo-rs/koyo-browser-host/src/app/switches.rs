@@ -120,11 +120,6 @@ fn features_off(data_folder: DataFolder) -> impl Iterator<Item = &'static str> {
         .chain(own.iter().copied())
 }
 
-/// Every feature the browser process turns on.
-fn features_on() -> impl Iterator<Item = &'static str> {
-    HIDDEN_FRAMES_RELEASED.into_iter()
-}
-
 /// Every switch the browser process starts with.
 fn switches() -> impl Iterator<Item = &'static str> {
     CHROME_UI
@@ -139,8 +134,7 @@ pub(super) fn browser(command_line: &mut CommandLine, data_folder: DataFolder) {
     }
     let off: Vec<&str> = features_off(data_folder).collect();
     add_features(command_line, "disable-features", &off);
-    let on: Vec<&str> = features_on().collect();
-    add_features(command_line, "enable-features", &on);
+    add_features(command_line, "enable-features", &HIDDEN_FRAMES_RELEASED);
 }
 
 /// Adds `features` to `command_line`'s list `switch`, after those it has.
@@ -166,7 +160,7 @@ fn with_features(had: &str, more: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{DataFolder, features_off, features_on, switches, with_features};
+    use super::{DataFolder, HIDDEN_FRAMES_RELEASED, features_off, switches, with_features};
 
     /// What a fresh profile fetched in its first minutes, and every launch asked Google, for
     /// nothing a page of Koyo's shows: each stays off.
@@ -258,11 +252,11 @@ mod tests {
     /// page's life, and nothing the engine turns on is also turned off.
     #[test]
     fn a_hidden_pages_frame_is_let_go_of() {
-        let on: Vec<&str> = features_on().collect();
-        assert!(on.contains(&"HideDelegatedFrameHostMac"));
+        assert!(HIDDEN_FRAMES_RELEASED.contains(&"HideDelegatedFrameHostMac"));
         for data_folder in [DataFolder::Own, DataFolder::Other] {
             let off: Vec<&str> = features_off(data_folder).collect();
-            assert!(on.iter().all(|feature| !off.contains(feature)), "on and off in {data_folder:?}");
+            let both = HIDDEN_FRAMES_RELEASED.iter().find(|feature| off.contains(feature));
+            assert!(both.is_none(), "{both:?} on and off in {data_folder:?}");
         }
     }
 

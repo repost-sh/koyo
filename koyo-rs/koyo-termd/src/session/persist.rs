@@ -49,7 +49,7 @@ impl Kept {
 impl Session {
     /// Writes the screen when it changed and its time came.
     pub(super) fn keep_if_due(&mut self) {
-        if self.kept.changed && self.kept.at.elapsed() >= EVERY {
+        if self.kept.due().is_some_and(|due| due <= Instant::now()) {
             self.keep();
         }
     }

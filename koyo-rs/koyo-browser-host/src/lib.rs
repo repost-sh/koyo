@@ -34,6 +34,7 @@ mod pending;
 mod printing;
 mod session;
 mod sight;
+mod watcher;
 
 use std::process::ExitCode;
 

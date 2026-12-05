@@ -141,10 +141,7 @@ impl Session {
 
     /// Ends a line of typing after a pause.
     pub(super) fn flush_idle_typing(&mut self) {
-        if (self.typing)
-            .as_ref()
-            .is_some_and(|typing| typing.last.elapsed() >= TYPING_PAUSE)
-        {
+        if (self.typing.as_ref()).is_some_and(|typing| typing.ends() <= Instant::now()) {
             self.flush_typing();
         }
     }

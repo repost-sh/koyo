@@ -87,9 +87,7 @@ impl Tracker {
     /// and output with no marks to go by goes still. `None` while neither is to come.
     pub fn next_change(&self, now: Instant) -> Option<Instant> {
         let asks = self.bell.map(|rang| rang + ATTENTION);
-        let still = (!self.marked)
-            .then_some(self.last_output)
-            .flatten()
+        let still = (self.last_output.filter(|_| !self.marked))
             .map(|last| last + STILL)
             .filter(|still| *still > now);
         asks.into_iter().chain(still).min()

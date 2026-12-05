@@ -111,7 +111,7 @@ impl BrowserView {
         if self.session != session {
             self.session = session;
             cx.emit(BrowserEvent::SessionChanged);
-            self.picture_due(crate::browser::stand_in::Due::Changed, cx);
+            self.picture_due(cx);
         }
     }
 

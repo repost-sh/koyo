@@ -391,8 +391,7 @@ impl Session {
     fn tick(&mut self) {
         self.expire_lease();
         self.flush_idle_typing();
-        if let Some(since) = self.closing
-            && since.elapsed() > CLOSE_GRACE
+        if self.grace_ends().is_some_and(|over| over <= Instant::now())
             && let Some(pty) = &self.pty
         {
             let _ = pty::signal_group(pty.pid, libc::SIGKILL);

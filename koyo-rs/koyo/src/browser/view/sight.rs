@@ -29,7 +29,6 @@ impl Shown {
                     .is_some_and(|shown| shown.entity_id() == me)
                 {
                     page.shown = None;
-                    page.stand_in.left(cx);
                     page.tell_sight(cx);
                 }
             });
@@ -126,11 +125,6 @@ impl BrowserView {
         self.shown.is_some() && (self.window_visible || crate::sight::unseen_counts())
     }
 
-    /// Whether an agent keeps the page on screen for the engine, drawn or not.
-    pub(in crate::browser) fn kept_awake(&self) -> bool {
-        self.awake.until.is_some()
-    }
-
     /// Whether the page is on screen for the engine: drawn, or used by an agent just now.
     pub(in crate::browser) fn on_screen(&self) -> bool {
         self.drawn() || self.awake.until.is_some()
@@ -157,6 +151,7 @@ impl BrowserView {
             self.tell_active(cx);
         }
         self.seen = drawn;
+        self.follow_sight(cx);
     }
 
     /// What the host is to be told of the page's sight now: whether an agent keeps it, and

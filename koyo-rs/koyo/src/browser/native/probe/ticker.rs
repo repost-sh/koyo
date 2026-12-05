@@ -1,4 +1,4 @@
-//! `tick`: windows nothing shows counted as seen and drawn all the same, or no longer. `AppKit`
+//! `tick on|off`: windows nothing shows counted as seen and drawn all the same, or no longer. `AppKit`
 //! calls every window on the agent desktop not visible, and GPUI starts no display link for one
 //! macOS calls covered, so the test app there gets no frame of the display's. While ticking,
 //! its windows count as seen for what the app does ([`crate::sight`]), and the probe stands in
@@ -12,7 +12,7 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, AsyncApp};
+use gpui_kit::{App, AsyncApp, Task};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
@@ -21,9 +21,8 @@ use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 const EVERY: Duration = Duration::from_micros(16_667);
 
 thread_local! {
-    /// Whether the ticks run: from the `tick` that turns them on to the first tick after
-    /// they're turned off, so they wake nothing while off.
-    static RUNNING: Cell<bool> = const { Cell::new(false) };
+    /// The ticks, while they run: dropped as they're turned off, which stops them.
+    static TICKS: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
     /// How many frames the ticks have offered the windows, since the app started.
     static OFFERED: Cell<u64> = const { Cell::new(0) };
     /// The activity that keeps the app out of App Nap while ticking or asked to.
@@ -63,14 +62,18 @@ pub(super) fn offered() -> u64 {
     OFFERED.get()
 }
 
-/// Turns the ticks on, or off when they're on.
-pub(super) fn tick(cx: &mut App) -> String {
-    let on = !crate::sight::unseen_counts();
+/// `tick on|off`: the ticks turned on or off.
+pub(super) fn tick(rest: &str, cx: &mut App) -> String {
+    let on = rest.trim() == "on";
     crate::sight::count_unseen(on);
     hold();
     if on {
         super::look::draw_unseen();
-        run(cx);
+        if TICKS.with_borrow(Option::is_none) {
+            TICKS.set(Some(run(cx)));
+        }
+    } else {
+        TICKS.set(None);
     }
     if let Some((_, shell)) = crate::control::main_shell(cx) {
         shell.update(cx, |_, cx| cx.notify());
@@ -78,13 +81,10 @@ pub(super) fn tick(cx: &mut App) -> String {
     format!("ticking {on}")
 }
 
-/// Offers the windows a frame each refresh until the ticks are turned off, unless that runs:
-/// on a display's cadence, a refresh every [`EVERY`] whatever a draw took, and one missed while
-/// a draw ran too long is missed, as a display's is.
-fn run(cx: &mut App) {
-    if RUNNING.replace(true) {
-        return;
-    }
+/// Offers the windows a frame each refresh until it's dropped: on a display's cadence, a
+/// refresh every [`EVERY`] whatever a draw took, and one missed while a draw ran too long is
+/// missed, as a display's is.
+fn run(cx: &mut App) -> Task<()> {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let mut next = Instant::now();
         loop {
@@ -94,9 +94,6 @@ fn run(cx: &mut App) {
                 next += EVERY;
             }
             cx.background_executor().timer(next.saturating_duration_since(now)).await;
-            if !crate::sight::unseen_counts() {
-                break;
-            }
             let windows: Vec<_> = cx.update(|cx| {
                 (cx.windows().into_iter())
                     .filter_map(|handle| {
@@ -110,7 +107,5 @@ fn run(cx: &mut App) {
                 window.draw();
             }
         }
-        RUNNING.set(false);
     })
-    .detach();
 }

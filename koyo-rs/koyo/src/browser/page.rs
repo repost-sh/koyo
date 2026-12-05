@@ -49,8 +49,7 @@ pub struct Placed {
     shown: Bounds<Pixels>,
     responsive: bool,
     grips: Vec<(Grip, Hitbox)>,
-    /// The page's pane, and whether the host has the page open.
-    pane: koyo_browser_ipc::PaneId,
+    /// Whether the host has the page open.
     open: bool,
     /// The page's native view, placed there, while the page is open with no notice over it.
     #[cfg(all(target_os = "macos", not(test)))]
@@ -110,7 +109,10 @@ impl Element for PageSurface {
                 view.place_page(laid, bounds.size, window, cx);
             });
         }
-        if open && !self.covered && !responsive {
+        if !self.covered {
+            self.note_shown(pane, window, cx);
+        }
+        if self.view.read(cx).stand_in.revealing() {
             self.stand_in_over(shown, window, cx);
         }
         let hitbox = window.insert_hitbox(shown, HitboxBehavior::Normal);
@@ -126,7 +128,6 @@ impl Element for PageSurface {
             shown,
             responsive,
             grips,
-            pane,
             open,
             #[cfg(all(target_os = "macos", not(test)))]
             native: (open && !self.covered)
@@ -153,7 +154,7 @@ impl Element for PageSurface {
             let held = (self.view.read(cx).responsive.drag.as_ref()).map(|drag| drag.grip);
             grips::paint(&placed.grips, held, &self.view, p, window);
         }
-        let (pane, open) = (placed.pane, placed.open);
+        let open = placed.open;
         let cursor = self.view.read(cx).cursor;
         #[cfg(all(target_os = "macos", not(test)))]
         if let Some(native) = placed.native.as_ref().map(Entity::downgrade) {
@@ -169,19 +170,6 @@ impl Element for PageSurface {
                 }
             });
         }
-        if !self.covered {
-            let key = ElementId::NamedInteger("browser-page-view".into(), pane);
-            let owner = self.view.downgrade();
-            let shown = window.use_keyed_state(key, cx, |_, cx| Shown::new(owner, cx));
-            let shown = shown.downgrade();
-            let view = self.view.read(cx);
-            if view.shown.as_ref() != Some(&shown) || view.told != Some(view.sight()) {
-                self.view.update(cx, |view, cx| {
-                    view.shown = Some(shown);
-                    view.tell_sight(cx);
-                });
-            }
-        }
         if open {
             window.set_cursor_style(cursor_style(cursor), hitbox);
         }
@@ -190,21 +178,28 @@ impl Element for PageSurface {
 }
 
 impl PageSurface {
-    /// The page's picture over it while it comes back into sight (`stand_in.rs`): as the page is
-    /// prepainted, which it is for every frame it's drawn in, whether or not its view was built
-    /// again, it's noticed coming back (it was out of sight, and hidden for the engine: a page
-    /// an agent kept awake meanwhile kept drawing, and comes back as it is), and the picture is
-    /// drawn over its place, above its native view, among the window's overlays.
-    fn stand_in_over(&self, shown: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    /// The page is drawn with no notice over it: its state says so for as long as it is
+    /// (`Shown`), and its sight is told as it changes. As the page is prepainted, which it is for
+    /// every frame it's drawn in, whether or not its view was built again, and before what's
+    /// drawn over it is decided (`stand_in_over`).
+    fn note_shown(&self, pane: koyo_browser_ipc::PaneId, window: &mut Window, cx: &mut App) {
+        let key = ElementId::NamedInteger("browser-page-view".into(), pane);
+        let owner = self.view.downgrade();
+        let shown = window.use_keyed_state(key, cx, |_, cx| Shown::new(owner, cx));
+        let shown = shown.downgrade();
         let view = self.view.read(cx);
-        let returning = view.shown.is_none() && !view.kept_awake();
-        let over = self.view.update(cx, |view, cx| {
-            if returning {
-                view.stand_in.returning(std::time::Instant::now());
-                view.picture_due(super::stand_in::Due::Changed, cx);
-            }
-            view.stand_in(shown, window)
-        });
+        if view.shown.as_ref() != Some(&shown) || view.told != Some(view.sight()) {
+            self.view.update(cx, |view, cx| {
+                view.shown = Some(shown);
+                view.tell_sight(cx);
+            });
+        }
+    }
+
+    /// The page's picture over its place while it comes back into sight (`stand_in.rs`), above
+    /// its native view, among the window's overlays.
+    fn stand_in_over(&self, shown: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let over = self.view.update(cx, |view, _| view.stand_in(shown.size, window));
         if let Some(mut over) = over {
             over.layout_as_root(shown.size.map(AvailableSpace::Definite), window, cx);
             let mask = window.content_mask();

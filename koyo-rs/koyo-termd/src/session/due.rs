@@ -45,11 +45,15 @@ impl Session {
         Some(now + Duration::from_millis(left))
     }
 
-    /// When a closing program that hasn't ended is killed: once its grace is over, and again
-    /// each [`SOON`] after while it hasn't ended, as the tick killed it.
+    /// When a closing program that hasn't ended is killed: its grace's end, which the tick
+    /// kills it at.
+    pub(super) fn grace_ends(&self) -> Option<Instant> {
+        Some(self.pty.as_ref().and(self.closing)? + super::CLOSE_GRACE)
+    }
+
+    /// When the tick is next due for a closing program: its grace's end, and again each
+    /// [`SOON`] after while it hasn't ended, as the tick kills it again.
     fn closing_due(&self, now: Instant) -> Option<Instant> {
-        let since = self.pty.as_ref().and(self.closing)?;
-        let over = since + super::CLOSE_GRACE;
-        Some(if over > now { over } else { now + SOON })
+        self.grace_ends().map(|over| if over > now { over } else { now + SOON })
     }
 }

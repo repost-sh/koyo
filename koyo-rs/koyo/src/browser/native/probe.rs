@@ -46,8 +46,8 @@
 //!                          browser-address, page-<pane>, tab-switcher
 //! state                    the window's first responder and whether it's key
 //! cursor                   the cursor the app has set, and where the window is on screen
-//! tick                     windows nothing shows drawn all the same, at the display's pace
-//!                          (again: off; `probe/ticker.rs`)
+//! tick on|off              windows nothing shows drawn all the same, at a display's pace, or
+//!                          no longer (`probe/ticker.rs`)
 //! views                    the window's views, by class
 //! layers                   the layers under GPUI's view, by class, and what each holds
 //! frame <x> <y> <w> <h>    the window's frame set, in screen points from the bottom left
@@ -72,7 +72,6 @@ use objc2::{MainThreadMarker, class, msg_send};
 use objc2_app_kit::{NSApplication, NSWindow};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-#[cfg(feature = "profiler")]
 mod frames;
 mod commands;
 mod keys;
@@ -143,20 +142,11 @@ pub fn start(cx: &mut App) {
                 } else if verb == "burst" {
                     keys::burst(rest, &folder, cx).await
                 } else if verb == "tick" {
-                    cx.update(ticker::tick)
+                    cx.update(|cx| ticker::tick(rest, cx))
                 } else if verb == "awake" {
                     ticker::awake(rest)
                 } else if verb == "fps" {
-                    let said: String;
-                    #[cfg(feature = "profiler")]
-                    {
-                        said = frames::fps(rest, cx).await;
-                    }
-                    #[cfg(not(feature = "profiler"))]
-                    {
-                        said = "no frames: a build without the `profiler` feature keeps no journal of them".into();
-                    }
-                    said
+                    frames::fps(rest, cx).await
                 } else {
                     run(verb, rest, &folder)
                 };

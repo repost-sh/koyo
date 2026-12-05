@@ -55,7 +55,7 @@ each of which the first measurements counted as Koyo's own:
   held the ticks, and every timer of the app's, to about nine a second: a streaming chat drew 9
   to 15 frames a second there, at 60 on a fresh launch. The scenes hold the app out of App Nap
   (`probe awake on`, `NSProcessInfo`'s activity), as a person's Koyo on screen is never napped;
-  `KOYO_PERF_AWAKE=off` lets it nap, to compare with runs made before.
+  `probe awake off` lets it nap again.
 
 `probe fps <ms>` counts the frames each window drew over a span, the longest gap between two,
 the longest draw, and how many the ticks offered (`probe/frames.rs`).

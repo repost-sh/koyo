@@ -20,7 +20,6 @@
 # second, as a display would, the agent desktop never being on screen (`probe/ticker.rs`), and
 # chats-stream's frames are those GPUI drew. Every scene holds the app out of App Nap (`probe
 # awake on`), as a Koyo on a person's screen is: napping, its timers ran about nine a second.
-# KOYO_PERF_AWAKE=off lets it nap, for comparing with runs made before the scenes held it awake.
 #
 # Rows go to .superpowers/perf/<label>/roles.tsv, and a summary to .superpowers/perf/<label>/summary.txt.
 set -eu
@@ -33,14 +32,9 @@ out=".superpowers/perf/$label"
 mkdir -p "$out"
 log="$PWD/.superpowers/v/l/Koyo.log"
 summary="$out/summary.txt"
+. "$here/perf-log.sh"
 
 say() { echo "$*" | tee -a "$summary"; }
-lines() { if [ -f "$log" ]; then wc -l < "$log" | tr -d ' '; else echo 0; fi; }
-stalls_since() {
-  tail -n "+$(($1 + 1))" "$log" 2>/dev/null | awk '
-    /\[koyo::stall\]/ { n++; ms = $(NF - 1) + 0; if (ms > worst) worst = ms }
-    END { printf "stalls %d  worst_ms %d\n", n, worst }'
-}
 
 # Samples every process of the instance for `seconds`, and sums them per role as <name>.
 sample() {
@@ -50,15 +44,8 @@ sample() {
   python3 -I "$here/perf-roles.py" "$out/$name.tsv" "$pid" "$name" | tee -a "$summary"
 }
 
-# The probe's ticks on or off, whichever `want` (true/false) says.
-ticks() {
-  want=$1
-  for _ in 1 2; do
-    case "$($B probe tick)" in *"ticking $want"*) return 0 ;; esac
-  done
-  echo "perf-scenes: the probe's ticks wouldn't turn $want" >&2
-  exit 1
-}
+# The probe's ticks on or off.
+ticks() { $B probe "tick $1" > /dev/null; }
 
 app() { $B app "$@" > /dev/null; }
 
@@ -77,14 +64,14 @@ serve() {
 }
 
 $B run "perf-$label" > /dev/null
-$B probe "awake ${KOYO_PERF_AWAKE:-on}" > /dev/null
+$B probe 'awake on' > /dev/null
 : > "$summary"
-say "scene $scene, awake ${KOYO_PERF_AWAKE:-on}, $seconds s samples, pid $pid, $(git rev-parse --short HEAD)$(git diff --quiet || echo '+dirty')"
-mark=$(lines)
+say "scene $scene, $seconds s samples, pid $pid, $(git rev-parse --short HEAD)$(git diff --quiet || echo '+dirty')"
+mark=$(log_lines)
 
 case "$scene" in
   floor)
-    ticks false
+    ticks off
     sleep 10
     sample floor
     ;;
@@ -92,7 +79,7 @@ case "$scene" in
     for i in $(seq 1 100); do
       $B mcp terminal_open "{\"name\":\"idle-$i\",\"command\":[\"/bin/zsh\",\"-f\"]}" > /dev/null
     done
-    ticks false
+    ticks off
     sleep 20
     sample terminals-100
     ;;
@@ -101,27 +88,26 @@ case "$scene" in
     for i in $(seq 1 100); do
       app tab_open "{\"kind\":\"browser\",\"url\":\"http://p$i.localhost:$port/static.html\"}"
     done
-    ticks false
+    ticks off
     sleep 45
     sample pages-100
     ;;
   chats-idle)
-    ticks false
+    ticks off
     sleep 10
     sample chats-0
-    ticks true
-    for i in $(seq 1 100); do app chat_create "{\"text\":\"hello $i\",\"select\":true,\"provider\":\"fake\"}"; done
-    ticks false
-    sleep 20
-    sample chats-100
-    ticks true
-    for i in $(seq 101 200); do app chat_create "{\"text\":\"hello $i\",\"select\":true,\"provider\":\"fake\"}"; done
-    ticks false
-    sleep 20
-    sample chats-200
+    for upto in 100 200; do
+      ticks on
+      for i in $(seq $((upto - 99)) "$upto"); do
+        app chat_create "{\"text\":\"hello $i\",\"select\":true,\"provider\":\"fake\"}"
+      done
+      ticks off
+      sleep 20
+      sample "chats-$upto"
+    done
     ;;
   chats-stream)
-    ticks true
+    ticks on
     shown=$($B app chat_create '{"text":"Make 2000 items","select":true,"provider":"fake"}' |
       python3 -I -c 'import json,sys; print(json.load(sys.stdin)["chat"])')
     sleep 10
@@ -130,7 +116,7 @@ case "$scene" in
     done
     app chat_send "{\"chat\":\"$shown\",\"text\":\"Stream 200 tokens a second for $((seconds + 10)) seconds\"}"
     sleep 3
-    mark=$(lines)
+    mark=$(log_lines)
     say "$($B probe "fps $((seconds * 1000))" | sed 's/^fps [0-9]* => //')"
     ;;
   *)
@@ -139,5 +125,5 @@ case "$scene" in
     ;;
 esac
 
-say "$(stalls_since "$mark")"
+say "$(stalls_after "$mark")"
 echo "$out"

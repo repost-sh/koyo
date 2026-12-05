@@ -33,23 +33,16 @@ fixture="$PWD/.superpowers/v/fixture/focus.html"
 stall="$PWD/.superpowers/perf/$(date +%Y%m%d-%H%M%S)-$label-stall.sample.txt"
 log="$PWD/.superpowers/v/l/Koyo.log"
 
-# The log's line count, and the line the next scene's stalls are counted after: the test Koyo's
-# start, its last `==========` line.
-lines() { if [ -f "$log" ]; then wc -l < "$log" | tr -d ' '; else echo 0; fi; }
+. "$here/perf-log.sh"
+# The line the next scene's stalls are counted after: the test Koyo's start, its last
+# `==========` line.
 since=$(grep -n '^.* ========== Koyo ' "$log" 2>/dev/null | tail -1 | cut -d: -f1 || true)
 since=$(( ${since:-1} - 1 ))
 
-stalls() {
-  [ -f "$log" ] || { echo "stalls n/a  worst_ms n/a (no $log)"; return; }
-  tail -n "+$((since + 1))" "$log" | awk '
-    /\[koyo::stall\]/ { n++; ms = $(NF - 1) + 0; if (ms > worst) worst = ms }
-    END { printf "stalls %d  worst_ms %d\n", n, worst }'
-}
-
 total() {
   row=$(script/perf-sample "$pid" "$1" "$label-$2" | awk '$2 == "total" { print }')
-  echo "$row  $(stalls)"
-  since=$(lines)
+  echo "$row  $(stalls_after "$since")"
+  since=$(log_lines)
 }
 
 app() {
