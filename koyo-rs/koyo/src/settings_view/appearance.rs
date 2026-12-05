@@ -54,9 +54,21 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
         chat_backdrop::section(cx),
         fonts::section(cx),
     ];
-    #[cfg(debug_assertions)]
-    sections.push(super::transitions::section(cx));
+    sections.extend(tuning(cx));
     sections
+}
+
+/// What a debug build shows for the owner to tune before its defaults are picked: the
+/// transitions.
+#[cfg(debug_assertions)]
+fn tuning(cx: &App) -> [SettingsSection; 1] {
+    [super::transitions::section(cx)]
+}
+
+/// What a debug build shows to tune, which a build for people doesn't.
+#[cfg(not(debug_assertions))]
+fn tuning(_: &App) -> [SettingsSection; 0] {
+    []
 }
 
 /// The layout, in `docs/layout.md`'s order: where the tabs, the address bar and the Changes and
