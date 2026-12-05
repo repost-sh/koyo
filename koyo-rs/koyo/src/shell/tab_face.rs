@@ -8,8 +8,8 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Context, Div, Image, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled, div, img, px,
+    AnyElement, App, Axis, Context, Div, Image, Img, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled, StyledImage as _, div, img, px,
 };
 
 use super::Shell;
@@ -24,7 +24,13 @@ use crate::theme::Palette;
 const CHIP_MAX: f32 = 180.;
 /// How round the corners of a page's own icon are, wherever a tab shows it: a row down the
 /// sidebar, a tab along the top rail, a pinned page's tile.
-pub const FAVICON_CORNERS: f32 = 2.;
+const FAVICON_CORNERS: f32 = 2.;
+
+/// A page's own icon, `size` points square, its corners a little rounded, wherever a tab shows
+/// it; in grey while the page isn't open (`asleep`).
+pub fn favicon(image: Arc<Image>, size: f32, asleep: bool) -> Img {
+    img(image).grayscale(asleep).size(px(size)).rounded(px(FAVICON_CORNERS))
+}
 
 /// What a pane shows as in a tab: its icon, or its page's own, and its title.
 #[derive(Clone)]
@@ -38,6 +44,9 @@ pub struct Face {
     pub preview: bool,
     /// Whether it's a file with unsaved edits.
     pub dirty: bool,
+    /// Whether it's a page that isn't open: closed, or not opened since the window came back.
+    /// Its icon shows in grey.
+    pub asleep: bool,
 }
 
 impl Face {
@@ -60,6 +69,7 @@ impl Face {
             title: pane.title.clone(),
             preview: file.is_some_and(FilePane::is_preview),
             dirty: file.is_some_and(FilePane::is_dirty),
+            asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
         }
     }
 
@@ -77,14 +87,10 @@ impl Face {
     }
 
     /// Its icon, `size` points square: the page's own when it has one, its corners a little
-    /// rounded.
+    /// rounded, in grey while the page isn't open.
     pub fn icon(&self, size: f32) -> AnyElement {
         match &self.favicon {
-            Some(favicon) => img(favicon.clone())
-                .size(px(size))
-                .rounded(px(FAVICON_CORNERS))
-                .flex_shrink_0()
-                .into_any_element(),
+            Some(image) => favicon(image.clone(), size, self.asleep).flex_shrink_0().into_any_element(),
             None => icon(self.icon, size).into_any_element(),
         }
     }

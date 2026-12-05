@@ -9,14 +9,13 @@
 
 use koyo_browser_ipc::Session;
 use gpui_kit::assets::IconName;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, Div, FontWeight, IntoElement, ParentElement as _, SharedString, Styled as _, div,
-    img, px,
+    AnyElement, App, Context, FontWeight, IntoElement, ParentElement as _, SharedString,
+    Styled as _, div,
 };
 
 use super::splits::{Dragged, DraggedPane};
-use super::tab_face::FAVICON_CORNERS;
+use super::tab_face::favicon;
 use super::{Shell, icon};
 use crate::browser;
 use crate::browser::profiles::By;
@@ -33,9 +32,6 @@ pub use menu::CopyToWorktree;
 pub use menu::{ClosePinned, PinnedMenu, RemovePinned, RepinAtCurrent, Unpin};
 pub use region::{hides_pinned_zone, pinned_zone_says};
 
-/// How much of its strength the picture of a pinned page that isn't open keeps.
-const CLOSED: f32 = 0.6;
-
 /// The first letter of the host of the page at `address`, which a site with no icon shows.
 fn initial(address: &str) -> Option<SharedString> {
     let host = history::host(address)?;
@@ -45,14 +41,11 @@ fn initial(address: &str) -> Option<SharedString> {
 
 /// A pinned page's picture, `size` points across, on its tile in the sidebar and its button on
 /// the top rail: its site's icon, its corners a little rounded; with none, its host's
-/// initial; a globe for a page with no host, as a new tab's start page. Fainter while its page
-/// isn't open, closed or not opened since the window came back.
-pub fn pinned_picture(page: &Pane, size: f32, p: Palette) -> Div {
-    let picture = if let Some(favicon) = page.favicon() {
-        img(favicon)
-            .size(px(size))
-            .rounded(px(FAVICON_CORNERS))
-            .into_any_element()
+/// initial; a globe for a page with no host, as a new tab's start page. Its icon is in grey
+/// while its page isn't open, closed or not opened since the window came back.
+pub fn pinned_picture(page: &Pane, size: f32, p: Palette) -> AnyElement {
+    if let Some(image) = page.favicon() {
+        favicon(image, size, page.view().is_none()).into_any_element()
     } else {
         let muted = div().text_color(p.muted);
         match initial(page.address().unwrap_or_default()) {
@@ -63,9 +56,7 @@ pub fn pinned_picture(page: &Pane, size: f32, p: Palette) -> Div {
                 .into_any_element(),
             None => muted.child(icon(IconName::Globe, size)).into_any_element(),
         }
-    };
-    let open = page.view().is_some();
-    div().when(!open, |face| face.opacity(CLOSED)).child(picture)
+    }
 }
 
 impl Shell {
