@@ -40,7 +40,7 @@ use objc2_core_video::CVPixelBuffer;
 use super::view::BrowserView;
 use crate::settings;
 use crate::surfaces::marker;
-use crate::theme::{CARD_RADIUS, into_focus};
+use crate::theme::{card::INSIDE_RADIUS, into_focus};
 
 /// How long after the page came into sight, loaded, was scrolled or changed its picture is
 /// taken, so it shows the page settled.
@@ -164,7 +164,7 @@ impl BrowserView {
         let Some(image) = &reveal.image else {
             return;
         };
-        let radii = self.rounded.map(|&round| if round { px(CARD_RADIUS) } else { px(0.) });
+        let radii = self.rounded.map(|&round| if round { px(INSIDE_RADIUS) } else { px(0.) });
         if let Err(why) = window.paint_image(bounds, bounds, radii, image.clone(), 0, false) {
             log::warn!("a page's picture didn't paint: {why}");
         }
@@ -180,7 +180,7 @@ impl BrowserView {
         }
         let round = self.rounded;
         let all = round.top_left && round.top_right && round.bottom_left && round.bottom_right;
-        let corner = if all { CARD_RADIUS } else { 0. };
+        let corner = if all { INSIDE_RADIUS } else { 0. };
         into_focus::paint(bounds, buffer, left, corner, window, cx);
     }
 

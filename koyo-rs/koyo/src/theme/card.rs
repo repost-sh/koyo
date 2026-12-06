@@ -1,6 +1,6 @@
-//! The islands the window's content sits on: each pane of the tab shown, the panel beside them,
-//! what's listed under them, each a rounded card of its own, the window's glass between them as a
-//! thin margin (`docs/sidebar.md` 10).
+//! The islands the window's content sits on: the sidebar, each pane of the tab shown, the panel
+//! beside them, what's listed under them, each a rounded card of its own with a hairline round
+//! it, the window's glass between them as a thin margin (`docs/sidebar.md` 10).
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -29,14 +29,21 @@ const SHADOW: BoxShadow = BoxShadow {
     inset: false,
 };
 
-/// An island: a rounded card in the theme's colour, a barely-there shadow under it, clipping
-/// what GPUI draws in it. It's `relative`, so what's in it can be placed over it. A native
-/// view in it isn't GPUI's to clip: the island says where it is as it's prepainted
+/// How wide the hairline round an island, and round what floats, is, in points.
+pub const HAIRLINE: f32 = 1.;
+
+/// How round an island's corners are inside its hairline: what fills an island to a corner
+/// rounds it by this, and so lies against the hairline all the way round it.
+pub const INSIDE_RADIUS: f32 = CARD_RADIUS - HAIRLINE;
+
+/// An island: a rounded card in the theme's colour, the theme's hairline round it, faint in
+/// either appearance, and a barely-there shadow under it, clipping what GPUI draws in it to the
+/// inside of the hairline. It's `relative`, so what's in it can be placed over it. A native
+/// view in it isn't GPUI's to clip: the island says where its inside is as it's prepainted
 /// ([`prepainted`]), which is when such a view is placed, and the view rounds the corners
-/// it shares with it.
+/// it shares with it ([`INSIDE_RADIUS`]).
 pub fn island(p: Palette) -> Div {
-    div()
-        .bg(p.card)
+    hairlined(div().bg(p.card), p)
         .relative()
         .min_w_0()
         .min_h_0()
@@ -50,9 +57,6 @@ pub fn island(p: Palette) -> Div {
         )
         .on_children_prepainted(|_, _, _| PREPAINTED.set(None))
 }
-
-/// How wide the hairline round what floats is, in points.
-pub const HAIRLINE: f32 = 1.;
 
 /// What floats over a browser page: a card in the theme's colour, solid, a hairline round it
 /// and a shadow under it. The page is a native view the renderer can't see under a card, so it
@@ -73,24 +77,27 @@ fn edged<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
     hairlined(surface.bg(fill), p)
 }
 
-/// `surface` with the hairline round it that sets what floats off what's under it.
+/// `surface` with the hairline round it that sets an island, and what floats, off what's under
+/// it.
 pub fn hairlined<E: Styled>(surface: E, p: Palette) -> E {
     surface.border(px(HAIRLINE)).border_color(p.hairline)
 }
 
 thread_local! {
-    /// Where the island being prepainted is, from when its prepainting begins until all it
-    /// holds is prepainted; none outside one.
+    /// Where the inside of the island being prepainted is, within its hairline, from when its
+    /// prepainting begins until all it holds is prepainted; none outside one.
     static PREPAINTED: std::cell::Cell<Option<Bounds<Pixels>>> = const { std::cell::Cell::new(None) };
 }
 
-/// The island being prepainted: the one what's prepainted now is in, if it's in one.
+/// The inside of the island being prepainted: the one what's prepainted now is in, if it's in
+/// one.
 pub fn prepainted() -> Option<Bounds<Pixels>> {
     PREPAINTED.get()
 }
 
-/// Which of the corners of what fills `bounds` are the corners of the island over `island` too,
-/// to a point either way: those a native view over `bounds` rounds as the island rounds its own.
+/// Which of the corners of what fills `bounds` are the corners of the island whose inside is
+/// `island` too, to a point either way: those a native view over `bounds` rounds as the island
+/// rounds its own inside.
 pub fn shared_corners(bounds: Bounds<Pixels>, island: Bounds<Pixels>) -> Corners<bool> {
     let near = |inner: Pixels, outer: Pixels| (inner - outer).abs() <= px(1.);
     let (left, right) = (near(bounds.left(), island.left()), near(bounds.right(), island.right()));

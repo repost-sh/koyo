@@ -99,23 +99,31 @@ mod tests {
     use crate::theme;
 
     /// The card painted over `at`, checked to be one: in the card's colour, every corner rounded,
-    /// no edge.
+    /// and the theme's hairline round it, as round, painted over what's on it.
     fn card_over(at: Bounds<Pixels>, visual: &mut VisualTestContext, what: &str) -> Quad {
-        let (quad, radius, card) = visual.update(|window, cx| {
+        let (quads, scale, p) = visual.update(|window, cx| {
             let scaled = at.scale(window.scale_factor());
-            let quad = (window.painted_quads().into_iter()).find(|quad| quad.bounds == scaled);
-            (quad, px(theme::CARD_RADIUS).scale(window.scale_factor()), theme::palette(cx).card)
+            let over = |quad: &Quad| quad.bounds == scaled;
+            let quads: Vec<Quad> = window.painted_quads().into_iter().filter(over).collect();
+            (quads, window.scale_factor(), theme::palette(cx))
         });
-        let quad = quad.unwrap_or_else(|| panic!("{what}: no card over {at:?}"));
-        assert_eq!(quad.background, card.into(), "{what}");
-        assert_eq!(quad.corner_radii, Corners::all(radius), "{what}");
-        assert_eq!(quad.border_widths, Edges::default(), "{what}");
-        quad
+        let radius = Corners::all(px(theme::CARD_RADIUS).scale(scale));
+        let filled = |quad: &&Quad| !quad.background.is_transparent();
+        let card = quads.iter().find(filled).unwrap_or_else(|| panic!("{what}: no card over {at:?}"));
+        assert_eq!(card.background, p.card.into(), "{what}");
+        assert_eq!(card.corner_radii, radius, "{what}");
+        assert_eq!(card.border_widths, Edges::default(), "{what}");
+        let edge = quads.last().unwrap_or_else(|| panic!("{what}: no hairline round {at:?}"));
+        assert!(edge.background.is_transparent(), "{what}: the hairline fills nothing");
+        assert_eq!(edge.border_widths, Edges::all(px(theme::card::HAIRLINE).scale(scale)), "{what}");
+        assert_eq!(edge.border_color, p.hairline, "{what}");
+        assert_eq!(edge.corner_radii, radius, "{what}");
+        *card
     }
 
     /// The sidebar is on a card of its own, as the islands are, wherever the tabs are: the card's
-    /// colour, every corner rounded, no edge, and the glass the rail is on between it and the
-    /// island beside it, a gutter wide, with no hairline.
+    /// colour, every corner rounded, the hairline round it, and the glass the rail is on between
+    /// it and the island beside it, a gutter wide, with nothing drawn on it.
     #[gpui_kit::test]
     fn the_sidebar_is_on_a_card_of_its_own_a_gutter_from_the_island(cx: &mut TestAppContext) {
         let (window, _) = shell_on_chat("sidebar-on-its-card", cx);
@@ -136,7 +144,7 @@ mod tests {
             let mut x = surface.right() + px(0.5);
             while x < island.left() {
                 let at = point(x, surface.center().y);
-                assert_eq!(painted(at, window, cx), glass, "{tabs:?}, no hairline at {x:?}");
+                assert_eq!(painted(at, window, cx), glass, "{tabs:?}, bare glass at {x:?}");
                 x += px(0.5);
             }
         }
@@ -144,7 +152,7 @@ mod tests {
 
     /// The island beside the sidebar is a rounded card of its own, every corner of it, the left
     /// ones where it meets the sidebar and the rail among them: nothing squares or clips one, and
-    /// it has no edge.
+    /// the hairline goes all the way round it.
     #[gpui_kit::test]
     fn the_island_beside_the_sidebar_is_rounded_at_every_corner(cx: &mut TestAppContext) {
         let (window, _) = shell_on_chat("island-beside-the-sidebar", cx);

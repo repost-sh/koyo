@@ -245,7 +245,7 @@ impl NativePage {
     fn cover(&self, put: Put, rounded: gpui_kit::Corners<bool>, window: &Window) {
         let Put { bounds, clip } = put;
         self.surface.place(bounds, clip, window);
-        self.surface.round(rounded, f64::from(crate::theme::CARD_RADIUS));
+        self.surface.round(rounded, f64::from(crate::theme::card::INSIDE_RADIUS));
         let Some(home) = crate::native::window::gpui_view(window) else {
             return;
         };

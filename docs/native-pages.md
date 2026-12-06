@@ -571,7 +571,12 @@ Two things are out of step in such a drag, and each has its own answer.
    (the harness's `layers`). What shows beside it in a pane made wider is what's behind the
    page, which is now the colour the page's own canvas is painted (the root's background,
    else the body's, else white; said by the page, `canvas.rs`), where it was white
-   whatever the page. A dark page no longer flashes a white strip at the edge.
+   whatever the page. A dark page no longer flashes a white strip at the edge. That colour is
+   filled a device pixel inside the view all round, as round as the view where the view is, by
+   that pixel less (`page.rs` `paint_behind`): the view's edge is antialiased where it curves
+   and so was the fill's, which ended under it and showed through, a lighter line round the
+   corner of a dark page whose canvas is white, inside its island's hairline (the owner's
+   screen, 2026-12-06).
 
    With the GPU on, Chromium itself fills what its view gained with the page's background
    until its frame at the new size comes, a frame later: for a page that names no background

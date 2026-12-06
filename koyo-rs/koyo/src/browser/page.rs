@@ -8,9 +8,9 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Bounds, Context, Corners, DispatchPhase, Div, Element, ElementId, Entity, GlobalElementId,
-    Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement as _, LayoutId,
+    Hitbox, HitboxBehavior, Hsla, InspectorElementId, InteractiveElement as _, LayoutId,
     MouseDownEvent, ParentElement as _, Pixels, Stateful, Style, Styled as _, Window, div, fill,
-    relative, white,
+    px, relative, white,
 };
 
 use super::input::{self, cursor_style};
@@ -140,16 +140,19 @@ impl Element for PageSurface {
         cx: &mut App,
     ) {
         let (hitbox, bounds) = (&placed.hitbox, placed.shown);
-        let canvas = self.view.read(cx).canvas_behind();
+        let (canvas, rounded) = {
+            let view = self.view.read(cx);
+            (view.canvas_behind(), view.rounded)
+        };
         if placed.responsive {
             let p = self.palette;
             let page = if canvas.is_none() { p.card } else { white() };
             responsive::paint_outline(bounds, p, window);
-            window.paint_quad(fill(bounds, page));
+            paint_behind(bounds, page, rounded, window);
             let held = (self.view.read(cx).responsive.drag.as_ref()).map(|drag| drag.grip);
             grips::paint(&placed.grips, held, &self.view, p, window);
         } else if let Some(canvas) = canvas {
-            window.paint_quad(fill(bounds, canvas));
+            paint_behind(bounds, canvas, rounded, window);
         }
         self.view.read(cx).paint_stand_in(bounds, window, cx);
         let open = placed.open;
@@ -272,6 +275,18 @@ impl PageSurface {
     }
 }
 
+/// Fills what's behind the page's view over `bounds` in `colour`: a device pixel inside the view
+/// all round, the corners the view rounds (`rounded`) as round as the view's less that pixel.
+/// The view's edge is antialiased where it curves, and so is a fill's that ends there, so a
+/// fill that ended under that edge showed through it: a lighter line round the corner of a dark
+/// page whose canvas is white, inside its island's hairline, on the owner's screen (2026-12-06).
+fn paint_behind(bounds: Bounds<Pixels>, colour: Hsla, rounded: Corners<bool>, window: &mut Window) {
+    let pixel = px(1.) / window.scale_factor();
+    let radius = px(theme::card::INSIDE_RADIUS) - pixel;
+    let radii = rounded.map(|&round| if round { radius } else { px(0.) });
+    window.paint_quad(fill(bounds.inset(pixel), colour).corner_radii(radii));
+}
+
 impl BrowserView {
     /// The colour behind the page's view, which shows wherever the view doesn't: its canvas's,
     /// once the page has said it; none, the island's card, for the inspector and while the
@@ -280,7 +295,7 @@ impl BrowserView {
     /// view was built, and the frame built before showed a white canvas behind a page with no
     /// picture, its view still to fade in: a pane all but white for a frame or two, twice in
     /// 85 tabs opened and closed, recorded on the owner's screen (2026-12-06).
-    fn canvas_behind(&self) -> Option<gpui_kit::Hsla> {
+    fn canvas_behind(&self) -> Option<Hsla> {
         self.canvas.filter(|_| !self.is_inspector() && !self.coming_back())
     }
 

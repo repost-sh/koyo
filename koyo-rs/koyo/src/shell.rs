@@ -327,9 +327,8 @@ impl Shell {
         if let Some(Front::Settings(tab)) = self.workspace.front() {
             let settings = settings_view::tab(&self.settings_pages, tab.page(), cx);
             let shown = self.shown_in_place();
-            return column
-                .child(into_focus::over(island(p).flex_1().child(settings), shown))
-                .into_any_element();
+            let area = div().flex_1().min_h_0().child(island(p).size_full().child(settings));
+            return column.child(into_focus::over(area, shown)).into_any_element();
         }
         let content = self.workspace_content(p, window, cx);
         let shown = self.shown_in_place();

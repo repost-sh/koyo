@@ -363,14 +363,14 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
 
 - **The frame.** **[asked]** The sidebar is on a card of its own (`SidebarFrame`, `sidebar-card`),
   an island as the panes' are (`theme::card::island`): the card's colour, every corner rounded,
-  what's on it 8 pt in from its edge (`frame::PADDING`), the shades of `sidebar::Look` laid over
-  it. The panes are on islands too. With **Tabs** on the top
+  the hairline round it, what's on it 8 pt in from the hairline (`frame::PADDING`), the shades
+  of `sidebar::Look` laid over it. The panes are on islands too. With **Tabs** on the top
   rail, the rail runs across the whole window above the sidebar and the islands. With **Tabs** on
   the sidebar there is no rail: the sidebar's top row holds the traffic lights and the toggle,
   and the islands rise to the gutter at the window's top (`Shell::frame`).
 - The sidebar's card and, right of it, each part of the window is an island: a rounded card in
-  the theme's colour with a barely-there shadow, the window's glass between them as a margin as
-  thin as the window's edge.
+  the theme's colour with a hairline round it and a barely-there shadow under it, the window's
+  glass between them as a margin as thin as the window's edge.
   - Each pane of the tab shown; a split's sides are islands of their own, the glass between them
     the handle that resizes them.
   - The Changes or Files panel, the glass before it the handle that resizes it.
@@ -379,8 +379,17 @@ Each branch is a row under its project's row (`shell/sidebar/projects.rs`, its t
 - **The sidebar is a card of its own.** **[asked, 2026-12-04]** Before, the sidebar lay on the
   window's glass with nothing of its own on it, one with the rail; the owner moved it onto a
   card, as the mockup they shared has it. The window's blur shows through the card as through
-  the islands; there's no wallpaper on it (`docs/chat-backdrop.md` 2), and no hairline between it
-  and the islands, the glass between them a gutter wide.
+  the islands; there's no wallpaper on it (`docs/chat-backdrop.md` 2), and nothing is drawn
+  between it and the islands, the glass between them a gutter wide.
+- **A hairline round each island.** **[asked, 2026-12-06: "a very subtle border around the
+  sidebar and the panels"]** Every island has the theme's hairline round it
+  (`theme::card::island`, `hairlined`), a point wide: `Palette::hairline`, white at 8 % in the
+  dark appearance and black at 9 % in the light, the one what floats has. It lies inside the
+  card's bounds, painted over what's on the island, and what's on the island is laid out and
+  clipped inside it, so nothing covers it. A page's view isn't GPUI's to clip: it and its
+  picture round the corners they share with the island by the radius inside the hairline
+  (`theme::card::INSIDE_RADIUS`, 9 pt), and so lie against it all the way round. Before,
+  an island had no edge and read by its fill and its shadow alone.
 - **The scrolling rows fade** over 24 points as they reach an end of the area they scroll in, while
   there's more past it: at the end they're scrolled to they're whole, and the fade comes as they
   leave it. The rows themselves fade, as the card is see-through (`shell/sidebar/edge_fade.rs`).
