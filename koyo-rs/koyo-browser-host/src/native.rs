@@ -34,6 +34,7 @@ use objc2_foundation::{NSRect, NSSize};
 
 mod adopt;
 mod holder;
+mod leave;
 mod parts;
 mod report;
 mod reveal;
@@ -43,12 +44,13 @@ mod strays;
 pub(crate) mod tests;
 
 pub(crate) use adopt::{abandoned, adopt};
+pub use leave::{release, withdraw};
 use adopt::{adopted, adopting};
 use holder::{closing, hold};
 pub(crate) use parts::extra_info;
 use parts::{HolderDelegate, PageViewDelegate};
 pub(crate) use reveal::fade_in_over;
-use settle::{Spot, park, settle, spot};
+use settle::{Sight, Spot, park, settle, spot};
 pub(crate) use strays::{client as stray_client, close_all as close_strays, count as strays};
 pub use report::describe;
 
@@ -72,17 +74,34 @@ struct Entry {
     views: Option<(Retained<NSView>, Retained<NSView>)>,
     /// The app's view the page is shown in while a pane draws it.
     shown_in: Option<Retained<NSView>>,
+    /// Whether that view is about to let go of the page ([`withdraw`]): the page's views show
+    /// nothing in it, a frame of the page on screen or not.
+    withdrawn: bool,
     /// The app's own view in the window the page was last shown in, which takes the keys the
     /// page leaves.
     home: Option<Retained<NSView>>,
-    /// What the app says of the page's sight: whether an agent keeps it on screen for the
-    /// engine, and whether the window its pane draws it in counts as seen.
-    kept: bool,
-    seen: bool,
+    /// What the app says of the page's sight.
+    sight: Sight,
     /// Where the page is for the engine, as its views were last put.
     screen: Screen,
+    /// Whether the page has painted anything since it was made (`presented.rs`): until it has,
+    /// a frame of it on screen is a frame of nothing.
+    painted: bool,
     /// The page's size in points, for its holder while no pane says where it is.
     size: NSSize,
+}
+
+impl Entry {
+    /// Whether `container` is the view the page is shown in.
+    fn shown_by(&self, container: &NSView) -> bool {
+        (self.shown_in.as_ref()).is_some_and(|held| std::ptr::eq(&raw const **held, container))
+    }
+
+    /// Whether the page's views show what Chromium draws in them: a frame of the page is on
+    /// screen since the engine showed it, and the view they're in isn't letting go of them.
+    fn lit(&self) -> bool {
+        self.screen == Screen::Presented && !self.withdrawn
+    }
 }
 
 /// Where a page is for the engine.
@@ -93,7 +112,10 @@ enum Screen {
     /// On screen, with no frame of it put on screen by Chromium since it showed it
     /// (`presented.rs`): its view in a pane shows nothing until there is (`reveal.rs`).
     Shown,
-    /// On screen, a frame of it on screen since Chromium showed it.
+    /// On screen, all that's on screen of it since Chromium showed it a frame of a page that
+    /// has painted nothing yet: its view shows nothing still.
+    Blank,
+    /// On screen, a frame of what it paints on screen since Chromium showed it.
     Presented,
 }
 
@@ -163,10 +185,11 @@ pub(crate) fn create(
         holder: None,
         views: None,
         shown_in: None,
+        withdrawn: false,
         home: None,
-        kept: true,
-        seen: true,
+        sight: Sight { kept: true, seen: true },
         screen: Screen::Shown,
+        painted: false,
         size: NSSize::new(f64::from(viewport.width.max(1)), f64::from(viewport.height.max(1))),
     };
     PAGES.with(|pages| pages.borrow_mut().insert(pane, entry));
@@ -249,10 +272,10 @@ fn window_created(pane: PaneId, window: &Window, view: &BrowserView) {
 /// The app calls this as it draws the pane, each time.
 pub fn place(pane: PaneId, container: &NSView, home: &NSView, screen: NSRect) {
     let Some((moved, holder)) = page(pane, |entry| {
-        let same = (entry.shown_in.as_ref())
-            .is_some_and(|held| std::ptr::eq(&raw const **held, container));
+        let same = entry.shown_by(container);
         if !same {
             entry.shown_in = Some(Retained::from(container));
+            entry.withdrawn = false;
             entry.home = Some(Retained::from(home));
         }
         entry.size = screen.size;
@@ -275,17 +298,6 @@ pub fn place(pane: PaneId, container: &NSView, home: &NSView, screen: NSRect) {
     );
     if holder.frame() != screen {
         holder.setFrame_display(screen, false);
-    }
-}
-
-/// `container` no longer shows `pane`'s page: its views are parked, or taken out of every
-/// window, by whether the page is on screen for the engine.
-pub fn release(pane: PaneId, container: &NSView) {
-    let left = page(pane, |entry| {
-        (entry.shown_in.take_if(|held| std::ptr::eq(&raw const **held, container))).is_some()
-    });
-    if left == Some(true) {
-        settle(pane);
     }
 }
 
@@ -317,17 +329,40 @@ pub(crate) fn size(pane: PaneId, width: u32, height: u32) {
     }
 }
 
-/// Chromium put a frame of `pane`'s page on screen since it last showed it (`presented.rs`):
-/// its view shows again, fading in where a pane draws it. Whether it hadn't yet, once a showing;
-/// never of a page hidden since.
+/// Chromium put a frame of `pane`'s page on screen since it last showed it (`presented.rs`).
+/// Whether that's a frame of what the page paints, the first such since it was shown: once a
+/// showing, never of a page hidden since, and not of a page that has painted nothing yet
+/// ([`painted`]).
 pub(crate) fn presented(pane: PaneId) -> bool {
-    let news = page(pane, |entry| {
-        let news = entry.screen == Screen::Shown;
-        if news {
+    show(pane, |entry| {
+        if entry.screen == Screen::Shown {
+            entry.screen = if entry.painted { Screen::Presented } else { Screen::Blank };
+        }
+    })
+}
+
+/// `pane`'s page painted for the first time since it was made, or has nothing to paint
+/// (`presented.rs`). Whether a frame of what it paints is on screen by it, the first since it
+/// was shown: it is where Chromium's own frame came before, of nothing.
+pub(crate) fn painted(pane: PaneId) -> bool {
+    show(pane, |entry| {
+        entry.painted = true;
+        if entry.screen == Screen::Blank {
             entry.screen = Screen::Presented;
         }
-        let in_pane = spot(entry.shown_in.is_some(), entry.kept, entry.seen) == Spot::Pane;
-        news.then(|| (entry.views.clone(), in_pane))
+    })
+}
+
+/// Takes `step` with `pane`'s page. Whether it put a frame of what the page paints on screen:
+/// the page's view shows again then, fading in where a pane draws it, unless that pane's view
+/// is letting go of it ([`withdraw`]).
+fn show(pane: PaneId, step: impl FnOnce(&mut Entry)) -> bool {
+    let news = page(pane, |entry| {
+        let was = entry.screen;
+        step(entry);
+        let in_pane = spot(entry.shown_in.is_some(), entry.sight) == Spot::Pane;
+        (was != Screen::Presented && entry.screen == Screen::Presented)
+            .then(|| (entry.views.clone().filter(|_| entry.lit()), in_pane))
     });
     let Some((views, in_pane)) = news.flatten() else {
         return false;
@@ -347,9 +382,8 @@ pub(crate) fn off_screen(pane: PaneId) -> bool {
 /// engine, and whether the window its pane draws it in counts as seen.
 pub(crate) fn sight(pane: PaneId, kept: bool, seen: bool) {
     let changed = page(pane, |entry| {
-        let was = (entry.kept, entry.seen);
-        (entry.kept, entry.seen) = (kept, seen);
-        was != (kept, seen)
+        let now = Sight { kept, seen };
+        std::mem::replace(&mut entry.sight, now) != now
     });
     if changed == Some(true) {
         settle(pane);

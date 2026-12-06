@@ -10,3 +10,5 @@
 
 pub(crate) mod composition;
 pub(crate) mod menu;
+// Koyo: which of a window's frames are on screen.
+pub(crate) mod shown;

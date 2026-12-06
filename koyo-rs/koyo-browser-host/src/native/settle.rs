@@ -30,14 +30,21 @@ pub(super) enum Spot {
     Nowhere,
 }
 
-/// Where the views of a page go that a pane draws or not (`drawn`), that an agent keeps on
-/// screen for the engine or not (`kept`), and whose pane's window counts as seen or not
-/// (`seen`). The page is on screen for the engine while a pane draws it in a window seen, or
+/// What the app says of a page's sight: whether an agent keeps it on screen for the engine,
+/// and whether the window its pane draws it in counts as seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Sight {
+    pub(super) kept: bool,
+    pub(super) seen: bool,
+}
+
+/// Where the views of a page go that a pane draws or not (`drawn`), by what the app says of
+/// its sight. The page is on screen for the engine while a pane draws it in a window seen, or
 /// while it's kept.
-pub(super) fn spot(drawn: bool, kept: bool, seen: bool) -> Spot {
-    match (drawn, kept || seen) {
+pub(super) fn spot(drawn: bool, sight: Sight) -> Spot {
+    match (drawn, sight.kept || sight.seen) {
         (true, true) => Spot::Pane,
-        (false, true) if kept => Spot::Holder,
+        (false, true) if sight.kept => Spot::Holder,
         _ => Spot::Nowhere,
     }
 }
@@ -52,20 +59,21 @@ pub(super) fn spot(drawn: bool, kept: bool, seen: bool) -> Spot {
 /// ([`place`], [`release`]): a page a pane stops drawing that no agent keeps leaves every
 /// window at once, and is hidden once, not parked and woken first. A page that goes into a pane
 /// before a frame of it is on screen since the engine showed it shows nothing there until one
-/// is ([`super::presented`]). A page leaving a window the person sees leaves the screen before
-/// Chromium is told it's hidden ([`reveal::vanish`]).
+/// is ([`super::presented`]), and one whose pane's view is letting go of it shows nothing there
+/// either ([`super::withdraw`]). A page leaving a window the person sees leaves the screen
+/// before Chromium is told it's hidden ([`reveal::vanish`]).
 pub(super) fn settle(pane: PaneId) {
     let settled = page(pane, |entry| {
-        let spot = spot(entry.shown_in.is_some(), entry.kept, entry.seen);
+        let spot = spot(entry.shown_in.is_some(), entry.sight);
         let on_screen = spot != Spot::Nowhere;
         let changed = (entry.screen != Screen::Off) != on_screen;
         if changed {
             entry.screen = if on_screen { Screen::Shown } else { Screen::Off };
         }
         let made = (entry.holder.clone()).map(|(_, holder)| (holder, entry.views.clone(), entry.shown_in.clone(), entry.size));
-        (changed, spot, entry.screen == Screen::Presented, made)
+        (changed, spot, entry.lit(), made)
     });
-    let Some((changed, spot, presented, made)) = settled else {
+    let Some((changed, spot, lit, made)) = settled else {
         return;
     };
     if changed {
@@ -133,7 +141,7 @@ pub(super) fn settle(pane: PaneId) {
         web.removeFromSuperview();
     }
     if spot == Spot::Pane {
-        if presented {
+        if lit {
             reveal::reveal([&compositor, &web], false);
         } else {
             reveal::hide([&compositor, &web]);

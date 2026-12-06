@@ -5,7 +5,9 @@
 //! one shown in a window the person sees, at once.) A page shown says once a frame of it is on
 //! screen (`HostEvent::Presented`), and its view in a pane shows nothing until then.
 
-use std::sync::mpsc::Receiver;
+use std::io::{Read as _, Write as _};
+use std::net::TcpListener;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use koyo_browser_ipc::client::{Connection, Incoming};
@@ -121,6 +123,42 @@ pub fn opened_presented(host: &mut Connection, incoming: &Receiver<Incoming>) ->
         looks(&shown, &Looks { opacity: 1., fading_in_over: None }, "a page on screen in its holder, put in a pane,")?;
         says_nothing(incoming, Duration::from_secs(1), "a page put in a pane from its holder")
     })
+}
+
+/// A page shown before its document has come has nothing to draw: the frame Chromium presents
+/// of it is the engine's white, and nothing says a frame of the page is on screen. It's said
+/// once the page has painted, once.
+pub fn presented_once_painted(host: &mut Connection, incoming: &Receiver<Incoming>) -> Result<(), String> {
+    let server = TcpListener::bind("127.0.0.1:0").map_err(|error| format!("a server: {error}"))?;
+    let port = server.local_addr().map_err(|error| format!("its port: {error}"))?.port();
+    let (answer, answering) = channel::<()>();
+    let serving = std::thread::spawn(move || -> std::io::Result<()> {
+        loop {
+            let (mut stream, _) = server.accept()?;
+            let mut asked = [0; 4096];
+            let read = stream.read(&mut asked)?;
+            if !asked[..read].starts_with(b"GET / ") {
+                continue;
+            }
+            answering.recv().ok();
+            let body = "<title>slow</title><body style=\"background: #111\">hi</body>";
+            let length = body.len();
+            return write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            );
+        }
+    });
+    ask_to_open(host, 1, &format!("http://127.0.0.1:{port}/"))?;
+    says_nothing(incoming, SETTLED, "a page whose document hasn't come")?;
+    answer.send(()).map_err(|error| format!("the server went away before it answered: {error}"))?;
+    wait(incoming, "a frame of the page on screen once it painted", presented)?;
+    match serving.join() {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => return Err(format!("the server: {error}")),
+        Err(_) => return Err("the server panicked".into()),
+    }
+    says_nothing(incoming, Duration::from_secs(1), "a page that painted, once a frame of it was on screen,")
 }
 
 /// A page left and shown again shows nothing in its pane until a frame of it is on screen, then

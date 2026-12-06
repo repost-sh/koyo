@@ -246,6 +246,7 @@ features = [
     "MTLResource",
     "MTLTexture",
     "MTLTypes",
+    "objc2-core-foundation",
     "objc2-io-surface",
 ]
 default-features = false

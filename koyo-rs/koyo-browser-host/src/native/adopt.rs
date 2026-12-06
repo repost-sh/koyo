@@ -11,7 +11,7 @@ use std::os::raw::c_int;
 use cef::{BrowserView, Client, ImplBrowser as _, ImplBrowserHost as _, ImplBrowserView as _, ImplClient as _};
 use koyo_browser_ipc::{HostEvent, PaneId};
 
-use super::{Entry, HolderDelegate, PAGES, Screen, page};
+use super::{Entry, HolderDelegate, PAGES, Screen, Sight, page};
 
 /// A page Chrome is making for a page that opened it: whose popup it is, its pane, and the
 /// client it was given, which Chrome makes its browser with.
@@ -53,10 +53,11 @@ pub(crate) fn adopt(opener: PaneId, popup: c_int, url: &str, active: bool) -> Op
         holder: None,
         views: None,
         shown_in: None,
+        withdrawn: false,
         home: None,
-        kept: true,
-        seen: true,
+        sight: Sight { kept: true, seen: true },
         screen: Screen::Shown,
+        painted: false,
         size,
     };
     PAGES.with(|pages| pages.borrow_mut().insert(pane, entry));

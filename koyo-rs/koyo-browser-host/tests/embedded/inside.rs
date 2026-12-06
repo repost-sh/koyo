@@ -54,7 +54,7 @@ type Step = fn(&mut Connection, &Receiver<Incoming>) -> Result<(), String>;
 
 /// The tests, by name, each with whose data folder the engine's root is in and what it has the
 /// page do.
-pub const TESTS: [(&str, DataFolder, Step); 17] = [
+pub const TESTS: [(&str, DataFolder, Step); 18] = [
     (
         "a_page_loads_and_draws_in_the_engine_started_in_this_process",
         DataFolder::Other,
@@ -99,6 +99,11 @@ pub const TESTS: [(&str, DataFolder, Step); 17] = [
         "a_page_opened_says_once_a_frame_of_it_is_on_screen_and_shows_in_a_pane_at_once",
         DataFolder::Other,
         crate::sight::opened_presented,
+    ),
+    (
+        "a_page_whose_document_has_not_come_is_not_on_screen_until_it_paints",
+        DataFolder::Other,
+        crate::sight::presented_once_painted,
     ),
     (
         "a_page_shown_again_shows_nothing_until_a_frame_of_it_is_on_screen_then_says_so_once_and_fades_in",

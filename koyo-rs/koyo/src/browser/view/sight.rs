@@ -125,9 +125,22 @@ impl BrowserView {
         self.shown.is_some() && (self.window_visible || crate::sight::unseen_counts())
     }
 
-    /// Whether the page is on screen for the engine: drawn, or used by an agent just now.
+    /// Whether the page is on screen for the engine: drawn, on its way out of a pane, whose
+    /// view holds its views until the frame drawn without it is on screen, or used by an agent
+    /// just now.
     pub(in crate::browser) fn on_screen(&self) -> bool {
-        self.drawn() || self.awake.until.is_some()
+        let seen = self.window_visible || crate::sight::unseen_counts();
+        ((self.shown.is_some() || self.in_panes > 0) && seen) || self.awake.until.is_some()
+    }
+
+    /// A pane's view took the page's views (`placed`), or they're out of one that had them.
+    /// The engine hides the page as the last one lets go, not as the page stops being drawn,
+    /// and what follows its sight hears of it then: a page drawn again before that never
+    /// stopped being on screen, and comes back as it is ([`Self::follow_sight`]).
+    #[cfg_attr(test, expect(dead_code, reason = "a test's window holds no page's views"))]
+    pub(in crate::browser) fn views_in_pane(&mut self, placed: bool, cx: &mut Context<Self>) {
+        self.in_panes = if placed { self.in_panes + 1 } else { self.in_panes.saturating_sub(1) };
+        self.follow_sight(cx);
     }
 
     /// Whether a tab the page opens in front is shown: it is, unless an agent used the page

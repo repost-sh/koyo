@@ -4004,6 +4004,14 @@ impl Window {
         profiling::finish_frame!();
     }
 
+    /// Koyo: whether the window has drawn a frame it hasn't presented: one drawn to dispatch a
+    /// key by, which the screen's next refresh presents. The platform's count of the frames it
+    /// presented is one behind what the window has drawn until then
+    /// (`gpui_macos::drawn_frame_shown`).
+    pub fn frame_awaits_presenting(&self) -> bool {
+        self.needs_present.get()
+    }
+
     /// Presents the most recently drawn frame if it hasn't been presented yet.
     #[cfg(all(test, feature = "profiler"))]
     pub fn present_if_needed(&mut self) {

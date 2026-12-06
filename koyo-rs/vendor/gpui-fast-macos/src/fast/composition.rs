@@ -827,6 +827,20 @@ pub(crate) fn forget_drawn(state: &mut MacWindowState) {
     }
 }
 
+impl MacComposition {
+    /// Koyo: whether the window's own layer still wants a scene it has no drawable to draw into
+    /// ([`LayerState`]): what GPUI presented last isn't on its way to the screen yet.
+    pub(crate) fn awaits_drawable(&self) -> bool {
+        self.base_layer.wanted.is_some()
+    }
+
+    /// Koyo: has the window's own layer drawn in the next frame presented, whatever it shows:
+    /// a frame presented again for Metal to say when it's on screen (`metal_frame`).
+    pub(crate) fn present_again(&mut self) {
+        self.base_layer.shown = None;
+    }
+}
+
 /// Koyo: `PlatformWindow::draw`: the whole scene on the window's own layer, as a window that
 /// doesn't compose, or holds no surface but its own, draws.
 pub(crate) fn draw_window(state: &mut MacWindowState, scene: &Scene) {

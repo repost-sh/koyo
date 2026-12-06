@@ -27,9 +27,6 @@ pub struct PageSurface {
     /// Whether a notice covers the page, which then isn't drawn, and so counts as out of
     /// sight: the engine stops painting it.
     pub covered: bool,
-    /// What a page in responsive mode shows on before it has said how it's painted, and its
-    /// outline.
-    pub blank: bool,
     pub palette: Palette,
 }
 
@@ -143,13 +140,16 @@ impl Element for PageSurface {
         cx: &mut App,
     ) {
         let (hitbox, bounds) = (&placed.hitbox, placed.shown);
+        let canvas = self.view.read(cx).canvas_behind();
         if placed.responsive {
             let p = self.palette;
-            let page = if self.blank { p.card } else { white() };
+            let page = if canvas.is_none() { p.card } else { white() };
             responsive::paint_outline(bounds, p, window);
             window.paint_quad(fill(bounds, page));
             let held = (self.view.read(cx).responsive.drag.as_ref()).map(|drag| drag.grip);
             grips::paint(&placed.grips, held, &self.view, p, window);
+        } else if let Some(canvas) = canvas {
+            window.paint_quad(fill(bounds, canvas));
         }
         self.view.read(cx).paint_stand_in(bounds, window, cx);
         let open = placed.open;
@@ -223,6 +223,12 @@ impl PageSurface {
     /// the last frame's move a divider's width or more, the divider lay where GPUI still
     /// took the page to be, and a press on it picked nothing up until something else had
     /// the window drawn again (`docs/native-pages.md` 6).
+    ///
+    /// The native view holds the page until it has left the window (`NativePage::leave`), and
+    /// the page closes in the engine as the app lets go of it: a tab closed in front closed
+    /// its page at once, the views gone with it ahead of the frame drawn without the tab, and
+    /// the frame before showed the page's canvas where they had been, a white frame over a page
+    /// dark by what it draws (recorded on the owner's screen, 2026-12-06).
     #[cfg(all(target_os = "macos", not(test)))]
     fn place_native(
         &self,
@@ -234,14 +240,22 @@ impl PageSurface {
     ) -> Entity<super::native::Kept> {
         let clip = window.content_mask().bounds;
         let key = ElementId::NamedInteger("browser-native-page".into(), pane);
-        let kept = super::native::keep(key, window, cx, |window| {
-            super::native::NativePage::new(window, pane)
-                .inspect_err(|why| log::error!("no place for a page: {why}"))
-                .ok()
+        let view = self.view.clone();
+        let kept = super::native::keep(key, window, cx, |window, cx| {
+            let held = view.clone();
+            let native = super::native::NativePage::new(window, pane, move |cx| {
+                held.update(cx, |view, cx| view.views_in_pane(false, cx));
+            })
+            .inspect_err(|why| log::error!("no place for a page: {why}"))
+            .ok()?;
+            view.update(cx, |view, cx| view.views_in_pane(true, cx));
+            Some(native)
         });
-        if let Some(native) = kept.read(cx).0.as_ref() {
-            native.place(shown, clip, rounded, window);
-        }
+        kept.update(cx, |kept, cx| {
+            if let Some(native) = kept.0.as_ref() {
+                native.place(shown, clip, rounded, window, cx);
+            }
+        });
         kept
     }
 
@@ -259,6 +273,17 @@ impl PageSurface {
 }
 
 impl BrowserView {
+    /// The colour behind the page's view, which shows wherever the view doesn't: its canvas's,
+    /// once the page has said it; none, the island's card, for the inspector and while the
+    /// page is coming back (`stand_in.rs`). Asked as the page is painted, not as its view is
+    /// built: a page comes back as it's prepainted (`PageSurface::note_shown`), after its
+    /// view was built, and the frame built before showed a white canvas behind a page with no
+    /// picture, its view still to fade in: a pane all but white for a frame or two, twice in
+    /// 85 tabs opened and closed, recorded on the owner's screen (2026-12-06).
+    fn canvas_behind(&self) -> Option<gpui_kit::Hsla> {
+        self.canvas.filter(|_| !self.is_inspector() && !self.coming_back())
+    }
+
     /// The page itself under its notices, taking the edits bound to it. In responsive mode
     /// it shows on the sunken area round it, with the size by the pointer while a grip is in
     /// hand.
@@ -270,9 +295,7 @@ impl BrowserView {
         let p = theme::palette(cx);
         let status = self.status(cx);
         let start = self.is_start_page();
-        let inspector = self.is_inspector();
         let responsive = self.responsive.mode.is_some();
-        let canvas = self.canvas.filter(|_| !inspector);
         let overlay = toolbar::overlay(self, &status, cx);
         let bar = toolbar::control_bar(self, cx);
         let marks = pointer::overlay(self, window, cx);
@@ -283,15 +306,10 @@ impl BrowserView {
             .size_full()
             .relative()
             .overflow_hidden()
-            .bg(match (responsive, canvas) {
-                (true, _) => p.sunken,
-                (false, None) => p.card,
-                (false, Some(canvas)) => canvas,
-            })
+            .bg(if responsive { p.sunken } else { p.card })
             .child(PageSurface {
                 view: cx.entity(),
                 covered: overlay.is_some(),
-                blank: canvas.is_none(),
                 palette: p,
             })
             .when(start, |page| page.child(toolbar::start_page(p)))

@@ -11,7 +11,8 @@
 //! page has said a frame of it is on screen (`HostEvent::Presented`) and its view has faded in
 //! over it. As the view fades in, the picture under it comes sharp over the same length, easing
 //! out as the fade does (`theme::into_focus`), so the page comes in from blurred to sharp and
-//! not only from transparent. A page with no picture yet shows the island's card there.
+//! not only from transparent. A page with no picture yet shows the island's card there, until
+//! its view has faded in, whatever colour it says its canvas is meanwhile.
 //!
 //! A page comes back as the person sees it again after the engine had it hidden: its tab shown
 //! again, its window uncovered or brought back from another space, a notice over it taken
@@ -51,9 +52,9 @@ const WIDEST: u32 = 720;
 /// How much of the picture's detail its JPEG keeps.
 const QUALITY: u8 = 80;
 
-/// The picture in a page's place as it comes back into sight.
+/// A page coming back into sight: its picture in its place, if it has one.
 struct Reveal {
-    image: Arc<RenderImage>,
+    image: Option<Arc<RenderImage>>,
     /// From the page saying a frame of it is on screen: when its view began fading in over the
     /// picture, which comes sharp meanwhile, and what lets the picture go once it has.
     fading: Option<(Instant, Task<()>)>,
@@ -79,7 +80,9 @@ pub struct StandIn {
 impl BrowserView {
     /// Follows the page's sight as it changes: the page's picture goes in its place as the person
     /// sees it again after the engine had it hidden, and its next picture is due as it comes into
-    /// sight; out of sight, both go.
+    /// sight. Out of sight no picture is due, and the one in its place goes once the engine has
+    /// the page hidden: until then its view is as it was, still to show or fading in, and a page
+    /// seen again that soon has its picture under it still.
     pub(super) fn follow_sight(&mut self, cx: &mut Context<Self>) {
         let (in_sight, on_screen) = (self.drawn(), self.on_screen());
         let was = std::mem::replace(&mut self.stand_in.in_sight, in_sight);
@@ -89,37 +92,47 @@ impl BrowserView {
                 self.cover(cx);
             }
             self.picture_due(cx);
-        } else if !in_sight {
-            self.uncover(cx);
+        }
+        if !in_sight {
             self.stand_in.taking = None;
         }
-    }
-
-    /// Puts the page's picture in its place, if it has one, until a frame of the page is on
-    /// screen and its view has faded in over it.
-    fn cover(&mut self, cx: &mut App) {
-        let Some(picture) = &self.stand_in.picture else {
-            return;
-        };
-        match decode(picture) {
-            Ok(image) => {
-                self.uncover(cx);
-                self.stand_in.reveal = Some(Reveal { image, fading: None });
-                if self.stand_in.blur.is_none() {
-                    self.stand_in.blur = marker();
-                }
-            }
-            Err(why) => log::warn!("a page's picture didn't decode: {why}"),
+        if !on_screen {
+            self.uncover(cx);
         }
     }
 
-    /// Takes the page's picture out of its place, and out of the GPU's atlas of every window,
-    /// where each showing of it is a copy of its own, once whatever's being drawn now is done:
-    /// a window being drawn isn't in the app's list of windows until then.
+    /// The page is coming back: its picture goes in its place, if it has one, until a frame of
+    /// the page is on screen and its view has faded in over it.
+    fn cover(&mut self, cx: &mut App) {
+        let image = (self.stand_in.picture.as_deref()).and_then(|picture| {
+            decode(picture)
+                .inspect_err(|why| log::warn!("a page's picture didn't decode: {why}"))
+                .ok()
+        });
+        self.uncover(cx);
+        if image.is_some() && self.stand_in.blur.is_none() {
+            self.stand_in.blur = marker();
+        }
+        self.stand_in.reveal = Some(Reveal { image, fading: None });
+    }
+
+    /// The page has come back, or is out of sight: its picture is taken out of its place, and
+    /// out of the GPU's atlas of every window, where each showing of it is a copy of its own,
+    /// once whatever's being drawn now is done: a window being drawn isn't in the app's list of
+    /// windows until then.
     fn uncover(&mut self, cx: &mut App) {
-        if let Some(Reveal { image, .. }) = self.stand_in.reveal.take() {
+        if let Some(Reveal { image: Some(image), .. }) = self.stand_in.reveal.take() {
             cx.defer(move |cx| cx.drop_image(image, None));
         }
+    }
+
+    /// Whether the page is coming back: shown again to the engine, its view still to show or
+    /// fading in. What's behind it then is its picture or, with none, the island's card, and
+    /// not its canvas (`page.rs`): a page opened that names no background said its canvas
+    /// white while its view was still fading in, and the white showed through it, 14 to 20
+    /// parts in a hundred for two frames, recorded on the owner's screen (2026-12-06).
+    pub(super) fn coming_back(&self) -> bool {
+        self.stand_in.reveal.is_some()
     }
 
     /// A frame of the page is on screen since it came back into sight: its view fades in over
@@ -148,8 +161,11 @@ impl BrowserView {
         let Some(reveal) = &self.stand_in.reveal else {
             return;
         };
+        let Some(image) = &reveal.image else {
+            return;
+        };
         let radii = self.rounded.map(|&round| if round { px(CARD_RADIUS) } else { px(0.) });
-        if let Err(why) = window.paint_image(bounds, bounds, radii, reveal.image.clone(), 0, false) {
+        if let Err(why) = window.paint_image(bounds, bounds, radii, image.clone(), 0, false) {
             log::warn!("a page's picture didn't paint: {why}");
         }
         let Some(buffer) = &self.stand_in.blur else {

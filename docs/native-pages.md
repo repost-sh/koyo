@@ -361,7 +361,7 @@ frame, from the renderer's for one whose frame went. The patch has that measure 
 `RenderWidgetHostImpl` too, which drops a word from a showing that's over (the page hidden, or
 shown again, since), and CEF's delegate sends the client a `Koyo.presented` message. A page
 hidden again before its frame is on screen says nothing, and nothing stands in for the word:
-no timer, and no word from the page's renderer. A page that opens visible is never shown, so
+no timer. A page that opens visible is never shown, so
 CEF's delegate starts the measure as it takes the page's `WebContents`, and again once the
 page's renderer is up (`RenderViewReady`); a measure started while a page is already on screen
 has no showing to come that would take it, so Chromium hands it to the page's view at once, as
@@ -389,6 +389,83 @@ YouTube and Google switched in dark mode; the frame showed the page leaving, the
 still its own). The host doesn't start on a framework without the
 patch (`framework.rs`). Until protocol 26 the page's renderer said it drew two animation frames
 after it heard it was visible (`HostEvent::Drawn`), which is before its frame is on screen.
+
+**A page that has painted nothing isn't on screen by Chromium's frame** (2026-12-06,
+`koyo-browser-host/src/presented.rs`, `presented/renderer.rs`, `native.rs`). The frame
+Chromium's measure ends on is the first it presents after the showing, whatever is in it, and
+a page shown as it starts loading has no document to draw: that frame is the engine's white.
+The view faded in on it and stayed white until the page painted. Recorded on the owner's
+screen in a release build, eight dark sites each opened in a tab in front
+(`.superpowers/wf`, `opensites`): every one of 18 showed a white pane, 50 to 300 ms and more
+of it above a brightness of 150 in 255, starting about 160 ms after the tab was asked for; a
+tab loaded as it's first selected did the same over its picture. So the host keeps whether a
+page has painted since it was made, and until it has, Chromium's frame leaves the page shown
+with nothing to show (`Screen::Blank`): the view shows nothing, and the app isn't told. A
+watcher in the page's renderer says when the document first paints anything but the engine's
+own background (the `first-paint` entry, which Chromium records once that frame is on screen),
+and a document that paints nothing says so as its third frame after loading is drawn; the
+page is on screen then, the view fades in, and the app is told (`HostEvent::Presented`), as
+for any showing. With it, 18 such openings showed nothing above the island's card until each
+site's own first paint. Checked in the engine (`koyo-browser-host/tests/embedded/sight.rs`):
+a page whose server holds its document back says nothing for two seconds, and says a frame is
+on screen once the document came and painted.
+
+**A page leaves its pane in step with the frames on screen** (2026-12-05,
+`koyo/src/browser/native/mod.rs`, `koyo-browser-host/src/native.rs`,
+`vendor/gpui-fast-macos/src/fast/shown.rs`). Nothing ties what Core Animation shows of a
+window's native views to the frames GPUI presents in it: a change to the views is on screen at
+the next refresh, and a frame GPUI presents two or three refreshes after it was drawn (48 ms
+on the owner's screen at 60 Hz). So a page's views taken out as the app drew the frame without
+the page left ahead of that frame, and for a refresh or two the frame before showed where they
+had been: drawn for a page in front, it has only the page's canvas there, white under a page
+that names no background and is dark by what it draws. Recorded frame by frame on the owner's
+screen in a release build (`.superpowers/wf`, ScreenCaptureKit at the screen's rate, eight dark
+pages, tab switches from one every 3 s down to one every 4 ms): 14 white frames in 131
+switches. Presenting GPUI's frame in the views' own transaction, as a drag along a page does
+(section 6), left 2 in 139: the two landed a refresh apart whenever the transaction was flushed
+within a millisecond or two of the refresh, and each such frame held the main thread 10 to
+20 ms. So the order is kept by what is on screen, in two steps, and no step by a timer:
+
+1. The views stay in the window until the frame drawn without the page is on screen
+   (`gpui_macos::drawn_frame_shown`): the window's renderer hears from Metal as each frame it
+   presented is shown (`addPresentedHandler`), and only a frame Metal gives a time for counts,
+   as it calls for dropped frames too, and early for the first frames after its link rested.
+   While the app waits the window presents its own layer at each refresh, so that a frame is
+   told: 105 to 120 ms after the switch, where the frame itself showed after about 50. The
+   page counts as on screen for the engine that long (`BrowserView::on_screen`), and a page
+   drawn again before its views left never stopped being on screen: it shows as it was, with
+   no picture and no fade.
+2. Then the views show nothing, still in the window (`native::withdraw`), and leave it, which
+   is what tells the engine the page is hidden (`native::release`), only once a frame presented
+   after that is on screen (`gpui_macos::next_frame_shown`). Told in the same turn, the engine's
+   background for a page it hides, white for most, reached the screen a refresh before the
+   views were gone, though their opacity was sent first (`reveal::vanish`), and showed through
+   the page arriving while that still faded in: a grey frame, 14 times in 808 switches a few
+   milliseconds apart, and never in switches further apart.
+
+The page's picture stays in its place for as long as the engine has the page (`stand_in.rs`),
+not only while it's in sight: a page left and come back to before its views had gone is still
+fading in over it.
+
+A page closed while a pane draws it leaves the same way (2026-12-06, `page.rs`): the native
+view holds the page until its views have left the window, and the page closes in the engine
+only then. Closed as its tab or pane was, the views went with it ahead of the frame drawn
+without the tab: a white frame after a tab was closed, and a white half after a split was
+closed, in 98 such changes recorded.
+
+What's behind a page that's coming back is its picture or, with none, the island's card, and
+not its canvas, until its view has faded in (`stand_in.rs` `coming_back`, asked as the page is
+painted, `page.rs` `canvas_behind`): a page opened that names no background said its canvas
+white while its view was still to fade in, and the white showed under it.
+
+Recorded with all of this in a release build on the owner's screen (2026-12-06,
+`.superpowers/wf/runs`, a frame flagged above a brightness of 45 in 255 or with more than 4
+pixels in a thousand white): 1558 tab switches a few milliseconds apart, 385 at mixed speeds
+and 272 between eight real dark sites, no frame flagged; 18 of those sites opened in a tab in
+front, nothing lighter than the card before each one's own first paint; 212 tabs opened in
+front and behind, closed, navigated, reloaded and gone back in, one frame flagged, which is
+the engine's at a view made larger (section 6, 2): a page with a white canvas an agent had
+opened behind, shown while the agent still kept it.
 
 At 100 pages, ordering a hidden page's holder out does cost less than leaving it shown: with
 100 static pages hidden the app took 1.5% of a core and woke 72 times a second against 4.9%
@@ -474,6 +551,20 @@ Two things are out of step in such a drag, and each has its own answer.
    of a drag still presents by itself. GPUI's renderer can't be told to present a frame in
    the transaction once it's being drawn, and which frame will resize a page isn't known
    before it's laid out.
+
+   A frame that presents by itself is on screen a refresh or two after the views it moved
+   (section 5), so until it is the page covers where it was as well as where it is
+   (2026-12-06, `NativePage::place`): it grows at once, and lets go of what it no longer
+   covers once the frame is on screen (`gpui_macos::drawn_frame_shown`), when its view is
+   drawn again. A frame presented in the transaction lands with the views
+   (`gpui_macos::frame_lands_with_views`), and the page goes where it says. Put at once where
+   the frame said, a page made smaller bared the frame before, which has the page's canvas
+   there: half the window white for a frame as a pane with a page that names no background
+   was split, and a white strip as a split's ratio was set, 5 times in 98 such changes
+   recorded on the owner's screen. With it: 277 splits, ratios set and splits closed over
+   pages whose canvas is dark, no frame flagged, and 205 over the eight real dark sites,
+   whose canvases are all dark, none whiter than the frames before and after it but by what
+   the site draws (a consent banner uncovered, a carousel laid out again).
 2. **The page's picture against its view.** Chromium's frame at the new size comes a frame
    or two after the view. Its layer isn't stretched meanwhile: Chromium gives the layer that
    holds the picture a frame of its own, the picture's size, at the view's top left
@@ -481,6 +572,18 @@ Two things are out of step in such a drag, and each has its own answer.
    page, which is now the colour the page's own canvas is painted (the root's background,
    else the body's, else white; said by the page, `canvas.rs`), where it was white
    whatever the page. A dark page no longer flashes a white strip at the edge.
+
+   With the GPU on, Chromium itself fills what its view gained with the page's background
+   until its frame at the new size comes, a frame later: for a page that names no background
+   and is dark by what it draws, that is a white strip, or the page's old picture at the
+   view's new top left and white where it was, for one frame, as a pane made larger at one
+   go shows it (a split closed, a ratio set, a page an agent used at another size shown): 15
+   times in 289 such changes recorded on the owner's screen (2026-12-06), every one over such
+   a page, and once in 15 pages an agent opened behind and showed. **[open]** Nothing the app orders can cover it: the engine's frame at the new
+   size and the view's move would have to land together, which Chromium arranges only for a
+   live resize of a window of its own (`CATransactionCoordinator`, above). It needs the
+   engine to say when its first frame at a new size is on screen, as the patch has it say for
+   a showing, and the view's visible part held at the old size until then.
 
 `[proven]` on the agent desktop, software compositing: a split's divider dragged 200 points
 along a page drew eleven frames in the transaction and none after the drag, and the page was
@@ -857,7 +960,7 @@ during and after each.
 | `koyo-browser-host/src/native.rs` | A pane's page: its browser view, its holder, where its views are, which tell the app's keyboard as they move |
 | `koyo-browser-host/src/native/holder.rs`, `parts.rs` | The holder's window made inert, and its answer to Chromium's full screen request; the delegates; the client of browsers Chrome makes on its own |
 | `koyo-browser-host/src/native/report.rs` | For the harness: where each page's views and its picture's layer are, and whether they fit the pane |
-| `koyo-browser-host/src/presented.rs`, `native/reveal.rs`, `script/cef-patches/page-presented-after-shown.patch` | Chromium's word that a frame of a page is on screen since it was shown; the page's view in a pane showing nothing until then, then fading in |
+| `koyo-browser-host/src/presented.rs`, `presented/renderer.rs`, `native/reveal.rs`, `script/cef-patches/page-presented-after-shown.patch` | Chromium's word that a frame of a page is on screen since it was shown, and the page's own that it has painted; the page's view in a pane showing nothing until both, then fading in |
 | `koyo-browser-host/src/host/start.rs` | Hello, CEF's settings and start, in Koyo's process or the host's own |
 | `koyo-browser-host/src/host/edit.rs` | An editing command, the one thing of a page's input the app asks for |
 | `koyo-browser-host/src/pane/keys.rs` | Keys a page leaves, handed to the app's view; the person's keys told to the app; Escape out of full screen |

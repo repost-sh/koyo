@@ -706,6 +706,8 @@ pub(crate) struct MacWindowState {
     cursor_visible: Arc<AtomicBool>,
     frame_source: FrameSource,
     pub(crate) renderer: renderer::Renderer,
+    // Koyo: which of the frames `renderer` presented are on screen (`fast/shown.rs`).
+    pub(crate) frames_shown: Arc<crate::fast::shown::ShownFrames>,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     pub(crate) event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
@@ -1125,7 +1127,8 @@ impl MacWindow {
     ) -> Result<Self> {
         let fast_renderer_context = renderer_context.clone();
         autoreleasepool(|_| unsafe {
-            let renderer = renderer::new_renderer(renderer_context, false, use_display_p3)?;
+            let mut renderer = renderer::new_renderer(renderer_context, false, use_display_p3)?;
+            let frames_shown = crate::fast::shown::ShownFrames::of(&mut renderer);
             let allows_automatic_window_tabbing = tabbing_identifier.is_some();
             if allows_automatic_window_tabbing {
                 let () = msg_send![class!(NSWindow), setAllowsAutomaticWindowTabbing: Bool::YES];
@@ -1245,6 +1248,7 @@ impl MacWindow {
                     None => FrameSource::DisplayLink(None),
                 },
                 renderer,
+                frames_shown,
                 request_frame_callback: None,
                 event_callback: None,
                 activate_callback: None,
@@ -3818,11 +3822,19 @@ fn metal_frame(
         return;
     };
     lock.renderer.set_frame_drawable(Some(update.drawable()));
+    // Koyo: while the app waits to hear that a frame is on screen, the window's layer is
+    // presented again at each update, drawn anew or not, and the links run on for it: Metal
+    // says a frame is on screen only of one presented in a run of them (`fast/shown.rs`).
+    let awaited = lock.frames_shown.awaited();
+    if awaited {
+        lock.fast_composition.present_again();
+    }
     drop(lock);
     metal_frames.begin_frame();
     callback(RequestFrameOptions {
         signal_at,
         signal_source: FrameRequestSource::NativeCallback,
+        require_presentation: awaited,
         ..Default::default()
     });
     let mut lock = window_state.lock();

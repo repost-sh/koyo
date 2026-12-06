@@ -146,6 +146,9 @@ pub struct BrowserView {
     pub(super) fullscreen: super::fullscreen::Fullscreen,
     /// The page element's state while the page is drawn: let go, the page is out of sight.
     pub(super) shown: Option<WeakEntity<Shown>>,
+    /// How many panes' views hold the page's own, one it has left too until they're out of it
+    /// (`native::NativePage`): the engine has the page on screen that long (`sight.rs`).
+    pub(super) in_panes: usize,
     /// What the host was last told of the page's sight ([`sight::Told`]): whether an agent keeps
     /// it, and whether its window is seen.
     pub(super) told: Option<sight::Told>,
@@ -317,6 +320,7 @@ impl BrowserView {
             asked_in: super::dialog::Put::Dialog,
             fullscreen: super::fullscreen::Fullscreen::default(),
             shown: None,
+            in_panes: 0,
             told: None,
             seen: false,
             window_visible: window.is_visible(),

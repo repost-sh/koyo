@@ -174,6 +174,11 @@ pub enum Presented {
     Failed,
 }
 
+/// Koyo: what a renderer tells once a frame it presented is on screen, with which frame it was,
+/// counted from the renderer's first ([`MetalRenderer::tell_shown`]). Metal calls it on a thread
+/// of its own.
+pub type TellShown = Arc<dyn Fn(u64) + Send + Sync>;
+
 pub struct MetalRenderer {
     pub(crate) device: Retained<ProtocolObject<dyn MTLDevice>>,
     pub(crate) layer: Option<Retained<CAMetalLayer>>,
@@ -181,6 +186,10 @@ pub struct MetalRenderer {
     pub(crate) is_unified_memory: bool,
     presents_with_transaction: bool,
     display_link_mode: DisplayLinkMode,
+    /// Koyo: how many frames the renderer has presented to its layer.
+    presented: u64,
+    /// Koyo: what's told as each of them reaches the screen (`tell_shown`).
+    tell_shown: Option<TellShown>,
     /// For headless rendering, tracks whether output should be opaque
     pub(crate) opaque: bool,
     pub(crate) command_queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
@@ -512,6 +521,8 @@ impl MetalRenderer {
             layer,
             presents_with_transaction: false,
             display_link_mode: DisplayLinkMode::Detached,
+            presented: 0,
+            tell_shown: None,
             is_apple_gpu,
             is_unified_memory,
             opaque,
@@ -604,6 +615,24 @@ impl MetalRenderer {
 
     pub fn presents_with_transaction(&self) -> bool {
         self.presents_with_transaction
+    }
+
+    /// Koyo: how many frames the renderer has presented to its layer: the last one's number.
+    pub fn presented(&self) -> u64 {
+        self.presented
+    }
+
+    /// Koyo: has `tell` told of each frame the renderer presents from now on, once it's on
+    /// screen. A frame presented is on its way to the screen and not on it: Core Animation shows
+    /// it two or three refreshes later, and what an app changes in its window's views meanwhile
+    /// lands ahead of it. Only a frame Metal gives the time it was shown at is told
+    /// (`presentedTime`), within a millisecond of that time as measured. Metal gives none for a
+    /// frame it dropped for a later one, and none for the first frames a layer presents after
+    /// its display link has rested, which do reach the screen: it calls back for those anywhere
+    /// from 30 ms before they're there, so they tell nothing (recorded on the owner's screen,
+    /// 2026-12-05: of 45 first frames 26 had no time, of 979 frames in a run of them 5).
+    pub fn tell_shown(&mut self, tell: TellShown) {
+        self.tell_shown = Some(tell);
     }
 
     pub fn set_presents_with_transaction(&mut self, presents_with_transaction: bool) {
@@ -746,6 +775,21 @@ impl MetalRenderer {
             }
         };
 
+        self.presented += 1;
+        if let Some(tell) = self.tell_shown.clone() {
+            let frame = self.presented;
+            let block = RcBlock::new(move |shown: ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                // SAFETY: Metal hands the handler the drawable it was added to, live for the call.
+                if unsafe { shown.as_ref() }.presentedTime() > 0. {
+                    tell(frame);
+                }
+            });
+            // SAFETY: Metal copies the live block and calls it once the drawable is on screen
+            // or dropped; what it captures is `Send` and `Sync`.
+            unsafe {
+                drawable.addPresentedHandler(RcBlock::as_ptr(&block));
+            }
+        }
         if self.presents_with_transaction {
             command_buffer.commit();
             command_buffer.waitUntilScheduled();

@@ -8,9 +8,11 @@
 //! started in the app ([`start`]), and a page's view in its pane ([`NativePage`]), a native
 //! surface of GPUI's composition between the window's content and its overlays.
 
+use std::cell::Cell;
 use std::io;
+use std::rc::Rc;
 
-use gpui_kit::{App, Bounds, ElementId, Entity, Pixels, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Bounds, ElementId, Entity, Pixels, Window};
 use koyo_browser_ipc::PaneId;
 use koyo_browser_ipc::client::{Connection, Embedded, Launch, Sink};
 use objc2::MainThreadMarker;
@@ -74,9 +76,40 @@ pub struct NativePage {
     pane: PaneId,
     container: Retained<NSView>,
     surface: Surface,
-    /// The size it was last placed at, and when that last changed.
-    size: std::cell::Cell<Option<gpui_kit::Size<Pixels>>>,
-    resized: std::cell::Cell<Option<std::time::Instant>>,
+    /// The window it's in, whose frames it leaves by ([`Self::leave`]).
+    window: AnyWindowHandle,
+    /// What's told once it has left the window, and lives until then: the page, which closes
+    /// no sooner (`page.rs`).
+    left: Box<dyn FnOnce(&mut App)>,
+    /// Where the frames put it ([`Self::place`]).
+    steps: Rc<Steps>,
+    /// When the size it's put at last changed.
+    resized: Cell<Option<std::time::Instant>>,
+}
+
+/// Where a frame put a page: over `bounds`, as much as `clip` shows.
+#[derive(Clone, Copy, PartialEq)]
+struct Put {
+    bounds: Bounds<Pixels>,
+    clip: Bounds<Pixels>,
+}
+
+impl Put {
+    /// What covers both this and `other`.
+    fn with(self, other: Put) -> Put {
+        Put { bounds: self.bounds.union(&other.bounds), clip: self.clip.union(&other.clip) }
+    }
+}
+
+/// Where the frames put a page: the newest one, and the last one on screen.
+#[derive(Default)]
+struct Steps {
+    /// How many times a frame has put the page somewhere new.
+    moves: Cell<u64>,
+    /// Where the newest frame put it.
+    drawn: Cell<Option<Put>>,
+    /// Where the last frame known to be on screen put it, and which of the moves that was.
+    shown: Cell<Option<(u64, Put)>>,
 }
 
 /// How long after its size last changed a page counts as being resized: a drag's moves come
@@ -84,8 +117,8 @@ pub struct NativePage {
 const RESIZING_FOR: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// A page's view an element keeps under one id for as long as it's drawn: made the frame it
-/// first shows, none where it couldn't be, and its surface taken out of the window the frame it
-/// isn't drawn.
+/// first shows, none where it couldn't be, and taken out of the window once the frame it isn't
+/// drawn in is on screen ([`NativePage::leave`]).
 pub struct Kept(pub Option<NativePage>);
 
 /// The page's view kept under `id`, made by `make` the frame it first shows.
@@ -93,23 +126,26 @@ pub fn keep(
     id: impl Into<ElementId>,
     window: &mut Window,
     cx: &mut App,
-    make: impl FnOnce(&Window) -> Option<NativePage>,
+    make: impl FnOnce(&Window, &mut App) -> Option<NativePage>,
 ) -> Entity<Kept> {
     window.use_keyed_state(id.into(), cx, |window, cx| {
         cx.on_release(|kept: &mut Kept, cx| {
             if let Some(page) = kept.0.take() {
-                koyo_browser_host::native::release(page.pane, &page.container);
-                page.surface.remove(cx);
+                page.leave(cx);
             }
         })
         .detach();
-        Kept(make(window))
+        Kept(make(window, cx))
     })
 }
 
 impl NativePage {
-    /// A place for `pane`'s page in `window`.
-    pub fn new(window: &Window, pane: PaneId) -> Result<NativePage, String> {
+    /// A place for `pane`'s page in `window`; `left` is told once the page has left it.
+    pub fn new(
+        window: &Window,
+        pane: PaneId,
+        left: impl FnOnce(&mut App) + 'static,
+    ) -> Result<NativePage, String> {
         let main = MainThreadMarker::new().ok_or("not on the main thread")?;
         let container = NSView::new(main);
         container.setWantsLayer(true);
@@ -118,8 +154,10 @@ impl NativePage {
             pane,
             container,
             surface,
-            size: std::cell::Cell::new(None),
-            resized: std::cell::Cell::new(None),
+            window: window.window_handle(),
+            left: Box::new(left),
+            steps: Rc::default(),
+            resized: Cell::new(None),
         })
     }
 
@@ -135,19 +173,79 @@ impl NativePage {
     /// pixels a point, a pointer is on half points. Where the page reaches the edge of what
     /// shows it, it goes out to the next whole point and `clip` trims it, so nothing behind
     /// it shows beside it.
+    ///
+    /// A frame that puts the page somewhere new is on screen a refresh or two after the
+    /// views are there, which Core Animation moves by its next refresh
+    /// (`gpui_macos::drawn_frame_shown`). So until that frame is on screen the page covers
+    /// where it was as well as where it is: it grows at once, and lets go of what it no longer
+    /// covers once the frame is seen, when the view that drew it is drawn again. Put at once
+    /// where the frame said, a page made smaller bared the frame before for a refresh or two,
+    /// which has the page's canvas there, white under a page that's dark by what it draws:
+    /// half the window white for a frame as a pane with such a page was split, and a white
+    /// strip as a split's ratio was set, 5 times in 98 such changes recorded on the owner's
+    /// screen (2026-12-06). A frame presented in the views' own transaction, as a drag along
+    /// the page has it, lands with them, and the page goes where it says.
     pub fn place(
         &self,
         bounds: Bounds<Pixels>,
         clip: Bounds<Pixels>,
         rounded: gpui_kit::Corners<bool>,
         window: &Window,
+        cx: &mut App,
     ) {
-        let bounds = crate::native::surface::on_whole_points(bounds, clip);
-        self.surface.place(bounds, clip, window);
-        self.surface.round(rounded, f64::from(crate::theme::CARD_RADIUS));
-        if self.size.replace(Some(bounds.size)).is_some_and(|was| was != bounds.size) {
+        let put = Put { bounds: crate::native::surface::on_whole_points(bounds, clip), clip };
+        let steps = &self.steps;
+        let was = steps.drawn.replace(Some(put));
+        if was.is_some_and(|was| was.bounds.size != put.bounds.size) {
             self.resized.set(Some(std::time::Instant::now()));
         }
+        if was != Some(put) {
+            steps.moves.set(steps.moves.get() + 1);
+        }
+        let held = match steps.shown.get() {
+            Some((_, shown)) if !gpui_macos::frame_lands_with_views(window) => shown.with(put),
+            _ => put,
+        };
+        if held == put {
+            steps.shown.set(Some((steps.moves.get(), put)));
+        } else if was != Some(put) {
+            self.follow(put, window, cx);
+        }
+        self.cover(held, rounded, window);
+    }
+
+    /// Has the page let go of what `put`, where the frame being drawn puts it, no longer
+    /// covers, once that frame is on screen: the view being drawn is drawn again then, and
+    /// the page put by it ([`Self::place`]). At once where the window can't say which of its
+    /// frames are on screen.
+    fn follow(&self, put: Put, window: &Window, cx: &mut App) {
+        let steps = Rc::downgrade(&self.steps);
+        let (handle, view, step) = (self.window, window.current_view(), self.steps.moves.get());
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let shown = cx.update(|cx| {
+                handle.update(cx, |_, window, _| gpui_macos::drawn_frame_shown(window))
+            });
+            if let Ok(Some(shown)) = shown {
+                shown.await.ok();
+            }
+            cx.update(|cx| {
+                let Some(steps) = steps.upgrade() else {
+                    return;
+                };
+                if steps.shown.get().is_none_or(|(at, _)| at < step) {
+                    steps.shown.set(Some((step, put)));
+                    cx.notify(view);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Puts the page's view and its holder over `put`.
+    fn cover(&self, put: Put, rounded: gpui_kit::Corners<bool>, window: &Window) {
+        let Put { bounds, clip } = put;
+        self.surface.place(bounds, clip, window);
+        self.surface.round(rounded, f64::from(crate::theme::CARD_RADIUS));
         let Some(home) = crate::native::window::gpui_view(window) else {
             return;
         };
@@ -164,6 +262,59 @@ impl NativePage {
         );
         let screen = ns_window.convertRectToScreen(in_window);
         koyo_browser_host::native::place(self.pane, &self.container, &home, screen);
+    }
+
+    /// Takes the page out of its window, no frame drawing it any more, in two steps, each once
+    /// the one before is on screen; at once where the window is closing.
+    ///
+    /// Its views stay until the frame drawn without the page is on screen. They are Core
+    /// Animation's to take out, which shows the change at the screen's next refresh; the frame
+    /// GPUI drew without the page reaches the screen by itself, a refresh or two later
+    /// (`gpui_macos::drawn_frame_shown`). Taken out as the app found the page gone, the views
+    /// left ahead of that frame, and the frame before showed through where they had been: it
+    /// was drawn for a page in front of it, and has the page's canvas there, white under a page
+    /// that's dark by what it draws. A white frame came of leaving such a tab, 14 times in 131
+    /// switches recorded on the owner's screen (2026-12-05). Presenting GPUI's frame in the
+    /// views' own transaction (`native::window::draw_in_transaction`) left one in a hundred, the
+    /// two landing a refresh apart all the same. So the views stay over what the frame draws in
+    /// their place, and the engine has the page on screen that long (`BrowserView::on_screen`).
+    ///
+    /// Then they show nothing, still in the window (`native::withdraw`), and leave it, which
+    /// is what tells the engine the page is hidden, only once a frame presented after that is
+    /// on screen (`gpui_macos::next_frame_shown`): what the engine shows of a page it hides
+    /// would otherwise reach the screen before the views are gone from it.
+    fn leave(self, cx: &mut App) {
+        let NativePage {
+            pane,
+            container,
+            surface,
+            window,
+            left,
+            ..
+        } = self;
+        let held = container.clone();
+        let leave = move |cx: &mut App| {
+            koyo_browser_host::native::release(pane, &container);
+            surface.remove(cx);
+            left(cx);
+        };
+        let shown = window.update(cx, |_, window, _| gpui_macos::drawn_frame_shown(window));
+        let Ok(Some(shown)) = shown else {
+            leave(cx);
+            return;
+        };
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            shown.await.ok();
+            let gone = cx.update(|cx| {
+                koyo_browser_host::native::withdraw(pane, &held);
+                window.update(cx, |_, window, _| gpui_macos::next_frame_shown(window))
+            });
+            if let Ok(Some(gone)) = gone {
+                gone.await.ok();
+            }
+            cx.update(leave);
+        })
+        .detach();
     }
 
     /// Whether the page's size has just changed, as while an edge of its pane is dragged.

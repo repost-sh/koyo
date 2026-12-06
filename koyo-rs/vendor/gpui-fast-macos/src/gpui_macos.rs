@@ -49,6 +49,8 @@ pub(crate) use window::*;
 pub use platform::MacPlatform;
 // Koyo: the app's say over when a window is drawn at once, in Core Animation's transaction.
 pub use window::FrameAtOnce;
+// Koyo: the app's way to hear that what a window drew last is on screen.
+pub use fast::shown::{drawn_frame_shown, frame_lands_with_views, next_frame_shown};
 
 trait BoolExt {
     fn to_objc(self) -> Bool;
