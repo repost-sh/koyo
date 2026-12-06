@@ -1,5 +1,5 @@
 //! What an agent's work looks like over its page: a glow inside the page's edges while it
-//! holds the page, and its pointer, a navigation arrow riding its arcs, with the ring its
+//! holds the page, round where the page's view is round, and its pointer, a navigation arrow riding its arcs, with the ring its
 //! clicks send out, drawn over the page among the window's overlays, frame by frame while they
 //! move or fade. Nothing in them takes the pointer.
 
@@ -127,14 +127,15 @@ pub(in crate::browser) fn overlay(
     let marks = canvas(
         |_, _, _| (),
         move |bounds, (), window, cx| {
-            let (shown, origin, fit) = shown(&page, bounds, cx);
+            let shown = shown(&page, bounds, cx);
             if glow > 0. {
-                paint_glow(shown, accent, glow * (0.8 + 0.2 * busy), window);
+                paint_glow(&shown, accent, glow * (0.8 + 0.2 * busy), window);
             }
             if let Some(shot) = shot {
-                let mask = ContentMask { bounds: shown };
+                let mask = ContentMask { bounds: shown.bounds };
                 window.with_content_mask(Some(mask), |window| {
-                    let place = |at: Point<f32>| to_window(point(px(at.x), px(at.y)), origin, fit);
+                    let place =
+                        |at: Point<f32>| to_window(point(px(at.x), px(at.y)), shown.origin, shown.fit);
                     paint_pointer(&shot, place, accent, window);
                 });
             }
@@ -147,19 +148,29 @@ pub(in crate::browser) fn overlay(
     Some(deferred(marks).into_any_element())
 }
 
-/// Where `page` shows in `area`, the element its marks are drawn in, where its top left is,
-/// whether it shows or not, and how much of its true size it shows at.
-fn shown(
-    page: &Entity<BrowserView>,
-    area: Bounds<Pixels>,
-    cx: &App,
-) -> (Bounds<Pixels>, Point<Pixels>, f32) {
+/// Where a page shows, for its marks: what of the element they're drawn in it covers, how
+/// round its view is at each corner, where its top left is, whether it shows or not, and how
+/// much of its true size it shows at.
+struct Shown {
+    bounds: Bounds<Pixels>,
+    radii: Corners<Pixels>,
+    origin: Point<Pixels>,
+    fit: f32,
+}
+
+/// Where `page` shows in `area`, the element its marks are drawn in.
+fn shown(page: &Entity<BrowserView>, area: Bounds<Pixels>, cx: &App) -> Shown {
     let view = page.read(cx);
-    let fit = view.fit();
-    let Some(laid) = view.page_bounds() else {
-        return (area, area.origin, fit);
+    let (bounds, origin) = match view.page_bounds() {
+        Some(laid) => (laid.intersect(&area), view.origin),
+        None => (area, area.origin),
     };
-    (laid.intersect(&area), view.origin, fit)
+    Shown {
+        bounds,
+        radii: view.corner_radii(),
+        origin,
+        fit: view.fit(),
+    }
 }
 
 /// The colour of the marks: the hue of the theme the person set, its first colour, kept
@@ -180,8 +191,11 @@ pub(crate) fn tint(cx: &App) -> Hsla {
     }
 }
 
-/// The glow inside `bounds`, `level` of it: its shadows, and a hairline at the edge.
-fn paint_glow(bounds: Bounds<Pixels>, accent: Hsla, level: f32, window: &mut Window) {
+/// The glow inside the edges of the page `shown`, `level` of it: its shadows, and a hairline
+/// at the edge, both round where the page's view is. The view rounds the corners it shares
+/// with its island, and a glow square there showed past them, on the window's glass round the
+/// island (the owner, 2026-12-06).
+fn paint_glow(shown: &Shown, accent: Hsla, level: f32, window: &mut Window) {
     let shadow = |alpha: f32, blur: f32| BoxShadow {
         color: accent.opacity(alpha * level),
         offset: point(px(0.), px(0.)),
@@ -190,10 +204,10 @@ fn paint_glow(bounds: Bounds<Pixels>, accent: Hsla, level: f32, window: &mut Win
         inset: true,
     };
     let shadows = GLOW.map(|(alpha, blur)| shadow(alpha, blur));
-    window.paint_inset_shadows(bounds, Corners::default(), &shadows);
+    window.paint_inset_shadows(shown.bounds, shown.radii, &shadows);
     window.paint_quad(quad(
-        bounds,
-        Corners::default(),
+        shown.bounds,
+        shown.radii,
         transparent_black(),
         px(1.),
         accent.opacity(HAIRLINE * level),
@@ -290,3 +304,6 @@ fn paint(path: Option<gpui_kit::Path<Pixels>>, color: Hsla, window: &mut Window)
         window.paint_path(path, color);
     }
 }
+
+#[cfg(test)]
+mod tests;

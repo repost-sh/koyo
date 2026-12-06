@@ -452,7 +452,8 @@ keeps what agents hear of each page (`browser/agent/heard.rs`) [built 2026-11-19
   none (`control/exec/browser/upload/given.rs`).
 
 The person sees an agent at work (`browser/pointer.rs`): a glow inside the page's edges
-while an agent holds it, and for `browser_click` the agent's pointer, a navigation arrow
+while an agent holds it, round at the corners the page's view shares with its island (square,
+it showed past them on the window's glass; fixed 2026-12-06), and for `browser_click` the agent's pointer, a navigation arrow
 that travels to the point along an arc of an ellipse, easing in and out, its heading the
 arc's. The click waits for it to arrive, 0.38 to 0.9 s by distance (none with reduced
 motion, nor on a page nobody can see: out of sight, or in a window off screen), and sends a ring out where

@@ -288,6 +288,12 @@ fn paint_behind(bounds: Bounds<Pixels>, colour: Hsla, rounded: Corners<bool>, wi
 }
 
 impl BrowserView {
+    /// How round the page's view is at each corner: as round as the inside of its island at
+    /// those it shares with it (`PageSurface::rounded`), square at the rest.
+    pub(super) fn corner_radii(&self) -> Corners<Pixels> {
+        self.rounded.map(|&round| if round { px(theme::card::INSIDE_RADIUS) } else { px(0.) })
+    }
+
     /// The colour behind the page's view, which shows wherever the view doesn't: its canvas's,
     /// once the page has said it; none, the island's card, for the inspector and while the
     /// page is coming back (`stand_in.rs`). Asked as the page is painted, not as its view is

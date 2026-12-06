@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use gpui_kit::{App, Bounds, Context, Pixels, RenderImage, Task, Window, px};
+use gpui_kit::{App, Bounds, Context, Pixels, RenderImage, Task, Window};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{ImageFormat, Rgba};
@@ -164,7 +164,7 @@ impl BrowserView {
         let Some(image) = &reveal.image else {
             return;
         };
-        let radii = self.rounded.map(|&round| if round { px(INSIDE_RADIUS) } else { px(0.) });
+        let radii = self.corner_radii();
         if let Err(why) = window.paint_image(bounds, bounds, radii, image.clone(), 0, false) {
             log::warn!("a page's picture didn't paint: {why}");
         }
