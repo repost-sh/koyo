@@ -50,7 +50,11 @@ does better. Claude is the only provider, behind a seam another one (Codex) can 
   (`gpui_apple::metal_renderer::set_surface_blur`). A 1 pt `hairline` goes round it and a shadow
   under it. **[asked 2026-12-04: every floating card frosted, backdrop or not]** What floats over
   a browser page, the find bar, is `theme::card::floating`, the palette's `floating()` solid:
-  the page is a native view the renderer can't see under it. Until 2026-12-04 these were Liquid Glass (`NSGlassEffectView` in a
+  the page is a native view the renderer can't see under it. The pill that says who has a pane
+  (`held::bar`: a page, the agent desktop, a device) is black, solid, with white text and a
+  1 pt grey line round it at half opacity, in either appearance: frosted, it came up with no
+  fill over a page at times. **[asked 2026-12-06: always black, white text, a thin grey border,
+  at 50% opacity]** Until 2026-12-04 these were Liquid Glass (`NSGlassEffectView` in a
   native surface); the owner reversed that: solid card surfaces in place of native glass on
   floating surfaces. **[asked]**
 - Theme: `theme::palette(cx)` (the card tinted by the gradient theme, `floating()`,

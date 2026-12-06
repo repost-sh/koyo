@@ -264,7 +264,7 @@ pub(super) fn control_bar(view: &BrowserView, cx: &mut Context<BrowserView>) -> 
         label,
         on_click,
     };
-    Some(held::bar(held, cx))
+    Some(held::bar(held))
 }
 
 /// What a notice's button does.
@@ -311,7 +311,7 @@ pub(super) fn overlay(
                     .child(message),
             )
             .children(action.map(|(label, on_click)| {
-                held::button("browser-notice-action", label, p)
+                held::button("browser-notice-action", label, (p.raised, p.hover))
                     .text_sm()
                     .text_color(p.text)
                     .on_click(on_click)

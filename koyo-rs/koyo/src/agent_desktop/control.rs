@@ -68,6 +68,6 @@ impl DeskView {
             label,
             on_click,
         };
-        Some(crate::held::bar(held, cx))
+        Some(crate::held::bar(held))
     }
 }

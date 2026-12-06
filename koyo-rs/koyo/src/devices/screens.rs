@@ -220,7 +220,7 @@ impl DeviceView {
             },
             (None, None) => return None,
         };
-        Some(crate::held::bar(held, cx))
+        Some(crate::held::bar(held))
     }
 
     /// An agent's last touch, marked where it is on the picture.
