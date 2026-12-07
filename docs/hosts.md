@@ -212,6 +212,9 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
   one. A parked copy is listed by no client and holds no chats and no terminals.
 - Each copy carries the number of moves the worktree has made. While a move is being
   settled, the copy with the higher number is the current one.
+- The current copy's record names the hosts that hold a parked copy. A move carries the
+  list: the destination's is the source's with the source added and itself taken out, as a
+  parked copy brought forward is current again. Removal (6.5) reads it.
 - A main checkout is a worktree like any other, with an id of its own on its host, and is
   never parked.
 - What the window keeps per worktree (its tabs, its drafts, its place in a space) is kept by
@@ -248,7 +251,7 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
 | Goes | Every chat of the worktree: its records, its attachments, the agent's transcript (H7) |
 | Goes, first arrival only | The ignored files the person kept ticked (4.4) |
 | Stays | Every other ignored file: dependencies, build output |
-| Ends | The worktree's terminals and CLI chats; each tab gets a new one on the destination |
+| Ends | The worktree's terminals and CLI chats; each tab gets a new one on the destination when it's next shown, and a CLI chat's resumes its conversation (5.1) |
 | Stays in the window | Browser pages, the layout, drafts |
 
 ### 4.2 Asking
@@ -263,7 +266,11 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
 1. **Wait.** While any chat of the worktree is at work, waits on the person, or has a task
    in the background, the move waits. The chats stay usable, and the person can cancel.
 2. **Hold.** At the moment none is, the source's agent host holds the worktree's chats: no
-   turn starts until the move ends. The composers say so (6.3).
+   turn starts until the move ends. A message sent meanwhile is refused, not queued, and so
+   are a new chat in the worktree and going back to an earlier message. The composers say so
+   (6.3). A hold is the move's: the agent host keeps it through a restart of either
+   service, and only the move's end releases it, so no turn starts on a copy about to be
+   parked.
 3. **Stop.** The worktree's terminals and CLI chats are closed, as removing a worktree
    closes them.
 4. **Snapshot.** The source commits the working tree as it is, ignored files left out, on
@@ -280,15 +287,18 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
    the staged commit, so every change shows as uncommitted again.
 7. **Files.** On a first arrival, the ticked ignored files are written where they were, and
    never over a file that is there.
-8. **Chats.** The source's agent host hands each chat to the destination's, with its
-   attachments and its transcript. The destination files them under the checkout's folder
-   there (5).
+8. **Chats.** The source's workspace service takes each chat from its agent host and gives
+   it to the destination's, with its attachments and its transcript. The destination files
+   them under the checkout's folder there (5).
 9. **Turn over.** The destination records the worktree as current. The source then parks its
    copy: the checkout stays as it was sent, its chats and their transcripts are deleted from
    that host, and the move's refs are removed on both.
 
-A failure before step 9 undoes what was done on both hosts and releases the chats. The
-terminals that step 3 closed stay closed. The source keeps the move's record until the
+A failure before step 9 undoes what was done on both hosts and releases the chats; the
+destination's agent host forgets what it took in for the checkout's folder, as step 9 forgets
+on the source. The
+terminals that step 3 closed stay closed; a CLI chat's tab starts its CLI again where it is,
+in its conversation. The source keeps the move's record until the
 destination has answered, so a restart, a sleep or a lost connection is settled as H12 says.
 
 ### 4.4 Ignored files
@@ -313,7 +323,7 @@ destination has answered, so a restart, a sleep or a lost connection is settled 
 |---|---|
 | A main checkout | No **Move to** in its menu |
 | The other host is offline | "Offline", beside its name in the menu |
-| The other host's Koyo is behind | "Needs Koyo 1.9 or later", as the devices list says it |
+| The other host's Koyo is behind | "Needs Koyo 1.9 or later", as the devices list says it; when the worktree's own host is the one behind, "mini needs Koyo 1.9 or later" |
 | The other host has no git | "git isn't installed on buildbox.", beside its name in the menu |
 | A merge, rebase or cherry-pick is under way | "Finish the merge in fix-login first." |
 | The repository has submodules or Git LFS files | "Koyo can't move a worktree with submodules yet." / "…with Git LFS files yet." |
@@ -341,7 +351,11 @@ destination has answered, so a restart, a sleep or a lost connection is settled 
   in the timeline as their own words: where the worktree was and is, by host, system and
   folder, that paths in earlier turns name the old folder, and which ignored files came
   along. Its wording is model-facing text and is tried against a real model before it is
-  kept.
+  kept (it was, on Claude: the model used the new paths, edited the file under the new
+  folder, and said which ignored files it expected). It goes with the first turn the person
+  starts that isn't a command such as `/compact`; a chat moved twice before a turn is told
+  once, from where its agent was last told, and one back where its agent was last told is
+  told nothing. Subagents aren't told.
 - **Other providers.** Antigravity, Gemini and OpenCode keep their conversations in files of
   their own that Koyo doesn't carry. Their chats move with what Koyo keeps, and their next
   turn starts a fresh session with the notice that says so today.
@@ -355,17 +369,34 @@ destination has answered, so a restart, a sleep or a lost connection is settled 
 The harnesses are the agents' command lines the agent host starts: Claude Code, Antigravity,
 Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
 
-- **Install and update.** A host installs each harness the pool uses with that harness's own
-  installer (Claude Code's `install.sh`, which takes a version), and is brought to the newest
-  version any device of the pool has. Enrolment's Agents step (`docs/remote.md` 10.2) becomes
-  this. A harness the pool uses is one installed on any of its devices.
+- **Install and update.** Every device of the pool installs each harness the pool uses with
+  that harness's own installer, at the newest version any device of the pool has: Claude
+  Code's `install.sh` and OpenCode's installer take a version, and Gemini's is npm's, with
+  `@<version>`. Antigravity's installer takes none, and Gemini's needs npm: a device that
+  can't install one records why, and the window says it (8). Enrolment's Agents step
+  (`docs/remote.md` 10.2) becomes this. A harness the pool uses is one installed on any of
+  its devices. Each device records the version of each harness it has (below); one that
+  lacks one or has an older one runs the installer itself, unattended, one at a time, from
+  its own gateway, as it brings itself up to date, and tries a failed one again later: no
+  client tells a host which programs to run (`docs/remote.md` 4), the device reads it from
+  the pool's records.
+- **Finding a harness.** One rule, in Rust (`koyo-daemon`), finds each harness and its
+  version: Koyo's path setting, then the login `PATH`, then where the harness's own installer
+  puts it; a version is read again once its executable changes. The gateway uses it in its
+  own process; the agent host, which runs with remote access off too, asks `koyo harnesses`
+  and keeps the answer until the executable changes.
 - **What is synced: a fixed list per harness.** For Claude Code, under the person's Claude
-  folder: `CLAUDE.md`, `settings.json` (hooks are in it), `skills/`, `agents/`, `commands/`,
-  `output-styles/`, the plugins, and the `mcpServers` of `~/.claude.json` alone, as the rest of
-  that file is the machine's (account, trust given to folders, toggles). Never transcripts
-  (they travel with a move, 5.1), history, caches, backups or a stored login. For the others,
-  their equivalents as their documentation names them: OpenCode's
-  `~/.config/opencode/opencode.json`, Antigravity's `~/.gemini/antigravity-cli/settings.json`
+  folder: `CLAUDE.md`, `settings.json` (hooks are in it, and the plugins it enables, which
+  Claude Code installs itself; Koyo's chats, which start it headless, ask it to install them
+  before the chat starts), `skills/`, `agents/`, `commands/`, `output-styles/`, and the
+  `mcpServers` of `~/.claude.json` alone, as the rest of that file is the machine's (account,
+  trust given to folders, toggles). Never transcripts (they travel with a move, 5.1), history,
+  caches (`plugins/` is one), backups, a stored login, Claude Code's own copies of an
+  account's claude.ai skills (`skills/synced`), or `.git` folders and `.DS_Store` files. A
+  skill that is a link to a folder elsewhere is carried as the files it leads to, and another
+  device's change is written through the link. For the others, their equivalents as their
+  documentation names them: OpenCode's `~/.config/opencode/opencode.json` (or `.jsonc`),
+  Antigravity's `~/.gemini/antigravity-cli/settings.json`
   and `~/.gemini/config/mcp_config.json`, Gemini's `~/.gemini/settings.json`.
 - **Two ways, across the pool.** A file added, changed or removed on any device reaches the
   others when they are in touch, through the gateways as the pool itself is merged
@@ -373,11 +404,32 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   removals are remembered, so a removed skill doesn't come back. Rejected: one way, from the
   Mac the person sits at: two Macs with windows would overwrite each other, and a skill an
   agent writes on a host would be lost.
+- **The pool's records** carry all of it. Beside the pool, the gateways keep records any
+  device may write: each synced file by harness and path (its contents' hash, or removed),
+  the harness versions each device has, the accounts with their tokens for hosts and their
+  last usage reading, and the account in use. A record is signed by the device that wrote it
+  and carries its time (a file's, its modification time). Two of one name are merged like the pool's entries, the later winning
+  (ties broken by device), and a removal is a record too, so it holds; a device removed from
+  the pool takes its records with it. A record goes only to devices that keep records (not a
+  phone). A file's contents are fetched by their hash from the device that passed the record
+  on, on a connection of their own between the two, since a control frame holds 1 MiB at most;
+  a record is held and passed on once its contents are there. Each device's gateway watches the listed files on its
+  own machine, records what changed there, and writes what other devices changed, whole,
+  splicing `mcpServers` into `~/.claude.json` under Claude Code's own lock. The records are a
+  change to the gateways' wire, so a gateway behind the pool takes none until it is brought
+  up to date, as with any such change.
 - **Tokens.** Claude Code makes a token for machines with no browser, `claude setup-token`:
   good for a year, minted through the same browser sign-in as `/login`, printed and not kept,
-  and read from `CLAUDE_CODE_OAUTH_TOKEN`. Koyo keeps one per account with the pool, and each
-  host's daemons give the account in use's to the CLI, chats and terminals alike. Minting it is
-  the person's act, once a year per account, on a device with a browser. It doesn't need the
+  and read from `CLAUDE_CODE_OAUTH_TOKEN`. Koyo keeps one per account in the pool's records:
+  Settings → Accounts of a device with a window asks for it, with the command to run, and the
+  accounts panel shows whether each account has one and until when. Koyo can't check which
+  account a token is: it can read inference only, and Claude Code doesn't say. Each device's
+  gateway keeps a file of the account in use and its token in its data folder (0600), and the
+  device's terminal daemon and agent host read it whenever they start a process: where the machine's own Claude login is that account (this Mac, once it has
+  switched), they leave the login to serve, as a token would take its place and it can't do
+  all a login does; anywhere else they give that account's token to the CLI, chats and
+  terminals alike. Minting it is the person's act, once a year per account, on a device with
+  a browser. It doesn't need the
   Keychain, which answers `docs/remote.md` 7.7's open point for a Mac host reached over SSH. A
   Mac's own rotating login (`koyo-accounts`, `docs/claude-accounts.md`) is never copied: two
   holders of one refresh token fight over it. OpenCode keeps its sign-ins in its SQLite
@@ -387,13 +439,18 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   not one Mac's: any device with a window can switch, and the later switch wins. Auto-switch
   runs against the same choice, so work on a host moves to the other account with the work
   here; usage is the account's, whichever device spends it, so `docs/remote.md` 6.9's line that
-  a host's limits never drive this Mac's switch goes. On a host, chats take the new
-  account at their next turn, as they do on this Mac; what a Claude Code already running in a
-  host's terminal does is `[unverified]` (12). A Mac host has its own Keychain login switched
-  too, so a person who sits at it later finds the same account. Each account's sign-in for
-  hosts is its token above; the other candidate, each account's rotating login shared by the
-  pool and refreshed by one device at a time, is out if the server signs an account out when an
-  old refresh token is presented after a newer one was issued `[unverified]`.
+  a host's limits never drive this Mac's switch goes. The device that reads an account's usage
+  (from its own login, as `koyo-accounts` reads it) records the reading in the pool, so every
+  device's panel says the same. A Mac with a window keeps switching its own Keychain login
+  with the pool's choice, as it does today, when it holds that account's login. On a host,
+  chats take the new account at their next turn: the agent host starts the CLI again with the
+  new token. A Claude Code already running in a host's terminal keeps the account it started
+  with, as a process's environment doesn't change; a terminal opened after the switch has the
+  new one. A Mac host's own Keychain login isn't switched: that would need the account's
+  rotating login copied there or a sign-in made there, which this section rules out. Each
+  account's sign-in for hosts is its token. Rejected: each account's rotating login shared by
+  the pool and refreshed by one device at a time, as two holders of one refresh token fight
+  over it.
 - **Config that names a place.** Hooks and MCP servers can name a home folder or a program the
   host doesn't have. Koyo doesn't rewrite a person's config in transit; what doesn't carry is
   a limit (8), found from the owner's own setup on a Linux host (12).
@@ -417,7 +474,7 @@ In the voice of the existing sidebar and sheets. Draft wording.
 
 | A worktree that | Reads |
 |---|---|
-| waits to move | "Moves to buildbox when its chats finish" **Cancel** |
+| waits to move | "Moves to buildbox when its 2 chats finish" (one: "when its chat finishes") **Cancel** |
 | is moving | "Moving to buildbox…" |
 | couldn't move | "Couldn't move to buildbox" and 4.6's sentence. **Try Again** |
 
@@ -431,7 +488,7 @@ In the voice of the existing sidebar and sheets. Draft wording.
 |---|---|
 | Title | "Move fix-login to buildbox?" |
 | Always | "Its commits, its uncommitted changes and its 2 chats go to buildbox. This Mac keeps a copy to come back to." |
-| Chats at work | "It moves when its chats finish." |
+| Chats at work | "It moves when its chats finish." (one: "when its chat finishes") |
 | Terminals | "Its 2 terminals stop: dev, tests." |
 | First arrival, with files to offer | "These files git ignores go too:" and the list, each with a tick |
 | Buttons | **Move**, **Cancel** |
@@ -444,7 +501,7 @@ In the voice of the existing sidebar and sheets. Draft wording.
 ### 6.4 New Worktree
 
 - One more row, **On**, with the pool's hosts: "This Mac" first and chosen. A host that is
-  offline or behind is dimmed, with why.
+  offline, behind or without git is dimmed, with why.
 - The base is read on a host that has the project: this Mac when it does, else the first
   that does. When the chosen host isn't that one, the base's commits are sent to it first
   (H8), and its repository is made if it has none (3.3).
@@ -453,7 +510,10 @@ In the voice of the existing sidebar and sheets. Draft wording.
 
 - The sheet says what is lost as today, on the host the work is on.
 - When other hosts hold parked copies: "Its copies on this Mac and mini go too." A host that
-  is offline: "mini is offline. Its copy goes when it's back."
+  is offline: "mini is offline. Its copy goes when it's back." Several: "mini and buildbox
+  are offline. Their copies go when they're back."
+- A worktree that waits to move or is moving isn't removed: "fix-login waits to move to
+  buildbox. Cancel the move first." / "fix-login is moving to buildbox."
 
 ### 6.6 The phone
 
@@ -470,10 +530,12 @@ In the voice of the existing sidebar and sheets. Draft wording.
 | `koyo-workspace-wire`, `koyo-workspaced` | Projects with keys, worktrees with ids and current or parked. What a move would do; start, cancel and follow a move; arrive; the files of 4.4; the connection that carries git's pack. Removal on every host, remembered for hosts that are offline. Operation `projects.add` stays for this Mac's folder picker. A new protocol number. |
 | `koyo-js/koyo-agent-host` | Hold and release a worktree's chats. Hand a chat over and take one in, in pieces as attachments travel. The folders a thread has lived in. The note for the agent. A new protocol number. |
 | `koyo` (the app) | Identities (H10) through the model, the kept window, spaces, drafts and scripts. The sidebar as one list. **Move to** and its sheet. New Worktree's **On**. Removal's sheet. Paths in items read through a thread's folders. `AddProject(HostId)` for another host and its dialog go. |
-| `koyo-host`'s enrolment | git installed when the host has none (H13). Each harness the pool uses installed and kept at the pool's newest version (5.2). |
-| The gateway | The harnesses' synced files carried between devices in both directions, with removals remembered (5.2). |
-| `koyo-accounts` | The accounts and the one in use become the pool's, with each account's token for hosts; auto-switch runs against the pool's choice (H15). |
-| `koyo-js/koyo-agent-host`, the terminal daemon | The account in use's token in the environment of every agent and terminal they start on a host. |
+| `koyo-host`'s enrolment | git installed when the host has none (H13): on Linux with the system's package manager (apt-get, dnf, zypper, pacman) through `sudo`, in the terminal where the person answers its prompts; on a Mac the script says to run `xcode-select --install` at its screen and stops, as macOS installs git no other documented way. The Agents step shows each harness the gateway installs (5.2). |
+| `koyo-daemon`, `koyo harnesses` | One reader of the login environment, used by the gateway, the terminal daemon and the app. One rule for finding a harness and its version, which the agent host asks through `koyo harnesses`. |
+| A host's facts | Whether the host has git, and its version, read at each `host.facts`; a host without it refuses to make a worktree or take an arrival. |
+| The gateway | The pool's records beside the pool (5.2): the harnesses' files, their versions on each device, the accounts with their tokens and usage, the account in use; merged as the pool is, file contents fetched on a connection of their own; a new wire number. Watching and writing the listed files, and running each harness's installer at the pool's version. |
+| `koyo-accounts`, the accounts panel | The accounts and the one in use become the pool's records, with each account's token for hosts, which the panel asks for, and its usage reading; a switch, by hand or by auto-switch, writes the pool's choice (H15). |
+| `koyo-js/koyo-agent-host`, the terminal daemon | The account in use's token in the environment of every agent and terminal they start on a host, read at each start; a chat's CLI started again at its next turn after a switch. |
 | The phone | 6.6 |
 | `docs/remote.md` | 6.1, 7.2, 7.7 and 10.5 rewritten to point here, with the Agents step of 10.2; 6.9's line on a host's limits goes; 12's limits brought up to date. |
 | `docs/claude-accounts.md` | The accounts are the pool's, and switching one switches every host. |
@@ -493,9 +555,19 @@ Each daemon whose sources change has its version settled (`script/daemon-version
   browser.
 - A token made for hosts can't do what needs a full sign-in: Remote Control and claude.ai's
   connectors. An API key or `apiKeyHelper` set on a host comes before it.
+- A Claude Code running in a host's terminal keeps the account it started with until it starts
+  again, and a Mac host's own Keychain login, used outside Koyo, isn't switched.
+- Koyo can't check that a token pasted for an account is that account's.
+- Removing an account from Koyo on one device leaves it in the pool's records for the others.
 - A hook or MCP server whose config names a place or a program a host doesn't have doesn't work
-  there; Koyo doesn't rewrite it.
-- A host enrolled before this, with no git, takes no work until Add Host is run on it again.
+  there; Koyo doesn't rewrite it. Koyo's own Antigravity status line names this Mac's Koyo, so
+  on another device it doesn't show until every install puts a `koyo` command on the login
+  `PATH` that finds its own data folder (not in this scope).
+- Antigravity's installer takes no version, so Koyo neither installs nor updates it on
+  another device, and Gemini is installed only where npm is. The window says which, and the
+  person installs it there (H14 holds for Claude Code and OpenCode alone).
+- A host enrolled before this, with no git, takes no work until Add Host is run on it again;
+  a Mac needs `xcode-select --install` run at its screen first.
 - Pushing or opening a pull request from a host needs that host's own git credentials.
 - A move doesn't start while a chat works, and nothing moves a worktree by itself.
 - Ignored files travel once, on a first arrival, and only the small ones offered. A change
@@ -517,6 +589,10 @@ Each daemon whose sources change has its version settled (`script/daemon-version
   brought forward with its ignored files untouched; a changed parked copy is refused; a
   branch ahead on the destination is refused; every refusal leaves both repositories as they
   were.
+- **Enrolment**, in `koyo-host`'s script tests with stand-in package managers: git installed
+  with each, as root and through `sudo`; no package manager known, `sudo` refused and a Mac
+  without developer tools each stop with their sentence; git present installs nothing. The
+  service's facts with and without git, and its refusals.
 - **Two hosts on one Mac**, as `docs/remote.md` 13: two data folders, each with its daemons.
   A move from one to the other and back, a move cut at each step of 4.3 and settled, a
   worktree removed with a parked copy, New Worktree on a host with no repository.
@@ -634,11 +710,6 @@ host bundles (0.3.317). Evidence: `.artifacts/hosts/m0/`.
 
 - One `setup-token` token used on several machines at once, and whether the usage and limits
   Koyo reads for an account count what it spends.
-- Whether the server signs an account out when an old refresh token is presented after a newer
-  one was issued, which decides between H15's two candidates.
-- What a Claude Code already running in a host's terminal does when the account in use changes.
-- Plugins named in `settings.json` on a machine that has none installed: whether Claude Code
-  fetches them or they must travel.
 - Whether OpenCode's and Antigravity's sign-ins can be carried at all.
 - The owner's own hooks and MCP servers on a Linux host.
 - Each harness's installer run unattended on a Mac host and a Linux host.

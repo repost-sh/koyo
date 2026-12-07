@@ -294,11 +294,19 @@ Nothing but the code decides who joins, so a code goes only to a device of one's
 
 - One per install and user, a Rust daemon in the idiom of `koyo-rs/koyo-daemon` (D3): a
   folder, a lock, a socket for local callers, a log. It holds the device's key and its copy
-  of the pool. It runs whenever remote access is on, whether or not the app does (7.4).
+  of the pool and of the pool's records. It runs whenever remote access is on, whether or
+  not the app does (7.4).
+- **Its folder** holds, each file saved whole and readable by its user alone: the device's
+  key (`device.key`), its copy of the pool (`pool.json`), its settings (`settings.json`), the
+  pool's records (`records.json`, 5.3), and the contents those records name, a file each
+  named by its SHA-256 in hex, in `contents/`. Contents no record names are deleted when the
+  last record naming them goes, and anything else in `contents/`, a fetch cut short among
+  them, when the gateway starts.
 - Local callers reach it over its Unix socket. The app turns remote access on and off,
-  shows codes and works the pool through it. To reach a service on another host, a client
-  opens a connection to this socket, names the host and the service, and from then on
-  speaks that service's protocol: the gateway carries it over the tailnet. So every other
+  shows codes and works the pool through it. A local caller writes, reads and follows the
+  pool's records through it, and reads their contents. To reach a service on another host,
+  a client opens a connection to this socket, names the host and the service, and from then
+  on speaks that service's protocol: the gateway carries it over the tailnet. So every other
   client stays a client of Unix sockets.
 - Between two computers, both ends of a connection are this program. Only the phone speaks
   the gateway's wire itself (11).
@@ -335,8 +343,33 @@ Nothing but the code decides who joins, so a code goes only to a device of one's
   not another machine at that address. A caller that is not in the pool is told so and gets
   nothing more, except to present a code (4).
 - **One control connection per pair**, kept open while the two are in touch. It carries
-  what the gateways say to each other: the pool's merge and its changes, a request to
-  update (7.6), and a heartbeat both ways. A phone reads and changes the pool over it.
+  what the gateways say to each other: the pool's merge and its changes, the pool's records
+  and their changes, a request to update (7.6), and a heartbeat both ways. A phone reads and
+  changes the pool over it. A frame holds 1 MiB at most.
+- **The caller's hello says whether it keeps the pool's records**: a gateway does, a phone
+  doesn't. Records go on a control connection only when its caller keeps them: a phone is
+  sent none, the account tokens among them included, and a gateway lets go any that come on
+  a connection whose caller keeps none, so it never fetches contents from a phone either. The
+  host keeps them: only a gateway answers a call.
+- **The pool's records** (`docs/hosts.md` 5.2) are what any member writes for the others:
+  a key, a kind and a name, holding a value of at most 4 KiB, contents named by their
+  SHA-256 and size, or nothing, as a removal; with the time and the device that wrote it,
+  signed by that device's key. A gateway refuses a record whose device isn't a member or
+  whose signature fails. Per key the later time wins, ties broken by device and then by
+  value, so every gateway settles on the same record whichever order it heard them in.
+  Each side of a connection whose caller keeps them sends the whole set after the pool when
+  the connection opens, 128 records a message, then each record it takes, on every such
+  connection but the one it came on. A device removed takes its records with it: every
+  gateway drops them as it hears of the removal, and its keys are unsaid until another
+  member writes them. The gateway stamps a record written on its socket later than the one
+  it holds for that key, so a local write wins, and a write that holds the value already held
+  changes nothing.
+- **One contents connection per fetch**, between gateways on the same wire number. A record
+  naming contents this gateway lacks waits, neither held nor passed on, until they are
+  fetched from a member that sent it; so any gateway holding the record holds its contents.
+  The caller asks for contents by hash, one after another; the host answers that it has
+  them, with their size, in pieces of 512 KiB, or that it lacks them. The caller checks the
+  hash before it keeps them, and drops the connection on contents that don't match it.
 - **One service connection per daemon connection.** Its hello names the service
   (terminals, chats, workspace); the gateway opens that service's socket and from then on
   forwards bytes both ways. It knows none of the services' protocols and tells them nothing
@@ -364,7 +397,10 @@ Nothing but the code decides who joins, so a code goes only to a device of one's
   side that is behind names what it needs, "Needs Koyo 1.9 or later", and Koyo offers to
   update it (7.6). No ranges and no lists of capabilities.
 - The gateway's hello and its request to update keep their form across numbers, so a side
-  that is behind can always be told, and updated.
+  that is behind can always be told, and updated. The gateway's wire is 2 since the pool's
+  records, the hello's word on keeping them and the contents connection came; a gateway on 1
+  has no control connection with one on 2, shows it behind, and is updated as for any change
+  of number.
 
 ---
 
@@ -515,8 +551,6 @@ They need files and git on the host, which come later (D8):
 - The Changes and Files panels and their totals, editor tabs, language servers.
 - Saving a plan into the chat's folder (`app/chat/composer/asked.rs:209`).
 - Koyo's tools for an agent beyond the terminal ones (7.7).
-- Switching Claude accounts: it changes this Mac's Keychain only (`app/accounts/mod.rs:192`).
-  A host's limits are shown and never drive this Mac's switch.
 
 ---
 
@@ -656,15 +690,45 @@ Beyond compiling:
 
 ### 7.7 Agents on a host
 
-- **Signing in.** Each agent's CLI is installed and signed in on the host. The host
-  reports missing and signed out (`host/providers/claude/catalog.ts:109`); the client shows
-  the command to run in a terminal on that host, where today it shows a command to copy
-  (`app/chat/composer/notes.rs:29`).
+- **The harnesses.** Each device's gateway keeps the harnesses the pool uses at the pool's
+  versions (`docs/hosts.md` 5.2). It records the version of each harness the device has, a
+  record of kind `harness` named `<device>/<harness>`, again whenever it changes, an update in
+  place among it; the pool's version of a harness is the newest any device records. A device
+  that lacks a harness, or has an older version, runs that harness's own installer at the
+  pool's version, unattended, as the person, in their login environment: one install at a time,
+  at the gateway's start and as the pool's versions change, and a failed one again after a
+  wait that doubles from 5 seconds to an hour. Claude Code's `install.sh` takes the version,
+  as `bash -s <version>`; OpenCode's (`opencode.ai/v2/install`) takes `--version <version>`;
+  Gemini CLI installs with `npm install -g @google/gemini-cli@<version>`, so a device without
+  npm records that it needs it; Antigravity's `install.sh` installs only its latest, so a device
+  behind records that it can't be brought to a version. Where it stops, it says why, for the
+  window to say (10.2), and goes on with the other harnesses.
+- **Finding a harness.** One rule, `koyo-rs/koyo-daemon/src/harnesses.rs`, which the gateway
+  calls and the agent host runs as `koyo harnesses <harness> --data <folder>`: Koyo's path
+  setting in the agent host's `machine.json`, else the first program of its name on the login
+  `PATH`, else where its own installer puts it under the home (`~/.local/bin/claude`,
+  `~/.opencode/bin/opencode`, `~/.local/bin/agy`; Gemini's npm folder is on the `PATH`). Its
+  version is what `--version` prints, read again whenever the file it leads to changes; the
+  agent host keeps an answer until then, and asks again for a harness it didn't find.
+- **Plugins in a chat.** A chat's Claude Code session starts with
+  `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`, so it installs the plugins the person's `settings.json`
+  enables before its first turn: started headless, it otherwise skips one not installed yet.
+  A chat's start waits for that only while an enabled plugin isn't installed on that device,
+  for as long as adding its marketplace and installing it take, with no limit of Koyo's.
+- **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2,
+  `docs/claude-accounts.md` 9): the host's terminal daemon and agent host give it that
+  account's token for hosts, read from the gateway's
+  `claude-account.json` at each start, unless the host is signed in to that account itself.
+  Every other agent, and Claude Code where the account in use has no token, is signed in on
+  the host: the host reports missing and signed out (`host/providers/claude/catalog.ts:109`);
+  the client shows the command to run in a terminal on that host, where today it shows a
+  command to copy (`app/chat/composer/notes.rs:29`).
 - **Linux**: Claude Code keeps its sign-in in a file, so a daemon can use it. Signing in
   over a terminal works with a link and a code.
 - **Mac over SSH**: the Keychain is locked. A sign-in made over SSH lands in a file; one
   made at the screen is in the Keychain, where the daemons can't read it, and using `claude`
-  at the screen moves it there. `[open]`
+  at the screen moves it there. For Claude Code the token for hosts answers it, as it needs
+  no Keychain; another agent's sign-in stays `[open]`.
 - **Koyo's tools for an agent.** On a headless host only the terminal tools can work. On a
   Mac host with the app, the app's tools act in that Mac's window even when the person
   watches from another machine (`app/control/exec/beside.rs:15`). First scope: an agent on a
@@ -700,19 +764,20 @@ connection. Koyo keeps the destination as typed, to offer the same command again
 |---|---|---|
 | 1 | Connect, in a Koyo terminal | Host key, password, one-time code, jump host |
 | 2 | Probe: system, processor, libc, service manager, free space, Tailscale | Unsupported system; no systemd; Tailscale isn't up |
-| 3 | Fetch Koyo on the host and check it: a Linux artifact by the hash the command carries, the Mac app by Apple's signature | No route to the release; the check fails |
-| 4 | Install, run it once, mark it complete | It won't run |
-| 5 | Set it to keep running (8.4, 8.5), asking for `sudo` where it must | No rights to |
-| 6 | Join: the host's gateway calls this Mac with the code, and the two pools merge | The host can't reach this Mac on the tailnet |
-| 7 | Sign the agents in, in a terminal on the host | — |
+| 3 | git, when the host has none (`docs/hosts.md` H13): on Linux the system's package manager (apt-get, dnf, zypper or pacman) through `sudo`, its prompts answered by the person in this terminal; on a Mac the script says to run `xcode-select --install` at the Mac's screen and stops, as macOS installs git no other documented way | No package manager it knows; `sudo` refused; a Mac without git |
+| 4 | Fetch Koyo on the host and check it: a Linux artifact by the hash the command carries, the Mac app by Apple's signature | No route to the release; the check fails |
+| 5 | Install, run it once, mark it complete | It won't run |
+| 6 | Set it to keep running (8.4, 8.5), asking for `sudo` where it must | No rights to |
+| 7 | Join: the host's gateway calls this Mac with the code, and the two pools merge | The host can't reach this Mac on the tailnet |
+| 8 | Agents: the host's gateway installs each harness the pool uses at the pool's version (7.7), and its chats and terminals run as the account in use with that account's token (`docs/hosts.md` 5.2) | A harness whose installer can't take the version or needs what the host lacks, or fails, which the Agents step names |
 
-- Steps 2 to 6 are the script, and what goes wrong it says in the terminal.
+- Steps 2 to 7 are the script, and what goes wrong it says in the terminal.
 - The hash travels on the authenticated connection, so fetching on the host is as good as
   sending the file. The Mac app can't carry its own hash: it is checked as an update is
   (`app/updates/signature.rs:1`).
 - The mark of a complete install comes after the check, not after the files are there
   (Orca #48459).
-- Step 6 runs from the host to this Mac. Where a tailnet's policy allows only the other
+- Step 7 runs from the host to this Mac. Where a tailnet's policy allows only the other
   direction, the person joins that way: a code shown on the host, typed on this Mac (10.4,
   10.1). It is the same act (4).
 
@@ -825,9 +890,12 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 |---|---|
 | Ask | A field: `user@host`. **Add**. Beside it: **Copy Command** |
 | Running | A terminal, where SSH and the script ask what they ask and say what they do. |
+| No git, on Linux | In the terminal, before Koyo is fetched: "Installing git with apt-get…", then what the package manager and `sudo` ask (`docs/hosts.md` H13). The script knows `apt-get`, `dnf`, `zypper` and `pacman`, and runs it as root, else through `sudo` |
+| No git, where it can't be installed | "Koyo needs git on buildbox, and there's no package manager here it knows. Install git, then run this again." / "Koyo needs git on buildbox, and apt-get didn't install it." The script stops |
+| No git, on a Mac | "Koyo needs git on mini, and macOS installs it only at the Mac's screen: run xcode-select --install there, then run this again." The script stops: Apple's developer tools, which have git, install only through a window there |
 | Waiting | "Waiting for buildbox to join…" |
-| Agents | "Claude isn't signed in on buildbox." **Sign In**, which opens a terminal there |
-| Done | "buildbox is ready." |
+| Agents | Each harness the pool uses, as it stands on buildbox: "Claude Code 2.1.3 is installed on buildbox." / "Installing Claude Code 2.1.3 on buildbox…" / "Checking Claude Code on buildbox…" until it says / "Gemini CLI isn't installed on buildbox: its installer needs npm, which buildbox doesn't have." / "Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the latest." / "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo tries again." No **Sign In**: Claude Code runs on the account's token for hosts (`docs/hosts.md` 5.2) |
+| Done | "buildbox is ready.", once no harness is being installed or checked there, with the line of each that isn't installed |
 | A Mac with no screen | "After a restart, buildbox stays offline until you log in to it over SSH." |
 
 ### 10.3 The phone
@@ -843,6 +911,14 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 - Any host shows the code: a Mac in its window, a host with no screen in a terminal, by
   `koyo remote code` (10.4).
 - Once in, the phone shows the same "Your devices" list as 10.1, and can remove a device.
+- Its first screen is the pool's projects, one list whatever hosts hold them, as the window's
+  sidebar has them (`docs/hosts.md` 6.1, 6.6): no section for a host. A project's screen has a
+  section for each of its worktrees, wherever it is, its row naming the host after the branch,
+  quieter, and how the host stands while it isn't connected, in Your devices' words:
+  "fix-login  koyo-macbook · Offline", "· Reconnecting…", "· Set up again", "· Needs Koyo 1.9
+  or later". A host that can't be reached keeps its projects, its worktrees and what's open in
+  them listed as the phone last heard them since it opened. A host set up again is joined from
+  Your devices' **Join…**. The phone doesn't move a worktree.
 
 ### 10.4 A host's own commands
 
@@ -857,12 +933,15 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 
 ### 10.5 The sidebar
 
-One section per host. Beside a host's name, when it applies: "Offline", "Reconnecting…".
+One list of projects, whatever hosts hold them, with no section for a host: a worktree on
+another host has the host's name on its row, and "Offline" or "Reconnecting…" while it can't
+be reached (`docs/hosts.md` 6.1, `docs/sidebar.md` 3 and 5).
 
 While a host can't be reached, its terminals, chats and projects are each tried again after a
 wait that grows from a second to half a minute. Once the gateway says the host connected
 again, all three are tried at once and the waits start over (`koyo/src/hosts/retry.rs`), so a
-host back online is back in the window as the gateway reaches it.
+host's worktrees, with their terminals and chats, are back in the window as the gateway reaches
+it.
 
 ---
 
@@ -872,6 +951,13 @@ host back online is back in the window as the gateway reaches it.
 - Native, speaking the same protocols through the same gateway. Terminals as
   `docs/terminals.md` 10 says, with the same engine. Its numbers must match the host's, as
   any client's (5.5).
+- Its core, `koyo-phone`, follows each connected host's projects and the worktrees of every
+  one, and hands the app the pool's projects as one list (`koyo-phone/src/projects.rs`): each
+  project once, by its key, and each worktree once, by its id, on the host it's current on,
+  the copy that moved most while a move settles, else the one listed last (`docs/hosts.md`
+  3.1, 3.2). The window groups by key and id in its own model (`Workspace::set_worktrees`),
+  which holds its tabs too, so the two don't share code. A host's lists stay as it last listed
+  them while it can't be reached, and go when it's removed.
 - Its key is in the system's key store (4).
 - Raw sockets to a host's tailnet address need no local-network permission and no
   transport-security exception on iOS.
