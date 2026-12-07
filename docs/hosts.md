@@ -128,15 +128,18 @@ short list, preselected, with a size limit, shown before the move (4.4). Without
 first run on a new host fails for a reason the person can't see.
 
 **H7 [decided] The agent's session resumes from its transcript, carried with the chat.**
-`[unverified]`: whether Claude Code resumes a transcript written under another path, on
-another machine and system. It is checked before anything is built (M0), and the answer
-picks one design. If it resumes, the transcript travels and the conversation is the same
-one. If it doesn't, the chat starts a new session on the destination, fed its history, as T3
-Code does. Only the one that the check picks is built.
+Whether Claude Code resumes a transcript written under another path, on another machine and
+system, is checked before anything is built (M0), and the answer picks one design. If it
+resumes, the transcript travels and the conversation is the same one. If it doesn't, the chat
+starts a new session on the destination, fed its history, as T3 Code does. Only the one that
+the check picks is built. Under another path it resumes (12); under another home and system
+it is `[unverified]` until Claude Code is signed in on the Linux host.
 
 **H8 [proposed] Git objects travel over Koyo's own wire, never through the remote.** The
-source sends the destination exactly the objects it lacks, by git's own negotiation, over a
-connection between the two workspace services. Why: a host then needs no forge credential
+destination gets exactly the objects it lacks, by git's own negotiation, over a connection
+between the two workspace services: it fetches from the source, which serves the fetch, since
+a fetch negotiates the history the two have in common and a push only leaves out what the
+destination's refs name (12). Why: a host then needs no forge credential
 and no clone to receive work, a repository with no remote moves like any other, and there is
 no size cap or missing base to refuse. Rejected: T3 Code's bundle of what the remote lacks,
 which needs the destination to fetch the rest with credentials it may not have.
@@ -244,9 +247,11 @@ repairs it, as it repairs anything else.
 4. **Snapshot.** The source commits the working tree as it is, ignored files left out, on
    top of the branch's tip, through an index of its own, so the person's staging isn't
    touched. What is staged becomes a second commit when it differs from the tip. Both sit
-   under a ref of the move. No hook runs.
-5. **Send.** The source sends the tip and the two commits to the destination's repository,
-   making that repository first if the host has none (3.3).
+   under a ref of the move. No hook runs: every git command of a move, on both hosts, runs
+   with hooks pointed at an empty folder (12).
+5. **Send.** The destination fetches the tip and the two commits from the source, over the
+   move's connection, into its repository, making that repository first if the host has
+   none (3.3).
 6. **Arrive.** The destination makes the worktree's checkout, or brings its parked one
    forward (4.5): the snapshot's files in the folder, the branch at the tip, the index at
    the staged commit, so every change shows as uncommitted again.
@@ -491,15 +496,33 @@ Each is a claim the QA matrix has a row for.
 
 ## 12. Unverified, and the design leans on them
 
-- Claude Code resumes a session from a transcript filed under another folder, another home
-  and another system (Mac to Linux and back), found by the SDK's own lookup, with
-  `resumeSessionAt` still pointing at a turn (H7).
-- Git's own pack negotiation runs between two repositories over a pipe a workspace
-  connection carries, on the git versions the supported hosts have (H8).
-- `koyo-git` and the workspace service work on a bare repository whose worktrees are in
-  another folder (3.3).
-- A snapshot through a private index leaves the person's index and their hooks untouched on
-  both systems (4.3).
+**Tested on 2026-12-07** (M0), on this Mac (git 2.54.0, Apple), `mini` (macOS 27, git 2.54.0,
+Claude Code 2.1.337) and `vmi3823688` (Debian 13, git 2.47.3), with the Agent SDK the agent
+host bundles (0.3.317). Evidence: `.artifacts/hosts/m0/`.
+
+- **Claude Code resumes a transcript filed under another folder.** On `mini`, a session made in
+  one folder, its transcript moved to the folder the SDK files another under, was found there by
+  the SDK's own lookup (`getSessionMessages` with that folder), resumed with
+  `resumeSessionAt` at its last turn, kept its session id, and the model answered from the
+  earlier turn. The transcript grows in its new place. Under another home and another system
+  (`mini` to `vmi3823688` and back) it is `[unverified]`: Claude Code isn't signed in on
+  `vmi3823688`, which is the owner's to do.
+- **Git's own negotiation runs over a pipe.** With ssh as the pipe (`ext::`, a byte stream like a
+  workspace connection), between git 2.54 and 2.47.3 and between two 2.54s: a push sent exactly
+  the 9 objects the far repository lacked, and a fetch had exactly the 12 it lacked, by
+  have/want. Over such a pipe git speaks protocol 0 unless the far end is given
+  `GIT_PROTOCOL`; the negotiation is exact either way. A push leaves out only what the
+  destination's refs hold that the source knows; a fetch negotiates the common history, so it
+  is the destination that fetches from the source (H8).
+- **A bare repository with worktrees in another folder** works with the workspace service as it
+  is, on macOS and on Linux: added, listed with no main checkout, its branches read, a worktree
+  made, inspected and removed. It names such a project after its folder, `app.git`, and its
+  worktrees' folder too; 3.1 names it from its key.
+- **A snapshot through a private index** leaves the person's index byte for byte and their
+  `git status` as they were, on both systems, and leaves ignored files out. No hook runs only
+  when hooks are pointed at an empty folder (`core.hooksPath`) for every git command of a move:
+  `update-ref` runs the person's `reference-transaction` hook otherwise, as a push runs
+  `pre-push` and the receiving side `pre-receive`, `update` and `post-receive`.
 
 ---
 
