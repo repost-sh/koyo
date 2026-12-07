@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use koyo_workspace_control::{Followed, Head, Worktree};
+use koyo_workspace_control::{Followed, Head};
 
 use crate::{Host, git, until};
 
@@ -18,14 +18,16 @@ fn followers_are_sent_the_list_when_a_worktree_is_added_or_a_checkout_switches()
     host.client.add_project(&app).unwrap();
     let notices = host.client.subscribe();
     let listing = host.client.follow(&app).unwrap();
-    assert_eq!(
-        listing.worktrees,
-        vec![Worktree {
-            path: app.clone(),
-            head: Head::Branch("main".into()),
-            main: true,
-        }]
-    );
+    assert_eq!(listing.worktrees.len(), 1);
+    assert!(has(
+        &Followed {
+            project: app.clone(),
+            worktrees: listing.worktrees,
+            user: None,
+        },
+        &app,
+        "main"
+    ));
     let other = host.client();
     let other_notices = other.subscribe();
     other.follow(&app).unwrap();

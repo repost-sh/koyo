@@ -246,7 +246,8 @@ pub(crate) fn question(
     let inspecting = delete_worktree::inspect(WorktreeId::here(&doomed.project), doomed.path.clone(), cx);
     let who = who.to_owned();
     cx.spawn(async move |_: &mut AsyncApp| {
-        let Inspected { loss, terminals } = inspecting.await.map_err(ControlError::git_failed)?;
+        let (_, Inspected { loss, terminals }) =
+            inspecting.await.map_err(ControlError::git_failed)?;
         refuse_loss(&loss, force)?;
         Ok(Question {
             message: format!("“{who}” wants to delete the worktree “{}”", doomed.name),
@@ -272,7 +273,8 @@ pub(crate) fn delete(
     let force = input.force.unwrap_or(false);
     let inspecting = delete_worktree::inspect(WorktreeId::here(&doomed.project), doomed.path.clone(), cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
-        let Inspected { loss, .. } = inspecting.await.map_err(ControlError::git_failed)?;
+        let (worktree, Inspected { loss, .. }) =
+            inspecting.await.map_err(ControlError::git_failed)?;
         refuse_loss(&loss, force)?;
         let branch = match (&loss.head, loss.made_here) {
             (Head::Branch(branch), true) => Some(branch.clone()),
@@ -280,7 +282,7 @@ pub(crate) fn delete(
         };
         let Doomed { project, path, .. } = doomed;
         let deleting = cx.update(|cx| {
-            delete_worktree::delete(shell, WorktreeId::here(project), path.clone(), loss, branch.is_some(), cx)
+            delete_worktree::delete(shell, WorktreeId::here(project), worktree, loss, branch.is_some(), cx)
         });
         let removed = deleting.await.map_err(ControlError::git_failed)?;
         if let Some(why) = removed.branch_kept {

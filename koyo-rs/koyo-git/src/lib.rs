@@ -12,6 +12,7 @@
 mod changes;
 mod command;
 mod create;
+mod key;
 mod publish;
 mod refs;
 mod remove;
@@ -26,6 +27,7 @@ pub use changes::{
 use command::Git;
 pub use command::{GitError, Result};
 pub use create::{NewWorktree, Start, slugify};
+pub use key::remote_key;
 pub use publish::{Published, PullRequest, PullRequestState};
 pub use refs::Ref;
 pub use remove::Loss;
@@ -37,6 +39,16 @@ pub fn default_remote(dir: &Path) -> Option<String> {
     let remotes = Git::new(dir).arg("remote").read_optional()?;
     let origin = remotes.lines().find(|remote| *remote == "origin");
     origin.or_else(|| remotes.lines().next()).map(str::to_owned)
+}
+
+/// The name of the repository whose main checkout, or bare repository, is `path`, read from the
+/// path alone: its folder's name, less a bare repository's `.git`.
+pub fn repo_name(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default();
+    name.strip_suffix(".git").unwrap_or(&name).to_owned()
 }
 
 /// A repository, reached through its main checkout.
@@ -73,14 +85,9 @@ impl Repo {
         &self.path
     }
 
-    /// The repository's folder name, less a bare repository's `.git`.
+    /// The repository's name (`repo_name`).
     pub fn name(&self) -> String {
-        let name = self
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy())
-            .unwrap_or_default();
-        name.strip_suffix(".git").unwrap_or(&name).to_owned()
+        repo_name(&self.path)
     }
 
     /// Where the repository's remote (`default_remote`) fetches from; `None` with no remote.

@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{Client, Followed, Head, Request, Worktree};
+use koyo_workspace_control::{Client, Followed, Head, Request};
 
 use super::read_worktrees;
 use crate::budget::{Built, built_after, ratchet};
@@ -20,7 +20,9 @@ use crate::place::{HostId, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{repo, shell_on, shell_with};
-use crate::workspace_service::stand_in::{StandIn, keeping, main_checkout, reach_here, until};
+use crate::workspace_service::stand_in::{
+    StandIn, checkout, keeping, main_checkout, reach_here, until,
+};
 
 /// A stand-in host that keeps a list of projects, as the service does, starting with
 /// `projects`: each added by the folder it's given, its only checkout its main one. With its
@@ -84,11 +86,7 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
     assert_eq!(selected, Some(WorktreeId::here(&app)));
 
     let side = app.with_file_name("projects-heard-side");
-    let added = Worktree {
-        path: side,
-        head: Head::Branch("side".into()),
-        main: false,
-    };
+    let added = checkout(&side, Head::Branch("side".into()), false);
     host.tell(Followed {
         project: app.clone(),
         worktrees: vec![main_checkout(&app), added],

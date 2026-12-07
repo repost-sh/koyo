@@ -1,13 +1,15 @@
 //! Git's values in their wire form and back (`koyo_workspace_control::model`).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use koyo_workspace_control::{
-    Code, Failure, Head, Loss, Prefix, Project, Projects, Ref, Start, Worktree,
+    Code, Failure, Head, Key, Loss, Prefix, Project, Projects, Ref, Start, Worktree, WorktreeId,
 };
 
-pub fn worktree(worktree: koyo_git::Worktree) -> Worktree {
+/// The checkout `worktree`, which the host gave the id `id`.
+pub fn worktree(worktree: koyo_git::Worktree, id: WorktreeId) -> Worktree {
     Worktree {
+        id,
         path: worktree.path,
         head: head(worktree.head),
         main: worktree.is_main,
@@ -83,27 +85,31 @@ pub fn own_prefix(prefix: &Prefix, user: Option<&str>) -> Option<String> {
     .map(str::to_owned)
 }
 
-/// The host's projects, by their main checkouts `paths`, in order.
-pub fn projects(paths: &[PathBuf]) -> Projects {
+/// The host's projects, each by its main checkout and the key it's known by, in order.
+pub fn projects<'a>(kept: impl Iterator<Item = (&'a Path, &'a Key)>) -> Projects {
     Projects {
-        projects: paths.iter().map(|path| project(path)).collect(),
+        projects: kept.map(|(path, key)| project(path, key)).collect(),
     }
 }
 
-/// The project whose main checkout is `path`, named after its folder.
-pub fn project(path: &Path) -> Project {
+/// The project whose main checkout is `path`, known by `key`.
+pub fn project(path: &Path, key: &Key) -> Project {
     Project {
         path: path.to_owned(),
-        name: name(path),
+        key: key.clone(),
+        name: name(path, key),
     }
 }
 
-/// A project's name, which its worktrees' folder is named after: its folder's.
-pub fn name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
+/// A project's name, which its worktrees' folder is named after: the last part of its remote's
+/// path; for a key the host minted, its repository's (`koyo_git::repo_name`).
+pub fn name(path: &Path, key: &Key) -> String {
+    match key {
+        Key::Remote { remote } => (remote.rsplit_once('/'))
+            .map_or(remote.as_str(), |(_, last)| last)
+            .to_owned(),
+        Key::Minted { .. } => koyo_git::repo_name(path),
+    }
 }
 
 pub fn git(error: koyo_git::GitError) -> Failure {

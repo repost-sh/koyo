@@ -24,11 +24,11 @@ pub fn run(config: Config) -> io::Result<()> {
     let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-workspaced")?;
     let host = Host::read(&config.dir).map_err(io::Error::other)?;
     let store = Store::load(&config.dir)?;
-    log::info!("{} projects", store.projects().len());
+    log::info!("{} projects", store.projects().count());
     let (stopper, stopping) = koyo_daemon::stopper()?;
     stopper.stop_on_signals()?;
     let terminals = Terminals::new(config.terminals, config.release.clone());
-    let service = Service::new(config.release, host, store, terminals);
+    let service = Service::new(config.release, host, store, terminals)?;
     let mut stdout = io::stdout();
     let _ = writeln!(stdout, "ready {}", config.dir.socket().display());
     let _ = stdout.flush();

@@ -16,6 +16,7 @@ mod create;
 mod facts;
 mod follow;
 mod hello;
+mod ids;
 mod projects;
 mod remove;
 mod terminals;

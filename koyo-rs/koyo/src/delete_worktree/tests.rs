@@ -4,14 +4,14 @@
 use gpui_kit::{AppContext as _, TestAppContext};
 use koyo_term_control::Status;
 use koyo_workspace_control::{
-    Code, Failure, Head, Inspected, Listing, Loss, Removed, Request, Terminal, Worktree,
+    Code, Failure, Head, Inspected, Listing, Loss, Removed, Request, Terminal,
 };
 use serde_json::Value;
 
 use super::{DeleteWorktreeDialog, open};
 use crate::modal;
 use crate::test_support::shell_on;
-use crate::workspace_service::stand_in::{StandIn, reach_here, until};
+use crate::workspace_service::stand_in::{StandIn, checkout, main_checkout, reach_here, until};
 
 fn json(value: impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap()
@@ -29,7 +29,8 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
         unmerged: 0,
         made_here: true,
     };
-    let (inspected, main) = (shown.clone(), root.clone());
+    let listed = vec![main_checkout(&root), checkout(&side, shown.head.clone(), false)];
+    let (inspected, worktree) = (shown.clone(), listed[1].id.clone());
     let (host, client) = StandIn::start(move |request| match request {
         Request::InspectWorktree { .. } => Ok(json(Inspected {
             loss: inspected.clone(),
@@ -42,18 +43,14 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
         })),
         Request::RemoveWorktree { .. } => Ok(json(Removed { branch_kept: None })),
         Request::ListWorktrees { .. } => Ok(json(Listing {
-            worktrees: vec![Worktree {
-                path: main.clone(),
-                head: Head::Branch("main".into()),
-                main: true,
-            }],
+            worktrees: listed.clone(),
             user: None,
         })),
         other => Err(Failure::new(Code::Invalid, format!("not for this stand-in: {other:?}"))),
     });
     cx.update(|cx| reach_here(client, cx));
     let weak = shell.downgrade();
-    let (project, path) = (crate::place::WorktreeId::here(&root), side.clone());
+    let (project, path) = (crate::place::WorktreeId::here(&root), side);
     cx.update(|cx| open(weak, project, path, window, cx));
     until(cx, "the dialog", |cx| cx.read(modal::current::<DeleteWorktreeDialog>).is_some());
     let dialog = cx.read(modal::current::<DeleteWorktreeDialog>).unwrap();
@@ -63,11 +60,12 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     });
     assert_eq!(said.0, ["server (running, command running)"], "what runs in it, as the host said");
     assert!(said.1, "its branch goes along, as nothing goes with it");
+    let listing = Request::ListWorktrees { project: root.clone() };
     let asked = Request::InspectWorktree {
         project: root.clone(),
-        path: side.clone(),
+        worktree: worktree.clone(),
     };
-    assert_eq!(host.asked(), [asked]);
+    assert_eq!(host.asked(), [listing, asked], "the worktree named by the id the host lists");
 
     let over = cx.read(modal::window).unwrap();
     (cx.update_window(over, |_, window, cx| {
@@ -76,7 +74,7 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     .unwrap();
     let removed = Request::RemoveWorktree {
         project: root,
-        path: side,
+        worktree,
         loss: shown,
         delete_branch: true,
     };

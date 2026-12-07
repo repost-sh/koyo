@@ -17,15 +17,15 @@ use koyo_frame::Behind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::model::{Followed, Loss, Prefix, Projects, Start};
+use crate::model::{Followed, Loss, Prefix, Projects, Start, WorktreeId};
 
 /// The protocol this crate speaks; a service speaks exactly one, and works with a client of the
 /// same. It changes when what's on the wire changes.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 4;
+pub const DAEMON_VERSION: u32 = 5;
 /// The longest frame a client may send.
 pub const MAX_CLIENT_FRAME: usize = 1 << 20;
 /// The longest frame the service may send: room for a repository of many thousand branches.
@@ -60,7 +60,7 @@ pub struct Welcome {
 }
 
 /// An operation, by its `op`, and what it's given. Each project is named by its main checkout,
-/// one of the host's projects.
+/// one of the host's projects, and each of its worktrees by its id there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op")]
 pub enum Request {
@@ -98,11 +98,14 @@ pub enum Request {
         name: String,
         start: Start,
     },
-    /// What removing the worktree at `path` of `project` would lose, and the terminals that run
+    /// What removing the worktree `worktree` of `project` would lose, and the terminals that run
     /// in it: [`crate::Inspected`].
     #[serde(rename = "worktrees.inspect")]
-    InspectWorktree { project: PathBuf, path: PathBuf },
-    /// Stops the terminals that run in the worktree at `path` of `project` and removes it, and
+    InspectWorktree {
+        project: PathBuf,
+        worktree: WorktreeId,
+    },
+    /// Stops the terminals that run in the worktree `worktree` of `project` and removes it, and
     /// its branch when `deleteBranch`, as long as that loses no more than `loss`, what
     /// `worktrees.inspect` said when the person was asked; refused with [`Code::Refused`], and
     /// nothing stopped, when more would go: [`crate::Removed`]. Its followers are sent the new
@@ -110,7 +113,7 @@ pub enum Request {
     #[serde(rename = "worktrees.remove")]
     RemoveWorktree {
         project: PathBuf,
-        path: PathBuf,
+        worktree: WorktreeId,
         loss: Loss,
         #[serde(rename = "deleteBranch")]
         delete_branch: bool,
@@ -211,7 +214,7 @@ impl fmt::Display for Failure {
 pub enum Code {
     /// Git refused or failed, in its own words.
     Git,
-    /// The project named isn't one of the host's.
+    /// The project named isn't one of the host's, or the worktree named isn't one of its.
     NotFound,
     /// The frame or what it gives doesn't read, as a path that isn't absolute.
     Invalid,

@@ -15,8 +15,8 @@ use std::time::Duration;
 use koyo_frame::{Behind, Side, lines};
 use koyo_workspace_wire::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
 use koyo_workspace_wire::{
-    Client, ClientError, ClientFrame, DAEMON_VERSION, Followed, Head, Hello, Notice, PROTOCOL,
-    Project, Projects, Request, ServerFrame, Welcome, Worktree,
+    Client, ClientError, ClientFrame, DAEMON_VERSION, Followed, Head, Hello, Key, Notice, PROTOCOL,
+    Project, Projects, Request, ServerFrame, Welcome, Worktree, WorktreeId,
 };
 use serde_json::json;
 
@@ -130,6 +130,9 @@ fn answers_reach_their_callers_and_events_their_subscribers_until_the_service_ha
     assert_eq!(request, Request::FollowProjects);
     let site = Project {
         path: "/src/site".into(),
+        key: Key::Remote {
+            remote: "github.com/owner/site".into(),
+        },
         name: "site".into(),
     };
     service.send(&ServerFrame::Projects(Projects {
@@ -138,6 +141,7 @@ fn answers_reach_their_callers_and_events_their_subscribers_until_the_service_ha
     let followed = Followed {
         project: "/src/app".into(),
         worktrees: vec![Worktree {
+            id: WorktreeId("1111".into()),
             path: "/src/app".into(),
             head: Head::Branch("main".into()),
             main: true,
@@ -147,7 +151,10 @@ fn answers_reach_their_callers_and_events_their_subscribers_until_the_service_ha
     service.send(&ServerFrame::Worktrees(followed.clone()));
     service.send(&ServerFrame::answer(
         id,
-        Ok(json!({"projects": [{"path": "/src/app", "name": "app"}]})),
+        Ok(
+            json!({"projects": [{"path": "/src/app", "key": {"kind": "minted", "id": "2222"},
+            "name": "app"}]}),
+        ),
     ));
     let projects = first.join().unwrap().unwrap();
     assert_eq!(projects[0].name, "app");

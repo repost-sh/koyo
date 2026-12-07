@@ -28,7 +28,7 @@ pub fn in_process(
     std::fs::create_dir_all(dir.root())?;
     let store = Store::load(dir)?;
     let terminals = Terminals::new(terminals, release.to_owned());
-    let service = Service::new(release.to_owned(), host, store, terminals);
+    let service = Service::new(release.to_owned(), host, store, terminals)?;
     let next = AtomicU64::new(0);
     Ok(move || {
         let (client, served) = UnixStream::pair()?;

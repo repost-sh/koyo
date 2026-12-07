@@ -2,7 +2,7 @@ use koyo_frame::{Behind, Side};
 use serde_json::json;
 
 use super::*;
-use crate::model::{Head, Inspected, Loss, Project, Ref, Removed, Terminal, Worktree};
+use crate::model::{Head, Inspected, Key, Loss, Project, Ref, Removed, Terminal, Worktree};
 
 fn round_trip<T>(frame: &T, wire: &Value)
 where
@@ -151,29 +151,31 @@ fn removing_a_worktree_says_what_was_shown_and_what_goes() {
     };
     let loss_wire = json!({"head": {"branch": "me/fix"}, "tip": "1111",
         "changes": ["src/lib.rs"], "ignored": ["target/"], "unmerged": 2, "madeHere": true});
+    let fix = WorktreeId("0193f1c2-7a3e-7c41-9b2d-5e8f0a1b2c3d".into());
     round_trip(
         &call(
             11,
             Request::InspectWorktree {
                 project: "/src/app".into(),
-                path: "/work/app/fix".into(),
+                worktree: fix.clone(),
             },
         ),
         &json!({"type": "call", "id": 11, "op": "worktrees.inspect", "project": "/src/app",
-            "path": "/work/app/fix"}),
+            "worktree": "0193f1c2-7a3e-7c41-9b2d-5e8f0a1b2c3d"}),
     );
     round_trip(
         &call(
             12,
             Request::RemoveWorktree {
                 project: "/src/app".into(),
-                path: "/work/app/fix".into(),
+                worktree: fix,
                 loss: loss.clone(),
                 delete_branch: true,
             },
         ),
         &json!({"type": "call", "id": 12, "op": "worktrees.remove", "project": "/src/app",
-            "path": "/work/app/fix", "loss": loss_wire, "deleteBranch": true}),
+            "worktree": "0193f1c2-7a3e-7c41-9b2d-5e8f0a1b2c3d", "loss": loss_wire,
+            "deleteBranch": true}),
     );
     round_trip(
         &Inspected {
@@ -243,23 +245,38 @@ fn server_frames_read_back_as_written() {
     );
     round_trip(
         &ServerFrame::Projects(Projects {
-            projects: vec![Project {
-                path: "/src/app".into(),
-                name: "app".into(),
-            }],
+            projects: vec![
+                Project {
+                    path: "/src/app".into(),
+                    key: Key::Remote {
+                        remote: "github.com/owner/app".into(),
+                    },
+                    name: "app".into(),
+                },
+                Project {
+                    path: "/src/notes.git".into(),
+                    key: Key::Minted { id: "1111".into() },
+                    name: "notes".into(),
+                },
+            ],
         }),
-        &json!({"type": "projects", "projects": [{"path": "/src/app", "name": "app"}]}),
+        &json!({"type": "projects", "projects": [
+            {"path": "/src/app", "key": {"kind": "remote", "remote": "github.com/owner/app"},
+                "name": "app"},
+            {"path": "/src/notes.git", "key": {"kind": "minted", "id": "1111"}, "name": "notes"}]}),
     );
     round_trip(
         &ServerFrame::Worktrees(Followed {
             project: "/src/app".into(),
             worktrees: vec![
                 Worktree {
+                    id: WorktreeId("1111".into()),
                     path: "/src/app".into(),
                     head: Head::Branch("main".into()),
                     main: true,
                 },
                 Worktree {
+                    id: WorktreeId("2222".into()),
                     path: "/work/app/a".into(),
                     head: Head::Detached("2222".into()),
                     main: false,
@@ -268,8 +285,8 @@ fn server_frames_read_back_as_written() {
             user: Some("me".into()),
         }),
         &json!({"type": "worktrees", "project": "/src/app", "worktrees": [
-            {"path": "/src/app", "head": {"branch": "main"}, "main": true},
-            {"path": "/work/app/a", "head": {"detached": "2222"}, "main": false}],
+            {"id": "1111", "path": "/src/app", "head": {"branch": "main"}, "main": true},
+            {"id": "2222", "path": "/work/app/a", "head": {"detached": "2222"}, "main": false}],
             "user": "me"}),
     );
 }

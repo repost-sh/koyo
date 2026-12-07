@@ -1,6 +1,7 @@
 //! The values the workspace service's operations take and give (`protocol::Request`), in
 //! their wire form: camelCase, a choice among kinds tagged by `kind`.
 
+use std::fmt;
 use std::path::PathBuf;
 
 use koyo_term_wire::Status;
@@ -10,13 +11,40 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub path: PathBuf,
-    /// Its folder's name, which its worktrees' folder is named after too.
+    /// What it's known by on every host that holds it.
+    pub key: Key,
+    /// What it's called, which its worktrees' folder is named after too: the last part of a
+    /// remote key's path; for a minted key, its folder's name less a bare repository's `.git`.
     pub name: String,
+}
+
+/// What a project is known by on every host that holds it (`docs/hosts.md` 3.1).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Key {
+    /// Its repository's remote, normalised: `github.com/owner/repo`.
+    Remote { remote: String },
+    /// The key the host minted for it, as its repository has no remote, or only one that names
+    /// a folder.
+    Minted { id: String },
+}
+
+/// A checkout's id: minted by the host's workspace service the first time it lists the
+/// checkout, and the same on every listing after, while git lists it (`docs/hosts.md` 3.2).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WorktreeId(pub String);
+
+impl fmt::Display for WorktreeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 /// A checkout of a project: its main checkout or a linked worktree.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Worktree {
+    pub id: WorktreeId,
     pub path: PathBuf,
     pub head: Head,
     /// The checkout the repository was cloned or initialized into, which git can't remove.

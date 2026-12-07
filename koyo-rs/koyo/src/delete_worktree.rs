@@ -62,13 +62,14 @@ fn ask(
         let inspected = inspecting.await;
         parent
             .update(cx, |_, window, cx| match inspected {
-                Ok(Inspected { loss, terminals }) => {
+                Ok((worktree, Inspected { loss, terminals })) => {
                     let terminals = terminals.iter().map(named).collect();
                     let dialog = DeleteWorktreeDialog {
                         delete_branch: loss.made_here && loss.unmerged == 0,
                         shell,
                         project,
                         path,
+                        worktree,
                         loss,
                         terminals,
                         parent,
@@ -89,6 +90,8 @@ pub(crate) struct DeleteWorktreeDialog {
     shell: WeakEntity<Shell>,
     project: WorktreeId,
     path: PathBuf,
+    /// The id the host lists the worktree with, which deleting it names.
+    worktree: koyo_workspace_control::WorktreeId,
     /// What the host said deleting loses, which is what deleting is held to.
     loss: Loss,
     /// The terminals that run in the worktree, which deleting stops, as the host named them.
@@ -187,7 +190,7 @@ impl DeleteWorktreeDialog {
         let deleting = delete(
             shell.clone(),
             project.clone(),
-            path.clone(),
+            self.worktree.clone(),
             loss,
             delete_branch,
             cx,

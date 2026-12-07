@@ -1,4 +1,4 @@
-use koyo_workspace_control::{Head, Ref, Start, Worktree};
+use koyo_workspace_control::{Head, Ref, Start};
 
 use crate::{Host, git, origin, until};
 
@@ -23,14 +23,9 @@ fn a_worktree_is_made_in_the_hosts_folder_on_a_new_branch_or_an_existing_one() {
             },
         )
         .unwrap();
-    assert_eq!(
-        fresh,
-        Worktree {
-            path: folder.join("app").join("fix-retries"),
-            head: Head::Branch("me/fix-retries".into()),
-            main: false,
-        }
-    );
+    assert_eq!(fresh.path, folder.join("app").join("fix-retries"));
+    assert_eq!(fresh.head, Head::Branch("me/fix-retries".into()));
+    assert!(!fresh.main);
     until(&notices, |followed| followed.worktrees.contains(&fresh));
 
     git(&app, &["branch", "feature", "main"]);
@@ -67,4 +62,44 @@ fn without_a_folder_set_new_worktrees_go_in_the_hosts_default() {
     let default = host.root.join("home").join("koyo").join("workspaces");
     assert_eq!(made.path, default.join("app").join("work"));
     assert_eq!(made.head, Head::Branch("work".into()));
+}
+
+#[test]
+fn new_worktrees_go_in_a_folder_named_after_the_project_not_after_its_repositorys_folder() {
+    let host = Host::new();
+    host.clone("app");
+    let bare = host.root.join("app.git");
+    let site = host.repo("site-checkout");
+    git(
+        &site,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.com/Team/Site.git",
+        ],
+    );
+    let folder = host.root.join("worktrees");
+    host.client.set_worktrees_dir(Some(&folder)).unwrap();
+    let main = || Start::NewBranch {
+        base: Ref::Local {
+            branch: "main".into(),
+        },
+        prefix: None,
+    };
+    for project in [&bare, &site] {
+        host.client.add_project(project).unwrap();
+    }
+    let made = host.client.create_worktree(&bare, "one", main()).unwrap();
+    assert_eq!(
+        made.path,
+        folder.join("app").join("one"),
+        "less the bare repository's .git"
+    );
+    let made = host.client.create_worktree(&site, "two", main()).unwrap();
+    assert_eq!(
+        made.path,
+        folder.join("site").join("two"),
+        "after its remote"
+    );
 }

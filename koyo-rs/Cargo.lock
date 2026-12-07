@@ -6092,6 +6092,7 @@ dependencies = [
  "parking_lot",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]

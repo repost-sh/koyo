@@ -35,6 +35,8 @@ notify = "8.2"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The keys and ids the host mints, which sort as they were made, as the agent host's ids.
+uuid = { version = "1", features = ["v7"] }
 
 [features]
 # The service served in a client's own process (`in_process`), for the app's tests and its

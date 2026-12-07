@@ -1,14 +1,18 @@
 //! The operations (`koyo_workspace_control::Request`), each as the app did it on its own
-//! machine: projects by their main checkouts, worktrees as git lists them, the GitHub user the
-//! person's own branches go under looked up once a run; removing a worktree in `removal`.
+//! machine: projects by their main checkouts, each known by the key its repository's remote
+//! gives it or the host minted (`Store::rekey`), read from git as it's added, as the service
+//! starts and as its worktrees are listed; worktrees as git lists them, each with the id the
+//! host gave it; the GitHub user the person's own branches go under looked up once a run;
+//! removing a worktree in `removal`.
 
 use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use koyo_git::{NewWorktree, Repo};
 use koyo_workspace_control::{
-    Added, Bases, Code, Created, Failure, Listing, Prefix, Request, Start,
+    Added, Bases, Code, Created, Failure, Listing, Prefix, Request, Start, Worktree,
 };
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -35,15 +39,30 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(release: String, host: Host, store: Store, terminals: Terminals) -> Arc<Service> {
-        Arc::new(Service {
+    /// The service of `store`, its projects' keys read from git again first, as their remotes
+    /// may have changed while no service ran; a project whose repository can't be read keeps
+    /// its key.
+    pub fn new(
+        release: String,
+        host: Host,
+        mut store: Store,
+        terminals: Terminals,
+    ) -> io::Result<Arc<Service>> {
+        let remotes: Vec<(PathBuf, Option<String>)> = (store.projects())
+            .filter_map(|(project, _)| {
+                let repo = Repo::open(project).ok()?;
+                Some((project.to_owned(), repo.remote_key()))
+            })
+            .collect();
+        store.rekey(remotes)?;
+        Ok(Arc::new(Service {
             release,
             host,
             store: Mutex::new(store),
             terminals,
             follows: Follows::default(),
             users: Mutex::default(),
-        })
+        }))
     }
 
     /// Carries out `request` for the connection `subscriber` writes to.
@@ -82,13 +101,15 @@ impl Service {
                 name,
                 start,
             } => output(&self.create(&project, name, start)?),
-            Request::InspectWorktree { project, path } => output(&self.inspect(&project, &path)?),
+            Request::InspectWorktree { project, worktree } => {
+                output(&self.inspect(&project, &worktree)?)
+            }
             Request::RemoveWorktree {
                 project,
-                path,
+                worktree,
                 loss,
                 delete_branch,
-            } => output(&self.remove(&project, &path, loss, delete_branch)?),
+            } => output(&self.remove(&project, &worktree, loss, delete_branch)?),
             Request::HostFacts => output(&self.host.facts(self.store.lock().worktrees_dir())),
             Request::SetWorktreesDir { dir } => {
                 if let Some(dir) = dir.as_deref().filter(|dir| !dir.is_absolute()) {
@@ -106,30 +127,69 @@ impl Service {
     /// `project`'s worktrees, and the GitHub user its own branches go under.
     pub fn list(&self, project: &Path) -> Result<Listing, Failure> {
         let repo = Repo::open(project).map_err(wire::git)?;
-        let worktrees = repo.worktrees().map_err(wire::git)?;
+        let user = self.user(&repo);
         Ok(Listing {
-            worktrees: worktrees.into_iter().map(wire::worktree).collect(),
-            user: self.user(&repo),
+            worktrees: self.identified(project, &repo)?,
+            user,
         })
     }
 
-    /// Adds the repository `path` is in, by its main checkout, once git listed its worktrees;
-    /// the projects' followers are sent the new list.
+    /// The checkouts of `project`, its repository `repo`, as git lists them now, each with its
+    /// id (`identify`), its remote read first, outside the store's lock.
+    fn identified(&self, project: &Path, repo: &Repo) -> Result<Vec<Worktree>, Failure> {
+        let remote = repo.remote_key();
+        self.identify(&mut self.store.lock(), project, repo, remote)
+    }
+
+    /// The checkouts of `project`, its repository `repo`, as git lists them now, each with its
+    /// id: listed and given their ids under the store's lock, which `store` is, so listings at
+    /// once take turns, and never mint two ids for one checkout nor take one from a checkout git
+    /// lists. The project is then known by the key `remote`, read from its remote just before,
+    /// gives it (`Store::rekey`), and the projects' followers are sent the new list if that
+    /// changed it.
+    fn identify(
+        &self,
+        store: &mut Store,
+        project: &Path,
+        repo: &Repo,
+        remote: Option<String>,
+    ) -> Result<Vec<Worktree>, Failure> {
+        let worktrees = repo.worktrees().map_err(wire::git)?;
+        let paths: Vec<&Path> = (worktrees.iter())
+            .map(|worktree| worktree.path.as_path())
+            .collect();
+        let ids = (store.identify(project, &paths))
+            .map_err(|error| stored(&error))?
+            .ok_or_else(|| not_listed(project))?;
+        if (store.rekey([(project, remote)])).map_err(|error| stored(&error))? {
+            self.follows.tell_projects(store);
+        }
+        Ok((worktrees.into_iter().zip(ids))
+            .map(|(worktree, id)| wire::worktree(worktree, id))
+            .collect())
+    }
+
+    /// Adds the repository `path` is in, by its main checkout, known by the key its remote gives
+    /// it, and lists its worktrees; the projects' followers are sent the new list.
     fn add_project(&self, path: &Path) -> Result<Added, Failure> {
         if !path.is_absolute() {
             return Err(not_absolute(path));
         }
         let repo = Repo::open(path).map_err(wire::git)?;
-        let worktrees = repo.worktrees().map_err(wire::git)?;
         let user = self.user(&repo);
+        let main = repo.path();
+        let remote = repo.remote_key();
         let mut store = self.store.lock();
-        if store.add(repo.path()).map_err(|error| stored(&error))? {
+        if (store.add(main, remote.clone())).map_err(|error| stored(&error))? {
             self.follows.tell_projects(&store);
         }
+        let worktrees = self.identify(&mut store, main, &repo, remote)?;
+        let key = store.key(main).ok_or_else(|| not_listed(main))?;
+        let project = wire::project(main, key);
         drop(store);
         Ok(Added {
-            project: wire::project(repo.path()),
-            worktrees: worktrees.into_iter().map(wire::worktree).collect(),
+            project,
+            worktrees,
             user,
         })
     }
@@ -148,23 +208,30 @@ impl Service {
         })
     }
 
-    /// Makes the worktree `name` of `project` in the host's worktrees folder, in the project's
-    /// own folder there, and has its followers sent the new list.
+    /// Makes the worktree `name` of `project` in the host's worktrees folder, in a folder there
+    /// named after the project, gives it its id, and has its followers sent the new list.
     fn create(&self, project: &Path, name: String, start: Start) -> Result<Created, Failure> {
         self.listed(project)?;
-        let root = self.store.lock().worktrees_dir().map(Path::to_owned);
-        let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
         let repo = Repo::open(project).map_err(wire::git)?;
+        let store = self.store.lock();
+        let key = store.key(project).ok_or_else(|| not_listed(project))?;
+        let folder = wire::name(project, key);
+        let root = store.worktrees_dir().map(Path::to_owned);
+        drop(store);
+        let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
         let worktree = repo
             .create_worktree(&NewWorktree {
                 name,
                 start: wire::start(start),
-                parent: root.join(wire::name(project)),
+                parent: root.join(folder),
             })
             .map_err(wire::git)?;
         self.follows.changed(project);
+        let id = (self.store.lock().id(project, &worktree.path))
+            .map_err(|error| stored(&error))?
+            .ok_or_else(|| not_listed(project))?;
         Ok(Created {
-            worktree: wire::worktree(worktree),
+            worktree: wire::worktree(worktree, id),
         })
     }
 
@@ -173,10 +240,7 @@ impl Service {
         if self.store.lock().has(project) {
             Ok(())
         } else {
-            Err(Failure::new(
-                Code::NotFound,
-                format!("{} isn't a project on this host.", project.display()),
-            ))
+            Err(not_listed(project))
         }
     }
 
@@ -200,6 +264,13 @@ fn output(value: &impl Serialize) -> Result<Value, Failure> {
         .map_err(|error| Failure::new(Code::Internal, format!("The answer doesn't write: {error}")))
 }
 
+fn not_listed(project: &Path) -> Failure {
+    Failure::new(
+        Code::NotFound,
+        format!("{} isn't a project on this host.", project.display()),
+    )
+}
+
 fn not_absolute(path: &Path) -> Failure {
     Failure::new(
         Code::Invalid,
@@ -207,7 +278,7 @@ fn not_absolute(path: &Path) -> Failure {
     )
 }
 
-fn stored(error: &std::io::Error) -> Failure {
+fn stored(error: &io::Error) -> Failure {
     Failure::new(
         Code::Internal,
         format!("The workspace service couldn't save it: {error}"),

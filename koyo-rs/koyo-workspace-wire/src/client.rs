@@ -29,7 +29,7 @@ use serde_json::Value;
 
 use crate::model::{
     Added, Bases, Created, Facts, Followed, Inspected, Listing, Loss, Prefix, Project, Projects,
-    Removed, Start, Worktree,
+    Removed, Start, Worktree, WorktreeId,
 };
 use crate::protocol::{
     ClientFrame, Failure, Hello, MAX_CLIENT_FRAME, MAX_SERVER_FRAME, Request, ServerFrame, Welcome,
@@ -230,27 +230,31 @@ impl Client {
         Ok(created.worktree)
     }
 
-    /// What removing the worktree at `path` of `project` would lose, and what runs in it.
-    pub fn inspect_worktree(&self, project: &Path, path: &Path) -> Result<Inspected, ClientError> {
+    /// What removing the worktree `worktree` of `project` would lose, and what runs in it.
+    pub fn inspect_worktree(
+        &self,
+        project: &Path,
+        worktree: &WorktreeId,
+    ) -> Result<Inspected, ClientError> {
         self.call(Request::InspectWorktree {
             project: project.to_owned(),
-            path: path.to_owned(),
+            worktree: worktree.clone(),
         })
     }
 
-    /// Stops what runs in the worktree at `path` of `project` and removes it, and its branch
+    /// Stops what runs in the worktree `worktree` of `project` and removes it, and its branch
     /// when `delete_branch`, as long as that loses no more than `loss`, what
     /// [`Client::inspect_worktree`] said.
     pub fn remove_worktree(
         &self,
         project: &Path,
-        path: &Path,
+        worktree: &WorktreeId,
         loss: Loss,
         delete_branch: bool,
     ) -> Result<Removed, ClientError> {
         self.call(Request::RemoveWorktree {
             project: project.to_owned(),
-            path: path.to_owned(),
+            worktree: worktree.clone(),
             loss,
             delete_branch,
         })

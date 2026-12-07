@@ -17,8 +17,8 @@ use koyo_app_control::frame;
 use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
 use koyo_workspace_control::{
     Added, Client, ClientFrame, Code, Connector, DAEMON_VERSION, Facts, Failure, Followed, Head,
-    Listing, OwnWorkspace, PROTOCOL, Project, Projects, Request, ServerFrame, Welcome, Worktree,
-    WorkspaceDir,
+    Key, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Request, ServerFrame, Welcome,
+    Worktree, WorktreeId, WorkspaceDir,
 };
 use koyo_gateway_control::DeviceId;
 use serde_json::Value;
@@ -72,22 +72,31 @@ pub(crate) fn served_member(key: DeviceId, name: &str) -> Member {
     }
 }
 
+/// The checkout at `path`, its id its folder's, as the stand-in names it.
+pub(crate) fn checkout(path: &Path, head: Head, main: bool) -> Worktree {
+    Worktree {
+        id: WorktreeId(path.display().to_string()),
+        path: path.to_owned(),
+        head,
+        main,
+    }
+}
+
 /// The main checkout at `path`, on `main`.
 pub(crate) fn main_checkout(path: &Path) -> Worktree {
-    Worktree {
-        path: path.to_owned(),
-        head: Head::Branch("main".into()),
-        main: true,
-    }
+    checkout(path, Head::Branch("main".into()), true)
 }
 
 fn json(value: impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
 
+/// The project whose main checkout is `path`, its key minted from its folder, as the stand-in
+/// names it.
 fn project(path: &Path) -> Project {
     Project {
         path: path.to_owned(),
+        key: Key::Minted { id: path.display().to_string() },
         name: crate::model::project_name(path).to_string(),
     }
 }

@@ -15,8 +15,8 @@ pub mod protocol;
 
 pub use client::{Client, ClientError, Connector, Notice};
 pub use model::{
-    Added, Bases, Created, Facts, Followed, Head, Inspected, Listing, Loss, Prefix, Project,
-    Projects, Ref, Removed, Start, Terminal, Worktree,
+    Added, Bases, Created, Facts, Followed, Head, Inspected, Key, Listing, Loss, Prefix, Project,
+    Projects, Ref, Removed, Start, Terminal, Worktree, WorktreeId,
 };
 pub use protocol::{
     ClientFrame, Code, DAEMON_VERSION, Failure, Hello, PROTOCOL, Request, ServerFrame, Welcome,
