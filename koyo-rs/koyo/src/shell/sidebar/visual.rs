@@ -159,11 +159,15 @@ fn draw() -> Result<Vec<String>> {
         });
     });
     let root = checkout()?;
+    let url = koyo_git::remote_url(&root).ok().flatten();
+    let key = (url.and_then(|url| koyo_git::remote_key(&url)))
+        .map(|remote| crate::place::Key::Remote { remote });
     let fetched = drawn.until(Duration::from_secs(20), |drawn| {
-        Ok(drawn
-            .cx
-            .update(|cx| crate::shell::switcher::avatar::picture(&root, cx))
-            .is_some())
+        let picture = |cx: &mut gpui_kit::App| {
+            let key = key.as_ref()?;
+            crate::shell::switcher::avatar::picture(key, cx)
+        };
+        Ok(drawn.cx.update(picture).is_some())
     });
     said.push(match fetched {
         Ok(()) => "the project's avatar came from its git host".into(),

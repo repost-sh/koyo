@@ -62,19 +62,23 @@ fn restored(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContex
     cx.read(|cx| shell.read(cx).terminals.restored(host, root))
 }
 
+/// The member's checkout is a folder of its own: the stand-in names a checkout by its folder
+/// alone, and one id two hosts list is one worktree, on the host that listed it last.
 #[gpui_kit::test]
 fn one_terminal_handle_on_two_hosts_is_two_tabs(cx: &mut TestAppContext) {
     let root = repo("hosts-one-handle", &[("README.md", "hi\n")]);
+    let theirs = repo("hosts-one-handle-theirs", &[("README.md", "hi\n")]);
     let (_, shell) = shell_with(&[&root], cx);
-    let member = on_a_member(&shell, &root, cx);
-    let listed = || vec![terminal_listed("term_same", "zsh", &root)];
+    let member = on_a_member(&shell, &theirs, cx);
     shell.update(cx, |shell, cx| {
-        shell.take_terminals(HostId::This, std::slice::from_ref(&root), listed(), cx);
-        shell.take_terminals(member, std::slice::from_ref(&root), listed(), cx);
+        let here = vec![terminal_listed("term_same", "zsh", &root)];
+        shell.take_terminals(HostId::This, std::slice::from_ref(&root), here, cx);
+        let there = vec![terminal_listed("term_same", "zsh", &theirs)];
+        shell.take_terminals(member, std::slice::from_ref(&theirs), there, cx);
     });
 
     assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["zsh"]);
-    assert_eq!(tabs_on(&shell, member, &root, cx), ["zsh"]);
+    assert_eq!(tabs_on(&shell, member, &theirs, cx), ["zsh"]);
     shell.read_with(cx, |shell, _| {
         let handle = Handle("term_same".into());
         let here = shell.terminals.tab_of(HostId::This, &handle);

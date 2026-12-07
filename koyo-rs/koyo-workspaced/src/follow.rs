@@ -4,7 +4,9 @@
 //! worktrees have one watch, shared by every connection that follows it, on the folders whose
 //! changes can change its list (`Repo::metadata_dirs`). A burst of changes there is let settle,
 //! the worktrees listed again, and the list sent to every follower when it differs from the one
-//! sent last. A watch ends when its last follower's connection does, or the project is removed.
+//! sent last; when the repository's `config` was among them, the project's key is read again
+//! first (`Service::rekey`). A watch ends when its last follower's connection does, or the
+//! project is removed.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -57,8 +59,9 @@ struct Watch {
 
 /// What wakes a watch's thread.
 enum Wake {
-    /// Something changed in the project's git folders.
-    Changed,
+    /// Something changed in the project's git folders: the repository's `config` too, when
+    /// `config`.
+    Changed { config: bool },
     /// The service changed the list itself: list again now.
     Look,
     /// The watch ended.
@@ -207,24 +210,29 @@ impl Following {
             match self.woken.recv() {
                 Ok(Wake::Stop) | Err(_) => return,
                 Ok(Wake::Look) => {}
-                Ok(Wake::Changed) => {
-                    if self.settle() {
-                        return;
-                    }
-                }
+                Ok(Wake::Changed { config }) => match self.settle(config) {
+                    Some(true) => self.service.rekey(&self.project),
+                    Some(false) => {}
+                    None => return,
+                },
             }
             self.look();
         }
     }
 
-    /// Waits for a burst of changes to end; whether the watch was ended meanwhile.
-    fn settle(&self) -> bool {
+    /// Waits for a burst of changes to end, the first of which changed the repository's
+    /// `config` when `config`: whether any did, or `None` when the watch was ended meanwhile.
+    fn settle(&self, mut config: bool) -> Option<bool> {
         let until = Instant::now() + MOST_SETTLE;
         loop {
             match self.woken.recv_timeout(SETTLE) {
-                Ok(Wake::Stop) | Err(RecvTimeoutError::Disconnected) => return true,
-                Ok(Wake::Changed | Wake::Look) if Instant::now() < until => {}
-                Ok(Wake::Changed | Wake::Look) | Err(RecvTimeoutError::Timeout) => return false,
+                Ok(Wake::Stop) | Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) => return Some(config),
+                Ok(Wake::Changed { config: changed }) => config |= changed,
+                Ok(Wake::Look) => {}
+            }
+            if Instant::now() >= until {
+                return Some(config);
             }
         }
     }
@@ -282,13 +290,21 @@ struct Armed {
 }
 
 impl Armed {
-    /// Watches `project`'s git folders, waking `wake` on each change there. Reads only, which
-    /// listing does itself, change nothing and wake nothing.
+    /// Watches `project`'s git folders, waking `wake` on each change there, and saying whether
+    /// it was to the repository's `config`, in the first of them; a change the watcher couldn't
+    /// say may have been. Reads only, which listing does itself, change nothing and wake
+    /// nothing.
     fn new(project: &Path, wake: Sender<Wake>) -> Result<Armed, Failure> {
+        let dirs =
+            (Repo::open(project).and_then(|repo| repo.metadata_dirs())).map_err(wire::git)?;
+        let config = dirs.first().map(|common| common.join("config"));
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let reading = matches!(&event, Ok(event) if matches!(event.kind, EventKind::Access(_)));
             if !reading {
-                let _ = wake.send(Wake::Changed);
+                let config = event.map_or(true, |event| {
+                    (event.paths.iter()).any(|path| Some(path) == config.as_ref())
+                });
+                let _ = wake.send(Wake::Changed { config });
             }
         })
         .map_err(|error| {
@@ -297,8 +313,6 @@ impl Armed {
                 format!("Couldn't follow {}: {error}", project.display()),
             )
         })?;
-        let dirs =
-            (Repo::open(project).and_then(|repo| repo.metadata_dirs())).map_err(wire::git)?;
         let mut armed = Armed {
             watcher,
             dirs: Vec::new(),

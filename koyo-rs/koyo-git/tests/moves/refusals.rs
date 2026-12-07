@@ -1,6 +1,8 @@
 //! What stops a move (`docs/hosts.md` 4.6), each refusal changing nothing, and a first arrival
 //! undone.
 
+use koyo_git::Operation;
+
 use super::*;
 
 #[test]
@@ -14,9 +16,9 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
     git_stopping(app, &["merge", "other"]);
     let buildbox = merging.buildbox();
     let refusal = refused(&[&merging.mini, &buildbox], || {
-        merging.mini.snapshot(app, "main", "m1")
+        merging.mini.snapshot(app, "m1")
     });
-    assert_eq!(refusal, "Finish the merge in main first.");
+    assert_eq!(refusal, Refusal::UnderWay(Operation::Merge));
 
     let with_submodule = Hosts::new();
     let app = with_submodule.mini.path();
@@ -26,9 +28,9 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
     git(app, &["commit", "--quiet", "-m", "lib"]);
     let buildbox = with_submodule.buildbox();
     let refusal = refused(&[&with_submodule.mini, &buildbox], || {
-        with_submodule.mini.snapshot(app, "main", "m1")
+        with_submodule.mini.snapshot(app, "m1")
     });
-    assert_eq!(refusal, "Koyo can't move a worktree with submodules yet.");
+    assert_eq!(refusal, Refusal::Submodules);
 
     let with_lfs = Hosts::new();
     let app = with_lfs.mini.path();
@@ -40,19 +42,16 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
     commit_file(app, "asset.bin", "large\n");
     let buildbox = with_lfs.buildbox();
     let refusal = refused(&[&with_lfs.mini, &buildbox], || {
-        with_lfs.mini.snapshot(app, "main", "m1")
+        with_lfs.mini.snapshot(app, "m1")
     });
-    assert_eq!(
-        refusal,
-        "Koyo can't move a worktree with Git LFS files yet."
-    );
+    assert_eq!(refusal, Refusal::LfsFiles);
 }
 
 #[test]
 fn a_branch_ahead_or_open_at_the_destination_is_refused_and_changes_nothing() {
     let hosts = Hosts::new();
     let buildbox = hosts.buildbox();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
     hosts.send(&hosts.mini, &buildbox, "m1");
     let there = buildbox.path();
     let tip_tree = format!("{}^{{tree}}", snapshot.tip);
@@ -66,12 +65,9 @@ fn a_branch_ahead_or_open_at_the_destination_is_refused_and_changes_nothing() {
     ];
     let ahead = git(there, &only_there);
     git(there, &["update-ref", "refs/heads/fix-login", ahead.trim()]);
-    let arrive = || buildbox.arrive(&snapshot, BRANCH, &hosts.arriving(), BUILDBOX, MINI);
+    let arrive = || buildbox.arrive(&snapshot, BRANCH, &hosts.arriving());
     let refusal = refused(&[&hosts.mini, &buildbox], arrive);
-    assert_eq!(
-        refusal,
-        "buildbox has commits on fix-login that mini doesn't."
-    );
+    assert_eq!(refusal, Refusal::BranchAhead);
 
     let behind = commit(there, &format!("{}^", snapshot.tip));
     git(there, &["update-ref", "refs/heads/fix-login", &behind]);
@@ -87,14 +83,14 @@ fn a_branch_ahead_or_open_at_the_destination_is_refused_and_changes_nothing() {
         ],
     );
     let refusal = refused(&[&hosts.mini, &buildbox], arrive);
-    assert_eq!(refusal, "buildbox has fix-login open in another worktree.");
+    assert_eq!(refusal, Refusal::BranchOpen);
 }
 
 #[test]
 fn undoing_an_arrival_takes_its_worktree_away_and_puts_its_branch_back() {
     let hosts = Hosts::new();
     let buildbox = hosts.buildbox();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
     hosts.send(&hosts.mini, &buildbox, "m1");
     let there = buildbox.path();
     let behind = commit(there, &format!("{}^", snapshot.tip));
@@ -106,7 +102,7 @@ fn undoing_an_arrival_takes_its_worktree_away_and_puts_its_branch_back() {
         }
         let before = seen(&buildbox);
         let arrival = buildbox
-            .arrive(&snapshot, BRANCH, &hosts.arriving(), BUILDBOX, MINI)
+            .arrive(&snapshot, BRANCH, &hosts.arriving())
             .unwrap();
         assert_eq!(arrival.branch_was, was);
         assert_eq!(commit(there, "refs/heads/fix-login"), snapshot.tip);

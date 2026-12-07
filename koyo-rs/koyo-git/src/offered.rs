@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use crate::command::{Git, Result};
-use crate::remove::parse_status;
+use crate::command::Result;
+use crate::remove::status;
 
 /// The largest file offered: 1 MB.
 const LARGEST: u64 = 1024 * 1024;
@@ -24,11 +24,7 @@ pub struct OfferedFile {
 /// those named `.env`, `.env.` and more, `.envrc` or `.dev.vars`, at any depth outside folders
 /// that are ignored themselves, each at most 1 MB, and the first 200 of them by path.
 pub fn offered_files(worktree: &Path) -> Result<Vec<OfferedFile>> {
-    let status = Git::without_hooks(worktree)
-        .args(["status", "--porcelain", "-z", "--untracked-files=all"])
-        .arg("--ignored=matching")
-        .read()?;
-    let (_, ignored) = parse_status(&status);
+    let (_, ignored) = status(worktree)?;
     Ok(ignored
         .into_iter()
         .filter(|path| offered_name(path))

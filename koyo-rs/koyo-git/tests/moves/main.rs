@@ -26,11 +26,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::git;
-use koyo_git::{Arrival, Repo};
+use koyo_git::{Arrival, MoveError, Refusal, Repo};
 
 const BRANCH: &str = "fix-login";
-const MINI: &str = "mini";
-const BUILDBOX: &str = "buildbox";
 /// Where mini's repository fetches from: a forge that's never reached.
 const ORIGIN: &str = "https://example.com/team/app.git";
 /// mini's worktree's status, every kind of change in it.
@@ -113,7 +111,7 @@ impl Hosts {
     /// buildbox's repository, with no checkout, made as a first arrival makes it.
     fn buildbox(&self) -> Repo {
         let folder = self.root.0.join("buildbox/repos/app.git");
-        Repo::init_bare(&folder, self.mini.remote_url().as_deref()).unwrap()
+        Repo::init_bare(&folder, self.mini.remote_url().unwrap().as_deref()).unwrap()
     }
 
     /// Where the worktree arrives on buildbox.
@@ -162,11 +160,9 @@ impl Hosts {
     /// parked as `w1`; the move's refs removed on both once it has turned over.
     fn move_to_buildbox(&self) -> (Repo, Arrival) {
         let buildbox = self.buildbox();
-        let sent = self.mini.snapshot(&self.worktree, BRANCH, "m1").unwrap();
+        let sent = self.mini.snapshot(&self.worktree, "m1").unwrap();
         self.send(&self.mini, &buildbox, "m1");
-        let arrival = buildbox
-            .arrive(&sent, BRANCH, &self.arriving(), BUILDBOX, MINI)
-            .unwrap();
+        let arrival = buildbox.arrive(&sent, BRANCH, &self.arriving()).unwrap();
         self.mini.park("w1", &sent).unwrap();
         self.mini.forget_move("m1").unwrap();
         buildbox.forget_move("m1").unwrap();
@@ -270,21 +266,24 @@ fn seen(repo: &Repo) -> Seen {
 }
 
 /// Runs `attempt`, which must be refused, and checks that `repos` are as they were. Returns
-/// what the refusal says.
+/// what refused it.
 fn refused<T: std::fmt::Debug>(
     repos: &[&Repo],
-    attempt: impl FnOnce() -> koyo_git::Result<T>,
-) -> String {
+    attempt: impl FnOnce() -> Result<T, MoveError>,
+) -> Refusal {
     let before: Vec<Seen> = repos.iter().map(|repo| seen(repo)).collect();
-    let error = attempt().unwrap_err();
+    let refusal = match attempt().unwrap_err() {
+        MoveError::Refused(refusal) => refusal,
+        MoveError::Failed(error) => panic!("failed rather than refused: {error}"),
+    };
     for (repo, before) in repos.iter().zip(before) {
         assert!(
             seen(repo) == before,
-            "{} changed though {error} was refused",
+            "{} changed though it was refused: {refusal:?}",
             repo.path().display()
         );
     }
-    error.message
+    refusal
 }
 
 /// `git status` in `dir`, as `git status --porcelain=v1 -uall` prints it.

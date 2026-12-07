@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::blocking::in_test;
-use crate::place::{HostId, Seat};
 use crate::test_support::scratch;
 
 /// What the app kept of the host's settings is in the service's store before the service first
@@ -31,25 +30,17 @@ fn what_the_app_kept_is_in_the_store_before_the_service_first_starts() {
     assert_eq!(carried, [PathBuf::from("/src/app"), PathBuf::from("/src/site")]);
     assert!(own.connect().is_err(), "no program runs as the service here");
     let (projects, kept) = found.lock().unwrap().take().expect("the service was started");
-    assert_eq!(projects, Some(json!({ "projects": ["/src/app", "/src/site"] })));
+    let projects = projects.expect("the store was written");
+    let written = projects["projects"].as_array().expect("a list of projects");
+    let paths: Vec<&str> = written.iter().filter_map(|p| p["path"].as_str()).collect();
+    assert_eq!(paths, ["/src/app", "/src/site"], "in the order the app kept them");
+    assert!(
+        written.iter().all(|p| p["key"]["kind"] == "minted"),
+        "each with a key of its own until the service reads its remote: {projects}"
+    );
     assert_eq!(kept, Some(json!({ "worktreesDir": "/work" })));
 
     let never = || Command::new("/nonexistent/koyo");
     let again = in_test(|may| own_service(own.dir().clone(), Some(&settings), never, may));
     assert!(again.1.is_empty(), "once: the store keeps the host's own now");
-}
-
-/// A host not heard from yet keeps every project where the window keeps it; once heard, only
-/// those it lists.
-#[test]
-fn a_host_not_heard_from_keeps_its_projects() {
-    let (app, site) = (Seat::here("/src/app"), Seat::here("/src/site"));
-    let mut heard = Heard::default();
-    heard.kept((&app.stand_in_key(), "app"), [HostId::This]);
-    heard.kept((&site.stand_in_key(), "site"), [HostId::This]);
-    assert!(heard.keeps(&app.stand_in_key()) && heard.keeps(&site.stand_in_key()));
-    heard.hear(HostId::This, &[app.stand_in_project()]);
-    assert!(heard.keeps(&app.stand_in_key()));
-    assert!(!heard.keeps(&site.stand_in_key()));
-    assert_eq!(heard.projects(), [app.stand_in_key()]);
 }

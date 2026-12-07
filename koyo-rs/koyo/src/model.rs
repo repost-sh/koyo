@@ -261,11 +261,12 @@ impl Workspace {
         }
     }
 
-    /// Takes what `host` now reports as the worktrees of `project`, each by its id, the other
-    /// hosts' left as they are: every host's in `order` by their ids, those it doesn't name
-    /// after them, a host's after the hosts before it in git's order (`docs/sidebar.md` 5).
-    /// Worktrees it still has keep their tabs, and the selected one stays selected; if it went
-    /// away, a main checkout is selected.
+    /// Takes what `host` now reports as the worktrees of `project`, each by its id: one the
+    /// window has on another host is on `host` now, with its tabs; of those `host` had, the ones
+    /// it no longer lists go; the other hosts' stay as they are. Every host's are in `order` by
+    /// their ids, those it doesn't name after them, a host's after the hosts before it in git's
+    /// order (`docs/sidebar.md` 5). Worktrees it still has keep their tabs, and the selected one
+    /// stays selected; if it went away, a main checkout is selected.
     pub fn set_worktrees(
         &mut self,
         (project, host): (usize, HostId),
@@ -274,17 +275,15 @@ impl Workspace {
     ) {
         let project = &mut self.projects[project];
         let selected = project.branch().map(|unit| unit.id.clone());
-        let (mut previous, others): (Vec<BranchUnit>, Vec<BranchUnit>) =
-            std::mem::take(&mut project.branches)
-                .into_iter()
-                .partition(|unit| unit.host == host);
-        let listed = worktrees.into_iter().map(|(id, worktree)| {
-            match previous.iter().position(|unit| unit.id == id) {
-                Some(index) => previous.swap_remove(index).reported(worktree),
+        let mut previous = std::mem::take(&mut project.branches);
+        let listed: Vec<BranchUnit> = (worktrees.into_iter())
+            .map(|(id, worktree)| match previous.iter().position(|unit| unit.id == id) {
+                Some(at) => previous.remove(at).reported(host, worktree),
                 None => BranchUnit::new(id, host, worktree),
-            }
-        });
-        let mut branches: Vec<BranchUnit> = others.into_iter().chain(listed).collect();
+            })
+            .collect();
+        let others = previous.into_iter().filter(|unit| unit.host != host);
+        let mut branches: Vec<BranchUnit> = others.chain(listed).collect();
         branches.sort_by_key(|unit| unit.host);
         if !order.is_empty() {
             branches.sort_by_cached_key(|unit| {

@@ -181,9 +181,6 @@ impl ChatTabs {
             if self.by_host.contains_key(&host) {
                 continue;
             }
-            if let HostId::Member(key) = host {
-                super::drafts::follow_member(key, cx);
-            }
             let chats = cx.new(|cx| Chats::of(host, cx));
             self.by_host.insert(host, followed(host, chats, cx));
         }

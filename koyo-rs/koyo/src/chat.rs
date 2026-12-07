@@ -156,11 +156,16 @@ pub struct Chats {
 
 impl EventEmitter<ChatsEvent> for Chats {}
 
-/// What's bound for the chats, and what's kept of them.
-pub fn init(cx: &mut App, may: crate::blocking::Blocking<'_>) {
+/// What's bound for the chats, and what's kept of them, carried over with what `naming` names if
+/// it's kept as the builds before kept it.
+pub fn init(
+    cx: &mut App,
+    naming: &crate::place::before::Naming<'_>,
+    may: crate::blocking::Blocking<'_>,
+) {
     asks::bind_keys(cx);
     composer::bind_keys(cx);
-    drafts::init(cx, may);
+    drafts::init(cx, naming, may);
     host::init(cx, may);
     queued::bind_keys(cx);
     subagent_bar::bind_keys(cx);
@@ -408,7 +413,7 @@ impl Chats {
                     self.summaries.remove(&removed.thread_id);
                     shown = true;
                     self.threads.remove(&removed.thread_id);
-                    drafts::thread_removed(self.on, &removed.thread_id, cx);
+                    drafts::thread_removed(&removed.thread_id, cx);
                     cx.emit(ChatsEvent::Removed(removed.thread_id));
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),

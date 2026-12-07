@@ -2,8 +2,6 @@
 //! repository has a remote: the remote, normalised so each form of one repository's address
 //! gives the same key. A project whose repository has none is known by a key its host mints.
 
-use crate::Repo;
-
 /// The key a remote at `url` gives its repository: the host and path the URL names, lower-case,
 /// with no user, password or port, and no trailing `/` or `.git`, as `github.com/owner/repo`.
 /// None when it names a folder, by its path or by `file://`, or isn't an address git reaches by
@@ -50,14 +48,6 @@ fn host(authority: &str) -> &str {
             .split_once(']')
             .map_or(bracketed, |(host, _)| host),
         None => host.split_once(':').map_or(host, |(host, _)| host),
-    }
-}
-
-impl Repo {
-    /// The key its remote (`default_remote`) gives it (`remote_key`); none with no remote, or
-    /// one that names a folder.
-    pub fn remote_key(&self) -> Option<String> {
-        self.remote_url().as_deref().and_then(remote_key)
     }
 }
 

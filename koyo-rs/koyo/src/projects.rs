@@ -473,14 +473,14 @@ impl Shell {
         })
     }
 
-    /// Saves the window's projects into the spaces: a new one joins the space shown, one no host
-    /// holds any longer leaves its space, and each space's are in the order the window lists
-    /// them, which the sidebar shows them in next time.
+    /// Saves the window's projects into the spaces: a new one joins the space shown, one the
+    /// window no longer holds leaves its space, and each space's are in the order the window
+    /// lists them, which the sidebar shows them in next time.
     pub(crate) fn save_projects(&mut self, cx: &mut Context<Self>) {
         let listed = self.workspace_projects();
-        let heard = workspace_service::heard(cx);
+        self.tell_projects(cx);
         settings::update(cx, |settings| {
-            settings.reconcile_spaces(&listed, &heard);
+            settings.reconcile_spaces(&listed);
             settings.order_spaces(&listed);
         });
     }

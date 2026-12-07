@@ -8,9 +8,14 @@ use gpui_kit::TestAppContext;
 use koyo_app_control::{ErrorCode, Scope};
 use serde_json::json;
 
+use koyo_gateway_control::DeviceId;
+
 use super::{allow, call, controlled, external, op, path_of, read_shell, send, taken, terminal};
+use crate::hosts::{self, Host, Hosts};
 use crate::model::PaneKind;
-use crate::test_support::{repo, select, write};
+use crate::place::HostId;
+use crate::test_support::{repo, scratch, select, write};
+use crate::workspace_service::stand_in::{served_member, until};
 
 /// The local branches of the repository at `root`.
 fn branches(root: &std::path::Path) -> Vec<String> {
@@ -153,4 +158,47 @@ fn a_worktree_is_deleted_once_the_person_confirms(cx: &mut TestAppContext) {
         listed["projects"][0]["worktrees"].as_array().unwrap().len(),
         1
     );
+}
+
+/// A project only another host holds is named by the path app control lists it by, and its
+/// branches, a new worktree and a deletion go through that host's service.
+#[gpui_kit::test]
+fn another_hosts_project_is_worked_on_through_its_host(cx: &mut TestAppContext) {
+    let root = repo("control-worktree-member", &[("README.md", "hi\n")]);
+    let rig = controlled("control-worktree-member", &[], cx);
+    let key = DeviceId::from_bytes([5; 32]);
+    let member = HostId::Member(key);
+    cx.update(|cx| hosts::set_members(cx, vec![served_member(key, "control-worktree-member")]));
+    let service = cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::workspace).cloned());
+    let worktrees = scratch("control-worktree-member-worktrees");
+    service.unwrap().set_worktrees_dir(Some(&worktrees)).unwrap();
+    let adding = rig.shell.update(cx, |shell, cx| shell.add_project_at(member, root.clone(), true, cx));
+    adding.detach();
+    let held = |cx: &mut TestAppContext| {
+        read_shell(&rig, cx, |shell, _| {
+            let units = shell.workspace.projects.iter().flat_map(|project| &project.branches);
+            units.filter(|unit| unit.host == member).count()
+        })
+    };
+    until(cx, "the member lists its project", |cx| held(cx) == 1);
+    let agent = terminal("term_1");
+    let listed = call(&agent, "project_list", json!({}), cx).unwrap();
+    assert_eq!(listed["projects"][0]["path"], json!(root));
+    let selected = call(&agent, "project_select", json!({ "project": root }), cx).unwrap();
+    assert_eq!(selected["project"]["path"], json!(root), "named by the path it's listed by");
+    let branches = call(&agent, "worktree_branches", json!({ "project": root }), cx).unwrap();
+    assert_eq!(branches["defaultBase"], json!("main"));
+    let made = json!({ "project": root, "name": "away", "select": false });
+    let created = call(&agent, "worktree_create", made, cx).unwrap();
+    let path = path_of(&created["worktree"]["path"]);
+    assert_eq!(path, worktrees.join(root.file_name().unwrap()).join("away"), "the member made it");
+    until(cx, "the member lists the new worktree", |cx| held(cx) == 2);
+    allow("Deleter", &Scope::ALL, cx);
+    let deleting = send(&external("Deleter"), None, op("worktree_delete", json!({ "worktree": "away" })), cx);
+    until(cx, "the person is asked", |cx| cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Delete");
+    until(cx, "deleted", |_| deleting.lock().unwrap().is_some());
+    let deleted = taken(&deleting).unwrap().unwrap();
+    assert_eq!(deleted["deleted"], json!(path));
+    assert!(!path.exists(), "the member deleted it");
 }

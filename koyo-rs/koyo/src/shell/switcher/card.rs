@@ -81,9 +81,7 @@ impl Card {
         let project = match visited.spot {
             Spot::Checkout(project, ..) if Some(project) != workspace.active_project() => {
                 workspace.projects.get(project).map(|project| Badge {
-                    picture: (project.here())
-                        .and_then(|seat| avatar::picture(&seat.path, cx))
-                        .map(Arc::from),
+                    picture: avatar::picture(&project.key, cx).map(Arc::from),
                     initials: project.initials(),
                 })
             }

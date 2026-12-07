@@ -84,25 +84,26 @@ use gpui_kit::{
 };
 
 use blocking::Blocking;
+use place::before::Naming;
 use shell::sidebar::foot::{NewCommand, NewCommands};
 
-/// What the app sets up before its first window, the visual check's included. The workspace
-/// service is found first, so the kept files are carried over with what it names
-/// their projects and worktrees before the settings, or anything else, read them
-/// (`shell::carry_over`).
-fn init(cx: &mut App, may: Blocking<'_>) {
+/// What the app sets up before its first window, the visual check's included. This machine's
+/// workspace service is found first, so each kept file the builds before kept by host and path
+/// is carried over with what it names their projects and worktrees as its module reads it
+/// (`place::before`): what names them, for the window's file still to be read.
+fn init<'a>(cx: &mut App, may: Blocking<'a>) -> Naming<'a> {
     gpui_kit::init(cx);
     let settings_file = settings::file_path();
     let workspace = workspace_service::init(settings_file.as_deref(), cx, may);
-    shell::carry_over::carry(settings_file.as_deref(), workspace.as_ref(), cx, may);
-    settings::init(cx, may);
+    let naming = workspace_service::naming(workspace.as_ref(), may);
+    settings::init(cx, &naming, may);
     updates::init(cx, may);
     settings_view::init(cx);
     remote_access::init(cx);
     key_repeat::init(cx);
     theme::init(cx);
     shell::init(cx);
-    history::init(cx, may);
+    history::init(cx, &naming, may);
     launcher::init(cx);
     quitting::init(cx);
     agent_desktop::init(cx);
@@ -110,14 +111,14 @@ fn init(cx: &mut App, may: Blocking<'_>) {
     agent_desktop::bind_keys(cx);
     devices::init(cx);
     devices::bind_keys(cx);
-    browser::init(cx, may);
+    browser::init(cx, &naming, may);
     right_panel::init(cx);
     files::init(cx);
     viewer::init(cx);
     navigation::bind_keys(cx);
     shell::spaces::bind_keys(cx);
     go_to_file::init(cx);
-    chat::init(cx, may);
+    chat::init(cx, &naming, may);
     chat_backdrop::init(cx);
     symbols::init(cx);
     koyo_term::init(cx);
@@ -135,6 +136,7 @@ fn init(cx: &mut App, may: Blocking<'_>) {
     native::init();
     keyboard::init(cx);
     edit_menu::init(cx);
+    naming
 }
 
 /// Opens the window again, as the Dock, a quit asked over it or a control client does, with
@@ -472,12 +474,12 @@ fn main() -> ExitCode {
 /// handed it, the one it was started for among them.
 fn launch(links: links::Links, cx: &mut App) {
     blocking::at_launch("the launch", |may| {
-        init(cx, may);
+        let naming = init(cx, may);
         cx.on_action(|_: &updates::CheckForUpdates, cx| cx.defer(check_for_updates));
         language::init(cx);
         shell::sidebar::foot::follow_hosts_in_bar(bar, cx);
         control::start(cx);
-        let kept = shell::KeptWindow::read(may);
+        let kept = shell::KeptWindow::read(&naming, may);
         history::read_icons(&kept.addresses(), may, cx);
         #[expect(clippy::expect_used, reason = "with no window there's no app to run")]
         open_main_window(cx, kept).expect("failed to open window");

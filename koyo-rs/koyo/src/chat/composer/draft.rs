@@ -7,14 +7,12 @@ use koyo_agent::protocol::model::{Attachment, Prompt};
 
 use super::ChatComposer;
 use crate::chat::drafts::{self, Draft, DraftOf};
-use crate::place::HostId;
 
 impl ChatComposer {
     /// Takes up its chat's draft, and shows what's in it.
     pub(super) fn bring_back_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chat = (self.thread_id(cx))
+        let of = (self.thread_id(cx))
             .map_or_else(|| DraftOf::NewChatOf(self.worktree.clone()), DraftOf::Thread);
-        let of = (self.host(cx), chat);
         let Some(draft) = drafts::take_up(&of, cx) else {
             return;
         };
@@ -96,15 +94,10 @@ impl ChatComposer {
         if let Some(new_chat) = self.draft.take() {
             drafts::give_up(&new_chat, cx);
         }
-        let of = (self.host(cx), DraftOf::Thread(id.clone()));
+        let of = DraftOf::Thread(id.clone());
         self.draft = drafts::take_up(&of, cx).map(|_| of);
         self.draft_written = None;
         self.keep_draft(cx);
-    }
-
-    /// The host its chat is of, whose drafts its draft is among.
-    fn host(&self, cx: &App) -> HostId {
-        self.chats.read(cx).host()
     }
 
     /// It's closing. Its draft names what's attached, for when the chat next opens; without one,

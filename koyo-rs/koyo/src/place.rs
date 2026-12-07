@@ -50,9 +50,11 @@ impl From<HostId> for Option<DeviceId> {
 }
 
 /// Where a worktree is: its host, and its folder there. The same folder on two hosts is two
-/// seats. A worktree is never named by it, only found by it (`WorktreeId`).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// seats. A worktree is never named by it, only found by it (`WorktreeId`). Written as its
+/// folder and, unless it's this machine, its host.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Seat {
+    #[serde(default, skip_serializing_if = "HostId::is_this")]
     pub host: HostId,
     pub path: PathBuf,
 }
@@ -101,10 +103,7 @@ impl Seat {
 
     /// What its host would call the project whose main checkout this is: its folder's name.
     pub fn stand_in_project_name(&self) -> String {
-        self.path.file_name().map_or_else(
-            || self.path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        )
+        koyo_git::repo_name(&self.path)
     }
 
     fn stand_in_name(&self) -> String {

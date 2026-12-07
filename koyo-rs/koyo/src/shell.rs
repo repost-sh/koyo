@@ -33,7 +33,6 @@ pub(crate) mod add_project;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
-pub(crate) mod carry_over;
 mod closing;
 mod device_tabs;
 mod edges;

@@ -51,9 +51,13 @@ impl BranchUnit {
         self.host.is_this().then_some(self.worktree.path.as_path())
     }
 
-    /// As it is, git reporting it now as `worktree`.
-    pub(super) fn reported(self, worktree: Worktree) -> Self {
-        BranchUnit { worktree, ..self }
+    /// As it is, its host `host` reporting it now as `worktree`.
+    pub(super) fn reported(self, host: HostId, worktree: Worktree) -> Self {
+        BranchUnit {
+            host,
+            worktree,
+            ..self
+        }
     }
 
     pub fn is_main(&self) -> bool {

@@ -12,7 +12,7 @@ fn ids(worktrees: &[Worktree]) -> Vec<(PathBuf, WorktreeId)> {
 }
 
 #[test]
-fn a_checkout_keeps_the_id_it_was_first_listed_with_until_git_lists_it_no_more() {
+fn a_checkout_keeps_the_id_it_was_first_listed_with_wherever_git_moves_it_until_it_is_removed() {
     let host = Host::new();
     let app = host.repo("app");
     let side = host.root.join("side");
@@ -48,11 +48,31 @@ fn a_checkout_keeps_the_id_it_was_first_listed_with_until_git_lists_it_no_more()
     );
     assert_eq!(listed[0][..2], first[..]);
 
+    let moved = host.root.join("moved");
+    git(
+        &app,
+        &[
+            "worktree",
+            "move",
+            third.to_str().unwrap(),
+            moved.to_str().unwrap(),
+        ],
+    );
+    let after_move = ids(&host.client.worktrees(&app).unwrap().worktrees);
+    let moved = (moved, listed[0][2].1.clone());
+    assert_eq!(
+        after_move,
+        [first[0].clone(), moved.clone(), first[1].clone()],
+        "moved, the same id"
+    );
+
     git(&app, &["worktree", "remove", side_arg]);
-    assert_eq!(host.client.worktrees(&app).unwrap().worktrees.len(), 2);
     git(&app, &["worktree", "add", side_arg, "side"]);
     let again = ids(&host.client.worktrees(&app).unwrap().worktrees);
-    assert_eq!((&again[0], &again[2]), (&first[0], &listed[0][2]));
-    assert_eq!(again[1].0, side);
-    assert_ne!(again[1].1, first[1].1, "made again, a checkout of its own");
+    assert_eq!((&again[0], &again[1]), (&first[0], &moved));
+    assert_eq!(again[2].0, side);
+    assert_ne!(
+        again[2].1, first[1].1,
+        "removed and made again, between two listings: a checkout of its own"
+    );
 }

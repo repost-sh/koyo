@@ -380,7 +380,7 @@ fn entries_remember_where_they_were_used_and_what_is_kept_is_bounded() {
 #[gpui_kit::test]
 fn a_visit_counts_and_a_page_retitled_or_the_engines_own_does_not(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        crate::blocking::in_test(|may| super::init(cx, may));
+        crate::blocking::in_test(|may| super::init(cx, &crate::place::before::Naming::default(), may));
         super::visited("https://example.com/", "", How::Typed, &here(), cx);
         super::retitled("https://example.com/", "Example", cx);
         super::visited("https://example.com/", "", How::Followed, &here(), cx);
@@ -406,7 +406,7 @@ fn a_visit_counts_and_a_page_retitled_or_the_engines_own_does_not(cx: &mut TestA
 fn changes_are_written_a_moment_after_the_first_however_steady_they_come(cx: &mut TestAppContext) {
     let file = crate::test_support::scratch("history-saves").join(super::FILE);
     cx.update(|cx| {
-        crate::blocking::in_test(|may| super::init(cx, may));
+        crate::blocking::in_test(|may| super::init(cx, &crate::place::before::Naming::default(), may));
         cx.global_mut::<History>().file = crate::kept_file::KeptFile::new(Some(file.clone()));
     });
     let said = |text: &str, cx: &mut TestAppContext| {

@@ -1,5 +1,5 @@
-//! No hook of the person's runs in a move (`docs/hosts.md` 12): neither one in a hooks folder nor
-//! one their config defines.
+//! No program of the person's runs in a move (`docs/hosts.md` 12): neither a hook in a hooks
+//! folder, nor one their config defines, nor the file system monitor their config names.
 
 use std::os::unix::fs::PermissionsExt as _;
 
@@ -30,8 +30,9 @@ const HOOKS: [&str; 21] = [
     "post-index-change",
 ];
 
-/// Hooks that note each time they run: every hook in each repository's hooks folder, and one its
-/// config defines for every hook.
+/// Programs that note each time they run, by their name: every hook in each repository's hooks
+/// folder, one its config defines for every hook (`mark`), and its file system monitor
+/// (`fsmonitor`).
 struct Marks {
     ran: PathBuf,
 }
@@ -63,23 +64,29 @@ impl Marks {
             for hook in HOOKS {
                 git(repo.path(), &["config", "--add", "hook.mark.event", hook]);
             }
+            let monitor = root.join("fsmonitor");
+            std::fs::copy(&mark, &monitor).unwrap();
+            git(
+                repo.path(),
+                &["config", "core.fsmonitor", monitor.to_str().unwrap()],
+            );
         }
         Marks { ran }
     }
 
     /// Checks that a ref updated in `repo` as the person would update it runs both kinds of
-    /// hook, so that none running in a move says something.
+    /// hook, and their `git status` their file system monitor, so that none running in a move
+    /// says something.
     fn run_for_the_person(&self, repo: &Repo) {
         std::fs::remove_file(&self.ran).ok();
         assert!(git_as_the_person(
             repo.path(),
             &["update-ref", "refs/koyo/control", "HEAD"]
         ));
+        assert!(git_as_the_person(repo.path(), &["status"]));
         let ran = std::fs::read_to_string(&self.ran).unwrap_or_default();
-        assert!(
-            ran.contains("reference-transaction\n") && ran.contains("mark\n"),
-            "{ran}"
-        );
+        let each = ["reference-transaction\n", "mark\n", "fsmonitor\n"];
+        assert!(each.iter().all(|program| ran.contains(program)), "{ran}");
         git(repo.path(), &["update-ref", "-d", "refs/koyo/control"]);
     }
 
@@ -94,31 +101,27 @@ impl Marks {
 }
 
 #[test]
-fn no_hook_runs_in_a_snapshot_a_send_an_arrival_or_a_bring_forward() {
+fn no_program_of_the_persons_runs_in_a_snapshot_a_send_an_arrival_or_a_bring_forward() {
     let hosts = Hosts::new();
     let buildbox = hosts.buildbox();
     let marks = Marks::install(&hosts.root.0, &[&hosts.mini, &buildbox]);
     marks.run_for_the_person(&hosts.mini);
 
-    let sent = marks.none_run(|| hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap());
+    let sent = marks.none_run(|| hosts.mini.snapshot(&hosts.worktree, "m1").unwrap());
     marks.none_run(|| hosts.send(&hosts.mini, &buildbox, "m1"));
-    let arrival = marks.none_run(|| {
-        buildbox
-            .arrive(&sent, BRANCH, &hosts.arriving(), BUILDBOX, MINI)
-            .unwrap()
-    });
+    let arrival = marks.none_run(|| buildbox.arrive(&sent, BRANCH, &hosts.arriving()).unwrap());
     marks.none_run(|| {
         hosts.mini.park("w1", &sent).unwrap();
         hosts.mini.forget_move("m1").unwrap();
         buildbox.forget_move("m1").unwrap();
     });
     work_on_buildbox(&arrival.path);
-    let back = marks.none_run(|| buildbox.snapshot(&arrival.path, BRANCH, "m2").unwrap());
+    let back = marks.none_run(|| buildbox.snapshot(&arrival.path, "m2").unwrap());
     marks.none_run(|| hosts.send(&buildbox, &hosts.mini, "m2"));
     marks.none_run(|| {
         hosts
             .mini
-            .bring_forward(&hosts.worktree, "w1", BRANCH, &back, MINI)
+            .bring_forward(&hosts.worktree, "w1", BRANCH, &back)
             .unwrap();
     });
 }

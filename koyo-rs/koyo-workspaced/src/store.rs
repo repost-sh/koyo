@@ -1,15 +1,15 @@
 //! What the service keeps across runs, in its folder: the host's projects (`projects.json`),
-//! each with the key it's known by and the ids it gave its checkouts (`docs/hosts.md` 3.1, 3.2),
-//! and the folder new worktrees go in (`settings.json`). Each file is JSON, replaced whole, so a
-//! crash leaves the file before or the file after and never half of one; and written before
-//! what's kept in memory changes, so the two never differ.
+//! each with the key it's known by (`docs/hosts.md` 3.1), and the folder new worktrees go in
+//! (`settings.json`). Each file is JSON, replaced whole, so a crash leaves the file before or the
+//! file after and never half of one; and written before what's kept in memory changes, so the
+//! two never differ. A checkout's id is kept with the checkout (`record`).
 
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use koyo_workspace_control::{Key, WorkspaceDir, WorktreeId};
+use koyo_workspace_control::{Key, WorkspaceDir};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -27,26 +27,16 @@ struct Kept {
     /// What it's known by: the key its repository's remote gave it when git was last read, or,
     /// with no remote then, the one the host minted for it.
     key: Key,
-    /// Its checkouts as git last listed them, each with the id it was given.
-    worktrees: Vec<Checkout>,
 }
 
-/// A checkout of a project, and the id the host gave it the first time it listed it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Checkout {
-    path: PathBuf,
-    id: WorktreeId,
-}
-
-/// The projects as written: by the store, or by the app or a service from before keys and ids
-/// (`carry_in`).
-#[derive(Default, Serialize, Deserialize)]
+/// The projects as written: by the store, or by a service from before keys (`Written::Path`).
+#[derive(Default, Deserialize)]
 struct WrittenFile {
     projects: Vec<Written>,
 }
 
 /// A project as written.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum Written {
     Kept(Kept),
@@ -57,7 +47,7 @@ enum Written {
 impl Written {
     /// The project as the store keeps it. One written by its main checkout alone is known by a
     /// key minted now, as a repository with no remote is, until its remote is read
-    /// (`Store::rekey`), and has no checkout given an id yet.
+    /// (`Store::rekey`).
     fn kept(self) -> Kept {
         match self {
             Written::Kept(kept) => kept,
@@ -68,20 +58,12 @@ impl Written {
 
 impl Kept {
     /// The project whose main checkout is `path`, known by the key `remote` its repository's
-    /// remote gives it, or with none by one minted now, with no checkout given an id yet.
+    /// remote gives it, or with none by one minted now.
     fn new(path: PathBuf, remote: Option<String>) -> Kept {
         Kept {
             path,
             key: key(remote, None),
-            worktrees: Vec::new(),
         }
-    }
-
-    /// The id the checkout at `path` was given, if it was.
-    fn id(&self, path: &Path) -> Option<WorktreeId> {
-        (self.worktrees.iter())
-            .find(|checkout| checkout.path == path)
-            .map(|checkout| checkout.id.clone())
     }
 }
 
@@ -97,7 +79,7 @@ fn key(remote: Option<String>, was: Option<&Key>) -> Key {
 }
 
 /// A new key or id: a version 7 UUID, which sorts as they were made, as the agent host's ids.
-fn minted() -> String {
+pub(crate) fn minted() -> String {
     uuid::Uuid::now_v7().to_string()
 }
 
@@ -155,27 +137,22 @@ impl Store {
     /// Adds `project` last, known by the key `remote` its repository's remote gives it, or with
     /// none by one minted now; unless it's there already. Whether it was added.
     pub fn add(&mut self, project: &Path, remote: Option<String>) -> io::Result<bool> {
-        if self.has(project) {
-            return Ok(false);
-        }
-        let mut projects = self.projects.clone();
-        (projects.projects).push(Kept::new(project.to_owned(), remote));
-        write(&self.dir.projects(), &projects)?;
-        self.projects = projects;
-        Ok(true)
+        self.update(|projects| {
+            let adding = !projects.iter().any(|kept| kept.path == project);
+            if adding {
+                projects.push(Kept::new(project.to_owned(), remote));
+            }
+            adding
+        })
     }
 
-    /// Takes `project` off, with its key and its checkouts' ids, if it's there. Whether it was
-    /// taken off.
+    /// Takes `project` off, with its key, if it's there. Whether it was taken off.
     pub fn remove(&mut self, project: &Path) -> io::Result<bool> {
-        if !self.has(project) {
-            return Ok(false);
-        }
-        let mut projects = self.projects.clone();
-        projects.projects.retain(|kept| kept.path != project);
-        write(&self.dir.projects(), &projects)?;
-        self.projects = projects;
-        Ok(true)
+        self.update(|projects| {
+            let before = projects.len();
+            projects.retain(|kept| kept.path != project);
+            projects.len() != before
+        })
     }
 
     /// Gives each project of `remotes` the key git just read its repository's remote gives it,
@@ -184,83 +161,30 @@ impl Store {
         &mut self,
         remotes: impl IntoIterator<Item = (P, Option<String>)>,
     ) -> io::Result<bool> {
-        let mut projects = self.projects.clone();
-        for (project, remote) in remotes {
-            let project = project.as_ref();
-            if let Some(kept) = (projects.projects.iter_mut()).find(|kept| kept.path == project) {
-                kept.key = key(remote, Some(&kept.key));
+        self.update(|projects| {
+            let mut changed = false;
+            for (project, remote) in remotes {
+                let project = project.as_ref();
+                if let Some(kept) = projects.iter_mut().find(|kept| kept.path == project) {
+                    let now = key(remote, Some(&kept.key));
+                    changed |= now != kept.key;
+                    kept.key = now;
+                }
             }
-        }
-        if projects == self.projects {
+            changed
+        })
+    }
+
+    /// Changes the projects as `edit` does, which says whether it changed them: written first
+    /// when it did. Whether it did.
+    fn update(&mut self, edit: impl FnOnce(&mut Vec<Kept>) -> bool) -> io::Result<bool> {
+        let mut projects = self.projects.clone();
+        if !edit(&mut projects.projects) {
             return Ok(false);
         }
         write(&self.dir.projects(), &projects)?;
         self.projects = projects;
         Ok(true)
-    }
-
-    /// The ids of `project`'s checkouts at `paths`, all git lists now, in their order: each the
-    /// one it was given, or one minted now for a checkout listed the first time; a checkout git
-    /// no longer lists loses its id. None when `project` isn't one of the host's.
-    pub fn identify(
-        &mut self,
-        project: &Path,
-        paths: &[&Path],
-    ) -> io::Result<Option<Vec<WorktreeId>>> {
-        self.change(project, |kept| {
-            let listed: Vec<Checkout> = (paths.iter())
-                .map(|path| Checkout {
-                    path: path.to_path_buf(),
-                    id: kept.id(path).unwrap_or_else(|| WorktreeId(minted())),
-                })
-                .collect();
-            let ids = listed.iter().map(|checkout| checkout.id.clone()).collect();
-            kept.worktrees = listed;
-            ids
-        })
-    }
-
-    /// The id of `project`'s checkout at `path`, just made: the one it was given if it was
-    /// listed already, else one minted now. None when `project` isn't one of the host's.
-    pub fn id(&mut self, project: &Path, path: &Path) -> io::Result<Option<WorktreeId>> {
-        self.change(project, |kept| {
-            kept.id(path).unwrap_or_else(|| {
-                let id = WorktreeId(minted());
-                kept.worktrees.push(Checkout {
-                    path: path.to_owned(),
-                    id: id.clone(),
-                });
-                id
-            })
-        })
-    }
-
-    /// Forgets the checkout `worktree` of `project`, which is gone, so a checkout made later in
-    /// its folder gets an id of its own.
-    pub fn forget(&mut self, project: &Path, worktree: &WorktreeId) -> io::Result<()> {
-        self.change(project, |kept| {
-            kept.worktrees.retain(|checkout| checkout.id != *worktree);
-        })
-        .map(drop)
-    }
-
-    /// Changes `project` as `change` does, and gives what it gives: the projects are written
-    /// first when that changed them. None when `project` isn't one of the host's.
-    fn change<T>(
-        &mut self,
-        project: &Path,
-        change: impl FnOnce(&mut Kept) -> T,
-    ) -> io::Result<Option<T>> {
-        let mut projects = self.projects.clone();
-        let Some(kept) = (projects.projects.iter_mut()).find(|kept| kept.path == project) else {
-            return Ok(None);
-        };
-        let given = change(kept);
-        if projects != self.projects {
-            write(&self.dir.projects(), &projects)?;
-            self.projects = projects;
-        }
-        Ok(Some(given))
     }
 
     /// Where new worktrees go, if the host was told.
@@ -291,13 +215,15 @@ pub fn carry_in(
     fs::create_dir_all(dir.root())?;
     fs::set_permissions(dir.root(), Permissions::from_mode(0o700))?;
     write(&dir.settings(), &SettingsFile { worktrees_dir })?;
-    let projects = projects.into_iter().map(Written::Path).collect();
-    write(&dir.projects(), &WrittenFile { projects })?;
+    let projects = (projects.into_iter())
+        .map(|path| Kept::new(path, None))
+        .collect();
+    write(&dir.projects(), &ProjectsFile { projects })?;
     Ok(true)
 }
 
 /// The file at `path`; the empty value when there's none.
-fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+pub(crate) fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|error| {
             io::Error::new(
@@ -311,7 +237,7 @@ fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
 }
 
 /// Writes `value` beside `path`, readable by its user alone, and moves it into place.
-fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
+pub(crate) fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
     let fresh = path.with_extension("json.new");
     let mut file = OpenOptions::new()
@@ -329,8 +255,14 @@ fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    /// The projects file in the form the store writes it now.
+    #[derive(Deserialize)]
+    struct Current {
+        projects: Vec<Kept>,
+    }
+
     #[test]
-    fn what_the_app_kept_is_carried_into_a_store_that_keeps_nothing_once() {
+    fn what_the_app_kept_is_carried_into_a_store_that_keeps_nothing_once_in_the_current_form() {
         let root = Path::new(env!("KOYO_TARGET_DIR"))
             .join("ws-carry")
             .join(std::process::id().to_string());
@@ -339,11 +271,19 @@ mod tests {
         let kept = vec![PathBuf::from("/src/a"), PathBuf::from("/src/b")];
         let carried = carry_in(&dir, kept.clone(), Some("/work".into())).unwrap();
         let again = carry_in(&dir, vec!["/src/c".into()], None).unwrap();
+        let written = serde_json::from_str::<Current>(&fs::read_to_string(dir.projects()).unwrap());
         let store = Store::load(&dir).unwrap();
         let mode = fs::metadata(dir.root()).unwrap().permissions().mode() & 0o777;
         let _ = fs::remove_dir_all(&root);
         assert!(carried);
         assert!(!again, "once");
+        let written = written.unwrap().projects;
+        assert!(written.iter().map(|project| &project.path).eq(&kept));
+        let keys = written.iter().map(|project| &project.key);
+        assert!(
+            store.projects().map(|(_, key)| key).eq(keys),
+            "minted as carried"
+        );
         assert!(store.projects().map(|(path, _)| path).eq(&kept));
         assert_eq!(store.worktrees_dir(), Some(Path::new("/work")));
         assert_eq!(mode, 0o700);
@@ -358,20 +298,10 @@ mod tests {
         let dir = WorkspaceDir::at(root.join("workspace"));
         fs::create_dir_all(dir.root()).unwrap();
         fs::write(dir.projects(), r#"{"projects": ["/src/a", "/src/b"]}"#).unwrap();
-        let (a, side, next) = (
-            Path::new("/src/a"),
-            Path::new("/w/side"),
-            Path::new("/w/next"),
-        );
         let keys =
             |store: &Store| -> Vec<Key> { store.projects().map(|(_, key)| key.clone()).collect() };
-        let mut store = Store::load(&dir).unwrap();
-        let minted = keys(&store);
-        let ids = store.identify(a, &[a, side]).unwrap().unwrap();
-
-        let mut again = Store::load(&dir).unwrap();
-        let kept = keys(&again);
-        let later = again.identify(a, &[side, next]).unwrap().unwrap();
+        let minted = keys(&Store::load(&dir).unwrap());
+        let kept = keys(&Store::load(&dir).unwrap());
         let _ = fs::remove_dir_all(&root);
         assert!(matches!(
             minted[..],
@@ -379,10 +309,5 @@ mod tests {
         ));
         assert_ne!(minted[0], minted[1], "each its own");
         assert_eq!(kept, minted, "minted once, and written");
-        assert_eq!(later[0], ids[1], "the same id on every listing");
-        assert!(
-            !ids.contains(&later[1]),
-            "a checkout listed the first time, a new id"
-        );
     }
 }

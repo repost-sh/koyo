@@ -134,7 +134,7 @@ system, is checked before anything is built (M0), and the answer picks one desig
 resumes, the transcript travels and the conversation is the same one. If it doesn't, the chat
 starts a new session on the destination, fed its history, as T3 Code does. Only the one that
 the check picks is built. Under another path it resumes (12); under another home and system
-it is `[unverified]` until Claude Code is signed in on the Linux host.
+it is `[unverified]` until M9 brings a sign-in to the Linux host (H14).
 
 **H8 [proposed] Git objects travel over Koyo's own wire, never through the remote.** The
 destination gets exactly the objects it lacks, by git's own negotiation, over a connection
@@ -192,9 +192,10 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
 
 - A project's **key** is its repository's remote, normalised: lower-case host and path, no
   credentials, no `.git`, the SSH and HTTPS forms giving the same key. The remote is
-  `origin`, else the first, as `koyo-git`'s `default_remote` reads it. A repository with no
-  remote gets a key its first host mints, kept with the project's record and carried by
-  every move.
+  `origin`, else the first in `git remote`'s order, its URL as git uses it (`insteadOf`
+  rules applied). It is read when the service starts and when the repository's config
+  changes. A repository with no remote gets a key its first host mints, kept with the
+  project's record and carried by every move.
 - Each host's workspace service keeps the key beside each project and reports it. The window
   groups every host's projects by key into one project.
 - A project's name is the last part of its key's path, else its folder's name.
@@ -203,7 +204,10 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
 ### 3.2 Worktrees
 
 - A worktree has an **id**, minted by the workspace service that first lists it, and the
-  same on every host that holds a copy.
+  same on every host that holds a copy. It is kept with the checkout, in Koyo's record of it
+  in the checkout's own git folder (`koyo-worktree.json`), so a worktree that git moves keeps
+  it, one removed takes it along, and two services that list one checkout (Koyo and Koyo Dev
+  on one Mac) read one id. An arrival writes the id the move brings.
 - A host holds a worktree as **current** or **parked**. The window shows only the current
   one. A parked copy is listed by no client and holds no chats and no terminals.
 - Each copy carries the number of moves the worktree has made. While a move is being
@@ -212,9 +216,10 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
   never parked.
 - What the window keeps per worktree (its tabs, its drafts, its place in a space) is kept by
   id. What it kept before by host and path is carried over once, as the app launches: when a
-  kept file still names a project or a worktree by a folder, this Mac's own workspace service
-  is asked for its projects' keys and its worktrees' ids, every entry naming this Mac is named
-  by them, and every entry naming another host is dropped. Each such file is written again in
+  kept file still names a project or a worktree by a folder, as each file is read at launch,
+  this Mac's own workspace service is asked for its projects, and for the worktrees of those
+  the old file names; every entry naming this Mac is named by their keys and ids, and every
+  entry naming another host is dropped. Each such file is written again in
   the new form, so it's never carried over twice. Another host can't be asked as the app
   launches, and only development builds wrote entries naming one: released Koyo wrote this
   Mac's folders alone.
@@ -264,8 +269,9 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
 4. **Snapshot.** The source commits the working tree as it is, ignored files left out, on
    top of the branch's tip, through an index of its own, so the person's staging isn't
    touched. What is staged becomes a second commit when it differs from the tip. Both sit
-   under a ref of the move. No hook runs: every git command of a move, on both hosts, runs
-   with hooks pointed at an empty folder (12).
+   under a ref of the move. No program of the person's runs: every git command of a move that
+   could start a hook or a file monitor, on both hosts, runs with hooks pointed at an empty
+   folder, the hooks git's config defines turned off, and `core.fsmonitor` off (12).
 5. **Send.** The destination fetches the tip and the two commits from the source, over the
    move's connection, into its repository, making that repository first if the host has
    none (3.3).
@@ -595,8 +601,8 @@ host bundles (0.3.317). Evidence: `.artifacts/hosts/m0/`.
   the SDK's own lookup (`getSessionMessages` with that folder), resumed with
   `resumeSessionAt` at its last turn, kept its session id, and the model answered from the
   earlier turn. The transcript grows in its new place. Under another home and another system
-  (`mini` to `vmi3823688` and back) it is `[unverified]`: `vmi3823688` has no Claude Code, and
-  M9 brings it there with a sign-in (H14).
+  (`mini` to `vmi3823688` and back) it is `[unverified]`: M0 installed Claude Code 2.1.337 on
+  `vmi3823688`, but it has no sign-in there until M9 brings one (H14).
 - **Git's own negotiation runs over a pipe.** With ssh as the pipe (`ext::`, a byte stream like a
   workspace connection), between git 2.54 and 2.47.3 and between two 2.54s: a push sent exactly
   the 9 objects the far repository lacked, and a fetch had exactly the 12 it lacked, by
@@ -610,11 +616,15 @@ host bundles (0.3.317). Evidence: `.artifacts/hosts/m0/`.
   worktrees' folder too; 3.1 names it from its key.
 - **A snapshot through a private index** leaves the person's index byte for byte and their
   `git status` as they were, on both systems, and leaves ignored files out. No hook runs only
-  when hooks are pointed at an empty folder (`core.hooksPath`) for every git command of a move:
+  when hooks are pointed at an empty folder (`core.hooksPath`) for the git commands of a move:
   `update-ref` runs the person's `reference-transaction` hook otherwise, as a push runs
   `pre-push` and the receiving side `pre-receive`, `update` and `post-receive`. A hook defined in
   git's config (`hook.<name>.command`, git 2.54) runs wherever hooks are looked for, so each
-  one the config names is turned off too (`hook.<name>.enabled`), for that command alone.
+  one the config names is turned off too (`hook.<name>.enabled`); the config is read once per
+  operation, and a config that can't be read stops it. A file monitor the person configured
+  (`core.fsmonitor`) ran in a snapshot's `ls-files`, `add` and `write-tree` and an arrival's
+  `read-tree` and `update-index`, so it is turned off for them too. Clean and smudge filters
+  still run, as they must for the files to be what a commit and a checkout make of them.
 - **`ext::` hands its program no `GIT_PROTOCOL`** (git 2.54): the fetching side sets the
   protocol it asks for in the pipe program's environment, which passes it on to the source's
   `upload-pack`.

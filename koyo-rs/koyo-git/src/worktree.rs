@@ -1,6 +1,9 @@
-//! The checkouts of a repository, as `git worktree list` reports them.
+//! The checkouts of a repository, as `git worktree list` reports them, and each one's own git
+//! folder.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use crate::command::{GitError, Result};
 
 /// What a checkout has checked out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +30,26 @@ pub struct Worktree {
     pub head: Head,
     /// The checkout the repository was cloned or initialized into. Git can't remove it.
     pub is_main: bool,
+}
+
+/// The git folder of the checkout at `checkout`, the one `git rev-parse --git-dir` names in it:
+/// `.git/worktrees/<name>` for a linked worktree and `.git` for a main checkout. Read from the
+/// checkout's `.git` with no git started: the folder itself, or the one the file names
+/// (`gitdir: <folder>`), relative to the checkout when it's relative.
+pub fn git_dir(checkout: &Path) -> Result<PathBuf> {
+    let dot_git = checkout.join(".git");
+    let unread = |error: &dyn std::fmt::Display| {
+        GitError::refused(format!("Couldn't read {}: {error}", dot_git.display()))
+    };
+    let metadata = std::fs::metadata(&dot_git).map_err(|error| unread(&error))?;
+    if metadata.is_dir() {
+        return Ok(dot_git);
+    }
+    let text = std::fs::read_to_string(&dot_git).map_err(|error| unread(&error))?;
+    let named = (text.strip_prefix("gitdir: "))
+        .map(|named| named.trim_end_matches(['\n', '\r']))
+        .ok_or_else(|| unread(&"it names no git folder"))?;
+    Ok(checkout.join(named))
 }
 
 /// Reads `git worktree list --porcelain -z`. Bare entries are left out, having nothing checked

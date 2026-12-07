@@ -1,15 +1,15 @@
 //! Removing a worktree (`worktrees.inspect`, `worktrees.remove`), named by its id: git says what
 //! removing it would lose and the host's terminal daemon what runs in it; removing is held to
 //! what the caller was shown, which git is asked again just before, stops what runs in it, and
-//! has git remove it, and its branch when asked, and the checkout's id goes with it. Followers
-//! hear the list after, whatever git said.
+//! has git remove it, and its branch when asked, and Koyo's record of it, with its id, goes with
+//! its git folder. Followers hear the list after, whatever git said.
 
 use std::path::{Path, PathBuf};
 
 use koyo_git::Repo;
 use koyo_workspace_control::{Code, Failure, Inspected, Loss, Removed, WorktreeId};
 
-use super::{Service, stored};
+use super::Service;
 use crate::wire;
 
 impl Service {
@@ -49,13 +49,9 @@ impl Service {
         self.terminals.stop_in(&path)?;
         let removed = repo.remove_worktree(&path, &shown, delete_branch);
         self.follows.changed(project);
-        let gone = !path.exists();
-        if gone {
-            (self.store.lock().forget(project, worktree)).map_err(|error| stored(&error))?;
-        }
         match removed {
             Ok(()) => Ok(Removed { branch_kept: None }),
-            Err(error) if gone => Ok(Removed {
+            Err(error) if !path.exists() => Ok(Removed {
                 branch_kept: Some(error.message),
             }),
             Err(error) => Err(wire::git(error)),
@@ -71,8 +67,8 @@ impl Service {
         worktree: &WorktreeId,
     ) -> Result<(Repo, PathBuf), Failure> {
         self.listed(project)?;
-        let repo = Repo::open(project).map_err(wire::git)?;
-        let listed = self.identified(project, &repo)?;
+        let (repo, worktrees) = Repo::open_listing(project).map_err(wire::git)?;
+        let listed = super::identify(worktrees)?;
         match listed.into_iter().find(|listed| listed.id == *worktree) {
             Some(listed) if listed.main => Err(Failure::new(
                 Code::Invalid,

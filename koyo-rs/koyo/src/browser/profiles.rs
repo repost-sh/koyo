@@ -24,10 +24,11 @@ use serde::{Deserialize, Serialize};
 use crate::blocking::Blocking;
 use crate::kept_file::{self, KeptFile};
 use crate::place::Key;
-use crate::settings;
+use crate::place::before::Naming;
+use crate::{settings, workspace_service};
 
 mod actions;
-pub mod carry;
+mod carry;
 
 pub use actions::{DeleteProfile, NewProfile, RenameProfile, SetAgentPages, handle_actions, menu};
 
@@ -325,19 +326,27 @@ fn due(cx: &mut App) -> Option<(PathBuf, Vec<u8>)> {
     Some((path, kept_file::encode(&store.profiles)?))
 }
 
-/// Reads the profiles from the data folder; and picking one for a project needs no window.
-pub(super) fn init(cx: &mut App, may: Blocking<'_>) {
+/// Reads the profiles from the data folder, carried over with what `naming` names if they're kept
+/// as the builds before kept them; and picking one for a project needs no window.
+pub(super) fn init(cx: &mut App, naming: &Naming<'_>, may: Blocking<'_>) {
     let path = settings::data_dir()
         .filter(|_| !cfg!(test))
         .map(|data| data.join(FILE));
-    open(path, may, cx);
+    open(path, naming, may, cx);
     kept_file::write_on_quit(cx, due);
     actions::init(cx);
 }
 
-/// Takes up the profiles kept at `path`.
-fn open(path: Option<PathBuf>, may: Blocking<'_>, cx: &mut App) {
-    let read: Option<Profiles> = (path.as_deref()).and_then(|path| kept_file::read(path, may));
+/// Takes up the profiles kept at `path`, carried over first with what `naming` names if they're
+/// kept as the builds before kept them (`carry`); with none kept there yet, those the projects
+/// this launch carried into this machine's service had of their own.
+fn open(path: Option<PathBuf>, naming: &Naming<'_>, may: Blocking<'_>, cx: &mut App) {
+    let carry = |value: &mut serde_json::Value| carry::carried(value, naming);
+    let read = (path.as_deref()).and_then(|path| {
+        let carried = workspace_service::carried(cx);
+        (kept_file::read_carrying(path, carry, may))
+            .or_else(|| carry::brought_over(path, carried, naming, may))
+    });
     let profiles = read.unwrap_or_default();
     let file = RefCell::new(KeptFile::new(path));
     cx.set_global(Store { profiles, file });

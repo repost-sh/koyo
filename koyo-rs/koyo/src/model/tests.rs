@@ -382,6 +382,39 @@ fn one_project_on_two_hosts_has_each_hosts_checkout_each_with_its_own_tabs() {
     assert!(workspace.projects.is_empty(), "held by no host, it goes");
 }
 
+/// A worktree one host lists that the window has on another is where that host has it now, with
+/// its tabs, still selected; a host's listing takes away only what that host has.
+#[test]
+fn a_worktree_another_host_lists_keeps_its_tabs_there() {
+    let member = HostId::Member(DeviceId::from_bytes([1; 32]));
+    let mut workspace = workspace(&["feat"]);
+    let key = workspace.projects[0].key.clone();
+    let there = Seat {
+        host: member,
+        path: "/srv/app".into(),
+    };
+    workspace.hold_project(&key, "app".into(), there);
+    workspace.select_branch(0, 1);
+    workspace.new_tab(PaneKind::Terminal);
+    let feat = workspace.projects[0].branches[1].id.clone();
+    let moved = Worktree {
+        path: "/srv/work/feat".into(),
+        ..worktree("/work/feat", "feat")
+    };
+    workspace.set_worktrees((0, member), vec![(feat.clone(), moved)], &[]);
+    assert_eq!(workspace.projects[0].branches.len(), 2, "one worktree, where it is now");
+    let unit = workspace.branch().unwrap();
+    assert_eq!(unit.id, feat, "still selected");
+    let at = Seat {
+        host: member,
+        path: "/srv/work/feat".into(),
+    };
+    assert_eq!((unit.seat(), unit.tabs().len()), (at, 1), "with its tab");
+    let main = named(HostId::This, vec![worktree("/src/app", "main")]);
+    workspace.set_worktrees((0, HostId::This), main, &[]);
+    assert!(workspace.unit_of(&feat).is_some(), "this machine's listing takes only its own");
+}
+
 #[test]
 fn showing_no_project_answers_none_everywhere_until_one_is_selected() {
     let mut workspace = Workspace::of_stand_ins(["/a", "/b"].map(Seat::here));

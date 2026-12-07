@@ -58,6 +58,17 @@ fn told(notices: &Receiver<Notice>) -> Vec<Project> {
     }
 }
 
+/// The host's projects as `notices` next tells them, a followed project's worktrees skipped.
+fn told_skipping_worktrees(notices: &Receiver<Notice>) -> Vec<Project> {
+    loop {
+        match notices.recv_timeout(WAIT) {
+            Ok(Notice::Projects(projects)) => return projects,
+            Ok(Notice::Worktrees(_)) => {}
+            other => panic!("not the host's projects: {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn a_connection_following_the_projects_hears_each_one_another_adds_or_removes() {
     let host = Host::new();
@@ -90,10 +101,13 @@ fn a_project_is_known_by_its_remote_in_any_form_or_else_by_a_key_the_host_minted
     let scp = host.repo("scp");
     git(&scp, &["remote", "add", "fork", "git@github.com:me/app.git"]);
     git(&scp, &["remote", "add", "origin", "git@github.com:owner/app"]);
+    let short = host.repo("short");
+    git(&short, &["config", "url.https://github.com/.insteadOf", "gh:"]);
+    git(&short, &["remote", "add", "origin", "gh:owner/app"]);
     let alone = host.repo("alone");
     let local = host.clone("local");
     let bare = host.root.join("local.git");
-    for path in [&https, &scp, &alone, &local, &bare] {
+    for path in [&https, &scp, &short, &alone, &local, &bare] {
         host.client.add_project(path).unwrap();
     }
 
@@ -101,33 +115,38 @@ fn a_project_is_known_by_its_remote_in_any_form_or_else_by_a_key_the_host_minted
     let app = Key::Remote {
         remote: "github.com/owner/app".into(),
     };
-    for remote in &projects[..2] {
-        assert_eq!((&remote.key, remote.name.as_str()), (&app, "app"), "origin's");
+    for remote in &projects[..3] {
+        let said = (&remote.key, remote.name.as_str());
+        assert_eq!(said, (&app, "app"), "origin's, as git fetches from it");
     }
-    let names: Vec<&str> = projects[2..].iter().map(|project| project.name.as_str()).collect();
+    let names: Vec<&str> = projects[3..].iter().map(|project| project.name.as_str()).collect();
     assert_eq!(names, ["alone", "local", "local"], "a bare repository's less its .git");
-    for minted in &projects[2..] {
+    for minted in &projects[3..] {
         assert!(matches!(minted.key, Key::Minted { .. }), "{minted:?}");
     }
-    assert_ne!(projects[3].key, projects[4].key, "each its own");
+    assert_ne!(projects[4].key, projects[5].key, "each its own");
 
     std::fs::rename(&alone, host.root.join("moved")).unwrap();
     host.restart();
     assert_eq!(host.client.projects().unwrap(), projects, "kept, a folder gone's too");
     git(&https, &["remote", "set-url", "origin", "https://github.com/owner/site.git"]);
-    assert_eq!(host.client.projects().unwrap(), projects, "not read as it's reported");
     host.client.worktrees(&https).unwrap();
+    assert_eq!(host.client.projects().unwrap(), projects, "not read as it's listed");
+    host.restart();
     let site = Key::Remote {
         remote: "github.com/owner/site".into(),
     };
     let moved = &host.client.projects().unwrap()[0];
-    assert_eq!((&moved.key, moved.name.as_str()), (&site, "site"), "read as it's listed");
+    assert_eq!((&moved.key, moved.name.as_str()), (&site, "site"), "read as it starts");
+
+    let notices = host.client.subscribe();
+    host.client.follow_projects().unwrap();
+    host.client.follow(&https).unwrap();
     git(&https, &["remote", "remove", "origin"]);
-    host.client.worktrees(&https).unwrap();
-    let unhosted = &host.client.projects().unwrap()[0];
+    let unhosted = &told_skipping_worktrees(&notices)[0];
     assert!(matches!(unhosted.key, Key::Minted { .. }), "{unhosted:?}");
-    assert_eq!(unhosted.name, "https");
-    host.client.worktrees(&https).unwrap();
+    assert_eq!(unhosted.name, "https", "read as its followed config changes");
+    host.restart();
     assert_eq!(host.client.projects().unwrap()[0], *unhosted, "minted once, and kept");
 }
 
@@ -146,12 +165,13 @@ fn a_project_the_app_kept_whose_folder_is_gone_is_known_by_a_key_minted_for_it()
     assert_eq!(host.client.follow_projects().unwrap(), projects, "minted once, and kept");
 
     let back = host.repo("site.git");
+    host.client.follow(&gone).unwrap();
     git(&back, &["remote", "add", "origin", "git@github.com:owner/site.git"]);
-    host.client.worktrees(&gone).unwrap();
     let site = Key::Remote {
         remote: "github.com/owner/site".into(),
     };
-    assert_eq!(told(&notices)[0].key, site, "its remote's, once it's listed");
+    let told = told_skipping_worktrees(&notices);
+    assert_eq!(told[0].key, site, "its remote's, once its followed config changes");
 }
 
 #[test]

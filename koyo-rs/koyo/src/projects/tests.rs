@@ -142,8 +142,9 @@ fn with_no_service_to_reach_nothing_is_added_or_taken_out(cx: &mut TestAppContex
     let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
     assert!(finished(removing, "refused", cx).is_err());
     assert_eq!(listed(&shell, cx), [(app.clone(), 1)], "kept as it was");
-    let heard = cx.read(crate::workspace_service::heard);
-    assert_eq!(heard.projects(), [here], "as the host last listed them");
+    let known = cx.read(crate::workspace_service::known_projects);
+    let known: Vec<_> = known.into_iter().map(|(key, _)| key).collect();
+    assert_eq!(known, [here], "as the host last listed them");
 }
 
 /// The main checkouts the window lists on `host`, each with how many checkouts it shows there.

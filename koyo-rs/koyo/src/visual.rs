@@ -82,9 +82,9 @@ fn shell_window(
 /// Sets the app up as `Drawn::launched` opens it: as the app sets itself up, in the light theme,
 /// with the window the data folder keeps.
 fn launch(cx: &mut App) -> crate::shell::KeptWindow {
-    crate::test_support::init(cx);
+    let kept = crate::test_support::launch(cx);
     cx.dispatch_action(&UseLightTheme);
-    crate::blocking::in_test(crate::shell::KeptWindow::read)
+    kept
 }
 
 /// Runs a check: says each line `draw` returns, the pictures it saved and what it measured,
@@ -156,9 +156,9 @@ impl Drawn {
     /// back, so what a run leaves the next finds, as quitting the app and opening it again does.
     pub fn open_as_app(out: PathBuf) -> Result<Drawn> {
         Drawn::set_up(out, |cx| {
-            crate::test_support::init(cx);
+            let kept = crate::test_support::launch(cx);
             crate::settings_view::remote_access::follow(cx);
-            crate::blocking::in_test(crate::shell::KeptWindow::read)
+            kept
         })
     }
 

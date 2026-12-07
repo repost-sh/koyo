@@ -4,6 +4,8 @@
 //! off for good; and written once more on the way out if a write is still due. Compact, as the
 //! history runs to thousands of entries. Each file has one writer ([`Writers`]), so writes land
 //! in the order they're handed over, off the main thread, and the app quitting waits on them.
+//! One the builds before kept by host and path is carried over to keys and ids as it's read, and
+//! written again so, once (`read_carrying`, `docs/hosts.md` 3.2).
 
 use std::fs;
 use std::io;
@@ -14,6 +16,7 @@ use futures::channel::oneshot;
 use gpui_kit::{App, Global};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use crate::blocking::{self, Blocking};
 
@@ -35,6 +38,58 @@ pub fn read<T: DeserializeOwned>(path: &Path, _: Blocking<'_>) -> Option<T> {
         }
     })
     .ok()
+}
+
+/// What's in the JSON file at `path`, read as it's kept now; one that isn't, `carry` carries over
+/// from the form the builds before kept it in, if it is in that form, and it's written so and
+/// read (`carry_over`). `None` when there's none, or it can't be read either way, which is said.
+pub fn read_carrying<T: DeserializeOwned>(
+    path: &Path,
+    carry: impl FnOnce(&mut Value) -> bool,
+    may: Blocking<'_>,
+) -> Option<T> {
+    let json = fs::read(path)
+        .inspect_err(|error| {
+            if error.kind() != io::ErrorKind::NotFound {
+                log::warn!("couldn't read {}: {error}", path.display());
+            }
+        })
+        .ok()?;
+    let unread = match serde_json::from_slice(&json) {
+        Ok(kept) => return Some(kept),
+        Err(error) => error,
+    };
+    let mut value = serde_json::from_slice::<Value>(&json).unwrap_or_default();
+    if !carry_over(path, &mut value, carry, serde_json::to_vec, may) {
+        log::warn!("couldn't read {}: {unread}", path.display());
+        return None;
+    }
+    serde_json::from_value(value)
+        .inspect_err(|error| log::warn!("couldn't read {} carried over: {error}", path.display()))
+        .ok()
+}
+
+/// Carries `value`, what the file at `path` holds, over with `carry`, which says whether it was
+/// in the form the builds before kept it in, and writes it there again as `encode` has it, so
+/// it's done once: whether it was.
+pub fn carry_over(
+    path: &Path,
+    value: &mut Value,
+    carry: impl FnOnce(&mut Value) -> bool,
+    encode: fn(&Value) -> serde_json::Result<Vec<u8>>,
+    may: Blocking<'_>,
+) -> bool {
+    if !carry(value) {
+        return false;
+    }
+    match encode(value) {
+        Ok(json) => {
+            write_atomic(path, &json, may);
+            log::info!("carried {} over to projects' keys and worktrees' ids", path.display());
+        }
+        Err(error) => log::error!("couldn't write {} carried over: {error}", path.display()),
+    }
+    true
 }
 
 /// `value` as the JSON to write, or `None` if it can't be, which is said.

@@ -1,6 +1,7 @@
 //! Worktrees: the branches a new one can start from, making one as the New Worktree dialog
 //! does, selecting one, and deleting one as the Delete Worktree dialog does, refusing what
-//! would lose work unless forced. Each goes through the project's host, off the UI thread.
+//! would lose work unless forced. Each goes through the host that holds the project or the
+//! worktree, off the UI thread.
 
 use std::path::PathBuf;
 
@@ -27,11 +28,12 @@ use crate::{delete_worktree, new_worktree};
 /// A project, as its host's work on it needs it.
 struct Project {
     shell: WeakEntity<Shell>,
-    /// Its main checkout on this machine, where its host works on it.
+    /// Its main checkout on the host that acts for it, as the window picks it
+    /// (`model::Project::first_part`), where that host works on it.
     seat: Seat,
     /// Its main checkout's folder name, which names its folder of worktrees.
     folder: String,
-    /// The branch its main checkout on this machine has checked out, as the window lists it.
+    /// The branch its main checkout there has checked out, as the window lists it.
     current: Option<String>,
 }
 
@@ -44,9 +46,9 @@ fn project(caller: &Caller, selector: Option<&str>, cx: &App) -> Result<Project,
         None => select::worktree(caller, workspace, None, None)?.0,
     };
     let project = &workspace.projects[at];
-    let seat = on_this_machine(project.here())?.clone();
+    let seat = project.first_part().seat.clone();
     let current = (project.branches.iter())
-        .find(|unit| unit.is_main() && unit.host.is_this())
+        .find(|unit| unit.is_main() && unit.host == seat.host)
         .and_then(|unit| unit.worktree.head.branch())
         .map(str::to_owned);
     Ok(Project {
@@ -54,13 +56,6 @@ fn project(caller: &Caller, selector: Option<&str>, cx: &App) -> Result<Project,
         seat,
         folder: project.name.to_string(),
         current,
-    })
-}
-
-/// The place of a project or a worktree, which this machine's host works on.
-fn on_this_machine<T>(place: Option<T>) -> Result<T, ControlError> {
-    place.ok_or_else(|| {
-        ControlError::not_found("That's on another host: Koyo works with git on this machine's.")
     })
 }
 
@@ -191,13 +186,14 @@ fn doomed(caller: &Caller, input: &WorktreeDeleteInput, cx: &App) -> Result<Doom
             "That's the project's main checkout, which git can't delete; project_remove takes the project out of the sidebar.",
         ));
     }
-    let path = on_this_machine(unit.local())?.to_path_buf();
-    let project = on_this_machine(project.here())?.clone();
+    let project = (project.part(&unit.host))
+        .map(|part| part.seat.clone())
+        .ok_or_else(|| ControlError::not_found("No host holds that worktree's project."))?;
     Ok(Doomed {
         project,
         id: unit.id.clone(),
         name: unit.name().to_string(),
-        path,
+        path: unit.worktree.path.clone(),
     })
 }
 

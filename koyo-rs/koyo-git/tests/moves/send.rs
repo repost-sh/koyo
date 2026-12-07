@@ -6,16 +6,16 @@ use super::*;
 fn a_snapshot_arrives_with_the_same_status_and_without_its_ignored_files() {
     let hosts = Hosts::new();
     let mini = seen(&hosts.mini);
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
     let mut kept = seen(&hosts.mini);
     kept.refs = mini.refs.clone();
     assert!(kept == mini, "the snapshot changed more than refs at mini");
 
     let buildbox = hosts.buildbox();
-    assert_eq!(buildbox.remote_url().as_deref(), Some(ORIGIN));
+    assert_eq!(buildbox.remote_url().unwrap().as_deref(), Some(ORIGIN));
     hosts.send(&hosts.mini, &buildbox, "m1");
     let arrival = buildbox
-        .arrive(&snapshot, BRANCH, &hosts.arriving(), BUILDBOX, MINI)
+        .arrive(&snapshot, BRANCH, &hosts.arriving())
         .unwrap();
 
     assert_eq!(status(&arrival.path), WORK);
@@ -41,7 +41,7 @@ fn a_send_carries_only_the_objects_the_destination_lacks() {
         &[&["clone", "--quiet", "--bare"][..], &single, &[app, folder]].concat(),
     );
     let buildbox = Repo::open(Path::new(folder)).unwrap();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
 
     let sent = hosts.send(&hosts.mini, &buildbox, "m1");
 

@@ -10,14 +10,14 @@ fn a_parked_copy_is_brought_forward_with_its_ignored_files_untouched() {
     write(&hosts.worktree, "build/out.o", "built while parked\n");
     work_on_buildbox(there);
     let at_buildbox = status(there);
-    let back = buildbox.snapshot(there, BRANCH, "m2").unwrap();
+    let back = buildbox.snapshot(there, "m2").unwrap();
     hosts.send(&buildbox, &hosts.mini, "m2");
     let parked = seen(&hosts.mini).without_index_bytes();
     let (ignored, _) = ignored_and_not(files(&hosts.worktree));
 
     hosts
         .mini
-        .bring_forward(&hosts.worktree, "w1", BRANCH, &back, MINI)
+        .bring_forward(&hosts.worktree, "w1", BRANCH, &back)
         .unwrap();
 
     assert_eq!(status(&hosts.worktree), at_buildbox);
@@ -45,7 +45,7 @@ fn a_parked_copy_is_brought_forward_with_its_ignored_files_untouched() {
 fn a_changed_parked_copy_is_refused_and_changes_nothing_until_its_changes_are_discarded() {
     let hosts = Hosts::new();
     let (buildbox, arrival) = hosts.move_to_buildbox();
-    let back = buildbox.snapshot(&arrival.path, BRANCH, "m2").unwrap();
+    let back = buildbox.snapshot(&arrival.path, "m2").unwrap();
     hosts.send(&buildbox, &hosts.mini, "m2");
     append(&hosts.worktree, "tracked.txt", "changed while parked\n");
     write(&hosts.worktree, "stray.txt", "made while parked\n");
@@ -55,17 +55,16 @@ fn a_changed_parked_copy_is_refused_and_changes_nothing_until_its_changes_are_di
         &hosts.worktree,
         &["commit", "--quiet", "-m", "parked", "--", "parked.txt"],
     );
-    let bring_forward = || {
+    let bring_forward = |copy: &str| {
         hosts
             .mini
-            .bring_forward(&hosts.worktree, "w1", BRANCH, &back, MINI)
+            .bring_forward(&hosts.worktree, copy, BRANCH, &back)
     };
 
-    let refusal = refused(&[&hosts.mini, &buildbox], bring_forward);
-    assert_eq!(
-        refusal,
-        "mini's copy of fix-login changed after the work left it."
-    );
+    let refusal = refused(&[&hosts.mini, &buildbox], || bring_forward("w1"));
+    assert_eq!(refusal, Refusal::ParkedChanged);
+    let refusal = refused(&[&hosts.mini, &buildbox], || bring_forward("w2"));
+    assert_eq!(refusal, Refusal::NotParked, "no copy parked as w2");
 
     hosts
         .mini
@@ -74,6 +73,6 @@ fn a_changed_parked_copy_is_refused_and_changes_nothing_until_its_changes_are_di
     assert_eq!(status(&hosts.worktree), WORK);
     let (ignored, _) = ignored_and_not(files(&hosts.worktree));
     assert_eq!(ignored.len(), IGNORED.len());
-    bring_forward().unwrap();
+    bring_forward("w1").unwrap();
     assert_eq!(status(&hosts.worktree), status(&arrival.path));
 }

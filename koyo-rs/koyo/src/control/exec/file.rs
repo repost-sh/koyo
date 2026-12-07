@@ -31,13 +31,13 @@ pub(crate) fn open(caller: &Caller, input: &FileOpenInput, cx: &mut App) -> Exec
             (shown, true),
             window,
             cx,
-            |shell, root, window, cx| {
+            |shell, seat, window, cx| {
                 let beside = input.split.and_then(|_| shell.focused_pane(window, cx));
                 let kept = !input.preview.unwrap_or(false);
                 let position = (input.line, input.column);
                 let pane = open::open_file(
                     shell,
-                    root,
+                    seat,
                     &input.path,
                     position,
                     (kept, shown),

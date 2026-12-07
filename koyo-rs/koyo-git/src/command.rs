@@ -4,7 +4,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -105,37 +105,6 @@ impl Git {
         }
     }
 
-    /// Git in `dir` that runs none of the person's hooks, as every git command of a move runs
-    /// (`docs/hosts.md` 12): it looks for hooks where there are none (`core.hooksPath`), and each
-    /// hook their config defines (`hook.<name>.command`), which it would run wherever hooks are
-    /// looked for, is turned off. The settings go in the environment, where a hook's name needs
-    /// no quoting, so the programs git starts for the command take them too.
-    pub(crate) fn without_hooks(dir: &Path) -> Self {
-        let defined = Git::new(dir)
-            .args([
-                "config",
-                "--name-only",
-                "--get-regexp",
-                r"^hook\..*\.command$",
-            ])
-            .read_optional()
-            .unwrap_or_default();
-        let names = defined
-            .lines()
-            .filter_map(|key| key.strip_prefix("hook.")?.strip_suffix(".command"));
-        let settings: Vec<(String, &str)> = std::iter::once(("core.hooksPath".into(), "/dev/null"))
-            .chain(names.map(|name| (format!("hook.{name}.enabled"), "false")))
-            .collect();
-        let git = Git::new(dir).env("GIT_CONFIG_COUNT", settings.len().to_string());
-        settings
-            .iter()
-            .enumerate()
-            .fold(git, |git, (n, (key, value))| {
-                git.env(&format!("GIT_CONFIG_KEY_{n}"), key)
-                    .env(&format!("GIT_CONFIG_VALUE_{n}"), value)
-            })
-    }
-
     /// Sets `key` to `value` in the command's environment.
     pub(crate) fn env(mut self, key: &str, value: impl AsRef<OsStr>) -> Self {
         self.command.env(key, value);
@@ -156,60 +125,59 @@ impl Git {
 
     /// Runs the command and returns what it printed.
     pub fn read(mut self) -> Result<String> {
-        let started = Instant::now();
-        let output = self.command.output();
-        ran(
-            &self.line,
-            &self.dir,
-            output.as_ref().map(|output| output.status),
-            started,
-        );
-        let output = output.map_err(|error| could_not_run(&error))?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        let output = self.output()?;
+        self.answer(&output)
+    }
+
+    /// Runs a query that exits with 1 when it finds nothing, like `config --get-regexp` or
+    /// `rev-parse --verify --quiet`: what it printed, or `None` when it found nothing.
+    pub(crate) fn find(mut self) -> Result<Option<String>> {
+        let output = self.output()?;
+        if output.status.code() == Some(1) {
+            return Ok(None);
         }
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        Err(failed(&self.line, output.status, &stderr))
+        self.answer(&output).map(Some)
     }
 
     /// Runs the command as one end of a connection: it reads what comes from `input` and what it
     /// prints goes to `output` as it comes, until it has ended and `input` has too.
-    pub(crate) fn serve(self, input: impl Read + Send, output: impl Write + Send) -> Result<()> {
-        let Git {
-            mut command,
-            dir,
-            line,
-        } = self;
-        let pipe = || std::io::pipe().map_err(|error| could_not_run(&error));
-        let (stdin, mut feed) = pipe()?;
-        let (mut heard, stdout) = pipe()?;
-        let (mut said, stderr) = pipe()?;
-        command.stdin(stdin).stdout(stdout).stderr(stderr);
+    pub(crate) fn serve(
+        mut self,
+        mut input: impl Read + Send,
+        mut output: impl Write + Send,
+    ) -> Result<()> {
+        self.command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let started = Instant::now();
-        let child = command.spawn();
-        drop(command);
-        let mut child = match child {
-            Ok(child) => child,
-            Err(error) => {
-                ran(&line, &dir, Err(&error), started);
-                return Err(could_not_run(&error));
-            }
+        let mut child = self.command.spawn().map_err(|error| {
+            self.ran(Err(&error), started);
+            could_not_run(&error)
+        })?;
+        let forwarded = match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
+            (Some(mut feed), Some(mut heard), Some(mut said)) => Ok(std::thread::scope(|scope| {
+                scope.spawn(move || std::io::copy(&mut input, &mut feed));
+                let sending = scope.spawn(move || {
+                    std::io::copy(&mut heard, &mut output).and_then(|_| output.flush())
+                });
+                let mut told = String::new();
+                said.read_to_string(&mut told).ok();
+                let sent = sending
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (sent, told)
+            })),
+            _ => Err(GitError::refused(
+                "Git started without the pipes it was given.",
+            )),
         };
-        let (mut sent, mut told) = (Ok(()), String::new());
-        std::thread::scope(|scope| {
-            let mut input = input;
-            scope.spawn(move || std::io::copy(&mut input, &mut feed).map(drop));
-            let (sent, mut output) = (&mut sent, output);
-            scope.spawn(move || {
-                *sent = std::io::copy(&mut heard, &mut output).and_then(|_| output.flush());
-            });
-            said.read_to_string(&mut told).ok();
-        });
         let status = child.wait();
-        ran(&line, &dir, status.as_ref().copied(), started);
+        self.ran(status.as_ref().copied(), started);
         let status = status.map_err(|error| could_not_run(&error))?;
+        let (sent, told) = forwarded?;
         if !status.success() {
-            return Err(failed(&line, status, &told));
+            return Err(self.failed(status, &told));
         }
         sent.map_err(|error| GitError::refused(format!("Couldn't pass on what git sent: {error}")))
     }
@@ -224,7 +192,7 @@ impl Git {
         self.command.stdout(Stdio::null()).stderr(Stdio::null());
         let started = Instant::now();
         let status = self.command.status();
-        ran(&self.line, &self.dir, status.as_ref().copied(), started);
+        self.ran(status.as_ref().copied(), started);
         Ok(status.map_err(|error| could_not_run(&error))?.success())
     }
 
@@ -236,43 +204,53 @@ impl Git {
             .map(|out| out.trim().to_owned())
             .filter(|out| !out.is_empty())
     }
-}
 
-/// Notes in the log how the command `line`, run in `dir` and `started` then, ended, or that it
-/// couldn't start.
-fn ran(
-    line: &str,
-    dir: &Path,
-    ended: std::result::Result<ExitStatus, &std::io::Error>,
-    started: Instant,
-) {
-    let (dir, took) = (dir.display(), started.elapsed());
-    match ended {
-        Ok(status) => log::debug!("`{line}` in {dir}: {status} after {took:.1?}"),
-        Err(error) => log::debug!("`{line}` in {dir} couldn't start: {error}"),
+    /// Runs the command to its end, with what it printed and said.
+    fn output(&mut self) -> Result<Output> {
+        let started = Instant::now();
+        let output = self.command.output();
+        self.ran(output.as_ref().map(|output| output.status), started);
+        output.map_err(|error| could_not_run(&error))
     }
-}
 
-/// The error of the command `line`, which ended with `status` after saying `stderr`: git's own
-/// words, less its hints and its `fatal:` and `error:`, or that it failed when it said none.
-fn failed(line: &str, status: ExitStatus, stderr: &str) -> GitError {
-    let message = stderr
-        .lines()
-        .filter(|line| !line.starts_with("hint: "))
-        .map(|line| {
-            line.trim_start_matches("fatal: ")
-                .trim_start_matches("error: ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim()
-        .to_owned();
-    GitError {
-        message: if message.is_empty() {
-            format!("`{line}` failed with {status}")
-        } else {
-            message
-        },
+    /// What the command printed, when `output` says it succeeded; else its error.
+    fn answer(&self, output: &Output) -> Result<String> {
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        Err(self.failed(output.status, &String::from_utf8_lossy(&output.stderr)))
+    }
+
+    /// Notes in the log how the command, `started` then, ended, or that it couldn't start.
+    fn ran(&self, ended: std::result::Result<ExitStatus, &std::io::Error>, started: Instant) {
+        let (line, dir, took) = (&self.line, self.dir.display(), started.elapsed());
+        match ended {
+            Ok(status) => log::debug!("`{line}` in {dir}: {status} after {took:.1?}"),
+            Err(error) => log::debug!("`{line}` in {dir} couldn't start: {error}"),
+        }
+    }
+
+    /// The error of the command, which ended with `status` after saying `stderr`: git's own
+    /// words, less its hints and its `fatal:` and `error:`, or that it failed when it said none.
+    fn failed(&self, status: ExitStatus, stderr: &str) -> GitError {
+        let message = stderr
+            .lines()
+            .filter(|line| !line.starts_with("hint: "))
+            .map(|line| {
+                line.trim_start_matches("fatal: ")
+                    .trim_start_matches("error: ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_owned();
+        GitError {
+            message: if message.is_empty() {
+                format!("`{}` failed with {status}", self.line)
+            } else {
+                message
+            },
+        }
     }
 }
 

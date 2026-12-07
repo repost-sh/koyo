@@ -13,13 +13,14 @@ use std::path::{Path, PathBuf};
 use gpui_kit::Context;
 use serde_json::{Map, Value, json};
 
-use super::SAVE_DELAY;
+use super::{SAVE_DELAY, carry};
 use crate::blocking::Blocking;
 use crate::browser;
 use crate::browser::profiles::By;
 use crate::kept_file::{self, KeptFile};
 use crate::model::{Pinned, Tab};
 use crate::place::Key;
+use crate::place::before::Naming;
 use crate::shell::Shell;
 
 /// What the file is called, in the app's data folder.
@@ -100,10 +101,10 @@ impl KeptPinned {
 }
 
 impl KeptPins {
-    /// What `json` holds; `None` when it isn't a file of pinned pages at all: not JSON, not an
-    /// object, or its `tabs` no list.
-    pub fn read(json: &[u8]) -> Option<KeptPins> {
-        let Ok(Value::Object(mut more)) = serde_json::from_slice(json) else {
+    /// What `value` holds; `None` when it isn't a file of pinned pages at all: not an object, or
+    /// its `tabs` no list.
+    pub fn of(value: Value) -> Option<KeptPins> {
+        let Value::Object(mut more) = value else {
             return None;
         };
         let entries = match more.remove("tabs") {
@@ -147,9 +148,11 @@ impl KeptPins {
     }
 }
 
-/// What the file at `path` holds; nothing when there's none. One this build can't read at all
-/// is set aside beside it, so the next write doesn't lose what it held.
-pub(super) fn read_file(path: &Path, _: Blocking<'_>) -> KeptPins {
+/// What the file at `path` holds, carried over first with what `naming` names if a page's
+/// project is named as the builds before named it (`carry.rs`); nothing when there's none. One
+/// this build can't read at all is set aside beside it, so the next write doesn't lose what it
+/// held.
+pub(super) fn read_file(path: &Path, naming: &Naming<'_>, may: Blocking<'_>) -> KeptPins {
     let json = match std::fs::read(path) {
         Ok(json) => json,
         Err(error) => {
@@ -159,7 +162,12 @@ pub(super) fn read_file(path: &Path, _: Blocking<'_>) -> KeptPins {
             return KeptPins::default();
         }
     };
-    KeptPins::read(&json).unwrap_or_else(|| {
+    let read = serde_json::from_slice(&json).ok().and_then(|mut value| {
+        let carry = |value: &mut Value| carry::pins_carried(value, naming);
+        kept_file::carry_over(path, &mut value, carry, serde_json::to_vec, may);
+        KeptPins::of(value)
+    });
+    read.unwrap_or_else(|| {
         let aside = path.with_file_name(ASIDE);
         match std::fs::rename(path, &aside) {
             Ok(()) => log::warn!(
@@ -181,10 +189,11 @@ pub struct PinsFile {
 }
 
 impl PinsFile {
-    /// What the file at `path` holds, if the app keeps one.
-    pub(super) fn at(path: Option<PathBuf>, may: Blocking<'_>) -> Self {
+    /// What the file at `path` holds, if the app keeps one, carried over first with what
+    /// `naming` names if it's kept as the builds before kept it.
+    pub(super) fn at(path: Option<PathBuf>, naming: &Naming<'_>, may: Blocking<'_>) -> Self {
         let kept = (path.as_deref())
-            .map(|path| read_file(path, may))
+            .map(|path| read_file(path, naming, may))
             .unwrap_or_default();
         PinsFile {
             file: KeptFile::new(path),

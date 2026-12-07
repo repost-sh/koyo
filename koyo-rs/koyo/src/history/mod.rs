@@ -6,14 +6,14 @@
 //! app's data folder, written a moment after a change (`kept_file`).
 
 mod address;
-pub mod carry;
+mod carry;
 mod icons;
 mod rank;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{App, Global};
@@ -27,6 +27,7 @@ pub use rank::{Found, Origins, match_words};
 
 use crate::blocking::Blocking;
 use crate::kept_file::{self, KeptFile};
+use crate::place::before::Naming;
 use crate::place::{Key, WorktreeId};
 use crate::settings;
 
@@ -153,12 +154,13 @@ pub fn now() -> i64 {
         .map_or(0, |since| since.as_secs() as i64)
 }
 
-/// Reads the history from the app's data folder; tests keep theirs in memory.
-pub fn init(cx: &mut App, may: Blocking<'_>) {
+/// Reads the history from the app's data folder, carried over with what `naming` names if it's
+/// kept as the builds before kept it; tests keep theirs in memory.
+pub fn init(cx: &mut App, naming: &Naming<'_>, may: Blocking<'_>) {
     let path = settings::data_dir()
         .filter(|_| !cfg!(test))
         .map(|data| data.join(FILE));
-    let read: Option<History> = (path.as_deref()).and_then(|path| kept_file::read(path, may));
+    let read = (path.as_deref()).and_then(|path| read(path, naming, may));
     let history = History {
         file: KeptFile::new(path),
         ..read.unwrap_or_default()
@@ -166,6 +168,12 @@ pub fn init(cx: &mut App, may: Blocking<'_>) {
     cx.set_global(history);
     icons::init(cx);
     kept_file::write_on_quit(cx, due);
+}
+
+/// The history kept at `path`, carried over first with what `naming` names if it's kept as the
+/// builds before kept it (`carry`).
+fn read(path: &Path, naming: &Naming<'_>, may: Blocking<'_>) -> Option<History> {
+    kept_file::read_carrying(path, |value| carry::carried(value, naming), may)
 }
 
 /// Where to write the history, and its JSON, if a write is due, which then no longer is.

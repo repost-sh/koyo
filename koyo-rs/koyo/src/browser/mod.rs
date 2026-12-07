@@ -135,9 +135,14 @@ actions!(
 /// The edits a page takes while it has focus, and ⌘P, which prints it then and is Go to File
 /// anywhere else; the keys the address bar and the find bar share with it; and where
 /// `DevTools` open and the search engine, picked in settings. ⌘L isn't among them: it's the
-/// window's, heard wherever the keyboard is (`launcher::OpenAddress`).
-pub fn init(cx: &mut App, may: crate::blocking::Blocking<'_>) {
-    profiles::init(cx, may);
+/// window's, heard wherever the keyboard is (`launcher::OpenAddress`). And the profiles, carried
+/// over with what `naming` names if they're kept as the builds before kept them.
+pub fn init(
+    cx: &mut App,
+    naming: &crate::place::before::Naming<'_>,
+    may: crate::blocking::Blocking<'_>,
+) {
+    profiles::init(cx, naming, may);
     host::folder::drop_cleared(cx);
     cx.on_action(|SetDevtoolsDock(dock): &SetDevtoolsDock, cx| {
         crate::settings::update(cx, |settings| settings.devtools.dock = *dock);

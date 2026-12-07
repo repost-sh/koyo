@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::command::{Git, GitError, Result};
+use crate::command::{GitError, Result};
+use crate::hookless::Hookless;
+use crate::refusal::{MoveError, Refusal};
 use crate::remove::parse_count;
 use crate::{Ref, Repo, Snapshot, real_path};
 
@@ -30,11 +32,14 @@ impl Repo {
         std::fs::create_dir_all(folder).map_err(|error| {
             GitError::refused(format!("Could not create {}: {error}", folder.display()))
         })?;
-        Git::without_hooks(folder)
+        let hookless = Hookless::read(folder)?;
+        hookless
+            .git(folder)
             .args(["init", "--quiet", "--bare"])
             .run()?;
         if let Some(url) = origin {
-            Git::without_hooks(folder)
+            hookless
+                .git(folder)
                 .args(["remote", "add", "origin", url])
                 .run()?;
         }
@@ -45,29 +50,24 @@ impl Repo {
 
     /// Makes the worktree at `folder` from `snapshot`, fetched here, on `branch` at its tip: the
     /// folder holds the snapshot's files and the index what was staged, so `git status` reads
-    /// as it did where the work comes from. This host is `here` and that one `source`, by the
-    /// names the person knows them by. Refused, changing nothing, when the branch is here with
-    /// commits the tip lacks, or checked out in another worktree.
+    /// as it did where the work comes from. Refused, changing nothing, when the branch is here
+    /// with commits the tip lacks, or checked out in another worktree.
     pub fn arrive(
         &self,
         snapshot: &Snapshot,
         branch: &str,
         folder: &Path,
-        here: &str,
-        source: &str,
-    ) -> Result<Arrival> {
-        let full = Ref::Local(branch.to_owned()).full();
-        let was = Git::without_hooks(&self.path)
-            .args(["rev-parse", "--verify", "--quiet", &full])
-            .read_optional();
+    ) -> std::result::Result<Arrival, MoveError> {
+        let hookless = Hookless::read(&self.path)?;
+        let branch_ref = Ref::Local(branch.to_owned());
+        let (full, was) = (branch_ref.full(), self.tip(&branch_ref)?);
         if let Some(was) = &was {
-            let ahead = Git::without_hooks(&self.path)
+            let ahead = hookless
+                .git(&self.path)
                 .args(["rev-list", "--count", &format!("{}..{was}", snapshot.tip)])
                 .read()?;
             if parse_count(&ahead)? > 0 {
-                return Err(GitError::refused(format!(
-                    "{here} has commits on {branch} that {source} doesn't."
-                )));
+                return Err(MoveError::Refused(Refusal::BranchAhead));
             }
         }
         let open = self.worktrees()?;
@@ -75,11 +75,10 @@ impl Repo {
             .iter()
             .any(|worktree| worktree.head.branch() == Some(branch))
         {
-            return Err(GitError::refused(format!(
-                "{here} has {branch} open in another worktree."
-            )));
+            return Err(MoveError::Refused(Refusal::BranchOpen));
         }
-        Git::without_hooks(&self.path)
+        hookless
+            .git(&self.path)
             .args([
                 "update-ref",
                 &full,
@@ -93,14 +92,14 @@ impl Repo {
             tip: snapshot.tip.clone(),
             branch_was: was,
         };
-        match self.check_out(snapshot, branch, folder) {
+        match self.check_out(&hookless, snapshot, branch, folder) {
             Ok(path) => {
                 arrival.path = path;
                 Ok(arrival)
             }
             Err(error) => {
-                self.undo_arrival(&arrival).ok();
-                Err(error)
+                self.undo(&hookless, &arrival).ok();
+                Err(error.into())
             }
         }
     }
@@ -109,19 +108,20 @@ impl Repo {
     /// the branch, or the branch's move when it was here before. A worktree already gone, from
     /// an earlier try that couldn't put the branch back, is skipped.
     pub fn undo_arrival(&self, arrival: &Arrival) -> Result<()> {
-        let made = real_path(&arrival.path);
-        let listed = self.worktrees()?;
-        if listed
-            .iter()
-            .any(|worktree| real_path(&worktree.path) == made)
-        {
-            Git::without_hooks(&self.path)
+        self.undo(&Hookless::read(&self.path)?, arrival)
+    }
+
+    /// [`Repo::undo_arrival`], with `hookless`'s settings.
+    fn undo(&self, hookless: &Hookless, arrival: &Arrival) -> Result<()> {
+        if self.lists(&arrival.path)? {
+            hookless
+                .git(&self.path)
                 .args(["worktree", "remove", "--force", "--"])
-                .arg(&made)
+                .arg(real_path(&arrival.path))
                 .run()?;
         }
         let full = Ref::Local(arrival.branch.clone()).full();
-        let put_back = Git::without_hooks(&self.path).arg("update-ref");
+        let put_back = hookless.git(&self.path).arg("update-ref");
         match &arrival.branch_was {
             Some(was) => put_back.args([&full, was, &arrival.tip]),
             None => put_back.args(["-d", &full, &arrival.tip]),
@@ -131,16 +131,25 @@ impl Repo {
 
     /// Makes the worktree at `folder` on `branch`, holding `snapshot`'s working tree with its
     /// staged files in the index, and returns where git says it is.
-    fn check_out(&self, snapshot: &Snapshot, branch: &str, folder: &Path) -> Result<PathBuf> {
-        Git::without_hooks(&self.path)
+    fn check_out(
+        &self,
+        hookless: &Hookless,
+        snapshot: &Snapshot,
+        branch: &str,
+        folder: &Path,
+    ) -> Result<PathBuf> {
+        hookless
+            .git(&self.path)
             .args(["worktree", "add", "--quiet", "--no-checkout", "--"])
             .arg(folder)
             .arg(branch)
             .run()?;
-        Git::without_hooks(folder)
+        hookless
+            .git(folder)
             .args(["read-tree", "--reset", "-u", &snapshot.work])
             .run()?;
-        Git::without_hooks(folder)
+        hookless
+            .git(folder)
             .args(["read-tree", "-m", snapshot.index()])
             .run()?;
         Ok(real_path(folder))

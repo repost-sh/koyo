@@ -68,7 +68,7 @@ use self::sending::Sending;
 use self::suggest::{SUGGESTING, Suggestions};
 use self::turn::{RECALLING, STOPPABLE, Turn};
 use super::chosen::Settings;
-use super::drafts::{self, Drafted};
+use super::drafts::{self, DraftOf};
 use super::thread::ChatThread;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
@@ -151,7 +151,7 @@ pub(super) struct ChatComposer {
     /// Where what's attached is kept.
     attachments: Option<PathBuf>,
     /// The chat whose draft it writes to, unless another composer is.
-    draft: Option<Drafted>,
+    draft: Option<DraftOf>,
     /// The text's version and the caret, as last written to its draft.
     draft_written: Option<(u64, usize)>,
     /// Where the chat's turn is.
@@ -209,7 +209,7 @@ impl ChatComposer {
         let _catalog = Self::observe_catalog(&catalog, cx);
         let subscriptions = Self::subscriptions(&text, &chats, window, cx);
         let connection = chats.read(cx).connection().clone();
-        let attachments = drafts::attachments_folder(&chats.read(cx).host(), cx);
+        let attachments = drafts::attachments_folder(cx);
         let placement = Rc::new(Placement::default());
         let activity = cx.new(|cx| Activity::new(placement.clone(), cx));
         let mut composer = ChatComposer {

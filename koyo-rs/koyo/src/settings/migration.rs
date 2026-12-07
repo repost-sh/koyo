@@ -104,7 +104,10 @@ fn chat_work(value: &mut Value) {
 
 /// The objects at `path` in `value`: one at most, unless a list is on the way, which stands for
 /// each of its entries, as `spaces` holds an object for each space.
-fn objects_within<'a>(value: &'a mut Value, path: &[&str]) -> Vec<&'a mut Map<String, Value>> {
+pub(crate) fn objects_within<'a>(
+    value: &'a mut Value,
+    path: &[&str],
+) -> Vec<&'a mut Map<String, Value>> {
     match value {
         Value::Array(entries) => (entries.iter_mut())
             .flat_map(|entry| objects_within(entry, path))

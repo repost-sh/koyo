@@ -4,7 +4,6 @@ use koyo_gateway_control::DeviceId;
 
 use super::*;
 use crate::place::{HostId, Seat};
-use crate::workspace_service::Heard;
 
 fn folder(name: &str) -> PathBuf {
     PathBuf::from(format!("/src/{name}"))
@@ -34,31 +33,11 @@ fn listed(names: &[&str]) -> Vec<Key> {
     names.iter().map(|name| path(name)).collect()
 }
 
-/// The projects named as this machine's service lists them.
-fn on_this(names: &[&str]) -> Heard {
-    let projects: Vec<_> = (names.iter())
-        .map(|name| Seat::here(folder(name)).stand_in_project())
-        .collect();
-    Heard::listing(HostId::This, &projects)
-}
-
-/// Settings whose spaces take the projects named, as the window lists them, their host not heard
-/// from yet.
+/// Settings whose spaces take the projects named, as the window lists them.
 fn settings(names: &[&str]) -> Settings {
     let mut settings = Settings::default();
-    settings.reconcile_spaces(&listed(names), &Heard::default());
+    settings.reconcile_spaces(&listed(names), );
     settings
-}
-
-/// What the app knows as it starts, before any host is heard: the window kept the projects
-/// named, on this machine, and `api` on another host.
-fn kept() -> Heard {
-    let mut heard = Heard::default();
-    for name in ["app", "site", "docs"] {
-        heard.kept((&path(name), name), [HostId::This]);
-    }
-    heard.kept((&elsewhere("api"), "api"), [HostId::Member(DeviceId::from_bytes([1; 32]))]);
-    heard
 }
 
 /// The id of the space at `at`.
@@ -94,7 +73,8 @@ fn a_project_moved_to_a_space_goes_last_and_the_windows_order_orders_every_space
         vec![path("app"), path("docs"), elsewhere("api")],
         "as the window lists them, one it doesn't after"
     );
-    settings.reconcile_spaces(&listed(&["docs", "site", "app"]), &kept());
+    let held = [listed(&["docs", "site", "app"]), vec![elsewhere("api")]].concat();
+    settings.reconcile_spaces(&held);
     assert_eq!(
         settings.spaces[second].projects,
         vec![path("app"), path("docs"), elsewhere("api")],
@@ -106,43 +86,21 @@ fn a_project_moved_to_a_space_goes_last_and_the_windows_order_orders_every_space
 fn a_new_project_joins_the_space_shown() {
     let mut settings = settings(&["app"]);
     settings.space = settings.add_space();
-    settings.reconcile_spaces(&listed(&["app", "site"]), &Heard::default());
+    settings.reconcile_spaces(&listed(&["app", "site"]), );
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert_eq!(settings.spaces[1].projects, vec![path("site")]);
     assert_eq!(settings.spaces[1].selected, Some(path("site")));
 }
 
 #[test]
-fn a_project_its_host_was_heard_without_leaves_its_space_and_its_look() {
+fn a_project_the_window_no_longer_holds_leaves_its_space_and_its_look() {
     let mut settings = settings(&["app", "site"]);
     settings.toggle_folded(&path("site"));
     settings.spaces[0].selected = Some(path("site"));
-    settings.reconcile_spaces(&listed(&["app"]), &on_this(&["app"]));
+    settings.reconcile_spaces(&listed(&["app"]));
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert_eq!(settings.spaces[0].selected, Some(path("app")));
     assert!(settings.project_looks.is_empty());
-}
-
-#[test]
-fn a_host_not_heard_from_yet_keeps_its_projects_in_their_spaces_and_their_looks() {
-    let mut settings = settings(&["app", "site"]);
-    let second = settings.add_space();
-    settings.move_project(&elsewhere("api"), second);
-    settings.toggle_folded(&path("site"));
-    let mut heard = kept();
-    settings.reconcile_spaces(&[], &heard);
-    assert_eq!(settings.spaces[0].projects, vec![path("app"), path("site")]);
-    assert_eq!(settings.spaces[second].projects, vec![elsewhere("api")]);
-    assert!(settings.is_folded(&path("site")), "its look kept");
-
-    heard.hear(HostId::This, &[Seat::here(folder("app")).stand_in_project()]);
-    settings.reconcile_spaces(&listed(&["app"]), &heard);
-    assert_eq!(settings.spaces[0].projects, vec![path("app")], "this host heard");
-    assert_eq!(
-        settings.spaces[second].projects,
-        vec![elsewhere("api")],
-        "the other not yet"
-    );
 }
 
 #[test]
@@ -151,7 +109,7 @@ fn a_project_held_twice_stays_in_the_first_space_only() {
     settings.spaces = vec![Space::named("A"), Space::named("B")];
     settings.spaces[0].projects.push(path("app"));
     settings.spaces[1].projects.push(path("app"));
-    settings.reconcile_spaces(&listed(&["app"]), &Heard::default());
+    settings.reconcile_spaces(&listed(&["app"]), );
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert!(settings.spaces[1].projects.is_empty());
 }
@@ -270,7 +228,7 @@ fn a_projects_worktrees_keep_their_order_until_git_no_longer_lists_them() {
     let (app, feat, fix) = (worktree("app"), worktree("app-feat"), worktree("app-fix"));
     assert!(settings.worktree_order(&project).is_empty(), "git's order");
     settings.set_worktree_order(&project, vec![fix.clone(), app.clone(), feat.clone()]);
-    settings.reconcile_spaces(&listed(&["app"]), &on_this(&["app"]));
+    settings.reconcile_spaces(&listed(&["app"]));
     assert_eq!(
         settings.worktree_order(&project),
         [fix.clone(), app.clone(), feat]

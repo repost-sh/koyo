@@ -19,7 +19,7 @@ use serde_json::json;
 use super::super::ChatComposer;
 use super::attach::kept_files;
 use crate::chat::Chats;
-use crate::chat::drafts::{self, DraftOf, Drafted};
+use crate::chat::drafts::{self, DraftOf};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::chat::tests::stand_in::{Reply, StandIn};
 use crate::test_support::{in_window, scratch, write};
@@ -49,8 +49,8 @@ impl Place {
         }
     }
 
-    fn thread(&self) -> Drafted {
-        (HostId::This, DraftOf::Thread(self.id.clone()))
+    fn thread(&self) -> DraftOf {
+        DraftOf::Thread(self.id.clone())
     }
 
     /// The worktree it's in, by its id.
@@ -58,8 +58,8 @@ impl Place {
         Seat::here(&self.cwd).stand_in_id()
     }
 
-    fn new_chat(&self) -> Drafted {
-        (HostId::This, DraftOf::NewChatOf(self.worktree()))
+    fn new_chat(&self) -> DraftOf {
+        DraftOf::NewChatOf(self.worktree())
     }
 }
 
@@ -146,7 +146,7 @@ impl Open {
     }
 }
 
-fn kept_text(of: &Drafted, cx: &TestAppContext) -> Option<String> {
+fn kept_text(of: &DraftOf, cx: &TestAppContext) -> Option<String> {
     cx.read(|cx| drafts::kept(of, cx)).map(|draft| draft.text)
 }
 
@@ -432,4 +432,35 @@ fn a_file_no_draft_attaches_goes_as_the_app_next_starts(cx: &mut TestAppContext)
 
     assert_eq!(kept_files(&place.files), 1);
     assert_eq!(Open::thread(&place, cx).tiles(cx), 1, "what a draft attaches stays");
+}
+
+/// A chat on another host keeps its draft on this client with the rest, and the files it
+/// attaches in the one folder: a new chat's by its worktree, a thread's by its id; both there
+/// again, with their files, as the app next starts.
+#[gpui_kit::test]
+fn another_hosts_chats_keep_their_drafts_and_files_here(cx: &mut TestAppContext) {
+    let place = Place::new("draft-member", cx);
+    let studio = HostId::Member(koyo_gateway_control::DeviceId::from_bytes([3; 32]));
+    let place = Place {
+        chats: cx.new(|cx| Chats::of(studio, cx)),
+        ..place
+    };
+    let path = scratch("draft-member-file").join("drafts.json");
+    cx.update(|cx| drafts::open_at(&path, cx));
+    let new_chat = Open::new_chat(&place, cx);
+    new_chat.write("on the studio", cx);
+    new_chat.attach(&place.note, cx);
+    let thread = Open::thread(&place, cx);
+    thread.write("in its thread", cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    new_chat.close(cx);
+    thread.close(cx);
+
+    cx.update(|cx| drafts::open_at(&path, cx));
+    assert_eq!(kept_files(&place.files), 1, "its file stays");
+    let again = Open::new_chat(&place, cx);
+    assert_eq!((again.typed(cx), again.tiles(cx)), ("on the studio".to_owned(), 1));
+    let of = DraftOf::Thread(place.id.clone());
+    assert_eq!(kept_text(&of, cx).as_deref(), Some("in its thread"), "by its id alone");
 }

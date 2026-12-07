@@ -6,10 +6,14 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use gpui_kit::App;
+use serde::Deserialize as _;
+use serde_json::Value;
 
 use super::migration::migrate;
-use super::{Settings, Store};
+use super::{Settings, Store, carry};
 use crate::blocking::Blocking;
+use crate::kept_file;
+use crate::place::before::Naming;
 use crate::workspace_service;
 
 /// The file as a look at it found it: when it last changed, and the settings it holds.
@@ -36,9 +40,11 @@ pub(super) fn take_up(looked: Looked, cx: &mut App) {
         return;
     }
     store.file.borrow_mut().seen = looked.modified;
-    let heard = workspace_service::heard(cx);
+    let held: Vec<_> = (workspace_service::known_projects(cx).into_iter())
+        .map(|(key, _)| key)
+        .collect();
     let settings = looked.read.map(|mut settings| {
-        settings.reconcile_spaces(&heard.projects(), &heard);
+        settings.reconcile_spaces(&held);
         settings
     });
     match settings {
@@ -57,18 +63,39 @@ pub(super) fn modified(path: &Path, _: Blocking<'_>) -> Option<SystemTime> {
         .ok()
 }
 
-pub(super) fn read(path: &Path, _: Blocking<'_>) -> Result<Settings, String> {
+/// The settings in the file at `path`.
+pub(super) fn read(path: &Path, may: Blocking<'_>) -> Result<Settings, String> {
+    settings(&read_value(path, may)?)
+}
+
+/// What the file at `path` holds, brought to what the app has now (`migrate`).
+fn read_value(path: &Path, _: Blocking<'_>) -> Result<Value, String> {
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
     let mut value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
     migrate(&mut value);
-    let mut settings: Settings =
-        serde_json::from_value(value).map_err(|error| error.to_string())?;
+    Ok(value)
+}
+
+/// `value` read as settings.
+fn settings(value: &Value) -> Result<Settings, String> {
+    let mut settings = Settings::deserialize(value).map_err(|error| error.to_string())?;
     settings.list_every_server();
     Ok(settings)
 }
 
-pub(super) fn load(path: &Path, may: Blocking<'_>) -> Settings {
-    match read(path, may) {
+/// The settings in the file at `path` as the app launches: carried over first, with what
+/// `naming` names, if they're kept as the builds before kept them, and written so (`carry`);
+/// the defaults for a missing or unreadable file.
+pub(super) fn load(path: &Path, naming: &Naming<'_>, may: Blocking<'_>) -> Settings {
+    let read = read_value(path, may).and_then(|mut value| {
+        settings(&value).or_else(|unread| {
+            let carry = |value: &mut Value| carry::carried(value, naming);
+            let carried =
+                kept_file::carry_over(path, &mut value, carry, serde_json::to_vec_pretty, may);
+            if carried { settings(&value) } else { Err(unread) }
+        })
+    });
+    match read {
         Ok(settings) => settings,
         Err(_) if !path.exists() => Settings::default(),
         Err(error) => {

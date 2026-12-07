@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod accounts;
 mod actions;
-pub mod carry;
+mod carry;
 mod chat_activity;
 mod chat_backdrop;
 mod chat_cli;
@@ -64,12 +64,14 @@ pub use picks::{SetBranchPrefix, SetMostLanguageServers, SetPreviewFiles};
 #[cfg(test)]
 pub use placement::SetAddressBar;
 pub use placement::{AddressBar, SetTabs, Tabs};
+pub(crate) use migration::objects_within;
 pub use project_scripts::{ProjectScript, ProjectScripts};
 pub use save_scope::{SaveScope, SetSaveScope};
 
 use crate::blocking::{self, Blocking};
 use crate::gradient::GradientTheme;
 use crate::key_repeat::KeyRepeat;
+use crate::place::before::Naming;
 use crate::theme::{self, ThemePreference};
 
 const FILE: &str = "settings.json";
@@ -368,12 +370,13 @@ pub fn file_path() -> Option<PathBuf> {
         .filter(|_| !cfg!(test))
 }
 
-/// Loads the settings, falling back to the defaults for a missing or unreadable file, and
-/// watches the file for an edit made outside the app.
-pub fn init(cx: &mut App, may: Blocking<'_>) {
+/// Loads the settings, carried over with what `naming` names if they're kept as the builds before
+/// kept them, falling back to the defaults for a missing or unreadable file, and watches the file
+/// for an edit made outside the app.
+pub fn init(cx: &mut App, naming: &Naming<'_>, may: Blocking<'_>) {
     let path = file_path();
     let mut settings: Settings = (path.as_deref())
-        .map(|path| file::load(path, may))
+        .map(|path| file::load(path, naming, may))
         .unwrap_or_default();
     settings.put_spaces_right();
     let seen = path.as_deref().and_then(|path| file::modified(path, may));

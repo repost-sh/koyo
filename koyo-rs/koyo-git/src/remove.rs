@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::command::{Git, GitError, Result, nul_fields};
 use crate::create::base_key;
-use crate::{Head, Ref, Repo, real_path};
+use crate::{Head, Ref, Repo};
 
 /// What removing a worktree would lose for good.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,11 +68,7 @@ impl Repo {
     /// A worktree already gone, from an earlier try that couldn't delete its branch, is
     /// skipped.
     pub fn remove_worktree(&self, path: &Path, shown: &Loss, delete_branch: bool) -> Result<()> {
-        let listed = self
-            .worktrees()?
-            .iter()
-            .any(|worktree| real_path(&worktree.path) == real_path(path));
-        if listed {
+        if self.lists(path)? {
             if self.inspect_removal(path)?.exceeds(shown) {
                 return Err(GitError::refused(
                     "The worktree changed since you were asked. Look again before deleting it.",
@@ -90,20 +86,18 @@ impl Repo {
         }
     }
 
-    /// Deletes `branch`, merged or not, as long as it still points at `tip`.
+    /// Deletes `branch`, merged or not, as long as it still points at `tip`. A branch already
+    /// gone stays gone.
     fn delete_branch(&self, branch: &str, tip: &str) -> Result<()> {
-        let current = Git::new(&self.path)
-            .args(["rev-parse", "--verify", "--quiet"])
-            .arg(Ref::Local(branch.to_owned()).full())
-            .read()?;
-        if current.trim() != tip {
-            return Err(GitError::refused(format!(
+        match self.tip(&Ref::Local(branch.to_owned()))? {
+            Some(current) if current != tip => Err(GitError::refused(format!(
                 "{branch} has new commits, so it was kept."
-            )));
+            ))),
+            Some(_) => Git::new(&self.path)
+                .args(["branch", "-D", "--", branch])
+                .run(),
+            None => Ok(()),
         }
-        Git::new(&self.path)
-            .args(["branch", "-D", "--", branch])
-            .run()
     }
 
     /// How many of `branch`'s commits no other branch, remote branch or tag has.
@@ -132,7 +126,7 @@ impl Repo {
 
 /// What the worktree at `path` has checked out now, which the last listing may not know yet,
 /// and the commit that is.
-fn worktree_head(path: &Path) -> Result<(Head, String)> {
+pub(crate) fn worktree_head(path: &Path) -> Result<(Head, String)> {
     let tip = Git::new(path).args(["rev-parse", "HEAD"]).read()?;
     let tip = tip.trim().to_owned();
     let branch = Git::new(path)
@@ -146,7 +140,7 @@ fn worktree_head(path: &Path) -> Result<(Head, String)> {
 }
 
 /// The checkout's uncommitted files and its ignored ones.
-fn status(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
+pub(crate) fn status(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
     Git::new(path)
         .args(["status", "--porcelain", "-z", "--untracked-files=all"])
         .arg("--ignored=matching")
@@ -156,7 +150,7 @@ fn status(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
 
 /// Reads `status --porcelain -z`: `XY path` entries, a rename or copy followed by the
 /// path it came from, ignored entries marked `!!`.
-pub(crate) fn parse_status(output: &str) -> (Vec<String>, Vec<String>) {
+fn parse_status(output: &str) -> (Vec<String>, Vec<String>) {
     let (mut changes, mut ignored) = (Vec::new(), Vec::new());
     let mut fields = nul_fields(output).filter(|field| !field.is_empty());
     while let Some(entry) = fields.next() {

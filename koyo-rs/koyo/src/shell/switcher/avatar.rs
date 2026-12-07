@@ -1,8 +1,8 @@
 //! A project's picture, as the tab switcher's card shows it (`docs/tab-switcher.md`): the avatar
-//! its git host shows for it. The `origin` remote says which host and owner; the avatar is
-//! fetched once, with the system's `curl` as the search suggestions are, and kept in the app's
-//! data folder, where a later launch finds it. With no remote, or nothing to fetch, the
-//! project's initials stand in.
+//! its git host shows for it. The project's key, its remote's host and path (`docs/hosts.md`
+//! 3.1), says which host and owner; the avatar is fetched once, with the system's `curl` as the
+//! search suggestions are, and kept in the app's data folder, where a later launch finds it. With
+//! no remote, or nothing to fetch, the project's initials stand in.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -11,9 +11,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Global};
-use koyo_git::Repo;
 
 use crate::blocking::{self, Blocking};
+use crate::place::Key;
 use crate::settings;
 
 /// How long a kept avatar is shown before it's fetched again, in case it changed.
@@ -25,15 +25,15 @@ const TIMEOUT: &str = "10";
 /// shows one reads the fetched ones, so one arriving builds again what shows it; noting one
 /// asked for writes nothing it reads.
 struct Avatars {
-    fetched: Entity<HashMap<PathBuf, PathBuf>>,
-    asked: RefCell<HashSet<PathBuf>>,
+    fetched: Entity<HashMap<Key, PathBuf>>,
+    asked: RefCell<HashSet<Key>>,
 }
 
 impl Global for Avatars {}
 
-/// The picture shown for `project`: its git host's avatar once it's been fetched, which asking
-/// for it the first time starts.
-pub fn picture(project: &Path, cx: &mut App) -> Option<PathBuf> {
+/// The picture shown for the project known by `project`: its git host's avatar once it's been
+/// fetched, which asking for it the first time starts.
+pub fn picture(project: &Key, cx: &mut App) -> Option<PathBuf> {
     if !cx.has_global::<Avatars>() {
         let fetched = cx.new(|_| HashMap::new());
         cx.set_global(Avatars { fetched, asked: RefCell::default() });
@@ -42,14 +42,14 @@ pub fn picture(project: &Path, cx: &mut App) -> Option<PathBuf> {
     if let Some(found) = avatars.fetched.read(cx).get(project) {
         return Some(found.clone());
     }
-    if !avatars.asked.borrow_mut().insert(project.to_owned()) || cfg!(test) {
+    if !avatars.asked.borrow_mut().insert(project.clone()) || cfg!(test) {
         return None;
     }
-    let (fetched, project) = (avatars.fetched.clone(), project.to_owned());
+    let (fetched, project) = (avatars.fetched.clone(), project.clone());
+    let remote = Remote::of(&project)?;
     let folder = settings::data_dir().map(|data| data.join("avatars"));
-    let fetching = blocking::spawn(cx.background_executor(), {
-        let project = project.clone();
-        move |may| fetch(&project, &folder?, may)
+    let fetching = blocking::spawn(cx.background_executor(), move |may| {
+        fetch(&remote, &folder?, may)
     });
     cx.spawn(async move |cx| {
         if let Some(found) = fetching.await {
@@ -62,10 +62,10 @@ pub fn picture(project: &Path, cx: &mut App) -> Option<PathBuf> {
 
 /// `project`'s avatar is the picture at `found`: what shows it is built again.
 fn arrived(
-    fetched: &mut HashMap<PathBuf, PathBuf>,
-    project: PathBuf,
+    fetched: &mut HashMap<Key, PathBuf>,
+    project: Key,
     found: PathBuf,
-    cx: &mut Context<HashMap<PathBuf, PathBuf>>,
+    cx: &mut Context<HashMap<Key, PathBuf>>,
 ) {
     fetched.insert(project, found);
     cx.notify();
@@ -81,27 +81,16 @@ pub struct Remote {
 }
 
 impl Remote {
-    /// Reads `git@host:owner/repo.git`, `ssh://git@host:22/owner/repo` and
-    /// `https://host/owner/repo` alike.
-    pub fn parse(url: &str) -> Option<Remote> {
-        let url = url.trim();
-        let (rest, scp) = match url.split_once("://") {
-            Some((_, rest)) => (rest, false),
-            None => (url, true),
+    /// The host, owner and repository of the project known by `key`, its remote's host and path;
+    /// none for a key its host minted, as its repository has no remote.
+    pub fn of(key: &Key) -> Option<Remote> {
+        let Key::Remote { remote } = key else {
+            return None;
         };
-        let rest = rest.rsplit_once('@').map_or(rest, |(_, rest)| rest);
-        let (authority, path) = if scp {
-            rest.split_once(':')?
-        } else {
-            rest.split_once('/')?
-        };
-        let host = authority.split(':').next()?.to_lowercase();
-        let path = path.trim_matches('/');
-        let path = path.strip_suffix(".git").unwrap_or(path);
+        let (host, path) = remote.split_once('/')?;
         let (owner, repo) = path.rsplit_once('/')?;
-        let owner = owner.trim_start_matches('/');
-        (!host.is_empty() && !owner.is_empty() && !repo.is_empty()).then(|| Remote {
-            host,
+        Some(Remote {
+            host: host.to_owned(),
             owner: owner.to_owned(),
             repo: repo.to_owned(),
         })
@@ -184,11 +173,9 @@ enum Source {
     Json(String, &'static [&'static str]),
 }
 
-/// The avatar of the project at `project`, kept in `folder`: the kept one while it's fresh, or
-/// fetched from its git host.
-fn fetch(project: &Path, folder: &Path, may: Blocking<'_>) -> Option<PathBuf> {
-    let url = Repo::open(project).ok()?.remote_url()?;
-    let remote = Remote::parse(&url)?;
+/// The avatar `remote` names, kept in `folder`: the kept one while it's fresh, or fetched from
+/// its git host.
+fn fetch(remote: &Remote, folder: &Path, may: Blocking<'_>) -> Option<PathBuf> {
     let kept = remote.kept_at(folder);
     let fresh = std::fs::metadata(&kept)
         .and_then(|metadata| metadata.modified())
@@ -261,10 +248,13 @@ mod tests {
     fn an_avatar_arriving_is_the_picture_from_then_on(cx: &mut TestAppContext) {
         let (_, _, root) = shell_on("avatar-arrival", cx);
         let found = root.join("avatar.png");
-        assert_eq!(cx.update(|cx| picture(&root, cx)), None, "asked for, not here yet");
+        let key = Key::Remote {
+            remote: "github.com/koyo/colosso".into(),
+        };
+        assert_eq!(cx.update(|cx| picture(&key, cx)), None, "asked for, not here yet");
         let fetched = cx.update(|cx| cx.global::<Avatars>().fetched.clone());
-        fetched.update(cx, |fetched, cx| arrived(fetched, root.clone(), found.clone(), cx));
-        assert_eq!(cx.update(|cx| picture(&root, cx)), Some(found), "the avatar");
+        fetched.update(cx, |fetched, cx| arrived(fetched, key.clone(), found.clone(), cx));
+        assert_eq!(cx.update(|cx| picture(&key, cx)), Some(found), "the avatar");
     }
 
     fn remote(host: &str, owner: &str, repo: &str) -> Remote {
@@ -275,26 +265,29 @@ mod tests {
         }
     }
 
+    fn key(remote: &str) -> Key {
+        Key::Remote {
+            remote: remote.into(),
+        }
+    }
+
     #[test]
-    fn remotes_are_read_whatever_their_form() {
-        let github = Some(remote("github.com", "koyo", "colosso"));
-        assert_eq!(Remote::parse("git@github.com:koyo/colosso.git"), github);
-        assert_eq!(Remote::parse("https://github.com/koyo/colosso"), github);
+    fn a_projects_key_names_its_host_owner_and_repository() {
         assert_eq!(
-            Remote::parse("https://me@github.com/koyo/colosso.git/"),
-            github
+            Remote::of(&key("github.com/koyo/colosso")),
+            Some(remote("github.com", "koyo", "colosso"))
         );
         assert_eq!(
-            Remote::parse("ssh://git@gitlab.example.com:2222/team/web/site.git"),
+            Remote::of(&key("gitlab.example.com/team/web/site")),
             Some(remote("gitlab.example.com", "team/web", "site"))
         );
-        assert_eq!(Remote::parse("/srv/git/project.git"), None);
-        assert_eq!(Remote::parse("git@github.com:lonely"), None);
+        assert_eq!(Remote::of(&key("github.com/lonely")), None);
+        assert_eq!(Remote::of(&Key::Minted { id: "k".into() }), None, "no remote");
     }
 
     #[test]
     fn each_host_is_asked_where_it_keeps_its_avatars() {
-        let github = Remote::parse("git@github.com:koyo/colosso.git").unwrap();
+        let github = Remote::of(&key("github.com/koyo/colosso")).unwrap();
         assert_eq!(
             github.sources(),
             vec![
@@ -302,7 +295,7 @@ mod tests {
                 Source::Image("https://github.com/koyo.png?size=128".into()),
             ]
         );
-        let gitlab = Remote::parse("https://gitlab.com/team/web/site").unwrap();
+        let gitlab = Remote::of(&key("gitlab.com/team/web/site")).unwrap();
         let Source::Json(first, _) = &gitlab.sources()[0] else {
             panic!("GitLab is asked through its API");
         };
@@ -310,7 +303,7 @@ mod tests {
             first,
             "https://gitlab.com/api/v4/projects/team%2Fweb%2Fsite"
         );
-        let bitbucket = Remote::parse("git@bitbucket.org:team/site.git").unwrap();
+        let bitbucket = Remote::of(&key("bitbucket.org/team/site")).unwrap();
         assert!(matches!(
             &bitbucket.sources()[0],
             Source::Json(url, _) if url == "https://api.bitbucket.org/2.0/repositories/team/site"

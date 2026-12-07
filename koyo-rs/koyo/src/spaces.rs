@@ -3,14 +3,13 @@
 //! and there's always a space. What a project is called and shows as in Koyo, whatever its
 //! folder, the order of its worktrees in the sidebar and whether they're folded away, are kept
 //! here too. All of it lives in the settings file. A project is known by its key and a worktree by
-//! its id, whatever host holds them (`docs/hosts.md` 3.1, 3.2): a space lets go of a project only
-//! once every host that held it was heard without it (`workspace_service::Heard`).
+//! its id, whatever host holds them (`docs/hosts.md` 3.1, 3.2): a space lets go of a project once
+//! the window does, which is once every host that held it was heard without it.
 
 use serde::{Deserialize, Serialize};
 
 use crate::place::{Key, WorktreeId};
 use crate::settings::Settings;
-use crate::workspace_service::Heard;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -93,12 +92,12 @@ impl Settings {
     }
 
     /// Puts the spaces right after the projects changed: as [`Self::put_spaces_right`] does, and
-    /// each project is in one space exactly. A project the window lists (`listed`) that no space
-    /// holds joins the space shown, last; one no host holds any longer, as `heard` says, leaves
-    /// its space, and its look goes; one a host not heard from yet holds stays where it is.
-    pub fn reconcile_spaces(&mut self, listed: &[Key], heard: &Heard) {
+    /// each project is in one space exactly. A project the window holds (`listed`) that no space
+    /// holds joins the space shown, last; one it no longer holds leaves its space, and its look
+    /// goes.
+    pub fn reconcile_spaces(&mut self, listed: &[Key]) {
         self.put_spaces_right();
-        let kept = |project: &Key| listed.contains(project) || heard.keeps(project);
+        let kept = |project: &Key| listed.contains(project);
         let mut seen: Vec<Key> = Vec::new();
         for space in &mut self.spaces {
             space.projects.retain(|project| {

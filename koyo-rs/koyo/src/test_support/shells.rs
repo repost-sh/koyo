@@ -7,6 +7,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, siz
 use super::{draw, in_window, init, repo};
 use crate::blocking::in_test;
 use crate::model::PaneKind;
+use crate::place::before::Naming;
 use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
 use crate::shell::{KeptWindow, Shell};
@@ -36,7 +37,7 @@ pub fn reopened(roots: &[&Path], cx: &mut TestAppContext) -> (AnyWindowHandle, E
 /// A window opened as the app opens one, kept at `path` and brought back as that file has it,
 /// before any host lists its projects.
 pub fn kept_window(path: &Path, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
-    let kept = in_test(|may| KeptWindow::at(Some(path.to_owned()), may));
+    let kept = in_test(|may| KeptWindow::at(Some(path.to_owned()), &Naming::default(), may));
     window_with(kept, cx)
 }
 

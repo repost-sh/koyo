@@ -5,10 +5,11 @@
 use gpui_kit::TestAppContext;
 
 use super::{Kept, file, launched, main_with, page, project, worktree, written};
+use crate::place::Key;
 use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
-use crate::test_support::{kept_window, open_page, repo, select};
+use crate::test_support::{kept_window, open_page, repo, select, shell_with};
 
 #[gpui_kit::test]
 fn a_worktree_its_host_no_longer_lists_goes_with_its_tabs(cx: &mut TestAppContext) {
@@ -73,4 +74,32 @@ fn a_host_not_heard_from_yet_keeps_its_projects_space_and_tabs(cx: &mut TestAppC
     assert!(!heard.projects.contains(&waiting), "heard without it, it goes");
     assert_eq!(heard.projects.len(), 1);
     assert_eq!(space_of(cx), None, "and it leaves its space");
+}
+
+/// What the app knows of the projects is what the window holds: a project the window kept on a
+/// host heard from already, as a window opened again finds it, is known until the host lists
+/// its projects without it.
+#[gpui_kit::test]
+fn a_kept_project_is_known_while_the_window_holds_it(cx: &mut TestAppContext) {
+    let root = repo("kept-known", &[("README.md", "hi\n")]);
+    let other = repo("kept-known-other", &[("README.md", "hi\n")]);
+    let (_, _first) = shell_with(&[&root], cx);
+    let kept = Kept {
+        projects: vec![
+            project(&root, &root, vec![worktree(&root, true, 0, &[])]),
+            project(&other, &other, vec![worktree(&other, true, 0, &[])]),
+        ],
+        ..Kept::default()
+    };
+    let path = file("kept-known-file", &kept);
+    let (_, shell) = kept_window(&path, cx);
+    let known = |cx: &mut TestAppContext| -> Vec<Key> {
+        let known = cx.read(crate::workspace_service::known_projects);
+        known.into_iter().map(|(key, _)| key).collect()
+    };
+    let (root_key, other_key) = (Seat::here(&root).stand_in_key(), Seat::here(&other).stand_in_key());
+    assert!(known(cx).contains(&other_key), "the window holds it, so it's known");
+    let listed = vec![Seat::here(&root).stand_in_project()];
+    shell.update(cx, |shell, cx| shell.take_projects(HostId::This, listed, cx));
+    assert_eq!(known(cx), [root_key], "heard without it, it's gone");
 }

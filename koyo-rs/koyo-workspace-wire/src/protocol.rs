@@ -25,7 +25,7 @@ pub const PROTOCOL: u32 = 3;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 5;
+pub const DAEMON_VERSION: u32 = 6;
 /// The longest frame a client may send.
 pub const MAX_CLIENT_FRAME: usize = 1 << 20;
 /// The longest frame the service may send: room for a repository of many thousand branches.

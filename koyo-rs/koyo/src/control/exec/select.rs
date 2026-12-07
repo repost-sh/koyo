@@ -1,7 +1,8 @@
-//! What a selector picks (`docs/app-control.md` 3): a project by its main checkout's path or
-//! its name when no other project has it; a worktree by its checkout's path, its branch when
-//! that's unique, or `current`, the caller's; left out, the caller's worktree, else the one
-//! selected in the window; and a pane by its id, a worktree's. A path names a folder on this
+//! What a selector picks (`docs/app-control.md` 3): a project by the path it's listed by, its
+//! main checkout's on the host that acts for it (`info::project_path`), or its name when no
+//! other project has it; a worktree by its checkout's path, its branch when that's unique, or
+//! `current`, the caller's; left out, the caller's worktree, else the one selected in the
+//! window; and a pane by its id, a worktree's. A worktree's path names a folder on this
 //! machine, where the caller is.
 
 use std::path::{Path, PathBuf};
@@ -40,11 +41,9 @@ fn canonical(path: &Path) -> PathBuf {
 /// The project `selector` names.
 pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, ControlError> {
     let projects = &workspace.projects;
-    let local: Vec<(usize, &Path)> = (projects.iter().enumerate())
-        .filter_map(|(at, project)| Some((at, project.here()?.path.as_path())))
-        .collect();
-    if let Some(found) = find_folder(local.iter().map(|(_, path)| *path), Path::new(selector)) {
-        return Ok(local[found].0);
+    let listed = projects.iter().map(|project| project.first_part().seat.path.as_path());
+    if let Some(found) = find_folder(listed, Path::new(selector)) {
+        return Ok(found);
     }
     let named: Vec<usize> = (0..projects.len())
         .filter(|&at| projects[at].name.as_ref() == selector)

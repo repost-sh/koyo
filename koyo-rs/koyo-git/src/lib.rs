@@ -13,12 +13,14 @@ mod arrive;
 mod changes;
 mod command;
 mod create;
+mod hookless;
 mod key;
 mod offered;
 mod parked;
 mod pipe;
 mod publish;
 mod refs;
+mod refusal;
 mod remove;
 mod snapshot;
 mod worktree;
@@ -37,9 +39,10 @@ pub use key::remote_key;
 pub use offered::{OfferedFile, offered_files};
 pub use publish::{Published, PullRequest, PullRequestState};
 pub use refs::Ref;
+pub use refusal::{MoveError, Operation, Refusal};
 pub use remove::Loss;
 pub use snapshot::Snapshot;
-pub use worktree::{Head, Worktree};
+pub use worktree::{Head, Worktree, git_dir};
 
 /// The remote the repository at `dir` goes by: `origin`, or the first there is; `None` with no
 /// remote.
@@ -47,6 +50,25 @@ pub fn default_remote(dir: &Path) -> Option<String> {
     let remotes = Git::new(dir).arg("remote").read_optional()?;
     let origin = remotes.lines().find(|remote| *remote == "origin");
     origin.or_else(|| remotes.lines().next()).map(str::to_owned)
+}
+
+/// Where the remote the repository at `dir` goes by fetches from: `origin`'s URL, or else the
+/// first remote's in `git remote`'s order, by name; `None` with no remote, or none with a URL. The
+/// URL is the one git fetches from, its `url.<base>.insteadOf` rules applied, as `git remote
+/// get-url` gives it: every remote's read in one `git remote -v`. An error when `dir` is in no
+/// repository.
+pub fn remote_url(dir: &Path) -> Result<Option<String>> {
+    let listed = Git::new(dir).args(["remote", "-v"]).read()?;
+    let remotes: Vec<(&str, &str)> =
+        (listed.lines()).filter_map(|line| line.split_once('\t')).collect();
+    let chosen = (remotes.iter().find(|&&(name, _)| name == "origin")).or(remotes.first());
+    let Some(&(chosen, _)) = chosen else {
+        return Ok(None);
+    };
+    let url = (remotes.iter())
+        .filter(|&&(name, _)| name == chosen)
+        .find_map(|(_, said)| said.strip_suffix(" (fetch)"));
+    Ok(url.map(str::to_owned))
 }
 
 /// The name of the repository whose main checkout, or bare repository, is `path`, read from the
@@ -69,6 +91,12 @@ impl Repo {
     /// The repository `path` belongs to, from its main checkout, a linked worktree, or any
     /// folder inside one.
     pub fn open(path: &Path) -> Result<Repo> {
+        Repo::open_listing(path).map(|(repo, _)| repo)
+    }
+
+    /// The repository `path` belongs to, as [`Repo::open`] finds it, and its checkouts, as
+    /// [`Repo::worktrees`] lists them, from one listing.
+    pub fn open_listing(path: &Path) -> Result<(Repo, Vec<Worktree>)> {
         let list = Git::new(path)
             .args(["worktree", "list", "--porcelain", "-z"])
             .read()
@@ -83,9 +111,10 @@ impl Repo {
             .next()
             .and_then(|field| field.strip_prefix("worktree "))
             .ok_or_else(|| GitError::refused("Git listed no checkouts."))?;
-        Ok(Repo {
+        let repo = Repo {
             path: PathBuf::from(main),
-        })
+        };
+        Ok((repo, worktree::parse_list(&list)))
     }
 
     /// The main checkout, or the repository itself when it is bare.
@@ -98,12 +127,9 @@ impl Repo {
         repo_name(&self.path)
     }
 
-    /// Where the repository's remote (`default_remote`) fetches from; `None` with no remote.
-    pub fn remote_url(&self) -> Option<String> {
-        let remote = default_remote(&self.path)?;
-        Git::new(&self.path)
-            .args(["remote", "get-url", &remote])
-            .read_optional()
+    /// Where the repository's remote fetches from (`remote_url`).
+    pub fn remote_url(&self) -> Result<Option<String>> {
+        remote_url(&self.path)
     }
 
     /// Every checkout but those whose folder is gone.
@@ -167,11 +193,22 @@ impl Repo {
             .read_optional()
     }
 
-    /// Whether `branch` exists here.
-    fn has_ref(&self, branch: &Ref) -> Result<bool> {
-        Git::new(&self.path)
-            .args(["show-ref", "--verify", "--quiet", &branch.full()])
-            .succeeds()
+    /// The commit `branch` points at here; `None` when it isn't here.
+    pub(crate) fn tip(&self, branch: &Ref) -> Result<Option<String>> {
+        let tip = Git::new(&self.path)
+            .args(["rev-parse", "--verify", "--quiet"])
+            .arg(branch.full())
+            .find()?;
+        Ok(tip.map(|tip| tip.trim().to_owned()))
+    }
+
+    /// Whether git lists a checkout at `path`.
+    pub(crate) fn lists(&self, path: &Path) -> Result<bool> {
+        let path = real_path(path);
+        let listed = self.worktrees()?;
+        Ok(listed
+            .iter()
+            .any(|worktree| real_path(&worktree.path) == path))
     }
 }
 

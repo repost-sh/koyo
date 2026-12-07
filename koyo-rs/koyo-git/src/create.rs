@@ -103,7 +103,7 @@ impl Repo {
                 let folder = free_folder(&slug, folder_taken).ok_or_else(all_taken)?;
                 let path = new.parent.join(folder);
                 let branch = start.branch().to_owned();
-                let has_local = self.has_ref(&Ref::Local(branch.clone()))?;
+                let has_local = self.tip(&Ref::Local(branch.clone()))?.is_some();
                 let add = Git::new(&self.path).args(["worktree", "add"]);
                 if has_local {
                     add.arg("--").arg(&path).arg(&branch).run()?;
@@ -135,7 +135,7 @@ impl Repo {
             return Ok(());
         };
         match fetch_remote_branch(&self.path, remote, name) {
-            Err(error) if !self.has_ref(branch).unwrap_or(false) => Err(error),
+            Err(error) if !matches!(self.tip(branch), Ok(Some(_))) => Err(error),
             _ => Ok(()),
         }
     }

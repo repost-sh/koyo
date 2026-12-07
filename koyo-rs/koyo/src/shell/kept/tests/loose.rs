@@ -56,7 +56,7 @@ fn the_windows_file_keeps_each_spaces_loose_pages_and_one_from_before_them_still
     assert_eq!(read_file(&path), Kept::default());
     std::fs::write(
         &path,
-        r#"{"spaces":[{"space":1,"tabs":[{"url":"https://a.example/"}]}]}"#,
+        r#"{"projects":[],"spaces":[{"space":1,"tabs":[{"url":"https://a.example/"}]}]}"#,
     )
     .unwrap();
     let read = read_file(&path);

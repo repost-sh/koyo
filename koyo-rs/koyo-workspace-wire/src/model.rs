@@ -30,7 +30,8 @@ pub enum Key {
 }
 
 /// A checkout's id: minted by the host's workspace service the first time it lists the
-/// checkout, and the same on every listing after, while git lists it (`docs/hosts.md` 3.2).
+/// checkout, and kept with the checkout, in its git folder, so it's the same on every listing
+/// after, wherever git moves the checkout, until it's removed (`docs/hosts.md` 3.2).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct WorktreeId(pub String);

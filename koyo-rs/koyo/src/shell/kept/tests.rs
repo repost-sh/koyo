@@ -8,9 +8,10 @@ use koyo_gateway_control::DeviceId;
 
 use koyo_workspace_control::Head;
 
-use super::{Kept, KeptHost, KeptPane, KeptProject, KeptTree, KeptWorktree, SAVE_DELAY};
+use super::{Kept, KeptPane, KeptProject, KeptTree, KeptWorktree, SAVE_DELAY};
 use crate::blocking::in_test;
 use crate::model::{Edge, PaneKind, SplitAxis};
+use crate::place::before::Naming;
 use crate::place::{HostId, Key, Seat};
 use crate::shell::Shell;
 use crate::test_support::{
@@ -53,8 +54,7 @@ fn split(axis: SplitAxis, ratio: f32, first: KeptTree, second: KeptTree) -> Kept
 fn worktree(path: &Path, main: bool, shown: usize, tabs: &[KeptTree]) -> KeptWorktree {
     KeptWorktree {
         id: Seat::here(path).stand_in_id(),
-        host: HostId::This,
-        path: path.to_owned(),
+        seat: Seat::here(path),
         head: Head::Branch("main".into()),
         main,
         shown,
@@ -70,10 +70,7 @@ fn project(root: &Path, selected: &Path, worktrees: Vec<KeptWorktree>) -> KeptPr
     KeptProject {
         key: seat.stand_in_key(),
         name: seat.stand_in_project_name(),
-        hosts: vec![KeptHost {
-            host: HostId::This,
-            path: root.to_owned(),
-        }],
+        hosts: vec![seat],
         selected: Some(Seat::here(selected).stand_in_id()),
         worktrees,
     }
@@ -195,7 +192,10 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     let app = Path::new("/src/app");
     let feature = Path::new("/src/app-feature");
     let member = DeviceId::from_bytes([1; 32]);
-    let there = HostId::Member(member);
+    let there = Seat {
+        host: HostId::Member(member),
+        path: app.to_owned(),
+    };
     let terminal = KeptTree::Pane(KeptPane::Terminal {
         handle: koyo_term_control::Handle("term_01".into()),
         name: "zsh".into(),
@@ -207,7 +207,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     });
     let theirs = KeptWorktree {
         id: crate::place::WorktreeId("w-there".into()),
-        host: there,
+        seat: there.clone(),
         head: Head::Detached("0123456".into()),
         ..worktree(app, true, 0, &[KeptTree::Pane(KeptPane::NewChat)])
     };
@@ -242,10 +242,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     held.key = Key::Remote {
         remote: "github.com/owner/app".into(),
     };
-    held.hosts.push(KeptHost {
-        host: there,
-        path: app.to_owned(),
-    });
+    held.hosts.push(there);
     let kept = Kept {
         projects: vec![held],
         ..Kept::default()
@@ -284,7 +281,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     let worktree = &read.projects[0].worktrees[0];
     assert_eq!(worktree.tabs, [KeptTree::Pane(KeptPane::Unknown)]);
     assert_eq!(worktree.shown, 0);
-    assert_eq!(worktree.host, HostId::This, "one naming no host is this machine's");
+    assert_eq!(worktree.seat.host, HostId::This, "one naming no host is this machine's");
 
     std::fs::write(&path, "{ not json").unwrap();
     assert_eq!(read_file(&path), Kept::default());
@@ -414,7 +411,7 @@ fn the_pages_a_window_brings_back_are_each_checkouts_each_spaces_and_the_pinned_
     let path = file("kept-addresses", &kept);
     let pinned = serde_json::json!({"version": 1, "tabs": [{"url": "https://d.example/"}]});
     std::fs::write(path.with_file_name(super::pinned::FILE), pinned.to_string()).unwrap();
-    let window = in_test(|may| super::KeptWindow::at(Some(path), may));
+    let window = in_test(|may| super::KeptWindow::at(Some(path), &Naming::default(), may));
     assert_eq!(
         window.addresses(),
         [

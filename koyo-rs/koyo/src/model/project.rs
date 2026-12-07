@@ -22,47 +22,34 @@ pub struct Project {
     parts: Parts,
 }
 
-/// The hosts that hold a project, this machine's first, then the others in their order.
+/// The hosts that hold a project, by host, this machine's first: one at least, as a project no
+/// host holds is none of the window's.
 #[derive(Clone, Debug)]
-struct Parts {
-    first: Part,
-    more: Vec<Part>,
-}
+struct Parts(Vec<Part>);
 
 impl Parts {
-    fn iter(&self) -> impl Iterator<Item = &Part> {
-        std::iter::once(&self.first).chain(&self.more)
-    }
-
-    fn iter_mut(&mut self) -> impl Iterator<Item = &mut Part> {
-        std::iter::once(&mut self.first).chain(&mut self.more)
+    /// Where `host`'s part is, or where it would go.
+    fn find(&self, host: &HostId) -> Result<usize, usize> {
+        self.0.binary_search_by(|part| part.seat.host.cmp(host))
     }
 
     /// With the host of `seat` holding it there.
     fn hold(&mut self, seat: Seat) {
-        if let Some(part) = self.iter_mut().find(|part| part.seat.host == seat.host) {
-            part.seat = seat;
-            return;
-        }
-        self.more.push(Part::at(seat));
-        self.more.sort_by_key(|part| part.seat.host);
-        if let Some(least) = self.more.first_mut()
-            && least.seat.host < self.first.seat.host
-        {
-            std::mem::swap(&mut self.first, least);
+        match self.find(&seat.host) {
+            Ok(at) => self.0[at].seat = seat,
+            Err(at) => self.0.insert(at, Part::at(seat)),
         }
     }
 
     /// Without `host`'s part: false, and as it was, when that's the only one.
     fn let_go(&mut self, host: &HostId) -> bool {
-        if self.first.seat.host != *host {
-            self.more.retain(|part| part.seat.host != *host);
+        let Ok(at) = self.find(host) else {
             return true;
-        }
-        if self.more.is_empty() {
+        };
+        if self.0.len() == 1 {
             return false;
         }
-        self.first = self.more.remove(0);
+        self.0.remove(at);
         true
     }
 }
@@ -102,10 +89,7 @@ impl Project {
             name: name.into(),
             branches: Vec::new(),
             active_branch: 0,
-            parts: Parts {
-                first: Part::at(seat),
-                more: Vec::new(),
-            },
+            parts: Parts(vec![Part::at(seat)]),
         }
     }
 
@@ -132,24 +116,25 @@ impl Project {
 
     /// The hosts that hold it, each with its folder there, this machine's first.
     pub fn parts(&self) -> impl Iterator<Item = &Part> {
-        self.parts.iter()
+        self.parts.0.iter()
     }
 
     /// Its part on `host`, if the host holds it.
     pub fn part(&self, host: &HostId) -> Option<&Part> {
-        self.parts().find(|part| part.seat.host == *host)
+        self.parts.find(host).ok().map(|at| &self.parts.0[at])
     }
 
     /// Its part on `host`, to change, if the host holds it.
     pub fn part_mut(&mut self, host: &HostId) -> Option<&mut Part> {
-        self.parts.iter_mut().find(|part| part.seat.host == *host)
+        let at = self.parts.find(host).ok()?;
+        Some(&mut self.parts.0[at])
     }
 
     /// Its part on the host that acts for it where a host must be picked, until the person picks
     /// one (`docs/hosts.md` 6.4): this machine's when it holds it, else the first host's. Its
     /// folder there is the one app control names it by.
     pub fn first_part(&self) -> &Part {
-        &self.parts.first
+        &self.parts.0[0]
     }
 
     /// The seat of its main checkout on this machine, if this machine holds it.

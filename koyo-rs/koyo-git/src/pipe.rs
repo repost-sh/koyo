@@ -10,7 +10,8 @@ use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::Path;
 
 use crate::Repo;
-use crate::command::{Git, Result};
+use crate::command::Result;
+use crate::hookless::Hookless;
 use crate::snapshot::move_refs;
 
 /// What a fetch asks the source's git to speak: protocol 2, whose ref listing names only the
@@ -28,7 +29,7 @@ impl Repo {
         input: impl Read + Send,
         output: impl Write + Send,
     ) -> Result<()> {
-        let upload = Git::without_hooks(&self.path);
+        let upload = Hookless::read(&self.path)?.git(&self.path);
         let upload = match protocol {
             Some(protocol) => upload.env("GIT_PROTOCOL", protocol),
             None => upload,
@@ -45,7 +46,8 @@ impl Repo {
     /// connection. It starts with `GIT_PROTOCOL` set to what it is to hand the other end.
     pub fn fetch_move(&self, id: &str, pipe: &Path, args: &[&OsStr]) -> Result<()> {
         let refs = move_refs(id);
-        Git::without_hooks(&self.path)
+        Hookless::read(&self.path)?
+            .git(&self.path)
             .env("GIT_PROTOCOL", PROTOCOL)
             .args([
                 "-c",

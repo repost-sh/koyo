@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::SAVE_DELAY;
 use super::super::pinned::{FILE, KeptPinned, KeptPins};
 use crate::blocking::in_test;
+use crate::place::before::Naming;
 use crate::place::{Key, Seat};
 use crate::shell::Shell;
 use super::launched;
@@ -19,7 +20,12 @@ use crate::test_support::{
 
 /// What the pinned pages' file at `path` holds, as a launch reads it.
 fn read_file(path: &Path) -> KeptPins {
-    in_test(|may| super::super::pinned::read_file(path, may))
+    in_test(|may| super::super::pinned::read_file(path, &Naming::default(), may))
+}
+
+/// What the file's JSON `json` holds, if it's a file of pinned pages at all.
+fn read(json: &[u8]) -> Option<KeptPins> {
+    KeptPins::of(serde_json::from_slice(json).ok()?)
 }
 
 /// The key a stand-in gives the project whose main checkout is `root`.
@@ -39,7 +45,7 @@ fn kept(url: &str, title: &str, pinned_url: &str, project: Option<Key>) -> KeptP
 
 /// What `pins` reads back as, written and read again.
 fn round_trip(pins: &KeptPins) -> KeptPins {
-    KeptPins::read(&pins.encode().expect("it encodes")).expect("a file of pinned pages")
+    read(&pins.encode().expect("it encodes")).expect("a file of pinned pages")
 }
 
 fn as_json(pins: &KeptPins) -> Value {
@@ -82,7 +88,7 @@ const TODAY: &str = r#"{"version":1,"shown":0,"tabs":[{"url":"https://mail.examp
 
 #[test]
 fn a_file_as_this_build_writes_it_still_loads() {
-    let pins = KeptPins::read(TODAY.as_bytes()).expect("today's file");
+    let pins = read(TODAY.as_bytes()).expect("today's file");
     let mail = "https://mail.example.com/";
     let remote = Key::Remote {
         remote: "github.com/me/app".into(),
@@ -113,7 +119,7 @@ fn a_file_another_build_wrote_loses_nothing_read_and_written_again() {
             { "url": "https://b.example/", "title": "B", "project": { "kind": "minted", "id": "/src/app" } },
         ],
     });
-    let pins = KeptPins::read(later.to_string().as_bytes()).expect("a later build's file");
+    let pins = read(later.to_string().as_bytes()).expect("a later build's file");
     let urls: Vec<&str> = pins.tabs.iter().map(|tab| tab.url.as_str()).collect();
     assert_eq!(
         urls,
@@ -142,14 +148,14 @@ fn a_file_another_build_wrote_loses_nothing_read_and_written_again() {
     assert_eq!(round_trip(&pins), pins);
 
     let earlier = r#"{"tabs":[{"url":"https://a.example/"},{"url":"https://b.example/","title":7,"project":null},{"title":"no address"}],"shown":9}"#;
-    let pins = KeptPins::read(earlier.as_bytes()).expect("an earlier build's file");
+    let pins = read(earlier.as_bytes()).expect("an earlier build's file");
     let a = kept("https://a.example/", "", "https://a.example/", None);
     let b = kept("https://b.example/", "", "https://b.example/", None);
     assert_eq!(pins.tabs, [a, b]);
     assert_eq!(pins.shown, None, "no such page");
     assert_eq!(pins.unread, [json!({ "title": "no address" })]);
     assert_eq!(
-        KeptPins::read(b"{}"),
+        read(b"{}"),
         Some(KeptPins {
             version: 1,
             ..KeptPins::default()
@@ -157,7 +163,7 @@ fn a_file_another_build_wrote_loses_nothing_read_and_written_again() {
     );
 
     for not in ["{ not json", "[]", "7", r#"{"tabs":{"a":1}}"#, ""] {
-        assert_eq!(KeptPins::read(not.as_bytes()), None, "{not}");
+        assert_eq!(read(not.as_bytes()), None, "{not}");
     }
 }
 

@@ -1,11 +1,11 @@
 //! The workspace service (`docs/remote.md` 7.2): the host's projects and their worktrees,
 //! offered over a socket to the app on the host and, through the gateway, to every other
 //! device. It keeps the host's list of projects, sent to each client that follows it as it
-//! changes, each with the key it's known by and its checkouts' ids (`docs/hosts.md` 3.1, 3.2),
-//! and the folder new worktrees go in, lists and follows each project's worktrees,
-//! lists what a new one starts from and makes it, says what removing one would lose and what
-//! runs in it, removes it with what runs in it, and says the host's facts. Its protocol is
-//! `koyo_workspace_control`'s; git is `koyo_git`'s; what runs in a worktree is the host's
+//! changes, each with the key it's known by (`docs/hosts.md` 3.1), and the folder new worktrees
+//! go in, keeps each checkout's id with the checkout (3.2), lists and follows each project's
+//! worktrees, lists what a new one starts from and makes it, says what removing one would lose
+//! and what runs in it, removes it with what runs in it, and says the host's facts. Its protocol
+//! is `koyo_workspace_control`'s; git is `koyo_git`'s; what runs in a worktree is the host's
 //! terminal daemon's, which it only connects to.
 //!
 //! Run as `koyo-workspaced --terminals <socket> [--dir <folder>] [--foreground]`. The socket is
@@ -17,6 +17,7 @@ mod config;
 mod connection;
 mod follow;
 mod host;
+mod record;
 mod run;
 mod service;
 mod store;

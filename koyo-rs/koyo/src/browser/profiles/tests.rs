@@ -166,7 +166,7 @@ fn the_profiles_come_back_from_their_file(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init_settings);
     let colosso = key("/work/colosso");
     let file = scratch("browser-profiles").join(FILE);
-    cx.update(|cx| in_test(|may| open(Some(file.clone()), may, cx)));
+    cx.update(|cx| in_test(|may| open(Some(file.clone()), &Naming::default(), may, cx)));
     cx.update(|cx| {
         update(cx, |profiles| {
             let work = profiles.make("Work");
@@ -177,7 +177,7 @@ fn the_profiles_come_back_from_their_file(cx: &mut TestAppContext) {
     cx.update(|cx| kept_file::write_due(due(cx), cx));
     cx.run_until_parked();
     assert_eq!(in_test(|may| kept_file::read::<Profiles>(&file, may)).as_ref(), Some(&changed));
-    cx.update(|cx| in_test(|may| open(Some(file.clone()), may, cx)));
+    cx.update(|cx| in_test(|may| open(Some(file.clone()), &Naming::default(), may, cx)));
     assert_eq!(cx.read(|cx| get(cx).clone()), changed);
     assert_ne!(cx.read(|cx| get(cx).of(&colosso).to_owned()), DEFAULT);
 }

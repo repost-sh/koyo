@@ -4,7 +4,8 @@
 //! coming or going by itself, and asked again once the service's connection ended, each wait
 //! longer while it can't be reached and none longer than until it's back (`hosts::Retry`). How each attempt went is told to the hosts registry, which
 //! says how the host's link stands (`docs/remote.md` 10.5). Until the host answers, nothing of its
-//! projects goes: their spaces and their tabs are kept as they were (`workspace_service::Heard`).
+//! projects goes: the window holds each on every host it was on (`model::Project::parts`), with
+//! its space and its tabs, until that host lists its projects without it.
 
 #[cfg(any(test, feature = "visual-check"))]
 use std::path::Path;
@@ -192,21 +193,12 @@ impl Shell {
     /// the space shown, and the window orders them as their spaces do. The project selected
     /// stays selected; with none, the space shown has its own selected.
     pub fn take_projects(&mut self, host: HostId, projects: Vec<Project>, cx: &mut Context<Self>) {
-        workspace_service::hear(host, &projects, cx);
-        let heard = workspace_service::heard(cx);
         let selected = self.workspace.project().map(|project| project.key.clone());
         for at in (0..self.workspace.projects.len()).rev() {
             let key = &self.workspace.projects[at].key;
             if !projects.iter().any(|listed| listed.key == *key) {
                 self.workspace.let_go(at, &host);
             }
-        }
-        let gone: Vec<usize> = (self.workspace.projects.iter().enumerate())
-            .filter(|(_, project)| !heard.keeps(&project.key))
-            .map(|(at, _)| at)
-            .collect();
-        for at in gone.into_iter().rev() {
-            self.workspace.remove_project(at);
         }
         for listed in projects {
             let seat = Seat { host, path: listed.path };
@@ -220,8 +212,7 @@ impl Shell {
     /// own selected.
     pub(crate) fn order_projects(&mut self, selected: Option<&Key>, cx: &mut Context<Self>) {
         let listed = self.workspace_projects();
-        let heard = workspace_service::heard(cx);
-        settings::update(cx, |settings| settings.reconcile_spaces(&listed, &heard));
+        settings::update(cx, |settings| settings.reconcile_spaces(&listed));
         let settings = settings::get(cx);
         let place = |key: &Key| {
             (settings.spaces.iter().flat_map(|space| &space.projects))
@@ -233,7 +224,16 @@ impl Shell {
         let selected = selected.or(shown);
         let selected = selected.and_then(|key| self.workspace.project_index(key));
         self.workspace.select_project(selected);
+        self.tell_projects(cx);
         cx.notify();
+    }
+
+    /// Tells the app the projects the window holds now (`workspace_service::known_projects`).
+    pub(crate) fn tell_projects(&self, cx: &mut Context<Self>) {
+        let held = (self.workspace.projects.iter())
+            .map(|project| (project.key.clone(), project.name.to_string()))
+            .collect();
+        workspace_service::hold(held, cx);
     }
 
     /// Follows the worktrees of the project whose main checkout is `project`, on its host: its
