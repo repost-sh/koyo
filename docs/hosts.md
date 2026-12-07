@@ -1,0 +1,510 @@
+# Koyo hosts: one list of projects, and work that moves between machines
+
+Specification, written 2026-12-07 on `schulzfel/remote-access`. Author of the vision: Felipe
+Schulz. Drafted with Claude. Source of truth for where work runs; update it when a decision
+changes.
+
+It builds on `docs/remote.md`, which says how hosts reach each other, and replaces three of
+its sections: 6.1 (a host in every identity), 10.5 (the sidebar) and operation 2 of 7.2 (add
+a project by path on a host). It rests on Koyo's code read that day and on T3 Code read at
+its source.
+
+Status marks: `[decided]` (the owner's call), `[proposed]` (designed here, confirmed by
+implementation), `[unverified]` (a fact the design leans on that nobody has tested yet).
+Nothing in this document is built.
+
+---
+
+## 0. Vision in one paragraph
+
+A host is hardware the person has made available for development, and nothing they tend. A
+project is a project, shown once, whatever machines hold it. A worktree is where a piece of
+work lives, and at any moment it runs on one host: this Mac, another Mac, a Linux machine.
+The person starts work on any host with one choice, and moves work that is under way to
+another host and back with one command. Its commits, its uncommitted files and its chats go
+with it, and the agent carries on the same conversation there. Nobody opens an SSH session,
+clones a repository or types a path on a host.
+
+---
+
+## 1. Context
+
+### 1.1 Koyo today (facts, 2026-12-07, at `bd5849ad1`)
+
+Paths are under `koyo-rs/` unless they start with `koyo-js/`.
+
+- **A worktree is a host and a path.** `WorktreeId { host, path }` (`koyo/src/place.rs:49`),
+  and the module says the same folder on two hosts is two worktrees (`place.rs:1`). A
+  project is its main checkout's `WorktreeId` (`koyo/src/model.rs:97`). Nothing gives a
+  repository or a worktree an identity of its own.
+- **The sidebar has one section per host** (`koyo/src/shell/spaces.rs:115`,
+  `shell/sidebar/projects.rs:61`), and a project can be dragged only among its own host's
+  (`shell/sidebar/reorder.rs:76`).
+- **A project reaches a host by a typed path.** `AddProject(HostId)` opens a folder picker on
+  this Mac and a dialog with a path field for any other host (`koyo/src/projects.rs:278`).
+- **Each host's workspace service owns its projects and worktrees** (`koyo-workspaced`,
+  `koyo-workspace-wire/src/protocol.rs:66`): JSON lines, twelve operations, a project named
+  by its main checkout's path, kept in `<data>/workspace/projects.json`. It creates a
+  worktree in a folder it picks (`koyo-workspaced/src/service.rs:153`) and removes one after
+  saying what would be lost and which terminals stop (`service/removal.rs:16`). No operation
+  carries bytes.
+- **Git is run by `koyo-git`** through one wrapper (`koyo-git/src/command.rs:88`), hooks
+  included. It has no snapshot of a working tree, no bundle and no transfer between
+  repositories.
+- **Chats live in the host's store.** One agent host per data folder, with
+  `<data>/agents/chats.sqlite` (`koyo-js/koyo-agent-host/src/store/migrations.ts:2`). A
+  thread belongs to a worktree only by its `cwd`, which `threads.update` can't change
+  (`protocol/methods.ts:248`). No method exports, imports or moves a thread.
+- **Claude's conversation is Claude's file.** The host mints the session id
+  (`threads/actor.ts:335`), and resumes only when the SDK finds a turn for that id under the
+  thread's `cwd` (`providers/claude/provider.ts:343`). The SDK files a transcript under the
+  person's Claude folder by the `cwd` with every non-alphanumeric character turned into `-`.
+  A thread whose transcript isn't found starts fresh, with "The earlier conversation wasn't
+  available, so Claude starts this one fresh." (`providers/claude/session.ts:264`).
+- **Items hold absolute paths.** Tool rows keep the path the agent wrote
+  (`providers/claude/tools.ts:84`), and the app reads a file row as `cwd.join(path)`
+  (`koyo/src/chat/marks.rs:121`).
+- **The window remembers by host and path.** `<data>/window.json` keeps each checkout's tabs
+  under `{host, project, checkout path}` (`koyo/src/shell/kept.rs:39`); spaces, drafts and
+  project scripts are keyed the same way.
+- **Any process of the person can reach another host** by `Connect { host, service }` on its
+  own gateway's socket (`koyo-gateway-control/src/protocol.rs:1`), and the stream is then a
+  pipe of unframed bytes (`koyo-gateway/src/forward.rs:1`). No daemon does today: every
+  connection between hosts starts in a window.
+
+### 1.2 T3 Code (facts, read at source 2026-12-07, `pingdotgg/t3code` `f78383ba52`)
+
+- **One project across machines.** Each server derives a key from the repository's remote
+  (lower-case `host/path`); the client groups every machine's copy under it
+  (`packages/client-runtime/src/state/projectGrouping.ts`). A thread's row carries its
+  machine's icon and name, and nothing else shows a machine.
+- **A thread moves with its code** (`apps/server/src/peer/handoff/`). The source commits the
+  whole working tree, untracked files included and ignored files left out, through a private
+  index, and the staged state as a second commit. It sends a `git bundle` of what the remote
+  lacks. The destination makes a new worktree, checks the files out and resets the index, so
+  the changes show as uncommitted again. Every step has an undo.
+- **The conversation is replayed, not resumed.** The destination starts a new provider
+  session fed up to 2,000 imported messages and a prompt to continue.
+- **The source stays, read-only**, with a link to where the thread went. Moving back is
+  another move, into another thread and another worktree.
+- **The project gets there by a clone** from the source's remote URL, with whatever git
+  credentials the destination has.
+- **What it leaves to the person:** linking machines in pairs with codes; git, the agents'
+  CLIs and git credentials on every machine; ignored files; a 50 MiB cap on a move.
+
+---
+
+## 2. Decisions
+
+**H1 [decided] Projects are projects.** The sidebar shows a project once, whatever hosts
+hold it. Hosts have no sections, and no command adds a project to a host.
+
+**H2 [decided] The worktree is the unit that moves, with all its chats.** Several chats and
+terminals share a worktree's files, so a chat can't leave alone: the files would split in
+two, or the chats left behind would point at files that went. The move waits until every
+chat in the worktree is idle, and says which terminals it ends. Terminals are processes:
+they end where they are, and each terminal tab gets a new shell on the other host. Browser
+pages stay, since they belong to the window. Rejected: moving one thread, as T3 Code does,
+where a thread and its worktree are nearly the same thing.
+
+**H3 [decided] A main checkout never moves.** Every host that was given a project by a
+person has its own. Work started in one moves as a worktree on its branch.
+
+**H4 [decided] One worktree to the person, with one current host.** A host the worktree has
+left keeps its checkout, parked and hidden. When the work returns to that host, the parked
+checkout is brought forward to the state that arrives: its ignored files, dependencies and
+build caches are still there, and only the git objects that changed cross the wire. Removing
+the worktree removes it on every host. Rejected: a read-only copy at the source (a duplicate
+in the sidebar, and a third worktree on the way back); deleting the source (it destroys the
+ignored files, which don't travel). The costs, accepted: disk on hosts the work has left,
+and chats that can't be read while their host is offline.
+
+**H5 [decided] New Worktree has a host choice, and this Mac is the default.** Koyo doesn't
+pick a host by itself. Later: an automatic pick by load, as a rule on top of the same
+choice.
+
+**H6 [decided] Small ignored files travel the first time a worktree arrives on a host.** A
+short list, preselected, with a size limit, shown before the move (4.4). Without them the
+first run on a new host fails for a reason the person can't see.
+
+**H7 [decided] The agent's session resumes from its transcript, carried with the chat.**
+`[unverified]`: whether Claude Code resumes a transcript written under another path, on
+another machine and system. It is checked before anything is built (M0), and the answer
+picks one design. If it resumes, the transcript travels and the conversation is the same
+one. If it doesn't, the chat starts a new session on the destination, fed its history, as T3
+Code does. Only the one that the check picks is built.
+
+**H8 [proposed] Git objects travel over Koyo's own wire, never through the remote.** The
+source sends the destination exactly the objects it lacks, by git's own negotiation, over a
+connection between the two workspace services. Why: a host then needs no forge credential
+and no clone to receive work, a repository with no remote moves like any other, and there is
+no size cap or missing base to refuse. Rejected: T3 Code's bundle of what the remote lacks,
+which needs the destination to fetch the rest with credentials it may not have.
+
+**H9 [proposed] The host that has the work runs the move.** The window asks and watches. The
+source's workspace service connects to the destination through its own gateway, as any
+process of the person may (1.1), and talks to both agent hosts. Why: a move outlives the
+window that asked, the bytes go straight between the two hosts, and a phone can ask for one
+later. Rejected: the window piping between two hosts.
+
+**H10 [proposed] A project and a worktree each have an identity that isn't a place.** A
+project is known by its repository's key (3.1) and a worktree by an id its first host mints
+(3.2). Where each is, host and folder, is what the hosts report. `WorktreeId { host, path }`
+stops being how the app names a checkout. Why: a worktree whose name changed with its host
+would lose its tabs, its space and its drafts on every move, on every device.
+
+**H11 [proposed] A project reaches a host with the first worktree that goes there.** The
+host gets a repository of Koyo's own, with no checkout (3.3). Nothing asks for a folder.
+
+**H12 [proposed] A move changes both hosts or neither.** Every step has an undo. A move cut
+short is settled when the two hosts next talk: finished if the destination has it whole,
+undone if not. A worktree is never current on two hosts, and never on none.
+
+**H13 [proposed] Enrolling a host installs git when it has none.** The enrolment script asks
+the system's package manager, in the terminal where the person sees every prompt
+(`docs/remote.md` D14). Why: everything here needs git on the host, a Linux server often has
+none (the Linux host this was studied against has none), and the person shouldn't open a
+session to install it. Where the script can't, for want of a package manager it knows or of
+the rights, it says so and stops, as it does for any need it can't meet. A host's facts say
+whether it has git, and a host without it can't take work (4.6); running Add Host again
+repairs it, as it repairs anything else.
+
+---
+
+## 3. The model [proposed]
+
+### 3.1 Projects
+
+- A project's **key** is its repository's remote, normalised: lower-case host and path, no
+  credentials, no `.git`, the SSH and HTTPS forms giving the same key. The remote is
+  `origin`, else the first, as `koyo-git`'s `default_remote` reads it. A repository with no
+  remote gets a key its first host mints, kept with the project's record and carried by
+  every move.
+- Each host's workspace service keeps the key beside each project and reports it. The window
+  groups every host's projects by key into one project.
+- A project's name is the last part of its key's path, else its folder's name.
+- What the window keeps per project (its order, its space, its scripts) is kept by key.
+
+### 3.2 Worktrees
+
+- A worktree has an **id**, minted by the workspace service that first lists it, and the
+  same on every host that holds a copy.
+- A host holds a worktree as **current** or **parked**. The window shows only the current
+  one. A parked copy is listed by no client and holds no chats and no terminals.
+- Each copy carries the number of moves the worktree has made. While a move is being
+  settled, the copy with the higher number is the current one.
+- A main checkout is a worktree like any other, with an id of its own on its host, and is
+  never parked.
+- What the window keeps per worktree (its tabs, its drafts, its place in a space) is kept by
+  id. What it keeps today by host and path is carried over once, when the app first runs
+  with this.
+
+### 3.3 A repository Koyo puts on a host
+
+- When a worktree first reaches a host that has no repository with the project's key, the
+  workspace service makes one in its data folder, bare, and records the project. The
+  repository's remote URL is written into it, so a push from that host works once the host
+  has credentials.
+- Such a project has no main checkout on that host. Its worktrees are made in the host's
+  worktrees folder, as today.
+- A host can also hold a repository a person put there, with a main checkout. When a host
+  has both for one key, a move uses the one with a main checkout.
+
+---
+
+## 4. A move [proposed]
+
+### 4.1 What goes, what stays
+
+| | |
+|---|---|
+| Goes | The branch and every commit the destination lacks |
+| Goes | Uncommitted work: changed, staged and untracked files, staged ones still staged |
+| Goes | Every chat of the worktree: its records, its attachments, the agent's transcript (H7) |
+| Goes, first arrival only | The ignored files the person kept ticked (4.4) |
+| Stays | Every other ignored file: dependencies, build output |
+| Ends | The worktree's terminals and CLI chats; each tab gets a new one on the destination |
+| Stays in the window | Browser pages, the layout, drafts |
+
+### 4.2 Asking
+
+- The window asks the worktree's current host what a move to each other host would do: the
+  chats still at work, the terminals that would stop, the ignored files offered (4.4), or
+  why it can't be made (4.6).
+- The person confirms in one sheet (6.2).
+
+### 4.3 The sequence
+
+1. **Wait.** While any chat of the worktree is at work, waits on the person, or has a task
+   in the background, the move waits. The chats stay usable, and the person can cancel.
+2. **Hold.** At the moment none is, the source's agent host holds the worktree's chats: no
+   turn starts until the move ends. The composers say so (6.3).
+3. **Stop.** The worktree's terminals and CLI chats are closed, as removing a worktree
+   closes them.
+4. **Snapshot.** The source commits the working tree as it is, ignored files left out, on
+   top of the branch's tip, through an index of its own, so the person's staging isn't
+   touched. What is staged becomes a second commit when it differs from the tip. Both sit
+   under a ref of the move. No hook runs.
+5. **Send.** The source sends the tip and the two commits to the destination's repository,
+   making that repository first if the host has none (3.3).
+6. **Arrive.** The destination makes the worktree's checkout, or brings its parked one
+   forward (4.5): the snapshot's files in the folder, the branch at the tip, the index at
+   the staged commit, so every change shows as uncommitted again.
+7. **Files.** On a first arrival, the ticked ignored files are written where they were, and
+   never over a file that is there.
+8. **Chats.** The source's agent host hands each chat to the destination's, with its
+   attachments and its transcript. The destination files them under the checkout's folder
+   there (5).
+9. **Turn over.** The destination records the worktree as current. The source then parks its
+   copy: the checkout stays as it was sent, its chats and their transcripts are deleted from
+   that host, and the move's refs are removed on both.
+
+A failure before step 9 undoes what was done on both hosts and releases the chats. The
+terminals that step 3 closed stay closed. The source keeps the move's record until the
+destination has answered, so a restart, a sleep or a lost connection is settled as H12 says.
+
+### 4.4 Ignored files
+
+- Offered: files git ignores in the worktree whose name is `.env`, starts with `.env.`, or
+  is `.envrc` or `.dev.vars`, at any depth outside folders that are themselves ignored. Each
+  at most 1 MB, at most 200 files, as T3 Code offers when it adds a project.
+- They are ticked, and the person can untick any.
+- Only on a first arrival: a host with a parked copy already has its own, and keeps them.
+
+### 4.5 Coming back to a parked copy
+
+- The parked checkout must hold exactly what left it. It is compared with the snapshot that
+  was sent from it.
+- When it does, it is brought forward: tracked and untracked files become the snapshot that
+  arrives, the branch is set to the tip that arrives, and ignored files aren't touched.
+- When it doesn't, the move stops before changing anything, and says so (4.6).
+
+### 4.6 What stops a move
+
+| When | The person reads |
+|---|---|
+| A main checkout | No **Move to** in its menu |
+| The other host is offline | "Offline", beside its name in the menu |
+| The other host's Koyo is behind | "Needs Koyo 1.9 or later", as the devices list says it |
+| The other host has no git | "git isn't installed on buildbox.", beside its name in the menu |
+| A merge, rebase or cherry-pick is under way | "Finish the merge in fix-login first." |
+| The repository has submodules or Git LFS files | "Koyo can't move a worktree with submodules yet." / "…with Git LFS files yet." |
+| On a first arrival, the host has that branch with commits this one lacks | "buildbox has commits on fix-login that this Mac doesn't." |
+| On a first arrival, the host has that branch checked out | "buildbox has fix-login open in another worktree." |
+| The parked copy changed | "buildbox's copy of fix-login changed after the work left it." **Discard Its Changes**, behind the confirmation Koyo shows before discarding |
+| It failed part way | "Couldn't move fix-login to buildbox." and what git or the host said. **Try Again** |
+
+---
+
+## 5. Chats on the move [proposed]
+
+- **A chat keeps its id.** The destination's store gets the thread and its runs, items and
+  requests as they were, with `cwd` set to the checkout's folder there. The window's tabs,
+  which name a chat by its id, stay where they are.
+- **A chat remembers where it has lived.** A thread keeps the folders it has had as `cwd`. A
+  file path in an item that is under one of them is read as the same file under the folder
+  the thread lives in now, so the file rows of turns made elsewhere still open.
+- **Claude's transcript** (if M0 picks it) is filed on the destination where the SDK looks
+  for that session under the new `cwd`. The session id doesn't change. The transcript of a
+  Claude Code chat in its own CLI travels the same way, and the new CLI resumes it.
+- **The agent is told.** The first turn after a move carries a note the person doesn't see
+  in the timeline as their own words: where the worktree was and is, by host, system and
+  folder, that paths in earlier turns name the old folder, and which ignored files came
+  along. Its wording is model-facing text and is tried against a real model before it is
+  kept.
+- **Other providers.** Antigravity, Gemini and OpenCode keep their conversations in files of
+  their own that Koyo doesn't carry. Their chats move with what Koyo keeps, and their next
+  turn starts a fresh session with the notice that says so today.
+- **Rewinding files** to a point before a move isn't offered: Claude's file checkpoints stay
+  on the host that made them.
+- **Signing in.** A chat that arrives on a host where its agent isn't installed or signed in
+  says what such a chat says today, with the command to run in a terminal there.
+
+---
+
+## 6. Screens and wording [proposed]
+
+In the voice of the existing sidebar and sheets. Draft wording.
+
+### 6.1 The sidebar
+
+- One list of projects. No host headings, and no "Add Project on" a host.
+- A worktree on this Mac reads as today. A worktree on another host carries that host's
+  name after its branch, quieter than the branch.
+- Where a host's section said it, the worktree's row says it: "Offline", "Reconnecting…".
+  Its tabs stay, and say the same.
+- A project with main checkouts on several hosts lists each, this Mac's first.
+- A project no host of the pool can be reached for stays in the list with its worktrees, as
+  the window last knew them.
+
+| A worktree that | Reads |
+|---|---|
+| waits to move | "Moves to buildbox when its chats finish" **Cancel** |
+| is moving | "Moving to buildbox…" |
+| couldn't move | "Couldn't move to buildbox" and 4.6's sentence. **Try Again** |
+
+### 6.2 Moving
+
+- A worktree's menu has **Move to**, with every other host of the pool: "This Mac" when the
+  work is elsewhere, then the others by name. A host that can't take it is dimmed, with why.
+- The sheet:
+
+| | |
+|---|---|
+| Title | "Move fix-login to buildbox?" |
+| Always | "Its commits, its uncommitted changes and its 2 chats go to buildbox. This Mac keeps a copy to come back to." |
+| Chats at work | "It moves when its chats finish." |
+| Terminals | "Its 2 terminals stop: dev, tests." |
+| First arrival, with files to offer | "These files git ignores go too:" and the list, each with a tick |
+| Buttons | **Move**, **Cancel** |
+
+### 6.3 A chat while its worktree moves
+
+- The composer is closed, and says "Moving to buildbox…".
+- After the move the chat is where it was in the window, with everything said in it.
+
+### 6.4 New Worktree
+
+- One more row, **On**, with the pool's hosts: "This Mac" first and chosen. A host that is
+  offline or behind is dimmed, with why.
+- The base is read on a host that has the project: this Mac when it does, else the first
+  that does. When the chosen host isn't that one, the base's commits are sent to it first
+  (H8), and its repository is made if it has none (3.3).
+
+### 6.5 Removing a worktree
+
+- The sheet says what is lost as today, on the host the work is on.
+- When other hosts hold parked copies: "Its copies on this Mac and mini go too." A host that
+  is offline: "mini is offline. Its copy goes when it's back."
+
+### 6.6 The phone
+
+- The same model: one list of projects, each worktree with its host, parked copies never
+  shown. The phone doesn't start a move in this scope.
+
+---
+
+## 7. What changes, and where [proposed]
+
+| Where | What |
+|---|---|
+| `koyo-git` | A project's key from its remote. A snapshot of a working tree and its index as commits, with no hook. Sending objects to another repository through a pipe. Making and bringing forward a checkout from a snapshot. A bare repository with worktrees. |
+| `koyo-workspace-wire`, `koyo-workspaced` | Projects with keys, worktrees with ids and current or parked. What a move would do; start, cancel and follow a move; arrive; the files of 4.4; the connection that carries git's pack. Removal on every host, remembered for hosts that are offline. Operation `projects.add` stays for this Mac's folder picker. A new protocol number. |
+| `koyo-js/koyo-agent-host` | Hold and release a worktree's chats. Hand a chat over and take one in, in pieces as attachments travel. The folders a thread has lived in. The note for the agent. A new protocol number. |
+| `koyo` (the app) | Identities (H10) through the model, the kept window, spaces, drafts and scripts. The sidebar as one list. **Move to** and its sheet. New Worktree's **On**. Removal's sheet. Paths in items read through a thread's folders. `AddProject(HostId)` for another host and its dialog go. |
+| `koyo-host`'s enrolment | git installed when the host has none (H13). |
+| The phone | 6.6 |
+| `docs/remote.md` | 6.1, 7.2 and 10.5 rewritten to point here; 12's limits brought up to date. |
+| `docs/sidebar.md`, `docs/chat.md` | The sections this changes. |
+
+Each daemon whose sources change has its version settled (`script/daemon-version`).
+
+---
+
+## 8. Limits
+
+- A worktree on another host still lacks what needs files and git there: the Changes and
+  Files panels, file rows that open, the details card's git actions (`docs/remote.md` 6.9).
+  This is the largest gap left between a host and this Mac, and is not in this scope.
+- A host needs its agents installed and signed in, once, by the person.
+- A host enrolled before this, with no git, takes no work until Add Host is run on it again.
+- Pushing or opening a pull request from a host needs that host's own git credentials.
+- A move doesn't start while a chat works, and nothing moves a worktree by itself.
+- Ignored files travel once, on a first arrival, and only the small ones offered. A change
+  made to one on another host doesn't come back.
+- A chat can't be read while the host it is on is offline.
+- A worktree with submodules or Git LFS files can't be moved.
+- A terminal's running program and its scrollback don't move.
+- Chats of providers other than Claude start a fresh session after a move.
+- Files can't be rewound to a point before a move.
+- Parked copies take disk until the worktree is removed.
+- An agent can't move a worktree: no tool offers it.
+
+---
+
+## 9. Testing [proposed]
+
+- **`koyo-git`**, in Rust tests on repositories made for the test: a snapshot of changed,
+  staged, untracked and ignored files arrives with the same `git status`; a parked copy is
+  brought forward with its ignored files untouched; a changed parked copy is refused; a
+  branch ahead on the destination is refused; every refusal leaves both repositories as they
+  were.
+- **Two hosts on one Mac**, as `docs/remote.md` 13: two data folders, each with its daemons.
+  A move from one to the other and back, a move cut at each step of 4.3 and settled, a
+  worktree removed with a parked copy, New Worktree on a host with no repository.
+- **The agent host**: a chat handed over and taken in keeps its id, its items and its
+  attachments; a held worktree starts no turn; a path under an earlier folder is read under
+  the present one.
+- **The app**: the one list from several hosts' projects, a worktree's row through the
+  states of 6.1, the kept window carried over from host and path.
+- **Real-surface QA**, on this Mac, a Mac host and a Linux host on a real tailnet, driven as
+  a person. Every claim of section 10 is a row.
+
+---
+
+## 10. What a person can do when this is built
+
+Each is a claim the QA matrix has a row for.
+
+1. A project that two hosts hold shows once in the sidebar, with every worktree in it and
+   each one's host beside it. No host has a section.
+2. New Worktree on a host that never had the project makes it there with no SSH session, no
+   clone and no path typed, and a chat in it works.
+3. A worktree with changed, staged and untracked files moves from this Mac to a Linux host,
+   and `git status` there reads as it did here.
+4. Its chats arrive with it, and the agent answers a question about the conversation it had
+   before the move.
+5. The ticked ignored files are there after a first arrival, and dependencies and build
+   output are not.
+6. The worktree moves back, to its parked copy: the ignored files this Mac had are still
+   there, the work done on the host is there, and the agent knows both halves of the
+   conversation.
+7. A worktree moves between two other hosts, asked from this Mac.
+8. A move asked while a chat works waits, the chat stays usable, and the move starts when it
+   finishes; **Cancel** keeps it here.
+9. Each row of 4.6 stops a move with its sentence, and changes nothing.
+10. A move cut short by a lost connection ends finished or undone, with the worktree on
+    exactly one host.
+11. Removing a worktree removes its parked copies, an offline host's when it is back.
+12. After the app restarts, every tab is where it was, whatever host its worktree is on.
+13. Add Host over SSH on a Linux machine with no git leaves it with git, and a worktree can
+    be made there.
+
+---
+
+## 11. Order of work [proposed]
+
+| # | What | Done when |
+|---|---|---|
+| M0 | The `[unverified]` facts (12), on this Mac and a Linux host | Each is answered, and H7 names the one design |
+| M1 | Identities (H10): keys and ids in the workspace service, the app's model and what it keeps | Two data folders on one Mac holding one repository show one project, and the kept window survives |
+| M2 | The sidebar as one list; hosts on rows; the dialog that asks for a path gone | Claim 1 |
+| M3 | `koyo-git`: snapshot, send, arrive, bring forward, a repository with no checkout | Its tests in 9 |
+| M4 | The move in the workspace service, without chats: ask, wait, the sequence, undo, settling | Two hosts on one Mac: a worktree's files go and come back |
+| M5 | Chats on the move: hold, hand over, take in, the transcript or the history as M0 picked, paths, the note | Claims 4 and 6 on two hosts on one Mac |
+| M6 | **Move to**, its sheet, the row's states; New Worktree's **On**; removal everywhere | Claims 2, 8, 9, 11 |
+| M7 | Enrolment installs git (H13); a host's facts say whether it has it | Claim 13 |
+| M8 | The phone | 6.6 |
+| M9 | Real-surface QA on the three machines; the documents of section 7 | Every claim of 10 passes |
+
+---
+
+## 12. Unverified, and the design leans on them
+
+- Claude Code resumes a session from a transcript filed under another folder, another home
+  and another system (Mac to Linux and back), found by the SDK's own lookup, with
+  `resumeSessionAt` still pointing at a turn (H7).
+- Git's own pack negotiation runs between two repositories over a pipe a workspace
+  connection carries, on the git versions the supported hosts have (H8).
+- `koyo-git` and the workspace service work on a bare repository whose worktrees are in
+  another folder (3.3).
+- A snapshot through a private index leaves the person's index and their hooks untouched on
+  both systems (4.3).
+
+---
+
+## 13. Prior art read
+
+| What | Where | Commit |
+|---|---|---|
+| T3 Code: thread handoff, project grouping, project clone, peer links, SSH environments | `pingdotgg/t3code`: `apps/server/src/peer/handoff/`, `packages/client-runtime/src/state/projectGrouping.ts`, `apps/server/src/project/`, `apps/server/src/peer/`, `packages/ssh/` | `f78383ba52` |
