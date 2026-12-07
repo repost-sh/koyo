@@ -2,7 +2,7 @@
 //! top rail and the sidebar together, the rail going with them; a branch's tabs a step further in
 //! than its row, every row as wide as the sidebar; a branch's row collapsing its tabs in the
 //! sidebar and selecting it with them on the rail; ⌥↑ and ⌥↓ along the tabs where they are; the
-//! Changes and Files buttons floating by the panes, open panel or not; and the unpinned pages'
+//! Changes and Files buttons in each pane's header, open panel or not; and the unpinned pages'
 //! rows in the one scroll area with the projects, under the address bar and the pinned tiles.
 
 use std::path::PathBuf;
@@ -350,41 +350,35 @@ fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) 
 }
 
 /// The Changes and Files buttons are never in the top rail, the sidebar nor on a branch's row:
-/// they float round at the panes' top right, and stay there while the right panel is open,
-/// left of it, each opening and closing the panel, wherever the tabs are.
+/// they're at the right of each pane's header, and stay there while the right panel is open, left
+/// of it, each opening and closing the panel, wherever the tabs are.
 #[gpui_kit::test]
-fn changes_and_files_float_by_the_panes_open_panel_or_not(cx: &mut TestAppContext) {
-    let (window, shell, _) = shell_on("sidebar-tabs-panel-buttons", cx);
+fn changes_and_files_are_in_the_panes_header_open_panel_or_not(cx: &mut TestAppContext) {
+    let (window, shell) = shell_on_chat("sidebar-tabs-panel-buttons", cx);
     cx.update(|cx| cx.set_reduce_motion(true));
     draw(window, cx);
+    let pane = cx.read(|cx| shell.read(cx).workspace.tab_shown().expect("the chat's tab").first().id);
+    let header = format!("pane-header-{pane}");
     let files = |cx: &mut TestAppContext| bounds(window, "toggle-files-0-0", cx);
     let open = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shows(View::Files));
     for tabs in [Tabs::TopRail, Tabs::Sidebar] {
         act(window, SetTabs(tabs), cx);
-        let card = bounds(window, "shell-card", cx);
-        let sidebar = bounds(window, "sidebar", cx);
+        let bar = bounds(window, &header, cx);
         let closed = files(cx);
+        assert!(within(closed, bar), "{tabs:?}: in the pane's header: {closed:?} in {bar:?}");
         assert!(
-            !in_rail(closed) && !within(closed, sidebar),
-            "{tabs:?}: by the panes"
-        );
-        assert!(
-            closed.right() > card.right() - px(60.),
-            "{tabs:?}: at their right: {closed:?}"
-        );
-        assert!(
-            closed.top() < card.top() + px(120.),
-            "{tabs:?}: at their top: {closed:?}"
+            closed.right() > bar.right() - px(120.),
+            "{tabs:?}: at its right: {closed:?}"
         );
         click(window, "toggle-files-0-0", cx);
         assert!(open(cx));
         let opened = files(cx);
         let panel = bounds(window, "right-panel-resize", cx);
+        assert!(within(opened, bounds(window, &header, cx)), "{tabs:?}: still in the header");
         assert!(
             opened.right() <= panel.left(),
             "{tabs:?}: left of the open panel: {opened:?}"
         );
-        assert_eq!(opened.top(), closed.top(), "{tabs:?}: at the same height");
         click(window, "toggle-files-0-0", cx);
         assert!(!open(cx));
     }

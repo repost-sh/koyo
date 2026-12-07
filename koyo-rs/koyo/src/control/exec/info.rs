@@ -98,6 +98,7 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
         Content::Editor(Editor::Changes(_)) => of(PaneKind::Changes),
         Content::Desktop(_) => of(PaneKind::Desktop),
         Content::Device(_) => of(PaneKind::Device),
+        Content::Launcher => of(PaneKind::Launcher),
     }
 }
 

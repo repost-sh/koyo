@@ -1,23 +1,23 @@
-//! How the launcher looks, after Zen's floating address bar: the field, the pill on its left
-//! saying, in the kind's own colour, what kind of tab Enter opens, for a chat where it opens
-//! after the pill (`chat_in`), and the kind Tab goes to on its right, or the field alone where
-//! only a page opens; then, past a hairline, a row for each
-//! thing found, its icon, its title with what matched in the accent colour, its address dimmed
-//! after it, and what picking it does at its end. The row picked that the history holds has a
-//! × that forgets it. The window grows and shrinks with the rows.
+//! How the launcher looks, after Codex's new tab: the field, the kind's icon on its left and,
+//! for a chat, where it opens (`chat_in`); under it a tile for each kind of tab it opens, all
+//! in greys, the one Enter opens lit, which Tab and ⇧Tab go through and a click opens; then a
+//! row for each thing found, its icon, its title with what matched in the accent colour, its
+//! address dimmed after it, and what picking it does at its end. The row picked that the
+//! history holds has a × that forgets it. Where only a page opens, the field is alone. In a
+//! pane the field is a rounded bar and the rows a card under the tiles; floating, the window
+//! is the card, and grows and shrinks with the rows.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::kbd::Kbd;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, Keystroke,
-    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
 };
 
 use super::chat_in::ChatIn;
 use super::rows::{Act, Glyph, Row};
-use super::view::{FIELD, LIST_PADDING, Launcher, ROW, height};
+use super::view::{FIELD, LIST_PADDING, Launcher, ROW, Seat, TILE, height};
 use super::{
     AcceptSuggestion, Kind, NewTab, NextKind, OpenAddress, PreviousChatPlace, PreviousKind,
     RemoveFromHistory,
@@ -29,25 +29,55 @@ use crate::providers;
 use crate::shell::{self, ellipsized, icon};
 use crate::theme::{self, Palette};
 
-/// The size of the field's text, and of a row's icon.
-const TEXT: f32 = 18.;
+/// The size of a row's icon, and the floating field's text and the pane's.
 const GLYPH: f32 = 16.;
+const FLOATING_TEXT: f32 = 18.;
+const PANE_TEXT: f32 = 14.;
+/// How high the field is in a pane, and the room between it, the tiles and the rows there.
+const PANE_FIELD: f32 = 44.;
+const PANE_GAP: f32 = 16.;
+/// How much of the text's colour a chosen tile is filled with: plainly apart from the others,
+/// filled in `raised`, in either appearance.
+const CHOSEN: f32 = 0.14;
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let fits = height(self.rows.len());
-        if (fits - self.fitted).abs() >= 0.5 {
+        let tiled = self.here.offers_kinds();
+        let fits = height(self.rows.len(), tiled);
+        if self.seat == Seat::Floating && (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
             crate::popup::fit_height(fits, window, cx);
         }
         let p = theme::palette(cx);
         let rows: Vec<AnyElement> = (0..self.rows.len()).map(|at| self.row(at, p, cx)).collect();
-        div()
-            .key_context("Launcher")
-            .size_full()
-            .flex()
-            .flex_col()
-            .text_color(p.text)
+        let list = (!rows.is_empty())
+            .then(|| div().flex().flex_col().p(px(LIST_PADDING)).children(rows));
+        let field = self.field(p, cx);
+        let launcher = self.keys(div(), cx).flex().flex_col().text_color(p.text);
+        match self.seat {
+            Seat::Floating => launcher
+                .size_full()
+                .child(field)
+                .when(tiled, |launcher| launcher.child(self.tiles(p, cx).px(px(12.)).pb(px(12.))))
+                .children(list.map(|list| {
+                    div().child(div().h(px(1.)).bg(p.hairline)).child(list)
+                })),
+            Seat::Pane(_) => launcher
+                .w_full()
+                .gap(px(PANE_GAP))
+                .child(field)
+                .when(tiled, |launcher| launcher.child(self.tiles(p, cx)))
+                .children(list.map(|list| {
+                    div().rounded(px(16.)).bg(p.raised).overflow_hidden().child(list)
+                })),
+        }
+    }
+}
+
+impl Launcher {
+    /// What the launcher does with its keys.
+    fn keys(&self, root: Div, cx: &mut Context<Self>) -> Div {
+        root.key_context("Launcher")
             .on_action(cx.listener(|this, _: &NextKind, window, cx| this.step_kind(1, window, cx)))
             .on_action(
                 cx.listener(|this, _: &PreviousKind, window, cx| this.step_kind(-1, window, cx)),
@@ -59,63 +89,51 @@ impl Render for Launcher {
             )
             .on_action(cx.listener(|this, _: &PreviousChatPlace, _, cx| this.previous_chat_place(cx)))
             .on_action(cx.listener(|this, _: &RemoveFromHistory, _, cx| this.remove_selected(cx)))
-            .on_action(|_: &NewTab, window, cx| modal::dismiss(window, cx))
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| match this.seat {
+                Seat::Floating => modal::dismiss(window, cx),
+                Seat::Pane(_) => this.select_all(window, cx),
+            }))
             .on_action(cx.listener(|this, _: &OpenAddress, window, cx| this.select_all(window, cx)))
-            .child(self.field(p, cx))
-            .when(!rows.is_empty(), |launcher| {
-                launcher
-                    .child(div().h(px(1.)).bg(p.hairline))
-                    .child(div().flex().flex_col().p(px(LIST_PADDING)).children(rows))
-            })
     }
-}
 
-impl Launcher {
-    /// The field, with the pill on its left and the kind Tab goes to on its right while there's
-    /// another kind to go to; alone where only a page opens.
-    fn field(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let next = self.next_kind();
+    /// The field, the kind's icon on its left and where a chat opens after it: the window's top
+    /// floating, a rounded bar in a pane.
+    fn field(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let (high, text) = match self.seat {
+            Seat::Floating => (FIELD, FLOATING_TEXT),
+            Seat::Pane(_) => (PANE_FIELD, PANE_TEXT),
+        };
         let input = Input::new(&self.input)
             .appearance(false)
             .ink(p.text, p.muted)
-            .text_size(px(TEXT))
-            .line_height(px(TEXT + 6.))
-            .h(px(FIELD - 16.))
+            .text_size(px(text))
+            .line_height(px(text + 6.))
+            .h(px(high - 16.))
             .flex_1();
-        div()
-            .h(px(FIELD))
+        let field = div()
+            .debug_selector(|| "launcher-field".into())
+            .h(px(high))
             .flex_shrink_0()
-            .px(px(12.))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .children(next.map(|_| self.pill(cx)))
+            .gap(px(10.))
+            .child(icon(self.kind.icon(), GLYPH).text_color(p.muted).flex_shrink_0())
             .children(self.chat_in(cx).map(|place| chat_place(place, p, cx)))
-            .child(input)
-            .children(next.map(|next| next_kind(next, p, cx)))
+            .child(input);
+        match self.seat {
+            Seat::Floating => field.px(px(16.)),
+            Seat::Pane(_) => field.px(px(18.)).rounded_full().bg(p.raised),
+        }
     }
 
-    /// The pill, in the kind's own colour, saying what kind of tab Enter opens: clicked, it goes
-    /// to the next.
-    fn pill(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// A tile for each kind, the one Enter opens lit.
+    fn tiles(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let tiles = Kind::ALL.map(|kind| tile(kind, kind == self.kind, p, cx));
         div()
-            .id("launcher-kind")
-            .debug_selector(|| "launcher-kind".into())
-            .h(px(28.))
-            .px(px(10.))
+            .debug_selector(|| "launcher-tiles".into())
             .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap(px(6.))
-            .rounded_full()
-            .bg(self.kind.color())
-            .text_color(gpui_kit::white())
-            .text_sm()
-            .font_weight(FontWeight::MEDIUM)
-            .cursor_pointer()
-            .child(icon(self.kind.icon(), 14.))
-            .child(self.kind.label())
-            .on_click(cx.listener(|this, _, window, cx| this.step_kind(1, window, cx)))
+            .gap(px(8.))
+            .children(tiles)
     }
 
     /// Row `at`, picked when clicked.
@@ -186,8 +204,7 @@ fn chat_place(place: ChatIn, p: Palette, cx: &mut Context<Launcher>) -> impl Int
         .items_center()
         .gap(px(4.))
         .rounded_full()
-        .border_1()
-        .border_color(p.hairline)
+        .bg(p.raised)
         .text_sm()
         .child(arrow("launcher-chat-in-previous", IconName::ChevronLeft, -1, cx))
         .child(providers::icon(place.provider.id(), 14.))
@@ -195,21 +212,34 @@ fn chat_place(place: ChatIn, p: Palette, cx: &mut Context<Launcher>) -> impl Int
         .child(arrow("launcher-chat-in-next", IconName::ChevronRight, 1, cx))
 }
 
-/// The kind Tab goes to, `next`, and its key: clicked, it's gone to.
-fn next_kind(next: Kind, p: Palette, cx: &mut Context<Launcher>) -> impl IntoElement + use<> {
+/// The tile of `kind`: its icon over its name, a step lighter while it's the kind Enter opens
+/// (`chosen`). Clicked, it opens.
+fn tile(kind: Kind, chosen: bool, p: Palette, cx: &mut Context<Launcher>) -> impl IntoElement + use<> {
+    let name = kind.label();
     div()
-        .id("launcher-next-kind")
-        .debug_selector(|| "launcher-next-kind".into())
+        .id(name)
+        .debug_selector(move || format!("launcher-tile-{name}"))
+        .flex_1()
+        .min_w_0()
+        .h(px(TILE))
+        .p(px(10.))
         .flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(6.))
-        .text_xs()
-        .text_color(p.muted)
+        .flex_col()
+        .justify_between()
+        .rounded(px(12.))
         .cursor_pointer()
-        .child(next.label())
-        .children(Keystroke::parse("tab").ok().map(Kbd::new))
-        .on_click(cx.listener(|this, _, window, cx| this.step_kind(1, window, cx)))
+        .text_xs()
+        .map(|tile| {
+            if chosen {
+                tile.bg(p.text.opacity(CHOSEN)).text_color(p.text)
+            } else {
+                (tile.bg(p.raised).text_color(p.muted))
+                    .hover(|tile| tile.bg(p.selected).text_color(p.text))
+            }
+        })
+        .child(icon(kind.icon(), 14.))
+        .child(div().truncate().child(name))
+        .on_click(cx.listener(move |this, _, window, cx| this.open_kind(kind, window, cx)))
 }
 
 /// A row's icon: the page's own, its site's once read, or the kind's.

@@ -76,6 +76,7 @@ impl Shell {
             return false;
         }
         self.workspace.enter_pane(id);
+        self.right_panel.leave();
         self.follow_selection(window, cx);
         self.make_shown(window, cx);
         let terminal = self.workspace.pane(id).and_then(Pane::terminal);
@@ -141,6 +142,7 @@ impl Shell {
             Content::Browser(browser) => browser.view()?.focus_handle(cx),
             Content::Desktop(view) => view.as_ref()?.read(cx).focus_handle().clone(),
             Content::Device(device) => device.view()?.read(cx).focus_handle().clone(),
+            Content::Launcher => self.launchers.view(pane.id)?.read(cx).focus_handle(cx),
             Content::Editor(Editor::File(EditorFile::Open(file))) => {
                 return Some(Keys::File(file.clone()));
             }
@@ -187,8 +189,10 @@ impl Shell {
 
     /// The person pressed in pane `id`, or gave it the keyboard: they're in it from now on, and
     /// what follows the pane they're in, as the sidebar's address does, is drawn again.
+    /// They're no longer in the Changes or Files panel.
     pub(crate) fn enter_pane(&mut self, id: u64, cx: &mut Context<Self>) {
-        if self.workspace.enter_pane(id) {
+        let left_panel = self.right_panel.leave();
+        if self.workspace.enter_pane(id) || left_panel {
             cx.notify();
         }
     }
@@ -305,11 +309,11 @@ impl Shell {
 
 /// Where a pane of `kind` comes among a tab's panes when the tab shown hands the keyboard to
 /// the first that takes it, the pane the person was in aside (`Shell::tab_takes_keys`): its
-/// terminals first, then its chats, its pages and its devices. A file, the diffs and the agent
+/// launchers and terminals first, then its chats, its pages and its devices. A file, the diffs and the agent
 /// desktop take it only as the pane the person was in.
 fn takes_keys_after(kind: PaneKind) -> Option<u8> {
     match kind {
-        PaneKind::Terminal => Some(0),
+        PaneKind::Launcher | PaneKind::Terminal => Some(0),
         PaneKind::Chat => Some(1),
         PaneKind::Browser => Some(2),
         PaneKind::Device => Some(3),

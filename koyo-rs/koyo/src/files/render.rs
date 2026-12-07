@@ -26,11 +26,11 @@ use crate::modal::spinner;
 use crate::projects::{CopyPath, RevealInFinder};
 use crate::right_panel::{
     Activate, Collapse, Expand, NextFile, PageDown, PageUp, PreviousFile, SelectFirst, SelectLast,
-    SelectNext, SelectPrevious, note, panel_header, title,
+    SelectNext, SelectPrevious, close_button, note, panel_bar,
 };
 use crate::settings::{self, SetPreviewFiles};
 use crate::shell::{ellipsized, icon, icon_button, row, with_menu};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, header};
 
 /// A row's height: tighter than the sidebar's, as a tree shows many.
 pub const ROW: f32 = 24.;
@@ -58,28 +58,26 @@ impl Render for FilesPanel {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.header(opened, p, cx))
+            .child(self.header(opened, p))
             .child(rail(p, cx))
             .child(body)
     }
 }
 
 impl FilesPanel {
-    /// Its title; while the checkout's `opened` and not listed yet, so; and whether files
-    /// are followed as they change.
-    fn header(&self, opened: bool, p: Palette, cx: &mut Context<Self>) -> Div {
-        panel_header(p)
-            .child(title("Files", p))
-            .child(div().flex_1())
+    /// Its title; while the checkout's `opened` and not listed yet, so; whether files are
+    /// followed as they change; and the button that closes the panel.
+    fn header(&self, opened: bool, p: Palette) -> Div {
+        panel_bar(IconName::FolderTree, "Files", p)
             .when(opened && !self.scanned, |header| {
                 header.child(div().text_xs().text_color(p.muted).child("Listing…"))
             })
             .when_some(self.unwatched.as_ref(), |header, reason| {
                 let tip = format!("Not following files as they change: {reason}");
-                header.child(
-                    icon_button("files-unwatched", IconName::TriangleAlert, tip, cx).xsmall(),
-                )
+                let warning = header::button("files-unwatched", IconName::TriangleAlert, false, p);
+                header.child(header::tip(warning, tip, None))
             })
+            .child(close_button(p))
     }
 
     fn tree(&self, cx: &mut Context<Self>) -> Div {

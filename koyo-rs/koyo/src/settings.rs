@@ -129,6 +129,9 @@ pub struct Settings {
     /// the names in a language with no grammar here. On, as in VS Code.
     pub semantic_colouring: bool,
     pub sidebar_open_on_launch: bool,
+    /// Whether the pointer coming over a pane of a split, or the Changes or Files panel beside
+    /// the panes, puts the person in it, with the keyboard, as a click does. On unless turned off.
+    pub focus_follows_mouse: bool,
     /// The main checkouts of the projects in the sidebar, in order.
     pub projects: Vec<PathBuf>,
     /// The spaces the sidebar shows the projects in (`docs/sidebar.md` 9), and the
@@ -293,6 +296,7 @@ impl Default for Settings {
             inlay_hints: true,
             semantic_colouring: true,
             sidebar_open_on_launch: true,
+            focus_follows_mouse: true,
             projects: Vec::new(),
             spaces: Vec::new(),
             space: 0,

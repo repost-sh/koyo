@@ -1,6 +1,6 @@
-//! The toolbar over a page: history, reload, the address, responsive mode and the inspector;
-//! none while the address bar is in the sidebar, which has them with the window's top row
-//! (`docs/layout.md`). And what's shown over the page itself: the start page, a notice when the
+//! The toolbar in a page's pane header: history, reload, the address, responsive mode and the
+//! inspector; none while the address bar is in the sidebar, which has them with the window's top
+//! row (`docs/layout.md`). And what's shown over the page itself: the start page, a notice when the
 //! engine or the page failed, and the bar that says who has the page when it's contested.
 
 use std::cell::Cell;
@@ -12,7 +12,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, Div, ElementId, Focusable as _,
+    AnyElement, AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Empty, Focusable as _,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
@@ -21,8 +21,9 @@ use koyo_browser_ipc::Go;
 use super::control::{Leased as _, Mode};
 use super::host::HostStatus;
 use super::view::{BrowserView, Notice};
-use crate::held::{self, Held};
+use crate::theme::held::{self, Held, Said};
 use crate::responsive::bar::toggle_button;
+use crate::settings;
 use crate::shell::{address_bar_menu, icon, icon_button};
 use crate::theme::{self, Palette};
 
@@ -98,13 +99,34 @@ fn pinned_extensions(view: &BrowserView, p: Palette, cx: &mut Context<BrowserVie
     buttons.collect()
 }
 
-/// The toolbar: history, reload, the address and the inspector, lit while the shell shows the
-/// `DevTools`.
+impl BrowserView {
+    /// The toolbar, as the pane's header shows it.
+    pub fn header(&self) -> AnyView {
+        self.header.clone().into()
+    }
+
+    pub(super) fn gone(&mut self, reason: String, cx: &mut Context<Self>) {
+        self.notice = Some(Notice::Gone(reason));
+        cx.notify();
+    }
+
+    pub(super) fn failed(&mut self, message: String, cx: &mut Context<Self>) {
+        self.notice = Some(Notice::Failed(message));
+        cx.notify();
+    }
+}
+
+/// The toolbar, in the pane's header: history, reload, the address and the inspector, lit while
+/// the shell shows the `DevTools`. None while the address bar is in the sidebar, the page fills
+/// the screen, or the pane is `DevTools` of their own.
 pub(super) fn toolbar(
-    view: &BrowserView,
+    view: &mut BrowserView,
     window: &mut Window,
     cx: &mut Context<BrowserView>,
-) -> Div {
+) -> AnyElement {
+    if settings::get(cx).address_in_sidebar() || view.fills_screen() || view.is_inspector() {
+        return Empty.into_any_element();
+    }
     let p = theme::palette(cx);
     let page = &view.page;
     let (open, controls) = (view.is_open(cx), view.controls(cx));
@@ -112,14 +134,11 @@ pub(super) fn toolbar(
     let (loading, inspecting) = (controls.loading, view.devtools.is_some());
     div()
         .relative()
-        .h(px(40.))
-        .px_2()
-        .flex_shrink_0()
+        .size_full()
+        .min_w_0()
         .flex()
         .items_center()
         .gap(px(2.))
-        .border_b_1()
-        .border_color(p.hairline)
         .children(progress(page.loading, view.progress, p))
         .child(history_button(true, controls.back, cx))
         .child(history_button(false, controls.forward, cx))
@@ -168,9 +187,10 @@ pub(super) fn toolbar(
             .disabled(!(open || inspecting))
             .on_click(cx.listener(|this, _, _, cx| this.inspect(None, cx))),
         )
+        .into_any_element()
 }
 
-/// A line over the toolbar's foot while the page loads, as long as the share loaded.
+/// A line over the header's foot while the page loads, as long as the share loaded.
 fn progress(loading: bool, percent: u8, p: Palette) -> Option<Div> {
     loading.then(|| {
         let share = f32::from(percent.max(8)) / 100.;
@@ -239,30 +259,17 @@ fn address(
         .children(ends)
 }
 
-/// The bar at the bottom of the page while it's contested: an agent using it, with the
-/// person's way to take it; or the person having taken it from an agent, with the way to
-/// give it back.
+/// The pill at the bottom of the page while it's contested: an agent using it, with the
+/// person's way to take it; or the person having taken it from an agent, with the way to give
+/// it back.
 pub(super) fn control_bar(view: &BrowserView, cx: &mut Context<BrowserView>) -> Option<AnyElement> {
-    let control = &view.lease.control;
-    let (text, id, label, on_click): (_, _, _, OnClick) = if let Some(agent) = control.agent() {
+    let said = view.lease.control.said()?;
+    let held = if matches!(said, Said::Watching) {
         let take = cx.listener(|this, _: &ClickEvent, _, cx| this.person_acts(Mode::Explicit, cx));
-        let text = format!("{} is using this tab", agent.label);
-        (text, "browser-take-control", "Take control", Box::new(take))
+        Held { said, id: "browser-take-control", on_click: Box::new(take) }
     } else {
-        let displaced = control.displaced.as_ref()?;
         let give_back = cx.listener(|this, _: &ClickEvent, _, cx| this.give_back(cx));
-        let text = if control.person_using() {
-            format!("{} waits while you use this tab", displaced.label)
-        } else {
-            format!("You took over this tab from {}", displaced.label)
-        };
-        (text, "browser-give-back", "Give back", Box::new(give_back))
-    };
-    let held = Held {
-        text,
-        id,
-        label,
-        on_click,
+        Held { said, id: "browser-give-back", on_click: Box::new(give_back) }
     };
     Some(held::bar(held))
 }

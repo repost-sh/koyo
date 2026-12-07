@@ -151,6 +151,12 @@ impl Workspace {
         self.apart.shown_tab().is_some()
     }
 
+    /// Whether the tab shown is the selected checkout's own: not the Settings tab, a pinned or a
+    /// loose page, which are no checkout's.
+    pub fn checkout_shown(&self) -> bool {
+        self.settings_shown().is_none() && !self.apart_shown()
+    }
+
     /// The pinned or the loose page that's the tab shown, by its page's pane.
     pub fn apart_shown_key(&self) -> Option<u64> {
         Some(self.apart.shown_tab()?.first().id)

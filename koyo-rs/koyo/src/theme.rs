@@ -14,6 +14,8 @@ pub use accent::hex;
 pub mod card;
 pub mod fonts;
 pub mod frosted;
+pub mod header;
+pub mod held;
 pub mod hover;
 pub mod into_focus;
 #[cfg(target_os = "macos")]
@@ -66,6 +68,12 @@ pub struct Palette {
     pub sunken: Hsla,
     pub raised: Hsla,
     pub hairline: Hsla,
+    /// The hairline round the pane of a split the person is in: 6% brighter than `hairline`
+    /// in the dark appearance, 6% darker in the light.
+    pub focus_line: Hsla,
+    /// Laid over an island the person isn't in, fading it: 28% black in the dark appearance,
+    /// 10% white in the light, so it fades towards what's round it either way.
+    pub away: Hsla,
     /// What stands apart from the text it's in, in a chat and wherever markdown shows: a message a
     /// person sent, code inline, a table's head. A shade of the theme laid thin over the card, so
     /// the card shows through it as the window shows through the card. Tinted by the gradient
@@ -172,6 +180,8 @@ const DARK: Palette = Palette {
     sunken: gray(0., 0.2),
     raised: gray(1., 0.05),
     hairline: gray(1., 0.08),
+    focus_line: gray(1., 0.14),
+    away: gray(0., 0.28),
     wash: gray(0.78, 0.14),
     faint_wash: gray(0.78, 0.05),
     wash_line: gray(0.8, 0.12),
@@ -198,6 +208,8 @@ const LIGHT: Palette = Palette {
     sunken: gray(0., 0.03),
     raised: gray(0., 0.05),
     hairline: gray(0., 0.09),
+    focus_line: gray(0., 0.15),
+    away: gray(1., 0.1),
     wash: gray(0.35, 0.07),
     faint_wash: gray(0.35, 0.03),
     wash_line: gray(0.3, 0.12),

@@ -278,7 +278,7 @@ impl Render for DeviceView {
                     .min_h_0()
                     .when(self.device.is_some(), |area| {
                         let margin = gpui_kit::px(MARGIN);
-                        area.px(margin).pt(margin).pb(gpui_kit::px(crate::held::ROOM))
+                        area.px(margin).pt(margin).pb(gpui_kit::px(theme::held::ROOM))
                     })
                     .when_some(picture.filter(|_| notice.as_ref().is_none_or(|n| n.over)), |area, link| {
                         area.child(Canvas {

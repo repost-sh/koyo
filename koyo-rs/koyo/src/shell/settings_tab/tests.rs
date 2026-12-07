@@ -177,7 +177,12 @@ fn settings_stays_open_behind_a_branch_picked_and_a_space_shown(cx: &mut TestApp
 #[gpui_kit::test]
 fn cmd_w_and_escape_close_settings_only_while_it_shows_and_its_x_from_behind(cx: &mut TestAppContext) {
     let (window, shell) = chat_shell("settings-tab-keys", Tabs::TopRail, cx);
-    let tabs = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.branch().map(|unit| unit.tabs().len()));
+    let tabs = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let unit = shell.read(cx).workspace.branch()?;
+            Some(unit.tabs().iter().map(|tab| tab.first().kind()).collect::<Vec<_>>())
+        })
+    };
     open_settings(window, cx);
     press(window, "escape", cx);
     draw(window, cx);
@@ -190,13 +195,14 @@ fn cmd_w_and_escape_close_settings_only_while_it_shows_and_its_x_from_behind(cx:
     assert!(settings_tab(window, Tabs::TopRail, cx).is_some(), "Escape on the chat leaves it");
     click(window, tab_of(Tabs::TopRail).1, cx);
     assert!(settings_tab(window, Tabs::TopRail, cx).is_none(), "its \u{d7} from behind");
-    assert_eq!(tabs(cx), Some(1), "the chat stays");
+    assert_eq!(tabs(cx), Some(vec![PaneKind::Chat]), "the chat stays");
 
     open_settings(window, cx);
     click(window, "tab-0-0-0", cx);
     press(window, "cmd-w", cx);
     draw(window, cx);
-    assert_eq!(tabs(cx), Some(0), "\u{2318}W closes the chat shown");
+    let launcher = Some(vec![PaneKind::Launcher]);
+    assert_eq!(tabs(cx), launcher, "\u{2318}W closes the chat shown, a launcher pane in its place");
     assert!(settings_tab(window, Tabs::TopRail, cx).is_some(), "and not Settings behind it");
 }
 

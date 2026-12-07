@@ -157,7 +157,7 @@ impl Shell {
             }),
             Content::Editor(Editor::Changes(_)) => Some(KeptPane::Changes),
             Content::Editor(Editor::File(file)) => Some(KeptPane::File { path: file.path(cx) }),
-            Content::Editor(Editor::Untitled) | Content::Desktop(_) => None,
+            Content::Editor(Editor::Untitled) | Content::Desktop(_) | Content::Launcher => None,
             Content::Device(device) => {
                 let chosen = device.chosen(cx)?;
                 Some(KeptPane::Device {

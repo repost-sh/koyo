@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::find::ACTUAL_SIZE;
 use super::view::{BrowserEvent, BrowserView};
 use super::{ActualSize, FindInPage, FindNext, FindPrevious, ZoomIn, ZoomOut};
-use super::{input, toolbar};
+use super::input;
 use crate::keyboard::{Cause, Intent, Surface};
 use crate::settings;
 use crate::theme;
@@ -379,8 +379,6 @@ impl Render for BrowserView {
         if self.fills_screen() || self.is_inspector() {
             return column.child(div().flex_1().min_h_0().w_full().child(page));
         }
-        let in_sidebar = settings::get(cx).address_in_sidebar();
-        let toolbar = (!in_sidebar).then(|| toolbar::toolbar(self, window, cx));
         let device = super::responsive::bar::device_bar(self, window, cx);
         let body = self.body(page, device, cx);
         column
@@ -396,7 +394,6 @@ impl Render for BrowserView {
                     cx.stop_propagation();
                 }
             }))
-            .children(toolbar)
             .child(body)
     }
 }

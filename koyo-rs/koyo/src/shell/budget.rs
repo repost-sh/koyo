@@ -30,7 +30,7 @@ fn tabs_in_the_sidebar(cx: &mut TestAppContext) {
 }
 
 /// A frame of the shown page's view, as each page-state update and cursor-shape change makes,
-/// builds the view and leaves the shell alone.
+/// builds the view and its toolbar in the pane's header, and leaves the shell alone.
 #[gpui_kit::test]
 fn a_frame_of_a_shown_pages_view_leaves_the_shell_alone(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("budget-page-shown", cx);
@@ -38,7 +38,7 @@ fn a_frame_of_a_shown_pages_view_leaves_the_shell_alone(cx: &mut TestAppContext)
 
     let held = Built {
         shell: 0,
-        views: 2,
+        views: 3,
         frames: 1,
     };
     let built = built_again(window, cx, frame_of(&view));
@@ -63,7 +63,7 @@ fn a_frame_of_a_page_with_the_keyboard_leaves_the_shell_alone(cx: &mut TestAppCo
 
     let held = Built {
         shell: 0,
-        views: 2,
+        views: 3,
         frames: 1,
     };
     let built = built_again(window, cx, frame_of(&view));
@@ -107,7 +107,7 @@ fn a_tab_switch_in_the_sidebar_renders_the_shell_twice(cx: &mut TestAppContext) 
 
     let held = Built {
         shell: 2,
-        views: 15,
+        views: 17,
         frames: 2,
     };
     let built = built_again(window, cx, switch);
@@ -224,8 +224,9 @@ fn a_change_to_the_shell_leaves_the_open_right_panel_alone(cx: &mut TestAppConte
 /// ⌘B closing the sidebar renders the shell at each frame of the rails' spring as they fold
 /// away, as the shell runs the spring as it renders. With the rails in a view of their own, the
 /// shell would render once and the rails at each frame. The sidebar's search field, a view of
-/// its own, is built again in the frames that move it. The top rail stays, its tabs with it,
-/// so only the sidebar and the status bar move.
+/// its own, is built again in the frames that move it, and so are the launcher and its field in
+/// the launcher pane of the branch with no tab, views of their own the shell's frame draws. The
+/// top rail stays, its tabs with it, so only the sidebar and the status bar move.
 #[gpui_kit::test]
 fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("budget-sidebar-close", cx);
@@ -233,7 +234,7 @@ fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut Tes
 
     let held = Built {
         shell: 12,
-        views: 32,
+        views: 54,
         frames: 12,
     };
     let close = |cx: &mut TestAppContext| {
@@ -244,7 +245,8 @@ fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut Tes
 }
 
 /// The sidebar's width set, as Reset in Settings sets it, renders the shell once, rightly, as it
-/// draws the sidebar at that width, and the search field, a view of its own, at its new width.
+/// draws the sidebar at that width, and the search field, a view of its own, at its new width,
+/// with the launcher and its field in the launcher pane of the branch with no tab.
 /// The save 500 ms later writes the file and tells no one, so it builds nothing.
 #[gpui_kit::test]
 fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut TestAppContext) {
@@ -258,7 +260,7 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
 
     let once = Built {
         shell: 1,
-        views: 4,
+        views: 6,
         frames: 1,
     };
     ratchet(
@@ -276,7 +278,8 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
 
 /// A step of a drag in the theme picker, as each move of the pointer along its opacity slider
 /// makes, changes the theme, and what's drawn in its colours is built again: in the shell's
-/// window, and in the picker's own, which shows the theme it picks.
+/// window, the launcher and its field in the launcher pane of the branch with no tab among it,
+/// and in the picker's own, which shows the theme it picks.
 #[gpui_kit::test]
 fn a_theme_picker_drag_step_builds_what_the_theme_colours(cx: &mut TestAppContext) {
     let (window, _, _) = shell_on("budget-theme", cx);
@@ -296,7 +299,7 @@ fn a_theme_picker_drag_step_builds_what_the_theme_colours(cx: &mut TestAppContex
 
     let shell = Built {
         shell: 1,
-        views: 4,
+        views: 6,
         frames: 1,
     };
     ratchet(built_again(window, cx, step), shell, "a drag step, the shell's window");
@@ -309,7 +312,8 @@ fn a_theme_picker_drag_step_builds_what_the_theme_colours(cx: &mut TestAppContex
 }
 
 /// The chat backdrop turned off or on in the settings builds what draws it, or the card in its
-/// place, again: the panes' backdrops and what floats over a chat.
+/// place, again: the panes' backdrops and what floats over a chat, and the launcher and its field
+/// in the launcher pane of the branch with no tab.
 #[gpui_kit::test]
 fn the_chat_backdrop_turned_off_builds_what_draws_it(cx: &mut TestAppContext) {
     let (window, _, _) = shell_on("budget-backdrop", cx);
@@ -322,14 +326,15 @@ fn the_chat_backdrop_turned_off_builds_what_draws_it(cx: &mut TestAppContext) {
 
     let held = Built {
         shell: 1,
-        views: 4,
+        views: 6,
         frames: 1,
     };
     ratchet(built_again(window, cx, turned), held, "the chat backdrop turned off or on");
 }
 
 /// A change of a setting the window doesn't draw from, as whether the sidebar opens with the app,
-/// builds the shell and what draws in the theme's colours, which are read from the settings. The
+/// builds the shell and what draws in the theme's colours, which are read from the settings, the
+/// launcher and its field in the launcher pane of the branch with no tab among it. The
 /// agent desktop and the accounts, updated at each change of the settings, build nothing more:
 /// what draws them draws in those colours.
 #[gpui_kit::test]
@@ -344,7 +349,7 @@ fn a_setting_nothing_draws_from_builds_what_draws_in_the_themes_colours(cx: &mut
 
     let held = Built {
         shell: 1,
-        views: 4,
+        views: 6,
         frames: 1,
     };
     ratchet(built_again(window, cx, turned), held, "a setting nothing draws from");

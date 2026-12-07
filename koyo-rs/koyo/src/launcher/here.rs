@@ -88,6 +88,11 @@ impl Here {
         }
     }
 
+    /// Whether any kind of tab opens here, to choose among, and not only an unpinned page.
+    pub fn offers_kinds(&self) -> bool {
+        !self.opens.unpinned()
+    }
+
     /// Where an unpinned page opens: no project's place, with no branch's tab or chat to go to.
     fn unpinned() -> Here {
         let nowhere = std::path::PathBuf::from(crate::browser::NO_PROJECT);

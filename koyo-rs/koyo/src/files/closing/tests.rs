@@ -29,7 +29,7 @@ fn cmd_w_closes_what_is_looked_at_never_the_window(cx: &mut TestAppContext) {
     assert_eq!(tabs(&shell, cx), ["[README.md]"]);
     focus(tree, cx);
     press(window, "cmd-w", cx);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"]);
     let (_, editor, _) = editing(window, &shell, "src/lib.rs", At::Bytes(0..0), cx);
     typed(window, &editor, "// lib\n", cx);
     focus(shell_root, cx);
@@ -39,7 +39,7 @@ fn cmd_w_closes_what_is_looked_at_never_the_window(cx: &mut TestAppContext) {
     assert_eq!(asked.as_deref(), Some("Save the changes to lib.rs?"));
     assert_eq!(tabs(&shell, cx), ["[lib.rs+]"], "open until answered");
     answer(cx, SaveDialog::close);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"]);
     press(window, "cmd-,", cx);
     assert!(cx.read(|cx| shell.read(cx).workspace.settings().is_some()));
     press(window, "cmd-w", cx);

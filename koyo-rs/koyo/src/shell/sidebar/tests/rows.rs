@@ -14,7 +14,8 @@ use crate::right_panel::View;
 use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{
-    center_of, click, draw, drawn, git, hold, hover, let_go, move_held, repo, shell_on, shell_with,
+    center_of, click, draw, drawn, git, hold, hover, let_go, move_held, repo, shell_on,
+    shell_on_chat, shell_with,
 };
 
 /// A project's row folds its branches away and brings them back, kept in the settings; folded, it
@@ -114,12 +115,11 @@ fn projects_and_their_branches_are_dragged_into_the_order_the_person_likes(
     assert_eq!(kept, 3, "the order saved");
 }
 
-/// The selected worktree's round Changes and Files buttons open and close its panel on their
-/// view (where they float: `tab_places.rs`).
+/// The selected worktree's Changes and Files buttons, in its pane's header, open and close its
+/// panel on their view (where they are: `tab_places.rs`).
 #[gpui_kit::test]
 fn the_panel_buttons_open_and_close_the_selected_worktrees_panel(cx: &mut TestAppContext) {
-    let (window, shell, _) = shell_on("rail-buttons", cx);
-    draw(window, cx);
+    let (window, shell) = shell_on_chat("rail-buttons", cx);
     let shown = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).right_panel.shown_view());
     click(window, "toggle-files-0-0", cx);
     assert_eq!(shown(cx), Some(View::Files));

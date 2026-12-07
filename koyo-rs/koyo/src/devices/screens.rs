@@ -10,7 +10,7 @@ use koyo_device_wire::{Mark, Missing, Step};
 use super::link::Link;
 use super::view::DeviceView;
 use crate::browser::control::{Holder, Leased as _};
-use crate::held::Held;
+use crate::theme::held::{Held, Said};
 use crate::modal::{Button as Push, Tone};
 use crate::theme::Palette;
 
@@ -166,61 +166,45 @@ impl DeviceView {
             && !matches!(link.lease.control.holder, Some(Holder::Agent { .. }))
     }
 
-    /// The browser's own pill at the pane's foot: who has the device while it's contested, with
-    /// the person's way to take it or give it back; and for a device of the person's own lent to
-    /// agents, what the agent is doing with it or that it's lent, with the way to take it back.
+    /// The pill at the pane's foot, the browser's own: who has the device while it's
+    /// contested, with the person's way to take it or give it back; and for a device of the
+    /// person's own lent to agents, whether an agent is using it, with the way to take it back.
     pub(super) fn control_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let link = self.link.as_ref()?;
-        let (name, contested) = {
-            let link = link.read(cx);
-            let (name, control) = (&link.name, &link.lease.control);
-            let contested = if let Some(agent) = control.agent() {
-                Some((format!("{} is using {name}", agent.label), true))
-            } else if let Some(displaced) = &control.displaced {
-                let text = if control.person_using() {
-                    format!("{} waits while you use {name}", displaced.label)
-                } else {
-                    format!("You took over {name} from {}", displaced.label)
-                };
-                Some((text, false))
-            } else {
-                None
-            };
-            (name.clone(), contested)
+        let (used, said) = {
+            let control = &link.read(cx).lease.control;
+            (control.agent().is_some(), control.said())
         };
         let lent = self.device.as_ref().and_then(|chosen| {
             let whom = super::devices(cx).read(cx).lends.to_whom(&chosen.udid)?;
             Some((chosen.udid.clone(), whom))
         });
         let weak = link.downgrade();
-        let held = match (lent, contested) {
-            (Some((udid, whom)), contested) => Held {
-                text: contested.map_or_else(|| format!("{name} is lent to {whom}"), |(text, _)| text),
+        let held = match (lent, said) {
+            (Some((udid, whom)), _) => Held {
+                said: Said::Lent { whom, used },
                 id: "device-take-back",
-                label: "Take it back",
                 on_click: Box::new(move |_, _, cx| {
                     super::devices(cx).update(cx, |devices, cx| devices.take_back(&udid, cx));
                 }),
             },
-            (None, Some((text, true))) => Held {
-                text,
+            (None, Some(said @ Said::Watching)) => Held {
+                said,
                 id: "device-take-control",
-                label: "Take control",
                 on_click: Box::new(move |_, _, cx| {
                     let _ = weak.update(cx, |link, cx| link.person_acts(crate::browser::control::Mode::Explicit, cx));
                 }),
             },
-            (None, Some((text, false))) => Held {
-                text,
+            (None, Some(said)) => Held {
+                said,
                 id: "device-give-back",
-                label: "Give back",
                 on_click: Box::new(move |_, _, cx| {
                     let _ = weak.update(cx, Link::give_back);
                 }),
             },
             (None, None) => return None,
         };
-        Some(crate::held::bar(held))
+        Some(crate::theme::held::bar(held))
     }
 
     /// An agent's last touch, marked where it is on the picture.

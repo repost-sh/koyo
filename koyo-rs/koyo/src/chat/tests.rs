@@ -379,10 +379,10 @@ fn a_chat_made_here_is_not_brought_back_by_its_own_summary_or_a_later_list(
         chats.take_in(vec![Notice::Event(Box::new(event))], cx);
     });
     draw(window, cx);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["New Tab"]);
     chats.update(cx, |chats, cx| chats.listed(Ok(vec![made.clone()]), cx));
     draw(window, cx);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["New Tab"]);
 }
 
 #[gpui_kit::test]
@@ -409,7 +409,7 @@ fn a_tab_is_titled_as_its_chat_and_goes_when_the_chat_does(cx: &mut TestAppConte
         chats.take_in(vec![Notice::Event(Box::new(removed))], cx);
     });
     draw(window, cx);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["New Tab"]);
 }
 
 #[gpui_kit::test]

@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 
 use super::layout_menus::layout_items;
-use super::{Shell, shown_page, spaces, switcher, with_menu};
+use super::{Shell, shown_page, spaces, splitting, switcher, with_menu};
 use crate::files;
 use crate::model::PaneKind;
 use crate::model::SettingsTab;
@@ -54,6 +54,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-tab", SwitchTab, None),
         KeyBinding::new("ctrl-shift-tab", SwitchTabBack, None),
     ]);
+    splitting::bind_keys(cx);
 }
 
 impl Shell {
@@ -91,15 +92,14 @@ impl Shell {
                 browser::DownloadsButton::toggle(&this.downloads, window, cx);
             }))
             .map(|root| Self::handle_right_panel(root, cx))
+            .map(|root| Self::handle_splitting(root, cx))
             .on_action(cx.listener(Self::toggle_bottom_panel))
             .on_action(cx.listener(|this, _: &NewChat, _, cx| this.new_tab(PaneKind::Chat, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 if this.workspace.settings_shown().is_some() {
                     this.close_settings(cx);
-                } else if !this.close_apart_shown(window, cx)
-                    && let Some(at) = this.workspace.shown_tab()
-                {
-                    this.close_tab_at(at, window, cx);
+                } else if !this.close_apart_shown(window, cx) {
+                    this.close_current(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &SwitchTab, window, cx| {

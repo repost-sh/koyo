@@ -63,7 +63,8 @@ impl Shell {
 
     /// Shows the file `place` is in on the selected checkout, kept open if `kept` or if
     /// previews are turned off; `focus` says whether its editor takes the keyboard, which
-    /// the tree and the lists keep, to show what's moved over.
+    /// the tree and the lists keep, to show what's moved over. With the keyboard, the person
+    /// is in its pane, out of the Changes or Files panel.
     pub(crate) fn open_file(
         &mut self,
         place: Place,
@@ -108,6 +109,9 @@ impl Shell {
                 file.focus(window, cx);
             }
         });
+        if focus && let Some(shown) = self.workspace.locate(|pane| pane.file() == Some(&file)) {
+            self.enter_pane(shown.pane, cx);
+        }
         cx.notify();
     }
 
@@ -189,7 +193,7 @@ impl Shell {
         let file = if let Some(kind) = viewer::kind(&path) {
             let viewer = cx.new(|cx| Viewer::new(path.clone(), kind, cx));
             checkout.update(cx, |checkout, _| checkout.watch(&viewer));
-            cx.new(|_| FilePane::with_viewer(path, relative, viewer, preview))
+            cx.new(|cx| FilePane::with_viewer(path, relative, viewer, preview, cx))
         } else {
             let (document, editor) = self.text(&path, checkout, relative.is_some(), window, cx);
             cx.new(|cx| FilePane::with_text(path, relative, document, editor, preview, at, cx))

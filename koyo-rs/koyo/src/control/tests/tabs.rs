@@ -10,7 +10,7 @@ use super::{allow, call, controlled, external, op, read_shell, send, taken, term
 use crate::browser::profiles::By;
 use crate::files::At;
 use crate::files::tests::support::{editing, typed};
-use crate::model::{Browser, Content, Pane};
+use crate::model::{Browser, Content, Pane, PaneKind};
 use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::test_support::{draw, repo, select, terminals_listed};
@@ -102,7 +102,7 @@ fn tab_list_says_what_each_kind_of_pane_shows(cx: &mut TestAppContext) {
     let waiting = Pane::of_path(root.join("notes.md"));
     rig.shell.update(cx, |shell, _| {
         shell.workspace.push_tab(crate::model::Tab::Single(waiting));
-        shell.workspace.new_tab(crate::model::PaneKind::Chat);
+        shell.workspace.new_tab(PaneKind::Chat);
     });
     terminals_listed(&rig.shell, &root, &[("term_kinds", "zsh")], cx);
     let agent = terminal("term_1");
@@ -183,12 +183,11 @@ fn a_tab_is_refused_what_its_kind_doesnt_take(cx: &mut TestAppContext) {
     assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
     let refused = call(&agent, "tab_select", json!({ "index": 3 }), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound);
-    assert!(read_shell(&rig, cx, |shell, _| shell
-        .workspace
-        .branch()
-        .unwrap()
-        .tabs()
-        .is_empty()));
+    let kinds = read_shell(&rig, cx, |shell, _| {
+        let tabs = shell.workspace.branch().unwrap().tabs();
+        tabs.iter().map(|tab| tab.first().kind()).collect::<Vec<_>>()
+    });
+    assert_eq!(kinds, [PaneKind::Launcher], "nothing opened but the branch's launcher pane");
 }
 
 #[gpui_kit::test]
@@ -280,7 +279,7 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
         session: koyo_browser_ipc::Session::default(),
     };
     let pane = rig.shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(crate::model::PaneKind::Editor);
+        shell.workspace.new_tab(PaneKind::Editor);
         let content = Content::Browser(Browser::waiting(unloaded, By::Person));
         let pane = Pane {
             title: "Example".into(),

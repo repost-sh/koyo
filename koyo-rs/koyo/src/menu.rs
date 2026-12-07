@@ -145,7 +145,9 @@ impl Trigger {
         Trigger(popup::Source::new(id))
     }
 
-    /// `trigger`, measured, whose press `pressed` hears. A press anywhere else in the window
+    /// `trigger`, measured, whose press `pressed` hears before anything in it does: what it
+    /// wraps may keep the press from what's around it, as a pane header's button keeps it from
+    /// the header's drag, and the trigger still hears it. A press anywhere else in the window
     /// closes what this opened (`popup::pressed`).
     pub fn wraps<E, P>(&self, trigger: E, pressed: P) -> impl IntoElement + use<E, P>
     where
@@ -155,7 +157,11 @@ impl Trigger {
         let measured = self.0.drawn.clone();
         div()
             .relative()
-            .on_mouse_down(MouseButton::Left, pressed)
+            .capture_any_mouse_down(move |event, window, cx| {
+                if event.button == MouseButton::Left {
+                    pressed(event, window, cx);
+                }
+            })
             .child(trigger)
             .on_prepaint(move |bounds, _, _| measured.set(bounds))
     }

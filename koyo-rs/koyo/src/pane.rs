@@ -77,12 +77,13 @@ impl Shell {
             Content::Editor(Editor::File(EditorFile::Open(file))) => {
                 file.clone().into_any_element()
             }
-            Content::Editor(Editor::Changes(Some(changes))) => changes.clone().into_any_element(),
+            Content::Editor(Editor::Changes(Some(changes))) => changes.view().clone().into_any_element(),
             Content::Editor(
                 Editor::Untitled | Editor::File(EditorFile::Unopened(_)) | Editor::Changes(None),
             ) => editor(&pane.title, p),
             Content::Desktop(view) => view_or_empty(view.as_ref()),
             Content::Device(device) => view_or_empty(device.view()),
+            Content::Launcher => self.launcher_content(pane.id),
         }
     }
 }

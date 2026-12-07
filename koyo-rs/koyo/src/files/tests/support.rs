@@ -242,12 +242,11 @@ pub(crate) fn let_go(window: AnyWindowHandle, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// Opens a new chat in `window` as a person does: ⌘T, Tab to a chat, Enter.
+/// Opens a new chat in `window` as a person does: ⌘T, Tab to a chat in the launcher pane, Enter.
 pub(crate) fn new_chat(window: AnyWindowHandle, cx: &mut TestAppContext) {
     press(window, "cmd-t", cx);
     cx.run_until_parked();
-    let launcher = cx.read(modal::window).expect("the launcher");
-    press(launcher, "tab enter", cx);
+    press(window, "tab enter", cx);
     cx.run_until_parked();
 }
 

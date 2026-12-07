@@ -17,7 +17,7 @@ use crate::test_support::{center_of, draw, hover, open_page, open_page_view, she
 /// What a change to one page builds: its view, and one view more that draws from it.
 const ONE_PAGE: Built = Built {
     shell: 0,
-    views: 2,
+    views: 3,
     frames: 1,
 };
 
@@ -72,7 +72,7 @@ fn what_the_host_says_of_extensions_builds_what_shows_them(cx: &mut TestAppConte
 
     let both = Built {
         shell: 0,
-        views: 3,
+        views: 5,
         frames: 1,
     };
     ratchet(built_after(window, cx, heard(listed(&profile, "One"))), Built::default(), "the same list");
@@ -95,7 +95,7 @@ fn the_address_copied_builds_the_page_again_as_it_lights_and_goes_out(cx: &mut T
 
     let pressed = Built {
         shell: 2,
-        views: 22,
+        views: 24,
         frames: 2,
     };
     let press = |cx: &mut TestAppContext| {

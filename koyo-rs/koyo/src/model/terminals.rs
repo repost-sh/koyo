@@ -37,10 +37,11 @@ impl Workspace {
         let (project, branch) = self.unit_at(worktree)?;
         let unit = &mut self.projects[project].branches[branch];
         let pane_id = pane.id;
-        let at = unit.push(Tab::Single(pane));
         if select {
-            unit.show(at);
+            unit.open(usize::MAX, Tab::Single(pane));
             self.select_branch(project, branch);
+        } else {
+            unit.push(Tab::Single(pane));
         }
         Some(pane_id)
     }

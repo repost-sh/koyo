@@ -57,7 +57,7 @@ fn a_recent_chat_opens_in_a_new_tab_and_a_shown_one_where_it_is(cx: &mut TestApp
         chats.listed(Ok(vec![summary("0001", &root, "No tab yet", false)]), cx);
     });
     draw(window, cx);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["New Tab"]);
     let id = ThreadId("0001".into());
 
     let pane = shell.update(cx, |shell, cx| shell.open_chat(&id, cx));

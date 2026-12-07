@@ -39,7 +39,7 @@ pub fn backdrop(surface: Surface, id: impl Into<ElementId>, cx: &App) -> Option<
 /// The backdrop behind what `pane` shows; none behind a page, whose view covers it.
 pub fn behind(pane: &Pane, cx: &App) -> Option<AnyElement> {
     let surface = match &pane.content {
-        Content::Browser(_) => return None,
+        Content::Browser(_) | Content::Launcher => return None,
         Content::Chat(_) => Surface::Chat,
         Content::Terminal(_) | Content::CliChat(_) => Surface::Terminal,
         Content::Editor(Editor::Changes(_)) => Surface::Diff,

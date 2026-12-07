@@ -1,5 +1,5 @@
-//! Where the launcher's new chat opens (`chat_in`): the field shows it after the pill while the
-//! kind is Chat, ← at the field's start and → at its end go through the agents installed, each
+//! Where the launcher's new chat opens (`chat_in`): the field shows it while the kind is Chat,
+//! ← at the field's start and → at its end go through the agents installed, each
 //! in Koyo's chat view and in its own CLI where it has one, and the one shown is the person's
 //! from then on. A message typed for a chat in an agent's CLI is that CLI's first message.
 
@@ -21,9 +21,9 @@ fn opens_in(cx: &TestAppContext) -> (String, Harness) {
 
 /// The launcher open on its Chat kind, over a shell of its own.
 fn chat_launcher(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, AnyWindowHandle) {
-    let (window, _, _) = shell(name, cx);
+    let (window, shell, _) = shell(name, cx);
     cx.update(two_agents);
-    let (launcher_window, launcher) = launch(window, cx);
+    let (launcher_window, launcher) = launch(window, &shell, cx);
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Chat);
     (window, launcher_window)

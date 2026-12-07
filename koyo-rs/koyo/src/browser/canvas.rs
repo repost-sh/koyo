@@ -59,7 +59,7 @@ mod tests {
 
         let held = Built {
             shell: 0,
-            views: 2,
+            views: 3,
             frames: 1,
         };
         ratchet(built_after(window, cx, painted([255; 3])), Built::default(), "the same canvas again");

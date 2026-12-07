@@ -1,4 +1,5 @@
-//! General: how the sidebar opens and how wide it is; where new worktrees go and what their
+//! General: how the sidebar opens and how wide it is; whether the pointer puts the person in
+//! the pane of a split it comes over; where new worktrees go and what their
 //! branches are named under; how a held arrow key repeats; and what quitting does with the
 //! terminals and chats still running. The layout and what's its sidebar's are Appearance's.
 
@@ -25,7 +26,19 @@ pub(super) const SPEEDS: [f32; 10] = [30., 40., 52., 66., 80., 96., 120., 150., 
 pub(super) const DELAYS: [f32; 8] = [500., 400., 320., 250., 200., 150., 110., 80.];
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
-    vec![sidebar(cx), worktrees(cx), keyboard(cx), quitting(cx)]
+    vec![sidebar(cx), panes(), worktrees(cx), keyboard(cx), quitting(cx)]
+}
+
+fn panes() -> SettingsSection {
+    SettingsSection::new("Panes").row(
+        SettingRow::new("Focus follows mouse")
+            .description("In a split, moving the pointer over a pane puts you in it, as a click does.")
+            .control(NativeSwitch::new(
+                "focus-follows-mouse",
+                |settings| settings.focus_follows_mouse,
+                |settings, on| settings.focus_follows_mouse = on,
+            )),
+    )
 }
 
 fn quitting(cx: &App) -> SettingsSection {

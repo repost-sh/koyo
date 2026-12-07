@@ -8,6 +8,7 @@ use gpui_kit::{
 use koyo_git::{Change, Content, FileDiff, Hunk, Lines};
 
 use super::*;
+use super::diffs::ChangesTab;
 use crate::budget::{Built, built_again, frame_of, ratchet};
 
 /// The panel's list beside its diffs, as the right panel and the Changes tab show them.
@@ -114,7 +115,7 @@ fn open_with(
             let changes = cx.new(|cx| Checkout::read_as(files, window, cx));
             let made = cx.new(|cx| ChangesPanel::new(changes, cx));
             panel = Some(made.clone());
-            let diffs = cx.new(|_| ChangesTab::new(made.clone()));
+            let diffs = Diffs::new(&made, cx).view().clone();
             cx.new(|_| Both { panel: made, diffs })
         })
         .unwrap();

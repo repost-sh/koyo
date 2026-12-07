@@ -2,9 +2,9 @@
 //! panel's list opens it right after the tab shown, or shows it where it is, scrolled to the
 //! file; and ⌘⇧T brings it back once closed.
 
-use gpui_kit::{AppContext as _, Context, Entity, Window};
+use gpui_kit::{Context, Entity, Window};
 
-use super::{ChangesEvent, ChangesPanel, ChangesTab};
+use super::{ChangesEvent, ChangesPanel, Diffs};
 use crate::model::{Content, Editor, Pane, Tab};
 use crate::shell::Shell;
 
@@ -34,7 +34,7 @@ impl Shell {
         if let Some(at) = open {
             self.workspace.select_tab(project, branch, at);
         } else {
-            let changes = cx.new(|_| ChangesTab::new(panel.clone()));
+            let changes = Diffs::new(panel, cx);
             self.workspace
                 .open_beside_shown(Tab::Single(Pane::of_changes(Some(changes))));
         }
@@ -66,7 +66,7 @@ impl Shell {
             .filter(|pane| ids.contains(&pane.id))
         {
             if let Content::Editor(editor) = &mut pane.content {
-                *editor = Editor::Changes(Some(cx.new(|_| ChangesTab::new(panel.clone()))));
+                *editor = Editor::Changes(Some(Box::new(Diffs::new(&panel, cx))));
             }
         }
     }

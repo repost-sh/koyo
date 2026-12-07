@@ -49,18 +49,21 @@ pub enum PaneKind {
     Desktop,
     /// A device, or the picker until one is chosen (`docs/devices.md`): one tab per device.
     Device,
+    /// A new tab not yet anything: the launcher, whose pick takes its place.
+    Launcher,
 }
 
 impl PaneKind {
     /// Every kind, as declared.
     #[cfg(test)]
-    pub const ALL: [PaneKind; 6] = [
+    pub const ALL: [PaneKind; 7] = [
         PaneKind::Chat,
         PaneKind::Terminal,
         PaneKind::Browser,
         PaneKind::Editor,
         PaneKind::Desktop,
         PaneKind::Device,
+        PaneKind::Launcher,
     ];
 
     pub(crate) fn new_tab_title(self) -> &'static str {
@@ -71,6 +74,7 @@ impl PaneKind {
             PaneKind::Editor => "Untitled",
             PaneKind::Desktop => "Agent desktop",
             PaneKind::Device => "Devices",
+            PaneKind::Launcher => "New Tab",
         }
     }
 
@@ -82,6 +86,7 @@ impl PaneKind {
             PaneKind::Editor => IconName::FileCode,
             PaneKind::Desktop => IconName::Bot,
             PaneKind::Device => IconName::Smartphone,
+            PaneKind::Launcher => IconName::Plus,
         }
     }
 }
@@ -340,8 +345,7 @@ impl Workspace {
         let Some(unit) = self.branch_mut() else {
             return;
         };
-        let at = unit.push(tab);
-        unit.show(at);
+        unit.open(usize::MAX, tab);
         self.apart.leave();
     }
 
@@ -351,8 +355,7 @@ impl Workspace {
         let Some(unit) = self.branch_mut() else {
             return;
         };
-        let at = unit.insert(unit.shown().map_or(0, |shown| shown + 1), tab);
-        unit.show(at);
+        unit.open(unit.shown().map_or(0, |shown| shown + 1), tab);
         self.apart.leave();
     }
 

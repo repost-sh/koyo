@@ -23,7 +23,6 @@ mod files;
 mod former_name;
 mod go_to_file;
 mod gradient;
-mod held;
 mod history;
 mod hosted;
 mod kept_file;
@@ -205,6 +204,9 @@ fn bar() -> Vec<Menu> {
             MenuItem::action("Toggle Sidebar", shell::ToggleSidebar),
             MenuItem::action("Toggle Right Panel", shell::ToggleRightPanel),
             MenuItem::action("Toggle Bottom Panel", shell::ToggleBottomPanel),
+            MenuItem::separator(),
+            MenuItem::action("Split Right", shell::SplitRight),
+            MenuItem::action("Split Down", shell::SplitDown),
             MenuItem::separator(),
             MenuItem::action("Files", right_panel::ShowFiles),
             MenuItem::action("Changes", right_panel::ToggleChanges),

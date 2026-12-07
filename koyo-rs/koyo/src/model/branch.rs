@@ -5,7 +5,7 @@
 use koyo_git::Worktree;
 
 use super::group::TabGroup;
-use super::{Edge, Pane, Tab};
+use super::{Content, Edge, Pane, Tab};
 
 /// A checkout or worktree of a project, as git last reported it; tabs belong to it.
 #[derive(Clone, Debug)]
@@ -78,9 +78,56 @@ impl BranchUnit {
         self.insert(usize::MAX, tab)
     }
 
+    /// Opens `tab` where the person sees it, and shows it: in the place of the launcher pane
+    /// they're in, when `tab` is a pane alone that isn't a launcher of its own, as what's picked in
+    /// a launcher takes its place; otherwise at `at` among its tabs, or after them. Where it is
+    /// among them.
+    pub fn open(&mut self, at: usize, tab: Tab) -> usize {
+        let at = match tab {
+            Tab::Single(pane) if !matches!(pane.content, Content::Launcher) => {
+                match self.fill_launcher(pane) {
+                    Ok(filled) => filled,
+                    Err(pane) => self.insert(at, Tab::Single(pane)),
+                }
+            }
+            tab => self.insert(at, tab),
+        };
+        self.show(at);
+        at
+    }
+
+    /// Puts `pane` in the place of the launcher pane the person is in, in the tab shown, the
+    /// person in it from then on: the tab's place. `pane` back when they're in none.
+    fn fill_launcher(&mut self, pane: Pane) -> Result<usize, Pane> {
+        let Some(shown) = self.shown() else {
+            return Err(pane);
+        };
+        let tab = &mut self.tabs_mut()[shown];
+        let current = tab.current().id;
+        let launcher = (tab.panes_mut().into_iter())
+            .find(|slot| slot.id == current && matches!(slot.content, Content::Launcher));
+        let Some(slot) = launcher else {
+            return Err(pane);
+        };
+        *slot = Pane {
+            entered_at: slot.entered_at,
+            ..pane
+        };
+        Ok(shown)
+    }
+
     /// Puts `tab` at `at` among its tabs, or after them, the one shown left shown; its first
-    /// tab is the one shown. Where it is among them.
+    /// tab is the one shown. While its only tab is a launcher, a tab that isn't one takes its
+    /// place: a branch with no tab has a launcher (`Shell::launcher_on_empty_branch`) until it
+    /// gets one. Where it is among them.
     pub fn insert(&mut self, at: usize, tab: Tab) -> usize {
+        if let [only] = self.tabs_mut()
+            && is_launcher(only)
+            && !is_launcher(&tab)
+        {
+            *only = tab;
+            return 0;
+        }
         if let Some(group) = &mut self.group {
             group.insert(at, tab)
         } else {
@@ -90,12 +137,14 @@ impl BranchUnit {
     }
 
     /// Brings back `tabs` as the window kept them, before any opened on it meanwhile, which
-    /// stay as they are, the one shown too. With none opened meanwhile, the one at `shown`
-    /// is shown, and they're `collapsed` or not as they were.
+    /// stay as they are, the one shown too; in place of a launcher it had for having none. With
+    /// none opened meanwhile, the one at `shown` is shown, and they're `collapsed` or not as they
+    /// were.
     pub(crate) fn restore(&mut self, tabs: Vec<Tab>, shown: usize, collapsed: bool) {
+        let lone_launcher = matches!(self.tabs(), [only] if is_launcher(only));
         match &mut self.group {
-            Some(group) => group.prepend(tabs),
-            None => self.group = TabGroup::kept(tabs, shown, collapsed),
+            Some(group) if !lone_launcher => group.prepend(tabs),
+            _ => self.group = TabGroup::kept(tabs, shown, collapsed),
         }
     }
 
@@ -175,6 +224,11 @@ impl BranchUnit {
         }
         true
     }
+}
+
+/// Whether `tab` is a launcher pane alone.
+fn is_launcher(tab: &Tab) -> bool {
+    matches!(tab, Tab::Single(pane) if matches!(pane.content, Content::Launcher))
 }
 
 #[cfg(test)]

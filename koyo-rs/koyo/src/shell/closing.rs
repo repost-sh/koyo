@@ -7,7 +7,7 @@ use gpui_kit::{App, Context, Entity, PromptLevel, WeakEntity, Window};
 use super::{Shell, leaving};
 use crate::browser::{BrowserView, Dock};
 use crate::files::{self, FileEditor, FilePane};
-use crate::model::{ClosedFrom, ClosedTab, Pane, Spot};
+use crate::model::{ClosedFrom, ClosedTab, Pane, Spot, Tab};
 
 /// What closing panes needs agreed first, and what it loses.
 pub(crate) struct ToAsk {
@@ -108,6 +108,27 @@ impl Shell {
             }
         }
         cx.notify();
+    }
+
+    /// What Close Tab (⌘W) closes in a checkout's tab: the Changes or Files panel while the
+    /// person is in it; else, in a split, the pane the person is in, the others staying; alone,
+    /// the tab.
+    pub(super) fn close_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.in_panel() {
+            self.close_right_panel(cx);
+            return;
+        }
+        let Some(at) = self.workspace.shown_tab() else {
+            return;
+        };
+        match self.workspace.tab(at) {
+            Some(tab @ Tab::Split(_)) => {
+                let id = tab.current().id;
+                self.close_pane(id, window, cx);
+            }
+            Some(Tab::Single(_)) => self.close_tab_at(at, window, cx),
+            None => {}
+        }
     }
 
     /// Closes the tab at `at`, as `(project, branch, tab)`, asking first when its files have

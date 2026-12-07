@@ -14,7 +14,7 @@ use super::content::{CliChatPane, Content, Device, Editor, EditorFile};
 use super::page::Browser;
 use crate::browser::BrowserView;
 use crate::browser::profiles::By;
-use crate::changes::ChangesTab;
+use crate::changes::Diffs;
 use crate::devices::DeviceView;
 use crate::files::{FilePane, file_name};
 use crate::providers;
@@ -210,7 +210,8 @@ impl Pane {
             Content::Terminal(_)
             | Content::Editor(_)
             | Content::Desktop(_)
-            | Content::Device(_) => None,
+            | Content::Device(_)
+            | Content::Launcher => None,
         }
     }
 
@@ -241,17 +242,17 @@ impl Pane {
 
     /// An editor pane showing the checkout's diffs, titled for them; with none, it shows them
     /// once its tab is shown.
-    pub fn of_changes(changes: Option<Entity<ChangesTab>>) -> Self {
+    pub fn of_changes(changes: Option<Diffs>) -> Self {
         Pane {
             title: "Changes".into(),
-            ..Pane::of(Content::Editor(Editor::Changes(changes)))
+            ..Pane::of(Content::Editor(Editor::Changes(changes.map(Box::new))))
         }
     }
 
     /// The checkout's diffs, when it's an editor pane showing them rather than a file.
-    pub fn changes(&self) -> Option<&Entity<ChangesTab>> {
+    pub fn changes(&self) -> Option<&Diffs> {
         match &self.content {
-            Content::Editor(Editor::Changes(changes)) => changes.as_ref(),
+            Content::Editor(Editor::Changes(changes)) => changes.as_deref(),
             _ => None,
         }
     }

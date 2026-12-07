@@ -32,7 +32,6 @@ use koyo_term::TerminalView;
 
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
-use crate::modal;
 use crate::model::CliChatPane;
 use crate::providers::{self, KnownProvider};
 use crate::settings::{self, Harness, Settings};
@@ -132,14 +131,15 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// The launcher opened with ⌘T, its Chat kind picked with Tab, and → pressed until the new
-/// chat opens on `OpenCode`, in its CLI, as the host says it can once the kind reached it.
+/// The launcher pane ⌘T gives the keyboard, its Chat kind picked with Tab, and → pressed until
+/// the new chat opens on `OpenCode`, in its CLI, as the host says it can once the kind reached
+/// it: the window it's in.
 fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<AnyWindowHandle> {
     let known = drawn.cx.read(|cx| providers::status(providers::OPENCODE, cx).is_some());
     said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
     drawn.cx.run_until_parked();
-    let launcher = (drawn.cx.read(modal::window)).ok_or("⌘T opened no launcher")?;
+    let launcher = drawn.window;
     drawn.press(launcher, "tab")?;
     drawn.until(HOST, |drawn| {
         let runs = |cx: &gpui_kit::App| {
@@ -161,7 +161,7 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     if !drawn.cx.read(|cx| on_opencode(settings::get(cx))) {
         return Err("→ in the launcher's Chat kind never got to OpenCode".into());
     }
-    let saved = drawn.save_dialog("launcher.png")?;
+    let saved = drawn.save("launcher.png")?;
     said.push(format!("→ got the launcher to OpenCode: {}", saved.display()));
     Ok(launcher)
 }

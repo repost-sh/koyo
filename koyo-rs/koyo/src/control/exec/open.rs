@@ -197,7 +197,11 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
         .or_else(|| (page || file).then_some("`url`, `viewport`, `file`, `line` or `column`")),
         PaneKind::Browser => (terminal || file).then_some("terminal or file fields"),
         PaneKind::Editor => (terminal || page).then_some("terminal fields, `url` or `viewport`"),
-        PaneKind::Changes | PaneKind::Chat | PaneKind::Desktop | PaneKind::Device => {
+        PaneKind::Changes
+        | PaneKind::Chat
+        | PaneKind::Desktop
+        | PaneKind::Device
+        | PaneKind::Launcher => {
             (terminal || file || page).then_some("terminal, file or browser fields")
         }
     };
@@ -317,6 +321,10 @@ fn open(
         }
         PaneKind::Chat => {
             let pane = shell.chat_pane(cx);
+            Opened::Now(Ok(push(shell, pane, beside, cx)))
+        }
+        PaneKind::Launcher => {
+            let pane = Pane::new(model::PaneKind::Launcher);
             Opened::Now(Ok(push(shell, pane, beside, cx)))
         }
         PaneKind::Device => {

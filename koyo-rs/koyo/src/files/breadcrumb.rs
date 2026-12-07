@@ -1,4 +1,4 @@
-//! Over the file shown, where it is: its folders from the checkout's root with a chevron
+//! In the header of the file shown's pane, in place of its title, where it is: its folders from the checkout's root with a chevron
 //! between each, then its icon and its name. A folder or the name clicked is picked in the
 //! tree, so a file far down the tree is placed at a glance.
 
@@ -8,16 +8,17 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, AnyView, AppContext as _, Context, Div, Entity, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 
 use super::file_icon;
 use super::file_pane::{FilePane, FilePaneEvent, name};
-use super::render::BAR;
 use crate::projects::display_path;
 use crate::shell::{ellipsized, icon};
-use crate::theme::Palette;
+use crate::theme::header::Part;
+use crate::theme::{self, Palette};
 use crate::viewer;
 
 /// A piece of the breadcrumb: a folder's or the file's name, and its path as the tree names
@@ -57,22 +58,26 @@ pub(super) fn crumbs(path: &Path, relative: Option<&str>) -> Vec<Crumb> {
     crumbs
 }
 
+/// The breadcrumb of the file pane being made, as its pane's header draws it.
+pub(super) fn part(cx: &mut Context<FilePane>) -> Entity<Part<FilePane>> {
+    let pane = cx.weak_entity();
+    cx.new(|_| Part::new(pane, FilePane::breadcrumb))
+}
+
 impl FilePane {
-    /// The bar over the editor. Narrow, the folders give way, cut short; the file's name
-    /// never does.
-    pub(super) fn breadcrumb(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// What its pane's header shows in place of its title: where it is, then a drawing's two
+    /// faces. Narrow, the folders give way, cut short; the file's name never does.
+    fn breadcrumb(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette(cx);
         let crumbs = crumbs(&self.path, self.relative.as_deref());
         let last = crumbs.len() - 1;
         let mut bar = div()
-            .h(px(BAR))
-            .flex_shrink_0()
+            .size_full()
+            .min_w_0()
             .flex()
             .items_center()
             .gap_1()
-            .px_2()
-            .overflow_hidden()
-            .text_xs()
-            .text_color(p.muted);
+            .overflow_hidden();
         for (index, crumb) in crumbs.into_iter().enumerate() {
             if index > 0 {
                 bar = bar.child(icon(IconName::ChevronRight, 12.).flex_shrink_0());
@@ -114,7 +119,12 @@ impl FilePane {
         if viewer::has_text(&self.path) {
             bar = bar.child(div().flex_1()).child(self.text_or_drawing(p, cx));
         }
-        bar
+        bar.into_any_element()
+    }
+
+    /// What its pane's header shows in place of its title.
+    pub fn header(&self) -> AnyView {
+        self.header.clone().into()
     }
 
     /// A drawing's two faces, to pick between: the drawing, or its text.

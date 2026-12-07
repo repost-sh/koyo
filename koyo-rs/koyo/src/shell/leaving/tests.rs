@@ -12,7 +12,7 @@ use koyo_browser_ipc::{AppRequest, Dialog, HostEvent, PaneId};
 
 use crate::browser::agent::{Actor, Unanswered};
 use crate::browser::{BrowserView, FakeHost};
-use crate::model::{Pane, Spot, Tab};
+use crate::model::{Pane, PaneKind, Spot, Tab};
 use crate::projects::RemoveProject;
 use crate::shell::{ClosePinned, CloseTab, Shell};
 use crate::test_support::{act, draw, open_page_view, pin, pinned, press, shell_on};
@@ -187,7 +187,7 @@ fn a_worktrees_page_tab_the_person_closes_goes_once_its_page_went(cx: &mut TestA
     act(window, CloseTab, cx);
     assert_eq!(asked_of(&host, pane, cx), [AppRequest::Leave { pane }]);
     may_leave(&host, pane, window, cx);
-    assert_eq!(tabs(cx), Some(0), "a page that doesn't ask goes as it closes");
+    assert!(no_tabs(&shell, cx), "a page that doesn't ask goes as it closes");
 }
 
 #[gpui_kit::test]
@@ -286,14 +286,26 @@ fn asks_each(
     assert!(gone(&shell, cx), "the person may leave both");
 }
 
-/// Whether the selected checkout has no tab.
+/// Whether the selected checkout has no tab but the launcher pane a branch with none shows.
 fn no_tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> bool {
-    cx.read(|cx| shell.read(cx).workspace.branch().is_none_or(|unit| unit.tabs().is_empty()))
+    cx.read(|cx| {
+        let unit = shell.read(cx).workspace.branch();
+        unit.is_none_or(|unit| matches!(unit.tabs(), [tab] if tab.first().kind() == PaneKind::Launcher))
+    })
 }
 
 #[gpui_kit::test]
 fn a_tab_of_two_pages_asks_each_before_it_closes(cx: &mut TestAppContext) {
-    asks_each("leave-two", |_, window, cx| act(window, CloseTab, cx), no_tabs, cx);
+    let close = |shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut TestAppContext| {
+        (cx.update_window(window, |_, window, cx| {
+            shell.update(cx, |shell, cx| {
+                let at = shell.workspace.shown_tab().expect("a tab is shown");
+                shell.close_tab_at(at, window, cx);
+            });
+        }))
+        .unwrap();
+    };
+    asks_each("leave-two", close, no_tabs, cx);
 }
 
 #[gpui_kit::test]

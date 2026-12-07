@@ -6,7 +6,7 @@ use gpui_kit::{
 use crate::browser::{BrowserView, DOCK_MIN, Dock};
 use crate::files::Place;
 use crate::files::tests::{shell_showing, with_shell};
-use crate::model::{Edge, PaneKind, SplitAxis, Tab};
+use crate::model::{Edge, Pane, PaneKind, SplitAxis, Tab};
 use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{center_of, cursor_at, drag, draw, open_page, repo, select, shell_with};
@@ -174,10 +174,9 @@ fn devtools_dock_at_every_side_detach_into_a_split_and_close_with_their_page(
     .unwrap();
     draw(window, cx);
     shell.read_with(cx, |shell, _| {
-        assert!(
-            shell.workspace.branch().unwrap().tabs().is_empty(),
-            "page and DevTools are gone"
-        );
+        let tabs = shell.workspace.branch().unwrap().tabs();
+        let panes: Vec<PaneKind> = tabs.iter().flat_map(Tab::panes).map(Pane::kind).collect();
+        assert_eq!(panes, [PaneKind::Launcher], "page and DevTools are gone");
     });
 }
 
@@ -331,7 +330,7 @@ fn picked_up_either_side(name: &str, edge: Edge, page: bool, cx: &mut TestAppCon
         let divider = vcx.debug_bounds("split-[]").expect("the split's divider");
         let mut at = divider.center() + across * reach;
         if by_headers {
-            at.y = divider.top() + px(super::HEADER / 2.);
+            at.y = divider.top() + px(theme::header::HEIGHT / 2.);
         }
         let what = format!("{reach} from the divider, by the headers: {by_headers}");
         assert_eq!(cursor_at(window, at, cx), cursor, "{what}");

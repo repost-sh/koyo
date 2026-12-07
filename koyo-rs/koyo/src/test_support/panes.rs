@@ -1,4 +1,5 @@
-//! What the tests of the panes' kinds share: terminals the daemon lists, and a device to show.
+//! What the tests of the panes' kinds share: terminals the daemon lists, a device to show, and
+//! the launcher of a launcher pane.
 
 use std::path::Path;
 
@@ -6,6 +7,7 @@ use gpui_kit::{Entity, TestAppContext};
 
 use super::terminal_listed;
 use crate::devices::Chosen;
+use crate::launcher::Launcher;
 use crate::shell::Shell;
 
 /// The daemon lists the terminals `listed`, each by its handle and its name, at their prompts in
@@ -30,4 +32,12 @@ pub fn iphone(udid: &str) -> Chosen {
         ipad: false,
         phone: false,
     }
+}
+
+/// The launcher of the pane the person is in, in the tab shown, when that pane is a launcher.
+pub fn launcher_in(shell: &Entity<Shell>, cx: &TestAppContext) -> Option<Entity<Launcher>> {
+    cx.read(|cx| {
+        let shell = shell.read(cx);
+        shell.launcher_entered().and_then(|pane| shell.launchers.view(pane).cloned())
+    })
 }

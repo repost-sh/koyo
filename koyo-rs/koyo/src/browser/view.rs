@@ -1,5 +1,5 @@
 //! A browser pane: the page the host shows in it, what the person does with it, and the
-//! toolbar over it.
+//! toolbar its pane's header shows.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -167,6 +167,8 @@ pub struct BrowserView {
     pub(super) focus: FocusHandle,
     pub(super) address: Entity<InputState>,
     pub(super) notice: Option<Notice>,
+    /// The toolbar, drawn in the pane's header (`toolbar.rs`).
+    pub(super) header: Entity<crate::theme::header::Part<BrowserView>>,
     /// What the next render, which has the window, settles.
     settle: Settle,
     /// Where the page is in the window, for menus and an agent's pointer at page positions.
@@ -289,13 +291,14 @@ impl BrowserView {
             ),
         ];
         let (weak, id) = (cx.weak_entity(), cx.entity_id());
-        browsers.update(cx, |browsers, _| browsers.attach(pane, weak));
+        browsers.update(cx, |browsers, _| browsers.attach(pane, weak.clone()));
         let releasing = browsers.clone();
         cx.on_release(move |_, cx| {
             releasing.update(cx, |browsers, _| browsers.detach(pane, id));
             crate::keyboard::page_closed(pane);
         })
         .detach();
+        let header = cx.new(|_| crate::theme::header::Part::new(weak, super::toolbar::toolbar));
         let mut responsive = super::responsive::State::default();
         responsive.window_scale = window.scale_factor();
         Self {
@@ -331,6 +334,7 @@ impl BrowserView {
             focus,
             address,
             notice: None,
+            header,
             settle: Settle::default(),
             origin: Point::default(),
             rounded: gpui_kit::Corners::default(),
@@ -422,16 +426,6 @@ impl BrowserView {
             self.cursor = cursor;
             cx.notify();
         }
-    }
-
-    pub(super) fn gone(&mut self, reason: String, cx: &mut Context<Self>) {
-        self.notice = Some(Notice::Gone(reason));
-        cx.notify();
-    }
-
-    pub(super) fn failed(&mut self, message: String, cx: &mut Context<Self>) {
-        self.notice = Some(Notice::Failed(message));
-        cx.notify();
     }
 
     /// The address field, which the page's toolbar shows, or the sidebar in its place.

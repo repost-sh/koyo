@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Background, Edges, Entity, Focusable as _, Hsla, Modifiers,
+    AnyWindowHandle, AppContext as _, Background, Edges, Entity, Hsla, Modifiers,
     Pixels, Point, TestAppContext, VisualTestContext,
 };
 
@@ -24,8 +24,8 @@ use koyo_agent::protocol::requests::RequestKind;
 use koyo_agent::work::Work;
 
 use crate::test_support::{
-    act, center_of, click_pane, draw, drawn, hold, let_go, let_go_on, move_held, open_page, repo,
-    select, shell_with, take_up,
+    act, center_of, click_pane, draw, drawn, hold, keyboard_at_window, keyboard_in, let_go,
+    let_go_on, move_held, open_page, repo, select, shell_with, take_up,
 };
 
 mod address;
@@ -192,7 +192,7 @@ pub(super) fn said(shell: &Entity<Shell>, cx: &TestAppContext) -> String {
 #[gpui_kit::test]
 fn the_address_bar_says_what_is_shown(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-address"], cx);
-    assert_eq!(said(&shell, cx), "Search or enter address", "with no tab open");
+    assert_eq!(said(&shell, cx), "Search or enter address", "in the launcher pane of a branch with no tab");
     let unloaded = Unloaded {
         address: "https://www.example.com/docs?page=2".into(),
         favicon: None,
@@ -238,58 +238,51 @@ fn click_address(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
     true
 }
 
-/// The page shown's address, and whether its address field has the keyboard.
-fn address_shown(
-    window: AnyWindowHandle,
-    shell: &Entity<Shell>,
-    cx: &mut TestAppContext,
-) -> Option<(String, bool)> {
-    draw(window, cx);
-    cx.update_window(window, |_, window, cx| {
-        let page = shell.read(cx).shown_page()?;
-        let page = page.read(cx);
-        let typing = page.address_field().read(cx).focus_handle(cx).is_focused(window);
-        Some((page.address(), typing))
-    })
-    .unwrap()
+/// Gives the window itself the keyboard, as a press on the sidebar's background does.
+fn keyboard_to_window(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) {
+    (cx.update_window(window, |_, window, cx| {
+        let focus = shell.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    }))
+    .unwrap();
+    assert!(keyboard_at_window(window, shell, cx));
 }
 
+/// In a branch's launcher pane, a click on the address bar gives its field the keyboard and
+/// opens nothing; on a chat it does nothing, and on a page it opens the launcher on the page.
 #[gpui_kit::test]
-fn with_no_tab_open_a_click_on_the_address_bar_opens_a_page_to_type_an_address_in(
+fn in_a_launcher_pane_a_click_on_the_address_bar_gives_its_field_the_keyboard(
     cx: &mut TestAppContext,
 ) {
     let (window, shell, _) = sidebar_shell(&["sidebar-address-click"], cx);
-    assert_eq!(tabs(&shell, cx).len(), 0);
-    assert_eq!(address_shown(window, &shell, cx), None);
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"], "a branch with no tab shows a launcher pane");
+    keyboard_to_window(window, &shell, cx);
 
-    assert!(!click_address(window, cx), "the launcher opened where a page was asked for");
-    assert_eq!(tabs(&shell, cx).len(), 1, "a click with no tab open opened no page");
-    assert_eq!(
-        address_shown(window, &shell, cx),
-        Some((String::new(), true)),
-        "the new page isn't on its start page with its address ready to type in"
-    );
+    assert!(!click_address(window, cx), "no launcher over the window");
+    assert_eq!(tabs(&shell, cx).len(), 1, "nor a tab");
+    assert!(keyboard_in(window, "Launcher", cx), "the launcher pane's field has the keyboard");
 
     shell.update(cx, |shell, cx| {
         shell.workspace.push_tab(chat("Plan the release"));
         cx.notify();
     });
+    assert_eq!(tabs(&shell, cx), ["[Plan the release]"], "in the launcher pane's place");
     assert!(!click_address(window, cx), "a chat has no address");
-    assert_eq!(tabs(&shell, cx).len(), 2, "a click on a chat's bar opened a tab");
+    assert_eq!(tabs(&shell, cx).len(), 1, "a click on a chat's bar opened a tab");
     open_page(window, &shell, Some("https://example.com/"), cx);
     assert!(click_address(window, cx), "a page's address, to change");
-    assert_eq!(tabs(&shell, cx).len(), 3);
+    assert_eq!(tabs(&shell, cx).len(), 2);
 }
 
 #[gpui_kit::test]
-fn with_no_tab_open_cmd_l_opens_a_page_to_type_an_address_in(cx: &mut TestAppContext) {
+fn in_a_launcher_pane_cmd_l_gives_its_field_the_keyboard(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-address-cmd-l"], cx);
-    assert_eq!(tabs(&shell, cx).len(), 0);
+    keyboard_to_window(window, &shell, cx);
     crate::test_support::press(window, "cmd-l", cx);
     cx.run_until_parked();
-    assert!(dialog::<Launcher>(cx).is_none(), "the launcher opened where a page was asked for");
-    assert_eq!(tabs(&shell, cx).len(), 1, "⌘L with no tab open opened no page");
-    assert_eq!(address_shown(window, &shell, cx), Some((String::new(), true)));
+    assert!(dialog::<Launcher>(cx).is_none(), "no launcher over the window");
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"], "nor a page opened");
+    assert!(keyboard_in(window, "Launcher", cx), "the launcher pane's field has the keyboard");
 }
 
 #[gpui_kit::test]

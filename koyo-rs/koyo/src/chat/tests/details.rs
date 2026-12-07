@@ -8,7 +8,8 @@ use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use super::super::view::details::{commit_files, went_old};
 use super::drawing::{card_up, shown_chat, shows};
 use crate::modal;
-use crate::test_support::{draw, git, in_front, on_screen, scratch, write};
+use crate::popup::{self, Kind};
+use crate::test_support::{click, draw, git, in_front, on_screen, scratch, write};
 
 fn subject(folder: &Path) -> String {
     let log = Command::new("git")
@@ -124,4 +125,17 @@ fn the_card_reads_the_branch_while_its_window_is_seen(cx: &mut TestAppContext) {
         !shows("publish", window, cx),
         "seen again, it reads the branch"
     );
+}
+
+/// The ⋯ in the pane's header, the card up, opens the menu of what the card shows: the header's
+/// button keeps the press from the header's drag, not from the menu.
+#[gpui_kit::test]
+fn the_cards_ellipsis_in_the_header_opens_what_the_card_shows(cx: &mut TestAppContext) {
+    let (window, view, _) = shown_chat("chat-details-choose", cx);
+    card_up(window, &view, cx);
+    draw(window, cx);
+    click(window, "chat-details-choose", cx);
+    cx.run_until_parked();
+    let opened = cx.read(|cx| popup::opened_from(Kind::Menu, cx));
+    assert_eq!(opened, Some("chat-details-items".into()), "the menu is up");
 }

@@ -32,6 +32,8 @@ pub enum PaneKind {
     Desktop,
     /// A device: an iPhone or iPad simulator, live; opened as the picker. One tab per device.
     Device,
+    /// A new tab not yet anything: the launcher, until what's picked in it takes its place.
+    Launcher,
 }
 
 impl PaneKind {
@@ -45,6 +47,7 @@ impl PaneKind {
             PaneKind::Chat => "chat",
             PaneKind::Desktop => "desktop",
             PaneKind::Device => "device",
+            PaneKind::Launcher => "launcher",
         }
     }
 }

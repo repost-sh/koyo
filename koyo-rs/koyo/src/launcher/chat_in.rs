@@ -1,9 +1,12 @@
 //! Where the launcher's new chat opens: one of the agents, in Koyo's chat view or in the
-//! agent's own CLI. The field shows it after the pill while the kind is Chat, ← and → go
+//! agent's own CLI. The field shows it while the kind is Chat, ← and → go
 //! through the places there are, and the one shown is the person's from then on: the same
 //! settings as Settings > Chat keeps, the agent new chats are on and where its chats run.
 
-use gpui_kit::App;
+use gpui_kit::{App, Context};
+
+use super::Kind;
+use super::view::Launcher;
 
 use crate::list::around;
 use crate::providers::{self, KnownProvider};
@@ -23,6 +26,38 @@ impl ChatIn {
         match self.runs_in {
             Harness::Koyo => name.to_owned(),
             Harness::Cli => format!("{name} · CLI"),
+        }
+    }
+}
+
+
+impl Launcher {
+    /// Where the new chat opens, while the launcher opens one: what the field shows.
+    pub(super) fn chat_in(&self, cx: &App) -> Option<ChatIn> {
+        if self.kind != Kind::Chat {
+            return None;
+        }
+        current(cx)
+    }
+
+    /// Has the new chat open in the place `by` steps on, from now on. Whether it did: not with
+    /// another kind picked, or nowhere else to open one.
+    pub(super) fn step_chat_in(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
+        let place = (self.kind == Kind::Chat).then(|| next(by, cx));
+        let Some(place) = place.flatten() else {
+            return false;
+        };
+        choose(place, cx);
+        cx.notify();
+        true
+    }
+
+    /// ← at the field's start, with nothing selected, goes to the place before the one the new
+    /// chat opens in; elsewhere it moves the caret.
+    pub(super) fn previous_chat_place(&mut self, cx: &mut Context<Self>) {
+        let at_start = self.input.read(cx).selected_range() == (0..0);
+        if !(at_start && self.step_chat_in(-1, cx)) {
+            cx.propagate();
         }
     }
 }

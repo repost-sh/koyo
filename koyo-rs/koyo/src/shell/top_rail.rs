@@ -1,15 +1,14 @@
 //! The top rail (`docs/layout.md`, Tabs; `docs/sidebar.md` 1, 11): the pages that are no
 //! checkout's, then the selected checkout's tabs: the pinned pages in a pill (`pinned.rs`), the
 //! space's loose pages and the Settings tab as tabs (`unpinned.rs`) and their +, a hairline, and
-//! the checkout's tabs, in the order the sidebar lists them from its head down. The selected
-//! branch's Changes and Files buttons are at the top rail's end (`shell/rails.rs`). On a space
-//! switch the rail's pieces that are the space's move with the sidebar's space (`docs/layout.md`):
-//! the checkout's tabs, and the loose pages while each space has its own, each within its own
-//! place on the rail, so none runs over what stays put (`sliding`). Each tab is as wide as its
-//! title has it, up to a width of its own; with more than the rail has room for, they narrow to
-//! half that, and past it they scroll along the rail after the pinned pages, which stay in sight
-//! (`strip`). That's while **Tabs** puts the tabs on the top rail; with them in the sidebar
-//! there's no rail, and the sidebar lists them all (`sidebar/tab_rows.rs`).
+//! the checkout's tabs, in the order the sidebar lists them from its head down. On a space switch
+//! the rail's pieces that are the space's move with the sidebar's space (`docs/layout.md`): the
+//! checkout's tabs, and the loose pages while each space has its own, each within its own place on
+//! the rail, so none runs over what stays put (`sliding`). Each tab is as wide as its title has
+//! it, up to a width of its own; with more than the rail has room for, they narrow to half that,
+//! and past it they scroll along the rail after the pinned pages, which stay in sight (`strip`).
+//! That's while **Tabs** puts the tabs on the top rail; with them in the sidebar there's no rail,
+//! and the sidebar lists them all (`sidebar/tab_rows.rs`).
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;

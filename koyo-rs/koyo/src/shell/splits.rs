@@ -1,28 +1,23 @@
 //! The shown tab's panes: a split's two sides with a divider between them, dragged to share
-//! the room otherwise; over each pane of a split a header, dragged to move the pane, with a
-//! button that takes it into a tab of its own and one that closes it; and, while a tab or
-//! pane is in hand, the sides of each pane it can be dropped on, the one under the pointer
-//! lit as far as it would reach.
+//! the room otherwise; over each pane its header (`pane_header`); and, while a tab or pane is in
+//! hand, the sides of each pane it can be dropped on, the one under the pointer lit as far as it
+//! would reach.
 
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AnyView, App, AppContext as _, Bounds, Context, DispatchPhase, Div, DragMoveEvent,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
-    Point, Render, SharedString, StatefulInteractiveElement as _, Styled, Window, canvas, deferred,
-    div, point, px, relative,
+    AnyElement, Context, Div, DragMoveEvent, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Point, Render, SharedString, Styled, Window, deferred, div, point,
+    px, relative,
 };
 
-use super::elements::pane_close_button;
+use super::Shell;
+use super::entering::{Over, hears_the_pointer};
 use super::reorder::TabHand;
 use super::tab_face::Face;
-use super::{Shell, icon};
 use crate::model::{Edge, Pane, SPLIT_MIN, Split, SplitAxis, Tab};
-use crate::pane::{CLOSE, tab_button};
-use crate::theme::card::island;
+use crate::theme::card::{away, island};
 use crate::theme::{self, Palette};
 
 /// What's in hand, to split a pane with or to put in the strip.
@@ -101,9 +96,6 @@ pub fn drag_chip(faces: &[Face], grab: Point<Pixels>, p: Palette) -> Div {
 /// A split's divider in hand, by the split's path in its tab.
 #[derive(Clone)]
 pub struct SplitDivider(Vec<bool>);
-
-/// The height of the header over each pane of a split.
-const HEADER: f32 = 28.;
 
 impl Shell {
     /// The shown tab: its pane, or its split.
@@ -209,15 +201,25 @@ impl Shell {
         in_hand: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (id, bar) = (pane.id, pane.bar(cx));
+        let id = pane.id;
+        let alone_apart = self.workspace.apart_shown() && !in_split;
+        let here = !alone_apart && self.is_in(Over::Pane(id));
+        let dimmed = !alone_apart && !here;
         island(p)
             .debug_selector(move || format!("pane-{id}"))
+            .when(here, |island| island.border_color(p.focus_line))
             .size_full()
             .flex()
             .flex_col()
             .children(crate::chat_backdrop::behind(pane, cx))
-            .child(hears_presses(id, cx))
-            .when(in_split || bar.is_some(), |part| part.child(self.pane_header(pane, bar, in_split, p, cx)))
+            .child(hears_the_pointer(Over::Pane(id), cx))
+            .map(|part| {
+                if alone_apart {
+                    part.children(self.page_bar(pane, p, cx))
+                } else {
+                    part.child(self.pane_header(pane, in_split, p, cx))
+                }
+            })
             .child(
                 div()
                     .flex_1()
@@ -225,75 +227,11 @@ impl Shell {
                     .min_w_0()
                     .child(self.pane_content(pane, p, cx)),
             )
+            .when(dimmed, |part| part.child(away(p)))
             .when(in_hand, |part| {
                 part.children(drop_zones(pane.id, p, cx).into_iter().map(deferred))
             })
             .into_any_element()
-    }
-
-    /// The header over a pane: of a split, dragged, it moves the pane, and has the pane's own
-    /// buttons; one whose content has a bar (a device's) has it after its name, in a split or
-    /// alone.
-    fn pane_header(&self, pane: &Pane, bar: Option<AnyView>, in_split: bool, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let (id, face) = (pane.id, Face::of(pane, cx));
-        let (icon_of_pane, label, dirty) = (face.icon(12.), face.label(), face.dirty);
-        let moves = in_split && !self.workspace.apart_shown();
-        let held = DraggedPane {
-            what: Dragged::Pane(id),
-            faces: vec![face],
-            hand: None,
-            grab: Point::default(),
-        };
-        let button_press = |_: &MouseDownEvent, _: &mut Window, cx: &mut App| {
-            cx.stop_propagation();
-        };
-        div()
-            .id(("pane-header", id))
-            .h(px(HEADER))
-            .flex_shrink_0()
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_2()
-            .border_b_1()
-            .border_color(p.hairline)
-            .text_xs()
-            .text_color(p.muted)
-            .when(moves, |header| {
-                let dragged = header.cursor_grab().on_drag(held, |held, grab, _, cx| {
-                    let chip = held.chip(grab);
-                    cx.new(|_| chip)
-                });
-                dragged.child(icon(IconName::GripVertical, 12.))
-            })
-            .child(icon_of_pane)
-            .map(|header| match bar {
-                Some(bar) => header.child(label.flex_shrink_0()).child(div().flex_1().min_w_0().child(bar)),
-                None => header.child(label.flex_1()),
-            })
-            .when(in_split, |header| {
-                let own_tab = tab_button(("pane-own-tab", id), p)
-                    .debug_selector(move || format!("pane-own-tab-{id}"))
-                    .tooltip(|window, cx| Tooltip::new("Open in a tab of its own").build(window, cx))
-                    .child(icon(IconName::SquareArrowOutUpRight, 12.))
-                    .on_mouse_down(MouseButton::Left, button_press)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.pane_to_own_tab(id, cx);
-                    }));
-                let close = pane_close_button("pane-close", id, (dirty, CLOSE), p, cx);
-                header.when(moves, |header| header.child(own_tab)).child(close)
-            })
-    }
-
-    /// Takes pane `id` out of its split into a tab right after the one shown.
-    fn pane_to_own_tab(&mut self, id: u64, cx: &mut Context<Self>) {
-        if let Some(unit) = self.workspace.branch_mut() {
-            let after = unit.shown().map_or(0, |shown| shown + 1);
-            if unit.pane_to_tab(id, after) {
-                cx.notify();
-            }
-        }
     }
 
     /// `held` dropped on `edge` of pane `target`.
@@ -366,24 +304,6 @@ impl Shell {
     }
 }
 
-/// Hears a press anywhere over pane `id`, which puts the person in that pane: on its way down,
-/// and by where the pane is rather than by what's under the pointer, as much of what a pane
-/// shows keeps presses from what's behind it (a chat's composer, a page's notice).
-fn hears_presses(id: u64, cx: &mut Context<Shell>) -> impl IntoElement {
-    let shell = cx.weak_entity();
-    let hear = move |bounds: Bounds<Pixels>, (): (), window: &mut Window, _: &mut App| {
-        window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-            if phase == DispatchPhase::Capture && bounds.contains(&event.position) {
-                (shell.update(cx, |shell, cx| shell.enter_pane(id, cx))).ok();
-            }
-        });
-    };
-    canvas(|_, _, _| (), hear)
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-}
 
 /// Over a pane while something's in hand: a strip along each side to drop it on, and under
 /// them how far it would reach, lit while it's over that side.

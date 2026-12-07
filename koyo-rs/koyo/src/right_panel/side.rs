@@ -71,6 +71,7 @@ impl Shell {
         side.open = open;
         side.view = view.unwrap_or(side.view);
         panel.focus = open;
+        panel.entered = open;
         cx.notify();
     }
 
@@ -93,7 +94,7 @@ impl Shell {
     /// Whether the selected checkout's panel has a place in the window: not beside the Settings
     /// tab, a pinned or a loose page, which are no checkout's.
     pub(crate) fn has_right_panel(&self) -> bool {
-        self.workspace.settings_shown().is_none() && !self.workspace.apart_shown()
+        self.workspace.checkout_shown()
     }
 
     /// Closes the selected checkout's panel if it's there showing `view`, and shows `view`
@@ -106,9 +107,14 @@ impl Shell {
         }
     }
 
-    /// Closes the selected checkout's panel, whatever it shows.
+    /// Closes the selected checkout's panel, whatever it shows. The person in it is in the tab
+    /// shown again, which has the keyboard back.
     pub(crate) fn close_right_panel(&mut self, cx: &mut Context<Self>) {
+        let was_in = self.in_panel();
         self.set_open(false, None, cx);
+        if was_in {
+            self.keys_to_shown_tab(cx);
+        }
     }
 
     /// What a worktree's button for `view` does: on the selected worktree, what `toggle` does;

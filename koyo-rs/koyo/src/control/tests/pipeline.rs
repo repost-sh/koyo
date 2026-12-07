@@ -13,6 +13,7 @@ use super::{
 };
 use crate::control::topics::BATCH;
 use crate::control::{ActivityKind, Decision, Request, handle};
+use crate::model::PaneKind;
 use crate::test_support::{repo, select};
 
 #[gpui_kit::test]
@@ -102,15 +103,11 @@ fn a_destructive_call_goes_ahead_once_the_person_confirms(cx: &mut TestAppContex
         taken(&closing).unwrap().unwrap(),
         json!({ "closed": true, "discarded": [] })
     );
-    assert_eq!(
-        read_shell(&rig, cx, |shell, _| shell
-            .workspace
-            .branch()
-            .unwrap()
-            .tabs()
-            .len()),
-        0
-    );
+    let kinds = read_shell(&rig, cx, |shell, _| {
+        let tabs = shell.workspace.branch().unwrap().tabs();
+        tabs.iter().map(|tab| tab.first().kind()).collect::<Vec<_>>()
+    });
+    assert_eq!(kinds, [PaneKind::Launcher], "the tab closed, its launcher pane in its place");
     let confirmed = activity(cx).into_iter().any(|entry| {
         matches!(
             entry.kind,

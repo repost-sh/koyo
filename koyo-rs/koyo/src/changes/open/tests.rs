@@ -87,15 +87,8 @@ fn a_file_picked_in_the_list_shows_the_one_changes_tab_which_comes_back_once_clo
 
     press_in_list(window, &panel, "j", cx);
     let opened = tabs(&shell, cx);
-    let shown = before
-        .iter()
-        .position(|tab| tab.starts_with('['))
-        .map_or(0, |at| at + 1);
-    assert_eq!(
-        opened.get(shown).map(String::as_str),
-        Some("[Changes]"),
-        "{opened:?}"
-    );
+    assert_eq!(before, ["[New Tab]"], "the launcher pane of a branch with no tab");
+    assert_eq!(opened, ["[Changes]"], "in the launcher pane's place");
     press_in_list(window, &panel, "k", cx);
     assert_eq!(tabs(&shell, cx), opened);
     with_shell(window, &shell, cx, |shell, _, cx| {
@@ -111,7 +104,7 @@ fn a_file_picked_in_the_list_shows_the_one_changes_tab_which_comes_back_once_clo
     let diffs = cx.read(|cx| {
         let tab = shell.read(cx).workspace.tab_shown().unwrap();
         let pane = tab.panes().into_iter().find_map(|pane| pane.changes().cloned());
-        pane.expect("the diffs' pane").downgrade()
+        pane.expect("the diffs' pane").view().downgrade()
     });
     with_shell(window, &shell, cx, |shell, window, cx| {
         let at = shell.workspace.shown_tab().unwrap();

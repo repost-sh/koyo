@@ -15,7 +15,7 @@ use koyo_agent::replica::Replica;
 use koyo_agent::words::{percent, plan_count, plan_stale, plan_time, step_time};
 
 use super::super::ChatView;
-use super::{clickable, control_shell, gauge, meta};
+use super::{clickable, gauge, meta};
 use crate::chat::rows::chevron;
 use crate::settings::{self, DetailsItem};
 use crate::shell::icon;
@@ -41,18 +41,11 @@ pub(super) fn shown<'a>(replica: Option<&'a Replica>, cx: &App) -> Option<&'a Pl
     (replica?.thread.progress.as_ref()).filter(|_| on)
 }
 
-/// How far the plan has come, "40%", for the card's controls while the card is down and the
-/// plan has work open.
-pub(super) fn pill(replica: Option<&Replica>, p: Palette, cx: &App) -> Option<Stateful<Div>> {
+/// How far the plan has come, "40%", for the card's controls in the pane's header while the
+/// card is down and the plan has work open.
+pub(super) fn share(replica: Option<&Replica>, cx: &App) -> Option<SharedString> {
     let plan = shown(replica, cx).filter(|plan| !plan.is_closed())?;
-    let share = percent(plan.share()?);
-    Some(
-        control_shell("chat-details-share", p)
-            .debug_selector(|| "chat-details-share".into())
-            .px(px(6.))
-            .text_xs()
-            .child(share),
-    )
+    Some(percent(plan.share()?).into())
 }
 
 /// The time the card is drawn at, and whether the chat works then.

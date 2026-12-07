@@ -192,6 +192,7 @@ pub(super) fn said(shell: &Shell, shown: Option<&Entity<BrowserView>>) -> (Share
         | Content::CliChat(_)
         | Content::Desktop(_)
         | Content::Device(_) => (pane.title.clone(), false),
+        Content::Launcher => (ASKS_FOR_ADDRESS.into(), true),
         Content::Editor(_) => ("File".into(), false),
     }
 }
@@ -211,8 +212,9 @@ pub(super) fn host_of(address: &str) -> String {
 }
 
 /// The address bar. It says what's shown, and with a page shown a click on it is ⌘L: the
-/// launcher opens on the page, its address in the field to change (`Shell::open_address`). With
-/// no tab open a click is ⌘L too, and opens a new page with its address ready to type in. With
+/// launcher opens on the page, its address in the field to change (`Shell::open_address`). In a
+/// launcher pane a click is ⌘L too, and gives the keyboard to its field; with no tab shown it
+/// opens a new page with its address ready to type in. With
 /// a tab of another kind shown there's no address, and a click does nothing. While a page's own address field has
 /// the keyboard, as a new tab's start page gives it, the bar is that field, the page having no
 /// toolbar while the address bar is in the sidebar. Right-clicked while it isn't that field, it

@@ -93,7 +93,7 @@ fn the_tree_opens_files_in_tabs_and_follows_the_tab_shown(cx: &mut TestAppContex
         cx.run_until_parked();
         tabs(&shell, cx)
     };
-    assert!(press("down", cx).is_empty());
+    assert_eq!(press("down", cx), ["[New Tab]"]);
     assert_eq!(press("end", cx), ["[README.md*]"]);
     assert_eq!(press("up", cx), ["[new.txt*]"]);
     assert_eq!(press("enter", cx), ["[new.txt]"]);
@@ -142,7 +142,7 @@ fn a_tab_with_unsaved_edits_asks_before_it_closes(cx: &mut TestAppContext) {
     close(cx);
     assert_eq!(tabs(&shell, cx), ["[lib.rs+]"], "still open, asked");
     answer(cx, SaveDialog::save);
-    assert!(tabs(&shell, cx).is_empty(), "closed once saved");
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"], "closed once saved");
     assert!(
         dialog::<SaveDialog>(cx).is_none(),
         "the question's answered"
@@ -152,11 +152,11 @@ fn a_tab_with_unsaved_edits_asks_before_it_closes(cx: &mut TestAppContext) {
     edit("// lost\n", cx);
     close(cx);
     answer(cx, SaveDialog::close);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"]);
     assert_eq!(on_disk(), "// kept\npub fn a() {}\npub fn b() {}\n");
     editing(window, &shell, "src/lib.rs", At::Bytes(0..0), cx);
     close(cx);
-    assert!(tabs(&shell, cx).is_empty());
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"]);
     assert!(dialog::<SaveDialog>(cx).is_none());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -203,7 +203,7 @@ fn a_change_of_a_files_pane_renders_the_shell_that_draws_its_tab(cx: &mut TestAp
 
     let held = Built {
         shell: 1,
-        views: 2,
+        views: 3,
         frames: 1,
     };
     let built = built_again(window, cx, frame_of(&file));

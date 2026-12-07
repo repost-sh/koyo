@@ -41,7 +41,7 @@ mod started;
 #[cfg(test)]
 pub use keys::{act, frames, press, pressed};
 #[cfg(test)]
-pub use panes::{iphone, terminals_listed};
+pub use panes::{iphone, launcher_in, terminals_listed};
 #[cfg(test)]
 pub use pinned::{loose, pin, pinned, shown};
 #[cfg(test)]
@@ -309,20 +309,17 @@ pub fn open_changes(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut Tes
 #[cfg(test)]
 pub fn click_pane(window: AnyWindowHandle, pane: u64, cx: &mut TestAppContext) {
     draw(window, cx);
-    click(
-        window,
-        Box::leak(format!("pane-{pane}").into_boxed_str()),
-        cx,
-    );
+    click(window, format!("pane-{pane}"), cx);
 }
 
 /// The middle of what `selector` names in `window`, as it was last drawn.
 #[cfg(test)]
 pub fn center_of(
     window: AnyWindowHandle,
-    selector: &'static str,
+    selector: impl Into<String>,
     cx: &mut TestAppContext,
 ) -> Point<Pixels> {
+    let selector: &'static str = Box::leak(selector.into().into_boxed_str());
     let bounds = VisualTestContext::from_window(window, cx).debug_bounds(selector);
     bounds.expect(selector).center()
 }
@@ -342,7 +339,7 @@ pub fn drawn(
 
 /// Clicks the middle of what `selector` names in `window`, and draws what that changed.
 #[cfg(test)]
-pub fn click(window: AnyWindowHandle, selector: &'static str, cx: &mut TestAppContext) {
+pub fn click(window: AnyWindowHandle, selector: impl Into<String>, cx: &mut TestAppContext) {
     let at = center_of(window, selector, cx);
     VisualTestContext::from_window(window, cx).simulate_click(at, Modifiers::default());
     draw(window, cx);

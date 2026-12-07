@@ -1,18 +1,15 @@
 //! The launcher's state: the kind picked, what's typed and the host completing it in the field,
 //! the rows for them and the row picked, and the search engine's suggestions as they come. Text
-//! dismissed is offered again for a while, as Zen keeps it. Opened on a page (⌘L), the field
-//! starts with the page's address, and a page or a search picked loads in that page.
-
-use std::time::{Duration, Instant};
+//! dismissed is offered again for a while (`dismissed`). Opened on a page (⌘L), the field starts
+//! with the page's address, and a page or a search picked loads in that page.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, Global, Subscription,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _, Subscription,
     Task, WeakEntity, Window,
 };
 
 use super::Kind;
-use super::chat_in::{self, ChatIn};
 use super::here::Here;
 use super::rows::{self, Act, Query, Row};
 use crate::history;
@@ -22,21 +19,20 @@ use crate::shell::Shell;
 
 /// How wide the launcher is.
 pub const WIDTH: f32 = 680.;
-/// How high its field is, a row, the room round the rows and the line over them.
+/// How high its field is, a kind's tile with the room under it, a row, and the room round the
+/// rows.
 pub const FIELD: f32 = 56.;
+pub const TILE: f32 = 60.;
+const TILES: f32 = TILE + 12.;
 pub const ROW: f32 = 38.;
 pub const LIST_PADDING: f32 = 6.;
-/// How long text typed and dismissed is offered again, as Zen's `zen.urlbar.wait-to-clear`.
-const REMEMBERED: Duration = Duration::from_secs(45);
-
-/// Text typed in the launcher when it was dismissed, and its kind.
-struct Dismissed {
-    text: String,
-    kind: Kind,
-    at: Instant,
+/// Where the launcher is: floating over the window, or in a pane of it, by its id, a new tab not
+/// yet anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seat {
+    Floating,
+    Pane(u64),
 }
-
-impl Global for Dismissed {}
 
 /// The page the launcher opened on (⌘L): what's typed loads in it rather than in a new tab.
 pub struct Page {
@@ -44,20 +40,6 @@ pub struct Page {
     pub pane: u64,
     /// Its address as the launcher opened, which the field starts with.
     pub address: String,
-}
-
-/// The text dismissed lately and its kind, taken; nothing, for a browser tab, otherwise.
-fn take_dismissed(cx: &mut App) -> (String, Kind) {
-    let kept = match cx.try_global::<Dismissed>() {
-        Some(dismissed) if dismissed.at.elapsed() < REMEMBERED => {
-            (dismissed.text.clone(), dismissed.kind)
-        }
-        _ => (String::new(), Kind::Browser),
-    };
-    if cx.has_global::<Dismissed>() {
-        cx.remove_global::<Dismissed>();
-    }
-    kept
 }
 
 /// Opens the launcher over `window`, which `shell` shows, for a tab on the checkout `here` says,
@@ -72,22 +54,15 @@ pub fn open(
     let behind = window.window_handle();
     let (text, kind) = match &page {
         Some(page) => (page.address.clone(), Kind::Browser),
-        None => take_dismissed(cx),
+        None => super::dismissed::take(cx),
     };
-    let kind = if here.opens.unpinned() { Kind::Browser } else { kind };
-    let query = Query {
-        kind,
-        typed: &text,
-        autofilled: None,
-        here: &here,
-        suggested: &[],
-    };
-    let rows = rows::rows(&query, cx);
-    modal::open_floating(WIDTH, height(rows.len()), window, cx, |window, cx| {
+    let kind = if here.offers_kinds() { kind } else { Kind::Browser };
+    let rows = first_rows(kind, &text, &here, cx);
+    modal::open_floating(WIDTH, height(rows.len(), here.offers_kinds()), window, cx, |window, cx| {
         Launcher::new(
             (shell, behind),
             here,
-            page,
+            (page, Seat::Floating),
             (text, kind),
             rows,
             window,
@@ -97,13 +72,42 @@ pub fn open(
     kind
 }
 
-/// How high the launcher is with `rows` rows.
-pub fn height(rows: usize) -> f32 {
-    if rows == 0 {
-        FIELD
+/// The launcher of pane `pane` of `window`, which `shell` shows, for a tab on the checkout `here`
+/// says: what's picked in it takes the pane's place.
+pub fn in_pane(
+    (shell, pane): (WeakEntity<Shell>, u64),
+    here: Here,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+) -> Launcher {
+    let behind = window.window_handle();
+    let (text, kind) = super::dismissed::take(cx);
+    let rows = first_rows(kind, &text, &here, cx);
+    let shown = (shell, behind);
+    Launcher::new(shown, here, (None, Seat::Pane(pane)), (text, kind), rows, window, cx)
+}
+
+/// The rows a launcher opens with, `text` typed in it for a tab of `kind`.
+fn first_rows(kind: Kind, text: &str, here: &Here, cx: &mut App) -> Vec<Row> {
+    let query = Query {
+        kind,
+        typed: text,
+        autofilled: None,
+        here,
+        suggested: &[],
+    };
+    rows::rows(&query, cx)
+}
+
+/// How high the floating launcher is with `rows` rows, and the kinds' tiles if it has them.
+pub fn height(rows: usize, tiles: bool) -> f32 {
+    let tiles = if tiles { TILES } else { 0. };
+    let rows = if rows == 0 {
+        0.
     } else {
-        FIELD + 1. + 2. * LIST_PADDING + rows as f32 * ROW
-    }
+        1. + 2. * LIST_PADDING + rows as f32 * ROW
+    };
+    FIELD + tiles + rows
 }
 
 pub struct Launcher {
@@ -118,9 +122,10 @@ pub struct Launcher {
     /// worked out once something's typed.
     autofilled: Option<String>,
     origins: Option<history::Origins>,
-    here: Here,
+    pub(super) here: Here,
     /// The page it opened on, if it did.
     page: Option<Page>,
+    pub(super) seat: Seat,
     /// The search engine's suggestions for what's typed, and the fetch on its way.
     suggested: Vec<String>,
     suggesting: Option<Task<()>>,
@@ -140,7 +145,7 @@ impl Launcher {
     fn new(
         (shell, behind): (WeakEntity<Shell>, AnyWindowHandle),
         here: Here,
-        page: Option<Page>,
+        (page, seat): (Option<Page>, Seat),
         (text, kind): (String, Kind),
         rows: Vec<Row>,
         window: &mut Window,
@@ -168,13 +173,9 @@ impl Launcher {
             history::observe_icons(cx, |_: &mut Self, cx| cx.notify()),
             cx.on_release(|this, cx| {
                 let untouched = (this.page.as_ref()).is_some_and(|page| page.address == this.typed);
-                if !this.picked && !untouched && !this.typed.trim().is_empty() {
-                    let (text, kind) = (this.typed.clone(), this.kind);
-                    cx.set_global(Dismissed {
-                        text,
-                        kind,
-                        at: Instant::now(),
-                    });
+                let dismissed = this.seat == Seat::Floating && !this.picked && !untouched;
+                if dismissed {
+                    super::dismissed::keep(&this.typed, this.kind, cx);
                 }
             }),
         ];
@@ -182,7 +183,7 @@ impl Launcher {
         let mut launcher = Launcher {
             input,
             kind,
-            fitted: height(rows.len()),
+            fitted: height(rows.len(), here.offers_kinds()),
             rows,
             selected,
             typed: text,
@@ -190,6 +191,7 @@ impl Launcher {
             origins: None,
             here,
             page,
+            seat,
             suggested: Vec::new(),
             suggesting: None,
             shell,
@@ -268,6 +270,13 @@ impl Launcher {
         self.suggest(cx);
     }
 
+    /// Where it is, taken again, and its rows for it: a launcher pane's tab shown anew, with tabs
+    /// opened and closed and pages visited since it was made.
+    pub(super) fn take_here(&mut self, here: Here, cx: &mut Context<Self>) {
+        self.here = here;
+        self.refresh(cx);
+    }
+
     /// Makes the rows for what's typed: the first picked once something is, none with nothing.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         let query = Query {
@@ -313,19 +322,19 @@ impl Launcher {
         }));
     }
 
-    /// The kind Tab goes to from the one picked; none where only a page opens.
-    pub(super) fn next_kind(&self) -> Option<Kind> {
-        (!self.here.opens.unpinned()).then(|| self.kind.step(1))
-    }
-
     /// Goes to the kind `by` steps on, what's typed kept, a completion let go. Where only a page
     /// opens there's no other kind, and nothing changes.
     pub(super) fn step_kind(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.here.opens.unpinned() {
+        self.choose_kind(self.kind.step(by), window, cx);
+    }
+
+    /// Goes to `kind`, as Tab does to the one after.
+    pub(super) fn choose_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.here.offers_kinds() {
             return;
         }
-        self.kind = self.kind.step(by);
-        let (typed, kind) = (self.typed.clone(), self.kind);
+        self.kind = kind;
+        let typed = self.typed.clone();
         let completed = self.autofilled.take().is_some();
         self.input.update(cx, |input, cx| {
             input.set_placeholder(kind.placeholder(), window, cx);
@@ -338,40 +347,18 @@ impl Launcher {
         self.requery(cx);
     }
 
+    /// A kind's tile clicked: goes to `kind`, and with nothing typed opens it, as Enter would.
+    pub(super) fn open_kind(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose_kind(kind, window, cx);
+        if self.typed.trim().is_empty() {
+            self.pick(None, window, cx);
+        }
+    }
+
     /// Moves the pick `by` rows, from none to the first going down or the last going up.
     pub(super) fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         self.selected = stepped(self.selected, by, self.rows.len());
         cx.notify();
-    }
-
-    /// Where the new chat opens, while the launcher opens one: what the field shows after the
-    /// pill.
-    pub(super) fn chat_in(&self, cx: &App) -> Option<ChatIn> {
-        if self.kind != Kind::Chat {
-            return None;
-        }
-        chat_in::current(cx)
-    }
-
-    /// Has the new chat open in the place `by` steps on, from now on. Whether it did: not with
-    /// another kind picked, or nowhere else to open one.
-    pub(super) fn step_chat_in(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
-        let place = (self.kind == Kind::Chat).then(|| chat_in::next(by, cx));
-        let Some(place) = place.flatten() else {
-            return false;
-        };
-        chat_in::choose(place, cx);
-        cx.notify();
-        true
-    }
-
-    /// ← at the field's start, with nothing selected, goes to the place before the one the new
-    /// chat opens in; elsewhere it moves the caret.
-    pub(super) fn previous_chat_place(&mut self, cx: &mut Context<Self>) {
-        let at_start = self.input.read(cx).selected_range() == (0..0);
-        if !(at_start && self.step_chat_in(-1, cx)) {
-            cx.propagate();
-        }
     }
 
     /// → takes the completion in the field, or the picked row's text into it, at the field's end,
@@ -460,7 +447,20 @@ impl Launcher {
         let (shell, behind, place) = (self.shell.clone(), self.behind, self.here.place.clone());
         let page = self.page.as_ref().map(|page| page.pane);
         let opens = self.here.opens;
-        modal::dismiss(window, cx);
-        super::act::launch(&shell, behind, act, (&place, page, opens), cx);
+        match self.seat {
+            Seat::Floating => {
+                modal::dismiss(window, cx);
+                super::act::launch(&shell, behind, act, (&place, page, opens), cx);
+            }
+            Seat::Pane(seat) => window.defer(cx, move |window, cx| {
+                super::act::launch_in(&shell, act, (&place, page, opens), window, cx);
+                (shell.update(cx, |shell, cx| shell.launcher_left(seat, cx))).ok();
+            }),
+        }
+    }
+
+    /// What has the keyboard in it: its field.
+    pub fn focus_handle(&self, cx: &App) -> gpui_kit::FocusHandle {
+        self.input.focus_handle(cx)
     }
 }

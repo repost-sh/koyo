@@ -63,7 +63,8 @@ impl Face {
                 | Content::Terminal(_)
                 | Content::Browser(_)
                 | Content::Desktop(_)
-                | Content::Device(_) => pane.kind().icon(),
+                | Content::Device(_)
+                | Content::Launcher => pane.kind().icon(),
             },
             favicon: pane.favicon(),
             title: pane.title.clone(),
@@ -215,8 +216,9 @@ mod tests {
             IconName::FileCode,
             IconName::Bot,
             IconName::Smartphone,
+            IconName::Plus,
         ];
-        assert_eq!(kinds, icons, "chat, terminal, page, editor, desktop, device");
+        assert_eq!(kinds, icons, "chat, terminal, page, editor, desktop, device, launcher");
     }
 
     /// An open file's tab shows its icon, and says whether it's the preview and whether it

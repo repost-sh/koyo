@@ -21,21 +21,34 @@ pub fn launch(
     shell: &WeakEntity<Shell>,
     behind: AnyWindowHandle,
     act: Act,
-    (place, on, opens): (&Place, Option<u64>, Opens),
+    at: (&Place, Option<u64>, Opens),
     cx: &mut App,
 ) {
-    let done = behind.update(cx, |_, window, cx| {
-        shell.update(cx, |shell, cx| {
-            let act = match on {
-                Some(pane) => load_in_page(shell, pane, act, cx),
-                None => Some(act),
-            };
-            if let Some(act) = act {
-                act_on(shell, act, (place, opens), window, cx);
-            }
-        })
+    let done = behind.update(cx, |_, window, cx| launch_in(shell, act, at, window, cx));
+    if let Err(error) = done {
+        log::warn!("couldn't open what the launcher picked: {error}");
+    }
+}
+
+/// Does `act` in `window`, which `shell` shows, as [`launch`] does: for a launcher in a pane of
+/// that window, where what it opens takes the launcher's place (`BranchUnit::open`).
+pub fn launch_in(
+    shell: &WeakEntity<Shell>,
+    act: Act,
+    (place, on, opens): (&Place, Option<u64>, Opens),
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let done = shell.update(cx, |shell, cx| {
+        let act = match on {
+            Some(pane) => load_in_page(shell, pane, act, cx),
+            None => Some(act),
+        };
+        if let Some(act) = act {
+            act_on(shell, act, (place, opens), window, cx);
+        }
     });
-    if let Err(error) = done.and_then(|done| done) {
+    if let Err(error) = done {
         log::warn!("couldn't open what the launcher picked: {error}");
     }
 }

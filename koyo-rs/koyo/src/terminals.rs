@@ -307,8 +307,7 @@ impl Shell {
         Some(view)
     }
 
-    /// What terminal `id`'s pane shows once its view is made: the view under its bar, beside
-    /// its activity.
+    /// What terminal `id`'s pane shows once its view is made: the view, beside its activity.
     pub(crate) fn terminal_pane(
         &self,
         id: u64,
@@ -318,14 +317,15 @@ impl Shell {
         let view = self.terminals.views.get(&id)?.responsive.clone();
         let view = self.beside_panel(id, view.into_any_element(), p, cx);
         let pane = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .on_action(cx.listener(move |this, _: &beside::ToggleActivity, _, cx| {
                 this.toggle_activity(id, cx);
             }))
-            .children(self.terminal_bar(id, p, cx))
             .child(div().flex_1().min_h_0().child(view))
+            .children(self.terminal_held(id))
             .into_any_element();
         Some(pane)
     }

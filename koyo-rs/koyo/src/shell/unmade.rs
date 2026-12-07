@@ -1,5 +1,5 @@
 //! What the shown tab's panes show but don't have yet, made once the tab is shown and before
-//! it's drawn: a terminal's or a chat's view, a page at the address it kept, a file opened as it
+//! it's drawn, a launcher pane on a branch with no tab: a terminal's or a chat's view, a launcher, a page at the address it kept, a file opened as it
 //! is on disk, the checkout's diffs, the agent desktop, a device or the picker. A pane brought
 //! back with the window, or with its tab by ⌘⇧T (`Content::let_go`), holds what it makes then.
 
@@ -25,6 +25,7 @@ struct Unmade {
     changes: Vec<u64>,
     desktops: Vec<u64>,
     devices: Vec<(u64, Option<Chosen>)>,
+    launchers: Vec<u64>,
 }
 
 impl Shell {
@@ -32,7 +33,9 @@ impl Shell {
     /// shell changes and as it's drawn, and where a pane must have it at once, asked for or
     /// back with ⌘⇧T.
     pub(crate) fn make_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.launcher_on_empty_branch();
         let unmade = self.unmade();
+        self.make_launchers(unmade.launchers, window, cx);
         for id in unmade.terminals {
             self.terminal_view(id, window, cx);
         }
@@ -86,11 +89,13 @@ impl Shell {
                 Content::Device(Device::Unmade(chosen)) => {
                     unmade.devices.push((id, chosen.clone()));
                 }
+                Content::Launcher if self.launchers.view(id).is_none() => unmade.launchers.push(id),
                 Content::Editor(
                     Editor::Untitled | Editor::File(EditorFile::Open(_)) | Editor::Changes(Some(_)),
                 )
                 | Content::Desktop(Some(_))
-                | Content::Device(Device::Made(_)) => {}
+                | Content::Device(Device::Made(_))
+                | Content::Launcher => {}
             }
         }
         unmade

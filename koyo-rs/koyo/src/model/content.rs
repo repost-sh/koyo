@@ -10,7 +10,7 @@ use koyo_term_control::CliChat;
 use super::PaneKind;
 use super::page::Browser;
 use crate::agent_desktop::DeskView;
-use crate::changes::ChangesTab;
+use crate::changes::Diffs;
 use crate::devices::{Chosen, DeviceView};
 use crate::files::FilePane;
 
@@ -60,6 +60,8 @@ pub enum Content {
     /// one closed and brought back.
     Desktop(Option<Entity<DeskView>>),
     Device(Device),
+    /// The launcher: a new tab, until what's picked in it takes its place.
+    Launcher,
 }
 
 impl Content {
@@ -72,6 +74,7 @@ impl Content {
             Content::Editor(_) => PaneKind::Editor,
             Content::Desktop(_) => PaneKind::Desktop,
             Content::Device(_) => PaneKind::Device,
+            Content::Launcher => PaneKind::Launcher,
         }
     }
 
@@ -85,6 +88,7 @@ impl Content {
             PaneKind::Editor => Content::Editor(Editor::Untitled),
             PaneKind::Desktop => Content::Desktop(None),
             PaneKind::Device => Content::Device(Device::Unmade(None)),
+            PaneKind::Launcher => Content::Launcher,
         }
     }
 
@@ -96,6 +100,7 @@ impl Content {
             Content::Chat(_)
             | Content::CliChat(_)
             | Content::Terminal(_)
+            | Content::Launcher
             | Content::Editor(Editor::Untitled) => {}
             Content::Browser(browser) => browser.let_go(),
             Content::Editor(Editor::File(file)) => *file = EditorFile::Unopened(file.path(cx)),
@@ -113,7 +118,7 @@ pub enum Editor {
     File(EditorFile),
     /// The checkout's diffs, made over its panels, which only the selected checkout has; none
     /// until its tab is shown, for one brought back with the window or with its tab.
-    Changes(Option<Entity<ChangesTab>>),
+    Changes(Option<Box<Diffs>>),
 }
 
 /// The file an editor pane shows: open, or, brought back with the window (`docs/browser.md`

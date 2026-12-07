@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Selectable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, Empty, Entity, Font, FontWeight, Hsla, InteractiveElement as _,
+    AnyElement, AnyView, App, AppContext as _, Context, Div, Empty, Entity, Font, FontWeight, Hsla, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
     Styled, Window, div, font, list, px,
 };
@@ -20,8 +20,8 @@ use super::super::highlight::{Token, token_colour};
 use super::super::line::{CodeLine, Half, Look, WORDS_TINT, runs};
 use super::super::rows::{Layout, Row};
 use super::{ChangesPanel, LINE_HEIGHT, counts, split_path, status_letter};
-use crate::right_panel::panel_header;
 use crate::shell::{ellipsized, icon, icon_button};
+use crate::theme::header::Part;
 use crate::theme::{self, Palette};
 
 /// The changes panel's diffs, as a workspace tab shows them. It reaches into the panel to draw
@@ -30,9 +30,31 @@ pub struct ChangesTab {
     panel: Entity<ChangesPanel>,
 }
 
-impl ChangesTab {
-    pub fn new(panel: Entity<ChangesPanel>) -> Self {
-        ChangesTab { panel }
+/// The diffs a Changes pane shows, and what its header shows of them: how much they change and
+/// how they're laid out. The header is kept beside the diffs so the shell, which draws it,
+/// never reads them, and isn't built again as they change.
+#[derive(Clone, Debug)]
+pub struct Diffs {
+    view: Entity<ChangesTab>,
+    header: AnyView,
+}
+
+impl Diffs {
+    /// `panel`'s diffs, as a Changes pane shows them.
+    pub fn new(panel: &Entity<ChangesPanel>, cx: &mut App) -> Self {
+        let header = cx.new(|_| Part::new(panel.downgrade(), ChangesPanel::diffs_bar));
+        let view = cx.new(|_| ChangesTab { panel: panel.clone() });
+        Diffs { view, header: header.into() }
+    }
+
+    /// The view that draws them.
+    pub fn view(&self) -> &Entity<ChangesTab> {
+        &self.view
+    }
+
+    /// What their pane's header shows of them.
+    pub fn header(&self) -> AnyView {
+        self.header.clone()
     }
 }
 
@@ -43,7 +65,7 @@ impl Render for ChangesTab {
 }
 
 impl ChangesPanel {
-    /// The diffs, under a bar saying how much they change, with how they're laid out.
+    /// The diffs, each file's on a card of its own.
     fn diffs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette(cx);
         self.glide(window);
@@ -59,14 +81,14 @@ impl ChangesPanel {
             .size_full()
             .flex()
             .flex_col()
-            .child(self.diffs_bar(p, cx))
             .child(body)
             .into_any_element()
     }
 
     /// How many files changed and by how many lines, and whether the diffs are side by side
     /// and wrap their lines.
-    fn diffs_bar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn diffs_bar(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme::palette(cx);
         let toggle = |id: &'static str, glyph: IconName, tip: &'static str, on: bool| {
             icon_button(id, glyph, tip, cx).xsmall().selected(on)
         };
@@ -75,9 +97,13 @@ impl ChangesPanel {
             1 => "1 file".to_owned(),
             files => format!("{files} files"),
         };
-        panel_header(p)
+        div()
+            .size_full()
+            .min_w_0()
+            .flex()
+            .items_center()
             .gap_2()
-            .child(div().text_sm().text_color(p.muted).child(files))
+            .child(div().flex_shrink_0().child(files))
             .child(counts(added, removed, p))
             .child(div().flex_1())
             .child(
@@ -104,6 +130,7 @@ impl ChangesPanel {
                     }),
                 ),
             )
+            .into_any_element()
     }
 
     /// The `index`th row of the diffs, framed as part of its file's card.

@@ -35,7 +35,7 @@ const OUT: &str = ".artifacts/qa/switcher";
 const FILES: [&str; 3] = [
     "koyo-rs/koyo/src/shell.rs",
     "koyo-rs/koyo/src/popup.rs",
-    "docs/tab-switcher.md",
+    "koyo-rs/koyo/src/main.rs",
 ];
 /// Just short of how long ⌃ is held before the panel shows.
 const NOT_YET: Duration = Duration::from_millis(10);

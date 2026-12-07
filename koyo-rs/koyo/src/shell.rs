@@ -34,6 +34,7 @@ mod closing;
 mod device_tabs;
 mod edges;
 mod elements;
+mod entering;
 mod gone;
 mod into_focus;
 mod kept;
@@ -42,6 +43,7 @@ mod layout_menus;
 mod leaving;
 mod loose;
 mod one_tab;
+mod pane_header;
 mod pictures;
 mod pinned;
 mod rails;
@@ -53,6 +55,7 @@ pub mod sidebar;
 mod sight;
 pub mod spaces;
 mod splits;
+mod splitting;
 mod state;
 mod switcher;
 mod tab_face;
@@ -69,13 +72,14 @@ pub use actions::{
 };
 #[cfg(feature = "visual-check")]
 pub use actions::StopTerminal;
+pub use splitting::{SplitDown, SplitRight};
 #[cfg(all(target_os = "macos", feature = "visual-check"))]
 pub use switcher::visual::run as check_switcher;
 use elements::drag_area;
 use sidebar::{SidebarFrame, slide_out};
 pub use elements::{
     NEW_PAGE, action_button, add_project_row, ellipsized, glass, icon, icon_button,
-    new_page_button, new_tab_button, project_error, resize_handle, row, row_button, row_shape,
+    new_page_button, new_tab_button, project_error, resize_handle, row, row_shape,
     section_label, selectable, solid, tab_close_button,
 };
 pub use kept::{KeptWindow, reopen};
@@ -110,6 +114,8 @@ pub struct Shell {
     pub terminals: crate::terminals::Terminals,
     /// The chats the tabs show.
     pub chat_tabs: ChatTabs,
+    /// The launchers of the launcher panes (`crate::launcher::Panes`).
+    pub(crate) launchers: crate::launcher::Panes,
     /// The window as it is, kept for the next one.
     pub kept: KeptWindow,
     /// Where the sidebar's space is as two fingers move it between spaces, or the spring
@@ -218,6 +224,7 @@ impl Shell {
             status_bar,
             terminals: crate::terminals::Terminals::default(),
             chat_tabs,
+            launchers: crate::launcher::Panes::default(),
             keys: keys::Handing::default(),
             kept,
             swipe: spaces::Swipe::default(),
@@ -300,7 +307,9 @@ impl Shell {
                 let pane = self.chat_pane(cx);
                 return self.open_new_chat(pane, cx);
             }
-            PaneKind::Browser | PaneKind::Editor => self.workspace.new_tab(kind),
+            PaneKind::Browser | PaneKind::Editor | PaneKind::Launcher => {
+                self.workspace.new_tab(kind);
+            }
         }
         self.keys_to_new_tab(kind, cx);
         cx.notify();
@@ -404,7 +413,8 @@ impl Render for Shell {
         });
         let beside = rails::left_of_chat(self.sidebar_open, width);
         let has_panel = self.has_right_panel();
-        let right_panel = (self.right_panel).render(has_panel, beside, window, cx);
+        let hears = entering::hears_the_pointer(entering::Over::Panel, cx).into_any_element();
+        let right_panel = (self.right_panel).render(has_panel, (beside, hears), window, cx);
         let panes = self.main(window, cx);
         let card = div()
             .debug_selector(|| "shell-card".to_owned())
@@ -414,7 +424,7 @@ impl Render for Shell {
             .mr(px(theme::GUTTER))
             .relative()
             .flex()
-            .child(self.with_panel_buttons(panes, cx))
+            .child(panes)
             .children(right_panel)
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
 

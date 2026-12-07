@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _,
+    Action, AnyView, App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _,
     SharedString, Subscription, Task, Window,
 };
 use koyo_agent::protocol::ids::ThreadId;
@@ -65,6 +65,9 @@ pub struct ChatTabs {
 
 struct Made {
     view: Entity<ChatView>,
+    /// The card's controls the view puts in its pane's header, kept here so the shell draws them
+    /// without reaching into the view.
+    header: AnyView,
     /// Where the view was last told it works, compared here and not in the view: the shell is
     /// drawn again whenever a view it reached into while rendering changes, which a chat's
     /// does as its answer arrives (`budget.rs`).
@@ -101,6 +104,11 @@ impl ChatTabs {
     /// The view of chat pane `pane`, once it's made.
     pub fn view(&self, pane: u64) -> Option<&Entity<ChatView>> {
         self.views.get(&pane).map(|made| &made.view)
+    }
+
+    /// What chat pane `pane` adds to its header, once its view is made: the card's controls.
+    pub fn header(&self, pane: u64) -> Option<AnyView> {
+        self.views.get(&pane).map(|made| made.header.clone())
     }
 
     /// Tells each chat pane's view whether it's in sight now, as `seen` says of its pane, when
@@ -296,10 +304,12 @@ impl Shell {
                 composer.update(cx, |composer, cx| composer.say(&text, window, cx));
             });
         }
+        let header = view.read(cx).header();
         self.chat_tabs.views.insert(
             pane,
             Made {
                 view,
+                header,
                 place: None,
                 seen: Cell::new(true),
                 _events: events,

@@ -1,7 +1,8 @@
-//! What a terminal shows of its state (`docs/terminals.md` 7.4): a dot on its tab, and over
-//! its pane a bar with its status, who controls it with "Take control" or "Give back", who
-//! watches, the notice of a takeover by typing, and Stop (Close once the program ended). The
-//! buttons ask the daemon straight away; what changes comes back as its events.
+//! What a terminal shows of its state: a dot on its tab; in its pane's header its status, who
+//! watches, the notice of a takeover by typing, and Stop (Close once the program ended); and
+//! at its pane's foot, while an agent holds it or the person took it from one, the pill with
+//! Take control or Stop (`held`). The buttons ask the daemon straight away; what changes comes
+//! back as its events.
 
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, ParentElement as _,
+    AnyElement, App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, ParentElement as _,
     SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use koyo_term::{TermClient, ToggleResponsive};
@@ -17,14 +18,12 @@ use koyo_term_control::{Handle, RequestBody, Status};
 
 use super::responsive::ResponsiveTerminal;
 use super::states::{State, most_urgent, waits};
+use crate::theme::held::{self, Held, OnClick, Said};
 use crate::model::{Pane, Tab};
 use crate::pane;
 use crate::responsive::bar::toggle_button;
 use crate::shell::{Shell, ellipsized};
 use crate::theme::Palette;
-
-/// The bar's height.
-pub const BAR: f32 = 26.;
 
 impl Shell {
     /// The colour `tab`'s terminals are shown in, the most urgent of them, and whether it waits for
@@ -85,8 +84,8 @@ impl Shell {
         self.terminals.states.get(self.terminals.handle_of(id)?)
     }
 
-    /// The bar over terminal pane `id`, once its terminal is known.
-    pub(super) fn terminal_bar(
+    /// What terminal pane `id`'s header shows of its terminal, once it's known.
+    pub(crate) fn terminal_bar(
         &self,
         id: u64,
         p: Palette,
@@ -94,7 +93,6 @@ impl Shell {
     ) -> Option<Stateful<Div>> {
         let handle = self.terminals.handle_of(id)?;
         let state = self.terminal_state(id)?;
-        let client = self.terminals.client.clone()?;
         let key = usize::try_from(id).unwrap_or(usize::MAX);
         let takeover = self
             .terminals
@@ -102,41 +100,14 @@ impl Shell {
             .takeover(handle)
             .map(|t| t.from.clone());
         let observers = state.control.observers.len();
-        let (holder, holder_color) = if state.yours() {
-            ("yours".to_owned(), p.accent)
-        } else if let Some(agent) = state.agent() {
-            (agent.label.clone(), p.modified)
-        } else {
-            ("no one controls it".to_owned(), p.muted)
-        };
-        let (label, request) = if state.yours() {
-            (
-                "Give back",
-                RequestBody::Release {
-                    handle: handle.clone(),
-                },
-            )
-        } else {
-            let claim = RequestBody::Claim {
-                handle: handle.clone(),
-                takeover: false,
-                reason: None,
-            };
-            ("Take control", claim)
-        };
         Some(
             div()
                 .id(("terminal-bar", key))
-                .h(px(BAR))
-                .flex_shrink_0()
-                .px_2()
+                .size_full()
+                .min_w_0()
                 .flex()
                 .items_center()
                 .gap_2()
-                .text_xs()
-                .text_color(p.muted)
-                .border_b_1()
-                .border_color(p.hairline)
                 .overflow_hidden()
                 .child(dot(state.status, p))
                 .child(
@@ -157,22 +128,6 @@ impl Shell {
                 .when(observers > 0, |bar| {
                     bar.child(ellipsized(format!("watching: {observers}")))
                 })
-                .child(
-                    ellipsized(holder)
-                        .px_1p5()
-                        .rounded(px(4.))
-                        .border_1()
-                        .border_color(holder_color.opacity(0.5))
-                        .bg(holder_color.opacity(0.12))
-                        .text_color(holder_color),
-                )
-                .child(button(
-                    ("terminal-control", key),
-                    label,
-                    &client,
-                    request,
-                    p,
-                ))
                 .children(self.responsive_toggle(id, key, cx))
                 .child(
                     div()
@@ -196,6 +151,29 @@ impl Shell {
 }
 
 impl Shell {
+    /// The pill at the foot of terminal pane `id`: Watching, with Take control, while an agent
+    /// holds its terminal; You're in control, with Stop, which opens it to agents again, once
+    /// the person took it.
+    pub(super) fn terminal_held(&self, id: u64) -> Option<AnyElement> {
+        let handle = self.terminals.handle_of(id)?.clone();
+        let state = self.terminal_state(id)?;
+        let client = self.terminals.client.clone()?;
+        let (said, id, request) = if state.agent().is_some() {
+            let claim = RequestBody::Claim {
+                handle,
+                takeover: false,
+                reason: None,
+            };
+            (Said::Watching, "terminal-take-control", claim)
+        } else if state.yours() {
+            (Said::InControl, "terminal-give-back", RequestBody::Release { handle })
+        } else {
+            return None;
+        };
+        let on_click: OnClick = Box::new(move |_, _, cx| send(&client, request.clone(), cx));
+        Some(held::bar(Held { said, id, on_click }))
+    }
+
     /// The toggle of responsive mode (`docs/responsive.md` 3.3), the browser toolbar's: pins
     /// the terminal at what the pane holds, or lets it fill the pane again; selected while
     /// it's pinned.
@@ -242,28 +220,6 @@ fn stop_button(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.stop_terminal(id, window, cx);
         }))
-}
-
-/// A small text button that sends `request` to the daemon.
-fn button(
-    id: (&'static str, usize),
-    label: &'static str,
-    client: &Arc<TermClient>,
-    request: RequestBody,
-    p: Palette,
-) -> Stateful<Div> {
-    let client = Arc::clone(client);
-    div()
-        .flex_shrink_0()
-        .id(id)
-        .px_1p5()
-        .rounded(px(4.))
-        .text_color(p.text)
-        .cursor_pointer()
-        .hover(|style| style.bg(p.hover))
-        .active(|style| style.bg(p.selected))
-        .child(label)
-        .on_click(move |_, _, cx: &mut App| send(&client, request.clone(), cx))
 }
 
 fn send(client: &Arc<TermClient>, request: RequestBody, cx: &mut App) {

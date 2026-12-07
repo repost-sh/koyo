@@ -1,12 +1,12 @@
 //! The launcher for an unpinned page only (`docs/layout.md`): the + after the unpinned pages
 //! opens it whatever tab is shown, and ⌘T wherever the person is in no branch, a pinned or an
 //! unpinned page shown. The field is alone, with no kind to pick, Tab goes nowhere, and Enter
-//! opens an unpinned page in the space shown, and shows it. ⌘T on a branch's tab offers every
-//! kind.
+//! opens an unpinned page in the space shown, and shows it. ⌘T on a branch's tab opens a launcher
+//! pane, which offers every kind.
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 
-use super::{Kind, Launcher, kind, launch};
+use super::{Kind, Launcher, kind, launch, launch_floating};
 use crate::files::tests::dialog;
 use crate::shell::Shell;
 use crate::settings::{SetTabs, Tabs};
@@ -17,10 +17,9 @@ fn placeholder(launcher: &Entity<Launcher>, cx: &TestAppContext) -> String {
     cx.read(|cx| (launcher.read(cx).input.read(cx).presentation().placeholder()).to_string())
 }
 
-/// Whether the launcher in `window` offers kinds to pick: its pill, and the kind Tab goes to.
-fn offers_kinds(window: AnyWindowHandle, cx: &mut TestAppContext) -> (bool, bool) {
-    let pill = drawn(window, "launcher-kind", cx).is_some();
-    (pill, drawn(window, "launcher-next-kind", cx).is_some())
+/// Whether the launcher in `window` offers kinds to pick: its tiles.
+fn offers_kinds(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
+    drawn(window, "launcher-tiles", cx).is_some()
 }
 
 /// The addresses of the unpinned pages the space shown lists, and the one shown.
@@ -42,7 +41,7 @@ fn visit(window: AnyWindowHandle, address: &str, cx: &mut TestAppContext) {
 }
 
 /// The + after the unpinned pages opens the launcher for one while a branch's tab is shown: no
-/// pill and no other kind, "Search or enter address", Tab going nowhere; Enter opens the address
+/// tiles and no other kind, "Search or enter address", Tab going nowhere; Enter opens the address
 /// typed as an unpinned page, shown, and the branch's tabs stay as they were.
 #[gpui_kit::test]
 fn the_plus_after_the_unpinned_pages_opens_one_while_a_branchs_tab_shows(
@@ -73,11 +72,11 @@ fn the_plus_opens_one(
     click(window, plus, cx);
     cx.run_until_parked();
     let (launcher_window, launcher) = dialog::<Launcher>(cx).expect("the launcher");
-    assert_eq!(offers_kinds(launcher_window, cx), (false, false), "the field alone");
+    assert!(!offers_kinds(launcher_window, cx), "the field alone");
     assert_eq!(placeholder(&launcher, cx), "Search or enter address");
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Browser, "Tab changes nothing");
-    assert_eq!(offers_kinds(launcher_window, cx), (false, false));
+    assert!(!offers_kinds(launcher_window, cx));
 
     visit(launcher_window, "example.org/news", cx);
     assert!(dialog::<Launcher>(cx).is_none(), "it closes once it's done");
@@ -96,8 +95,8 @@ fn cmd_t_on_an_unpinned_or_pinned_page_opens_it_for_an_unpinned_page_only(
     let page = open_page(window, &shell, Some("https://news.example/"), cx);
     shell.update(cx, |shell, cx| shell.loosen_tab_of(page, usize::MAX, cx));
     draw(window, cx);
-    let (launcher_window, launcher) = launch(window, cx);
-    assert_eq!(offers_kinds(launcher_window, cx), (false, false), "on an unpinned page");
+    let (launcher_window, launcher) = launch_floating(window, "cmd-t", cx);
+    assert!(!offers_kinds(launcher_window, cx), "on an unpinned page");
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Browser);
     visit(launcher_window, "example.org/maps", cx);
@@ -107,14 +106,15 @@ fn cmd_t_on_an_unpinned_or_pinned_page_opens_it_for_an_unpinned_page_only(
 
     pin(window, &shell, &["https://pinned.example/"], cx);
     click(window, "rail-pinned-0", cx);
-    let (launcher_window, _) = launch(window, cx);
-    assert_eq!(offers_kinds(launcher_window, cx), (false, false), "on a pinned page");
+    let (launcher_window, _) = launch_floating(window, "cmd-t", cx);
+    assert!(!offers_kinds(launcher_window, cx), "on a pinned page");
     press(launcher_window, "escape", cx);
     cx.run_until_parked();
 
     click(window, "tab-0-0-0", cx);
-    let (launcher_window, launcher) = launch(window, cx);
-    assert_eq!(offers_kinds(launcher_window, cx), (true, true), "on a branch's tab");
+    let (launcher_window, launcher) = launch(window, &shell, cx);
+    assert_eq!(branch_tabs(&shell, cx), 2, "a launcher pane in a new tab");
+    assert!(offers_kinds(launcher_window, cx), "on a branch's tab");
     press(launcher_window, "tab", cx);
     assert_eq!(kind(&launcher, cx), Kind::Chat);
 }

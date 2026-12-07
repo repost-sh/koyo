@@ -14,7 +14,8 @@ fn set_width(cx: &TestAppContext) -> f32 {
 /// A drag of the sidebar's edge over several moves: the edge follows the pointer, and the
 /// settings are written once, as it's let go, and saved a moment later, which builds nothing.
 /// Each move draws the window in full, as GPUI draws it at each move of any drag so what's
-/// dragged can follow the pointer: what the settings written at each move cost on top of that
+/// dragged can follow the pointer, the launcher and its field in the launcher pane of the branch
+/// with no tab with it: what the settings written at each move cost on top of that
 /// is no frame but every observer of them told.
 #[gpui_kit::test]
 fn a_dragged_sidebar_edge_follows_the_pointer_and_writes_the_settings_once(
@@ -41,7 +42,7 @@ fn a_dragged_sidebar_edge_follows_the_pointer_and_writes_the_settings_once(
     };
     let per_move = Built {
         shell: MOVES,
-        views: 11 * MOVES as u64,
+        views: 13 * MOVES as u64,
         frames: MOVES as u64,
     };
     ratchet(built_after(window, cx, moves), per_move, "the edge moved");
@@ -66,7 +67,7 @@ fn a_dragged_sidebar_edge_follows_the_pointer_and_writes_the_settings_once(
     };
     let once = Built {
         shell: 1,
-        views: 10,
+        views: 12,
         frames: 1,
     };
     ratchet(built_after(window, cx, let_go), once, "the edge let go");

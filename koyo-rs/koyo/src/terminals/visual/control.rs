@@ -1,6 +1,6 @@
 //! The terminal's state as the person sees it (`docs/terminals.md` 5.6, 5.7, 7.4): the
 //! status following the shell's marks, an agent holding the terminal, the person taking it
-//! by typing with the notice that says so, the agent refused from then on, and "Give back";
+//! by typing with the notice that says so, the agent refused from then on, and Stop, which gives it back;
 //! a terminal the agent opens appearing as a tab without taking the focus, and going with
 //! its tab when the agent closes it.
 

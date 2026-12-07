@@ -1,21 +1,22 @@
 //! The right panel beside the chat: the selected checkout's changed files, or its file tree,
-//! each opened and closed by its own button, on the branch's row in the sidebar or at the top
-//! rail's end, where Changes and Files places them (`buttons`);
-//! a file picked in either opens in the workspace's tabs, its diff in the checkout's Changes tab
-//! or the file in a tab of its own. Each checkout in the sidebar keeps its panels while it's
-//! there, and whether its panel's open and on which (`side`), so leaving it and coming back
-//! finds its panel, its open folders, its pick and its scroll as they were. The panel follows the
-//! shell after each change to it rather than while it's drawn, so nothing is made or swapped
-//! mid-frame.
+//! each opened and closed by its own button in the header of each pane (`buttons`), and closed
+//! by the one in its own header; a file picked in either opens in the workspace's tabs, its diff
+//! in the checkout's Changes tab or the file in a tab of its own. Each checkout in the sidebar
+//! keeps its panels while it's there, and whether its panel's open and on which (`side`), so
+//! leaving it and coming back finds its panel, its open folders, its pick and its scroll as they
+//! were. The panel follows the shell after each change to it rather than while it's drawn, so
+//! nothing is made or swapped mid-frame.
 
 use std::collections::HashMap;
 use std::mem;
 use std::path::{Path, PathBuf};
 
+use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, DragMoveEvent, Empty, Entity,
-    FocusHandle, IntoElement, KeyBinding, ParentElement as _, Styled, Subscription, WeakEntity,
-    Window, actions, div, px,
+    FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Stateful,
+    StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, actions, div, px,
 };
 
 use crate::changes::ChangesPanel;
@@ -23,8 +24,8 @@ use crate::checkout::{Checkout, HeadMoved, Seen, TotalsChanged};
 use crate::files::{FilesPanel, Place};
 use crate::language;
 use crate::settings;
-use crate::shell::Shell;
-use crate::theme::{self, Palette};
+use crate::shell::{Shell, ToggleRightPanel};
+use crate::theme::{self, Palette, header};
 
 actions!(right_panel, [ShowFiles, ToggleChanges, ToggleFiles]);
 
@@ -122,9 +123,28 @@ pub struct RightPanel {
     widest: f32,
     /// The panel's width while its edge is dragged, before it's saved.
     dragged: Option<f32>,
+    /// Whether the person is in the panel: since it took the keyboard as it opened, a press in it
+    /// or the pointer over it, until they're in a pane again (`shell/entering.rs`).
+    entered: bool,
 }
 
 impl RightPanel {
+    /// Whether the person is in the panel, while it's open.
+    pub fn entered(&self) -> bool {
+        self.entered && self.selected_side().open
+    }
+
+    /// The person is in the panel, with the keyboard if `keys`; whether they weren't.
+    pub fn enter(&mut self, keys: bool) -> bool {
+        self.focus |= keys;
+        !mem::replace(&mut self.entered, true)
+    }
+
+    /// The person is in a pane; whether they were in the panel.
+    pub fn leave(&mut self) -> bool {
+        mem::replace(&mut self.entered, false)
+    }
+
     fn shown(&self) -> Option<&Panels> {
         self.checkouts.get(self.selected.as_deref()?)
     }
@@ -162,14 +182,16 @@ impl RightPanel {
     }
 
     /// The right panel beside the tab shown, if it's open while it's `shown`, `beside` being
-    /// how wide what's left of the chat is.
+    /// how wide what's left of the chat is, and `hears` what hears the pointer over it: its
+    /// hairline brighter while the person is in it, dimmed while they aren't.
     pub fn render(
         &mut self,
         shown: bool,
-        beside: f32,
+        (beside, hears): (f32, AnyElement),
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Div> {
+        let here = self.entered();
         self.widest = widest(beside, window);
         let side = self.selected_side();
         let panels = self.shown().filter(|_| shown && side.open)?;
@@ -188,6 +210,8 @@ impl RightPanel {
                 .child(theme::card::seam("right-panel-resize", true, RightPanelResize))
                 .child(
                     theme::card::island(p)
+                        .debug_selector(|| "right-panel-island".to_owned())
+                        .when(here, |island| island.border_color(p.focus_line))
                         .h_full()
                         .w(px(width))
                         .flex_shrink_0()
@@ -196,7 +220,9 @@ impl RightPanel {
                             "explorer-backdrop",
                             cx,
                         ))
-                        .child(panel),
+                        .child(hears)
+                        .child(panel)
+                        .when(!here, |island| island.child(theme::card::away(p))),
                 ),
         )
     }
@@ -400,12 +426,21 @@ fn focus_once(pending: &mut bool, handle: &FocusHandle, window: &mut Window, cx:
     }
 }
 
-/// What either panel's header says it shows, at its left.
-pub fn title(label: &'static str, p: Palette) -> Div {
-    div().text_sm().text_color(p.text).child(label)
+/// The header over either panel, as over a pane (`theme::header`): its icon and `label` at its
+/// left, then what the panel adds before the close button at its end.
+pub fn panel_bar(glyph: IconName, label: &'static str, p: Palette) -> Div {
+    header::bar(p).child(header::title(header::icon(glyph), div().child(label), p))
 }
 
-/// Either panel's header, its title at its left.
+/// The button at the end of either panel's header, which closes the panel.
+pub fn close_button(p: Palette) -> Stateful<Div> {
+    let button = header::button("right-panel-close", IconName::X, false, p)
+        .debug_selector(|| "right-panel-close".to_owned())
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleRightPanel), cx));
+    header::tip(button, "Close", Some(Box::new(ToggleRightPanel)))
+}
+
+/// A header in a panel's place: a symbol's places'.
 pub fn panel_header(p: Palette) -> Div {
     div()
         .h(px(theme::PANEL_HEADER_HEIGHT))
@@ -431,7 +466,6 @@ pub fn note(p: Palette) -> Div {
 }
 
 mod buttons;
-pub use buttons::COLUMN_ROOM;
 mod side;
 #[cfg(test)]
 mod tests;

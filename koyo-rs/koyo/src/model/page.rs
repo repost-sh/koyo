@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::{App, Entity, Image, SharedString};
+use gpui_kit::{AnyView, App, Entity, Image, SharedString};
 use koyo_browser_ipc::Session;
 
 use crate::browser::BrowserView;
@@ -48,6 +48,14 @@ impl Browser {
     pub fn view(&self) -> Option<&Entity<BrowserView>> {
         match &self.page {
             Page::Made(made) => Some(&made.view),
+            Page::Start | Page::Unloaded(_) => None,
+        }
+    }
+
+    /// The toolbar its pane's header shows, once its page is made.
+    pub fn header(&self) -> Option<AnyView> {
+        match &self.page {
+            Page::Made(made) => Some(made.header.clone()),
             Page::Start | Page::Unloaded(_) => None,
         }
     }
@@ -153,10 +161,12 @@ impl Browser {
 }
 
 /// A page, made, and what its tab shows of it beside the title, as the view last said
-/// (`Browser::follow`): its address (`BrowserView::address`) and its icon.
+/// (`Browser::follow`): its address (`BrowserView::address`) and its icon; and its toolbar, which
+/// its pane's header shows, kept here so the shell draws it without reading the page.
 #[derive(Clone, Debug, PartialEq)]
 struct Made {
     view: Entity<BrowserView>,
+    header: AnyView,
     /// The page the view's `DevTools` inspect, when it's theirs.
     inspected: Option<Entity<BrowserView>>,
     address: String,
@@ -169,6 +179,7 @@ impl Made {
         let (inspected, address, favicon) =
             (page.inspected().cloned(), page.address(), page.favicon(cx));
         Made {
+            header: page.header(),
             view,
             inspected,
             address,

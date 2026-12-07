@@ -9,7 +9,7 @@ use gpui_kit::{Entity, Image, ImageFormat, TestAppContext};
 use super::{Launcher, launch, place, shell};
 use crate::history::{self, How};
 use crate::launcher::rows::{Act, Glyph};
-use crate::test_support::{press, scratch};
+use crate::test_support::{open_page, press, scratch};
 
 /// The icons of the rows that visit a page: each site's PNG bytes, or `None` for the globe.
 fn glyphs(launcher: &Entity<Launcher>, cx: &TestAppContext) -> Vec<Option<Vec<u8>>> {
@@ -29,7 +29,8 @@ fn glyphs(launcher: &Entity<Launcher>, cx: &TestAppContext) -> Vec<Option<Vec<u8
 fn a_sites_icon_replaces_the_globe_once_read_and_the_row_picked_stays_picked(
     cx: &mut TestAppContext,
 ) {
-    let (window, _, root) = shell("launcher-icons", cx);
+    let (window, shell, root) = shell("launcher-icons", cx);
+    open_page(window, &shell, Some("https://elsewhere.example/"), cx);
     let folder = scratch("launcher-icons-kept");
     std::fs::write(folder.join("example.com.png"), b"com").unwrap();
     std::fs::write(folder.join("example.org.png"), b"org").unwrap();
@@ -39,7 +40,7 @@ fn a_sites_icon_replaces_the_globe_once_read_and_the_row_picked_stays_picked(
             history::visited(page, "Example", How::Typed, &place(&root), cx);
         }
     });
-    let (launcher_window, launcher) = launch(window, cx);
+    let (launcher_window, launcher) = launch(window, &shell, cx);
     let sorted = |cx: &TestAppContext| {
         let mut shown = glyphs(&launcher, cx);
         shown.sort();
@@ -75,8 +76,8 @@ fn a_sites_icon_replaces_the_globe_once_read_and_the_row_picked_stays_picked(
 fn the_launcher_on_a_page_leaves_the_browser_engine_idle_until_a_page_is_asked_for(
     cx: &mut TestAppContext,
 ) {
-    let (window, _, _) = shell("launcher-engine", cx);
-    let (_, launcher) = launch(window, cx);
+    let (window, shell, _) = shell("launcher-engine", cx);
+    let (_, launcher) = launch(window, &shell, cx);
     assert_eq!(cx.read(|cx| launcher.read(cx).kind), super::Kind::Browser);
     assert!(
         cx.update(crate::browser::engine_idle),

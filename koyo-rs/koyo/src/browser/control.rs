@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
 
 use super::view::BrowserView;
+use crate::theme::held::Said;
 
 /// How long a page taken by acting in it stays the person's past their last act.
 pub const IMPLICIT_HOLD: Duration = Duration::from_secs(5);
@@ -174,6 +175,15 @@ impl Control {
             Some(Holder::Agent { actor, .. }) => Some(actor),
             _ => None,
         }
+    }
+
+    /// What the pill says while the page is contested: an agent using it, or the person having
+    /// taken it from one. Nothing while it isn't.
+    pub fn said(&self) -> Option<Said> {
+        if self.agent().is_some() {
+            return Some(Said::Watching);
+        }
+        self.displaced.is_some().then_some(Said::InControl)
     }
 
     /// The agent driving the page and which of the page's leases it holds, if one does.

@@ -84,8 +84,9 @@ pub struct ChatView {
     pill: bool,
     /// Waits to show the pill.
     showing_pill: Option<Task<()>>,
-    /// The card that says where the chat works.
+    /// The card that says where the chat works, and its controls in the pane's header.
     details: Details,
+    header: Entity<details::Controls>,
     /// The prompt floating over the timeline, and how tall its card was last laid out.
     pub(super) floating: Option<Floating>,
     card_height: Rc<Cell<Pixels>>,
@@ -122,6 +123,8 @@ impl ChatView {
         let composer = cx.new(|cx| {
             ChatComposer::new(c_chats, c_cwd, place, provider, c_opened, window, cx)
         });
+        let this = cx.weak_entity();
+        let header = cx.new(|_| details::Controls::new(this));
         let subscriptions = vec![
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
                 view.composer_said(event, window, cx);
@@ -142,6 +145,7 @@ impl ChatView {
             pill: false,
             showing_pill: None,
             details: Details::default(),
+            header,
             floating: None,
             card_height: Rc::new(Cell::new(px(CARD_GUESS))),
             hidden: Pixels::MAX,
@@ -451,7 +455,7 @@ impl Focusable for ChatView {
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        details::keep_fresh(self, window, cx);
+        details::follow(self, window, cx);
         self.note_seen(window, cx);
         cx.defer_in(window, |this, _, cx| this.float(cx));
         let timeline = (self.showing()).map(|shown| {
@@ -488,7 +492,7 @@ impl Render for ChatView {
             .children(timeline)
             .children(self.floating_prompt(cx))
             .children(self.scroll_pill(cx))
-            .child(details::floating(self, cx))
+            .children(details::floating(self, cx))
             .child(self.composer_in_place(cx))
             .children(self.picture_over(cx))
     }

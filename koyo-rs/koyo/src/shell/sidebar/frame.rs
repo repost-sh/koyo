@@ -99,8 +99,9 @@ mod tests {
     use crate::theme;
 
     /// The card painted over `at`, checked to be one: in the card's colour, every corner rounded,
-    /// and the theme's hairline round it, as round, painted over what's on it.
-    fn card_over(at: Bounds<Pixels>, visual: &mut VisualTestContext, what: &str) -> Quad {
+    /// and a hairline round it, as round, painted over what's on it: the theme's, or the brighter
+    /// one round where the person is when `here`.
+    fn card_over(at: Bounds<Pixels>, here: bool, visual: &mut VisualTestContext, what: &str) -> Quad {
         let (quads, scale, p) = visual.update(|window, cx| {
             let scaled = at.scale(window.scale_factor());
             let over = |quad: &Quad| quad.bounds == scaled;
@@ -116,7 +117,8 @@ mod tests {
         let edge = quads.last().unwrap_or_else(|| panic!("{what}: no hairline round {at:?}"));
         assert!(edge.background.is_transparent(), "{what}: the hairline fills nothing");
         assert_eq!(edge.border_widths, Edges::all(px(theme::card::HAIRLINE).scale(scale)), "{what}");
-        assert_eq!(edge.border_color, p.hairline, "{what}");
+        let line = if here { p.focus_line } else { p.hairline };
+        assert_eq!(edge.border_color, line, "{what}");
         assert_eq!(edge.corner_radii, radius, "{what}");
         *card
     }
@@ -139,7 +141,7 @@ mod tests {
             let surface = visual.debug_bounds("sidebar-card").unwrap();
             let island = visual.debug_bounds("shell-card").unwrap();
             assert_eq!(island.left(), surface.right() + px(theme::GUTTER), "{tabs:?}");
-            card_over(surface, visual, &format!("{tabs:?}, the sidebar"));
+            card_over(surface, false, visual, &format!("{tabs:?}, the sidebar"));
             let glass = painted(rail, window, cx);
             let mut x = surface.right() + px(0.5);
             while x < island.left() {
@@ -152,7 +154,7 @@ mod tests {
 
     /// The island beside the sidebar is a rounded card of its own, every corner of it, the left
     /// ones where it meets the sidebar and the rail among them: nothing squares or clips one, and
-    /// the hairline goes all the way round it.
+    /// the hairline goes all the way round it, the brighter one as the person is in its pane.
     #[gpui_kit::test]
     fn the_island_beside_the_sidebar_is_rounded_at_every_corner(cx: &mut TestAppContext) {
         let (window, _) = shell_on_chat("island-beside-the-sidebar", cx);
@@ -161,7 +163,7 @@ mod tests {
             draw(window, cx);
             let visual = &mut VisualTestContext::from_window(window, cx);
             let at = visual.debug_bounds("shell-card").unwrap();
-            let island = card_over(at, visual, &format!("{tabs:?}, the island"));
+            let island = card_over(at, true, visual, &format!("{tabs:?}, the island"));
             let shown = island.content_mask.bounds.intersect(&island.bounds);
             assert_eq!(shown, island.bounds, "{tabs:?}");
         }

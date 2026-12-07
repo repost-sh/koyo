@@ -10,9 +10,8 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_git::{Head, Worktree};
 
 use super::{chat, drag, drawn, sidebar_shell};
-use crate::files::tests::{dialog, tabs};
-use crate::launcher::Launcher;
-use crate::model::BranchUnit;
+use crate::files::tests::tabs;
+use crate::model::{BranchUnit, PaneKind};
 use crate::projects::read_worktrees;
 use crate::right_panel::View;
 use crate::settings::{self, BranchPrefix, Tabs};
@@ -114,17 +113,14 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again(cx: &mut TestAppContext
     assert!(!kept, "the settings keep nothing of it");
 }
 
-/// Opens a tab from the new-tab launcher, as ⌘T and Return do.
+/// Opens a tab from the launcher pane, as ⌘T and Return do.
 fn open_new_tab(window: AnyWindowHandle, cx: &mut TestAppContext) {
-    press(window, "cmd-t", cx);
-    cx.run_until_parked();
-    let (launcher, _) = dialog::<Launcher>(cx).expect("the launcher");
-    press(launcher, "enter", cx);
+    press(window, "cmd-t enter", cx);
     cx.run_until_parked();
 }
 
-/// A branch whose tabs were collapsed has none collapsed once its last tab closes: the tab ⌘T
-/// opens on it then is listed under its row.
+/// A branch whose tabs were collapsed has none collapsed once its last tab closes: the launcher
+/// pane it shows then, and the tab opened in its place, are listed under its row.
 #[gpui_kit::test]
 fn a_tab_opened_after_a_collapsed_branchs_last_tab_closed_is_listed(cx: &mut TestAppContext) {
     let (window, shell, _) = sidebar_shell(&["sidebar-collapse-closed"], cx);
@@ -138,7 +134,7 @@ fn a_tab_opened_after_a_collapsed_branchs_last_tab_closed_is_listed(cx: &mut Tes
 
     close_shown(window, &shell, cx);
     draw(window, cx);
-    assert!(tabs(&shell, cx).is_empty(), "its last tab closed");
+    assert_eq!(tabs(&shell, cx), ["[New Tab]"], "its last tab closed");
 
     open_new_tab(window, cx);
     assert_eq!(tabs(&shell, cx), ["[New tab]"]);
@@ -146,7 +142,7 @@ fn a_tab_opened_after_a_collapsed_branchs_last_tab_closed_is_listed(cx: &mut Tes
 }
 
 /// With the tabs placed as `placed`, a click on the row of a branch with no tab selects it: the
-/// window says it has none, and ⌘T opens a tab on it, listed with its tabs, the tab shown before
+/// window shows its launcher pane, and ⌘T and Return open a tab on it in that pane's place, listed with its tabs, the tab shown before
 /// left on its own branch.
 fn a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t(
     name: &str,
@@ -171,7 +167,8 @@ fn a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t(
     assert_eq!(shown(cx), (Some(root), Some("on main".into())));
 
     click(window, "sidebar-branch-0-1", cx);
-    assert_eq!(shown(cx), (Some(feat.clone()), None), "feat selected, with no tab to show");
+    let launcher = Some("New Tab".into());
+    assert_eq!(shown(cx), (Some(feat.clone()), launcher), "feat selected, its launcher pane shown");
 
     open_new_tab(window, cx);
     assert_eq!(tabs(&shell, cx), ["[New tab]"], "a new tab on feat, shown");
@@ -195,12 +192,19 @@ fn with_the_tabs_in_the_sidebar_a_tabless_branchs_row_selects_it_for_cmd_t(
     a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t("sidebar-tabless-side", Tabs::Sidebar, cx);
 }
 
-/// The Changes and Files buttons are the selected branch's: they show its panel on their view
-/// and close it pressed again, and once another branch is selected, they're that one's. A
-/// branch's row has none.
+/// The Changes and Files buttons in a pane's header are the selected branch's: they show its panel
+/// on their view and close it pressed again, and once another branch is selected, they're that
+/// one's. A branch's row has none.
 #[gpui_kit::test]
 fn the_panel_buttons_show_the_selected_branchs_panel_and_close_it(cx: &mut TestAppContext) {
     let (window, shell, root) = with_worktrees("sidebar-panel-buttons", cx);
+    let with_a_tab = |cx: &mut TestAppContext| {
+        shell.update(cx, |shell, cx| {
+            shell.workspace.new_tab(PaneKind::Chat);
+            cx.notify();
+        });
+    };
+    with_a_tab(cx);
     let feat = cx.read(|cx| folder_of(shell.read(cx), "feat"));
     let shown = |cx: &TestAppContext| {
         cx.read(|cx| {
@@ -228,6 +232,7 @@ fn the_panel_buttons_show_the_selected_branchs_panel_and_close_it(cx: &mut TestA
     assert_eq!(shown(cx), (main, None), "pressed again, closed");
 
     click(window, "sidebar-branch-0-1", cx);
+    with_a_tab(cx);
     draw(window, cx);
     assert!(
         drawn(window, "toggle-files-0-0", cx).is_none(),

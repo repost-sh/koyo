@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Entity, Focusable as _, TestAppContext, Window,
 };
 
-use super::{Kind, Launcher, kind, launch, launch_with, shell};
+use super::{Kind, Launcher, kind, launch, launch_floating, shell};
 use crate::browser::BrowserView;
 use crate::files::tests::{dialog, tabs};
 use crate::history;
@@ -52,7 +52,7 @@ fn open_address(
     window: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) -> (AnyWindowHandle, Entity<Launcher>) {
-    launch_with(window, "cmd-l", cx)
+    launch_floating(window, "cmd-l", cx)
 }
 
 /// Words typed on a page are searched for with the engine the person picked, as the launcher's
@@ -141,33 +141,34 @@ fn cmd_l_opens_the_launcher_on_the_page_and_what_is_typed_loads_in_it(cx: &mut T
     assert_eq!(tabs(&shell, cx).len(), 2, "a new chat");
 }
 
-/// What ⌘T's launcher starts with, dismissed again as it was. No launcher is held on to past
-/// its window: one that's held isn't gone, and so says nothing of what was typed in it.
-fn offered(window: AnyWindowHandle, cx: &mut TestAppContext) -> (String, Kind) {
-    let (launcher_window, launcher) = launch(window, cx);
+/// What the launcher pane ⌘T opens starts with; the tab is closed again, which dismisses
+/// nothing.
+fn offered(window: AnyWindowHandle, shell: &Entity<Shell>, cx: &mut TestAppContext) -> (String, Kind) {
+    let (_, launcher) = launch(window, shell, cx);
     let offered = (field(&launcher, cx).0, kind(&launcher, cx));
-    drop(launcher);
-    press(launcher_window, "escape", cx);
+    press(window, "cmd-w", cx);
     cx.run_until_parked();
     offered
 }
 
+/// Text typed in the launcher ⌘L opens on a page and dismissed is offered by the next launcher
+/// ⌘T opens, as long as it isn't the page's address; the launcher on the page always starts with
+/// that address, never with text dismissed.
 #[gpui_kit::test]
 fn the_address_is_not_text_dismissed_nor_replaced_by_it(cx: &mut TestAppContext) {
-    let (window, _, _, _) = on_page("launcher-address-dismissed", AddressBar::Sidebar, cx);
+    let (window, shell, _, _) = on_page("launcher-address-dismissed", AddressBar::Sidebar, cx);
     let (launcher_window, _) = open_address(window, cx);
     press(launcher_window, "escape", cx);
     cx.run_until_parked();
     assert_eq!(
-        offered(window, cx),
+        offered(window, &shell, cx),
         (String::new(), Kind::Browser),
         "nobody typed the address"
     );
 
-    let (launcher_window, _) = launch(window, cx);
-    press(launcher_window, "tab", cx);
+    let (launcher_window, _) = open_address(window, cx);
     cx.simulate_input(launcher_window, "half a thought");
-    press(launcher_window, "escape", cx);
+    press(launcher_window, "tab escape", cx);
     cx.run_until_parked();
     let (launcher_window, launcher) = open_address(window, cx);
     assert_eq!(kind(&launcher, cx), Kind::Browser);
@@ -180,14 +181,14 @@ fn the_address_is_not_text_dismissed_nor_replaced_by_it(cx: &mut TestAppContext)
     press(launcher_window, "escape", cx);
     cx.run_until_parked();
     let thought = ("half a thought".to_owned(), Kind::Chat);
-    assert_eq!(offered(window, cx), thought);
+    assert_eq!(offered(window, &shell, cx), thought);
 
     let (launcher_window, _) = open_address(window, cx);
     cx.simulate_input(launcher_window, "example.org");
     press(launcher_window, "escape", cx);
     cx.run_until_parked();
     assert_eq!(
-        offered(window, cx),
+        offered(window, &shell, cx),
         ("example.org".to_owned(), Kind::Browser)
     );
 }

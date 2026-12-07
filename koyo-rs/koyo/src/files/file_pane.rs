@@ -16,11 +16,12 @@ use gpui_kit::{
     Subscription, Window, div,
 };
 
+use super::breadcrumb;
 use super::editor::Edited;
 use super::markdown::{self, MarkdownPreview, Mode};
 use super::{At, FileEditor};
 use crate::checkout::Document;
-use crate::theme;
+use crate::theme::header::Part;
 use crate::viewer::Viewer;
 
 pub struct FilePane {
@@ -35,6 +36,8 @@ pub struct FilePane {
     preview: bool,
     /// Whether its document has edits not yet saved, as it last said.
     dirty: bool,
+    /// Where it is, drawn in its pane's header in place of its title (`breadcrumb.rs`).
+    pub(super) header: Entity<Part<FilePane>>,
 }
 
 /// What a file pane shows: its text, or the file as what it is, with a drawing's text beside
@@ -145,6 +148,7 @@ impl FilePane {
             markdown,
             preview: preview && !dirty,
             dirty,
+            header: breadcrumb::part(cx),
         };
         pane.refresh(cx);
         pane
@@ -156,6 +160,7 @@ impl FilePane {
         relative: Option<Arc<str>>,
         viewer: Entity<Viewer>,
         preview: bool,
+        cx: &mut Context<Self>,
     ) -> Self {
         FilePane {
             path,
@@ -168,6 +173,7 @@ impl FilePane {
             markdown: None,
             preview,
             dirty: false,
+            header: breadcrumb::part(cx),
         }
     }
 
@@ -407,7 +413,6 @@ impl FilePane {
 
 impl Render for FilePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = theme::palette(cx);
         let style = StyleRefinement::default().flex_1().min_w_0().min_h_0();
         let cached = |view: AnyView| view.cached(style.clone()).into_any_element();
         let shown = match self.shown() {
@@ -428,23 +433,15 @@ impl Render for FilePane {
         };
         let toggle = (self.markdown.as_ref())
             .map(|markdown| markdown::toggle(markdown.mode, markdown.flips, cx));
-        let body = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(shown)
-            .children(toggle);
         div()
+            .relative()
             .size_full()
             .min_w_0()
             .min_h_0()
             .flex()
             .flex_col()
-            .child(self.breadcrumb(p, cx))
-            .child(body)
+            .child(shown)
+            .children(toggle)
     }
 }
 

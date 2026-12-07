@@ -22,5 +22,5 @@ pub use line::{
 };
 pub use marks::{Mark, Marks};
 pub use reread::{Read, Stale, read};
-pub use view::{ChangesEvent, ChangesPanel, ChangesTab, counts};
+pub use view::{ChangesEvent, ChangesPanel, Diffs, counts};
 pub use watch::{Touched, touched};

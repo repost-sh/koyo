@@ -14,7 +14,6 @@ accounts settings
 accounts theme
 agent_desktop browser
 agent_desktop control
-agent_desktop held
 agent_desktop modal
 agent_desktop settings
 agent_desktop theme
@@ -23,7 +22,6 @@ bottom language
 bottom theme
 browser control
 browser gradient
-browser held
 browser history
 browser keyboard
 browser menu
@@ -88,7 +86,6 @@ delete_worktree theme
 delete_worktree toggle
 devices browser
 devices control
-devices held
 devices modal
 devices pane
 devices settings
@@ -115,7 +112,6 @@ go_to_file right_panel
 go_to_file shell
 go_to_file theme
 gradient settings
-held theme
 history browser
 history settings
 key_repeat settings

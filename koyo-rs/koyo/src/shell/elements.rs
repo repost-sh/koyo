@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use super::Shell;
 use crate::launcher::{NewTab, NewUnpinnedPage};
-use crate::pane::{row_sized, sized_close_button, tab_button, unsaved_dot};
+use crate::pane::{sized_close_button, tab_button, unsaved_dot};
 use crate::projects::AddProject;
 use crate::theme::{self, Palette};
 
@@ -46,12 +46,6 @@ pub(super) fn drag_area(id: &'static str) -> Stateful<Div> {
                 window.start_window_move();
             }
         })
-}
-
-/// A square button the size of a sidebar row's, lit when hovered, without what's drawn in it:
-/// a worktree's `…`, `+`, Changes or Files.
-pub fn row_button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
-    row_sized(tab_button(id, p))
 }
 
 pub fn icon_button(
@@ -181,13 +175,25 @@ pub fn pane_close_button(
     p: Palette,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    close_or_dot((name, id), dirty, glyph, p)
-        .debug_selector(move || format!("{name}-{id}"))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
+    let button = close_or_dot((name, id), dirty, glyph, p)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    closes_pane(button, name, id, cx)
+}
+
+/// `button`, `name` naming it beside pane `id`, made what closes that pane: out of its split
+/// or with its tab, asking first about unsaved edits.
+pub fn closes_pane(
+    button: Stateful<Div>,
+    name: &'static str,
+    id: u64,
+    cx: &mut Context<Shell>,
+) -> Stateful<Div> {
+    button.debug_selector(move || format!("{name}-{id}")).on_click(cx.listener(
+        move |this, _, window, cx| {
             cx.stop_propagation();
             this.close_pane(id, window, cx);
-        }))
+        },
+    ))
 }
 
 pub fn section_label(p: Palette) -> Div {

@@ -9,7 +9,7 @@
 
 mod diffs;
 
-pub use diffs::ChangesTab;
+pub use diffs::Diffs;
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Selectable as _, Sizable as _};
+use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight,
@@ -36,11 +36,11 @@ use crate::checkout::{Checkout, GitAct};
 use crate::modal::{self, spinner};
 use crate::right_panel::{
     Activate, Collapse, Expand, NextFile, PageDown, PageUp, PreviousFile, SelectFirst, SelectLast,
-    SelectNext, SelectPrevious, note, page, panel_header, title,
+    SelectNext, SelectPrevious, close_button, note, page, panel_bar,
 };
 use crate::settings;
 use crate::shell::{ellipsized, icon, icon_button, row};
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, header};
 
 /// The file list's groups, as Zed shows them grouped by staging: what's staged, then what
 /// isn't. A file partly staged is in both.
@@ -539,29 +539,20 @@ impl ChangesPanel {
 
 impl ChangesPanel {
     fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let toggle = |id: &'static str, glyph: IconName, tip: &'static str, on: bool| {
-            icon_button(id, glyph, tip, cx).xsmall().selected(on)
-        };
-        panel_header(p)
-            .child(div().flex_1().child(title("Changes", p)))
+        let tree = header::button("changes-tree", IconName::ListTree, self.tree, p).on_click(
+            cx.listener(|this, _, _, cx| {
+                this.tree = !this.tree;
+                this.rebuild_entries(cx);
+            }),
+        );
+        panel_bar(IconName::FileDiff, "Changes", p)
             .when_some(self.checkout.read(cx).unwatched(), |header, reason| {
                 let tip = format!("Not following changes as they happen: {reason}");
-                header.child(
-                    icon_button("changes-unwatched", IconName::TriangleAlert, tip, cx).xsmall(),
-                )
+                let warning = header::button("changes-unwatched", IconName::TriangleAlert, false, p);
+                header.child(header::tip(warning, tip, None))
             })
-            .child(
-                toggle(
-                    "changes-tree",
-                    IconName::ListTree,
-                    "Show folders",
-                    self.tree,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.tree = !this.tree;
-                    this.rebuild_entries(cx);
-                })),
-            )
+            .child(header::tip(tree, "Show Folders", None))
+            .child(close_button(p))
     }
 
     fn file_list(&self, p: Palette, cx: &mut Context<Self>) -> Div {

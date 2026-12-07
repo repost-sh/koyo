@@ -4,9 +4,9 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AppContext as _, Bounds, BoxShadow, Corners, Div, ElementId, EmptyView, Hsla,
+    AppContext as _, Bounds, BoxShadow, Corners, Deferred, Div, ElementId, EmptyView, Hsla,
     InteractiveElement as _, ParentElement as _, Pixels, Point, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, canvas, div, px,
+    StatefulInteractiveElement as _, Styled, canvas, deferred, div, px,
 };
 
 use super::{CARD_RADIUS, Palette};
@@ -81,6 +81,14 @@ fn edged<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
 /// it.
 pub fn hairlined<E: Styled>(surface: E, p: Palette) -> E {
     surface.border(px(HAIRLINE)).border_color(p.hairline)
+}
+
+/// Laid over an island the person isn't in, a pane or the Changes or Files panel, fading it,
+/// rounded as the island is inside its hairline: deferred, so it's drawn over a page's native
+/// view too, which lies over all else GPUI draws. It takes no hitbox, so presses and the
+/// pointer go on to what's under it.
+pub fn away(p: Palette) -> Deferred {
+    deferred(div().absolute().inset_0().rounded(px(INSIDE_RADIUS)).bg(p.away))
 }
 
 thread_local! {

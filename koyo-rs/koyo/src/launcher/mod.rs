@@ -1,11 +1,12 @@
-//! The new-tab launcher (`docs/new-tab.md`): ⌘T, or a tab strip's +, opens a floating bar over the
-//! window instead of a tab. A pill in it says what kind of tab Enter opens, a browser tab, a chat
-//! or a terminal, or a new worktree (`docs/sidebar.md` 8), and Tab goes through them in that
-//! order. What's typed is an address or a search,
-//! a message for a new chat, which opens where the field says after the pill and ← and → change
-//! (`chat_in`), or a command for a new terminal; with nothing typed, Enter opens an
-//! empty tab of the kind. Under the field, what the history holds for it, filtered as it's typed,
-//! and the tabs open already, as Zen's floating address bar lists them.
+//! The new-tab launcher: ⌘T, or a tab strip's +, opens a New Tab pane on the branch the person
+//! is in, and a branch with no tab shows one; what's picked in it takes its place. Wherever the
+//! person is in no branch it floats over the window instead. Under its field, a tile for each
+//! kind of tab it opens, a browser tab, a chat, a terminal, the agent desktop, a device, or a new
+//! worktree, is lit for the one Enter opens; Tab and ⇧Tab go through them, and a click opens one.
+//! What's typed is an address or a search, a message for a new chat, which opens where the field
+//! says and ← and → change (`chat_in`), or a command for a new terminal; with nothing typed,
+//! Enter opens an empty tab of the kind. Under the tiles, what the history holds for it,
+//! filtered as it's typed, and the tabs open already.
 //!
 //! ⌘L opens it on the page the person is in, as Arc's does: the page's address in the field, all
 //! of it selected, and what's typed over it loads in that page rather than a new tab. It needs
@@ -16,7 +17,9 @@
 
 mod act;
 mod chat_in;
+mod dismissed;
 mod here;
+mod pane;
 mod render;
 mod rows;
 mod suggest;
@@ -28,9 +31,10 @@ pub mod visual;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Context, Div, Entity, Hsla, InteractiveElement as _, KeyBinding, Window, actions, hsla,
+    App, Context, Div, Entity, InteractiveElement as _, KeyBinding, Window, actions,
 };
 
+pub use self::pane::Panes;
 #[cfg(test)]
 pub use self::view::Launcher;
 use crate::browser::BrowserView;
@@ -122,20 +126,6 @@ impl Kind {
         self.pane().map_or(IconName::GitBranchPlus, PaneKind::icon)
     }
 
-    /// The pill's colour, each kind's own so a glance tells them apart, and dark enough for its
-    /// white label at 4.5:1 or better.
-    pub fn color(self) -> Hsla {
-        let (hue, saturation, lightness) = match self {
-            Kind::Browser => (212., 0.85, 0.46),
-            Kind::Chat => (265., 0.65, 0.55),
-            Kind::Terminal => (152., 0.62, 0.31),
-            Kind::Desktop => (190., 0.75, 0.3),
-            Kind::Device => (330., 0.6, 0.42),
-            Kind::Worktree => (28., 0.8, 0.4),
-        };
-        hsla(hue / 360., saturation, lightness, 1.)
-    }
-
     /// What the field says with nothing in it.
     pub fn placeholder(self) -> &'static str {
         match self {
@@ -182,9 +172,11 @@ impl Opens {
 
 /// What ⌘L, or a click on the sidebar's address bar, acts on (`Shell::address_target`).
 pub(crate) enum AddressTarget {
+    /// The launcher pane the person is in, by its id: its field, where an address is typed.
+    Launcher(u64),
     /// The page shown, in `pane`: its address, to change.
     Page { pane: u64, view: Entity<BrowserView> },
-    /// No tab open: a new page, its address ready to type in.
+    /// No tab shown, as in no branch: a new page, its address ready to type in.
     NewPage,
 }
 
@@ -202,34 +194,51 @@ impl Shell {
             )
     }
 
-    /// Opens the launcher over the window, for a tab of the branch the person is in; in none, as
-    /// with a pinned or an unpinned page shown or no branch selected, for an unpinned page only.
+    /// Opens a launcher pane in a new tab of the branch the person is in, or, in a launcher pane
+    /// already, gives its field the keyboard; in no branch, as with a pinned or an unpinned page
+    /// shown or no branch selected, the launcher over the window, for an unpinned page only.
     pub fn open_launcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_launcher_on((Opens::Tab, None), window, cx);
+        if self.opens_loose() {
+            self.open_launcher_on((Opens::Tab, None), window, cx);
+        } else if let Some(pane) = self.launcher_entered() {
+            self.enter_launcher((pane, crate::keyboard::Intent::NewTab), window, cx);
+        } else {
+            self.new_tab(PaneKind::Launcher, cx);
+        }
     }
 
-    /// What ⌘L, or a click on the sidebar's address bar, acts on: the page shown, whose
-    /// address it changes (`Shell::shown_page`), or, with no tab open at all and Settings not
-    /// shown either, a new page, as a browser's address bar always takes an address
-    /// (`docs/new-tab.md`). With a tab shown that has no page, a chat's, a terminal's or a
-    /// file's, there's no address to change, and it acts on nothing.
+    /// What ⌘L, or a click on the sidebar's address bar, acts on, Settings not shown: the
+    /// launcher pane the person is in, whose field takes an address; the page shown, whose
+    /// address it changes (`Shell::shown_page`); or, with no tab shown at all, a new page, as a
+    /// browser's address bar always takes an address. With a tab shown that has no page, a
+    /// chat's, a terminal's or a file's, there's no address to change, and it acts on nothing.
     pub(crate) fn address_target(&self) -> Option<AddressTarget> {
-        if let Some(view) = self.shown_page() {
-            return Some(AddressTarget::Page { pane: self.pane_showing(&view)?, view });
+        if matches!(self.workspace.front(), Some(Front::Settings(_))) {
+            return None;
         }
-        let settings = matches!(self.workspace.front(), Some(Front::Settings(_)));
-        (!settings && self.workspace.tab_shown().is_none()).then_some(AddressTarget::NewPage)
+        if self.workspace.tab_shown().is_none() {
+            return Some(AddressTarget::NewPage);
+        }
+        if let Some(pane) = self.launcher_entered() {
+            return Some(AddressTarget::Launcher(pane));
+        }
+        let view = self.shown_page()?;
+        Some(AddressTarget::Page { pane: self.pane_showing(&view)?, view })
     }
 
     /// ⌘L, or a click on the sidebar's address bar, on what it acts on (`address_target`). On
     /// the page shown, with the address bar in the sidebar, where a page has no toolbar, the
     /// launcher opens on the page; with it in the page, the keyboard goes to the page's own
-    /// field, all of it selected (`docs/layout.md`). With no tab open, a new page opens where
-    /// the person is, its address ready to type in. On nothing, nothing opens: the key goes on
-    /// to whatever has the keyboard, as one the window doesn't take.
+    /// field, all of it selected (`docs/layout.md`). In a launcher pane, the keyboard goes to its
+    /// field, all of it selected. With no tab shown, a new page opens where the person is, its
+    /// address ready to type in. On nothing, nothing opens: the key goes on to whatever has the
+    /// keyboard, as one the window doesn't take.
     pub fn open_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.address_target() {
             None => cx.propagate(),
+            Some(AddressTarget::Launcher(pane)) => {
+                self.enter_launcher((pane, crate::keyboard::Intent::Address), window, cx);
+            }
             Some(AddressTarget::NewPage) => {
                 self.open_browser_tab(None, (false, false), None, window, cx);
             }
