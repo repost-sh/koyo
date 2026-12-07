@@ -10,7 +10,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui_kit::{App, Global, SharedString};
 use koyo_agent::agent_client::AgentClient;
@@ -22,8 +21,12 @@ use koyo_workspace_control::OwnWorkspace;
 
 use crate::place::HostId;
 
+mod retry;
 #[cfg(test)]
 mod tests;
+
+pub use retry::{Backoff, Retry};
+use retry::Wake;
 
 /// What this machine is called among the hosts while the gateway doesn't say: remote access is
 /// off.
@@ -40,6 +43,8 @@ pub struct Member {
     pub name: String,
     /// Which of this device and it is behind, when a call found their protocols differ.
     pub behind: Option<Behind>,
+    /// Whether this device's gateway has a connection to its gateway.
+    pub connected: bool,
     pub terminals: koyo_term::Connector,
     pub chats: ChatConnector,
     pub workspace: koyo_workspace_control::Connector,
@@ -55,6 +60,7 @@ impl Member {
             key,
             name: name.to_owned(),
             behind: None,
+            connected: false,
             terminals: Box::new(move || Err(refused())),
             chats: Box::new(move || Err(ClientError::Io(refused()))),
             workspace: Box::new(move || Err(refused())),
@@ -111,6 +117,10 @@ pub struct Through {
     chats: Arc<AgentClient>,
     workspace: Arc<koyo_workspace_control::Client>,
     behind: Option<Behind>,
+    /// Whether the gateway last listed it connected, and its word to those who wait to reach it
+    /// that it is again.
+    connected: bool,
+    wake: Wake,
     heard: BTreeMap<Service, Heard>,
 }
 
@@ -125,6 +135,8 @@ impl Through {
                 env!("CARGO_PKG_VERSION"),
             )),
             behind: member.behind,
+            connected: member.connected,
+            wake: Wake::default(),
             heard: BTreeMap::new(),
         })
     }
@@ -203,6 +215,14 @@ impl Host {
         match &self.reach {
             Reach::Own(_) => None,
             Reach::Through(through) => through.behind.as_ref(),
+        }
+    }
+
+    /// Its word to those who wait to reach it that it came back: this machine's never comes.
+    fn wake(&self) -> Wake {
+        match &self.reach {
+            Reach::Own(_) => Wake::default(),
+            Reach::Through(through) => through.wake.clone(),
         }
     }
 
@@ -301,7 +321,8 @@ impl Hosts {
 
     /// The pool's other members that are hosts are `members` from now on: a member listed again
     /// keeps its clients, with their connections, and its link, as its connectors reach the same
-    /// host, and takes its name and how it stands; one no longer listed goes.
+    /// host, and takes its name and how it stands; one no longer listed goes. One the gateway
+    /// has a connection to again is reached at once by whatever waited to (`Retry`).
     pub fn set_members(&mut self, members: Vec<Member>) {
         let mut were = std::mem::take(&mut self.members);
         for member in members {
@@ -309,6 +330,10 @@ impl Hosts {
             let host = if let Some(mut host) = were.remove(&key) {
                 if let Reach::Through(through) = &mut host.reach {
                     through.behind = member.behind;
+                    let was = std::mem::replace(&mut through.connected, member.connected);
+                    if member.connected && !was {
+                        through.wake.came_back();
+                    }
                 }
                 Host {
                     name: member.name,
@@ -406,28 +431,5 @@ pub fn follow_pool(cx: &mut App, name: Option<String>, members: Vec<Member>) {
 pub fn heard(cx: &mut App, id: &HostId, service: Service, word: Heard) {
     if Hosts::global(cx).news(id, service, word) {
         cx.global_mut::<Hosts>().heard(id, service, word);
-    }
-}
-
-/// How long a client waits between attempts to reach a host's service while it can't: a second,
-/// then twice as long each time, up to half a minute.
-pub struct Backoff(Duration);
-
-impl Backoff {
-    /// The first wait, and the wait before reaching again a service whose connection ended.
-    pub const FIRST: Duration = Duration::from_secs(1);
-    const LONGEST: Duration = Duration::from_secs(30);
-
-    /// The wait before the next attempt; the one after is longer.
-    pub fn next(&mut self) -> Duration {
-        let wait = self.0;
-        self.0 = (wait * 2).min(Self::LONGEST);
-        wait
-    }
-}
-
-impl Default for Backoff {
-    fn default() -> Self {
-        Backoff(Self::FIRST)
     }
 }

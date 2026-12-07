@@ -1,7 +1,8 @@
 //! The app follows what each host's daemon says of its terminals (`docs/terminals.md` 7.4, 9;
 //! `docs/remote.md` 6.3, 6.8): its list, then its events, into the host's states, which are
 //! caught up from each list until its connection ends. The list is asked for until it lands, each
-//! wait longer while the host can't be reached (`hosts::Backoff`), and again once the connection
+//! wait longer while the host can't be reached and none longer than until it's back
+//! (`hosts::Retry`), and again once the connection
 //! ends, or one is made while the states are behind; how each attempt went is told to the hosts
 //! registry, which says how the host's link stands. Only a list that landed says a terminal is
 //! gone: a host that can't be reached keeps its panes, whose views show their last frame, until
@@ -27,7 +28,7 @@ use koyo_term_control::{
 };
 
 use super::states::{Change, NOTICE_SECS};
-use crate::hosts::{self, Backoff, Heard, Hosts};
+use crate::hosts::{self, Backoff, Heard, Hosts, Retry};
 use crate::place::{HostId, WorktreeId};
 use crate::shell::Shell;
 
@@ -98,11 +99,11 @@ impl Lister {
         if !first.is_zero() {
             cx.background_executor().timer(first).await;
         }
-        let mut backoff = Backoff::default();
+        let mut retry = cx.update(|cx| Retry::of(&self.host, cx));
         loop {
             let listed = self.list(cx).await;
             match this.update(cx, |this, cx| this.listed(self.host, listed, cx)) {
-                Ok(true) => cx.background_executor().timer(backoff.next()).await,
+                Ok(true) => retry.wait(cx).await,
                 Ok(false) => return true,
                 Err(_) => return false,
             }

@@ -859,6 +859,11 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 
 One section per host. Beside a host's name, when it applies: "Offline", "Reconnecting…".
 
+While a host can't be reached, its terminals, chats and projects are each tried again after a
+wait that grows from a second to half a minute. Once the gateway says the host connected
+again, all three are tried at once and the waits start over (`koyo/src/hosts/retry.rs`), so a
+host back online is back in the window as the gateway reaches it.
+
 ---
 
 ## 11. The phone [proposed]

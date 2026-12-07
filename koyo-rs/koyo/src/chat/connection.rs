@@ -1,5 +1,5 @@
 //! Reaching the agent host: the first time a chat needs it, again after a connection ended, each
-//! wait longer while it can't be reached (`hosts::Backoff`), and, for this machine's, in place of
+//! wait longer while it can't be reached and none longer than until it's back (`hosts::Retry`), and, for this machine's, in place of
 //! another build's once the person chose that. Once it answers, the threads it lists are what the
 //! chats hold. How each attempt went is told to the hosts registry, which says how the host's
 //! link stands (`docs/remote.md` 10.5), and a member's that can't be reached is spoken of in its
@@ -15,7 +15,7 @@ use koyo_agent::protocol::model::ThreadSummary;
 use koyo_gateway_control::Service;
 
 use super::{Chats, ChatsEvent, Connection};
-use crate::hosts::{self, Backoff, Heard, Host, Hosts};
+use crate::hosts::{self, Heard, Host, Hosts, Retry};
 
 impl Chats {
     /// Reaches the host unless it's reached, or being reached.
@@ -53,9 +53,9 @@ impl Chats {
         };
         self.connection = Connection::Connecting;
         cx.notify();
+        let mut retry = Retry::of(&self.on, cx);
         self.connecting = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let mut backoff = Backoff::default();
             loop {
                 let asking = Arc::clone(&client);
                 let listed = cx
@@ -65,7 +65,7 @@ impl Chats {
                 if !again.unwrap_or(false) {
                     return;
                 }
-                cx.background_executor().timer(backoff.next()).await;
+                retry.wait(cx).await;
             }
         }));
     }

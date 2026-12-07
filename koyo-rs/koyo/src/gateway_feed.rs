@@ -127,6 +127,7 @@ fn members_of(snapshot: &Snapshot, dir: &GatewayDir) -> Vec<Member> {
             key: member.device,
             name: member.name.clone(),
             behind: member.behind.clone(),
+            connected: member.connected,
             terminals: terminals(dir.clone(), member.device),
             chats: chats(dir.clone(), member.device),
             workspace: opened(dir.clone(), member.device, Service::Workspace),

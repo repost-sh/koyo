@@ -2,7 +2,7 @@
 //! follows them (`docs/remote.md` 7.2): asked of the host's workspace service off the main thread
 //! as the window opens and followed from then on, a project added or removed there by any device
 //! coming or going by itself, and asked again once the service's connection ended, each wait
-//! longer while it can't be reached. How each attempt went is told to the hosts registry, which
+//! longer while it can't be reached and none longer than until it's back (`hosts::Retry`). How each attempt went is told to the hosts registry, which
 //! says how the host's link stands (`docs/remote.md` 10.5). Until the host answers, nothing of its
 //! projects goes: their spaces and their tabs are kept as they were (`workspace_service::Heard`).
 
@@ -10,7 +10,6 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use futures::StreamExt as _;
 use gpui_kit::{AsyncApp, Context, SharedString, WeakEntity};
@@ -19,17 +18,12 @@ use koyo_git::Worktree;
 use koyo_workspace_control::{Client, ClientError, Facts, Listing, Notice, OwnWorkspace};
 
 use crate::blocking::{self, Blocking};
-use crate::hosts::{self, Host, Hosts};
+use crate::hosts::{self, Backoff, Host, Hosts, Retry};
 use crate::model::Project;
 use crate::place::{HostId, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
 use crate::workspace_service::{self, wire};
-
-/// How long after the service's connection ended, or the service couldn't be reached, it's asked
-/// again; each wait doubles, to the longest.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// What the host listed as a project's worktrees, numbered in the order the listings were asked
 /// for or heard, so an older one arriving late is ignored.
@@ -101,8 +95,8 @@ impl Shell {
     }
 
     /// Has the window follow `host`'s projects while the host is known: their list and each
-    /// project's worktrees followed from now on, and all asked for again once the service's
-    /// connection ends, each wait longer while it can't be reached. With no service to reach, as
+    /// project's worktrees followed from now on, and all asked for again a second after the
+    /// service's connection ends, each wait longer while it can't be reached. With no service to reach, as
     /// in a test, nothing is asked.
     pub(crate) fn follow_projects_on(&mut self, host: HostId, cx: &mut Context<Self>) {
         let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
@@ -115,16 +109,14 @@ impl Shell {
             .then(|| Hosts::global(cx).own_workspace().cloned())
             .flatten();
         let following = cx.spawn(async move |this, cx| {
-            let mut wait = Duration::ZERO;
             loop {
-                cx.background_executor().timer(wait).await;
-                match ask(&this, host, &client, own.as_ref(), cx).await {
-                    Asked::Gone => return,
-                    Asked::Unreached => {
-                        wait = (wait * 2).clamp(FIRST_WAIT, LONGEST_WAIT);
-                        continue;
+                let mut retry = cx.update(|cx| Retry::of(&host, cx));
+                loop {
+                    match ask(&this, host, &client, own.as_ref(), cx).await {
+                        Asked::Gone => return,
+                        Asked::Unreached => retry.wait(cx).await,
+                        Asked::Heard => break,
                     }
-                    Asked::Heard => wait = FIRST_WAIT,
                 }
                 loop {
                     let taken = match notices.next().await {
@@ -158,6 +150,7 @@ impl Shell {
                         return;
                     }
                 }
+                cx.background_executor().timer(Backoff::FIRST).await;
             }
         });
         self.projects_followed.insert(host, following);

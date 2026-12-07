@@ -1,8 +1,11 @@
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::TestAppContext;
 use koyo_gateway_control::{DeviceId, Service};
 
-use super::{Heard, Hosts, Link, Member, Own};
+use super::{Backoff, Heard, Hosts, Link, Member, Own, Retry, init, set_members};
 use crate::place::HostId;
 
 fn member(byte: u8, name: &str) -> Member {
@@ -74,4 +77,62 @@ fn this_machine_has_no_link_and_hears_nothing() {
     assert!(hosts.this().terminals().is_none(), "a test's machine runs no daemon");
     let stranger = HostId::Member(DeviceId::from_bytes([9; 32]));
     assert!(!hosts.heard(&stranger, Service::Terminals, Heard::Up), "no such member");
+}
+
+#[gpui_kit::test]
+fn a_member_the_gateway_reaches_again_is_tried_at_once_and_its_waits_start_over(
+    cx: &mut TestAppContext,
+) {
+    let id = HostId::Member(DeviceId::from_bytes([1; 32]));
+    let listed = |connected: bool, cx: &mut TestAppContext| {
+        let studio = Member {
+            connected,
+            ..member(1, "studio")
+        };
+        cx.update(|cx| set_members(cx, vec![studio]));
+        cx.run_until_parked();
+    };
+    cx.update(|cx| init(cx, Own::default()));
+    listed(false, cx);
+
+    let tried = Rc::new(Cell::new(0));
+    let mut retry = cx.update(|cx| Retry::of(&id, cx));
+    let trying = cx.update(|cx| {
+        let tried = tried.clone();
+        cx.spawn(async move |cx| {
+            loop {
+                retry.wait(cx).await;
+                tried.set(tried.get() + 1);
+            }
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(tried.get(), 0, "away, it's waited for");
+    cx.executor().advance_clock(Backoff::FIRST);
+    cx.run_until_parked();
+    assert_eq!(tried.get(), 1);
+    listed(false, cx);
+    assert_eq!(tried.get(), 1, "listed again as it was, it's still waited for");
+
+    listed(true, cx);
+    assert_eq!(tried.get(), 2, "back, it's tried before the wait is over");
+    cx.executor().advance_clock(Backoff::FIRST);
+    cx.run_until_parked();
+    assert_eq!(tried.get(), 3, "and its waits start over");
+    drop(trying);
+
+    let mut retry = cx.update(|cx| Retry::of(&id, cx));
+    listed(false, cx);
+    listed(true, cx);
+    let waited = Rc::new(Cell::new(false));
+    let waiting = cx.update(|cx| {
+        let waited = waited.clone();
+        cx.spawn(async move |cx| {
+            retry.wait(cx).await;
+            waited.set(true);
+        })
+    });
+    cx.run_until_parked();
+    assert!(waited.get(), "back while an attempt was under way, it's tried again at once");
+    drop(waiting);
 }
