@@ -135,7 +135,8 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// the new chat opens on `OpenCode`, in its CLI, as the host says it can once the kind reached
 /// it: the window it's in.
 fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<AnyWindowHandle> {
-    let known = drawn.cx.read(|cx| providers::status(providers::OPENCODE, cx).is_some());
+    let shell = drawn.shell.clone();
+    let known = drawn.cx.read(|cx| shell.read(cx).provider_status(providers::OPENCODE, cx).is_some());
     said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
     drawn.cx.run_until_parked();
@@ -143,7 +144,8 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     drawn.press(launcher, "tab")?;
     drawn.until(HOST, |drawn| {
         let runs = |cx: &gpui_kit::App| {
-            providers::status(providers::OPENCODE, cx).is_some_and(|status| status.cli.is_some())
+            let status = shell.read(cx).provider_status(providers::OPENCODE, cx);
+            status.is_some_and(|status| status.cli.is_some())
         };
         Ok(drawn.cx.read(runs))
     }).map_err(|error| format!("waiting for the host to say OpenCode runs chats: {error}"))?;

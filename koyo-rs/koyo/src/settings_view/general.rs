@@ -1,7 +1,10 @@
 //! General: how the sidebar opens and how wide it is; whether the pointer puts the person in
-//! the pane of a split it comes over; where new worktrees go and what their
-//! branches are named under; how a held arrow key repeats; and what quitting does with the
-//! terminals and chats still running. The layout and what's its sidebar's are Appearance's.
+//! the pane of a split it comes over; where new worktrees go, which is this machine's host's own
+//! setting, and what their branches are named under; how a held arrow key repeats; and what
+//! quitting does with the terminals and chats still running. The layout and what's its
+//! sidebar's are Appearance's.
+
+use std::path::PathBuf;
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
@@ -12,9 +15,13 @@ use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::field_dialog::{self, Field};
 use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
-use crate::projects::{display_path, pick_folder};
+use crate::blocking;
+use crate::hosts::{Host, Hosts};
+use crate::place::HostId;
+use crate::projects::pick_folder;
 use crate::settings::{self, BranchPrefix, SetBranchPrefix};
 use crate::theme;
+use crate::workspace_service::{self, display_on};
 
 actions!(settings, [EditBranchPrefix]);
 
@@ -89,7 +96,11 @@ fn sidebar(cx: &App) -> SettingsSection {
 fn worktrees(cx: &App) -> SettingsSection {
     let p = theme::palette(cx);
     let current = settings::get(cx);
-    let location = current.worktrees_root();
+    let facts = workspace_service::facts(&HostId::This, cx);
+    let location = facts.map_or("…".to_owned(), |facts| {
+        display_on(&HostId::This, &facts.worktrees_dir, cx)
+    });
+    let chosen = facts.is_some_and(|facts| facts.worktrees_dir_chosen);
     SettingsSection::new("Worktrees")
         .row(
             SettingRow::new("Location")
@@ -100,18 +111,14 @@ fn worktrees(cx: &App) -> SettingsSection {
                         .truncate()
                         .text_sm()
                         .text_color(p.muted)
-                        .child(display_path(&location)),
+                        .child(location),
                 )
                 .control(
                     PillButton::new("choose-worktrees-dir", "Choose…").on_click(|_, _, cx| {
                         let picked = pick_folder("Use Folder", cx);
                         cx.spawn(async move |cx| {
                             if let Some(folder) = picked.await {
-                                cx.update(|cx| {
-                                    settings::update(cx, |settings| {
-                                        settings.worktrees_dir = Some(folder);
-                                    });
-                                });
+                                cx.update(|cx| put_worktrees_in(Some(folder), cx));
                             }
                         })
                         .detach();
@@ -119,10 +126,8 @@ fn worktrees(cx: &App) -> SettingsSection {
                 )
                 .control(
                     PillButton::new("reset-worktrees-dir", "Reset")
-                        .disabled(current.worktrees_dir.is_none())
-                        .on_click(|_, _, cx| {
-                            settings::update(cx, |settings| settings.worktrees_dir = None);
-                        }),
+                        .disabled(!chosen)
+                        .on_click(|_, _, cx| put_worktrees_in(None, cx)),
                 ),
         )
         .row(
@@ -137,6 +142,25 @@ fn worktrees(cx: &App) -> SettingsSection {
                     |cx| prefix_menu(&settings::get(cx).branch_prefix),
                 )),
         )
+}
+
+/// Has this machine's host put new worktrees in `folder`, or its default with none, and notes
+/// where they go now once it said.
+fn put_worktrees_in(folder: Option<PathBuf>, cx: &mut App) {
+    let host = HostId::This;
+    let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+        log::warn!("can't set where worktrees go: {}", workspace_service::unreached());
+        return;
+    };
+    let setting = blocking::spawn(cx.background_executor(), move |_| {
+        client.set_worktrees_dir(folder.as_deref())?;
+        client.facts()
+    });
+    cx.spawn(async move |cx| match setting.await {
+        Ok(facts) => cx.update(|cx| workspace_service::told_facts(host, facts, cx)),
+        Err(error) => log::warn!("couldn't set where worktrees go: {error}"),
+    })
+    .detach();
 }
 
 fn keyboard(cx: &App) -> SettingsSection {

@@ -1,0 +1,203 @@
+//! The values the workspace service's operations take and give (`protocol::Request`), in
+//! their wire form: camelCase, a choice among kinds tagged by `kind`.
+
+use std::path::PathBuf;
+
+use koyo_term_wire::Status;
+use serde::{Deserialize, Serialize};
+
+/// One of the host's projects: a repository, by its main checkout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    pub path: PathBuf,
+    /// Its folder's name, which its worktrees' folder is named after too.
+    pub name: String,
+}
+
+/// A checkout of a project: its main checkout or a linked worktree.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worktree {
+    pub path: PathBuf,
+    pub head: Head,
+    /// The checkout the repository was cloned or initialized into, which git can't remove.
+    pub main: bool,
+}
+
+/// What a checkout has checked out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Head {
+    /// A branch, by its short name.
+    Branch(String),
+    /// A commit, by its full hash.
+    Detached(String),
+}
+
+impl Head {
+    /// The branch checked out, if one is.
+    pub fn branch(&self) -> Option<&str> {
+        match self {
+            Head::Branch(branch) => Some(branch),
+            Head::Detached(_) => None,
+        }
+    }
+}
+
+/// A branch of the repository, or a remote-tracking copy of one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Ref {
+    Local {
+        branch: String,
+    },
+    /// `remote`'s `branch` as last fetched.
+    Remote {
+        remote: String,
+        branch: String,
+    },
+}
+
+/// What the person's own new branches go under, as they set it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Prefix {
+    /// The GitHub user the host's git config or GitHub CLI knows; nothing if neither does.
+    GithubUser,
+    /// This, trimmed; nothing when that leaves it empty.
+    Custom {
+        prefix: String,
+    },
+    None,
+}
+
+/// What a new worktree checks out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Start {
+    /// A new branch from `base`, named after the worktree, under `prefix/` if given: the
+    /// prefix `branches.list` said.
+    NewBranch { base: Ref, prefix: Option<String> },
+    /// A branch that already exists. A remote one is checked out on a local branch of the same
+    /// name: the one there is, else a new one tracking it.
+    Existing { branch: Ref },
+}
+
+/// `projects.list`'s and `projects.follow`'s answer, and the host's projects as they changed
+/// (`ServerFrame::Projects`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Projects {
+    pub projects: Vec<Project>,
+}
+
+/// `worktrees.list`'s and `worktrees.follow`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listing {
+    /// The main checkout first, unless the repository is bare.
+    pub worktrees: Vec<Worktree>,
+    /// The GitHub user the person's own branches are prefixed with there, if one's known.
+    pub user: Option<String>,
+}
+
+/// `projects.add`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Added {
+    pub project: Project,
+    pub worktrees: Vec<Worktree>,
+    pub user: Option<String>,
+}
+
+/// A followed project's worktrees, as they are now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Followed {
+    pub project: PathBuf,
+    pub worktrees: Vec<Worktree>,
+    pub user: Option<String>,
+}
+
+/// `branches.list`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bases {
+    /// Local and remote-tracking branches, most recently committed to first.
+    pub branches: Vec<Ref>,
+    /// The branch new worktrees start from unless another is picked.
+    pub default: Option<Ref>,
+    /// What new branches go under, if anything.
+    pub prefix: Option<String>,
+}
+
+/// `worktrees.create`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Created {
+    pub worktree: Worktree,
+}
+
+/// What removing a worktree would lose for good, as git said when it was asked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loss {
+    /// What the worktree has checked out, read from the worktree itself.
+    pub head: Head,
+    /// The commit checked out.
+    pub tip: String,
+    /// Files with uncommitted changes, untracked files included.
+    pub changes: Vec<String>,
+    /// Ignored files and folders, which go with the worktree's folder.
+    pub ignored: Vec<String>,
+    /// Commits that no branch, remote branch or tag holds once the worktree is gone and, when it
+    /// has one, its branch deleted. For a detached worktree they go with the worktree.
+    pub unmerged: usize,
+    /// Whether the branch was made along with its worktree, rather than checked out into it.
+    pub made_here: bool,
+}
+
+/// A terminal of the host's that runs in a worktree, which removing the worktree stops.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Terminal {
+    /// What it's called among its worktree's terminals.
+    pub name: String,
+    /// What its program is doing, as the terminal daemon tells, and what that came from: "prompt",
+    /// "command running".
+    pub status: Status,
+    pub reason: String,
+    /// The provider whose CLI it runs as a chat, when it runs one.
+    pub chat: Option<String>,
+}
+
+/// `worktrees.inspect`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inspected {
+    pub loss: Loss,
+    /// Its terminals, by name: none when the host runs no terminal daemon.
+    pub terminals: Vec<Terminal>,
+}
+
+/// `worktrees.remove`'s answer: the worktree is gone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    /// Why its branch stayed, when it was to go with it and couldn't.
+    pub branch_kept: Option<String>,
+}
+
+/// `host.facts`'s answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Facts {
+    /// The user's home folder.
+    pub home: PathBuf,
+    /// The user's shell: `$SHELL`, else the system's user database's.
+    pub shell: PathBuf,
+    /// The folder Koyo keeps its data in, its daemons' folders among it.
+    pub data_dir: PathBuf,
+    /// The folder new worktrees go in, each project's in a folder of its own.
+    pub worktrees_dir: PathBuf,
+    /// Whether the host was told that folder (`host.setWorktreesDir`); it's the host's default
+    /// otherwise.
+    pub worktrees_dir_chosen: bool,
+    /// Whether the host's daemons run as background jobs of a Mac with nobody logged in at its
+    /// screen, as an enrolment over SSH leaves them then: after a restart the host is offline
+    /// until someone logs in to it over SSH (`docs/remote.md` 8.5). A host that doesn't say,
+    /// one of a build before it was said, doesn't.
+    #[serde(default)]
+    pub waits_for_login: bool,
+}

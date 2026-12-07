@@ -192,10 +192,14 @@ fn pins_of(shell: &Entity<Shell>, cx: &TestAppContext) -> Pins {
     })
 }
 
-/// A window opened again on the file at `window`, as the next launch opens one: its shell.
+/// A window opened again on the file at `window`, as the next launch opens one, its projects'
+/// worktrees as their host lists them: its shell.
 pub(super) fn relaunched(window: &Path, cx: &mut TestAppContext) -> Entity<Shell> {
     let (_, shell) = shell_window(cx);
     shell.update(cx, |shell, cx| {
+        for project in shell.workspace.local_paths() {
+            shell.show_worktrees(&project, crate::projects::read_worktrees(&project), cx);
+        }
         shell.keep_window_at(window);
         shell.restore_pages(cx);
         shell.follow_space_pages(cx);

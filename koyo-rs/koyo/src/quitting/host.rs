@@ -1,32 +1,30 @@
 //! The agent host as quitting and a restart into an update reach it, and the chats at work on
-//! it, which stopping it ends.
-
-use std::sync::Arc;
+//! it, which stopping it ends: this machine's alone, as another machine's is its Koyo's.
 
 use gpui_kit::App;
-use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::{ClientError, host_dir, request_if_running, stop_host};
-use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
+use koyo_agent::own::OwnHost;
+use koyo_agent::protocol::methods::{ClientKind, Empty, HelloParams, ThreadsWatch};
 use koyo_daemon::DaemonDir;
 
 use crate::model::titles_at_work;
 use crate::settings;
 
-/// The agent host the app's chats run in: reached through the app's own client, which starts
-/// it no more once it's stopped, or, with none, in the app's data folder.
+/// This machine's agent host: the window's chats' own, which starts it no more once it's
+/// stopped, or, with none, the one in the app's data folder.
 pub(crate) enum AgentHost {
-    Client(Arc<AgentClient>),
+    Own(OwnHost),
     Folder(DaemonDir),
 }
 
 impl AgentHost {
-    /// The app's: through the window's chats' client, else in the data folder. None in a test
-    /// whose chats have no stand-in host, as the person's chats aren't a test's.
+    /// The app's: the window's chats' own, else in the data folder. None in a test whose chats
+    /// have no stand-in host, as the person's chats aren't a test's.
     pub(super) fn find(cx: &App) -> Option<AgentHost> {
-        let client = crate::control::main_shell(cx)
-            .and_then(|(_, shell)| shell.read(cx).chats().read(cx).client());
-        if let Some(client) = client {
-            return Some(AgentHost::Client(client));
+        let own = crate::control::main_shell(cx)
+            .and_then(|(_, shell)| shell.read(cx).chats().read(cx).own_host(cx).cloned());
+        if let Some(own) = own {
+            return Some(AgentHost::Own(own));
         }
         let data = settings::data_dir().filter(|_| !cfg!(test))?;
         Some(AgentHost::Folder(host_dir(&data)))
@@ -35,17 +33,17 @@ impl AgentHost {
     /// Where it listens.
     pub(super) fn dir(&self) -> &DaemonDir {
         match self {
-            AgentHost::Client(client) => client.dir(),
+            AgentHost::Own(own) => own.dir(),
             AgentHost::Folder(dir) => dir,
         }
     }
 
     /// Stops it, which stops each chat's turn and ends what it runs in the background; the
-    /// app's own client starts it no more. Blocks.
+    /// window's chats start it no more. Blocks.
     pub(super) fn stop_for_good(&self) -> Result<(), ClientError> {
         match self {
-            AgentHost::Client(client) => client.stop_for_good(),
-            AgentHost::Folder(dir) => stop_host(dir),
+            AgentHost::Own(own) => own.stop_for_good(),
+            AgentHost::Folder(dir) => stop_host(dir, &hello()),
         }
     }
 }
@@ -53,11 +51,16 @@ impl AgentHost {
 /// The titles of the chats at work on the host in `dir`, asked of one that runs there,
 /// starting none.
 pub(super) fn at_work(dir: &DaemonDir) -> Vec<String> {
-    match request_if_running::<ThreadsWatch>(dir, &Empty {}) {
+    match request_if_running::<ThreadsWatch>(dir, &hello(), &Empty {}) {
         Ok(summaries) => titles_at_work(&summaries.unwrap_or_default()),
         Err(error) => {
             log::warn!("couldn't list the chats at work before quitting: {error}");
             Vec::new()
         }
     }
+}
+
+/// What the app says as it meets the host: the app, of its own release.
+pub(super) fn hello() -> HelloParams {
+    HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"))
 }

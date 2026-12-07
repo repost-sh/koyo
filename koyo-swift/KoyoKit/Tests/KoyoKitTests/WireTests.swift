@@ -1,0 +1,170 @@
+import Foundation
+import Testing
+@testable import KoyoKit
+
+/// The Swift mirror of the core's values reads what the core writes and writes what it reads.
+struct WireTests {
+    private let host = DeviceKey(hex: String(repeating: "07", count: 32))
+
+    @Test func everyRequestIsWrittenAsTheCoreWritesIt() throws {
+        let project = "/Users/me/koyo"
+        let grid = Grid(cols: 80, rows: 24, cellWidthPx: 9, cellHeightPx: 18)
+        let respond = { (response: AgentResponse) in
+            PhoneRequest.respond(host: host, respond: .init(threadId: "thread-1", requestId: "request-1", response: response))
+        }
+        let acts: [TerminalAct] = [
+            .attach(grid), .type("ls\n"), .key("ctrl+c"), .paste("pasted"), .resize(grid), .detach, .close(force: true),
+        ]
+        let ours: [PhoneRequest] = [
+            .join(code: "KOYO:100.101.102.103:6278/48219937"),
+            .remove(device: DeviceKey(hex: String(repeating: "08", count: 32))),
+            .projects(host: host),
+            .follow(host: host, project: project),
+            .threads(host: host),
+            .createThread(host: host, cwd: project),
+            .openThread(host: host, thread: "thread-1"),
+            .leaveThread(host: host, thread: "thread-1"),
+            .closeThread(host: host, thread: "thread-1"),
+            .send(host: host, thread: "thread-1", text: "Look at this", files: [
+                FileToSend(path: "/tmp/photo.jpg", name: "photo.jpg", mime: "image/jpeg"),
+            ]),
+            .stop(host: host, thread: "thread-1"),
+            respond(.approval(.allowSession, message: nil)),
+            respond(.approval(.deny, message: "Not that one")),
+            respond(.question(answers: ["q1": ["Yes"]])),
+            respond(.plan(.implement)),
+            .terminals(host: host, worktree: project),
+            .terminals(host: host, worktree: nil),
+            .openTerminal(host: host, worktree: project),
+        ] + acts.map { .terminal(host: host, terminal: "term_1", act: $0) }
+        let theirs = try #require(try Fixtures.json("requests.json") as? [NSObject])
+        #expect(ours.count == theirs.count)
+        for (request, written) in zip(ours, theirs) {
+            let mine = try JSONSerialization.jsonObject(with: JSONEncoder.wire.encode(request))
+            #expect((mine as? NSObject) == written, "\(request) is written otherwise")
+        }
+    }
+
+    @Test func theStatesThePhoneGoesThroughRead() throws {
+        #expect(try Fixtures.decode(Update.self, "state-alone.json") == .state(.alone))
+        #expect(try Fixtures.decode(Update.self, "state-removed.json") == .state(.removed))
+        guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-member.json") else {
+            Issue.record("a member's state didn't read as one")
+            return
+        }
+        let host = try #require(devices.first { $0.state == .connected })
+        #expect(host.name == "koyo-macbook")
+        #expect(host.address?.hasPrefix("127.0.0.1:") == true)
+        #expect(devices.contains { $0.state == .thisDevice && $0.address == nil })
+    }
+
+    @Test func aHostLostIsReconnectingThenOffline() throws {
+        for (name, stands) in [("state-reconnecting.json", DeviceState.reconnecting), ("state-offline.json", .offline)] {
+            guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, name) else {
+                Issue.record("\(name) isn't a member's state")
+                continue
+            }
+            #expect(devices.first { $0.name == "koyo-macbook" }?.state == stands)
+        }
+    }
+
+    @Test func everyDeviceStateAndServiceStateReads() throws {
+        guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-every.json") else {
+            Issue.record("the pool of every state didn't read")
+            return
+        }
+        #expect(devices.map(\.state) == [
+            .thisDevice, .connected, .offline,
+            .behind(.thatDevice(needs: "1.9.0")), .behind(.thisDevice(needs: "2.0.0")), .notAHost,
+            .reconnecting, .setUpAgain,
+        ])
+        #expect(devices[1].services == [
+            .terminals: .online, .chats: .offline, .workspace: .behind(needs: "1.9.0"),
+        ])
+    }
+
+    @Test func everyAnswerReads() throws {
+        func answer(_ name: String) throws -> Answer {
+            try Fixtures.decode(Outcome.self, name).result.get()
+        }
+        for done in ["answer-done.json", "answer-stopped.json", "answer-left.json", "answer-closed.json", "answer-removed.json"] {
+            #expect(try answer(done) == .done, "\(done)")
+        }
+        guard case .threads(let closed) = try answer("answer-threads-closed.json") else {
+            Issue.record("the threads after closing one didn't read")
+            return
+        }
+        #expect(closed.map(\.tabOpen) == [false])
+        guard case .projects(let projects) = try answer("answer-projects.json"),
+              case .listing(let listing) = try answer("answer-listing.json"),
+              case .threads(let threads) = try answer("answer-threads.json"),
+              case .thread(let thread) = try answer("answer-thread.json"),
+              case .opened(let opened) = try answer("answer-opened.json"),
+              case .terminal(let terminal) = try answer("answer-terminal.json"),
+              case .terminals(let terminals) = try answer("answer-terminals.json") else {
+            Issue.record("an answer read as another")
+            return
+        }
+        #expect(projects.map(\.name) == ["koyo"])
+        #expect(listing.worktrees.map(\.head) == [.branch("main")])
+        #expect(threads.map(\.id) == [thread.id])
+        #expect(thread.tabOpen && opened.thread.tabOpen)
+        #expect(opened.id == thread.id && opened.rows.isEmpty)
+        #expect(terminals.map(\.record.handle) == [terminal.handle])
+        #expect(terminal.worktree?.path == projects.first?.path)
+    }
+
+    @Test func aChatsRowsNameItsItemsAndRuns() throws {
+        guard case .thread(_, let said) = try Fixtures.decode(Update.self, "update-thread-said.json"),
+              case .thread(_, let worked) = try Fixtures.decode(Update.self, "update-thread-work.json") else {
+            Issue.record("a chat's update didn't read")
+            return
+        }
+        guard case .answer(let item, _, true) = said.rows.last?.kind,
+              case .assistantText(let text) = said.items[item].body else {
+            Issue.record("the last row isn't the answer: \(said.rows)")
+            return
+        }
+        #expect(text == "You said: Is it on?")
+        let folds = worked.rows.filter { if case .fold = $0.kind { true } else { false } }
+        let fold = try #require(folds.first)
+        #expect(folds.count == 1)
+        #expect(fold.words.line?.hasPrefix("Worked") == true)
+        #expect(fold.words.lines.contains("Read src/lines.rs"))
+        #expect(said.rows.allSatisfy { $0.words.line == nil && $0.words.lines.isEmpty })
+        #expect(worked.items.contains { if case .tool = $0.body { true } else { false } })
+        #expect(worked.items.contains { if case .todos = $0.body { true } else { false } })
+        #expect(!worked.isWorking)
+    }
+
+    @Test func aFollowedProjectsNewWorktreeReads() throws {
+        guard case .worktrees(_, let followed) = try Fixtures.decode(Update.self, "update-worktrees.json") else {
+            Issue.record("the worktrees update didn't read")
+            return
+        }
+        #expect(followed.worktrees.map(\.head) == [.branch("main"), .branch("side")])
+        #expect(followed.worktrees.map(\.main) == [true, false])
+    }
+
+    @Test func everyErrorReads() throws {
+        let data = try Fixtures.data("errors.json")
+        let outcomes = try JSONDecoder().decode([Outcome].self, from: data)
+        let failures = outcomes.compactMap { outcome -> PhoneFailure? in
+            if case .failure(let failure) = outcome.result { return failure }
+            return nil
+        }
+        #expect(failures.count == outcomes.count)
+        #expect(failures.allSatisfy { !$0.says.isEmpty })
+        #expect(failures[2].says == "That code didn't work.")
+        let errors = failures.map(\.error)
+        guard case .code = errors[0] else { Issue.record("not a code: \(errors[0])"); return }
+        guard case .unreachable(let address, _) = errors[1] else { Issue.record("reached: \(errors[1])"); return }
+        #expect(address == "127.0.0.1:1")
+        #expect(errors[2] == .refused(.codeRefused))
+        #expect(errors.contains(.refused(.serviceDown(.chats, "the agent host isn't running"))))
+        #expect(errors.contains(.wire(.thatDevice(needs: "1.9.0"))))
+        #expect(errors.contains(.notAttached("term_not_attached")))
+        #expect(errors.contains(.noKey("no-such-key")))
+        #expect(errors.contains(.noAnswer))
+    }
+}

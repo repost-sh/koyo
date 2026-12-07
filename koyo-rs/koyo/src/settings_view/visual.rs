@@ -23,7 +23,7 @@ use koyo_agent::protocol::methods::ProviderStatus;
 use super::SettingsPage;
 use crate::files::Place;
 use crate::key_repeat::KeyRepeat;
-use crate::providers::{self, KnownProvider};
+use crate::providers::KnownProvider;
 use crate::test_support::{self, cli_said};
 use crate::settings::{self, CHAT_SIZES, Fonts, LARGEST_CHAT_SIZE};
 use crate::theme::{UseDarkTheme, UseLightTheme};
@@ -50,8 +50,18 @@ fn main() {
 - Two
 ";
 
+/// The check `word` asks for: these pages', or Remote access's
+/// (`super::remote_access::visual`).
+pub fn check(word: &str) -> Option<fn() -> ExitCode> {
+    match word {
+        "--visual-check-settings" => Some(run),
+        "--visual-check-remote-access" => Some(super::remote_access::visual::run),
+        _ => None,
+    }
+}
+
 /// Draws the pictures and says where they are, or why it couldn't.
-pub fn run() -> ExitCode {
+fn run() -> ExitCode {
     crate::visual::run(draw)
 }
 
@@ -244,7 +254,7 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| settings.fonts = Fonts::default());
-        providers::statuses_heard(statuses, cx);
+        test_support::agents_said(statuses, cx);
         shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::Chat), cx));
     });
     let mut saved = vec![drawn.save("chat-page-closed.png")?];

@@ -20,7 +20,8 @@ use std::time::Duration;
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
     AttachMode, ClientKind, Connection, DaemonCommand, EventKind, Handle, Hello, IfExists, Message,
-    OpenRequest, RequestBody, ResponseBody, Selector, Size, TermDir,
+    Naming, OpenRequest, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector, Size,
+    TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -43,12 +44,8 @@ fn run(args: &[String]) -> Result<(), Failure> {
     };
     let dir = TermDir::from_env().ok_or("no data folder: set KOYO_DATA_DIR")?;
     let (inbox, received) = koyo_term_control::client::inbox();
-    let (connection, _welcome) = Connection::connect_or_start(
-        &dir,
-        &DaemonCommand::binary(daemon_binary()?),
-        &hello(),
-        inbox,
-    )?;
+    let daemon = OwnDaemon::new(dir, DaemonCommand::binary(daemon_binary()?));
+    let (connection, _welcome) = Connection::over(daemon.connect()?, &hello(), inbox)?;
     match command.as_str() {
         "list" => list(&connection, rest),
         "open" => open(&connection, &received, rest),
@@ -145,16 +142,18 @@ fn open(
         None => (&args[1..], Vec::new()),
     };
     let request = OpenRequest {
-        worktree: option(options, "--worktree").map(|text| Selector::parse(text)),
-        name: name.clone(),
-        command,
-        cwd: option(options, "--cwd").map(PathBuf::from),
+        place: Place::Worktree {
+            selector: option(options, "--worktree")
+                .map_or(Selector::Current, |text| Selector::parse(text)),
+            cwd: option(options, "--cwd").map(PathBuf::from),
+        },
+        name: Naming::Exactly(name.clone()),
+        program: Program::argv(command),
         env: BTreeMap::new(),
         size: Some(window_size().unwrap_or_default()),
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: options.iter().any(|arg| arg == "--respawn"),
-        chat: None,
     };
     let ResponseBody::Opened { terminal, existed } =
         connection.request(RequestBody::Open(request))?

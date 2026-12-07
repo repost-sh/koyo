@@ -2,7 +2,7 @@ use crate::shipped::{Code, Kind, Token};
 
 use super::names::Names;
 
-/// The functions of `koyo/src/blocking.rs` that lend a `Blocking` to the closure handed them.
+/// The functions of a crate's `blocking.rs` that lend a `Blocking` to the closure handed them.
 const MAKERS: [&str; 5] = ["spawn", "thread", "on_quit", "at_launch", "in_test"];
 
 /// The types a probe's receiver may be when it asks the file system: a path, what holds one,
@@ -29,6 +29,29 @@ pub enum Standing {
     Debt,
     /// `blocking::at_launch` outside the crate root, which no debt allows.
     Launch,
+    /// `Blocking::lent` outside the crate's `blocking.rs`, which no debt allows.
+    Forged,
+}
+
+/// Where a file sits in its crate, for the two calls only one file of a crate may make.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// The crate root, which may launch: `blocking::at_launch`.
+    Root,
+    /// The crate's `blocking.rs`, which builds its makers on `Blocking::lent`.
+    Lender,
+    Other,
+}
+
+impl Place {
+    /// The place of the file that is the module `module`, `[]` for the crate root.
+    pub fn of(module: &[String]) -> Self {
+        match module {
+            [] => Self::Root,
+            [only] if only == "blocking" => Self::Lender,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// What a method's receiver must evidently be for a call to block.
@@ -66,9 +89,10 @@ const METHODS: [(&str, Receiver, bool); 14] = [
 /// `std::os::unix::fs` or `std::os::unix::net`, or to `std::process::Command`, however the
 /// file's `use` items name it, and a `pub use` of one; a `Path` probe, a child's wait, or an
 /// executor's sync wait, called as a method or named by its path; `std::thread::park` and
-/// `park_timeout`; and, unless `may_launch`, `blocking::at_launch`. Each with whether the code
-/// around it may block.
-pub fn of(code: &Code<'_>, may_launch: bool) -> Vec<Call> {
+/// `park_timeout`; `blocking::at_launch` outside the crate root; and `Blocking::lent` outside
+/// the crate's `blocking.rs`. Each with whether the code around it may block, the file at
+/// `place` in its crate.
+pub fn of(code: &Code<'_>, place: Place) -> Vec<Call> {
     let names = Names::of(&code.tokens);
     let lent = lent(code, &names);
     let tokens = &code.tokens;
@@ -104,8 +128,12 @@ pub fn of(code: &Code<'_>, may_launch: bool) -> Vec<Call> {
         let (segments, end) = path_at(tokens, index);
         let path = names.resolve(&segments);
         if is_launch(&path) {
-            if !may_launch {
+            if place != Place::Root {
                 found.push(call(token, path.join("::"), Standing::Launch));
+            }
+        } else if is_lent(&path) {
+            if place != Place::Lender {
+                found.push(call(token, path.join("::"), Standing::Forged));
             }
         } else if blocks(&path) {
             found.push(call(token, path.join("::"), standing(token)));
@@ -166,6 +194,16 @@ fn is_launch(path: &[String]) -> bool {
             .collect::<Vec<_>>()
             .as_slice(),
         [.., "blocking", "at_launch"]
+    )
+}
+
+fn is_lent(path: &[String]) -> bool {
+    matches!(
+        path.iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice(),
+        [.., "Blocking", "lent"]
     )
 }
 

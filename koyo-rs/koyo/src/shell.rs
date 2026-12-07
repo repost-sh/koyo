@@ -3,6 +3,7 @@
 //! holds the sidebar, and the islands the tab shown: a checkout's, a pinned or a loose page's, or
 //! the Settings tab's pages (`settings_tab`).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::component::Theme;
@@ -10,7 +11,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Pixels, Point, Render, ScrollHandle,
-    Styled, Subscription, Window, div, px,
+    Styled, Subscription, Task, Window, div, px,
 };
 
 use crate::bottom::StatusBar;
@@ -19,6 +20,7 @@ use crate::files::Locations;
 use crate::language::ServersListed;
 use crate::model::{Front, Pane, PaneKind, SettingsTab, Tab, Workspace};
 use crate::navigation::{OpenSettings, SettingsPage};
+use crate::place::HostId;
 use crate::right_panel::RightPanel;
 use crate::settings;
 use crate::settings_view::{self, PageList};
@@ -27,6 +29,7 @@ use crate::theme::card::island;
 use crate::{backdrop, bottom, chat_backdrop, gradient, keyboard, theme};
 
 mod actions;
+pub(crate) mod add_project;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
@@ -79,7 +82,7 @@ use elements::drag_area;
 use sidebar::{SidebarFrame, slide_out};
 pub use elements::{
     NEW_PAGE, action_button, add_project_row, ellipsized, glass, icon, icon_button,
-    new_page_button, new_tab_button, project_error, resize_handle, row, row_shape,
+    new_page_button, noted, new_tab_button, project_error, resize_handle, row, row_shape,
     section_label, selectable, solid, tab_close_button,
 };
 pub use kept::{KeptWindow, reopen};
@@ -151,7 +154,9 @@ pub struct Shell {
     pub locations: Option<Entity<Locations>>,
     /// What the walks that let go of what's gone went by when they last ran (`gone`).
     let_go_at: gone::Keys,
-    _subscriptions: [Subscription; 13],
+    /// Each host's projects as the window follows them (`projects/listing.rs`).
+    pub(crate) projects_followed: HashMap<HostId, Task<()>>,
+    _subscriptions: [Subscription; 15],
 }
 
 impl Shell {
@@ -176,11 +181,10 @@ impl Shell {
                     chat_backdrop::look_again(cx);
                 }
             }),
-            cx.observe_window_activation(window, |this, window, cx| {
+            cx.observe_window_activation(window, |_, window, cx| {
                 keyboard::follow_focus(window, cx);
                 keyboard::key_state(window);
                 if window.is_window_active() {
-                    this.reload_projects(cx);
                     crate::accounts::window_activated(cx);
                 }
             }),
@@ -201,6 +205,7 @@ impl Shell {
             cx.on_focus_in(&focus, window, |_, window, cx| keyboard::follow_focus(window, cx)),
             settings::observe_in(window, cx, Self::settings_changed),
             cx.observe_global::<Theme>(|this, cx| this.terminals.tell_theme(cx)),
+            cx.observe_global::<crate::hosts::Hosts>(Self::follow_hosts),
             crate::browser::profiles::on_change(cx, |this, cx| {
                 if this.shows(SettingsPage::Browser) {
                     cx.notify();
@@ -211,10 +216,11 @@ impl Shell {
                 cx.notify();
             }),
             cx.subscribe(&downloads, |_, _, _: &crate::browser::CameOrWent, cx| cx.notify()),
+            crate::workspace_service::observe(cx),
         ];
         Self::guard_closing(window, cx);
         let mut shell = Shell {
-            workspace: Workspace::new(&settings::get(cx).projects),
+            workspace: Workspace::new(crate::workspace_service::heard(cx).projects()),
             settings_pages,
             sidebar_open: settings::get(cx).sidebar_open_on_launch,
             sidebar_dragged: None,
@@ -241,12 +247,13 @@ impl Shell {
             pinned_hand: Rc::default(),
             locations: None,
             let_go_at: gone::Keys::default(),
+            projects_followed: HashMap::new(),
             _subscriptions,
         };
+        shell.follow_hosts(cx);
         shell.restore_pages(cx);
         shell.show_space(settings::get(cx).space, cx);
-        shell.reload_projects(cx);
-        shell.terminals.tell_theme(cx);
+        shell.follow_projects(cx);
         shell.tell_sidebar_top(cx);
         shell
     }

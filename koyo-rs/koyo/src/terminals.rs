@@ -1,37 +1,38 @@
-//! The terminals the tabs show, and only tabs (`docs/terminals.md` 7.1): the app's one
-//! client of the daemon, which runs inside this executable as `koyo termd`, and a view
-//! per terminal tab, made the first time the tab is drawn so a tab never looked at never
-//! attaches. Closing a tab ends its terminal; quitting the app can leave terminals running,
-//! and they come back as tabs when it opens again.
+//! The terminals the tabs show, and only tabs (`docs/terminals.md` 7.1): the app's client of
+//! each host's daemon, as the hosts registry gives it (`crate::hosts`), this machine's being the
+//! one this install runs as `koyo termd`, and a view per terminal tab, made the first time the tab
+//! is drawn so a tab never looked at never attaches. A tab names its host: the same handle on two
+//! hosts is two terminals (`docs/remote.md` 6.1). Closing a tab ends its terminal; quitting the
+//! app can leave terminals running, and they come back as tabs when it opens again.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Rgba, Styled as _, Subscription, Task, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Styled as _, Subscription, Window, div,
 };
-use koyo_term::{LinkTarget, Look, Source, TermClient, TerminalEvent, TerminalView};
+use koyo_host::daemons::Daemon;
+use koyo_term::{LinkTarget, Look, OwnTerminals, Source, TerminalEvent, TerminalView};
 use koyo_term_control::{
-    CliChat, DaemonCommand, Handle, IfExists, OpenRequest, Selector, TermDir, Theme,
+    CliChat, Handle, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, TermDir,
 };
 
 use crate::cli_chat;
-use crate::providers;
+use crate::place::HostId;
 use crate::settings;
 use crate::shell::Shell;
 use crate::theme::{self, Palette};
 
 mod beside;
 mod chat;
+mod follow;
 mod gone;
 mod header;
 mod open;
 mod panel;
+mod replace;
 mod responsive;
 mod restore;
 mod sight;
@@ -47,39 +48,38 @@ pub(crate) use stop::close_all;
 
 #[derive(Default)]
 pub struct Terminals {
-    client: Option<Arc<TermClient>>,
     next: u64,
-    /// What each terminal tab shows, until its view is made.
-    sources: HashMap<u64, Source>,
+    /// What each terminal tab shows, and on which host, until its view is made.
+    sources: HashMap<u64, Shown>,
     views: HashMap<u64, Made>,
-    /// Checkouts whose running terminals were looked for, so they're restored once.
-    restored: HashSet<PathBuf>,
-    /// The tabs the window brought back that the daemon hasn't yet said still run
+    /// The tabs whose terminals a list given on their host's open connection has yet to say
+    /// still run: those the window brought back, and a host's whose connection ended
     /// (`restore.rs`).
     unconfirmed: HashSet<u64>,
-    /// What the daemon says of every terminal, and the task that keeps it current.
-    states: states::States,
-    watching: Option<Task<()>>,
+    /// Each host's terminals as its daemon says them, and how the window follows them
+    /// (`follow.rs`).
+    by_host: HashMap<HostId, follow::OfHost>,
     /// The activity panels shown, by terminal tab, and their share of the pane once dragged.
     panels: HashMap<u64, Entity<panel::ActivityPanel>>,
     panel_share: Option<f32>,
-    /// The theme's send to the daemon, waiting for the theme to settle.
-    theme_send: Option<Task<()>>,
     /// What to type into a terminal once the daemon says it's at its prompt, by its tab.
     typing: HashMap<u64, String>,
-    /// The chats' terminals being closed in the daemon, until it says each is gone
-    /// (`chat.rs`).
-    ending: HashSet<Handle>,
     /// What a chat was asked as it was opened, by its terminal, until the host that starts
     /// its CLI has heard it (`chat.rs`).
     asked: HashMap<u64, chat::FirstMessage>,
 }
 
-/// How long the theme stays the same before the daemon is told it.
-const THEME_DELAY: Duration = Duration::from_millis(150);
+/// What a terminal tab shows, and the host it's on.
+#[derive(Clone)]
+struct Shown {
+    host: HostId,
+    source: Source,
+}
 
 /// A terminal tab's view once it's made, and responsive mode round it, made with it.
 struct Made {
+    /// The host whose daemon the view is a client of.
+    host: HostId,
     view: Entity<TerminalView>,
     responsive: Entity<responsive::ResponsiveTerminal>,
     /// The look the view was last given, compared here and not in the view: the shell is
@@ -94,28 +94,25 @@ struct Made {
     _events: Subscription,
 }
 
-/// A client of the terminal daemon: the daemon is this executable run as `koyo termd`,
-/// started when none runs and a request needs it. Tests start no daemon and read none, as
-/// the user's terminals aren't theirs.
-pub(crate) fn daemon_client() -> Option<Arc<TermClient>> {
-    let dir = term_dir().filter(|_| !cfg!(test))?;
-    Some(TermClient::new(dir, daemon_command()))
+/// This machine's terminals, which the hosts registry keeps (`crate::hosts`): the daemon in the
+/// app's data folder, started when none runs and a request needs it, and its client. Tests start
+/// no daemon and read none, as the user's terminals aren't theirs.
+pub(crate) fn own_terminals() -> Option<OwnTerminals> {
+    let data = settings::data_dir().filter(|_| !cfg!(test))?;
+    let daemon = own_daemon(&data)
+        .inspect_err(|error| log::error!("no terminal daemon for the terminals: {error}"))
+        .ok()?;
+    Some(OwnTerminals::new(daemon, env!("CARGO_PKG_VERSION")))
 }
 
-/// The terminal daemon's folder in the app's data folder.
-pub(crate) fn term_dir() -> Option<TermDir> {
-    settings::data_dir().map(|data| TermDir::at(data.join("term")))
-}
-
-/// The terminal daemon as this executable runs it: `koyo termd`.
-pub(crate) fn daemon_command() -> DaemonCommand {
-    DaemonCommand {
-        program: std::env::current_exe().unwrap_or_else(|error| {
-            log::error!("can't find this executable to run the terminal daemon: {error}");
-            "koyo".into()
-        }),
-        args: vec!["termd".into()],
-    }
+/// The terminal daemon of the data folder `data`, as this install runs it
+/// (`koyo_host::daemons`), started when none runs.
+pub(crate) fn own_daemon(data: &Path) -> std::io::Result<OwnDaemon> {
+    let daemon = Daemon::terminal(data)?;
+    Ok(OwnDaemon::new(
+        TermDir::at(daemon.dir().root()),
+        daemon.command(),
+    ))
 }
 
 /// Binds the terminals' keys; call once when the app starts.
@@ -124,40 +121,10 @@ pub fn init(cx: &mut App) {
 }
 
 impl Terminals {
-    /// The daemon tells of `record`, as it does of a terminal that opened.
+    /// This machine's daemon tells of `record`, as it does of a terminal that opened.
     #[cfg(test)]
     pub(crate) fn heard_of(&mut self, record: &koyo_term_control::TerminalRecord) {
-        self.states.upsert(record);
-    }
-
-    /// The daemon's client, made on first use: the daemon is this executable run as
-    /// `koyo termd`, started when none runs.
-    pub(crate) fn client(&mut self) -> Option<Arc<TermClient>> {
-        if self.client.is_none() {
-            self.client = daemon_client();
-        }
-        self.client.clone()
-    }
-
-    /// Has the daemon tell every terminal's program the app's theme when it changed: once it
-    /// settles, as dragging in the theme picker changes it at every frame.
-    pub fn tell_theme(&mut self, cx: &App) {
-        let Some(client) = self.client() else {
-            return;
-        };
-        let look = look(theme::palette(cx));
-        let theme = Theme {
-            foreground: look.foreground.into(),
-            background: look.background.into(),
-            dark: cx.theme().mode.is_dark(),
-        };
-        if client.keep_theme(theme) {
-            let settled = cx.background_executor().timer(THEME_DELAY);
-            self.theme_send = Some(cx.background_executor().spawn(async move {
-                settled.await;
-                client.send_theme(theme);
-            }));
-        }
+        self.of_mut(HostId::This).states.upsert(record);
     }
 
     /// The terminal tab `id` shows, once it's known.
@@ -165,17 +132,38 @@ impl Terminals {
         self.kept(id).map(|(handle, _)| handle)
     }
 
-    /// The tab that shows terminal `handle`, if one does.
-    fn tab_of(&self, handle: &Handle) -> Option<u64> {
-        (self.sources.iter()).find_map(|(id, source)| match source {
-            Source::Existing { handle: shown, .. } if shown == handle => Some(*id),
+    /// The host of terminal tab `id`.
+    fn host_of(&self, id: u64) -> Option<HostId> {
+        self.sources.get(&id).map(|shown| shown.host)
+    }
+
+    /// The host of terminal tab `id`, once it's known what it shows.
+    pub(crate) fn host_of_tab(&self, id: u64) -> Option<HostId> {
+        self.host_of(id)
+    }
+
+    /// What terminal tab `id` shows, once it's known: the terminal by its host and its handle.
+    fn terminal_of(&self, id: u64) -> Option<(HostId, &Handle)> {
+        let shown = self.sources.get(&id)?;
+        match &shown.source {
+            Source::Existing { handle, .. } => Some((shown.host, handle)),
+            Source::Open(_) => None,
+        }
+    }
+
+    /// The tab that shows terminal `handle` of `host`, if one does.
+    fn tab_of(&self, host: HostId, handle: &Handle) -> Option<u64> {
+        (self.sources.iter()).find_map(|(id, shown)| match &shown.source {
+            Source::Existing { handle: showing, .. } if shown.host == host && showing == handle => {
+                Some(*id)
+            }
             _ => None,
         })
     }
 
-    fn add(&mut self, source: Source) -> u64 {
+    fn add(&mut self, host: HostId, source: Source) -> u64 {
         self.next += 1;
-        self.sources.insert(self.next, source);
+        self.sources.insert(self.next, Shown { host, source });
         self.next
     }
 
@@ -197,65 +185,16 @@ pub fn waiting_badge(count: usize, p: Palette) -> gpui_kit::Div {
         .child(count.to_string())
 }
 
-/// How terminals look in the theme `p`.
-pub fn look(p: Palette) -> Look {
-    Look {
-        font: gpui_kit::font(p.mono),
-        font_size: px(13.),
-        line_height: 1.2,
-        padding: px(8.),
-        foreground: rgb(p.text),
-        background: rgb(p.card),
-        cursor: p.text,
-        selection: p.accent.opacity(0.3),
-    }
-}
-
-fn rgb(colour: Hsla) -> koyo_term_engine::Rgb {
-    let Rgba { r, g, b, .. } = colour.into();
-    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-    koyo_term_engine::Rgb {
-        r: byte(r),
-        g: byte(g),
-        b: byte(b),
-    }
-}
-
-/// A shell's name in `worktree`, the next free one among `taken`: `zsh`, `zsh-2`, ...
-fn free_name(base: &str, taken: &BTreeSet<String>) -> String {
-    if !taken.contains(base) {
-        return base.to_owned();
-    }
-    (2..=taken.len() + 1)
-        .map(|n| format!("{base}-{n}"))
-        .find(|name| !taken.contains(name))
-        .unwrap_or_else(|| base.to_owned())
-}
-
-fn shell_name() -> String {
-    std::env::var("SHELL")
-        .ok()
-        .and_then(|shell| {
-            Path::new(&shell)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-        })
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| "zsh".into())
-}
-
+/// What opens the person's shell called `name` in the checkout at `worktree`, or runs it again
+/// when it ended: the host's login shell.
 fn open_request(worktree: &Path, name: String) -> OpenRequest {
     OpenRequest {
-        worktree: Some(Selector::Path(worktree.to_path_buf())),
-        name,
-        command: Vec::new(),
-        cwd: None,
-        env: BTreeMap::new(),
-        size: None,
-        labels: BTreeSet::new(),
-        if_exists: IfExists::Attach,
         respawn: true,
-        chat: None,
+        ..OpenRequest::new(
+            Place::worktree(Selector::Path(worktree.to_path_buf())),
+            Naming::Exactly(name),
+            Program::Shell,
+        )
     }
 }
 
@@ -267,7 +206,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<TerminalView>> {
-        let look = look(theme::palette(cx));
+        let look = theme::terminal::look(theme::palette(cx));
         if let Some(made) = self.terminals.views.get_mut(&id) {
             if made.look != look {
                 made.look = look.clone();
@@ -275,19 +214,20 @@ impl Shell {
             }
             return Some(made.view.clone());
         }
-        let source = if let Some(source) = self.terminals.sources.get(&id) {
-            source.clone()
+        let shown = if let Some(shown) = self.terminals.sources.get(&id) {
+            shown.clone()
         } else {
-            let source = self.chat_source(id, cx)?;
-            self.terminals.sources.insert(id, source.clone());
-            source
+            let shown = self.chat_source(id, cx)?;
+            self.terminals.sources.insert(id, shown.clone());
+            shown
         };
-        let client = self.terminals.client()?;
+        let client = self.terminals.client(&shown.host)?;
         let roots = (self.workspace.terminal_tabs())
             .find(|(_, tab)| *tab == id)
-            .map(|(worktree, _)| worktree.to_path_buf());
+            .and_then(|(unit, _)| unit.local())
+            .map(Path::to_path_buf);
         let view = cx.new(|cx| {
-            let mut view = TerminalView::new(client, source, look.clone(), window, cx);
+            let mut view = TerminalView::new(client, shown.source, look.clone(), window, cx);
             view.set_link_roots(roots.into_iter().collect());
             view
         });
@@ -296,6 +236,7 @@ impl Shell {
         });
         let responsive = cx.new(|cx| responsive::ResponsiveTerminal::new(id, view.clone(), cx));
         let made = Made {
+            host: shown.host,
             view: view.clone(),
             responsive,
             look,
@@ -304,6 +245,7 @@ impl Shell {
             _events: events,
         };
         self.terminals.views.insert(id, made);
+        self.terminals.tell_unreached(cx);
         Some(view)
     }
 
@@ -352,16 +294,18 @@ impl Shell {
         }
     }
 
-    /// The daemon's client the terminals use.
+    /// This machine's terminals: the client the terminals use, and the daemon.
     #[cfg(feature = "visual-check")]
-    pub fn terminal_client(&mut self) -> Option<Arc<TermClient>> {
-        self.terminals.client()
+    pub fn own_terminals(&self, cx: &App) -> Option<OwnTerminals> {
+        crate::hosts::Hosts::global(cx).own_terminals().cloned()
     }
 
-    /// Looks for the running terminals again, as the app does when it starts.
+    /// Looks for every host's running terminals again, as the app does when it starts.
     #[cfg(feature = "visual-check")]
     pub fn restore_terminals_again(&mut self, cx: &mut Context<Self>) {
-        self.terminals.restored.clear();
+        for of in self.terminals.by_host.values_mut() {
+            of.restored.clear();
+        }
         self.restore_terminals(cx);
     }
 
@@ -375,17 +319,18 @@ impl Shell {
         let title = match event {
             TerminalEvent::Title(title) if !title.is_empty() => title.clone(),
             TerminalEvent::Opened(record) => {
-                self.terminals.states.upsert(record);
+                let Some(host) = self.terminals.host_of(id) else {
+                    return;
+                };
+                self.terminals.of_mut(host).states.upsert(record);
                 let name = record.name.clone();
-                (self.terminals.sources).insert(
-                    id,
-                    Source::Existing {
-                        handle: record.handle.clone(),
-                        name: name.clone(),
-                    },
-                );
+                let source = Source::Existing {
+                    handle: record.handle.clone(),
+                    name: name.clone(),
+                };
+                self.terminals.sources.insert(id, Shown { host, source });
                 self.type_waiting(cx);
-                if self.terminals.draws_chat(&record.handle) {
+                if self.terminals.draws_chat(host, &record.handle) {
                     return;
                 }
                 name
@@ -394,10 +339,8 @@ impl Shell {
                 self.close_terminal_tab(id, cx);
                 return;
             }
-            TerminalEvent::DaemonReplaced => {
-                for made in self.terminals.views.values() {
-                    made.view.update(cx, TerminalView::try_again);
-                }
+            TerminalEvent::ReplaceDaemon => {
+                self.replace_daemon(cx);
                 return;
             }
             TerminalEvent::Responsive => {
@@ -417,11 +360,13 @@ impl Shell {
             TerminalEvent::Title(_)
             | TerminalEvent::Bell
             | TerminalEvent::Exited(_)
-            | TerminalEvent::PinRefused(..) => return,
+            | TerminalEvent::PinRefused(..)
+            | TerminalEvent::Behind(_) => return,
         };
+        let chats = self.chats().clone();
         let named = |chat: Option<&CliChat>| {
             let marked = chat
-                .and_then(|chat| providers::status(&chat.provider, cx)?.cli.as_ref())
+                .and_then(|chat| chats.read(cx).provider_status(&chat.provider, cx)?.cli.as_ref())
                 .is_some_and(|cli| cli.marks_title);
             let title = if marked { cli_chat::unmarked(&title) } else { &title };
             title.to_owned().into()
@@ -448,25 +393,3 @@ impl Shell {
 pub(crate) mod budget;
 #[cfg(test)]
 mod keys;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_count_up_past_the_taken_ones() {
-        let taken = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| (*name).to_owned())
-                .collect::<BTreeSet<_>>()
-        };
-        assert_eq!(free_name("zsh", &taken(&[])), "zsh");
-        assert_eq!(free_name("zsh", &taken(&["zsh"])), "zsh-2");
-        assert_eq!(
-            free_name("zsh", &taken(&["zsh", "zsh-2", "zsh-3"])),
-            "zsh-4"
-        );
-        assert_eq!(free_name("zsh", &taken(&["zsh-2"])), "zsh");
-    }
-}

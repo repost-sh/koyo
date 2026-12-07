@@ -1,23 +1,51 @@
 //! Deleting a worktree with a terminal running in it (`docs/terminals.md` 5.5): its dialog
-//! names the terminal, and confirming stops it in the daemon before git takes the folder.
+//! names the terminal, and confirming has the host stop it in the daemon before git takes the
+//! folder. The host's workspace service is the check's own, served in its process over a store
+//! of its own, listing the check's repository and asking the check's terminal daemon
+//! (`docs/remote.md` 7.2).
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
 
-use koyo_term_control::{IfExists, OpenRequest, RequestBody, ResponseBody, Selector};
+use koyo_term_control::{
+    Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector,
+};
+use koyo_workspace_control::{Client, OwnWorkspace, WorkspaceDir};
 
 use super::drive::{act, wait_until};
 use crate::delete_worktree::DeleteWorktreeDialog;
+use crate::hosts::Hosts;
 use crate::modal;
+use crate::place::{HostId, WorktreeId};
 use crate::projects::{DeleteWorktree, read_worktrees};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
+
+/// Has this machine's workspace service be one served in this process over a store in the
+/// check's folder, listing `repo` and asking the terminal daemon at `terminals`.
+fn serve_here(drawn: &mut Drawn, repo: &Path, terminals: &Path) -> Result<()> {
+    let dir = WorkspaceDir::at(checkout()?.join(super::OUT).join("workspace"));
+    let _ = std::fs::remove_dir_all(dir.root());
+    let release = env!("CARGO_PKG_VERSION");
+    let connect = koyo_workspaced::in_process(&dir, terminals.to_owned(), release)
+        .map_err(|error| format!("the check's workspace service didn't start: {error}"))?;
+    let client = Client::over(connect, release);
+    client.add_project(repo).map_err(|error| error.to_string())?;
+    let facts = client.facts().map_err(|error| error.to_string())?;
+    let own = OwnWorkspace::new(dir, || Command::new("/nonexistent/koyo-workspaced"));
+    drawn.cx.update(|cx| {
+        crate::workspace_service::told_facts(HostId::This, facts, cx);
+        cx.global_mut::<Hosts>().use_own_workspace(Some((own, Arc::new(client))));
+    });
+    Ok(())
+}
 
 pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let repo = (drawn
         .cx
-        .read(|cx| shell.read(cx).workspace.project().map(|p| p.path.clone())))
+        .read(|cx| shell.read(cx).workspace.project().map(|p| p.id.path.clone())))
     .ok_or("no project is selected")?;
     let made = repo.with_file_name("feat-gone");
     let _ = std::fs::remove_dir_all(&made);
@@ -29,32 +57,25 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let client = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
             shell.show_worktrees(&repo, read_worktrees(&repo), cx);
-            shell.terminal_client()
+            shell.own_terminals(cx)
         })
     });
-    let open = OpenRequest {
-        worktree: Some(Selector::Path(gone.clone())),
-        name: "server".into(),
-        command: ["/bin/sh", "-c", "echo serving; sleep 60"]
-            .map(str::to_owned)
-            .to_vec(),
-        cwd: None,
-        env: BTreeMap::new(),
-        size: None,
-        labels: BTreeSet::new(),
-        if_exists: IfExists::Attach,
-        respawn: false,
-        chat: None,
-    };
-    let client = client.ok_or("the app has no terminal client")?;
-    match client.request(RequestBody::Open(open)) {
+    let program = ["/bin/sh", "-c", "echo serving; sleep 60"].map(str::to_owned);
+    let open = OpenRequest::new(
+        Place::worktree(Selector::Path(gone.clone())),
+        Naming::Exactly("server".into()),
+        Program::argv(program.to_vec()),
+    );
+    let own = client.ok_or("the app has no terminal client")?;
+    serve_here(drawn, &repo, &own.daemon().dir().socket())?;
+    match own.client.request(RequestBody::Open(open)) {
         Ok(ResponseBody::Opened { .. }) => {}
         other => return Err(format!("opening a terminal in the worktree: {other:?}")),
     }
     wait_until(drawn, "the worktree's terminal known to the app", |drawn| {
         Ok(has_terminals(drawn, &gone))
     })?;
-    act(drawn, Box::new(DeleteWorktree(gone.clone())))?;
+    act(drawn, Box::new(DeleteWorktree(WorktreeId::here(&gone))))?;
     wait_until(drawn, "the delete dialog", |drawn| {
         Ok(drawn
             .cx
@@ -91,7 +112,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         worktree: None,
         status: None,
     };
-    let Ok(ResponseBody::Terminals { terminals }) = client.request(list) else {
+    let Ok(ResponseBody::Terminals { terminals }) = own.client.request(list) else {
         return Err("the daemon didn't list its terminals".into());
     };
     let left = (terminals.iter()).any(|summary| {
@@ -108,5 +129,5 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
 fn has_terminals(drawn: &mut Drawn, worktree: &Path) -> bool {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).has_terminals(worktree))
+    drawn.cx.read(|cx| shell.read(cx).has_terminals(&WorktreeId::here(worktree)))
 }

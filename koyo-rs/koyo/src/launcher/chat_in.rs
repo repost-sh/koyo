@@ -4,6 +4,7 @@
 //! settings as Settings > Chat keeps, the agent new chats are on and where its chats run.
 
 use gpui_kit::{App, Context};
+use koyo_agent::protocol::methods::ProviderStatus;
 
 use super::Kind;
 use super::view::Launcher;
@@ -43,7 +44,10 @@ impl Launcher {
     /// Has the new chat open in the place `by` steps on, from now on. Whether it did: not with
     /// another kind picked, or nowhere else to open one.
     pub(super) fn step_chat_in(&mut self, by: isize, cx: &mut Context<Self>) -> bool {
-        let place = (self.kind == Kind::Chat).then(|| next(by, cx));
+        let statuses = (self.shell.upgrade())
+            .map(|shell| shell.read(cx).provider_statuses(&self.here.place.worktree.host, cx))
+            .unwrap_or_default();
+        let place = (self.kind == Kind::Chat).then(|| next(by, &statuses, cx));
         let Some(place) = place.flatten() else {
             return false;
         };
@@ -63,13 +67,15 @@ impl Launcher {
 }
 
 /// The places a new chat can open, in the order the settings list the agents: each agent
-/// the host says is ready, and the person has on, in Koyo's chat view if it has one, then in
-/// its own CLI if its chats run in one. Nowhere before the host said how its providers stand.
-pub fn places(cx: &App) -> Vec<ChatIn> {
+/// the host says is ready in `statuses`, and the person has on, in Koyo's chat view if it has
+/// one, then in its own CLI if its chats run in one. Nowhere before the host said how its
+/// providers stand.
+pub fn places(statuses: &[ProviderStatus], cx: &App) -> Vec<ChatIn> {
     let gemini = settings::get(cx).gemini_enabled;
     let mut places = Vec::new();
     for provider in KnownProvider::ALL {
-        let offered = providers::status(provider.id(), cx)
+        let offered = (statuses.iter())
+            .find(|status| status.provider == provider.id())
             .filter(|status| providers::offered(status, gemini));
         let Some(status) = offered else {
             continue;
@@ -92,10 +98,11 @@ pub fn current(cx: &App) -> Option<ChatIn> {
     Some(ChatIn { provider, runs_in: settings.new_chats_run_in() })
 }
 
-/// The place `by` steps on from the one new chats open in, round the ends of the places there
-/// are; from one that isn't among them, the first. None while there's nowhere else.
-pub fn next(by: isize, cx: &App) -> Option<ChatIn> {
-    let places = places(cx);
+/// The place `by` steps on from the one new chats open in, round the ends of the places the
+/// host's `statuses` leave; from one that isn't among them, the first. None while there's
+/// nowhere else.
+pub fn next(by: isize, statuses: &[ProviderStatus], cx: &App) -> Option<ChatIn> {
+    let places = places(statuses, cx);
     let now = current(cx);
     let next = match places.iter().position(|place| Some(*place) == now) {
         Some(at) => places[around(at, by, places.len())],

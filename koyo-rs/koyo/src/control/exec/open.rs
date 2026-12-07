@@ -6,29 +6,24 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, AsyncApp, Context, Task, Window};
+use gpui_kit::{App, Context, Window};
 use koyo_app_control::ops::shared::{PaneKind, PaneSpec};
 use koyo_app_control::{ControlError, ErrorCode};
 use koyo_term_control::Handle;
-use koyo_term_control::terminal::{is_terminal_name, login_shell_line};
-use serde_json::Value;
+use koyo_term_control::terminal::is_terminal_name;
+use koyo_term_control::{Naming, Program};
 
 use super::super::{Caller, policy};
 use super::kept::Kept;
-use super::{Exec, browser};
+use super::browser;
 use crate::browser::BrowserView;
 use crate::browser::Responsive;
 use crate::browser::agent::{self, SetBy};
 use crate::browser::profiles::By;
 use crate::files::{At, Place};
 use crate::model::{self, Content, Pane, Tab};
+use crate::place::WorktreeId;
 use crate::shell::Shell;
-
-/// A pane opened: now, or once the terminal daemon has answered.
-pub(crate) enum Opened {
-    Now(Result<u64, ControlError>),
-    Later(Task<Result<u64, ControlError>>),
-}
 
 /// Selects the checkout at `(project, branch)` in the window and shows it: its folder.
 pub(crate) fn show_worktree(
@@ -87,18 +82,18 @@ pub(crate) fn open_on(
     (beside, shown): (bool, bool),
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Result<Opened, ControlError> {
+) -> Result<u64, ControlError> {
     check(spec)?;
     let mode = page_mode(caller, spec, window, cx)?;
     let panel = spec.kind == PaneKind::Changes || spec.file.is_some();
-    Ok(on_checkout(
+    on_checkout(
         shell,
         at,
         (shown, panel),
         window,
         cx,
         |shell, root, window, cx| open(shell, root, spec, mode, (beside, shown), window, cx),
-    ))
+    )
 }
 
 /// The responsive mode the page `spec` opens for `caller` starts in, in `window`: as its
@@ -167,24 +162,6 @@ pub(crate) fn open_agents_page(
     }
 }
 
-impl Opened {
-    /// The operation's answer: `then` given the pane, once it's open.
-    pub(crate) fn then(
-        self,
-        cx: &mut App,
-        then: impl FnOnce(u64, &mut App) -> Result<Value, ControlError> + 'static,
-    ) -> Exec {
-        match self {
-            Opened::Now(Ok(pane)) => Exec::Ready(then(pane, cx)),
-            Opened::Now(Err(error)) => Exec::Ready(Err(error)),
-            Opened::Later(opening) => Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
-                let pane = opening.await?;
-                cx.update(|cx| then(pane, cx))
-            })),
-        }
-    }
-}
-
 /// Refuses fields of `spec` its kind doesn't take.
 fn check(spec: &PaneSpec) -> Result<(), ControlError> {
     let terminal = spec.terminal.is_some() || spec.name.is_some() || spec.command.is_some();
@@ -237,65 +214,45 @@ fn open(
     (beside, shown): (bool, bool),
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Opened {
+) -> Result<u64, ControlError> {
     match spec.kind {
         PaneKind::Terminal => {
             if let Some(handle) = &spec.terminal {
-                return Opened::Now(
-                    shell
-                        .reveal_terminal(&Handle(handle.clone()), cx)
-                        .ok_or_else(|| {
-                            ControlError::new(
-                                ErrorCode::TerminalNotFound,
-                                format!(
-                                    "Koyo runs no terminal {handle}; terminal_list lists them."
-                                ),
-                            )
-                        }),
-                );
+                return shell
+                    .reveal_terminal(&Handle(handle.clone()), cx)
+                    .ok_or_else(|| {
+                        ControlError::new(
+                            ErrorCode::TerminalNotFound,
+                            format!("Koyo runs no terminal {handle}; terminal_list lists them."),
+                        )
+                    });
             }
-            let command = (spec.command.clone())
-                .map(login_shell_line)
-                .unwrap_or_default();
-            let opening = shell.open_terminal(
-                root.to_path_buf(),
-                spec.name.clone().into(),
-                command,
-                None,
-                shown,
-                cx,
+            let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
+            let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
+            let at = WorktreeId::here(root);
+            let opened = shell.open_terminal(&at, name, program, None, shown, cx);
+            let pane = opened.ok_or_else(|| {
+                ControlError::new(
+                    ErrorCode::Unsupported,
+                    "Koyo couldn't reach its terminal daemon to open a terminal.",
+                )
+            })?;
+            let terminal = (shell.workspace.find_pane(|found| found.id == pane)).and_then(
+                |((project, branch, _), _)| {
+                    let unit = &shell.workspace.projects[project].branches[branch];
+                    unit.pane(pane)?.terminal()
+                },
             );
-            Opened::Later(cx.spawn_in(window, async move |this, cx| {
-                let pane = opening.await.ok_or_else(|| {
-                    ControlError::new(
-                        ErrorCode::Unsupported,
-                        "Koyo couldn't reach its terminal daemon to open a terminal.",
-                    )
-                })?;
-                this.update_in(cx, |shell, window, cx| {
-                    let terminal = (shell.workspace.find_pane(|found| found.id == pane)).and_then(
-                        |((project, branch, _), _)| {
-                            let unit = &shell.workspace.projects[project].branches[branch];
-                            unit.pane(pane)?.terminal()
-                        },
-                    );
-                    if let Some(terminal) = terminal {
-                        shell.terminal_view(terminal, window, cx);
-                    }
-                })
-                .ok();
-                Ok(pane)
-            }))
+            if let Some(terminal) = terminal {
+                shell.terminal_view(terminal, window, cx);
+            }
+            Ok(pane)
         }
-        PaneKind::Browser => Opened::Now(
-            shell
-                .open_browser_tab(spec.url.clone(), (false, beside), mode, window, cx)
-                .ok_or_else(|| {
-                    ControlError::not_found("No checkout is selected to open a page on.")
-                }),
-        ),
+        PaneKind::Browser => shell
+            .open_browser_tab(spec.url.clone(), (false, beside), mode, window, cx)
+            .ok_or_else(|| ControlError::not_found("No checkout is selected to open a page on.")),
         PaneKind::Editor => match &spec.file {
-            Some(file) => Opened::Now(open_file(
+            Some(file) => open_file(
                 shell,
                 root,
                 file,
@@ -303,36 +260,36 @@ fn open(
                 (true, shown),
                 window,
                 cx,
-            )),
-            None => Opened::Now(Ok(push(
+            ),
+            None => Ok(push(
                 shell,
                 Pane::new(model::PaneKind::Editor),
                 beside,
                 cx,
-            ))),
+            )),
         },
-        PaneKind::Changes => Opened::Now(open_changes(shell, window, cx)),
+        PaneKind::Changes => open_changes(shell, window, cx),
         PaneKind::Desktop => {
             let pane = shell.desktop_pane(shown, cx).ok_or_else(|| {
                 ControlError::not_found("No checkout is selected to open the agent desktop on.")
             });
             cx.notify();
-            Opened::Now(pane)
+            pane
         }
         PaneKind::Chat => {
             let pane = shell.chat_pane(cx);
-            Opened::Now(Ok(push(shell, pane, beside, cx)))
+            Ok(push(shell, pane, beside, cx))
         }
         PaneKind::Launcher => {
             let pane = Pane::new(model::PaneKind::Launcher);
-            Opened::Now(Ok(push(shell, pane, beside, cx)))
+            Ok(push(shell, pane, beside, cx))
         }
         PaneKind::Device => {
             let pane = shell.device_pane(None, shown, cx).ok_or_else(|| {
                 ControlError::not_found("No checkout is selected to open a device's tab on.")
             });
             cx.notify();
-            Opened::Now(pane)
+            pane
         }
     }
 }

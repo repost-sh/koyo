@@ -153,6 +153,26 @@ pub fn main(args: impl Iterator<Item = String>, may: Blocking<'_>) -> ExitCode {
     if replaced { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+/// Puts `staged` in place of the bundle the installed Koyo runs from, `bundle`, trusting what
+/// `trust` designates, in this process, which runs no browser engine: a Mac host's gateway,
+/// updating it when a member asks. Checked again as the installer checks it; the attempt is
+/// removed either way. The release now installed, or why the bundle is as it was.
+pub(super) fn put_in_place(
+    staged: Staged,
+    bundle: &Path,
+    trust: &Requirement,
+    may: Blocking<'_>,
+) -> Result<Version, String> {
+    let attempt = staged.into_attempt();
+    let itself = Itself {
+        bundle: bundle.to_owned(),
+        trust: trust.clone(),
+    };
+    let replaced = replace(&attempt, &itself, may);
+    attempt.discard(may);
+    replaced
+}
+
 /// The Koyo an installer is.
 struct Itself {
     /// The bundle its executable runs from: the one thing it ever replaces.

@@ -14,6 +14,7 @@ use super::activity::Activity;
 use super::spinner;
 use super::{Chats, ChatsEvent, logged};
 use crate::model::{CliChatPane, Pane, Project, Tab};
+use crate::place::WorktreeId;
 use crate::shell::Shell;
 
 impl Chats {
@@ -118,19 +119,21 @@ impl Shell {
     /// What goes on in `tab`'s chats, as the host last said: of those it runs, and of those
     /// that run in their provider's own CLI.
     pub fn tab_chats_activity(&self, tab: &Tab, cx: &App) -> Activity {
-        let chats = self.chat_tabs.chats.read(cx);
+        let host = self.workspace.host_of_pane(tab.first().id);
+        let chats = host.and_then(|host| self.chat_tabs.of(&host)).map(|chats| chats.read(cx));
         (tab.panes().into_iter())
             .filter_map(|pane| match pane.cli_chat() {
                 Some(chat) => Some(self.cli_chat_activity(chat, cx)),
-                None => chats.summary(pane.chat()?).map(Activity::of),
+                None => chats?.summary(pane.chat()?).map(Activity::of),
             })
             .sum()
     }
 
     /// What the CLI of `chat` last said of it, for as long as its terminal runs: nothing of a
-    /// CLI that ended.
+    /// CLI that ended. Its host's agent host hears it, the host its terminal runs on.
     fn cli_chat_summary<'a>(&self, chat: &CliChatPane, cx: &'a App) -> Option<&'a CliChatSummary> {
-        let chats = self.chat_tabs.chats.read(cx);
+        let host = self.terminals.host_of_tab(chat.terminal)?;
+        let chats = self.chat_tabs.of(&host)?.read(cx);
         (chats.cli_summary(&chat.chat.id)).filter(|_| self.terminal_runs(chat.terminal))
     }
 
@@ -153,12 +156,19 @@ impl Shell {
         titles
     }
 
-    /// What goes on in the checkout at `worktree`, as its row says, and how many of its terminals
+    /// What goes on in the checkout `worktree`, as its row says, and how many of its terminals
     /// wait for the person, as its row counts them. With its tabs `listed` under it, what they
-    /// show is theirs to say, and the row says what they don't: a chat in no tab.
-    pub fn checkout_status(&self, worktree: &Path, listed: bool, cx: &App) -> (Activity, usize) {
-        let chats = self.chat_tabs.chats.read(cx).checkouts.get(worktree);
-        let chats = chats.copied().unwrap_or_default();
+    /// show is theirs to say, and the row says what they don't: a chat in no tab. The chats and
+    /// the terminals are those of the checkout's host.
+    pub fn checkout_status(
+        &self,
+        worktree: &WorktreeId,
+        listed: bool,
+        cx: &App,
+    ) -> (Activity, usize) {
+        let chats = (self.chat_tabs.of(&worktree.host))
+            .and_then(|chats| chats.read(cx).checkouts.get(&worktree.path).copied())
+            .unwrap_or_default();
         if listed {
             return (chats.tabless, 0);
         }
@@ -169,8 +179,8 @@ impl Shell {
         ((chats.all + in_clis).with_waiting(waiting > 0), waiting)
     }
 
-    /// What goes on in the checkout at `worktree`, all of it.
-    pub fn checkout_activity(&self, worktree: &Path, cx: &App) -> Activity {
+    /// What goes on in the checkout `worktree`, all of it.
+    pub fn checkout_activity(&self, worktree: &WorktreeId, cx: &App) -> Activity {
         self.checkout_status(worktree, false, cx).0
     }
 
@@ -178,7 +188,7 @@ impl Shell {
     /// other projects, its space's mark while the space isn't shown.
     pub fn project_activity(&self, project: &Project, cx: &App) -> Activity {
         (project.branches.iter())
-            .map(|unit| self.checkout_activity(&unit.worktree.path, cx))
+            .map(|unit| self.checkout_activity(&unit.id(), cx))
             .sum()
     }
 }

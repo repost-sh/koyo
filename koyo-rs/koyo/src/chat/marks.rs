@@ -8,10 +8,8 @@ use gpui_kit::{
     AnyElement, Div, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use koyo_agent::protocol::model::{
-    FileChange, Item, ItemBody, ItemStatus, NoticeLevel, Run, StoppedBy,
-};
-use koyo_agent::words::{compacted, failed};
+use koyo_agent::protocol::model::{FileChange, Item, ItemBody, NoticeLevel, Run};
+use koyo_agent::words::{UNKNOWN_ITEM, compaction_line, failure_line, files_line, stopped_line};
 
 use super::rows::Drawing;
 use super::view::ChatViewEvent;
@@ -24,11 +22,7 @@ impl Drawing {
         let ItemBody::Compaction(compaction) = &item.body else {
             return div().into_any_element();
         };
-        if item.status == ItemStatus::Running {
-            self.divider("Compacting context…".to_owned())
-        } else {
-            self.divider(compacted(compaction))
-        }
+        self.divider(compaction_line(compaction, item.status))
     }
 
     /// A line across the column with `text` at its centre.
@@ -51,10 +45,7 @@ impl Drawing {
         let p = self.p;
         let (text, level) = match &item.body {
             ItemBody::Notice(notice) => (notice.text.as_str(), notice.level),
-            _ => (
-                "This takes a newer version of Koyo to show.",
-                NoticeLevel::Info,
-            ),
+            _ => (UNKNOWN_ITEM, NoticeLevel::Info),
         };
         let (mark, color) = match level {
             NoticeLevel::Info => (IconName::Info, p.muted),
@@ -65,10 +56,7 @@ impl Drawing {
     }
 
     pub(super) fn failure(&self, run: &Run) -> impl IntoElement {
-        let text = run
-            .failure
-            .as_ref()
-            .map_or_else(|| "This response failed.".to_owned(), failed);
+        let text = failure_line(run.failure.as_ref());
         let action_url = run
             .failure
             .as_ref()
@@ -99,18 +87,7 @@ impl Drawing {
     }
 
     pub(super) fn stopped(&self, run: &Run) -> AnyElement {
-        let by_host = run
-            .stop
-            .as_ref()
-            .is_some_and(|stop| stop.by == StoppedBy::Host);
-        self.divider(
-            if by_host {
-                "This response was interrupted"
-            } else {
-                "You stopped this response"
-            }
-            .to_owned(),
-        )
+        self.divider(stopped_line(run.stop.as_ref()).to_owned())
     }
 
     /// What the run changed: the sum of it, then a row for each file, which opens it.
@@ -118,8 +95,6 @@ impl Drawing {
         let p = self.p;
         let added: u64 = run.files.iter().map(|file| file.added).sum();
         let removed: u64 = run.files.iter().map(|file| file.removed).sum();
-        let count = run.files.len();
-        let noun = if count == 1 { "file" } else { "files" };
         div()
             .flex()
             .flex_col()
@@ -135,7 +110,7 @@ impl Drawing {
                     .flex()
                     .gap_2()
                     .text_color(p.muted)
-                    .child(format!("{count} {noun} changed"))
+                    .child(files_line(&run.files))
                     .child(counts(added, removed, p)),
             )
             .children(run.files.iter().map(|file| self.file_row(file)))

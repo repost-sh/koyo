@@ -2,7 +2,8 @@
 # The lint half of script/check, which the pre-commit hook runs on its own: for koyo-rs, Clippy
 # under the workspace lint policy with every warning an error, on the default build and on
 # koyo's visual-check build, and the file-size limit; for koyo-js, tsc and the ESLint policy;
-# and the daemons' versions against their sources.
+# and the daemons' versions against their sources. On Linux, Clippy runs on the headless host's
+# packages alone (script/host-packages).
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -21,8 +22,14 @@ trap 'kill "$js_checks" 2>/dev/null || true' EXIT
 # The quick ones first, so a file too long or a daemon change not settled shows at once.
 script/hygiene
 script/daemon-version
-script/cargo clippy --workspace --all-targets -- -D warnings
-# The code under `#[cfg(feature = "visual-check")]` builds only with the feature on, and the
-# code under `not(...)` only with it off, so each build is linted.
-script/cargo clippy -p koyo --all-targets --features visual-check -- -D warnings
+if [ "$(uname -s)" = Linux ]; then
+  # Linux builds the headless host alone (docs/remote.md 7.1): the app needs macOS.
+  # shellcheck disable=SC2046 # one word per flag
+  script/cargo clippy $(script/host-packages) --all-targets -- -D warnings
+else
+  script/cargo clippy --workspace --all-targets -- -D warnings
+  # The code under `#[cfg(feature = "visual-check")]` builds only with the feature on, and the
+  # code under `not(...)` only with it off, so each build is linted.
+  script/cargo clippy -p koyo --all-targets --features visual-check -- -D warnings
+fi
 wait "$js_checks"

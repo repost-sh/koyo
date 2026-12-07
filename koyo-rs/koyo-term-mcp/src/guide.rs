@@ -1,6 +1,7 @@
 //! What the server tells agents about using it (`docs/app-control.md` 8, `docs/terminals.md`
 //! 8.7), shipped in the binary so it always matches the app and daemon it runs with: the
-//! MCP `instructions`, and the `koyo_guide` and `terminal_guide` prompts.
+//! MCP `instructions`, and the `koyo_guide` and `terminal_guide` prompts; on a host with no
+//! app, the terminals' alone.
 
 use rmcp::ErrorData;
 use rmcp::model::{GetPromptResult, Prompt, PromptMessage, Role};
@@ -45,6 +46,36 @@ person has to turn on Settings → MCP server (for a chat, Settings → Chat →
 allowed this client that kind of change, and `user_declined` that the person refused (or \
 didn't answer within two minutes) the confirmation Koyo shows before deleting or \
 discarding, so nothing changed. The koyo_guide and terminal_guide prompts say more.";
+
+/// The MCP `instructions` on a host with no app, where only the terminals are served.
+pub const TERMINAL_INSTRUCTIONS: &str = "\
+You are connected to Koyo on a host with no app: these tools see and drive the terminals of \
+the worktree you run in, which the person sees as tabs in Koyo on their own devices and can \
+type into at any moment.
+
+The terminal loop: terminal_open (or terminal_list to find one), then terminal_send with \
+`then: { wait: { for: \"prompt\" }, read: {} }` to act, wait and read in one call. \
+Prefer waiting for text, the prompt or quiet over fixed sleeps, and never poll faster \
+than once a second. A call that names no terminal means the one you last acted on. Read \
+`mode: \"screen\"` for what a full-screen program shows, `mode: \"stream\"` for a \
+command's output from a cursor on; terminal_log reads what happened.
+
+The person comes first. `person_has_control` means the person took that terminal: do not \
+take it over, and do not retry at once. Read it if you need its content, and open or pick \
+another terminal for your own work; return to it only when the person gives it back or \
+tells you to.
+
+Failures are results with `{ code, message, retryable }`. `scope_denied` means this client \
+wasn't granted that kind of change. The terminal_guide prompt says more.";
+
+/// The instructions for a server with the app, or without it.
+pub fn instructions(app: bool) -> &'static str {
+    if app {
+        INSTRUCTIONS
+    } else {
+        TERMINAL_INSTRUCTIONS
+    }
+}
 
 /// The app guide's name.
 pub const KOYO_GUIDE_NAME: &str = "koyo_guide";
@@ -134,8 +165,17 @@ arguments returns the first answer instead of acting again.
 terminal_close closes a terminal whose program has ended; one still running needs \
 stopping first (terminal_signal, or terminal_send with `interrupt`) or the person.";
 
-/// The prompts, for `prompts/list`.
-pub fn prompts() -> Vec<Prompt> {
+/// The prompts, for `prompts/list`: the app's guide only with the app.
+pub fn prompts(app: bool) -> Vec<Prompt> {
+    let terminals = Prompt::new(
+        GUIDE_NAME,
+        Some("How to work in Koyo's terminals: the loop, waits, control, logs"),
+        None,
+    )
+    .with_title("Terminal guide");
+    if !app {
+        return vec![terminals];
+    }
     vec![
         Prompt::new(
             KOYO_GUIDE_NAME,
@@ -143,19 +183,14 @@ pub fn prompts() -> Vec<Prompt> {
             None,
         )
         .with_title("Koyo guide"),
-        Prompt::new(
-            GUIDE_NAME,
-            Some("How to work in Koyo's terminals: the loop, waits, control, logs"),
-            None,
-        )
-        .with_title("Terminal guide"),
+        terminals,
     ]
 }
 
-/// The prompt called `name`.
-pub fn prompt(name: &str) -> Result<GetPromptResult, ErrorData> {
+/// The prompt called `name`, of those a server with the app, or without it, has.
+pub fn prompt(name: &str, app: bool) -> Result<GetPromptResult, ErrorData> {
     let (text, description) = match name {
-        KOYO_GUIDE_NAME => (KOYO_GUIDE, "How to drive Koyo"),
+        KOYO_GUIDE_NAME if app => (KOYO_GUIDE, "How to drive Koyo"),
         GUIDE_NAME => (GUIDE, "How to work in Koyo's terminals"),
         _ => {
             let message = format!("there is no prompt called {name}");

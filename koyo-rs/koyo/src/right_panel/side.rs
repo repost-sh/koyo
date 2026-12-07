@@ -126,7 +126,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let unit = (self.workspace.projects.get(project)).and_then(|it| it.branches.get(branch));
-        let Some(root) = unit.map(|unit| unit.worktree.path.clone()) else {
+        let Some(root) = unit.and_then(|unit| unit.local()).map(Path::to_path_buf) else {
             return;
         };
         if self.right_panel.is_selected(&root) {

@@ -42,6 +42,7 @@ pub(super) use room::measure;
 use super::ChatView;
 use crate::checkout::Checkout;
 use crate::menu::MenuItem;
+use crate::place::WorktreeId;
 use crate::right_panel::ToggleChanges;
 use crate::settings::{self, ChatDetails, DetailsItem, FlipDetailsItem};
 use crate::shell::{ellipsized, icon};
@@ -70,7 +71,7 @@ pub(in super::super) struct Workplace {
     pub(in super::super) branch: SharedString,
     pub(in super::super) folder: PathBuf,
     /// The main checkout of the project it's in.
-    pub(in super::super) project: PathBuf,
+    pub(in super::super) project: WorktreeId,
     pub(in super::super) is_main: bool,
     pub(in super::super) checkout: Entity<Checkout>,
 }

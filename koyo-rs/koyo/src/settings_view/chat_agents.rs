@@ -53,10 +53,17 @@ fn part_id(provider: KnownProvider, part: &str) -> SharedString {
     format!("agent-{}-{part}", provider.id()).into()
 }
 
+/// What this machine's host last said of `provider`, as the window's chats heard it: the page
+/// is built from the app alone.
+pub(super) fn status(provider: KnownProvider, cx: &App) -> Option<&ProviderStatus> {
+    let (_, shell) = crate::control::main_shell(cx)?;
+    shell.read(cx).provider_status(provider.id(), cx)
+}
+
 /// `provider`'s row.
 fn agent(provider: KnownProvider, cx: &App) -> SettingRow {
     let current = settings::get(cx);
-    let status = providers::status(provider.id(), cx);
+    let status = status(provider, cx);
     let chat = current.chat_cli(provider);
     let id = |part: &str| part_id(provider, part);
     let off = provider == KnownProvider::Gemini && !current.gemini_enabled;
@@ -298,7 +305,9 @@ mod tests {
         cx.update(crate::test_support::init);
         let cli = crate::test_support::cli_said("/bin/claude");
         let claude = KnownProvider::Claude;
-        cx.update(|cx| providers::statuses_heard(vec![crate::test_support::said(claude, Some(cli))], cx));
+        let said = crate::test_support::said(claude, Some(cli));
+        crate::test_support::shell_with(&[], cx);
+        cx.update(|cx| crate::test_support::agents_said(vec![said], cx));
         let (window, _) = in_window(size(px(900.), px(1700.)), cx, |_, cx| cx.new(|_| Page));
         in_front(window, true, cx);
         let cx = &mut VisualTestContext::from_window(window, cx);

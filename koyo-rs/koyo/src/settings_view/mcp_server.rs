@@ -122,7 +122,7 @@ fn copy_row(title: &'static str, id: &'static str, command: String) -> SettingRo
 }
 
 fn stdio() -> SettingsSection {
-    let program = std::env::current_exe()
+    let program = koyo_host::install::program()
         .map_or_else(|_| "koyo".to_owned(), |path| path.display().to_string());
     let command = format!("claude mcp add {SERVER_NAME} -- \"{program}\" mcp");
     SettingsSection::new("For agents").row(

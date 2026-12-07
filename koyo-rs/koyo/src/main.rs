@@ -21,10 +21,12 @@ mod edit_menu;
 mod fade;
 mod files;
 mod former_name;
+mod gateway_feed;
 mod go_to_file;
 mod gradient;
 mod history;
 mod hosted;
+mod hosts;
 mod kept_file;
 mod key_repeat;
 mod keyboard;
@@ -32,7 +34,6 @@ mod language;
 mod launcher;
 mod links;
 mod list;
-mod logs;
 mod marks;
 mod menu;
 mod modal;
@@ -43,10 +44,12 @@ mod navigation;
 mod new_worktree;
 mod pane;
 mod picker;
+mod place;
 mod popup;
 mod projects;
 mod providers;
 mod quitting;
+mod remote_access;
 mod responsive;
 mod right_panel;
 mod ring;
@@ -69,24 +72,30 @@ mod viewer;
 #[cfg(feature = "visual-check")]
 mod visual;
 mod window_options;
+mod workspace_service;
 mod wrapped;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use gpui_kit::base::Root;
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Menu, MenuItem, Styled as _, TitlebarOptions, Window,
+    App, AppContext as _, Context, Menu, MenuItem, Styled as _, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px, size, transparent_black,
 };
 
 use blocking::Blocking;
+use shell::sidebar::foot::{NewCommand, NewCommands};
 
 /// What the app sets up before its first window, the visual check's included.
 fn init(cx: &mut App, may: Blocking<'_>) {
     gpui_kit::init(cx);
     settings::init(cx, may);
+    let workspace =
+        workspace_service::init(settings::path(cx).map(Path::to_owned).as_deref(), cx, may);
     updates::init(cx, may);
     settings_view::init(cx);
+    remote_access::init(cx);
     key_repeat::init(cx);
     theme::init(cx);
     shell::init(cx);
@@ -109,6 +118,15 @@ fn init(cx: &mut App, may: Blocking<'_>) {
     chat_backdrop::init(cx);
     symbols::init(cx);
     koyo_term::init(cx);
+    let own = hosts::Own {
+        terminals: terminals::own_terminals(),
+        chats: chat::own_host(cx),
+        workspace,
+    };
+    hosts::init(cx, own);
+    if let Some(data) = settings::data_dir().filter(|_| !cfg!(test)) {
+        gateway_feed::follow(&data, cx);
+    }
     terminals::init(cx);
     #[cfg(target_os = "macos")]
     native::init();
@@ -156,17 +174,25 @@ fn check_for_updates(cx: &mut App) {
 /// a command of a page is heard by the page's own view alone and bound in its contexts, so it's
 /// disabled outside a page. Go to File is the one exception: its ⌘P is bound outside a page only
 /// (`!BrowserPage`), and in a page ⌘P is the page's Print, so some binding takes ⌘P wherever the
-/// keyboard is (`docs/native-layer.md` 7, `tests/menu_bar.rs`).
-fn bar() -> Vec<Menu> {
-    let named = |(name, action): (&'static str, Box<dyn Action>)| MenuItem::Action {
-        name: name.into(),
-        action,
+/// keyboard is (`docs/native-layer.md` 7, `tests/menu_bar.rs`). New Project… is one for each host
+/// once the pool has another, so the bar is set again as the hosts change (`foot::follow_hosts_in_bar`).
+fn bar(cx: &App) -> Vec<Menu> {
+    let named = |command: NewCommand| MenuItem::Action {
+        name: command.name.into(),
+        action: command.action,
         os_action: None,
         checked: false,
-        disabled: false,
+        disabled: command.disabled,
     };
     let help = |name, url: &str| MenuItem::action(name, files::OpenLinkedPage { url: url.to_owned() });
-    let [worktree, project, space] = shell::sidebar::foot::new_commands().map(named);
+    let NewCommands {
+        worktree,
+        projects,
+        space,
+    } = shell::sidebar::foot::new_commands(cx);
+    let new = std::iter::once(named(worktree))
+        .chain(projects.into_iter().map(named))
+        .chain([named(space)]);
     let edit = edit_menu::items().into_iter().chain([
         MenuItem::separator(),
         MenuItem::action("Find in Page…", browser::FindInPage),
@@ -180,25 +206,28 @@ fn bar() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Quit Koyo", quitting::Quit),
         ]),
-        Menu::new("File").items([
-            MenuItem::action("New Tab", launcher::NewTab),
-            MenuItem::action("New Chat", shell::NewChat),
-            MenuItem::action("New Terminal", shell::NewTerminal),
-            MenuItem::separator(),
-            worktree,
-            project,
-            space,
-            MenuItem::separator(),
-            MenuItem::action("Go to File…", go_to_file::GoToFile),
-            MenuItem::action("Go to Symbol in File…", symbols::DocumentSymbols),
-            MenuItem::action("Go to Symbol in Workspace…", symbols::WorkspaceSymbols),
-            MenuItem::action("Save", files::Save),
-            MenuItem::separator(),
-            MenuItem::action("Close Tab", shell::CloseTab),
-            MenuItem::action("Reopen Closed Tab", shell::ReopenClosedTab),
-            MenuItem::separator(),
-            MenuItem::action("Print…", browser::Print),
-        ]),
+        Menu::new("File").items(
+            [
+                MenuItem::action("New Tab", launcher::NewTab),
+                MenuItem::action("New Chat", shell::NewChat),
+                MenuItem::action("New Terminal", shell::NewTerminal),
+                MenuItem::separator(),
+            ]
+            .into_iter()
+            .chain(new)
+            .chain([
+                MenuItem::separator(),
+                MenuItem::action("Go to File…", go_to_file::GoToFile),
+                MenuItem::action("Go to Symbol in File…", symbols::DocumentSymbols),
+                MenuItem::action("Go to Symbol in Workspace…", symbols::WorkspaceSymbols),
+                MenuItem::action("Save", files::Save),
+                MenuItem::separator(),
+                MenuItem::action("Close Tab", shell::CloseTab),
+                MenuItem::action("Reopen Closed Tab", shell::ReopenClosedTab),
+                MenuItem::separator(),
+                MenuItem::action("Print…", browser::Print),
+            ]),
+        ),
         Menu::new("Edit").items(edit),
         Menu::new("View").items([
             MenuItem::action("Toggle Sidebar", shell::ToggleSidebar),
@@ -306,29 +335,32 @@ fn open_main_window(cx: &mut App, kept: shell::KeptWindow) -> gpui_kit::Result<(
     Ok(())
 }
 
+/// The commands this executable runs instead of the app: the app's own, and those a host runs
+/// with no window, which `koyo_host::Command` runs as the headless host's executable does,
+/// told this install has the app, whose gateway updates this Mac with the app's own updater.
+/// Each of those works on the data folder, so a former one is moved to Koyo's first
+/// (`former_name`), as the app's own start does.
 fn run_subcommand() -> Option<ExitCode> {
     let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
-        Some("termd") => Some(koyo_termd::main(args)),
-        Some("app") => Some(koyo_app_control::cli_main(args)),
-        Some("mcp") => {
-            blocking::at_launch("the data folder's move", former_name::move_data);
-            Some(koyo_term_mcp::main(args, terminals::daemon_command()))
-        }
-        Some(accounts::ANTIGRAVITY_STATUSLINE) => {
+    let word = args.next()?;
+    match word.as_str() {
+        "app" => Some(koyo_app_control::cli_main(args)),
+        accounts::ANTIGRAVITY_STATUSLINE => {
             Some(blocking::at_launch("antigravity statusline", |may| {
                 former_name::move_data(may);
                 accounts::antigravity_statusline_main(may)
             }))
         }
-        Some(cli_chat::CLI_CHAT) => Some(blocking::at_launch("a CLI chat", |may| {
-            chat::cli_chat_main(args, may)
-        })),
-        Some(updates::INSTALL_UPDATE) => Some(blocking::at_launch("the update's installer", |may| {
-            logs::init();
+        updates::INSTALL_UPDATE => Some(blocking::at_launch("the update's installer", |may| {
+            koyo_host::logs::init(env!("CARGO_PKG_VERSION"));
             updates::main(args, may)
         })),
-        _ => None,
+        word => {
+            let command = koyo_host::Command::named(word)?;
+            blocking::at_launch("the data folder's move", former_name::move_data);
+            let updater: Box<dyn koyo_host::Updater> = Box::new(updates::MacHost);
+            Some(command.run(args, env!("CARGO_PKG_VERSION"), true, Some(updater)))
+        }
     }
 }
 
@@ -338,7 +370,7 @@ fn main() -> ExitCode {
     }
     blocking::at_launch("the folders' moves", |may| {
         former_name::move_logs(may);
-        logs::init();
+        koyo_host::logs::init(env!("CARGO_PKG_VERSION"));
         former_name::move_data(may);
     });
     #[cfg(feature = "visual-check")]
@@ -358,8 +390,8 @@ fn main() -> ExitCode {
         return launcher::visual::run();
     }
     #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-settings") {
-        return settings_view::visual::run();
+    if let Some(run) = std::env::args().find_map(|arg| settings_view::visual::check(&arg)) {
+        return run();
     }
     #[cfg(feature = "visual-check")]
     if let Some(draw) = std::env::args().find_map(|arg| chat::visual::check(&arg)) {
@@ -405,6 +437,10 @@ fn main() -> ExitCode {
     if std::env::args().any(|arg| arg == "--visual-check-opencode") {
         return terminals::visual::opencode::run();
     }
+    #[cfg(feature = "visual-check")]
+    if let Some(code) = terminals::visual::hosts::check() {
+        return code;
+    }
     #[cfg(all(target_os = "macos", feature = "visual-check"))]
     if std::env::args().any(|arg| arg == "--visual-check-switcher") {
         return shell::check_switcher();
@@ -436,7 +472,7 @@ fn launch(links: links::Links, cx: &mut App) {
         init(cx, may);
         cx.on_action(|_: &updates::CheckForUpdates, cx| cx.defer(check_for_updates));
         language::init(cx);
-        cx.set_menus(bar());
+        shell::sidebar::foot::follow_hosts_in_bar(bar, cx);
         control::start(cx);
         let kept = shell::KeptWindow::read(may);
         history::read_icons(&kept.addresses(), may, cx);
@@ -444,6 +480,7 @@ fn launch(links: links::Links, cx: &mut App) {
         open_main_window(cx, kept).expect("failed to open window");
     });
     links::open_as_they_come(links, open_handed_pages, cx);
+    settings_view::remote_access::follow(cx);
     #[cfg(all(target_os = "macos", debug_assertions, not(test)))]
     browser::native::probe::start(cx);
 }

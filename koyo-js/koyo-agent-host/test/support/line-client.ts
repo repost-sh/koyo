@@ -2,7 +2,7 @@ import type { Socket } from "bun";
 import { z } from "zod";
 
 import { Thread } from "../../src/protocol/model";
-import { HOST_VERSION } from "../../src/protocol/wire";
+import { PROTOCOL, RELEASE } from "../../src/protocol/wire";
 import { Queue } from "../../src/queue";
 import { LineReader } from "../../src/server/lines";
 import { Outbox } from "../../src/server/outbox";
@@ -72,9 +72,9 @@ export class LineClient {
     this.write(`${JSON.stringify({ id, method, params })}\n`);
   }
 
-  /** Says hello as a test, as request 0, and gives the reply. */
-  async hello(version = HOST_VERSION): Promise<Received> {
-    this.request(0, "hello", { client: { kind: "test" }, version });
+  /** Says hello as a test of `protocol` from `release`, as request 0, and gives the reply. */
+  async hello(protocol = PROTOCOL, release = RELEASE): Promise<Received> {
+    this.request(0, "hello", { client: { kind: "test" }, protocol, release });
     return await this.next();
   }
 

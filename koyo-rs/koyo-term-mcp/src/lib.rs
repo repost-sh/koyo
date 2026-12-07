@@ -1,8 +1,9 @@
 //! `koyo mcp`: Koyo's MCP server (`docs/app-control.md`), for an agent to start over
-//! stdio. It lists the app's tools and the terminals' (`docs/terminals.md` 8) as one server.
-//! App calls go to the running app over its control socket, through the session's
-//! [`Backend`]; terminal calls go to the daemon as a relay client, running where the agent
-//! runs so `current` means the agent's worktree.
+//! stdio. It lists the app's tools and the terminals' (`docs/terminals.md` 8) as one server,
+//! or, on a host with no app (`docs/remote.md` 7.3), the terminals' alone. App calls go to
+//! the running app over its control socket, through the session's [`Backend`]; terminal calls
+//! go to the daemon as a relay client, running where the agent runs so `current` means the
+//! agent's worktree.
 //!
 //! The handler, [`Server`], is the same whatever carries it: [`main`] serves it on stdin and
 //! stdout with [`socket_backend`] and a [`Launcher`] for `app_launch`; the app can serve it
@@ -20,26 +21,83 @@ mod subscriptions;
 mod tools;
 mod watch;
 
-use std::io::Write as _;
+use std::io::{self, Write as _};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use koyo_app_control::Endpoint;
 use koyo_term_control::catalog::Scope;
-use koyo_term_control::{CliChat, DaemonCommand, TermDir};
+use koyo_term_control::{CliChat, DaemonCommand, ErrorCode, OwnDaemon, ProtocolError, TermDir};
 
 pub use backend::{Backend, Connect, NoticeSink};
 pub use launch::{LAUNCH_WAIT, Launcher, Spawner};
-pub use server::{Server, serve};
 use server::NoTools;
+pub use server::{AppSide, Server, serve};
 pub use socket::socket_backend;
+
+/// How the server reaches the terminal daemon.
+#[derive(Clone, Debug)]
+pub enum Reach {
+    /// The install's own, started when none runs.
+    Own(OwnDaemon),
+    /// One a service manager keeps running, at this socket: connected to, never started.
+    Kept(PathBuf),
+}
+
+impl Reach {
+    /// A connection to the daemon, or why there's none, as the server says it to its client.
+    fn connect(&self) -> Result<UnixStream, ProtocolError> {
+        match self {
+            Reach::Own(daemon) => daemon.connect().map_err(|error| unreachable(&error)),
+            Reach::Kept(socket) => koyo_daemon::connect(socket).map_err(|error| {
+                if koyo_daemon::not_running(&error) {
+                    not_running()
+                } else {
+                    unreachable(&error)
+                }
+            }),
+        }
+    }
+}
+
+/// The daemon couldn't be reached for `error`: something broke, which another try may get past.
+fn unreachable(error: &dyn std::fmt::Display) -> ProtocolError {
+    ProtocolError::new(
+        ErrorCode::Internal,
+        format!("the terminal daemon couldn't be reached: {error}"),
+    )
+    .retryable()
+}
+
+/// None runs of the daemon a service manager kept when this server started, which it only
+/// connects to: remote access was turned off under it, or the manager is yet to start it again.
+/// The server can't tell the two apart, so it says what gets the daemon running in both, the
+/// person turning remote access on or a server started anew, which starts the daemon itself
+/// once it's no longer kept; and as trying again alone never works in the first, it isn't
+/// retryable.
+fn not_running() -> ProtocolError {
+    ProtocolError::new(
+        ErrorCode::AppNotRunning,
+        "Koyo's terminals aren't running here, and this MCP server doesn't start them: they run \
+         while remote access is on. Turn it on with `koyo remote on` and try again, or restart \
+         this MCP server to have it start them.",
+    )
+}
+
+/// How an install runs its daemons, which `koyo mcp` is told.
+#[derive(Clone, Debug)]
+pub enum Daemons {
+    /// A client starts one when none runs, with this command for the terminal daemon.
+    Started(DaemonCommand),
+    /// A service manager keeps them running.
+    Kept,
+}
 
 /// What the server needs to reach the daemon, and who its client is.
 #[derive(Clone, Debug)]
 pub struct Config {
-    pub dir: TermDir,
-    /// How to start the daemon when none runs.
-    pub daemon: DaemonCommand,
+    pub daemon: Reach,
     /// What the client may do in the terminals; the app decides its own scopes.
     pub grants: Vec<Scope>,
     /// Where the agent runs: the worktree `current` means.
@@ -48,9 +106,12 @@ pub struct Config {
     pub session: Option<String>,
     /// The name to call as, instead of the MCP client's own (`--client`).
     pub client: Option<String>,
+    /// The release of Koyo the server came with, which it tells the daemon.
+    pub release: &'static str,
 }
 
-const USAGE: &str = "usage: koyo mcp [--scopes terminal.read,terminal.write,...] [--client NAME] [--chat]
+const USAGE: &str =
+    "usage: koyo mcp [--scopes terminal.read,terminal.write,...] [--client NAME] [--chat]
 
 Serves Koyo as an MCP server over stdio: the running app's projects, worktrees, tabs,
 panes, files, browser pages and settings, through its control socket, and the terminals of
@@ -98,13 +159,19 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
     Ok(Some(options))
 }
 
-/// Runs the server on stdin and stdout until the client goes; `daemon` starts the daemon
-/// when none runs, and `app_launch` starts this executable as the app.
-pub fn main(args: impl Iterator<Item = String>, daemon: DaemonCommand) -> ExitCode {
+/// Runs the server of Koyo's `release` on stdin and stdout until the client goes, in an install
+/// whose daemons run as `daemons` say and that has the app when `app`: then the app's tools are
+/// served beside the terminals', and `app_launch` starts this executable as the app.
+pub fn main(
+    args: impl Iterator<Item = String>,
+    daemons: Daemons,
+    app: bool,
+    release: &'static str,
+) -> ExitCode {
     let options = match options(args) {
         Ok(Some(options)) => options,
         Ok(None) => {
-            let _ = writeln!(std::io::stderr(), "{USAGE}");
+            let _ = writeln!(io::stderr(), "{USAGE}");
             return ExitCode::SUCCESS;
         }
         Err(error) => return fail(&error),
@@ -112,16 +179,25 @@ pub fn main(args: impl Iterator<Item = String>, daemon: DaemonCommand) -> ExitCo
     let Some(dir) = TermDir::from_env() else {
         return fail("there's no data folder to find the terminal daemon in");
     };
+    let daemon = match daemons {
+        Daemons::Started(command) => Reach::Own(OwnDaemon::new(dir, command)),
+        Daemons::Kept => Reach::Kept(dir.socket()),
+    };
     let config = Config {
-        dir,
         daemon,
         grants: options.grants,
         cwd: std::env::current_dir().ok(),
         session: std::env::var("KOYO_AGENT_SESSION").ok(),
         client: options.client,
+        release,
     };
-    let endpoint = Endpoint::from_env();
-    let launcher = Launcher::this_app(endpoint.clone());
+    let app = app.then(|| {
+        let endpoint = Endpoint::from_env();
+        AppSide {
+            launcher: Some(Launcher::this_app(endpoint.clone())),
+            connect: socket_backend(endpoint),
+        }
+    });
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -131,9 +207,9 @@ pub fn main(args: impl Iterator<Item = String>, daemon: DaemonCommand) -> ExitCo
     };
     let of_a_chat = std::env::var_os(CliChat::ENV).is_some();
     let served = if options.chat && !of_a_chat {
-        runtime.block_on(serve(NoTools, rmcp::transport::stdio()))
+        runtime.block_on(serve(NoTools { release }, rmcp::transport::stdio()))
     } else {
-        let server = Server::new(config, &socket_backend(endpoint), Some(launcher));
+        let server = Server::new(config, app);
         runtime.block_on(serve(server, rmcp::transport::stdio()))
     };
     match served {
@@ -160,7 +236,7 @@ fn scopes(list: &str) -> Result<Vec<Scope>, String> {
 }
 
 fn fail(message: &str) -> ExitCode {
-    let _ = writeln!(std::io::stderr(), "koyo mcp: {message}");
+    let _ = writeln!(io::stderr(), "koyo mcp: {message}");
     ExitCode::FAILURE
 }
 
@@ -185,6 +261,15 @@ mod tests {
         assert!(read(&["--client"]).is_err());
         assert!(read(&["--client", " "]).is_err());
         assert_eq!(read(&["--help"]), Ok(None));
+    }
+
+    #[test]
+    fn a_daemon_a_service_manager_keeps_is_only_connected_to() {
+        let dir = std::path::Path::new(env!("KOYO_TARGET_DIR")).join("mcp-kept");
+        let _ = std::fs::remove_dir_all(&dir);
+        let kept = Reach::Kept(dir.join("daemon.sock"));
+        assert!(kept.connect().is_err());
+        assert!(!dir.exists(), "nothing was started, nor its folder made");
     }
 
     #[test]

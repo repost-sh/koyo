@@ -4,19 +4,30 @@ import { CliChatId } from "./ids";
 import { Beside, Effort, Mode, ProviderId } from "./model";
 
 /**
- * What the person set for one provider's own CLI in Settings > Chat. Each `null` leaves the
- * choice to the CLI, but `mode`, which then follows `defaultMode`. `arguments` go after Koyo's
- * own, so a flag of the person's wins where the CLI takes one value; `environment` goes over
- * the login shell's.
+ * What the person chose for one provider's own CLI in Settings > Chat, from any of their devices
+ * (`preferences.set`). Each `null` leaves the choice to the CLI, but `mode`, which then follows
+ * `defaultMode`.
  */
-export const CliConfig = z.object({
+export const CliPreferences = z.object({
   model: z.string().min(1).nullable(),
   effort: Effort.nullable(),
   mode: Mode.nullable(),
-  arguments: z.array(z.string()),
-  environment: z.record(z.string(), z.string()),
 });
-export type CliConfig = z.infer<typeof CliConfig>;
+export type CliPreferences = z.infer<typeof CliPreferences>;
+
+/**
+ * How the machine runs one provider's own CLI, as its `machine.json` says (docs/remote.md 6.5):
+ * `arguments` go after Koyo's own, so a flag of the person's wins where the CLI takes one value;
+ * `environment` goes over the login shell's.
+ */
+export const CliMachine = z.object({
+  arguments: z.array(z.string()).default([]),
+  environment: z.record(z.string(), z.string()).default({}),
+});
+export type CliMachine = z.infer<typeof CliMachine>;
+
+/** How one provider's own CLI starts: the person's choices, and the machine's own. */
+export type CliConfig = CliPreferences & CliMachine;
 
 /**
  * Whether Koyo is set up in a CLI that takes Koyo's tools and instructions only from what's
@@ -82,16 +93,14 @@ export type CliChatSummary = z.infer<typeof CliChatSummary>;
 export const cliMethods = {
   /**
    * What starts chat `chat` of `provider` in `cwd`, asked by `koyo cli-chat run` each time the
-   * chat's terminal starts its process: `koyo` is that program, which the CLI runs again to
-   * report, and `dataDir` the data folder it serves. Refused by a host no app told its settings.
+   * chat's terminal starts its process. The CLI runs the host's own `koyo` (`--koyo`) again to
+   * report, for the data folder the host is in.
    */
   "cli.launch": {
     params: z.object({
       provider: ProviderId,
       chat: CliChatId,
       cwd: z.string().min(1),
-      koyo: z.string().min(1),
-      dataDir: z.string().min(1),
     }),
     result: Launch,
   },
@@ -112,16 +121,11 @@ export const cliMethods = {
   /**
    * Sets Koyo up in `provider`'s own CLI, or takes it out again (`on` false): what gives the
    * CLI's chats Koyo's tools and instructions is installed in the CLI itself, with the CLI's
-   * own command, for every session of it. `koyo` is the program the CLI then runs for Koyo's
-   * tools and to report, `dataDir` the data folder it serves. Asked by the person, in Settings.
+   * own command, for every session of it. The CLI then runs the host's own `koyo` for Koyo's
+   * tools and to report, for the data folder the host is in. Asked by the person, in Settings.
    */
   "cli.setup": {
-    params: z.object({
-      provider: ProviderId,
-      on: z.boolean(),
-      koyo: z.string().min(1),
-      dataDir: z.string().min(1),
-    }),
+    params: z.object({ provider: ProviderId, on: z.boolean() }),
     result: z.object({}),
   },
   /**

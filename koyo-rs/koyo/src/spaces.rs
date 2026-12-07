@@ -1,14 +1,18 @@
 //! Spaces (`docs/sidebar.md` 4, 9): the sidebar shows the projects of one space at a time, in the
-//! window's one theme. Each project is in exactly one space, and there's always a space. What a
-//! project is called and shows as in Koyo, whatever its folder, the order of its worktrees in
-//! the sidebar and whether they're folded away, are kept here too. All of it lives in the settings file.
+//! window's one theme. Each project is in exactly one space, in the order the sidebar lists it,
+//! and there's always a space. What a project is called and shows as in Koyo, whatever its
+//! folder, the order of its worktrees in the sidebar and whether they're folded away, are kept
+//! here too. All of it lives in the settings file. A project is known by its main checkout on its
+//! host (`docs/remote.md` 6.1), and is its host's: a space lets go of one only once its host was
+//! heard without it (`workspace_service::Heard`).
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::place::WorktreeId;
 use crate::settings::Settings;
+use crate::workspace_service::Heard;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -19,9 +23,9 @@ pub struct Space {
     pub id: u64,
     pub name: String,
     /// The main checkouts of its projects, in the order its tiles show them.
-    pub projects: Vec<PathBuf>,
+    pub projects: Vec<WorktreeId>,
     /// The project it shows, so coming back to the space comes back to it.
-    pub selected: Option<PathBuf>,
+    pub selected: Option<WorktreeId>,
 }
 
 impl Default for Space {
@@ -41,29 +45,32 @@ impl Space {
     }
 
     /// The project it shows: the one it showed last, its first otherwise; none while it has none.
-    pub fn shown_project(&self) -> Option<&Path> {
-        (self.selected.as_deref()).or_else(|| self.projects.first().map(PathBuf::as_path))
+    pub fn shown_project(&self) -> Option<&WorktreeId> {
+        self.selected.as_ref().or_else(|| self.projects.first())
     }
 
-    pub fn holds(&self, project: &Path) -> bool {
-        self.projects.iter().any(|held| held == project)
+    pub fn holds(&self, project: &WorktreeId) -> bool {
+        self.projects.contains(project)
     }
 }
 
 /// How a project's worktrees show in the sidebar (`docs/layout.md`, Sidebar).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectLook {
+    /// The project's main checkout.
+    pub project: WorktreeId,
     /// Its worktrees in the order the person dragged them into, by their folders; git's order
     /// until they do, and for any git lists that isn't here, after these.
+    #[serde(default)]
     pub worktrees: Vec<PathBuf>,
     /// Whether its worktrees are folded away under its row in the sidebar.
+    #[serde(default)]
     pub folded: bool,
 }
 
 impl ProjectLook {
     fn is_empty(&self) -> bool {
-        *self == ProjectLook::default()
+        self.worktrees.is_empty() && !self.folded
     }
 }
 
@@ -78,18 +85,21 @@ pub enum Leftovers {
 
 impl Settings {
     /// Puts the spaces right after the projects changed or the file was read: there's a space,
-    /// one is shown, each project is in one space exactly, and none holds a project that's
-    /// gone. A project no space holds joins the space shown.
-    pub fn reconcile_spaces(&mut self) {
+    /// one is shown, and each project is in one space exactly. A project the window lists
+    /// (`listed`) that no space holds joins the space shown, last; one whose host was `heard`
+    /// without it leaves its space, and its look goes; one of a host not heard from yet stays
+    /// where it is.
+    pub fn reconcile_spaces(&mut self, listed: &[WorktreeId], heard: &Heard) {
         if self.spaces.is_empty() {
             self.spaces.push(Space::default());
         }
         self.space = self.space.min(self.spaces.len() - 1);
         self.name_spaces();
-        let mut seen: Vec<PathBuf> = Vec::new();
+        let kept = |project: &WorktreeId| listed.contains(project) || heard.keeps(project);
+        let mut seen: Vec<WorktreeId> = Vec::new();
         for space in &mut self.spaces {
             space.projects.retain(|project| {
-                let keep = self.projects.contains(project) && !seen.contains(project);
+                let keep = kept(project) && !seen.contains(project);
                 if keep {
                     seen.push(project.clone());
                 }
@@ -100,7 +110,7 @@ impl Settings {
                 space.selected = space.projects.first().cloned();
             }
         }
-        let homeless: Vec<PathBuf> = (self.projects.iter())
+        let homeless: Vec<WorktreeId> = (listed.iter())
             .filter(|project| !seen.contains(project))
             .cloned()
             .collect();
@@ -109,12 +119,19 @@ impl Settings {
         if shown.selected.is_none() {
             shown.selected = shown.projects.first().cloned();
         }
-        let projects = &self.projects;
-        for space in &mut self.spaces {
-            Self::order_space(projects, space);
-        }
         self.project_looks
-            .retain(|project, look| projects.contains(project) && !look.is_empty());
+            .retain(|look| kept(&look.project) && !look.is_empty());
+    }
+
+    /// Orders each space's projects as the window lists them (`listed`), so a project moved in
+    /// the window moves in its space too: the order the sidebar shows them in next time. Those
+    /// the window doesn't list, of a host not heard from yet, come after, in the order they had.
+    pub fn order_spaces(&mut self, listed: &[WorktreeId]) {
+        for space in &mut self.spaces {
+            (space.projects).sort_by_key(|project| {
+                listed.iter().position(|held| held == project).unwrap_or(usize::MAX)
+            });
+        }
     }
 
     /// Gives each space that has none, or another's, an id of its own: one more than the
@@ -142,8 +159,13 @@ impl Settings {
         self.spaces.get(self.space)
     }
 
+    /// The project the space the sidebar shows shows; none while it has none.
+    pub fn shown_project(&self) -> Option<&WorktreeId> {
+        self.shown_space()?.shown_project()
+    }
+
     /// Where the space holding `project` is in the list.
-    pub fn space_of(&self, project: &Path) -> Option<usize> {
+    pub fn space_of(&self, project: &WorktreeId) -> Option<usize> {
         self.spaces.iter().position(|space| space.holds(project))
     }
 
@@ -153,32 +175,23 @@ impl Settings {
         self.spaces.iter().position(|space| space.id == id)
     }
 
-    /// Orders `space`'s projects as the sidebar lists them (`projects`), so the space and the
-    /// sidebar agree, and a project moved in one moves in the other.
-    fn order_space(projects: &[PathBuf], space: &mut Space) {
-        space
-            .projects
-            .sort_by_key(|project| projects.iter().position(|listed| listed == project));
-    }
-
-    /// Moves `project` to the space at `to`, among its projects in the sidebar's order; the
-    /// space it left shows another of its own.
-    pub fn move_project(&mut self, project: &Path, to: usize) {
+    /// Moves `project` to the space at `to`, after its projects; the space it left shows another
+    /// of its own.
+    pub fn move_project(&mut self, project: &WorktreeId, to: usize) {
         if to >= self.spaces.len() || self.spaces[to].holds(project) {
             return;
         }
         for space in &mut self.spaces {
             space.projects.retain(|held| held != project);
-            if space.selected.as_deref() == Some(project) {
+            if space.selected.as_ref() == Some(project) {
                 space.selected = space.projects.first().cloned();
             }
         }
         let space = &mut self.spaces[to];
-        space.projects.push(project.to_owned());
+        space.projects.push(project.clone());
         if space.selected.is_none() {
-            space.selected = Some(project.to_owned());
+            space.selected = Some(project.clone());
         }
-        Self::order_space(&self.projects, space);
     }
 
     /// Adds a space after the others, named as the next one is, and gives back where it is.
@@ -215,7 +228,7 @@ impl Settings {
     /// Deletes the space with id `id`, its projects going as `leftovers` says, unless it's the
     /// last one; gives back the projects to take out of Koyo. The space shown stays shown, or
     /// the one before it once it's gone.
-    pub fn delete_space(&mut self, id: u64, leftovers: Leftovers) -> Vec<PathBuf> {
+    pub fn delete_space(&mut self, id: u64, leftovers: Leftovers) -> Vec<WorktreeId> {
         let Some(index) = self.space_index(id).filter(|_| self.spaces.len() > 1) else {
             return Vec::new();
         };
@@ -241,62 +254,76 @@ impl Settings {
 
     /// The order the person put `project`'s worktrees in, by their folders: none until they
     /// move one.
-    pub fn worktree_order(&self, project: &Path) -> &[PathBuf] {
-        let look = self.project_looks.get(project);
+    pub fn worktree_order(&self, project: &WorktreeId) -> &[PathBuf] {
+        let look = self.look(project);
         look.map(|look| look.worktrees.as_slice())
             .unwrap_or_default()
     }
 
     /// Lists `project`'s worktrees in `order`, by their folders, from now on.
-    pub fn set_worktree_order(&mut self, project: &Path, order: Vec<PathBuf>) {
-        self.project_looks
-            .entry(project.to_owned())
-            .or_default()
-            .worktrees = order;
+    pub fn set_worktree_order(&mut self, project: &WorktreeId, order: Vec<PathBuf>) {
+        self.look_mut(project).worktrees = order;
         self.drop_empty_look(project);
     }
 
     /// Whether `project`'s worktrees are folded away under its row in the sidebar.
-    pub fn is_folded(&self, project: &Path) -> bool {
-        (self.project_looks.get(project)).is_some_and(|look| look.folded)
+    pub fn is_folded(&self, project: &WorktreeId) -> bool {
+        self.look(project).is_some_and(|look| look.folded)
     }
 
     /// Folds `project`'s worktrees away under its name in the sidebar, or brings them back.
-    pub fn toggle_folded(&mut self, project: &Path) {
-        let look = self.project_looks.entry(project.to_owned()).or_default();
+    pub fn toggle_folded(&mut self, project: &WorktreeId) {
+        let look = self.look_mut(project);
         look.folded = !look.folded;
         self.drop_empty_look(project);
     }
 
     /// Whether anything's kept of a worktree of `project`'s that git no longer lists, as
     /// `listed`: what `keep_worktrees` forgets.
-    pub fn keeps_gone_worktrees(&self, project: &Path, listed: &[PathBuf]) -> bool {
-        let look = self.project_looks.get(project);
+    pub fn keeps_gone_worktrees(&self, project: &WorktreeId, listed: &[PathBuf]) -> bool {
+        let look = self.look(project);
         look.is_some_and(|look| look.worktrees.iter().any(|kept| !listed.contains(kept)))
     }
 
     /// Forgets the place of `project`'s worktrees git no longer lists, as `listed`.
-    pub fn keep_worktrees(&mut self, project: &Path, listed: &[PathBuf]) {
-        let Some(look) = self.project_looks.get_mut(project) else {
+    pub fn keep_worktrees(&mut self, project: &WorktreeId, listed: &[PathBuf]) {
+        let Some(at) = self.look_at(project) else {
             return;
         };
+        let look = &mut self.project_looks[at];
         look.worktrees.retain(|worktree| listed.contains(worktree));
         self.drop_empty_look(project);
     }
 
-    fn drop_empty_look(&mut self, project: &Path) {
-        if self
-            .project_looks
-            .get(project)
-            .is_some_and(ProjectLook::is_empty)
-        {
-            self.project_looks.remove(project);
-        }
+    fn look_at(&self, project: &WorktreeId) -> Option<usize> {
+        (self.project_looks.iter()).position(|look| look.project == *project)
+    }
+
+    fn look(&self, project: &WorktreeId) -> Option<&ProjectLook> {
+        Some(&self.project_looks[self.look_at(project)?])
+    }
+
+    /// `project`'s look, made with nothing to say if it has none.
+    fn look_mut(&mut self, project: &WorktreeId) -> &mut ProjectLook {
+        let at = self.look_at(project).unwrap_or_else(|| {
+            self.project_looks.push(ProjectLook {
+                project: project.clone(),
+                worktrees: Vec::new(),
+                folded: false,
+            });
+            self.project_looks.len() - 1
+        });
+        &mut self.project_looks[at]
+    }
+
+    fn drop_empty_look(&mut self, project: &WorktreeId) {
+        (self.project_looks).retain(|look| look.project != *project || !look.is_empty());
     }
 }
 
-/// The projects' looks, as the settings file keeps them.
-pub type ProjectLooks = BTreeMap<PathBuf, ProjectLook>;
+/// The projects' looks, as the settings file keeps them: a list, since a project on another
+/// host is no name a map could be keyed by (`settings/migration.rs`).
+pub type ProjectLooks = Vec<ProjectLook>;
 
 #[cfg(test)]
 mod tests;

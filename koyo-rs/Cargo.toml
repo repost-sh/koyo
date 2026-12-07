@@ -2,7 +2,10 @@
 resolver = "3"
 members = ["koyo", "koyo-*"]
 
+# The release's version, said once: the app and koyo-host take it (`version.workspace = true`),
+# and script/release-version writes it, as script/bundle and the agent host read it.
 [workspace.package]
+version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false

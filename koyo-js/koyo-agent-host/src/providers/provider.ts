@@ -1,9 +1,11 @@
 import type { UUID } from "node:crypto";
 
+import type { Machine } from "../daemon/machine";
+import type { CliConfig } from "../protocol/cli";
 import type {
   Catalog,
   FilesBack,
-  Params,
+  Preferences,
   ProviderCapabilities,
   ProviderStatus,
 } from "../protocol/methods";
@@ -98,7 +100,7 @@ export interface SessionSpec {
   readonly plan: boolean;
   /** The entry of the conversation to go on from, dropping what came after; else its latest. */
   readonly resumeAt: string | null;
-  /** The `koyo` the session starts as Koyo's MCP server, as Koyo's settings say (`config.set`). */
+  /** The `koyo` the session starts as Koyo's MCP server, while the person has Koyo's tools on. */
   readonly koyoTools: string | null;
   /** Whether the agent keeps the chat's plan with Koyo's progress tool, as Koyo's settings say. */
   readonly progress: boolean;
@@ -124,10 +126,45 @@ export interface TurnInput {
   readonly compact: boolean;
 }
 
-/** Koyo's settings for the agents (`config.set`). */
-export type Config = Params<"config.set">;
+/**
+ * What the providers follow: the person's preferences (`preferences.set`) on what the machine
+ * runs (`machine.json`), with the host's own `koyo` for Koyo's tools while they're on.
+ */
+export type Config = Readonly<
+  Omit<Machine, "cli">
+  & Omit<Preferences, "koyoTools" | "cli">
+  & {
+    /** The `koyo` a chat's session starts as its MCP server; `null` while Koyo's tools are off. */
+    koyoTools: string | null;
+    /** How each provider's own CLI starts, by provider; one not named starts as it comes. */
+    cli: Readonly<Record<ProviderId, CliConfig>>;
+  }
+>;
 
-/** Empty settings before the app has sent `config.set`. */
+/** What `preferences` come to on `machine`, for a host whose own `koyo` is `koyo`. */
+export function configOf(preferences: Preferences, machine: Machine, koyo: string): Config {
+  const providers = new Set([...Object.keys(preferences.cli), ...Object.keys(machine.cli)]);
+  const cli = Object.fromEntries([...providers].map((id) => {
+    const chosen = preferences.cli[id];
+    const run = machine.cli[id];
+    const config: CliConfig = {
+      model: chosen?.model ?? null,
+      effort: chosen?.effort ?? null,
+      mode: chosen?.mode ?? null,
+      arguments: run?.arguments ?? [],
+      environment: run?.environment ?? {},
+    };
+    return [id, config];
+  }));
+  return {
+    ...machine,
+    ...preferences,
+    koyoTools: preferences.koyoTools ? koyo : null,
+    cli,
+  };
+}
+
+/** Nothing chosen and nothing said of the machine: what a provider has until it's told. */
 export const DEFAULT_CONFIG: Config = {
   claudePath: null,
   antigravityPath: null,

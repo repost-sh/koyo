@@ -15,6 +15,7 @@ use crate::browser::{self, BrowserEvent, BrowserView, Responsive};
 use crate::history::Place;
 use crate::keyboard::Intent;
 use crate::model::{Edge, Located, Loose, Pane, Spot, Tab};
+use crate::place::WorktreeId;
 
 impl Shell {
     /// Opens a browser tab at `url` or on the start page with the address ready to type in,
@@ -50,7 +51,7 @@ impl Shell {
         let project = if loose {
             PathBuf::from(browser::NO_PROJECT)
         } else if let Some(project) = self.workspace.project() {
-            project.path.clone()
+            project.id.path.clone()
         } else {
             log::warn!("no checkout is selected to open a browser tab on");
             return None;
@@ -252,7 +253,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<Entity<BrowserView>> {
         let located = self.locate_view(view)?;
-        let Place { project, .. } = self.profile_place(located)?;
+        let project = self.profile_place(located)?.project.path;
         let by = view.read(cx).inspected().unwrap_or(view).read(cx).by();
         let adopted = adopted.map(|pane| (pane, view.downgrade()));
         let opened = self.page_view(adopted, url, (&project, by), window, cx);
@@ -272,22 +273,24 @@ impl Shell {
     }
 
     /// Where the history keeps the visits of the page `located` finds, and the project whose
-    /// profile it keeps: its checkout, or a pinned or a loose page's project.
+    /// profile it keeps: its checkout, or a pinned or a loose page's project, whose profile is
+    /// kept by its path.
     pub(super) fn profile_place(&self, located: Located) -> Option<Place> {
         match located.spot {
             Spot::Checkout(project, branch, _) => {
                 let project = self.workspace.projects.get(project)?;
                 let unit = project.branches.get(branch)?;
                 Some(Place {
-                    worktree: unit.worktree.path.clone(),
-                    project: project.path.clone(),
+                    worktree: unit.id(),
+                    project: project.id.clone(),
                 })
             }
             Spot::Pinned | Spot::Loose(_) => {
                 let (_, project) = self.workspace.find_apart(|pane| pane.id == located.pane)?;
+                let profile = WorktreeId::here(project);
                 Some(Place {
-                    worktree: project.to_owned(),
-                    project: project.to_owned(),
+                    worktree: profile.clone(),
+                    project: profile,
                 })
             }
         }

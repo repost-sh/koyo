@@ -10,22 +10,32 @@ import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
 import { type Env, loginEnvironment } from "./providers/shared/environment";
 
-const USAGE = "usage: koyo-agent-host --dir <folder> [--foreground]";
+const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service]";
 
 interface Args {
   readonly dir: string;
+  /** Koyo's own program on this machine, which whoever starts the host names. */
+  readonly koyo: string;
   readonly foreground: boolean;
+  /** Started by a service manager, which keeps it running: no exit for being idle. */
+  readonly service: boolean;
 }
 
 /** The command line, or `undefined` when it isn't one the host takes. */
 function args(): Args | undefined {
   try {
     const { values } = parseArgs({
-      options: { dir: { type: "string" }, foreground: { type: "boolean" } },
+      options: {
+        dir: { type: "string" },
+        koyo: { type: "string" },
+        foreground: { type: "boolean" },
+        service: { type: "boolean" },
+      },
     });
-    return values.dir === undefined
+    const { dir, koyo, foreground, service } = values;
+    return dir === undefined || koyo === undefined
       ? undefined
-      : { dir: values.dir, foreground: values.foreground === true };
+      : { dir, koyo, foreground: foreground === true, service: service === true };
   } catch (error) {
     log.error(errorMessage(error));
     return undefined;
@@ -57,7 +67,9 @@ const providers: Provider[] = fake
     ];
 await run({
   root: given.dir,
+  koyo: given.koyo,
   foreground: given.foreground,
+  service: given.service,
   providers,
   ready: () => {
     process.stdout.write("ready\n");

@@ -5,8 +5,7 @@
 //! side, the half the pointer is over lit for the side it takes. Pulled off the list it
 //! slides back into its slot and travels as a chip, to drop on a side of a pane.
 
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::path::Path;
+use std::hash::{DefaultHasher, Hash, Hasher as _};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -23,6 +22,7 @@ use hand::{Holds, Laid};
 pub use hand::{Drop, TabHand};
 
 use super::Shell;
+use crate::place::HostId;
 
 /// A row or a tile in hand. Nothing's drawn for it under the pointer: its list or grid draws it
 /// there.
@@ -72,8 +72,8 @@ pub enum List {
     Checkout(usize, usize),
     /// The worktrees of the project at `project`.
     Worktrees(usize),
-    /// The space's projects.
-    Projects,
+    /// The space's projects on a host: a project moves among its host's alone.
+    Projects(HostId),
     /// The space's loose pages, down the sidebar or along the top rail.
     Loose,
     /// The spaces' marks, along the sidebar's foot.
@@ -86,7 +86,7 @@ impl List {
         match self {
             List::Checkout(project, branch) => format!("tab-list-{project}-{branch}").into(),
             List::Worktrees(project) => ("worktree-list", project).into(),
-            List::Projects => "project-list".into(),
+            List::Projects(host) => ("project-list", key_of(&host) as usize).into(),
             List::Loose => "loose-list".into(),
             List::Spaces => "space-marks".into(),
         }
@@ -94,10 +94,10 @@ impl List {
 }
 
 /// What a project, or a worktree's place in the sidebar, is known by as it moves, whatever its
-/// place: its folder's.
-pub fn key_of(path: &Path) -> u64 {
+/// place: its main checkout's, or its folder's.
+pub fn key_of(of: &(impl Hash + ?Sized)) -> u64 {
     let mut hasher = DefaultHasher::new();
-    path.hash(&mut hasher);
+    of.hash(&mut hasher);
     hasher.finish()
 }
 

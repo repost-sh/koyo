@@ -402,7 +402,7 @@ fn a_running_items_time_builds_the_timeline_each_second_where_it_is_seen(cx: &mu
 
     let held_behind = Built {
         shell: 0,
-        views: 7,
+        views: 6,
         frames: 2,
     };
     let held_in_front = Built {

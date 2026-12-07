@@ -11,6 +11,7 @@ use gpui_kit::{
 use super::{act, chat, drag, drag_onto, drawn, let_go_on, listed, sidebar_shell, take_up};
 use crate::shell::spaces::{NewSpace, NextSpace, PreviousSpace};
 use crate::model::Edge;
+use crate::place::WorktreeId;
 use crate::projects::MoveProjectToNewSpace;
 use crate::settings;
 use crate::shell::{
@@ -235,7 +236,7 @@ fn a_pinned_page_shown_stays_shown_with_the_keyboard_as_the_space_changes(cx: &m
     });
     let page = "https://example.com/inbox";
     let key = pin(window, &shell, &[page], cx)[0];
-    act(window, MoveProjectToNewSpace(roots[1].clone()), cx);
+    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     draw(window, cx);
     click(window, "sidebar-pinned-0", cx);
@@ -243,7 +244,7 @@ fn a_pinned_page_shown_stays_shown_with_the_keyboard_as_the_space_changes(cx: &m
     assert!(has_keys, "picked, it takes the keyboard");
     let space = |cx: &TestAppContext| cx.read(|cx| settings::get(cx).space);
     let project = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.path.clone()))
+        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.id.path.clone()))
     };
     let still = |cx: &mut TestAppContext| {
         assert_eq!(shown(&shell, cx), (Some(page.into()), true));

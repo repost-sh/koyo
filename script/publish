@@ -6,14 +6,18 @@
 #   script/publish github
 #
 # Either way a release is published once, under a version that comes after the published
-# one, and its image is there before its feed says so: an image of that version published
-# already stops this before anything is written, as does a published feed that names this
-# version or a later one. A release that failed half way is made again under a new tag, never
-# over the first.
+# one, and its image and its Linux artifacts are there before its feed says so: an image of
+# that version published already stops this before anything is written, as does a published
+# feed that names this version or a later one. A release that failed half way is made again
+# under a new tag, never over the first.
+#
+# The Linux artifacts go beside the image, in the folder the bundle names as theirs
+# (script/release --host-artifacts), and every Koyo of the release enrols and updates a Linux
+# host from there (docs/updates.md 2.6).
 #
 # bucket: the bucket is spoken to as S3 is, which Cloudflare R2, Google Cloud Storage and
 # Amazon S3 all answer, by the system's curl, which signs each request. The image goes up
-# first and the feed last.
+# first, the Linux artifacts next, and the feed last.
 #
 #   KOYO_BUCKET_URL          where the files are written: the bucket's S3 address and the
 #                            path in it that the feed's address serves, as
@@ -23,13 +27,14 @@
 #   AWS_ACCESS_KEY_ID        a key that may read and write there
 #   AWS_SECRET_ACCESS_KEY
 #
-# github: a GitHub release on the version's tag, the image and the feed its files and its
-# changelog its notes (script/changelog). A Koyo whose feed is
+# github: a GitHub release on the version's tag, the image, the Linux artifacts and the feed
+# its files and its changelog its notes (script/changelog). A Koyo whose feed is
 # https://github.com/<repository>/releases/latest/download/feed.json reads the newest
-# release's feed there and finds the image beside it. The release is made as a draft, which
-# nobody is shown, given both files, and only then published. The tag, v<version>, has to be
-# on GitHub already: this never tags a commit. A draft a run that failed left for the tag is
-# removed and made again.
+# release's feed there and finds the image beside it, and its Linux artifacts at
+# https://github.com/<repository>/releases/download/v<version>. The release is made as a
+# draft, which nobody is shown, given every file, and only then published. The tag,
+# v<version>, has to be on GitHub already: this never tags a commit. A draft a run that failed
+# left for the tag is removed and made again.
 #
 #   GITHUB_REPOSITORY        the repository, as repost-sh/koyo
 #   GITHUB_TOKEN             a token that may write its releases
@@ -59,6 +64,11 @@ image="$out/Koyo-$version.dmg"
 [ -f "$image" ] || fail "the feed at $feed names Koyo $version, and $image isn't there"
 [ "$(stat -f %z "$image")" = "$(plutil -extract bytes raw -o - "$feed")" ] ||
   fail "$image isn't the size the feed says: script/release makes both again"
+# The Linux artifacts are what script/release put beside the image: of this version, one for
+# each Linux target.
+for archive in "$out/koyo-$version-"*.tar.gz; do
+  [ -f "$archive" ] || fail "no Linux artifact of Koyo $version in $out: script/release makes them"
+done
 
 # What answers at an address: 200, or 404 for what isn't there. Anything else is a refusal,
 # or no answer at all, and nothing is written on a guess.
@@ -106,6 +116,9 @@ case "$where" in
 
     deliver() {
       put "$image" "$this_release" application/x-apple-diskimage "public, max-age=31536000, immutable"
+      for archive in "$out/koyo-$version-"*.tar.gz; do
+        put "$archive" "$there/${archive##*/}" application/gzip "public, max-age=31536000, immutable"
+      done
       put "$feed" "$there/feed.json" application/json "no-cache"
     }
     ;;
@@ -172,6 +185,9 @@ case "$where" in
       id=$(request --fail --data "@$work/draft.json" "$api/releases" | plutil -extract id raw -o - -)
       [ -n "$id" ] || fail "GitHub made no draft for $tag"
       attach "$id" "$image" "Koyo-$version.dmg" application/x-apple-diskimage
+      for archive in "$out/koyo-$version-"*.tar.gz; do
+        attach "$id" "$archive" "${archive##*/}" application/gzip
+      done
       attach "$id" "$feed" feed.json application/json
       plutil -create xml1 "$work/publish.plist"
       plutil -insert draft -bool false "$work/publish.plist"

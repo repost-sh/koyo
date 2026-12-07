@@ -13,6 +13,7 @@ use crate::files::tests::{dialog, tabs};
 use crate::history::{self, Place};
 use crate::model::PaneKind;
 use crate::new_worktree::NewWorktreeDialog;
+use crate::place::WorktreeId;
 use crate::shell::Shell;
 use crate::test_support::{draw, launcher_in, press, repo, select, shell_with};
 
@@ -80,8 +81,8 @@ fn rows_of(launcher: &Entity<Launcher>, cx: &TestAppContext) -> Vec<String> {
 
 fn place(root: &Path) -> Place {
     Place {
-        worktree: root.to_owned(),
-        project: root.to_owned(),
+        worktree: WorktreeId::here(root),
+        project: WorktreeId::here(root),
     }
 }
 

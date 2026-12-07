@@ -2,3 +2,11 @@
 channel = "1.98.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
+# The phone's (script/phone): an iPhone, and the iOS Simulator on an Apple silicon Mac. The
+# headless host's Linux artifact, each processor's, built on either (script/host-artifact).
+targets = [
+  "aarch64-apple-ios",
+  "aarch64-apple-ios-sim",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-unknown-linux-gnu",
+]

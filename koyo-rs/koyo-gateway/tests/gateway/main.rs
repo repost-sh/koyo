@@ -1,0 +1,459 @@
+//! The gateway end to end (`docs/remote.md` 13): gateways on loopback, each a process of its own
+//! with its own folder and port, worked through their local sockets as the app works its own;
+//! the phone's own core (`koyo_phone`) joining them, as an iPhone does; and devices of the tests'
+//! own that speak the wire by hand (`by_hand`). No Tailscale, and no network beyond 127.0.0.1.
+//! Each gateway's folder, and each phone's, is under the checkout's `target/`.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test fails loudly at the step that broke"
+)]
+
+mod awake;
+mod by_hand;
+mod callers;
+mod codes;
+mod duel;
+mod entries;
+mod feed;
+mod forwarding;
+mod heartbeat;
+mod keys;
+mod phone;
+mod pool;
+mod rejoin;
+mod wire;
+
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::io::{Read as _, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use koyo_gateway_control::{
+    Admission, Client, Code, ControlMessage, DeviceId, Dialed, GatewayDir, Joined, Listening,
+    Member, Release, Secret, Service, Signer as _, Snapshot, Status, framing,
+};
+
+/// How long anything a test waits for may take.
+const WAIT: Duration = Duration::from_secs(20);
+/// The gateways' heartbeat: a peer silent for three of them is gone.
+const HEARTBEAT: Duration = Duration::from_millis(250);
+/// A heartbeat no test lasts two of. A gateway calls the hosts it has no link to every two
+/// beats, so gateways that beat this slowly never call one another on their own: each call
+/// between them is one a test's step makes, and a link dropped stays dropped.
+const STILL: Duration = Duration::from_secs(600);
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// A folder of its own for `name`, under the checkout, empty. A Unix socket's path holds about a
+/// hundred bytes and the checkout's takes most of them, so the folder goes by a few digits of a
+/// hash.
+fn scratch(name: &str) -> PathBuf {
+    let mut hasher = DefaultHasher::new();
+    (
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+        name,
+    )
+        .hash(&mut hasher);
+    let root = Path::new(env!("KOYO_TARGET_DIR"))
+        .join("tg")
+        .join(format!("{:06x}", hasher.finish() & 0xff_ffff));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::canonicalize(&root).unwrap()
+}
+
+/// A gateway on loopback, in a folder of its own under the checkout, stopped and its folder
+/// removed when dropped.
+struct Host {
+    name: &'static str,
+    root: PathBuf,
+    dir: GatewayDir,
+    services: Vec<(Service, PathBuf)>,
+    heartbeat: Duration,
+}
+
+impl Host {
+    fn new(name: &'static str) -> Host {
+        let root = scratch(name);
+        Host {
+            name,
+            dir: GatewayDir::at(root.join("gateway")),
+            root,
+            services: Vec::new(),
+            heartbeat: HEARTBEAT,
+        }
+    }
+
+    /// A gateway on a port the system picks.
+    fn start(name: &'static str) -> Host {
+        let host = Host::new(name);
+        host.launch(0);
+        host
+    }
+
+    /// A gateway on a port the system picks, beating [`STILL`].
+    fn still(name: &'static str) -> Host {
+        let mut host = Host::new(name);
+        host.heartbeat = STILL;
+        host.launch(0);
+        host
+    }
+
+    /// A gateway offering its terminals: a fake service on a socket of its own.
+    fn serving(name: &'static str) -> (Host, FakeService) {
+        let mut host = Host::new(name);
+        let socket = host.root.join("terminals.sock");
+        let service = FakeService::at(&socket);
+        host.services.push((Service::Terminals, socket));
+        host.launch(0);
+        (host, service)
+    }
+
+    fn launch(&self, port: u16) {
+        self.launch_with(Command::new(env!("CARGO_BIN_EXE_koyo-gateway")), port);
+    }
+
+    /// The gateway, started by `command`, which runs the gateway with the arguments it is given,
+    /// on `port` as its settings say, or on one the system picks for 0.
+    fn launch_with(&self, mut command: Command, port: u16) {
+        std::fs::create_dir_all(self.dir.root()).unwrap();
+        let settings = self.dir.settings();
+        let kept = std::fs::read_to_string(&settings).unwrap_or_else(|_| "{}".to_owned());
+        let mut kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+        kept["port"] = port.into();
+        std::fs::write(&settings, kept.to_string()).unwrap();
+        command
+            .args(["--network", "loopback", "--name", self.name])
+            .args(["--heartbeat", &self.heartbeat.as_millis().to_string()]);
+        for (service, socket) in &self.services {
+            command
+                .arg("--service")
+                .arg(format!("{service}={}", socket.display()));
+        }
+        koyo_daemon::start(&self.dir.daemon(), command).unwrap();
+    }
+
+    /// Stops the gateway, and returns once nothing listens on its socket.
+    fn stop(&self) {
+        let dir = self.dir.clone();
+        koyo_daemon::stop(&self.dir.daemon(), move |_| {
+            Client::connect(&dir).and_then(Client::stop).is_ok()
+        })
+        .unwrap();
+    }
+
+    fn is_running(&self) -> bool {
+        koyo_daemon::connect(&self.dir.socket()).is_ok()
+    }
+
+    fn client(&self) -> Client {
+        Client::connect(&self.dir).unwrap()
+    }
+
+    fn status(&self) -> Status {
+        self.client().status().unwrap()
+    }
+
+    fn device(&self) -> DeviceId {
+        self.status().device
+    }
+
+    fn address(&self) -> SocketAddr {
+        match self.status().listening {
+            Listening::At(addresses) => addresses[0],
+            other => panic!("{} listens nowhere: {other:?}", self.name),
+        }
+    }
+
+    fn members(&self) -> Vec<Member> {
+        self.client().pool().unwrap()
+    }
+
+    fn member(&self, device: DeviceId) -> Option<Member> {
+        self.members()
+            .into_iter()
+            .find(|member| member.device == device)
+    }
+
+    fn connected_to(&self, other: &Host) -> bool {
+        self.member(other.device())
+            .is_some_and(|member| member.connected)
+    }
+
+    /// Waits until this gateway and `other` each list the other connected.
+    fn linked(&self, other: &Host) {
+        wait_until("both connected", || {
+            self.connected_to(other) && other.connected_to(self)
+        });
+    }
+
+    fn code(&self) -> Code {
+        self.client().mint_code(Duration::from_secs(60)).unwrap()
+    }
+
+    /// Joins `other`'s pool with a code it shows.
+    fn join(&self, other: &Host) -> Joined {
+        let code = other.code();
+        self.client().join(code.address, code.secret).unwrap()
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        if self.is_running() {
+            let dir = self.dir.clone();
+            let _ = koyo_daemon::stop(&self.dir.daemon(), move |_| {
+                Client::connect(&dir).and_then(Client::stop).is_ok()
+            });
+        }
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A service's socket, whose connections the test takes as they come.
+struct FakeService {
+    accepted: Receiver<UnixStream>,
+}
+
+impl FakeService {
+    fn at(socket: &Path) -> FakeService {
+        let listener = UnixListener::bind(socket).unwrap();
+        let (taken, accepted) = channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                if taken.send(stream).is_err() {
+                    return;
+                }
+            }
+        });
+        FakeService { accepted }
+    }
+
+    /// The next connection the gateway made to the service.
+    fn next(&self) -> UnixStream {
+        self.accepted
+            .recv_timeout(WAIT)
+            .unwrap_or_else(|error| panic!("no connection reached the service: {error}"))
+    }
+}
+
+/// The release the test's own devices say they came with.
+fn release() -> Release {
+    "test".parse().unwrap()
+}
+
+/// A device beating on its control connection, as a phone that isn't suspended does, until
+/// stopped or a beat can't be written.
+struct Beating {
+    on: Arc<AtomicBool>,
+    thread: JoinHandle<bool>,
+}
+
+impl Beating {
+    fn on(control: &TcpStream) -> Beating {
+        let on = Arc::new(AtomicBool::new(true));
+        let thread = std::thread::spawn({
+            let on = Arc::clone(&on);
+            let control = control.try_clone().unwrap();
+            move || {
+                while on.load(Ordering::Acquire) {
+                    if framing::write(&control, &ControlMessage::Beat).is_err() {
+                        return false;
+                    }
+                    std::thread::park_timeout(HEARTBEAT / 2);
+                }
+                true
+            }
+        });
+        Beating { on, thread }
+    }
+
+    /// Whether it still beats, no beat having failed.
+    fn is_running(&self) -> bool {
+        !self.thread.is_finished()
+    }
+
+    /// Stops beating; whether every beat until then went out.
+    fn stop(self) -> bool {
+        self.on.store(false, Ordering::Release);
+        self.thread.join().unwrap()
+    }
+}
+
+/// A host's feed, read on a thread of its own so that a test waits for each snapshot with a
+/// deadline.
+struct Feed {
+    snapshots: Receiver<Snapshot>,
+    /// The latest snapshot read: the first, the whole state, until another comes.
+    last: Snapshot,
+}
+
+impl Feed {
+    fn of(host: &Host) -> Feed {
+        let mut snapshots = host.client().watch().unwrap();
+        let first = snapshots.next().unwrap().unwrap();
+        let (sent, received) = channel();
+        std::thread::spawn(move || {
+            for snapshot in snapshots {
+                if sent.send(snapshot.unwrap()).is_err() {
+                    return;
+                }
+            }
+        });
+        Feed {
+            snapshots: received,
+            last: first,
+        }
+    }
+
+    /// The next snapshot, which differs from the one before it: the feed sends one only for a
+    /// change.
+    fn next(&mut self, what: &str) -> &Snapshot {
+        let next = self
+            .snapshots
+            .recv_timeout(WAIT)
+            .unwrap_or_else(|error| panic!("no snapshot for {what} within {WAIT:?}: {error}"));
+        assert_ne!(
+            next, self.last,
+            "a snapshot came for {what} with nothing changed"
+        );
+        self.last = next;
+        &self.last
+    }
+
+    /// Snapshots until one, the latest read included, where `condition` holds.
+    fn until(&mut self, what: &str, condition: impl Fn(&Snapshot) -> bool) -> &Snapshot {
+        while !condition(&self.last) {
+            self.next(what);
+        }
+        &self.last
+    }
+}
+
+/// `device` among the members `snapshot` lists.
+fn member_in(snapshot: &Snapshot, device: DeviceId) -> Option<&Member> {
+    snapshot
+        .members
+        .iter()
+        .find(|member| member.device == device)
+}
+
+/// Checks every snapshot of each of `feeds` from the latest read until one lists a device that
+/// joins `host` now: each shows its feed's peer connected.
+fn never_dropped(host: &Host, feeds: &mut [(&mut Feed, DeviceId)]) {
+    let marker = by_hand::Device::new();
+    drop(marker.join(host));
+    for (feed, peer) in feeds {
+        loop {
+            let connected = member_in(&feed.last, *peer).is_some_and(|member| member.connected);
+            assert!(connected, "the peer shows dropped: {:?}", feed.last);
+            if member_in(&feed.last, marker.device()).is_some() {
+                break;
+            }
+            feed.next("the marker's join");
+        }
+    }
+}
+
+/// Whether the host admitted the call for its code, rather than as a member's.
+fn joined_by_code(dialed: &Dialed) -> bool {
+    matches!(dialed.admission, Admission::Joined(_))
+}
+
+/// A secret no code of `live` has.
+fn wrong_secret(live: &[Secret]) -> Secret {
+    ["0000 0000", "0000 0001", "0000 0002", "0000 0003"]
+        .into_iter()
+        .map(|typed| typed.parse().unwrap())
+        .find(|wrong| !live.contains(wrong))
+        .unwrap()
+}
+
+/// A loopback port nothing listens on now.
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// Sends a ping through `pipe` and reads it where it's served.
+fn ping(pipe: &mut impl Write, served: &mut UnixStream) {
+    pipe.write_all(b"ping").unwrap();
+    let mut ping = [0u8; 4];
+    served.read_exact(&mut ping).unwrap();
+    assert_eq!(&ping, b"ping");
+}
+
+fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + WAIT;
+    while !condition() {
+        assert!(
+            Instant::now() < deadline,
+            "{what} didn't happen within {WAIT:?}"
+        );
+        std::thread::park_timeout(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_gateway_listens_on_loopback_and_is_a_pool_of_one() {
+    let alpha = Host::start("alpha");
+    let client = alpha.client();
+    assert_eq!(
+        client.welcome().version,
+        koyo_gateway_control::DAEMON_VERSION
+    );
+    assert_eq!(client.welcome().release, env!("CARGO_PKG_VERSION"));
+    let status = alpha.status();
+    assert_eq!(status.name, "alpha");
+    assert!(alpha.address().ip().is_loopback());
+    assert_eq!(
+        alpha.members(),
+        vec![Member {
+            device: status.device,
+            name: "alpha".into(),
+            address: Some(alpha.address()),
+            connected: false,
+            this_device: true,
+            behind: None,
+        }]
+    );
+    let key = std::fs::metadata(alpha.dir.key()).unwrap();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&key.permissions()) & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn a_gateway_whose_port_is_taken_says_so_and_shows_no_code() {
+    let alpha = Host::start("alpha");
+    let beside = Host::new("beside");
+    beside.launch(alpha.address().port());
+    assert!(
+        matches!(beside.status().listening, Listening::Failed(_)),
+        "a second gateway on a taken port claims to listen"
+    );
+    let minted = beside.client().mint_code(Duration::from_secs(60));
+    assert!(
+        matches!(
+            &minted,
+            Err(koyo_gateway_control::ClientError::Failed(
+                koyo_gateway_control::Failure::Failed(_)
+            ))
+        ),
+        "a gateway that listens nowhere minted {minted:?}"
+    );
+}

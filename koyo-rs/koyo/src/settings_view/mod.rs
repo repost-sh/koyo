@@ -26,6 +26,7 @@ mod native_switch;
 #[cfg(all(target_os = "macos", feature = "visual-check"))]
 pub mod native_visual;
 mod page_list;
+pub mod remote_access;
 mod row;
 pub mod ticked_slider;
 #[cfg(debug_assertions)]
@@ -60,6 +61,7 @@ const PAGE_GROUPS: [(&str, &[SettingsPage]); 2] = [
             SettingsPage::McpServer,
             SettingsPage::AgentDesktop,
             SettingsPage::Devices,
+            SettingsPage::RemoteAccess,
         ],
     ),
     ("Koyo", &[SettingsPage::About]),
@@ -79,6 +81,7 @@ impl SettingsPage {
             SettingsPage::McpServer => "MCP server",
             SettingsPage::AgentDesktop => "Agent desktop",
             SettingsPage::Devices => "Devices",
+            SettingsPage::RemoteAccess => "Remote access",
             SettingsPage::About => "About",
         }
     }
@@ -96,6 +99,7 @@ impl SettingsPage {
             SettingsPage::McpServer => IconName::Plug,
             SettingsPage::AgentDesktop => IconName::Bot,
             SettingsPage::Devices => IconName::Smartphone,
+            SettingsPage::RemoteAccess => IconName::Network,
             SettingsPage::About => IconName::Info,
         }
     }
@@ -113,6 +117,7 @@ impl SettingsPage {
             SettingsPage::McpServer => mcp_server::sections(cx),
             SettingsPage::AgentDesktop => agent_desktop::sections(cx),
             SettingsPage::Devices => devices::sections(cx),
+            SettingsPage::RemoteAccess => remote_access::sections(cx),
             SettingsPage::About => about::sections(cx),
         }
     }
@@ -230,6 +235,7 @@ mod tests {
             SettingsPage::McpServer,
             SettingsPage::AgentDesktop,
             SettingsPage::Devices,
+            SettingsPage::RemoteAccess,
             SettingsPage::About,
         ] {
             assert_eq!(listed.iter().filter(|&&&listed| listed == page).count(), 1);

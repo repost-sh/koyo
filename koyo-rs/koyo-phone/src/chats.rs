@@ -1,0 +1,244 @@
+//! A host's chats as the phone shows them (`docs/chat.md` 5): its threads, and each thread the
+//! app opened, kept as the host last told it (`Replica`) and handed on with its rows each time
+//! it changes. A message goes with its files, each sent up in pieces as it is sent
+//! (`docs/remote.md` 6.4). When the connection to a host ends, each thread open there is
+//! opened again from where it was, which connects again.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
+
+use futures::executor::block_on_stream;
+use koyo_agent_wire::agent_client::Notice;
+use koyo_agent_wire::protocol::events::Event;
+use koyo_agent_wire::protocol::ids::{MessageId, ThreadId};
+use koyo_agent_wire::protocol::methods::{
+    Delivery, OpenParams, SendParams, StopParams, TabParams, ThreadParams, ThreadsClose,
+    ThreadsOpen, ThreadsTab, TurnsSend, TurnsStop,
+};
+use koyo_agent_wire::protocol::model::Prompt;
+use koyo_agent_wire::replica::Replica;
+use koyo_gateway_wire::DeviceId;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
+use crate::error::PhoneError;
+use crate::lists;
+use crate::services::Services;
+use crate::shared::Shared;
+use crate::update::{ThreadView, Update};
+
+/// A file to send with a message: where the app put it, and the name and type it goes by.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileToSend {
+    pub path: PathBuf,
+    pub name: String,
+    pub mime: String,
+}
+
+/// The threads open, by host.
+#[derive(Default)]
+pub struct Open {
+    threads: Mutex<HashMap<(DeviceId, ThreadId), Replica>>,
+}
+
+impl Open {
+    /// Forgets the threads open on `host`.
+    pub fn forget(&self, host: &DeviceId) {
+        self.threads.lock().retain(|(on, _), _| on != host);
+    }
+}
+
+/// Opens `thread` on `host`: as it is now, and from then on each time it changes.
+pub fn open(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    thread: ThreadId,
+) -> Result<ThreadView, PhoneError> {
+    let services = shared.services(host)?;
+    let params = OpenParams {
+        thread_id: thread.clone(),
+        since_seq: None,
+    };
+    let snapshot = shared.answer(host, services.chats.request::<ThreadsOpen>(&params))?;
+    let replica = Replica::new(snapshot);
+    let view = ThreadView::of(&replica);
+    shared
+        .chats_open
+        .threads
+        .lock()
+        .insert((host, thread), replica);
+    Ok(view)
+}
+
+/// Stops following `thread` on `host`: it changes no more here.
+pub fn leave(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
+    shared
+        .chats_open
+        .threads
+        .lock()
+        .remove(&(host, thread.clone()));
+    let services = shared.services(host)?;
+    let params = ThreadParams { thread_id: thread };
+    shared
+        .answer(host, services.chats.request::<ThreadsClose>(&params))
+        .map(drop)
+}
+
+/// Closes `thread` on `host` on every device: no tab shows it any more, which stops it. It
+/// changes no more here either.
+pub fn close(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
+    let services = shared.services(host)?;
+    let params = TabParams {
+        thread_id: thread.clone(),
+        open: false,
+    };
+    shared.answer(host, services.chats.request::<ThreadsTab>(&params))?;
+    leave(shared, host, thread)
+}
+
+/// Sends `text` to `thread` on `host`, its `files` first sent up in pieces.
+pub fn send(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    thread: ThreadId,
+    text: String,
+    files: &[FileToSend],
+) -> Result<(), PhoneError> {
+    let services = shared.services(host)?;
+    let mut attachments = Vec::with_capacity(files.len());
+    for file in files {
+        let mut bytes = File::open(&file.path)
+            .map_err(|error| PhoneError::File(format!("{}: {error}", file.path.display())))?;
+        let sent = services.chats.upload(&file.name, &file.mime, &mut bytes);
+        attachments.push(shared.answer(host, sent)?);
+    }
+    let params = SendParams {
+        thread_id: thread,
+        prompt: Prompt {
+            message_id: MessageId::fresh(),
+            text,
+            attachments,
+        },
+        delivery: Delivery::Auto,
+    };
+    shared
+        .answer(host, services.chats.request::<TurnsSend>(&params))
+        .map(drop)
+}
+
+/// Stops `thread`'s turn on `host`.
+pub fn stop(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
+    let services = shared.services(host)?;
+    let params = StopParams {
+        thread_id: thread,
+        force: false,
+    };
+    shared
+        .answer(host, services.chats.request::<TurnsStop>(&params))
+        .map(drop)
+}
+
+/// Follows what `host`'s agent host tells its client, on a thread of its own, for as long as
+/// the phone lives.
+pub fn follow(
+    shared: &Weak<Shared>,
+    host: DeviceId,
+    services: &Services,
+) -> Result<(), PhoneError> {
+    let notices = services.chats.subscribe();
+    let following = shared.clone();
+    std::thread::Builder::new()
+        .name("phone-chats".into())
+        .spawn(move || {
+            for notice in block_on_stream(notices) {
+                let Some(shared) = following.upgrade() else {
+                    return;
+                };
+                match notice {
+                    Notice::Event(event) => match *event {
+                        Event::ThreadSummary(summary) => lists::summary(&shared, host, summary),
+                        Event::ThreadRemoved(removed) => {
+                            lists::removed(&shared, host, &removed.thread_id);
+                        }
+                        event => heard(&shared, host, event),
+                    },
+                    Notice::Disconnected => {
+                        reopen(&shared, host);
+                        lists::rewatch_threads(&shared, host);
+                    }
+                    Notice::Answered(_) => {}
+                }
+            }
+        })
+        .map(drop)
+        .map_err(|error| PhoneError::Failed(error.to_string()))
+}
+
+/// Takes in an event of `host`'s for a thread open here, and hands the thread on as it is now.
+fn heard(shared: &Shared, host: DeviceId, event: Event) {
+    let changed = {
+        let mut threads = shared.chats_open.threads.lock();
+        let replica = match &event {
+            Event::ThreadChanged(changed) => threads.get_mut(&(host, changed.thread_id.clone())),
+            Event::ItemAppended(appended) => threads.get_mut(&(host, appended.thread_id.clone())),
+            _ => None,
+        };
+        let Some(replica) = replica else {
+            return;
+        };
+        match event {
+            Event::ThreadChanged(changed) => replica.apply(*changed),
+            Event::ItemAppended(appended) => {
+                if !replica.append(&appended) {
+                    return;
+                }
+            }
+            _ => return,
+        }
+        ThreadView::of(replica)
+    };
+    shared.feed.update(Update::Thread {
+        host,
+        thread: Box::new(changed),
+    });
+}
+
+/// Opens each thread open on `host` again from where it was, as its connection ended or the
+/// host's control connection is back: the request connects again, and the host sends what came
+/// since.
+pub fn reopen(shared: &Arc<Shared>, host: DeviceId) {
+    let open: Vec<(ThreadId, u64)> = (shared.chats_open.threads.lock().iter())
+        .filter(|((on, _), _)| *on == host)
+        .map(|((_, thread), replica)| (thread.clone(), replica.seq()))
+        .collect();
+    if open.is_empty() {
+        return;
+    }
+    let Ok(services) = shared.services(host) else {
+        return;
+    };
+    for (thread, seq) in open {
+        let params = OpenParams {
+            thread_id: thread.clone(),
+            since_seq: Some(seq),
+        };
+        let Ok(snapshot) = shared.answer(host, services.chats.request::<ThreadsOpen>(&params))
+        else {
+            continue;
+        };
+        let view = {
+            let mut threads = shared.chats_open.threads.lock();
+            let Some(replica) = threads.get_mut(&(host, thread)) else {
+                continue;
+            };
+            replica.catch_up(snapshot);
+            ThreadView::of(replica)
+        };
+        shared.feed.update(Update::Thread {
+            host,
+            thread: Box::new(view),
+        });
+    }
+}

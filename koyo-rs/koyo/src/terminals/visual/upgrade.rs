@@ -1,7 +1,7 @@
 //! A daemon of another build under the app (`docs/terminals.md` 5.1): a stand-in on the
-//! daemon's socket that welcomes clients with another engine and stops when told to. The
-//! person's shell comes back as a tab that says so; the notice's button stops the stand-in,
-//! and the shell runs again on this build's daemon.
+//! daemon's socket that speaks this protocol as another build's daemon and stops when told
+//! to. The person's shell comes back as a tab that says so; the notice's button has the app
+//! stop the stand-in, and the shell runs again on this build's daemon.
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use koyo_term::TerminalView;
 use koyo_term_control::{
     Actor, Decoder, ErrorCode, Message, Outcome, PROTOCOL, ProtocolError, Request, RequestBody,
-    Response, ResponseBody, SNAPSHOT_FORMAT, Status, TermDir, Welcome,
+    Response, ResponseBody, Status, TermDir, Welcome,
 };
 
 use super::{control, stop_daemon, terminal, wait_until};
@@ -26,11 +26,12 @@ pub(super) fn other_build(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<(
         Ok(terminal(drawn).is_err())
     })?;
     wait_until(drawn, "its view to go", |_| Ok(closed.upgrade().is_none()))?;
-    let client = drawn
+    let own = drawn
         .cx
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
-    let dir = client
+        .update(|cx| shell.read(cx).own_terminals(cx));
+    let dir = own
         .ok_or("the app has no terminal client")?
+        .daemon()
         .dir()
         .clone();
     let lock = std::fs::File::create(dir.start_lock()).map_err(|error| error.to_string())?;
@@ -105,8 +106,8 @@ impl Older {
     }
 }
 
-/// Serves one client until it hangs up: its hello welcomed with another engine, a shutdown
-/// done, anything else refused; whether it asked for the shutdown.
+/// Serves one client until it hangs up: its hello welcomed as another build's daemon, a
+/// shutdown done, anything else refused; whether it asked for the shutdown.
 fn serve(mut stream: UnixStream) -> bool {
     let mut decoder = Decoder::new();
     let mut buf = vec![0u8; 64 * 1024];
@@ -147,9 +148,8 @@ fn serve(mut stream: UnixStream) -> bool {
 fn welcome() -> Welcome {
     Welcome {
         protocol: PROTOCOL,
-        daemon_version: "0.0.1".into(),
-        engine_commit: "0000000000000000000000000000000000000000".into(),
-        snapshot_format: SNAPSHOT_FORMAT,
+        release: "0.0.1".into(),
+        daemon_version: "0".into(),
         client_id: 1,
         actor: Actor::system(),
         features: Vec::new(),

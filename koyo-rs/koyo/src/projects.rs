@@ -1,46 +1,63 @@
-//! Keeps the workspace in step with git: reads each project's worktrees off the main thread,
-//! adds and removes projects, and saves the list. Git is asked again on launch, whenever the
-//! window comes back to the front, and after the app changes a project's worktrees itself.
+//! The projects and their worktrees in the window, as their host's workspace service lists them
+//! (`listing`): added and taken out through it, each project's worktrees followed, and the
+//! window's order of them kept in their spaces. The menus and actions of a project's and a
+//! checkout's rows.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
-    Action, App, AppContext as _, ClipboardItem, Context, Div, InteractiveElement as _,
-    PathPromptOptions, SharedString, Task, WeakEntity, Window, actions,
+    Action, AnyWindowHandle, App, ClipboardItem, Context, Div, InteractiveElement as _,
+    PathPromptOptions, Task, WeakEntity, Window, actions,
 };
-use koyo_git::{Repo, Worktree};
+use koyo_git::Worktree;
+use koyo_workspace_control::{ClientError, Project};
 
 use crate::browser::BrowserView;
 use crate::model::{PaneKind, Spot};
+use crate::blocking;
+use crate::hosts::{Host, Hosts};
+use crate::place::{HostId, WorktreeId};
 use crate::settings;
-use crate::shell::Shell;
+use crate::shell::{Shell, add_project};
+use crate::workspace_service;
 use crate::{delete_worktree, modal, new_worktree};
 
-actions!(projects, [AddProject, NewWorktree]);
+mod listing;
+#[cfg(test)]
+mod tests;
 
-/// Starts a worktree of the project whose main checkout is at the path.
+#[cfg(any(test, feature = "visual-check"))]
+pub use listing::read_worktrees;
+pub use listing::WorktreeRead;
+
+actions!(projects, [NewWorktree]);
+
+/// Adds a project on the host given: on this machine a folder picked, on a member a path typed
+/// for it (`shell::add_project`).
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
-pub struct NewWorktreeIn(pub PathBuf);
+pub struct AddProject(pub HostId);
 
-/// Takes the project whose main checkout is at the path out of the sidebar.
+/// Starts a worktree of the project whose main checkout this is, on its host.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
-pub struct RemoveProject(pub PathBuf);
+pub struct NewWorktreeIn(pub WorktreeId);
 
-/// Asks to stop every terminal of the checkout at the path.
+/// Takes the project whose main checkout this is out of the sidebar.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
-pub struct StopTerminals(pub PathBuf);
+pub struct RemoveProject(pub WorktreeId);
 
-/// Asks to delete the worktree at the path.
+/// Asks to stop every terminal of the checkout, on its host.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
-pub struct DeleteWorktree(pub PathBuf);
+pub struct StopTerminals(pub WorktreeId);
+
+/// Asks to delete the worktree, through its host.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = projects, no_json)]
+pub struct DeleteWorktree(pub WorktreeId);
 
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
@@ -50,36 +67,36 @@ pub struct RevealInFinder(pub PathBuf);
 #[action(namespace = projects, no_json)]
 pub struct CopyPath(pub PathBuf);
 
-/// Moves the project whose main checkout is at the path to the space with the id given, and
-/// shows that space.
+/// Moves the project whose main checkout this is to the space with the id given, and shows
+/// that space.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
-pub struct MoveProject(pub PathBuf, pub u64);
+pub struct MoveProject(pub WorktreeId, pub u64);
 
-/// Makes a space and moves the project whose main checkout is at the path into it, shown.
+/// Makes a space and moves the project whose main checkout this is into it, shown.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = projects, no_json)]
-pub struct MoveProjectToNewSpace(pub PathBuf);
+pub struct MoveProjectToNewSpace(pub WorktreeId);
 
-/// The menu a project's row opens, for its main checkout at `path`: Move to Space first, then
+/// The menu a project's row opens, for its main checkout `project`: Move to Space first, then
 /// what any project's menu offers.
-pub fn project_menu(path: &Path, cx: &App) -> NativeMenu {
+pub fn project_menu(project: &WorktreeId, cx: &App) -> NativeMenu {
     let menu = NativeMenu::new()
-        .submenu("Move to Space", move_to_space(path, cx))
+        .submenu("Move to Space", move_to_space(project, cx))
         .separator();
-    project_items(menu, path, cx)
+    project_items(menu, project, cx)
 }
 
-/// Where the project at `path` can move (`docs/layout.md`, Moving a project to another space):
-/// the spaces, the one it's in checked, then a new space.
-pub fn move_to_space(path: &Path, cx: &App) -> NativeMenu {
+/// Where `project` can move (`docs/layout.md`, Moving a project to another space): the spaces,
+/// the one it's in checked, then a new space.
+pub fn move_to_space(project: &WorktreeId, cx: &App) -> NativeMenu {
     let settings = settings::get(cx);
-    let owned = || path.to_owned();
+    let owned = || project.clone();
     (settings.spaces.iter())
         .fold(NativeMenu::new(), |menu, space| {
             menu.menu_with_check(
                 space.name.clone(),
-                space.holds(path),
+                space.holds(project),
                 Box::new(MoveProject(owned(), space.id)),
             )
         })
@@ -87,31 +104,32 @@ pub fn move_to_space(path: &Path, cx: &App) -> NativeMenu {
         .menu("New Space…", Box::new(MoveProjectToNewSpace(owned())))
 }
 
-/// What any project's menu offers, after `menu`'s own items: the profile its pages use, a new
-/// worktree, the folder's items, and removing it.
-pub fn project_items(menu: NativeMenu, path: &Path, cx: &App) -> NativeMenu {
-    let menu = menu
-        .submenu("Set Profile", crate::browser::profiles::menu(path, cx))
-        .menu("New Worktree…", Box::new(NewWorktreeIn(path.to_owned())))
-        .separator();
-    path_items(menu, path)
-        .separator()
-        .menu("Remove Project", Box::new(RemoveProject(path.to_owned())))
+/// What any project's menu offers, after `menu`'s own items: the profile its pages use; a new
+/// worktree, which its host's service makes; on this machine the folder's items, which need its
+/// files; and removing it.
+pub fn project_items(menu: NativeMenu, project: &WorktreeId, cx: &App) -> NativeMenu {
+    let mut menu = menu.submenu("Set Profile", crate::browser::profiles::menu(&project.path, cx));
+    menu = menu.menu("New Worktree…", Box::new(NewWorktreeIn(project.clone())));
+    if let Some(path) = project.local() {
+        menu = path_items(menu.separator(), path);
+    }
+    (menu.separator()).menu("Remove Project", Box::new(RemoveProject(project.clone())))
 }
 
-/// The menu a checkout's row opens. Git can't delete a main checkout.
-pub fn worktree_menu(path: &Path, is_main: bool, terminals: bool) -> NativeMenu {
-    let mut menu = path_items(NativeMenu::new(), path);
+/// The menu the row of checkout `at` opens: the folder's items on this machine, which need its
+/// files, and what its host does. Git can't delete a main checkout.
+pub fn worktree_menu(at: &WorktreeId, is_main: bool, terminals: bool) -> NativeMenu {
+    let mut menu = match at.local() {
+        Some(path) => path_items(NativeMenu::new(), path).separator(),
+        None => NativeMenu::new(),
+    };
     if terminals {
-        menu = (menu.separator()).menu("Stop Terminals…", Box::new(StopTerminals(path.to_owned())));
+        menu = (menu.menu("Stop Terminals…", Box::new(StopTerminals(at.clone())))).separator();
     }
     if is_main {
         return menu;
     }
-    menu.separator().menu(
-        "Delete Worktree…",
-        Box::new(DeleteWorktree(path.to_owned())),
-    )
+    menu.menu("Delete Worktree…", Box::new(DeleteWorktree(at.clone())))
 }
 
 /// What any folder's menu offers.
@@ -139,10 +157,12 @@ pub fn pick_folder(
 
 /// Has the shell's root handle the project and worktree actions.
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
-    root.on_action(cx.listener(|this, _: &AddProject, window, cx| this.add_project(window, cx)))
+    root.on_action(cx.listener(|this, AddProject(host): &AddProject, window, cx| {
+            this.add_project(*host, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &NewWorktree, window, cx| {
-            if let Some(project) = this.workspace.project() {
-                new_worktree::open(cx.weak_entity(), project.path.clone(), window, cx);
+            if let Some(project) = this.workspace.project().map(|project| project.id.clone()) {
+                new_worktree::open(cx.weak_entity(), project, window, cx);
             }
         }))
         .on_action(
@@ -151,21 +171,21 @@ pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
             }),
         )
         .on_action(
-            cx.listener(|this, DeleteWorktree(path): &DeleteWorktree, window, cx| {
-                if let Some(project) = this.workspace.project_of(path) {
-                    let project = project.path.clone();
-                    this.ask_to_delete_worktree(project, path.clone(), window, cx);
+            cx.listener(|this, DeleteWorktree(at): &DeleteWorktree, window, cx| {
+                if let Some(project) = this.workspace.project_of(at) {
+                    let project = project.id.clone();
+                    this.ask_to_delete_worktree(project, at.clone(), window, cx);
                 }
             }),
         )
         .on_action(
-            cx.listener(|this, StopTerminals(path): &StopTerminals, window, cx| {
-                this.stop_terminals_of(path, window, cx);
+            cx.listener(|this, StopTerminals(at): &StopTerminals, window, cx| {
+                this.stop_terminals_of(at, window, cx);
             }),
         )
         .on_action(
-            cx.listener(|this, RemoveProject(path): &RemoveProject, _, cx| {
-                this.ask_to_remove_project(path.clone(), cx);
+            cx.listener(|this, RemoveProject(project): &RemoveProject, window, cx| {
+                this.ask_to_remove_project(project.clone(), window.window_handle(), cx);
             }),
         )
         .on_action(
@@ -184,44 +204,6 @@ pub fn display_path(path: &Path) -> String {
     }
 }
 
-/// What git listed as a project's worktrees, numbered in the order the listings started.
-pub struct WorktreeRead {
-    number: u64,
-    worktrees: koyo_git::Result<Vec<Worktree>>,
-    /// The GitHub user the person's own branches are prefixed with there, if one's known.
-    user: Option<String>,
-}
-
-/// Lists the worktrees of the project whose main checkout is at `path`. Call it off the main
-/// thread.
-pub fn read_worktrees(path: &Path) -> WorktreeRead {
-    static STARTED: AtomicU64 = AtomicU64::new(0);
-    let number = STARTED.fetch_add(1, Ordering::Relaxed) + 1;
-    let repo = Repo::open(path);
-    WorktreeRead {
-        number,
-        user: repo.as_ref().ok().and_then(user_prefix),
-        worktrees: repo.and_then(|repo| repo.worktrees()),
-    }
-}
-
-/// The GitHub user the person's own branches are prefixed with in `repo`, as a new worktree's
-/// are (`BranchPrefix::GitHubUser`): looked up once a run, as git's config and the GitHub CLI's
-/// it comes from hardly change, and asking them takes a few programs each time. Repositories
-/// looked up at once don't wait on each other.
-pub(crate) fn user_prefix(repo: &Repo) -> Option<String> {
-    static KNOWN: LazyLock<Mutex<HashMap<PathBuf, Option<String>>>> = LazyLock::new(Mutex::default);
-    if let Some(user) = KNOWN.lock().ok()?.get(repo.path()) {
-        return user.clone();
-    }
-    let user = repo.user_branch_prefix();
-    KNOWN
-        .lock()
-        .ok()?
-        .insert(repo.path().to_owned(), user.clone());
-    user
-}
-
 impl settings::BranchPrefix {
     /// The prefix the person's own branches get, `github_user` answering for their GitHub user;
     /// none when it's empty.
@@ -236,73 +218,17 @@ impl settings::BranchPrefix {
 }
 
 impl Shell {
-    /// Asks git for every project's worktrees again.
-    pub fn reload_projects(&mut self, cx: &mut Context<Self>) {
-        for path in self.workspace.paths() {
-            self.reload_project(path, cx);
-        }
-    }
-
-    /// Asks git for the worktrees of the project at `path` again.
-    pub fn reload_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_spawn({
-                    let path = path.clone();
-                    async move { read_worktrees(&path) }
-                })
-                .await;
-            this.update(cx, |this, cx| this.show_worktrees(&path, read, cx))
-                .ok();
-        })
-        .detach();
-    }
-
-    /// Puts what git reported for the project at `path` in the sidebar, unless the project
-    /// was removed while git was busy or a listing that started later is already shown.
-    pub fn show_worktrees(&mut self, path: &Path, read: WorktreeRead, cx: &mut Context<Self>) {
-        let Some(project) = self.workspace.project_index(path) else {
-            return;
-        };
-        let shown = &mut self.workspace.projects[project].read;
-        if read.number <= *shown {
-            return;
-        }
-        *shown = read.number;
-        match read.worktrees {
-            Ok(worktrees) => {
-                self.workspace.projects[project].user = read.user.map(SharedString::from);
-                self.set_worktrees(project, worktrees, cx);
-                let checkouts: Vec<(PathBuf, PathBuf)> = (self.workspace.projects.iter())
-                    .flat_map(|project| {
-                        let main = &project.path;
-                        project
-                            .branches
-                            .iter()
-                            .map(|unit| (unit.worktree.path.clone(), main.clone()))
-                    })
-                    .collect();
-                crate::history::know_checkouts(checkouts, cx);
-                self.restore_window(cx);
-                self.restore_terminals(cx);
-                self.follow_chats(cx);
-            }
-            Err(error) => self.workspace.set_error(project, error.message),
-        }
-        cx.notify();
-    }
-
     /// Takes what git now reports as the worktrees of the project at `project`, in the order
     /// the person put them in, and forgets the order and folding of those it no longer lists.
     fn set_worktrees(&mut self, project: usize, worktrees: Vec<Worktree>, cx: &mut Context<Self>) {
-        let path = &self.workspace.projects[project].path;
-        let order = settings::get(cx).worktree_order(path);
+        let id = &self.workspace.projects[project].id;
+        let order = settings::get(cx).worktree_order(id);
         self.workspace.set_worktrees(project, worktrees, order);
         let project = &self.workspace.projects[project];
         let listed = project.worktree_paths();
-        if settings::get(cx).keeps_gone_worktrees(&project.path, &listed) {
-            let path = project.path.clone();
-            settings::update(cx, |settings| settings.keep_worktrees(&path, &listed));
+        if settings::get(cx).keeps_gone_worktrees(&project.id, &listed) {
+            let id = project.id.clone();
+            settings::update(cx, |settings| settings.keep_worktrees(&id, &listed));
         }
     }
 
@@ -341,19 +267,25 @@ impl Shell {
             return;
         }
         let project = &self.workspace.projects[project];
-        let (path, order) = (project.path.clone(), project.worktree_paths());
-        settings::update(cx, |settings| settings.set_worktree_order(&path, order));
+        let (id, order) = (project.id.clone(), project.worktree_paths());
+        settings::update(cx, |settings| settings.set_worktree_order(&id, order));
         cx.notify();
     }
 
-    /// Asks for a folder and adds the repository it is in, by its main checkout.
-    pub fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Adds a project on `host`: on this machine it asks for a folder and adds the repository it
+    /// is in, by its main checkout; on a member, whose folders can't be picked here, it opens the
+    /// dialog that takes a path typed for it (`shell::add_project`).
+    pub fn add_project(&mut self, host: HostId, window: &mut Window, cx: &mut Context<Self>) {
+        if !host.is_this() {
+            return add_project::open(cx.weak_entity(), host, window, cx);
+        }
         let picked = pick_folder("Add Project", cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(folder) = picked.await else {
                 return;
             };
-            let Ok(adding) = this.update(cx, |this, cx| this.add_project_at(folder, true, cx))
+            let adding = this.update(cx, |this, cx| this.add_project_at(HostId::This, folder, true, cx));
+            let Ok(adding) = adding
             else {
                 return;
             };
@@ -367,49 +299,55 @@ impl Shell {
         .detach();
     }
 
-    /// Adds the repository `folder` is in, by its main checkout, once git has listed its
-    /// worktrees off the main thread, and selects it when `select`. Done with the main
-    /// checkout's path, or with why it couldn't be added.
+    /// Adds the repository `folder` is in on `host`, by its main checkout, to the host's projects
+    /// through its workspace service, and selects it when `select`; its worktrees are followed
+    /// from then on. A member's folder is a path on that host, as typed for it, `~` its home there
+    /// as the host says (`add_project::on_host`): there's no picking a folder of another machine
+    /// (`docs/remote.md` 7.2). Done with the main checkout's path, or with why it couldn't be
+    /// added, as the host said.
     pub fn add_project_at(
         &mut self,
+        host: HostId,
         folder: PathBuf,
         select: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<PathBuf, String>> {
+        let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+            return Task::ready(Err(workspace_service::unreached()));
+        };
+        let number = WorktreeRead::number();
+        let adding = blocking::spawn(cx.background_executor(), move |_| {
+            let folder = add_project::on_host(&folder, || client.facts().map(|facts| facts.home))?;
+            let added = client.add_project(&folder)?;
+            let projects = client.projects()?;
+            let listing = client.follow(&added.project.path);
+            Ok::<_, ClientError>((added.project.path, projects, listing))
+        });
         cx.spawn(async move |this, cx| {
-            let (path, worktrees) = cx
-                .background_spawn(async move {
-                    let repo = Repo::open(&folder)?;
-                    let worktrees = repo.worktrees()?;
-                    Ok::<_, koyo_git::GitError>((repo.path().to_owned(), worktrees))
-                })
-                .await
-                .map_err(|error| error.message)?;
+            let (path, projects, listing) = adding.await.map_err(|error| error.to_string())?;
+            let id = WorktreeId { host, path };
             this.update(cx, |this, cx| {
-                let selected = this.workspace.active_project();
-                let project = this.workspace.add_project(path.clone());
-                if !select {
-                    this.workspace.select_project(selected);
+                this.take_projects(host, listed_on(host, projects), cx);
+                if select {
+                    this.workspace.select_project(this.workspace.project_index(&id));
                 }
-                this.set_worktrees(project, worktrees, cx);
-                this.save_projects(cx);
-                cx.notify();
+                this.show_worktrees_on(&id, WorktreeRead::of(number, listing), cx);
             })
             .map_err(|error| format!("The window closed: {error}"))?;
-            Ok(path)
+            Ok(id.path)
         })
     }
 
-    /// Shows the worktree just created at `path` in the project at `project`, with a chat open
-    /// on it.
+    /// Shows the worktree just created at `path` in the project `project`, on its host, with a
+    /// chat open on it.
     pub fn show_new_worktree(
         &mut self,
-        project: &Path,
+        project: &WorktreeId,
         path: &Path,
         read: WorktreeRead,
         cx: &mut Context<Self>,
     ) {
-        self.show_worktrees(project, read, cx);
+        self.show_worktrees_on(project, read, cx);
         let Some(project) = self.workspace.project_index(project) else {
             return;
         };
@@ -418,22 +356,42 @@ impl Shell {
         }
     }
 
-    /// Takes the project out of the sidebar, as the person asks, once they may leave its pages.
-    fn ask_to_remove_project(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let pages = self.pages_of_projects(std::slice::from_ref(&path));
-        self.ask_pages_then(pages, move |shell, cx| shell.remove_project(&path, cx), cx);
+    /// Takes the project out of the sidebar, as the person asks, once they may leave its pages;
+    /// `over` hears why when its host couldn't.
+    fn ask_to_remove_project(
+        &mut self,
+        project: WorktreeId,
+        over: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        let pages = self.pages_of_projects(std::slice::from_ref(&project));
+        let remove = move |shell: &mut Self, cx: &mut Context<Self>| {
+            let removing = shell.remove_project(&project, cx);
+            cx.spawn(async move |_, cx| {
+                let Err(error) = removing.await else {
+                    return;
+                };
+                over.update(cx, |_, window, cx| {
+                    modal::alert("Couldn't remove the project", error, window, cx);
+                })
+                .ok();
+            })
+            .detach();
+        };
+        self.ask_pages_then(pages, remove, cx);
     }
 
-    /// Asks the person about deleting the worktree at `path` of `project`, once they may leave its
-    /// pages, which go with it.
+    /// Asks the person about deleting the worktree `at` of `project`, on their host, once they
+    /// may leave its pages, which go with it.
     fn ask_to_delete_worktree(
         &mut self,
-        project: PathBuf,
-        path: PathBuf,
+        project: WorktreeId,
+        at: WorktreeId,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let unit = self.workspace.unit_at(&path);
+        let unit = self.workspace.unit_at(&at);
+        let path = at.path;
         let here = |spot| matches!(spot, Spot::Checkout(project, branch, _) if unit == Some((project, branch)));
         let pages = self.pages_of(here);
         let over = window.window_handle();
@@ -455,26 +413,53 @@ impl Shell {
     }
 
     /// The pages of `projects`' checkouts.
-    pub(crate) fn pages_of_projects(&self, projects: &[PathBuf]) -> Vec<WeakEntity<BrowserView>> {
-        let at: Vec<usize> = projects.iter().filter_map(|path| self.workspace.project_index(path)).collect();
+    pub(crate) fn pages_of_projects(
+        &self,
+        projects: &[WorktreeId],
+    ) -> Vec<WeakEntity<BrowserView>> {
+        let at: Vec<usize> = projects.iter().filter_map(|id| self.workspace.project_index(id)).collect();
         self.pages_of(|spot| matches!(spot, Spot::Checkout(project, ..) if at.contains(&project)))
     }
 
-    /// Takes the project out of the sidebar. Its files and worktrees stay as they are.
-    pub fn remove_project(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if let Some(project) = self.workspace.project_index(path) {
-            self.workspace.remove_project(project);
-            self.save_projects(cx);
-            cx.notify();
-        }
+    /// Takes the project out of its host's projects through the host's workspace service, then
+    /// out of the window. Its files and worktrees stay as they are. Done once the host listed its
+    /// projects without it, or with why it couldn't.
+    pub fn remove_project(&mut self, id: &WorktreeId, cx: &mut Context<Self>) -> Task<Result<(), String>> {
+        let host = id.host;
+        let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+            return Task::ready(Err(workspace_service::unreached()));
+        };
+        let path = id.path.clone();
+        let removing = blocking::spawn(cx.background_executor(), move |_| {
+            client.remove_project(&path)?;
+            client.projects()
+        });
+        cx.spawn(async move |this, cx| {
+            let projects = removing.await.map_err(|error| error.to_string())?;
+            this.update(cx, |this, cx| this.take_projects(host, listed_on(host, projects), cx))
+                .map_err(|error| format!("The window closed: {error}"))
+        })
     }
 
-    /// Saves the projects, a new one joining the space shown and one gone leaving its space.
+    /// Saves the window's projects into the spaces: a new one joins the space shown, one its host
+    /// was heard without leaves its space, and each space's are in the order the window lists
+    /// them, which the sidebar shows them in next time.
     pub(crate) fn save_projects(&mut self, cx: &mut Context<Self>) {
-        let paths = self.workspace.paths();
+        let listed = self.workspace_projects();
+        let heard = workspace_service::heard(cx);
         settings::update(cx, |settings| {
-            settings.projects = paths;
-            settings.reconcile_spaces();
+            settings.reconcile_spaces(&listed, &heard);
+            settings.order_spaces(&listed);
         });
     }
+}
+
+/// The main checkouts of `projects`, the projects on `host`.
+fn listed_on(host: HostId, projects: Vec<Project>) -> Vec<WorktreeId> {
+    (projects.into_iter())
+        .map(|project| WorktreeId {
+            host,
+            path: project.path,
+        })
+        .collect()
 }

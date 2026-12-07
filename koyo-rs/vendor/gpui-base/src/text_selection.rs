@@ -3322,8 +3322,13 @@ fn retain_text_selection_state(
             .0
             .insert(window_id, state.downgrade());
     }
-    state.update(cx, |state, cx| {
-        if state.mouse_lifecycle.is_empty() {
+    // Koyo: the window's observers are set once, and the state is updated only
+    // to set them. An update while the window draws is a write to the state,
+    // as every prepaint of a selection layer would make, and each view that
+    // read it, the window's touch selection overlay, was built again at the
+    // next frame for nothing.
+    if state.read(cx).mouse_lifecycle.is_empty() {
+        state.update(cx, |state, cx| {
             state.mouse_lifecycle = vec![
                 cx.observe_window_bounds(window, |state, _, cx| state.end(cx)),
                 cx.observe_window_activation(window, |state, window, cx| {
@@ -3332,8 +3337,8 @@ fn retain_text_selection_state(
                     }
                 }),
             ];
-        }
-    });
+        });
+    }
     state
 }
 

@@ -4,28 +4,27 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "This machine's agent host, as the app reaches, starts and stops it, on top of koyo-agent-wire, re-exported whole."
 
 [dependencies]
-# The host's lines: one JSON object each (`docs/chat.md` 4.3). A result stays raw until the
-# request waiting for it reads it as its own type.
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
 # Starting and stopping the host, as the terminal daemon is.
 koyo-daemon = { path = "../koyo-daemon" }
-# The client's channels: the events, and each request's reply.
-crossbeam-channel = "0.5"
-# What the app awaits: the notices it subscribed to, and the answer to an ordered request.
-futures = "0.3"
-# The ids of the messages the app sends, which sort as they were made, as the host's do.
-uuid = { version = "1", features = ["v7"] }
+# What every device speaks to a host, re-exported whole.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
 log = "0.4"
 parking_lot = "0.12"
-# A time of day where the person is, as a row says it.
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [dev-dependencies]
+# The times a test's rows are said at.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Awaiting what the client answers in order.
+futures = "0.3"
+# Which side is behind when a host speaks another protocol.
+koyo-frame = { path = "../koyo-frame" }
 # Blocking signals as the app's background threads do, to start a host from such a thread.
 libc = "0.2"
+# The host's lines and fixtures, as the tests read and write them.
+serde_json = { version = "1", features = ["raw_value"] }
 
 [lints]
 workspace = true

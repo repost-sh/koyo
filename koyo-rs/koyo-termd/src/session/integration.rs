@@ -1,37 +1,78 @@
 //! Ghostty's shell integration, injected the way Ghostty injects it (its
-//! `src/shell-integration/README.md`), so the shell marks its prompts and commands (OSC 133)
-//! and reports its folder (OSC 7), which the status follows (`docs/terminals.md` 5.7): zsh
-//! through `ZDOTDIR`, fish through `XDG_DATA_DIRS`. bash isn't injected: Ghostty's script
-//! needs bash 4.4, and macOS's is 3.2. `KOYO_SHELL_INTEGRATION=off` in a terminal's
-//! environment leaves its shell alone.
+//! `src/shell-integration/README.md`, and `src/termio/shell_integration.zig` at the commit the
+//! engine pins, 83fb956), so the shell marks its prompts and commands (OSC 133) and reports its
+//! folder (OSC 7), which the status follows (`docs/terminals.md` 5.7): zsh through `ZDOTDIR`,
+//! fish through `XDG_DATA_DIRS`, bash by starting it in POSIX mode with `ENV` naming Ghostty's
+//! script, which then reads the startup files bash would have read. That script needs bash 4.4
+//! or later, so an older bash, as macOS's 3.2, is left alone. `KOYO_SHELL_INTEGRATION=off` in a
+//! terminal's environment leaves its shell alone.
 
 use std::path::Path;
 
-/// The variables that load the integration into `program`, a shell's path or name, the
-/// scripts being under `resources` (Ghostty's `GHOSTTY_RESOURCES_DIR`). `get` reads what
-/// the shell's environment holds otherwise, so the person's own `ZDOTDIR` and
-/// `XDG_DATA_DIRS` are kept.
-pub fn variables(
-    program: &str,
+/// A bash's version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BashVersion {
+    pub major: u32,
+    pub minor: u32,
+}
+
+impl BashVersion {
+    /// The oldest bash Ghostty's script works in.
+    const INTEGRATED: BashVersion = BashVersion { major: 4, minor: 4 };
+
+    /// The version `bash --version` prints first: `GNU bash, version 5.2.15(1)-release`.
+    pub fn parse(printed: &str) -> Option<BashVersion> {
+        let first = printed.lines().next()?;
+        let (_, after) = first.split_once("version ")?;
+        let mut numbers = after.split(|c: char| !c.is_ascii_digit());
+        let major = numbers.next()?.parse().ok()?;
+        let minor = numbers.next()?.parse().ok()?;
+        Some(BashVersion { major, minor })
+    }
+
+    fn integrates(self) -> bool {
+        self >= BashVersion::INTEGRATED
+    }
+}
+
+/// What starts a shell with the integration: the argv to run in place of the one asked, when
+/// the integration needs other arguments, and the variables to add.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Injection {
+    pub argv: Option<Vec<String>>,
+    pub env: Vec<(String, String)>,
+}
+
+/// The injection for `argv`, the program about to run and its arguments (a login shell as
+/// `[shell, "--login"]`), the scripts being under `resources` (Ghostty's
+/// `GHOSTTY_RESOURCES_DIR`). `get` reads what the program's environment holds otherwise, so the
+/// person's own `ZDOTDIR`, `XDG_DATA_DIRS`, `ENV` and `HISTFILE` are kept; `bash_version` says
+/// the version of the bash at a path, asked only of a bash.
+pub fn inject(
+    argv: &[String],
     resources: &Path,
     get: impl Fn(&str) -> Option<String>,
-) -> Vec<(String, String)> {
+    bash_version: impl FnOnce(&str) -> Option<BashVersion>,
+) -> Injection {
+    let Some(program) = argv.first() else {
+        return Injection::default();
+    };
     if get("KOYO_SHELL_INTEGRATION").as_deref() == Some("off") {
-        return Vec::new();
+        return Injection::default();
     }
     let scripts = resources.join("shell-integration");
     let name = (Path::new(program).file_name())
         .and_then(|name| name.to_str())
         .unwrap_or(program)
         .trim_start_matches('-');
-    match name {
+    let env = match name {
         "zsh" => {
             let zdotdir = scripts.join("zsh").to_string_lossy().into_owned();
-            let mut variables = vec![("ZDOTDIR".to_owned(), zdotdir)];
+            let mut env = vec![("ZDOTDIR".to_owned(), zdotdir)];
             if let Some(own) = get("ZDOTDIR") {
-                variables.push(("GHOSTTY_ZSH_ZDOTDIR".to_owned(), own));
+                env.push(("GHOSTTY_ZSH_ZDOTDIR".to_owned(), own));
             }
-            variables
+            env
         }
         "fish" => {
             let dir = scripts.to_string_lossy().into_owned();
@@ -42,68 +83,73 @@ pub fn variables(
                 ("GHOSTTY_SHELL_INTEGRATION_XDG_DIR".to_owned(), dir),
             ]
         }
+        "bash" if bash_version(program).is_some_and(BashVersion::integrates) => {
+            return setup_bash(argv, &scripts, get).unwrap_or_default();
+        }
         _ => Vec::new(),
+    };
+    Injection { argv: None, env }
+}
+
+/// Ghostty's `setupBash`: bash in POSIX mode, which reads no startup file but the one `ENV`
+/// names, Ghostty's script, told in `GHOSTTY_BASH_INJECT` which of them it was asked not to
+/// read, so it reads the rest as bash would have: the profile for a login shell (`--login`,
+/// kept), the rc files otherwise. `None` for what Ghostty leaves alone: a bash that won't be
+/// interactive (`-c`), one already asked for POSIX mode, and a missing script.
+fn setup_bash(
+    argv: &[String],
+    scripts: &Path,
+    get: impl Fn(&str) -> Option<String>,
+) -> Option<Injection> {
+    let (program, given) = argv.split_first()?;
+    let mut posix = vec![program.clone(), "--posix".to_owned()];
+    let mut flags = "1".to_owned();
+    let mut rcfile = None;
+    let mut given = given.iter();
+    while let Some(arg) = given.next() {
+        match arg.as_str() {
+            "--posix" => return None,
+            "--norc" => flags.push_str(" --norc"),
+            "--noprofile" => flags.push_str(" --noprofile"),
+            "--rcfile" | "--init-file" => rcfile = given.next().cloned(),
+            "-" | "--" => {
+                posix.push(arg.clone());
+                posix.extend(given.by_ref().cloned());
+            }
+            short if short.len() > 1 && short.starts_with('-') && !short.starts_with("--") => {
+                if short.contains('c') {
+                    return None;
+                }
+                posix.push(arg.clone());
+            }
+            _ => posix.push(arg.clone()),
+        }
     }
+    let script = scripts.join("bash").join("ghostty.bash");
+    if !script.is_file() {
+        log::warn!("no bash integration at {}", script.display());
+        return None;
+    }
+    let mut env = Vec::new();
+    if let Some(own) = get("ENV") {
+        env.push(("GHOSTTY_BASH_ENV".to_owned(), own));
+    }
+    env.push(("ENV".to_owned(), script.to_string_lossy().into_owned()));
+    env.push(("GHOSTTY_BASH_INJECT".to_owned(), flags));
+    if let Some(rcfile) = rcfile {
+        env.push(("GHOSTTY_BASH_RCFILE".to_owned(), rcfile));
+    }
+    if get("HISTFILE").is_none()
+        && let Some(home) = get("HOME")
+    {
+        env.push(("HISTFILE".to_owned(), format!("{home}/.bash_history")));
+        env.push(("GHOSTTY_BASH_UNEXPORT_HISTFILE".to_owned(), "1".to_owned()));
+    }
+    Some(Injection {
+        argv: Some(posix),
+        env,
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::*;
-
-    fn injected(program: &str, env: &[(&str, &str)]) -> BTreeMap<String, String> {
-        let env: BTreeMap<String, String> = env
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
-            .collect();
-        variables(program, Path::new("/res"), |key| env.get(key).cloned())
-            .into_iter()
-            .collect()
-    }
-
-    #[test]
-    fn zsh_starts_from_ghosttys_folder_and_keeps_the_persons_own() {
-        let plain = injected("/bin/zsh", &[]);
-        assert_eq!(
-            plain.get("ZDOTDIR").map(String::as_str),
-            Some("/res/shell-integration/zsh")
-        );
-        assert!(
-            !plain.contains_key("GHOSTTY_ZSH_ZDOTDIR"),
-            "unset stays unset: zsh reads HOME"
-        );
-
-        let own = injected("-zsh", &[("ZDOTDIR", "/me/.config/zsh")]);
-        assert_eq!(
-            own.get("GHOSTTY_ZSH_ZDOTDIR").map(String::as_str),
-            Some("/me/.config/zsh")
-        );
-    }
-
-    #[test]
-    fn fish_finds_the_scripts_first_among_its_data_folders() {
-        let plain = injected("/opt/homebrew/bin/fish", &[]);
-        assert_eq!(
-            plain.get("XDG_DATA_DIRS").map(String::as_str),
-            Some("/res/shell-integration:/usr/local/share:/usr/share")
-        );
-        let own = injected("fish", &[("XDG_DATA_DIRS", "/a:/b")]);
-        assert_eq!(
-            own.get("XDG_DATA_DIRS").map(String::as_str),
-            Some("/res/shell-integration:/a:/b")
-        );
-        assert_eq!(
-            own.get("GHOSTTY_SHELL_INTEGRATION_XDG_DIR")
-                .map(String::as_str),
-            Some("/res/shell-integration")
-        );
-    }
-
-    #[test]
-    fn other_programs_and_a_terminal_that_says_off_are_left_alone() {
-        assert!(injected("/bin/bash", &[]).is_empty());
-        assert!(injected("/usr/bin/vim", &[]).is_empty());
-        assert!(injected("/bin/zsh", &[("KOYO_SHELL_INTEGRATION", "off")]).is_empty());
-    }
-}
+mod tests;

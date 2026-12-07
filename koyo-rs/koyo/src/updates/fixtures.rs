@@ -15,10 +15,10 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_host::fetch::{AtMost, Fetch};
 
 use super::attempt::Attempt;
 use super::feed::{Feed, Release};
-use super::fetch::{AtMost, Fetch};
 use super::installed::{Installed, info};
 use super::signature::Requirement;
 use super::staged::Staged;

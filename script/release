@@ -1,17 +1,30 @@
 #!/bin/sh
-# Makes a release of this checkout's Koyo: the two files a Koyo updates itself from, as
-# docs/updates.md 2 says them, in koyo-rs/target/release-out/<target>/:
+# Makes a release of this checkout's Koyo: the files a Koyo updates itself from and enrols and
+# updates a Linux host with, as docs/updates.md 2 says them, in
+# koyo-rs/target/release-out/<target>/:
 #
-#   script/release --feed https://<host>/<path>/feed.json
+#   script/release --feed https://<host>/<path>/feed.json --host-artifacts https://<host>/<path>
 #                  [--sign "Developer ID Application: <Org> (<TEAMID>)" [--profile <file>]]
 #                  [--notary <profile> [--keychain <keychain>]]
 #
-#   Koyo-<version>.dmg   Koyo.app and a link to Applications, signed as the app is
-#   feed.json            that release's version, the macOS it needs and the image's size
+#   Koyo-<version>.dmg                     Koyo.app and a link to Applications, signed as the
+#                                          app is
+#   koyo-<version>-<linux target>.tar.gz   the headless host for Linux, one for each processor
+#   feed.json                              that release's version, the macOS it needs and the
+#                                          image's size
 #
 # --feed is the address the feed is published at, wherever that is: the bundle is built
 # naming it as its feed (script/bundle --feed), so the Koyo in the image goes on updating
 # itself from where it came, and the image is published beside it (script/publish).
+#
+# --host-artifacts is the address of the folder this version's image is published in, which
+# its Linux artifacts are published in too: <base>/<target> in the bucket, as the feed's, and
+# https://github.com/<repository>/releases/download/v<version> on GitHub, where the feed's
+# latest/download serves only the newest release's files (docs/updates.md 2.6). The artifacts
+# are built first, in Linux in Docker (script/host-artifact), which this Mac has to be running,
+# and the bundle is built naming that folder and sealing their hashes (script/bundle
+# --host-artifacts), so the Koyo in the image enrols and updates a Linux host with this very
+# release's.
 #
 # The image is signed by the identity that signed the app, under the app's identifier: a Koyo
 # takes an image only if it satisfies its own designated requirement, checked before anything
@@ -35,6 +48,7 @@ fail() {
 }
 
 feed=""
+artifacts_at=""
 identity=""
 profile=""
 notary=""
@@ -42,6 +56,7 @@ keychain=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --feed) feed="$2"; shift ;;
+    --host-artifacts) artifacts_at="$2"; shift ;;
     --sign) identity="$2"; shift ;;
     --profile) profile="$2"; shift ;;
     --notary) notary="$2"; shift ;;
@@ -51,6 +66,10 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$feed" ] || { echo "script/release: --feed says where the release's feed is published" >&2; exit 2; }
+[ -n "$artifacts_at" ] || {
+  echo "script/release: --host-artifacts says where the release's Linux artifacts are published" >&2
+  exit 2
+}
 if [ -n "$notary" ] && [ -z "$identity" ]; then
   echo "script/release: --notary needs --sign: Apple notarizes a Developer ID signature" >&2
   exit 2
@@ -73,7 +92,11 @@ if [ -z "$signer" ]; then
     fail "nothing to sign with: --sign names a Developer ID, or script/signing-identity makes this Mac's own"
 fi
 
-script/bundle --feed "$feed" ${identity:+--sign "$identity"} ${profile:+--profile "$profile"}
+docker info > /dev/null 2>&1 ||
+  fail "Docker isn't running on this Mac, and the release's Linux artifacts are built in it: install or start Docker Desktop"
+script/host-artifact
+script/bundle --feed "$feed" --host-artifacts "$artifacts_at" \
+  ${identity:+--sign "$identity"} ${profile:+--profile "$profile"}
 
 app=koyo-rs/target/bundle/Koyo.app
 read_plist() { plutil -extract "$1" raw -o - "$app/Contents/Info.plist"; }
@@ -114,6 +137,14 @@ requirement=$(codesign -d -r- "$app" 2> /dev/null | sed -n 's/^designated => //p
 [ -n "$requirement" ] || fail "$app has no designated requirement"
 codesign --verify --strict -R="$requirement" "$image" ||
   fail "$image doesn't satisfy the app's own requirement: $requirement"
+
+# The Linux artifacts beside the image: those the bundle sealed, under the names it sealed.
+at=0
+while linux=$(read_plist "KoyoHostArtifacts.artifacts.$at.target" 2> /dev/null); do
+  file=$(read_plist "KoyoHostArtifacts.artifacts.$at.file")
+  cp -c "koyo-rs/target/release-out/$linux/$file" "$out/$file"
+  at=$((at + 1))
+done
 
 # The feed, each value read off what was built and none typed (docs/updates.md 2.2). It names
 # no file: the image is Koyo-<version>.dmg beside it, to both ends.

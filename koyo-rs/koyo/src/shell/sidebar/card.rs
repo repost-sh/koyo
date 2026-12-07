@@ -95,7 +95,7 @@ pub fn show(card: Card, anchor: Bounds<Pixels>, parent: &mut Window, cx: &mut Ap
     let opening = Opening {
         kind: Kind::Card,
         bounds,
-        kept: false,
+        stays: popup::Stays::Leaves,
         shaped: false,
         source: None,
     };

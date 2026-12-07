@@ -110,8 +110,8 @@ impl Claimed {
             return Err(unnamed());
         };
         let checkouts = (shell.workspace.projects.iter())
-            .flat_map(|project| project.branches.iter())
-            .map(|unit| unit.worktree.path.clone())
+            .flat_map(|project| project.branches.iter().filter_map(|unit| unit.local()))
+            .map(Path::to_path_buf)
             .collect();
         Ok(Claimed {
             at: at.ok_or_else(nowhere)?,

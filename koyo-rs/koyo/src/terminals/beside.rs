@@ -42,10 +42,12 @@ impl Shell {
     /// it reads nothing.
     pub fn toggle_activity(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.terminals.panels.remove(&id).is_none() {
-            let Some(client) = self.terminals.client() else {
+            let Some((host, handle)) = (self.terminals.terminal_of(id))
+                .map(|(host, handle)| (host, handle.clone()))
+            else {
                 return;
             };
-            let Some(handle) = self.terminals.handle_of(id).cloned() else {
+            let Some(client) = self.terminals.client(&host) else {
                 return;
             };
             let panel = cx.new(|cx| ActivityPanel::new(client, handle, cx));

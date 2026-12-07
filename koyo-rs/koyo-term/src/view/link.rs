@@ -1,20 +1,22 @@
 //! The view's link to its terminal: opened in the daemon if need be, attached with the size
 //! its first layout gives, its VT thread started and listened to, and the daemon told of
 //! each size the grid is laid out at, as it goes: a pane dragged resizes the program at every
-//! frame, as a terminal window does. A lost daemon is attached again, which starts it.
+//! frame, as a terminal window does. A connection lost leaves the view offline with its VT
+//! thread, which attaches again from where its engine is once the client reaches the daemon
+//! again: at once for the app's own, which it starts, and for a host's once it's back.
 
 use std::sync::Arc;
 
 use futures::StreamExt as _;
 use gpui_kit::{AppContext as _, Context};
 use koyo_term_control::{
-    AttachMode, EventKind, Handle, OpenRequest, RequestBody, ResponseBody, Size,
+    AttachMode, ClientError, EventKind, Handle, OpenRequest, RequestBody, ResponseBody, Size,
 };
 
 use super::{Link, TerminalEvent, TerminalView};
-use crate::client::{TermClient, is_other_build};
+use koyo_term_session::client::{Notice, TermClient};
 use crate::element::Grid;
-use crate::vt::{Command, Update, Vt};
+use koyo_term_session::vt::{Command, Update, Vt};
 
 /// What's to be sent the daemon next, whether a send is under way, and what was sent last:
 /// at most one send is under way, so what's asked for as a pane or a grip is dragged goes at
@@ -47,11 +49,7 @@ impl TerminalView {
         .detach();
     }
 
-    fn opened(
-        &mut self,
-        opened: Result<ResponseBody, koyo_term_control::ClientError>,
-        cx: &mut Context<Self>,
-    ) {
+    fn opened(&mut self, opened: Result<ResponseBody, ClientError>, cx: &mut Context<Self>) {
         let record = match opened {
             Ok(ResponseBody::Opened { terminal, .. }) => terminal,
             Ok(_) => {
@@ -59,16 +57,7 @@ impl TerminalView {
                     Link::Failed("The daemon answered the open with something else.".into());
                 return cx.notify();
             }
-            Err(error) if is_other_build(&error) => {
-                log::warn!("couldn't open the terminal {}: {error}", self.name);
-                self.link = Link::OtherBuild;
-                return cx.notify();
-            }
-            Err(error) => {
-                log::warn!("couldn't open the terminal {}: {error}", self.name);
-                self.link = Link::Failed(format!("Couldn't open the terminal: {error}").into());
-                return cx.notify();
-            }
+            Err(error) => return self.unlinked(error, None, "open", cx),
         };
         self.handle = Some(record.handle.clone());
         self.request = None;
@@ -78,7 +67,7 @@ impl TerminalView {
         self.told_title = None;
         cx.emit(TerminalEvent::Opened(record));
         if let Some(grid) = self.fill.get() {
-            self.attach(size_of(grid), cx);
+            self.attach(size_of(grid), None, cx);
         }
     }
 
@@ -88,11 +77,12 @@ impl TerminalView {
         let size = size_of(grid);
         log::debug!("{}: laid out {}x{}", self.name, size.cols, size.rows);
         match self.link {
-            Link::Waiting => self.attach(size, cx),
+            Link::Waiting => self.attach(size, None, cx),
             Link::Attached { .. } => self.send_size(size, cx),
             Link::Opening
-            | Link::Attaching
-            | Link::OtherBuild
+            | Link::Attaching { .. }
+            | Link::Offline { .. }
+            | Link::Mismatch(_)
             | Link::Replacing
             | Link::Failed(_) => {}
         }
@@ -165,22 +155,27 @@ impl TerminalView {
         .detach();
     }
 
-    fn attach(&mut self, size: Size, cx: &mut Context<Self>) {
+    /// Attaches at `size`, carrying on with `vt`, the VT thread of the attach before, from
+    /// where its engine is.
+    fn attach(&mut self, size: Size, vt: Option<Vt>, cx: &mut Context<Self>) {
         let Some(handle) = self.handle.clone() else {
             return;
         };
+        let since = vt.as_ref().and_then(Vt::offset);
         log::debug!(
-            "{}: attaching {handle} at {}x{}",
+            "{}: attaching {handle} at {}x{} from {since:?}",
             self.name,
             size.cols,
             size.rows
         );
-        self.link = Link::Attaching;
+        self.link = Link::Attaching { vt };
         self.resize.sent = Some(size);
         let client = Arc::clone(&self.client);
         cx.spawn(async move |this, cx| {
             let attached = cx
-                .background_spawn(async move { client.attach(&handle, size, AttachMode::Control) })
+                .background_spawn(async move {
+                    client.attach(&handle, size, AttachMode::Control, since)
+                })
                 .await;
             this.update(cx, |this, cx| this.attached(attached, cx)).ok();
         })
@@ -189,39 +184,38 @@ impl TerminalView {
 
     fn attached(
         &mut self,
-        attached: Result<crate::client::Attachment, koyo_term_control::ClientError>,
+        attached: Result<koyo_term_session::client::Attachment, ClientError>,
         cx: &mut Context<Self>,
     ) {
+        let kept = match std::mem::replace(&mut self.link, Link::Waiting) {
+            Link::Attaching { vt } => vt,
+            _ => None,
+        };
         let attachment = match attached {
             Ok(attachment) => attachment,
-            Err(error) if is_other_build(&error) => {
-                log::warn!("couldn't attach {}: {error}", self.name);
-                self.link = Link::OtherBuild;
-                return cx.notify();
-            }
-            Err(error) => {
-                log::warn!("couldn't attach {}: {error}", self.name);
-                self.link = Link::Failed(format!("Couldn't attach the terminal: {error}").into());
-                return cx.notify();
-            }
+            Err(error) => return self.unlinked(error, kept, "attach", cx),
         };
         self.exited = attachment.record.exit;
         self.sized(attachment.record.size, attachment.record.pinned.clone(), cx);
-        let (updates, mut received) = futures::channel::mpsc::unbounded();
         let index = attachment.index;
-        let vt = match Vt::start(
-            &self.name,
-            index,
-            attachment.connection,
-            attachment.stream,
-            updates,
-        ) {
-            Ok(vt) => vt,
-            Err(error) => {
-                self.link =
-                    Link::Failed(format!("Couldn't start the terminal's thread: {error}").into());
-                return cx.notify();
+        let vt = match kept {
+            Some(vt) => {
+                vt.send(Command::Reattach {
+                    index,
+                    connection: attachment.connection,
+                    stream: attachment.stream,
+                });
+                vt
             }
+            None => match self.start_vt(attachment, cx) {
+                Ok(vt) => vt,
+                Err(error) => {
+                    self.link = Link::Failed(
+                        format!("Couldn't start the terminal's thread: {error}").into(),
+                    );
+                    return cx.notify();
+                }
+            },
         };
         vt.send(Command::Colors {
             foreground: self.look.foreground,
@@ -230,6 +224,23 @@ impl TerminalView {
         vt.send(Command::OptionAsAlt(self.option_as_alt));
         vt.send(Command::Seen(self.seen));
         self.link = Link::Attached { vt, index };
+        cx.notify();
+    }
+
+    /// A VT thread for the terminal `attachment` attached, listened to from now on.
+    fn start_vt(
+        &mut self,
+        attachment: koyo_term_session::client::Attachment,
+        cx: &mut Context<Self>,
+    ) -> std::io::Result<Vt> {
+        let (updates, mut received) = futures::channel::mpsc::unbounded();
+        let vt = Vt::start(
+            &self.name,
+            attachment.index,
+            attachment.connection,
+            attachment.stream,
+            updates,
+        )?;
         self.updates = Some(cx.spawn(async move |this, cx| {
             while let Some(update) = received.next().await {
                 if this
@@ -240,6 +251,65 @@ impl TerminalView {
                 }
             }
         }));
+        Ok(vt)
+    }
+
+    /// The daemon couldn't do what was asked, `what`: the view waits offline, with `vt` if it
+    /// was attached before, for the daemon to be reachable; or says what's wrong.
+    fn unlinked(&mut self, error: ClientError, vt: Option<Vt>, what: &str, cx: &mut Context<Self>) {
+        log::warn!("couldn't {what} the terminal {}: {error}", self.name);
+        match error {
+            ClientError::Offline(_) => return self.offline(vt, cx),
+            ClientError::Behind(behind) => {
+                self.link = Link::Mismatch(Some(behind.clone()));
+                cx.emit(TerminalEvent::Behind(behind));
+            }
+            ClientError::OtherBuild(_) => self.link = Link::Mismatch(None),
+            error => {
+                self.link = Link::Failed(format!("Couldn't {what} the terminal: {error}").into());
+            }
+        }
+        cx.notify();
+    }
+
+    /// The daemon can't be reached: the view keeps `vt` and the frame it last drew, has the
+    /// client reach the daemon again, and attaches again once a connection is made, by this
+    /// or anything else that asks the daemon. A daemon reached that can't serve the view
+    /// says so as the attach fails.
+    fn offline(&mut self, vt: Option<Vt>, cx: &mut Context<Self>) {
+        self.link = Link::Offline { vt };
+        cx.notify();
+        let client = Arc::clone(&self.client);
+        let mut notices = client.subscribe();
+        self.reaching = Some(cx.spawn(async move |this, cx| {
+            let reached = cx.background_spawn(async move { client.reach() }).await;
+            let again = !matches!(reached, Err(ClientError::Offline(_)))
+                || loop {
+                    match notices.next().await {
+                        Some(Notice::Reachable) => break true,
+                        Some(_) => {}
+                        None => break false,
+                    }
+                };
+            if again {
+                this.update(cx, TerminalView::reachable).ok();
+            }
+        }));
+    }
+
+    /// A connection was made: an offline view attaches again from where it was, or opens its
+    /// terminal again when it never had it.
+    fn reachable(&mut self, cx: &mut Context<Self>) {
+        let Link::Offline { vt } = std::mem::replace(&mut self.link, Link::Waiting) else {
+            return;
+        };
+        self.reaching = None;
+        match (&self.handle, self.fill.get()) {
+            (Some(_), Some(grid)) => self.attach(size_of(grid), vt, cx),
+            (Some(_), None) => {}
+            (None, _) => self.link_again(cx),
+        }
+        cx.notify();
     }
 
     /// Whether a person can see the view: out of sight, its VT thread takes the output in and
@@ -250,41 +320,29 @@ impl TerminalView {
         self.send(Command::Seen(seen));
     }
 
-    /// What the notice's button does: stops the daemon of another build, then opens or
-    /// attaches again, which starts this build's.
+    /// What the notice's button does: asks the app to replace its own daemon, another
+    /// build's, which then has the view try again (`TerminalEvent::ReplaceDaemon`).
     pub fn replace_daemon(&mut self, cx: &mut Context<Self>) {
         if !self.is_other_build() {
             return;
         }
         self.link = Link::Replacing;
+        cx.emit(TerminalEvent::ReplaceDaemon);
         cx.notify();
-        let client = Arc::clone(&self.client);
-        cx.spawn(async move |this, cx| {
-            let replaced = cx
-                .background_spawn(async move { client.replace_daemon() })
-                .await;
-            this.update(cx, |this, cx| match replaced {
-                Ok(()) => {
-                    cx.emit(TerminalEvent::DaemonReplaced);
-                    this.link_again(cx);
-                }
-                Err(error) => {
-                    log::warn!("couldn't stop the other build's terminal daemon: {error}");
-                    this.link = Link::Failed(
-                        format!("Couldn't stop the other build's terminals: {error}").into(),
-                    );
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 
-    /// Opens or attaches again, once the daemon of another build that turned the view away
-    /// was replaced.
+    /// The app couldn't replace its daemon of another build: the view says so.
+    pub fn replace_failed(&mut self, error: &ClientError, cx: &mut Context<Self>) {
+        if matches!(self.link, Link::Replacing) {
+            self.link =
+                Link::Failed(format!("Couldn't stop the other build's terminals: {error}").into());
+            cx.notify();
+        }
+    }
+
+    /// Opens or attaches again, once the daemon that couldn't serve the view was replaced.
     pub fn try_again(&mut self, cx: &mut Context<Self>) {
-        if self.is_other_build() {
+        if matches!(self.link, Link::Mismatch(_) | Link::Replacing) {
             self.link_again(cx);
         }
     }
@@ -294,7 +352,7 @@ impl TerminalView {
             (Some(_), _) => {
                 self.link = Link::Waiting;
                 if let Some(grid) = self.fill.get() {
-                    self.attach(size_of(grid), cx);
+                    self.attach(size_of(grid), None, cx);
                 }
             }
             (None, Some(request)) => {
@@ -348,13 +406,10 @@ impl TerminalView {
                 _ => {}
             },
             Update::Lagging => {}
-            Update::Disconnected => {
-                self.link = Link::Waiting;
-                self.updates = None;
-                if let Some(grid) = self.fill.get() {
-                    self.attach(size_of(grid), cx);
-                }
-            }
+            Update::Disconnected => match std::mem::replace(&mut self.link, Link::Waiting) {
+                Link::Attached { vt, .. } => self.offline(Some(vt), cx),
+                other => self.link = other,
+            },
         }
     }
 }

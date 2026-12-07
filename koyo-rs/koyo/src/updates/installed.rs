@@ -22,8 +22,9 @@ pub(super) struct Installed {
     pub(super) macos: Version,
 }
 
-/// Why this copy doesn't update itself, which About says.
-#[derive(Debug)]
+/// Why this copy isn't a release: what it doesn't update itself for, which About says, and
+/// adds no Mac over SSH for, which Remote access says.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreleased {
     /// Its bundle names no feed: only `script/bundle --feed` writes one, for a release.
     NoFeed,
@@ -31,6 +32,18 @@ pub enum Unreleased {
     NotBundled,
     /// Its own signature can't be read, so nothing could be checked against it.
     Unsigned(String),
+}
+
+impl Unreleased {
+    /// Why, as the end of the sentence that says what this build doesn't do: "it was built here,
+    /// not released."
+    pub fn why(&self) -> String {
+        match self {
+            Unreleased::NoFeed => "it was built here, not released.".to_owned(),
+            Unreleased::NotBundled => "it doesn't run from an app bundle.".to_owned(),
+            Unreleased::Unsigned(why) => format!("its own signature can't be read ({why})."),
+        }
+    }
 }
 
 /// Finds what this copy is: its bundle from the path of its executable, the feed that

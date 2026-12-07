@@ -124,6 +124,7 @@ fn simulator_row(simulator: &Simulator, runs: bool, stopping: bool) -> SettingRo
                    aren't affected."
                 .into(),
             yes: "Delete",
+            no: "Cancel",
             tone: Tone::Danger,
         };
         let delete = move |cx: &mut App| devices::devices(cx).update(cx, |devices, cx| devices.delete(&udid, cx));

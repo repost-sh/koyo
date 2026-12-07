@@ -27,6 +27,17 @@
 # signature seals (docs/updates.md 2). A bundle without one never looks for an update: every
 # build but a release's (script/release).
 #
+#   script/bundle --host-artifacts https://<host>/<path>
+#
+# names the folder at that address as where the release's Linux artifacts are published, and
+# seals what they are: in its Info.plist as KoyoHostArtifacts, the address and, for each Linux
+# target, the artifact.json script/host-artifact wrote beside the archive in
+# koyo-rs/target/release-out/<target>/, its file, sha256, size and glibc floor. It's what this
+# Koyo enrols a Linux host with and updates one to (docs/remote.md 7.6, 8.3, docs/updates.md
+# 2.6). A bundle without it adds and updates no Linux host: every build but a release's. Unlike
+# --feed, --dev takes it, as it changes nothing of the bundle itself: a dev bundle that names a
+# server of its own tries enrolment and a host's update before a release.
+#
 #   script/bundle --dev
 #
 # builds a side-by-side dev bundle, Koyo Dev.app (codes.koyo.desktop.dev), at
@@ -46,12 +57,14 @@ APP_NAME=Koyo
 identity=""
 profile=""
 feed=""
+artifacts_at=""
 dev=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --sign) identity="$2"; shift ;;
     --profile) profile="$2"; shift ;;
     --feed) feed="$2"; shift ;;
+    --host-artifacts) artifacts_at="$2"; shift ;;
     --dev) dev=yes ;;
     *) echo "script/bundle: unknown option $1" >&2; exit 2 ;;
   esac
@@ -71,8 +84,14 @@ case "$feed" in
   "" | https://?*) ;;
   *) echo "script/bundle: --feed takes the https address of a feed.json, not $feed" >&2; exit 2 ;;
 esac
+# So are the Linux artifacts, by the app and by the host (koyo-host's update/request.rs).
+case "$artifacts_at" in
+  "" | https://?*) ;;
+  *) echo "script/bundle: --host-artifacts takes the https address of the folder the Linux" \
+    "artifacts are published in, not $artifacts_at" >&2; exit 2 ;;
+esac
 
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/koyo/Cargo.toml | head -1)
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/Cargo.toml | head -1)
 # The version of the agent host the bundle carries (docs/chat.md C9), from the one file that
 # states it, in the Info.plist as KoyoAgentHostVersion, which the signature seals. A Koyo
 # restarting into this release reads it to know whether the restart stops the host that runs
@@ -81,6 +100,24 @@ host_version=$(cat koyo-js/koyo-agent-host/src/protocol/host-version.json)
 case "$host_version" in
   "" | *[!0-9]*) echo "script/bundle: host-version.json holds no version: $host_version" >&2; exit 1 ;;
 esac
+# The Linux artifacts, one for each Linux target, as script/host-artifact left them, checked
+# before anything is built: each of this version, since the app and the host name the file
+# from the version and the target (koyo-host's update/request.rs).
+LINUX_TARGETS="aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu"
+if [ -n "$artifacts_at" ]; then
+  for linux in $LINUX_TARGETS; do
+    facts=koyo-rs/target/release-out/$linux/artifact.json
+    if ! file=$(plutil -extract file raw -o - "$facts" 2> /dev/null); then
+      echo "script/bundle: no Linux artifact for $linux at $facts: script/host-artifact builds it" >&2
+      exit 1
+    fi
+    if [ "$file" != "koyo-$version-$linux.tar.gz" ]; then
+      echo "script/bundle: the Linux artifact for $linux is $file, not Koyo $version's:" \
+        "script/host-artifact builds it again" >&2
+      exit 1
+    fi
+  done
+fi
 if [ "$dev" = yes ]; then
   BUNDLE_ID=codes.koyo.desktop.dev
   APP_NAME="Koyo Dev"
@@ -344,6 +381,17 @@ if [ "$dev" = yes ]; then
 fi
 if [ -n "$feed" ]; then
   plutil -insert KoyoUpdateFeed -string "$feed" "$app/Contents/Info.plist"
+fi
+# Each artifact's facts as script/host-artifact wrote them, so the bundle says of an archive
+# what was measured of it.
+if [ -n "$artifacts_at" ]; then
+  plutil -insert KoyoHostArtifacts -dictionary "$app/Contents/Info.plist"
+  plutil -insert KoyoHostArtifacts.address -string "$artifacts_at" "$app/Contents/Info.plist"
+  plutil -insert KoyoHostArtifacts.artifacts -array "$app/Contents/Info.plist"
+  for linux in $LINUX_TARGETS; do
+    plutil -insert KoyoHostArtifacts.artifacts -json \
+      "$(cat "koyo-rs/target/release-out/$linux/artifact.json")" -append "$app/Contents/Info.plist"
+  done
 fi
 plutil -lint -s "$app/Contents/Info.plist"
 # The engine is signed already, inside out; this seals the app round it, the agent host first.

@@ -1,13 +1,15 @@
-//! The chat a terminal runs (`docs/chat.md`): the app stamps it at `Open`, and the daemon
-//! keeps it for as long as it keeps the terminal.
+//! The chat a terminal runs (`docs/chat.md`): the app names it at `Open`, the daemon builds
+//! the command that runs it from its own `koyo` and data folder, and keeps it for as long as it
+//! keeps the terminal.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use koyo_term_control::{
-    CliChat, ClientKind, IfExists, OpenRequest, RequestBody, ResponseBody, Size, Status,
+    CliChat, ClientKind, IfExists, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody,
+    Selector, Size, Status,
 };
 
-use super::{StopOnDrop, connect, test_dir, wait_until};
+use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
 
 #[test]
 fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
@@ -19,16 +21,17 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
         id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
     };
     let request = OpenRequest {
-        worktree: None,
-        name: "chat-0b5e6f0a".into(),
-        command: vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()],
-        cwd: Some(cwd.clone()),
+        place: Place::Worktree {
+            selector: Selector::Current,
+            cwd: Some(cwd.clone()),
+        },
+        name: Naming::Exactly("chat-0b5e6f0a".into()),
+        program: Program::Chat(chat.clone()),
         env: BTreeMap::new(),
         size: Some(Size::cells(60, 12)),
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,
         respawn: true,
-        chat: Some(chat.clone()),
     };
     let app = connect(&dir, ClientKind::App);
     let opened = app
@@ -40,6 +43,20 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
     };
     assert!(!existed);
     assert_eq!(terminal.chat.as_ref(), Some(&chat));
+    let data = dir.data_dir().unwrap().to_string_lossy().into_owned();
+    assert_eq!(
+        terminal.command,
+        [
+            DAEMON,
+            "cli-chat",
+            "run",
+            "claude",
+            &chat.id,
+            "--data-dir",
+            &data
+        ],
+        "the daemon's own program, on its own data folder"
+    );
     let (shell, _) = app.open("shell", &cwd, &["/bin/sh", "-c", "sleep 30"], false);
     assert_eq!(shell.chat, None);
     let stamps = |listed: Vec<koyo_term_control::TerminalSummary>| -> Vec<Option<CliChat>> {

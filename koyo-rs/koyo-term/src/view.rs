@@ -1,6 +1,7 @@
 //! A terminal as a view (`docs/terminals.md` 7.1): attached once its first layout gives the
 //! size to attach with, fed frames by its VT thread, sized to its bounds as they change, and
-//! detached, never closed, when it goes away: the terminal lives on in the daemon.
+//! detached, never closed, when it goes away: the terminal lives on in the daemon. While the
+//! daemon can't be reached it shows the terminal as it last was, and carries on from there.
 
 use std::cell::{Cell as Shared, RefCell};
 use std::rc::Rc;
@@ -10,19 +11,21 @@ use std::time::Duration;
 use gpui_kit::{
     Action, App, Bounds, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement as _,
     IntoElement, KeyBinding, NoAction, ParentElement as _, Pixels, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, actions, div, point, px, size,
+    Styled as _, Task, Window, actions, div, point, size,
 };
-use koyo_term_control::{Exit, Handle, OpenRequest, Pinned, Size, TerminalRecord};
+use koyo_frame::Behind;
+use koyo_term_control::{Exit, Handle, Naming, OpenRequest, Pinned, Size, TerminalRecord};
 use koyo_term_engine::{Cursor, Frame, OptionAsAlt};
 
-use crate::client::TermClient;
 use crate::element::{Grid, PinnedLook, TerminalElement};
 use crate::fit::{Fitting, Scale};
 use crate::glyphs::{Glyphs, Look};
 use crate::links::{LinkTarget, Links};
-use crate::vt::{Command, Vt};
+use koyo_term_session::client::TermClient;
+use koyo_term_session::vt::{Command, Vt};
 
 mod link;
+mod notice;
 mod responsive;
 #[cfg(test)]
 mod tests;
@@ -102,8 +105,12 @@ pub enum TerminalEvent {
     /// The pin at these columns and rows didn't take: the daemon refused it, or couldn't be
     /// reached.
     PinRefused(u16, u16),
-    /// The daemon of another build was replaced: views it turned away may try again.
-    DaemonReplaced,
+    /// The person asked for the app's own daemon, another build's, to be replaced: the app
+    /// does, then has every view try again (`docs/terminals.md` 5.1).
+    ReplaceDaemon,
+    /// The daemon speaks another protocol: the side behind needs updating
+    /// (`docs/remote.md` 7.6).
+    Behind(Behind),
     /// A link was ⌘-clicked: what it opens.
     OpenLink(LinkTarget),
 }
@@ -113,15 +120,25 @@ pub(crate) enum Link {
     Opening,
     /// Waiting for the first layout, which gives the size to attach with.
     Waiting,
-    Attaching,
+    /// Asking the daemon to attach, with the VT thread of the attach before, if any, which
+    /// carries on from where its engine is.
+    Attaching {
+        vt: Option<Vt>,
+    },
     Attached {
         vt: Vt,
         index: u32,
     },
-    /// The daemon is another build's: the notice offers to replace it (`docs/terminals.md`
-    /// 5.1).
-    OtherBuild,
-    /// Stopping the other build's daemon.
+    /// The daemon can't be reached: the view shows the terminal as it last was, and once a
+    /// connection is made attaches again from there.
+    Offline {
+        vt: Option<Vt>,
+    },
+    /// The daemon can't serve this client: it speaks another protocol, and one side is
+    /// behind; or, with `None`, it's the app's own daemon of another build, which the notice
+    /// offers to replace (`docs/terminals.md` 5.1).
+    Mismatch(Option<Behind>),
+    /// The app replaces its own daemon of another build.
     Replacing,
     Failed(SharedString),
 }
@@ -133,6 +150,9 @@ pub struct TerminalView {
     /// What opens the terminal, kept until it's open so it can be asked again.
     request: Option<Box<OpenRequest>>,
     name: String,
+    /// What's said while its daemon can't be reached, as whoever shows the view words it: a
+    /// host's name and how its link stands. None says it of the terminals, as of the app's own.
+    unreached: Option<SharedString>,
     pub(crate) link: Link,
     pub(crate) frame: Option<Arc<Frame>>,
     look: Rc<Look>,
@@ -158,6 +178,8 @@ pub struct TerminalView {
     /// it's dragged to last.
     resize: link::Latest<Size>,
     updates: Option<Task<()>>,
+    /// Waits, while the daemon can't be reached, for a connection to attach again over.
+    reaching: Option<Task<()>>,
     /// The title the view last said the terminal has, since it last said it opened.
     told_title: Option<String>,
     seen: bool,
@@ -197,7 +219,10 @@ impl TerminalView {
         let (handle, name, link, request) = match source {
             Source::Existing { handle, name } => (Some(handle), name, Link::Waiting, None),
             Source::Open(request) => {
-                let name = request.name.clone();
+                let name = match &request.name {
+                    Naming::Exactly(name) | Naming::After(name) => name.clone(),
+                    Naming::Shell => String::new(),
+                };
                 Self::open(Arc::clone(&client), (*request).clone(), cx);
                 (None, name, Link::Opening, Some(request))
             }
@@ -207,6 +232,7 @@ impl TerminalView {
             handle,
             request,
             name,
+            unreached: None,
             link,
             frame: None,
             look: Rc::new(look),
@@ -223,6 +249,7 @@ impl TerminalView {
             focus,
             resize: link::Latest::default(),
             updates: None,
+            reaching: None,
             told_title: None,
             seen: true,
             blink: None,
@@ -390,17 +417,18 @@ impl Render for TerminalView {
             marked: self.marked.clone().map(SharedString::from),
             link: self.links.hovered.clone(),
         };
-        let notice = match &self.link {
-            Link::Failed(message) => Some(message.clone()),
-            Link::Replacing => Some("Restarting the terminals…".into()),
+        let notice = self.notice();
+        let mismatch = match &self.link {
+            Link::Mismatch(behind) => Some(self.mismatch(behind.as_ref(), cx)),
             _ => None,
         };
-        let other_build = matches!(self.link, Link::OtherBuild).then(|| self.other_build(cx));
         div()
             .track_focus(&self.focus)
             .key_context(CONTEXT)
             .size_full()
             .relative()
+            .flex()
+            .flex_col()
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::key_up))
             .on_action(cx.listener(Self::copy))
@@ -412,60 +440,8 @@ impl Render for TerminalView {
             .on_action(
                 cx.listener(|this, SendText(text): &SendText, _, cx| this.type_text(text, cx)),
             )
-            .child(element)
-            .children(notice.map(|message| div().absolute().top_2().left_2().child(message)))
-            .children(other_build)
-    }
-}
-
-impl TerminalView {
-    /// Whether the daemon turned the view away as another build's.
-    pub fn is_other_build(&self) -> bool {
-        matches!(self.link, Link::OtherBuild)
-    }
-
-    /// 5.1's notice: the terminals are another build's, and a button replaces its daemon.
-    fn other_build(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let foreground = crate::paint::hsla(self.look.foreground);
-        let background = crate::paint::hsla(self.look.background);
-        let restart = div()
-            .id("restart-terminals")
-            .px_3()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .border_color(foreground.opacity(0.5))
-            .cursor_pointer()
-            .hover(move |style| style.bg(foreground.opacity(0.1)))
-            .child("Restart terminals")
-            .on_click(cx.listener(|this, _, _, cx| this.replace_daemon(cx)));
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap_3()
-                    .p_4()
-                    .w_full()
-                    .max_w(px(440.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(foreground.opacity(0.3))
-                    .bg(background)
-                    .text_color(foreground)
-                    .child(
-                        "Terminals are served by another build of Koyo; restart them to \
-                         use this one. Their programs end, and the shells you opened start \
-                         again.",
-                    )
-                    .child(restart),
-            )
+            .children(notice.map(|message| self.notice_strip(message)))
+            .child(div().flex_1().min_h_0().child(element))
+            .children(mismatch)
     }
 }

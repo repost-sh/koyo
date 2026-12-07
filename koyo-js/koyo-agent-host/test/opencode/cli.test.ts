@@ -8,7 +8,11 @@ import { HostError } from "../../src/protocol/wire";
 import { cliConfig } from "../../src/providers/cli";
 import { FakeProvider } from "../../src/providers/fake";
 import { CONFIG_ENV, opencodeReport } from "../../src/providers/opencode/cli";
-import { type OpencodeDeps, OpencodeProvider } from "../../src/providers/opencode/provider";
+import {
+  OPENCODE_INSTALL,
+  type OpencodeDeps,
+  OpencodeProvider,
+} from "../../src/providers/opencode/provider";
 import { type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
 import { KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { Store } from "../../src/store/store";
@@ -67,7 +71,11 @@ describe("OpenCode's status", () => {
 
   test("is missing, and runs no chat, where there's no opencode", async () => {
     const opencode = provider(settings(), { find: () => {} });
-    expect(await opencode.status(false)).toMatchObject({ state: "missing", executable: null });
+    expect(await opencode.status(false)).toMatchObject({
+      state: "missing",
+      executable: null,
+      installCommand: OPENCODE_INSTALL,
+    });
     expect(await opencode.cli.status(scratch())).toBeNull();
     expect(await opencode.cli.launch(chat())).toStrictEqual({
       state: "refused",
@@ -234,7 +242,8 @@ describe("a provider whose chats run in its own CLI only", () => {
       store: Store.open(":memory:"),
       providers: [new FakeProvider(), provider(settings())],
       attachments: scratch(),
-      drafts: scratch(),
+      koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
+      machine: "/not/here/machine.json",
       now: () => new Date().toISOString(),
     });
   }

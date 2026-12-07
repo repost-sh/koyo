@@ -1,13 +1,11 @@
 import type { CliChatState, CliConfig, CliStatus, Launch } from "../protocol/cli";
-import type { Params } from "../protocol/methods";
 import type { Beside, Mode, ProviderId } from "../protocol/model";
+import type { Config } from "./provider";
 import type { Env } from "./shared/environment";
 
-type Config = Params<"config.set">;
-
 /**
- * The Koyo that started a chat's CLI: its program, which the CLI runs again to say what it
- * does (`koyo cli-chat report`), and the data folder that Koyo serves.
+ * The host's own Koyo (`--koyo`): its program, which a chat's CLI runs again to say what it does
+ * (`koyo cli-chat report`) and for Koyo's tools, and the data folder the host is in.
  */
 export interface Koyo {
   readonly program: string;

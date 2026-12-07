@@ -68,7 +68,7 @@ pub(crate) fn run(caller: &Caller, command: Command, cx: &mut App) -> Exec {
         C::ProjectList(_) => Exec::Ready(project::list(cx)),
         C::ProjectAdd(input) => project::add(caller, &input, cx).into(),
         C::ProjectSelect(input) => Exec::Ready(project::select(&input.project, cx)),
-        C::ProjectRemove(input) => Exec::Ready(project::remove(&input.project, cx)),
+        C::ProjectRemove(input) => project::remove(&input.project, cx).into(),
         C::ProjectMove(input) => Exec::Ready(project::move_to(&input, cx)),
         C::WorktreeBranches(input) => {
             worktree::branches(caller, input.project.as_deref(), cx).into()
@@ -99,7 +99,7 @@ pub(crate) fn run(caller: &Caller, command: Command, cx: &mut App) -> Exec {
         C::ChatSet(input) => chat::set(caller, input, cx).into(),
         C::ChatStop(input) => Exec::Ready(chat::stop(&input, cx)),
         C::SettingsGet(_) => Exec::Ready(settings::get(cx)),
-        C::SettingsSet(input) => Exec::Ready(settings::set(input, cx)),
+        C::SettingsSet(input) => settings::set(input, cx).into(),
         C::ActivityList(input) => Exec::Ready(activity::list(caller, &input, cx)),
         C::ClaudeAccountsList(_) => Exec::Ready(accounts::list(cx)),
         C::GoogleAccountsList(_) => Exec::Ready(accounts::list_google(cx)),

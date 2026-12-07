@@ -7,7 +7,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, Div, InteractiveElement as _, Window};
 
 use crate::modal::{self, Confirm, Tone, rename};
-use crate::settings::{self, checked_menu};
+use crate::settings::checked_menu;
 
 /// Puts the project whose main checkout is at the path on the profile of this id.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -101,7 +101,7 @@ fn ask_delete(id: String, window: &mut Window, cx: &mut App) {
     if id == super::DEFAULT || !profiles.has(&id) {
         return;
     }
-    let projects = match profiles.on(&id, &settings::get(cx).projects).count() {
+    let projects = match profiles.on(&id, &crate::workspace_service::projects_here(cx)).count() {
         0 => String::new(),
         1 => " The project on it uses Default from now on.".to_owned(),
         on => format!(" The {on} projects on it use Default from now on."),
@@ -110,6 +110,7 @@ fn ask_delete(id: String, window: &mut Window, cx: &mut App) {
         title: format!("Delete the profile “{}”?", profiles.name(&id)),
         text: format!("Its cookies, sign-ins and site data go for good.{projects}"),
         yes: "Delete",
+        no: "Cancel",
         tone: Tone::Danger,
     };
     let delete = move |cx: &mut App| {

@@ -17,7 +17,7 @@ pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
     let project = workspace.projects.get(at)?;
     let selected = Some(at) == workspace.active_project();
     Some(ProjectInfo {
-        path: project.path.display().to_string(),
+        path: project.id.path.display().to_string(),
         name: project.name.to_string(),
         selected,
         error: project.error.as_ref().map(ToString::to_string),
@@ -42,7 +42,7 @@ pub(crate) fn worktree(shell: &Shell, unit: &BranchUnit, selected: bool) -> Work
         main: unit.is_main(),
         selected,
         tabs: count(unit.tabs().len()),
-        terminals: count(shell.terminals.running_in(&unit.worktree.path)),
+        terminals: count((unit.local()).map_or(0, |path| shell.terminals.running_in(path))),
     }
 }
 

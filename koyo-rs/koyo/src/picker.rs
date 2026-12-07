@@ -94,7 +94,7 @@ pub fn open(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
     let opening = Opening {
         kind: Kind::Picker,
         bounds: gpui_kit::Bounds::new(origin, size(px(WIDTH), px(HEIGHT))),
-        kept: false,
+        stays: popup::Stays::Leaves,
         shaped: false,
         source: None,
     };

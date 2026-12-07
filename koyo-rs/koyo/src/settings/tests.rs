@@ -60,8 +60,6 @@ fn settings_survive_a_round_trip() {
         tabs: Tabs::Sidebar,
         sidebar_width: 320.,
         changes_files_width: 400.,
-        projects: vec!["/src/app".into()],
-        worktrees_dir: Some("/work".into()),
         branch_prefix: BranchPrefix::Custom("me".into()),
         ..Settings::default()
     };
@@ -186,6 +184,9 @@ fn a_file_with_retired_keys_reads_without_them() {
         "project_looks": {
             "/src/app": { "name": "App", "icon": "/app.png", "collapsed": ["/src/app"], "folded": true }
         },
+        "project_scripts": { "/src/app": [{ "name": "Dev", "command": "npm run dev" }] },
+        "projects": ["/src/app"],
+        "worktrees_dir": "/work",
         "files_width": 280,
         "native_pages": true,
         "key_repeat": {
@@ -204,13 +205,18 @@ fn a_file_with_retired_keys_reads_without_them() {
     let mut value = serde_json::from_str(old).unwrap();
     migrate(&mut value);
     assert!(value.get("layout").is_none(), "one layout now");
-    let look = serde_json::json!({ "folded": true });
-    assert_eq!(value["project_looks"]["/src/app"], look, "no name, picture or collapsed tabs");
+    let look = serde_json::json!([{ "project": "/src/app", "folded": true }]);
+    assert_eq!(value["project_looks"], look, "a list, with no name, picture or collapsed tabs");
     assert!(value.get("files_width").is_none());
     assert!(value.get("native_pages").is_none());
+    assert!(value.get("projects").is_none(), "the host's, carried into its store at launch");
+    assert!(value.get("worktrees_dir").is_none(), "the host's setting");
     assert_eq!(value["key_repeat"], serde_json::json!({ "delay_ms": 200 }));
     let settings = read(&path).unwrap();
     assert_eq!(settings.tabs, Tabs::Sidebar);
+    let app = crate::place::WorktreeId::here("/src/app");
+    assert!(settings.is_folded(&app), "this machine's project, by its path");
+    assert_eq!(settings.project_scripts.of(&app)[0].command, "npm run dev");
     let repeat = KeyRepeat {
         delay_ms: 200,
         ..KeyRepeat::default()
@@ -447,20 +453,6 @@ fn the_search_engine_is_google_until_a_person_picks_another_which_is_kept() {
         assert_eq!(json["search_engine"], format!("{engine:?}"));
         assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), picked);
     }
-}
-
-#[test]
-fn worktrees_go_in_a_folder_per_project() {
-    let settings = Settings {
-        worktrees_dir: Some("/work".into()),
-        ..Settings::default()
-    };
-    assert_eq!(settings.worktrees_dir("app"), Path::new("/work/app"));
-    assert!(
-        Settings::default()
-            .worktrees_dir("app")
-            .ends_with("koyo/workspaces/app")
-    );
 }
 
 #[test]

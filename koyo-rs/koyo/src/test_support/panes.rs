@@ -21,7 +21,8 @@ pub fn terminals_listed(
     let listed = (listed.iter())
         .map(|(handle, name)| terminal_listed(handle, name, worktree))
         .collect();
-    shell.update(cx, |shell, cx| shell.take_terminals(&[worktree.to_owned()], listed, cx));
+    let host = crate::place::HostId::This;
+    shell.update(cx, |shell, cx| shell.take_terminals(host, &[worktree.to_owned()], listed, cx));
 }
 
 /// An iPhone 17 Pro of Koyo's simulators, known by `udid`.

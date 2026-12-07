@@ -8,9 +8,11 @@
 //! [`ClientFrame::Subscribe`], after which the app sends a [`ServerFrame::Event`] each time a
 //! followed topic changes.
 
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead};
 
-use serde::de::DeserializeOwned;
+use koyo_frame::lines;
+pub use koyo_frame::lines::{FrameError, read_frame, write_frame};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -174,23 +176,6 @@ impl ServerFrame {
     }
 }
 
-/// A failure to read or write a frame.
-#[derive(Debug)]
-pub enum FrameError {
-    /// The connection failed, or closed in the middle of a frame.
-    Io(io::Error),
-    /// The frame is longer than the limit.
-    TooLarge(usize),
-    /// The frame isn't valid JSON of its kind.
-    Malformed(String),
-}
-
-impl From<io::Error> for FrameError {
-    fn from(error: io::Error) -> FrameError {
-        FrameError::Io(error)
-    }
-}
-
 impl From<FrameError> for ControlError {
     fn from(error: FrameError) -> ControlError {
         match error {
@@ -214,67 +199,13 @@ impl From<FrameError> for ControlError {
 }
 
 /// Reads one line of at most `limit` bytes, without its newline; `None` at a clean end of
-/// the stream.
+/// the stream (`koyo_frame::lines`).
 ///
 /// # Errors
 /// [`FrameError::TooLarge`] past `limit`; [`FrameError::Io`] on a failure or a stream that
 /// ends inside a line.
 pub fn read_line<R: BufRead>(reader: &mut R, limit: usize) -> Result<Option<Vec<u8>>, FrameError> {
-    let mut line = Vec::new();
-    let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(2);
-    let read = Read::take(&mut *reader, cap).read_until(b'\n', &mut line)?;
-    if read == 0 {
-        return Ok(None);
-    }
-    if line.last() != Some(&b'\n') {
-        if line.len() > limit {
-            return Err(FrameError::TooLarge(limit));
-        }
-        return Err(FrameError::Io(io::ErrorKind::UnexpectedEof.into()));
-    }
-    line.pop();
-    if line.last() == Some(&b'\r') {
-        line.pop();
-    }
-    if line.len() > limit {
-        return Err(FrameError::TooLarge(limit));
-    }
-    Ok(Some(line))
-}
-
-/// Reads and parses one frame; `None` at a clean end of the stream.
-///
-/// # Errors
-/// As [`read_line`], or [`FrameError::Malformed`].
-pub fn read_frame<R: BufRead, T: DeserializeOwned>(
-    reader: &mut R,
-    limit: usize,
-) -> Result<Option<T>, FrameError> {
-    read_line(reader, limit)?
-        .map(|line| {
-            serde_json::from_slice(&line).map_err(|error| FrameError::Malformed(error.to_string()))
-        })
-        .transpose()
-}
-
-/// Writes one frame and its newline, refusing one longer than `limit`.
-///
-/// # Errors
-/// [`FrameError::TooLarge`] past `limit`; [`FrameError::Io`] on a failure.
-pub fn write_frame<W: Write, T: Serialize>(
-    writer: &mut W,
-    frame: &T,
-    limit: usize,
-) -> Result<(), FrameError> {
-    let mut line =
-        serde_json::to_vec(frame).map_err(|error| FrameError::Malformed(error.to_string()))?;
-    if line.len() > limit {
-        return Err(FrameError::TooLarge(limit));
-    }
-    line.push(b'\n');
-    writer.write_all(&line)?;
-    writer.flush()?;
-    Ok(())
+    Ok(lines::read_line(reader, limit)?)
 }
 
 /// Parses a client frame. A malformed call still gives its `id` when it can be read, so the

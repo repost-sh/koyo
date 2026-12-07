@@ -376,7 +376,8 @@ describe("the host's threads", () => {
       store,
       providers: [provider],
       attachments: scratch(),
-      drafts: "/not/here/chat-drafts.json",
+      koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
+      machine: "/not/here/machine.json",
       now: NOW,
     });
   }

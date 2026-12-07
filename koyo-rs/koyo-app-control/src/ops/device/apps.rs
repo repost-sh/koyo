@@ -59,13 +59,18 @@ impl Operation for DeviceApps {
     const TITLE: &'static str = "List a device's apps";
     const SUBJECT: &'static [&'static str] = &["device"];
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The apps installed on the device, each with its name and bundle id.";
+    const DESCRIPTION: &'static str =
+        "The apps installed on the device, each with its name and bundle id.";
     const HINTS: Hints = Hints::READ.beyond_koyo();
     type Input = Which;
     type Output = DeviceAppsOutput;
 
     fn summary(output: &DeviceAppsOutput) -> String {
-        format!("{} on {}", count(output.apps.len(), "app", "apps"), output.name)
+        format!(
+            "{} on {}",
+            count(output.apps.len(), "app", "apps"),
+            output.name
+        )
     }
 }
 

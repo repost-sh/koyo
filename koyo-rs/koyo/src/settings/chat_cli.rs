@@ -1,11 +1,14 @@
 //! How a provider's chats run in its own CLI (`docs/chat.md`): whether they do, and how the
-//! CLI starts. The agent host turns these into the CLI's own flags, after Koyo's.
+//! CLI starts. The agent host turns these into the CLI's own flags, after Koyo's: what the
+//! person chose of its model, effort and mode as their preferences, which any device of theirs
+//! may tell a host, and its arguments and environment as this machine's, which only this Koyo
+//! writes for its own host (`docs/remote.md` 6.5).
 
 use std::collections::BTreeMap;
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, SharedString};
-use koyo_agent::protocol::cli::CliConfig;
+use koyo_agent::protocol::cli::{CliMachine, CliPreferences};
 use koyo_agent::protocol::model::{Effort, Mode};
 use koyo_agent::words::{effort_label, mode_label};
 use serde::{Deserialize, Serialize};
@@ -31,7 +34,39 @@ pub enum Harness {
 pub struct ChatCli {
     pub runs_in: Harness,
     #[serde(flatten)]
-    pub cli: CliConfig,
+    pub cli: CliSettings,
+}
+
+/// How a provider's own CLI starts. Each `None` leaves the choice to the CLI, but `mode`, which
+/// then follows the mode of all chats; `arguments` go after Koyo's own, so a flag of the
+/// person's wins where the CLI takes one value, and `environment` goes over the login shell's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CliSettings {
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+    pub mode: Option<Mode>,
+    pub arguments: Vec<String>,
+    pub environment: BTreeMap<String, String>,
+}
+
+impl CliSettings {
+    /// What the person chose of it, which the host hears from whichever device spoke last.
+    pub fn preferences(&self) -> CliPreferences {
+        CliPreferences {
+            model: self.model.clone(),
+            effort: self.effort,
+            mode: self.mode,
+        }
+    }
+
+    /// How this machine runs it, which only this Koyo writes for its own host.
+    pub fn machine(&self) -> CliMachine {
+        CliMachine {
+            arguments: self.arguments.clone(),
+            environment: self.environment.clone(),
+        }
+    }
 }
 
 /// What of a provider's CLI the person writes out.
@@ -98,10 +133,17 @@ impl Settings {
         chat.map_or(Harness::Koyo, |chat| chat.runs_in)
     }
 
-    /// How each provider's own CLI starts, as the agent host takes it.
-    pub fn cli_configs(&self) -> BTreeMap<String, CliConfig> {
+    /// What the person chose for each provider's own CLI, as a host hears it.
+    pub fn cli_preferences(&self) -> BTreeMap<String, CliPreferences> {
         (self.chat_clis.iter())
-            .map(|(provider, chat)| (provider.clone(), chat.cli.clone()))
+            .map(|(provider, chat)| (provider.clone(), chat.cli.preferences()))
+            .collect()
+    }
+
+    /// How this machine runs each provider's own CLI, as its own host reads it.
+    pub fn cli_machine(&self) -> BTreeMap<String, CliMachine> {
+        (self.chat_clis.iter())
+            .map(|(provider, chat)| (provider.clone(), chat.cli.machine()))
             .collect()
     }
 }

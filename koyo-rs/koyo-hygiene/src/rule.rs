@@ -42,24 +42,35 @@ finds renamed, or of one, keeps its line by its modules' new names, in place of 
 
 pub static BLOCKING_CALL: Rule = Rule {
     name: "blocking call",
-    fix: "The main thread draws Koyo's frames and runs the browser engine, so the koyo crate and
-the browser host read files, probe paths, start and wait on processes, and wait on an executor or
-a park only where a `Blocking` (koyo/src/blocking.rs, koyo-browser-host/src/blocking.rs) is in
-scope, which code on the main thread isn't handed: in a function that takes one, or in the
-closure blocking::spawn, thread, on_quit or in_test lends one to. Take `may: Blocking<'_>` from
-the caller if it has one, and the callers of yours inherit the rule. Otherwise start the work with
-blocking::spawn(cx.background_executor(), |may| ...), or in the browser host blocking::thread,
-and show what it returns when it lands. A file on its crate's list (koyo-rs/blocking-debt.txt,
-koyo-rs/blocking-debt-browser-host.txt) holds no more such calls outside a Blocking's scope than
-its line allows.",
+    fix: "The main thread draws Koyo's frames and runs the browser engine, so the koyo crate, the
+browser host and koyo-host read files, probe paths, start and wait on processes, and wait on an
+executor or a park only where a `Blocking` (koyo-host/src/blocking.rs, which the app's
+koyo/src/blocking.rs lends, and koyo-browser-host/src/blocking.rs) is in scope, which code on the
+main thread isn't handed: in a function that takes one, or in the closure blocking::spawn,
+thread, on_quit or in_test lends one to. Take `may: Blocking<'_>` from the caller if it has one,
+and the callers of yours inherit the rule. Otherwise start the work with
+blocking::spawn(cx.background_executor(), |may| ...), or in the browser host and koyo-host
+blocking::thread, and show what it returns when it lands. A file on its crate's list
+(koyo-rs/blocking-debt.txt, koyo-rs/blocking-debt-browser-host.txt,
+koyo-rs/blocking-debt-host.txt) holds no more such calls outside a Blocking's scope than its line
+allows.",
 };
 
 pub static LAUNCH: Rule = Rule {
     name: "launch read",
     fix: "blocking::at_launch holds the main thread before the first window, and only a crate's
-root (koyo/src/main.rs, koyo-browser-host/src/lib.rs) may: no debt allows it elsewhere. Take
-`may: Blocking<'_>` from the root's launch instead, or read with blocking::spawn once the window
-is up.",
+root (koyo/src/main.rs, koyo-browser-host/src/lib.rs, koyo-host/src/lib.rs) may:
+no debt allows it elsewhere. Take `may: Blocking<'_>` from the root's launch instead, or read
+with blocking::spawn once the window is up.",
+};
+
+pub static FORGED: Rule = Rule {
+    name: "forged blocking",
+    fix: "Blocking::lent makes the right to block out of nothing, so only a crate's own
+blocking.rs (koyo-host/src/blocking.rs, koyo/src/blocking.rs) calls it, to build the functions
+that lend one for one call of a closure where blocking is fine: blocking::spawn, thread, on_quit,
+at_launch, in_test; no debt allows it elsewhere. Take `may: Blocking<'_>` from the caller, or
+start the work with one of those.",
 };
 
 pub static GONE_CALL: Rule = Rule {
@@ -75,7 +86,7 @@ line or allows the file fewer calls. Move the calls onto a `Blocking` instead; -
 the line. A file git finds renamed keeps its line by its new path, in place of the old line.",
 };
 
-pub static RULES: [&Rule; 9] = [
+pub static RULES: [&Rule; 10] = [
     &COMMENT,
     &SAFETY,
     &NEW_EDGE,
@@ -83,6 +94,7 @@ pub static RULES: [&Rule; 9] = [
     &ADDED_EDGE,
     &BLOCKING_CALL,
     &LAUNCH,
+    &FORGED,
     &GONE_CALL,
     &ADDED_CALL,
 ];

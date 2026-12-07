@@ -1,11 +1,11 @@
 //! The history ranks as Firefox's address bar does, and keeps what it's told.
 
-use std::path::PathBuf;
-
 use gpui_kit::TestAppContext;
+use koyo_gateway_control::DeviceId;
 
 use super::address::{display_url, host};
 use super::{History, How, Kind, Place, Use};
+use crate::place::{HostId, WorktreeId};
 
 const DAY: i64 = 24 * 60 * 60;
 /// A fixed now, so ages are exact.
@@ -13,8 +13,8 @@ const NOW: i64 = 1_800_000_000;
 
 fn place(worktree: &str, project: &str) -> Place {
     Place {
-        worktree: PathBuf::from(worktree),
-        project: PathBuf::from(project),
+        worktree: WorktreeId::here(worktree),
+        project: WorktreeId::here(project),
     }
 }
 
@@ -312,6 +312,26 @@ fn addresses_show_as_firefox_shows_them() {
 }
 
 #[test]
+fn what_was_done_in_the_same_folders_on_another_host_was_done_elsewhere() {
+    let mut history = History::default();
+    let on = |path: &str| WorktreeId {
+        host: HostId::Member(DeviceId::from_bytes([1; 32])),
+        path: path.into(),
+    };
+    let there = Place {
+        worktree: on("/work/app-feature"),
+        project: on("/work/app"),
+    };
+    use_(&mut history, Kind::Command, "make", 0, How::Typed, &there);
+    use_(&mut history, Kind::Command, "ls", 1, How::Typed, &here());
+    let found = history.find(Kind::Command, "", &here(), 10, NOW);
+    assert_eq!(texts(&found), ["ls", "make"], "this machine's checkout's first");
+    let written = serde_json::to_value(&history.entries).unwrap();
+    assert_eq!(written[0]["worktrees"][0]["host"], "01".repeat(32));
+    assert_eq!(written[1]["projects"][0], "/work/app", "this machine's by its path");
+}
+
+#[test]
 fn entries_remember_where_they_were_used_and_what_is_kept_is_bounded() {
     let mut history = History::default();
     for n in 0..6 {
@@ -328,8 +348,8 @@ fn entries_remember_where_they_were_used_and_what_is_kept_is_bounded() {
     let entry = history.of(Kind::Prompt).next().unwrap();
     assert_eq!(entry.count, 6);
     assert_eq!(entry.worktrees.len(), 4, "the latest four");
-    assert_eq!(entry.worktrees[0], PathBuf::from("/work/5"));
-    assert_eq!(entry.projects, [PathBuf::from("/work")]);
+    assert_eq!(entry.worktrees[0], WorktreeId::here("/work/5"));
+    assert_eq!(entry.projects, [WorktreeId::here("/work")]);
     for _ in 0..12 {
         use_(&mut history, Kind::Prompt, "hello", 0, How::Typed, &here());
     }

@@ -18,8 +18,24 @@ CMAKE = { value = "../script/cmake", relative = true }
 # waits on the main thread for one (koyo-rs/vendor/README.md). Linkers and the C compilers
 # build scripts run read it too.
 MACOSX_DEPLOYMENT_TARGET = "14.0"
+# The oldest iOS the phone's code is built for (script/phone), and so the oldest an iPhone
+# runs it on: its screens keep their state in `@Observable` models, so a chat that streams
+# redraws only what changed, and anchor a chat's scrolling at its newest line, both of which
+# iOS 17 brought. libghostty-vt needs iOS 13 (Ghostty's build sets that itself) and Rust's
+# simulator target 14. Only builds for an iOS target read it.
+IPHONEOS_DEPLOYMENT_TARGET = "17.0"
 # Where the checkout is, and the workspace's build output, for code that keeps fixtures, test
 # scratch or a debug build's packaged helpers there (`env!("KOYO_TARGET_DIR")`), so how deep a
 # crate sits in the workspace is nobody's assumption.
 KOYO_CHECKOUT = { value = "..", relative = true }
 KOYO_TARGET_DIR = { value = "target", relative = true }
+
+# What links for each Linux processor (script/host-artifact): the C compiler named for it in
+# script/linux's container, the machine's own on its own processor and Debian's cross compiler
+# on the other, each linking against Debian 12's glibc, so a build for a processor is linked the
+# same on either. Build scripts' C compilers (the cc crate) are found by the same name.
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+
+[target.x86_64-unknown-linux-gnu]
+linker = "x86_64-linux-gnu-gcc"

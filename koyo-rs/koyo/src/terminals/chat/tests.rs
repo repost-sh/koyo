@@ -1,18 +1,25 @@
 use std::process::Command;
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-use koyo_agent::agent_client::AgentClient;
+use koyo_agent::own::OwnHost;
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
 use koyo_agent::protocol::ids::CliChatId;
+use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_agent::protocol::model::Beside;
 use koyo_daemon::DaemonDir;
 use koyo_term::Source;
-use koyo_term_control::{CliChat, Event, EventKind, Exit, Handle, Status, TerminalRecord};
+use koyo_term_control::{
+    CliChat, Event, EventKind, Exit, Handle, Naming, Program, Status, TerminalRecord,
+    TerminalSummary,
+};
 
 use super::FirstMessage;
+use crate::terminals::watch::Listed;
 use crate::chat::Attention;
 use crate::cli_chat;
 use crate::model::PaneKind;
+use crate::place::HostId;
+use crate::terminals::Shown;
 use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::shell::Shell;
@@ -60,12 +67,13 @@ fn record(
 fn running(shell: &Entity<Shell>, id: u64, handle: &str, chat: &CliChat, cx: &mut TestAppContext) {
     let record = record(shell, handle, chat, cx);
     shell.update(cx, |shell, cx| {
-        shell.terminals.states.upsert(&record);
+        shell.terminals.heard_of(&record);
         let source = Source::Existing {
             handle: record.handle,
             name: record.name,
         };
-        shell.terminals.sources.insert(id, source);
+        let host = HostId::This;
+        shell.terminals.sources.insert(id, Shown { host, source });
         cx.notify();
     });
     cx.run_until_parked();
@@ -76,15 +84,15 @@ fn a_chat_in_a_providers_cli_opens_as_the_chats_one_command(cx: &mut TestAppCont
     let (_, shell, chat, id) = chatting("cli-chat-opens", cx);
     assert_eq!(chat.provider, "claude");
     let source = shell.update(cx, |shell, cx| shell.chat_source(id, cx));
-    let Some(Source::Open(request)) = source else {
-        panic!("a chat's terminal opens by a request");
+    let Some(Shown {
+        host: HostId::This,
+        source: Source::Open(request),
+    }) = source
+    else {
+        panic!("a chat's terminal opens by a request, on this machine");
     };
-    assert_eq!(request.chat.as_ref(), Some(&chat));
-    assert_eq!(request.name, cli_chat::terminal_name(&chat));
-    assert_eq!(
-        request.command[1..5],
-        ["cli-chat", "run", "claude", chat.id.as_str()]
-    );
+    assert_eq!(request.program, Program::Chat(chat.clone()));
+    assert_eq!(request.name, Naming::Exactly(cli_chat::terminal_name(&chat)));
     assert!(request.respawn);
 }
 
@@ -108,7 +116,7 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
         !cx.has_pending_prompt(),
         "a shell's question isn't a chat's"
     );
-    assert_eq!(ended, [Handle("term_chat".into())]);
+    assert_eq!(ended, [(HostId::This, Handle("term_chat".into()))]);
     shell.read_with(cx, |shell, _| {
         assert_eq!(shell.workspace.cli_chats().count(), 0);
         let again = shell.terminals.sources.get(&id);
@@ -130,37 +138,82 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
         handle: Handle("term_chat".into()),
         kind: EventKind::Closed,
     };
-    shell.update(cx, |shell, cx| shell.terminal_notice(&closed, cx));
-    let Some(Source::Open(request)) = again(cx) else {
+    shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &closed, cx));
+    let Some(Shown {
+        source: Source::Open(request),
+        ..
+    }) = again(cx)
+    else {
         panic!("the tab brought back opens its chat again once the old terminal is gone");
     };
-    assert_eq!(request.chat, Some(chat));
+    assert_eq!(request.program, Program::Chat(chat));
 }
 
 #[gpui_kit::test]
-fn a_chats_terminal_the_daemon_lists_stays_with_its_pane_or_is_to_close(cx: &mut TestAppContext) {
+fn a_chats_terminal_the_daemon_lists_keeps_its_pane_or_gets_one(cx: &mut TestAppContext) {
     let (_, shell, chat, id) = chatting("cli-chat-listed", cx);
     running(&shell, id, "term_chat", &chat, cx);
-    let shown = record(&shell, "term_chat", &chat, cx);
     let listed = |record: &TerminalRecord, cx: &mut TestAppContext| {
-        shell.update(cx, |shell, _| shell.chat_listed(record))
+        shell.update(cx, |shell, _| shell.chat_listed(HostId::This, record));
+        shell.read_with(cx, |shell, _| {
+            let chats = shell.workspace.cli_chats().map(|(_, pane)| pane.chat.id.clone());
+            chats.collect::<Vec<_>>()
+        })
     };
-    assert_eq!(listed(&shown, cx), None, "its pane shows it");
+    let shown = record(&shell, "term_chat", &chat, cx);
+    assert_eq!(listed(&shown, cx), std::slice::from_ref(&chat.id), "its pane shows it");
 
     let other = cli_chat::mint("claude");
-    let orphan = record(&shell, "term_orphan", &other, cx);
-    assert_eq!(
-        listed(&orphan, cx),
-        Some(Handle("term_orphan".into())),
-        "no tab shows its chat"
-    );
-    let mut ended = orphan;
+    let mut ended = record(&shell, "term_ended", &other, cx);
     ended.exit = Some(Exit {
         code: Some(0),
         signal: None,
         daemon_restart: false,
     });
-    assert_eq!(listed(&ended, cx), None, "nothing runs to close");
+    assert_eq!(listed(&ended, cx), std::slice::from_ref(&chat.id), "nothing runs to show");
+    let elsewhere = record(&shell, "term_elsewhere", &other, cx);
+    let mut panes = listed(&elsewhere, cx);
+    panes.sort();
+    let mut expected = vec![chat.id.clone(), other.id.clone()];
+    expected.sort();
+    assert_eq!(panes, expected, "a chat running with no pane, as elsewhere opened, gets one");
+    let again = listed(&elsewhere, cx);
+    assert_eq!(again.len(), 2, "and only one");
+}
+
+#[gpui_kit::test]
+fn a_chat_let_go_of_is_forgotten_only_from_a_list_caught_up_that_has_no_terminal_of_it(
+    cx: &mut TestAppContext,
+) {
+    let (window, shell, chat, id) = chatting("cli-chat-forgotten", cx);
+    running(&shell, id, "term_chat", &chat, cx);
+    reports(&shell, &chat, CliChatState::Idle, "Done.", cx);
+    let remembered = |cx: &mut TestAppContext| {
+        let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
+        chats.read_with(cx, |chats, _| chats.cli_summary(&chat.id).is_some())
+    };
+    close_shown(window, &shell, cx);
+    assert!(remembered(cx), "the terminals heard aren't a list caught up");
+
+    let still = record(&shell, "term_chat", &chat, cx);
+    let summary = |record: TerminalRecord| TerminalSummary {
+        record,
+        preview: String::new(),
+    };
+    let listed = Listed::Terminals(vec![summary(still)]);
+    shell.update(cx, |shell, cx| shell.listed(HostId::This, listed, cx));
+    assert!(remembered(cx), "its terminal still runs, being closed");
+    shell.read_with(cx, |shell, _| {
+        assert_eq!(shell.workspace.cli_chats().count(), 0, "and gets no pane back");
+    });
+
+    shell.update(cx, |shell, cx| shell.listed(HostId::This, Listed::Terminals(Vec::new()), cx));
+    assert!(remembered(cx), "its closed tab, which ⌘⇧T opens again, still holds it");
+    shell.update(cx, |shell, cx| {
+        shell.workspace.take_closed(|_| true);
+        shell.forget_cli_chats_gone(cx);
+    });
+    assert!(!remembered(cx), "a list caught up with no terminal of it: it can't come back");
 }
 
 #[gpui_kit::test]
@@ -211,13 +264,13 @@ fn its_row_says_how_its_cli_is_doing_while_its_terminal_runs(cx: &mut TestAppCon
     assert_eq!(row(cx).attention, Some(Attention::NeedsYou));
 
     let worktree = shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().worktree.path), 0);
+        assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().id()), 0);
         shell.workspace.branch().unwrap().worktree.path.clone()
     });
     let mut ended = record(&shell, "term_chat", &chat, cx);
     ended.status = Status::Exited;
     shell.update(cx, |shell, cx| {
-        shell.terminals.states.upsert(&ended);
+        shell.terminals.heard_of(&ended);
         cx.notify();
     });
     assert_eq!(row(cx).attention, None, "a CLI that ended waits for nobody");
@@ -239,13 +292,15 @@ fn a_chats_cli_waits_for_the_host_to_be_reached_and_no_longer_than_that(cx: &mut
     let (_, shell, _, id) = chatting("cli-chat-waits", cx);
     let root = repo("cli-chat-waits-host", &[]);
     let dir = DaemonDir::new(root, "host");
-    let client = AgentClient::new(dir, || Command::new("/nonexistent/koyo-agent-host")).unwrap();
+    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
+    let never = || Command::new("/nonexistent/koyo-agent-host");
+    let own = OwnHost::new(dir, hello, never).unwrap();
     let source = |cx: &mut TestAppContext| {
         shell.update(cx, |shell, cx| shell.chat_source(id, cx).is_some())
     };
     shell.update(cx, |shell, cx| {
         shell.terminals.forget_source(id);
-        (shell.chats().clone()).update(cx, |chats, cx| chats.use_client(client, cx));
+        (shell.chats().clone()).update(cx, |chats, cx| chats.use_own(own, cx));
     });
     assert!(!source(cx), "the host hasn't the app's settings before the app reached it");
     cx.run_until_parked();

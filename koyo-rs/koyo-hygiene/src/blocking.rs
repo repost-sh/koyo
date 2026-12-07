@@ -10,16 +10,16 @@ use crate::failure::Failure;
 use crate::list_file::Edit;
 use crate::process::{FileReport, Found};
 use crate::report::counted;
-use crate::rule::{ADDED_CALL, BLOCKING_CALL, GONE_CALL, LAUNCH};
+use crate::rule::{ADDED_CALL, BLOCKING_CALL, FORGED, GONE_CALL, LAUNCH};
 use crate::shipped::{Code, File};
 use crate::text::character_column;
 
-use calls::Standing;
+use calls::{Place, Standing};
 use debt::{Debt, LEDGERS, Ledger, WORKSPACE, counts, workspace_path};
 
 /// The file that may block as it pleases: the log's sink, which `log::Log::log` hands no
 /// `Blocking`.
-const FREE: &str = "koyo-rs/koyo/src/logs/sink.rs";
+const FREE: &str = "koyo-rs/koyo-host/src/logs/sink.rs";
 
 /// A blocking call's place in its file, what it calls, and whether the code it's in may.
 pub struct Site {
@@ -40,7 +40,7 @@ pub fn read(file: &File, text: &str, code: &Code<'_>) -> Option<(String, Vec<Sit
     if path == FREE {
         return None;
     }
-    let sites: Vec<Site> = calls::of(code, file.module.is_empty())
+    let sites: Vec<Site> = calls::of(code, Place::of(&file.module))
         .into_iter()
         .map(|call| Site {
             line: call.line,
@@ -93,8 +93,9 @@ impl Calls {
 
 /// The blocking check of the checkout at `root`, whose shipped build makes `calls`, against
 /// each crate's debt list: each blocking call in code that may not block that the list doesn't
-/// allow, each `blocking::at_launch` outside the crate root, each listed count above what its
-/// file holds, and each line the list gained or raised since the last commit.
+/// allow, each `blocking::at_launch` outside the crate root, each `Blocking::lent` outside the
+/// crate's `blocking.rs`, each listed count above what its file holds, and each line the list
+/// gained or raised since the last commit.
 pub fn check(root: &Path, calls: &Calls) -> Result<Vec<FileReport>, Failure> {
     let mut found = Vec::new();
     for ledger in &LEDGERS {
@@ -144,11 +145,13 @@ fn compare(
     let mut found = Found::default();
     let ours = (calls.0.iter()).filter(|(path, _)| path.starts_with(ledger.source));
     for (path, sites) in ours {
-        for site in sites
-            .iter()
-            .filter(|site| site.standing == Standing::Launch)
-        {
-            found.add(path, site.line, site.column, &LAUNCH, site.what.clone());
+        for site in sites {
+            let rule = match site.standing {
+                Standing::Launch => &LAUNCH,
+                Standing::Forged => &FORGED,
+                Standing::Lent | Standing::Debt => continue,
+            };
+            found.add(path, site.line, site.column, rule, site.what.clone());
         }
         let owed: Vec<&Site> = calls.owed(path).collect();
         let count = allowed.get(workspace_path(path)).copied();

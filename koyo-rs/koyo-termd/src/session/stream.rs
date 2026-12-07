@@ -1,17 +1,17 @@
 //! The clients attached to a session: attaching with a snapshot or a replay from the ring,
-//! fanning output out, catching a lagging client up, and the one size the terminal has.
-//! `docs/terminals.md` 5.4.
+//! fanning output out, and catching a lagging client up; what they type marks who leads
+//! (`lead.rs`). `docs/terminals.md` 5.4.
 
 use std::sync::Arc;
 
 use bytes::Bytes;
 use koyo_term_control::{
     ActorKind, AttachMode, ErrorCode, EventKind, Lagging, Message, Output, ProtocolError,
-    ResponseBody, SNAPSHOT_FORMAT, Size, SnapshotChunk,
+    ResponseBody, Size, SnapshotChunk,
 };
 
-use super::cmd::{Attached, Reply, exited, not_attached};
-use super::{Session, control, engine_size, pty};
+use super::cmd::{Attached, Reply, exited};
+use super::{Session, control};
 
 /// Snapshots go out in pieces of this size.
 const SNAPSHOT_CHUNK: usize = 4 << 20;
@@ -25,6 +25,7 @@ impl Session {
         since_offset: Option<u64>,
     ) {
         let client = Arc::clone(&reply.client);
+        let missed = self.missed(client.id, since_offset);
         let (index, lane) = client.attach(&self.record.handle);
         log::info!(
             "{}: client {} attached as {index}, {mode:?} at {size:?}",
@@ -32,6 +33,11 @@ impl Session {
             client.id
         );
         lane.bump();
+        let again = (self.clients.get(&client.id)).map(|again| (again.since, again.typed));
+        let (since, typed) = match again {
+            Some(again) => again,
+            None => (self.stamp(), None),
+        };
         self.clients.insert(
             client.id,
             Attached {
@@ -41,14 +47,14 @@ impl Session {
                 mode,
                 size,
                 lagging: false,
+                since,
+                typed,
             },
         );
         self.refresh_observers();
-        self.settle_size(false);
+        self.follow_lead();
         self.publish(false);
-        if let Some(since) = since_offset
-            && let Some(bytes) = self.ring.read(since, usize::MAX)
-        {
+        if let Some((since, bytes)) = missed {
             reply.ok(ResponseBody::Attached {
                 terminal: Box::new(self.record.clone()),
                 index,
@@ -68,13 +74,22 @@ impl Session {
         self.send_snapshot(client.id, offset);
     }
 
+    /// What a client attaching from `since` is sent of the output it missed, rather than a
+    /// snapshot: the ring from there, when the ring still holds it and the client isn't
+    /// attached already. A client attached already shares its index with the views attached
+    /// before, whose queued output the attach drops: they need the snapshot as much as it does.
+    fn missed(&self, client_id: u32, since: Option<u64>) -> Option<(u64, Vec<u8>)> {
+        let since = since.filter(|_| !self.clients.contains_key(&client_id))?;
+        Some((since, self.ring.read(since, usize::MAX)?))
+    }
+
     pub(super) fn detach(&mut self, client_id: u32) {
         if let Some(attached) = self.clients.remove(&client_id) {
             log::info!("{}: client {client_id} detached", self.record.handle);
             attached.client.detach(&self.record.handle);
             attached.lane.bump();
             self.refresh_observers();
-            self.settle_size(false);
+            self.follow_lead();
             self.publish(false);
         }
     }
@@ -116,34 +131,45 @@ impl Session {
             self.commands.last_writer = Some(client.actor.clone());
             self.log_input(&client.actor, bytes);
         }
+        if !control::is_passive(bytes) {
+            self.typed_on(client_id);
+        }
         self.write_pty(bytes);
     }
 
-    pub(super) fn paste(&mut self, reply: &Reply, text: &str) {
-        match self.clients.get(&reply.client.id) {
-            None => return reply.err(not_attached()),
-            Some(attached) if attached.mode != AttachMode::Control => {
-                return reply.err(ProtocolError::new(
-                    ErrorCode::ControlRequired,
-                    "observers don't paste; attach in control mode",
-                ));
-            }
-            Some(_) => {}
+    /// Text pasted by a client attached in control, refused as its input would be.
+    pub(super) fn paste(&mut self, client_id: u32, text: &str) {
+        let Some(attached) = self.clients.get(&client_id) else {
+            log::debug!(
+                "{}: a paste from client {client_id}, which isn't attached",
+                self.record.handle
+            );
+            return;
+        };
+        let (mode, client) = (attached.mode, Arc::clone(&attached.client));
+        let refused = if mode != AttachMode::Control {
+            Some(ProtocolError::new(
+                ErrorCode::ControlRequired,
+                "observers don't paste; attach in control mode",
+            ))
+        } else if self.pty.is_none() {
+            Some(exited())
+        } else if let Err(error) = self.may_act(&client.actor) {
+            self.log_paste(&client.actor, text, Err(&error));
+            Some(error)
+        } else {
+            None
+        };
+        if let Some(error) = refused {
+            client.event(&self.record.handle, EventKind::Refused { error });
+            return;
         }
-        if self.pty.is_none() {
-            return reply.err(exited());
-        }
-        let actor = reply.client.actor.clone();
-        if let Err(error) = self.may_act(&actor) {
-            self.log_paste(&actor, text, Err(&error));
-            return reply.err(error);
-        }
-        self.commands.last_writer = Some(actor.clone());
-        self.log_paste(&actor, text, Ok(()));
+        self.commands.last_writer = Some(client.actor.clone());
+        self.log_paste(&client.actor, text, Ok(()));
         let bytes = self.paste_bytes(text);
         self.status.input();
+        self.typed_on(client_id);
         self.write_pty(&bytes);
-        reply.ok(ResponseBody::Done);
     }
 
     /// What pasting `text` writes: line ends as carriage returns, as a keyboard sends them,
@@ -226,7 +252,6 @@ impl Session {
             let chunk = SnapshotChunk {
                 index: attached.index,
                 offset,
-                format: SNAPSHOT_FORMAT,
                 chunk: i as u16,
                 of,
                 bytes: Bytes::copy_from_slice(piece),
@@ -280,76 +305,5 @@ impl Session {
             );
             self.send_snapshot(id, offset);
         }
-    }
-
-    /// Sizes the terminal: its pin while one is set, else the smallest size among the clients
-    /// attached in control mode; observers never size it. The pty and the engine take the
-    /// size, and every client is told when it changed, or when `announce`, as a pin set or
-    /// gone is news even at the same size.
-    pub(super) fn settle_size(&mut self, announce: bool) {
-        let clients = self.clients_size();
-        let size = match &self.record.pinned {
-            Some(pinned) => {
-                let cell = clients.unwrap_or(self.record.size);
-                Size {
-                    cols: pinned.cols,
-                    rows: pinned.rows,
-                    cell_width_px: cell.cell_width_px,
-                    cell_height_px: cell.cell_height_px,
-                }
-            }
-            None => clients.unwrap_or(self.record.size),
-        };
-        let changed = size != self.record.size && size.cols != 0 && size.rows != 0;
-        if changed {
-            if let Some(pty) = &self.pty
-                && let Err(error) = pty.master.resize(pty::pty_size(size))
-            {
-                log::warn!("{}: couldn't resize the pty: {error}", self.record.handle);
-            }
-            if let Err(error) = self.engine.resize(engine_size(size)) {
-                log::warn!(
-                    "{}: couldn't resize the engine: {error}",
-                    self.record.handle
-                );
-            }
-            self.record.size = size;
-        }
-        if !changed && !announce {
-            return;
-        }
-        self.publish(true);
-        let event = EventKind::Size {
-            size: self.record.size,
-            pinned: self.record.pinned.clone(),
-        };
-        self.daemon.broadcast(&self.record.handle, &event);
-    }
-
-    /// The smallest size among the clients attached in control mode.
-    fn clients_size(&self) -> Option<Size> {
-        let mut best: Option<Size> = None;
-        for attached in self.clients.values() {
-            if attached.mode != AttachMode::Control {
-                continue;
-            }
-            let Some(size) = attached.size else { continue };
-            best = Some(match best {
-                None => size,
-                Some(other) => smaller(other, size),
-            });
-        }
-        best
-    }
-}
-
-/// The smaller grid of two, with the cell size of the narrower one.
-fn smaller(a: Size, b: Size) -> Size {
-    let narrow = if b.cols < a.cols { b } else { a };
-    Size {
-        cols: a.cols.min(b.cols),
-        rows: a.rows.min(b.rows),
-        cell_width_px: narrow.cell_width_px,
-        cell_height_px: narrow.cell_height_px,
     }
 }

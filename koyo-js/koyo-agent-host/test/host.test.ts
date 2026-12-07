@@ -1,4 +1,4 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -9,9 +9,9 @@ import { handlers } from "../src/host";
 import { newId, RunId } from "../src/protocol/ids";
 import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
-import { type Config, DEFAULT_CONFIG } from "../src/providers/provider";
 import { serve, type Server } from "../src/server/server";
 import { Store } from "../src/store/store";
+import { Uploads } from "../src/threads/attachments";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
 import { running } from "./support/chat";
@@ -44,6 +44,9 @@ afterEach(() => {
   removeScratch();
 });
 
+/** The `koyo` the hosts here are started with. */
+const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
+
 function host(extraProviders: readonly FakeProvider[] = []): Running {
   const dir = scratch();
   const { socket, attachments, database } = folder(dir);
@@ -55,15 +58,18 @@ function host(extraProviders: readonly FakeProvider[] = []): Running {
     store,
     providers,
     attachments,
-    drafts: join(attachments, "no-drafts.json"),
+    koyo: KOYO,
+    machine: folder(dir).machine,
     now: () => new Date().toISOString(),
   });
-  const cli = new CliChats({ store, threads, files: folder(dir).cli });
+  const koyo = { program: KOYO, dataDir: folder(dir).data };
+  const cli = new CliChats({ store, threads, files: folder(dir).cli, koyo });
   const server = serve(socket, handlers({
     threads,
     cli,
     providers,
     attachments,
+    uploads: Uploads.open(folder(dir).uploads, attachments),
     shutdown: ignore,
   }));
   const started = { server, store, threads, provider, dir, socket, attachments, clients: [] };
@@ -113,24 +119,33 @@ async function kinds(from: LineClient, count: number): Promise<string[]> {
 }
 
 describe("the host", () => {
-  test("hands Koyo's settings to its providers, and answers the catalog with them", async () => {
+  test("hands the person's preferences to its providers, on what the machine runs, and answers "
+    + "the catalog with them", async () => {
     const chats = host();
+    const machine = { claudePath: "/Users/ana/bin/claude" };
+    writeFileSync(folder(chats.dir).machine, JSON.stringify(machine));
     const app = await client(chats);
-    const config: Config = {
-      ...DEFAULT_CONFIG,
-      claudePath: "/Users/ana/bin/claude",
-      defaultMode: "auto",
-      koyoTools: "/Applications/Koyo.app/Contents/MacOS/koyo",
-      progress: true,
-    };
+    app.request(1, "machine.reload", {});
+    expect(await app.next()).toMatchObject({ line: { id: 1, result: {} } });
     const catalog = { provider: "fake", cwd: chats.dir };
     chats.provider.settingsMode = "accept_edits";
-    app.request(1, "catalog", catalog);
+    app.request(2, "catalog", catalog);
     expect(await app.next()).toMatchObject({ line: { result: { defaultMode: "accept_edits" } } });
-    app.request(2, "config.set", config);
-    expect(await app.next()).toMatchObject({ line: { id: 2, result: {} } });
-    expect(chats.provider.config).toStrictEqual(config);
-    app.request(3, "catalog", catalog);
+    app.request(3, "preferences.set", { defaultMode: "auto", koyoTools: true, progress: true });
+    expect(await app.next()).toMatchObject({ line: { id: 3, result: {} } });
+    expect(chats.provider.config).toStrictEqual({
+      claudePath: "/Users/ana/bin/claude",
+      antigravityPath: null,
+      antigravityProfile: null,
+      geminiPath: null,
+      opencodePath: null,
+      defaultMode: "auto",
+      koyoTools: KOYO,
+      progress: true,
+      instructions: true,
+      cli: {},
+    });
+    app.request(4, "catalog", catalog);
     expect(await app.next()).toMatchObject({ line: { result: { defaultMode: "auto" } } });
   });
 
@@ -138,29 +153,29 @@ describe("the host", () => {
     async () => {
       const chats = host();
       const app = await client(chats);
-      const koyoTools = "/Applications/Koyo.app/Contents/MacOS/koyo";
-      const config = { claudePath: null, defaultMode: "accept_edits", koyoTools, progress: true };
-      app.request(1, "config.set", config);
+      const preferences = { defaultMode: "accept_edits", koyoTools: true, progress: true };
+      app.request(1, "preferences.set", preferences);
       await app.next();
       const thread = chats.threads.create(CREATE);
       chats.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
       expect(chats.provider.session.spec).toMatchObject({
         threadId: thread.id,
         permission: "accept_edits",
-        koyoTools,
+        koyoTools: KOYO,
         progress: true,
       });
     });
 
-  test("leaves the progress tool off while Koyo's settings don't name it", async () => {
-    const chats = host();
-    const app = await client(chats);
-    app.request(1, "config.set", { claudePath: null, defaultMode: null, koyoTools: null });
-    await app.next();
-    const thread = chats.threads.create(CREATE);
-    chats.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
-    expect(chats.provider.session.spec.progress).toBe(false);
-  });
+  test("leaves Koyo's tools and the progress tool off while the preferences don't name them",
+    async () => {
+      const chats = host();
+      const app = await client(chats);
+      app.request(1, "preferences.set", { defaultMode: null });
+      await app.next();
+      const thread = chats.threads.create(CREATE);
+      chats.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
+      expect(chats.provider.session.spec).toMatchObject({ koyoTools: null, progress: false });
+    });
 
   test("tells a thread's changes in step order, each before the answer that made it", async () => {
     const chats = host();
@@ -355,5 +370,21 @@ describe("the host", () => {
     expect(await until(app, "result")).toMatchObject({ line: { id: 4, result: {} } });
     expect(agy.session.spec.sessionId).toBeNull();
     expect(chats.provider.sessions).toHaveLength(0);
+  });
+});
+
+describe("attachments", () => {
+  const UPLOAD = "0193a2f0-7a10-7b20-8c30-0d4e5f607182";
+  const piece = Buffer.from("half a picture,").toString("base64");
+
+  test("an unfinished one goes with its client", async () => {
+    const chats = host();
+    const app = await client(chats);
+    const uploads = folder(chats.dir).uploads;
+    app.request(1, "attachments.write", { uploadId: UPLOAD, data: piece, end: null });
+    expect(await app.next()).toMatchObject({ line: { id: 1, result: { attachment: null } } });
+    expect(readdirSync(uploads)).toStrictEqual([UPLOAD]);
+    app.close();
+    expect(await eventually(() => readdirSync(uploads).length === 0, 1_000)).toBe(true);
   });
 });

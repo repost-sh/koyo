@@ -21,14 +21,14 @@ fn a_program_is_told_the_apps_theme() {
         .unwrap();
     let script = [
         r#"echo "fgbg=$COLORFGBG""#,
-        "stty -echo -icanon",
+        "stty -echo -icanon min 1 time 0",
         r"printf '\033[?996n'",
-        "read -r -k 9 reply",
-        r#"print -r -- "scheme=${reply:1}""#,
+        "reply=$(dd bs=1 count=9 2>/dev/null)",
+        r#"printf 'scheme=%s\n' "${reply#?}""#,
     ]
     .join("; ");
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let (terminal, _) = client.open("theme", &cwd, &["/bin/zsh", "-f", "-c", &script], false);
+    let (terminal, _) = client.open("theme", &cwd, &["/bin/sh", "-c", &script], false);
     let screen = || client.screen(&terminal.handle).lines.join("\n");
     wait_until("the program's answer", || screen().contains("scheme="));
     let shown = screen();

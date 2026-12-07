@@ -1,52 +1,66 @@
-//! Deleting a worktree, as the dialog and app control both delete one: git says first what
-//! deleting would lose, and deleting is held to that; the worktree's terminals stop before
-//! its folder goes, and the shell looks at the project's worktrees again afterwards, whatever
-//! git said.
+//! Deleting a worktree, as the dialog and app control both delete one, through the project's host
+//! (`docs/remote.md` 7.2): its workspace service says first what deleting would lose and what
+//! runs in it, and deleting is held to that; the host stops what runs in it and removes it in one
+//! step, and the shell lists the project's worktrees again afterwards, whatever the host said.
 
 use std::path::PathBuf;
 
 use gpui_kit::{App, AppContext as _, Task, WeakEntity};
-use koyo_git::{Loss, Repo};
+use koyo_workspace_control::{ClientError, Inspected, Loss, Removed};
 
-use crate::projects::read_worktrees;
+use crate::blocking;
+use crate::hosts::{Host, Hosts};
+use crate::place::WorktreeId;
+use crate::projects::WorktreeRead;
 use crate::shell::Shell;
+use crate::workspace_service;
 
-/// Asks git off the main thread what deleting the worktree at `path`, of the project whose
-/// main checkout is `project`, would lose.
-pub(crate) fn inspect(project: PathBuf, path: PathBuf, cx: &App) -> Task<koyo_git::Result<Loss>> {
-    cx.background_spawn(async move { Repo::open(&project)?.inspect_removal(&path) })
+/// Asks the host of the project whose main checkout is `project`, off the main thread, what
+/// deleting its worktree at `path` would lose, and what runs in it.
+pub(crate) fn inspect(
+    project: WorktreeId,
+    path: PathBuf,
+    cx: &App,
+) -> Task<Result<Inspected, String>> {
+    let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
+    let Some(client) = workspace.cloned() else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    let inspecting = blocking::spawn(cx.background_executor(), move |_| {
+        client.inspect_worktree(&project.path, &path)
+    });
+    cx.background_spawn(async move { inspecting.await.map_err(|error| error.to_string()) })
 }
 
-/// Deletes the worktree at `path` of the project at `project` off the main thread, and its
-/// branch when `delete_branch`, as long as that loses no more than `loss` said: its terminals
-/// stop first, and `shell` lists the project's worktrees again whatever happened. Done with
-/// git's answer and whether the folder is still there.
+/// Has the project's host stop what runs in the worktree at `path` of the project `project`
+/// and delete it, and its branch when `delete_branch`, as long as that loses no more than `loss`
+/// said; `shell` lists the project's worktrees again whatever happened. Done with what the host
+/// said: the worktree gone, or why it's still there.
 pub(crate) fn delete(
     shell: WeakEntity<Shell>,
-    project: PathBuf,
+    project: WorktreeId,
     path: PathBuf,
     loss: Loss,
     delete_branch: bool,
     cx: &mut App,
-) -> Task<(koyo_git::Result<()>, bool)> {
-    let stop_terminals = (shell.update(cx, |shell, _| shell.closing_terminals_of(&path))).ok();
+) -> Task<Result<Removed, String>> {
+    let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
+    let Some(client) = workspace.cloned() else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    let deleting = {
+        let project = project.clone();
+        blocking::spawn(cx.background_executor(), move |_| {
+            let removed = client.remove_worktree(&project.path, &path, loss, delete_branch);
+            let number = WorktreeRead::number();
+            (removed, WorktreeRead::of(number, client.worktrees(&project.path)))
+        })
+    };
     cx.spawn(async move |cx| {
-        let (deleted, read, still_there) = cx
-            .background_spawn({
-                let project = project.clone();
-                async move {
-                    if let Some(stop_terminals) = stop_terminals {
-                        stop_terminals();
-                    }
-                    let deleted = Repo::open(&project)
-                        .and_then(|repo| repo.remove_worktree(&path, &loss, delete_branch));
-                    (deleted, read_worktrees(&project), path.exists())
-                }
-            })
-            .await;
+        let (removed, read) = deleting.await;
         shell
-            .update(cx, |shell, cx| shell.show_worktrees(&project, read, cx))
+            .update(cx, |shell, cx| shell.show_worktrees_on(&project, read, cx))
             .ok();
-        (deleted, still_there)
+        removed.map_err(|error: ClientError| error.to_string())
     })
 }

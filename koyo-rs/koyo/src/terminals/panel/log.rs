@@ -102,6 +102,7 @@ mod tests {
             lines: lines.map(|n| n.to_string()).collect(),
             next,
             rotated,
+            end: true,
         }
     }
 

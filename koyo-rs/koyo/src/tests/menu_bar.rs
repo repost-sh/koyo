@@ -20,8 +20,8 @@ fn excepted() -> [Box<dyn Action>; 1] {
 
 /// Each action item of the bar by its name, but the system's six, which `edit_menu`'s tests
 /// hold to a stricter rule: no key at all.
-fn commands() -> Vec<(SharedString, Box<dyn Action>)> {
-    let items = crate::bar().into_iter().flat_map(|menu| menu.items);
+fn commands(cx: &App) -> Vec<(SharedString, Box<dyn Action>)> {
+    let items = crate::bar(cx).into_iter().flat_map(|menu| menu.items);
     items
         .filter_map(|item| match item {
             MenuItem::Action {
@@ -46,7 +46,7 @@ fn in_contexts_only(action: &dyn Action, cx: &App) -> bool {
 /// The commands bound in some contexts only and not excepted, which are a page's.
 fn page_commands(cx: &App) -> Vec<(SharedString, Box<dyn Action>)> {
     let excepted = excepted();
-    let commands = commands().into_iter();
+    let commands = commands(cx).into_iter();
     commands
         .filter(|(_, action)| in_contexts_only(action.as_ref(), cx))
         .filter(|(_, action)| !excepted.iter().any(|taken| taken.partial_eq(action.as_ref())))
@@ -99,7 +99,7 @@ fn a_key_bound_everywhere_has_cmd_or_ctrl_and_each_exception_is_needed(cx: &mut 
     cx.update(|cx| {
         let keymap = cx.key_bindings();
         let keymap = keymap.borrow();
-        for (name, action) in commands() {
+        for (name, action) in commands(cx) {
             let everywhere = keymap.bindings_for_action(action.as_ref());
             let everywhere = everywhere.filter(|binding| binding.predicate().is_none());
             for key in everywhere.flat_map(KeyBinding::keystrokes) {
@@ -107,7 +107,7 @@ fn a_key_bound_everywhere_has_cmd_or_ctrl_and_each_exception_is_needed(cx: &mut 
                 assert!(modifiers.platform || modifiers.control, "{name}'s key has ⌘ or ⌃");
             }
         }
-        let commands = commands();
+        let commands = commands(cx);
         for taken in excepted() {
             let needed = (commands.iter()).any(|(_, action)| {
                 taken.partial_eq(action.as_ref()) && in_contexts_only(action.as_ref(), cx)
@@ -124,7 +124,7 @@ fn each_enabled_item_shows_a_key_the_window_takes(
     cx: &mut TestAppContext,
 ) {
     in_front(window, true, cx);
-    for (name, action) in commands() {
+    for (name, action) in cx.update(|cx| commands(cx)) {
         let Some(key) = cx.update(|cx| shown_key(action.as_ref(), cx)) else {
             continue;
         };
@@ -200,7 +200,7 @@ fn a_page_command_is_enabled_only_in_a_page_and_no_item_takes_a_key(cx: &mut Tes
 fn koyo_help_shows_the_readme_as_a_page(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
     let (window, shell) = shell_window(cx);
-    let help = commands()
+    let help = cx.update(|cx| commands(cx))
         .into_iter()
         .find(|(name, _)| name.as_ref() == "Koyo Help");
     let (_, action) = help.expect("a Koyo Help item");

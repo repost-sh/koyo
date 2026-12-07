@@ -21,6 +21,7 @@ use koyo_lsp::servers::{Curl, RUST_ANALYZER};
 use super::server::{Server, State};
 use super::{Languages, Launcher, install};
 use crate::files::{FileEditor, Place};
+use crate::place::WorktreeId;
 use crate::settings;
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
@@ -180,7 +181,7 @@ fn underlined(drawn: &mut Drawn, fixture: &Path, lines: &mut Vec<String>) -> Res
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            if let Some(project) = shell.workspace.project_index(fixture) {
+            if let Some(project) = shell.workspace.project_index(&WorktreeId::here(fixture)) {
                 shell.workspace.select_worktree(project, fixture);
             }
             cx.notify();

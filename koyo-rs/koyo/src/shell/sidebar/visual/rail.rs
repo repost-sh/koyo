@@ -11,6 +11,7 @@ use koyo_agent::protocol::model::Status;
 use super::acts::{Part, hear, save_with, settle};
 use super::pins::{carry, let_go, middle, remove_pins, take_up};
 use super::web_page;
+use crate::place::WorktreeId;
 use crate::settings::{self, Tabs};
 use crate::theme::UseDarkTheme;
 use crate::visual::{Drawn, Result, checkout, noted};
@@ -68,7 +69,7 @@ pub(super) fn start(drawn: &mut Drawn, opened: Opened) -> Result<()> {
         });
         shell.update(cx, |shell, cx| {
             shell.show_space(0, cx);
-            if let Some(project) = shell.workspace.project_index(&root) {
+            if let Some(project) = shell.workspace.project_index(&WorktreeId::here(&root)) {
                 shell.select_project(project, cx);
                 shell.workspace.select_worktree(project, &root);
             }

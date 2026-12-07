@@ -10,6 +10,7 @@ use gpui_kit::App;
 use super::migration::migrate;
 use super::{Settings, Store};
 use crate::blocking::Blocking;
+use crate::workspace_service;
 
 /// The file as a look at it found it: when it last changed, and the settings it holds.
 pub(super) struct Looked {
@@ -19,10 +20,7 @@ pub(super) struct Looked {
 
 /// The file at `path`, last changed at `modified`, read.
 pub(super) fn look(path: &Path, modified: Option<SystemTime>, may: Blocking<'_>) -> Looked {
-    let read = read(path, may).map(|mut settings| {
-        settings.reconcile_spaces();
-        settings
-    });
+    let read = read(path, may);
     Looked { modified, read }
 }
 
@@ -38,8 +36,15 @@ pub(super) fn take_up(looked: Looked, cx: &mut App) {
         return;
     }
     store.file.borrow_mut().seen = looked.modified;
-    match looked.read {
-        Ok(settings) if settings != store.settings => cx.global_mut::<Store>().settings = settings,
+    let heard = workspace_service::heard(cx);
+    let settings = looked.read.map(|mut settings| {
+        settings.reconcile_spaces(&heard.projects(), &heard);
+        settings
+    });
+    match settings {
+        Ok(settings) if settings != cx.global::<Store>().settings => {
+            cx.global_mut::<Store>().settings = settings;
+        }
         Ok(_) => {}
         Err(error) => log::warn!("not taking up {}: {error}", path.display()),
     }

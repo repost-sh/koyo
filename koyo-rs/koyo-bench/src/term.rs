@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
-use koyo_term_control::client::{self, inbox};
+use koyo_term_control::client::inbox;
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, DaemonCommand, Handle, Hello, IfExists, Message,
-    OpenRequest, Output, RequestBody, ResponseBody, Size, TermDir,
+    AttachMode, ClientKind, Connection, DaemonCommand, Handle, Hello, IfExists, Message, Naming,
+    OpenRequest, Output, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector, Size,
+    TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -241,19 +242,23 @@ impl Client {
             args: vec!["termd".into()],
         };
         let (tx, inbox) = inbox();
-        let (connection, _) = Connection::connect_or_start(dir, &daemon, &hello(), tx)
+        let stream = OwnDaemon::new(dir.clone(), daemon)
+            .connect()
             .context("starting the terminal daemon")?;
+        let (connection, _) =
+            Connection::over(stream, &hello(), tx).context("saying hello to the daemon")?;
         let request = OpenRequest {
-            worktree: None,
-            name: "bench".into(),
-            command,
-            cwd: Some(checkout_root()),
+            place: Place::Worktree {
+                selector: Selector::Current,
+                cwd: Some(checkout_root()),
+            },
+            name: Naming::Exactly("bench".into()),
+            program: Program::argv(command),
             env: BTreeMap::new(),
             size: Some(Size::cells(COLS, ROWS)),
             labels: BTreeSet::new(),
             if_exists: IfExists::Attach,
             respawn: false,
-            chat: None,
         };
         let handle: Handle = match connection.request(RequestBody::Open(request))? {
             ResponseBody::Opened { terminal, .. } => terminal.handle,
@@ -390,5 +395,5 @@ fn hello() -> Hello {
 
 /// Shuts down the daemon in `dir`, if one listens there, and waits for it to go.
 fn stop(dir: &TermDir) {
-    let _ = client::stop_daemon(dir, &hello());
+    let _ = OwnDaemon::stop(dir, &hello());
 }

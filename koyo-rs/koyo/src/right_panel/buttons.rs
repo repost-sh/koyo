@@ -23,10 +23,10 @@ const DOT_IN: f32 = 2.;
 
 impl Shell {
     /// The selected branch's place as `(project, branch)` and its worktree's path; none with no
-    /// branch selected.
+    /// branch selected, or one on another host, whose files and git the panels can't read.
     fn selected_branch(&self) -> Option<((usize, usize), &Path)> {
         let at = self.workspace.selected_checkout()?;
-        Some((at, self.workspace.branch()?.worktree.path.as_path()))
+        Some((at, self.workspace.branch()?.local()?))
     }
 
     /// The buttons for a pane's header, the one whose panel is shown lit; none with no branch

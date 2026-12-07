@@ -137,18 +137,15 @@ pub(crate) fn open(
     let spec = input.spec();
     let shown = policy::shows(input.select, cx);
     let beside = input.place == Some(Place::Beside);
-    let opened = try_update_shell(cx, |shell, window, cx| {
+    let pane = try_update_shell(cx, |shell, window, cx| {
         let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
         open::open_on(shell, caller, at, &spec, (beside, shown), window, cx)
     })?;
-    let caller = caller.clone();
-    Ok(opened.then(cx, move |pane, cx| {
-        try_update_shell(cx, |shell, window, cx| {
-            open::agents_page_made(shell, pane, cx);
-            open::open_agents_page(shell, Some(&caller), pane, window, cx);
-            output(&info::place(shell, pane)?)
-        })
-    }))
+    Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
+        open::agents_page_made(shell, pane, cx);
+        open::open_agents_page(shell, Some(caller), pane, window, cx);
+        output(&info::place(shell, pane)?)
+    })))
 }
 
 /// Shows the tab holding a pane, or the tab at an index of a worktree.

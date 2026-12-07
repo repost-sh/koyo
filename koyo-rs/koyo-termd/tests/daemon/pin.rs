@@ -6,10 +6,9 @@
 
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::exec::Executor;
-use koyo_term_control::log::read_since;
 use koyo_term_control::{
-    ActivityEntry, ActorKind, ClientError, ClientKind, ErrorCode, EventKind, Handle, LogKind,
-    Pinned, ProtocolError, RequestBody, ResponseBody, Size, Status, TerminalRecord,
+    ActivityEntry, ActorKind, ClientError, ClientKind, ErrorCode, EventKind, Handle, LogFrom,
+    LogKind, Pinned, ProtocolError, RequestBody, ResponseBody, Size, Status,
 };
 use serde_json::{Value, json};
 
@@ -22,10 +21,15 @@ const SIZER: [&str; 3] = [
     "printf 'ready\\n'; while read line; do printf 'size:%s\\n' \"$(stty size)\"; done",
 ];
 
-/// Redraws its one line a moment after every `SIGWINCH`, as a full-screen program does.
-const REDRAWS: &str = "draw() { sleep 0.2; set -- $(stty size); \
+/// Redraws its one line a moment after every `SIGWINCH`, at the size it has then, as a
+/// full-screen program does. The trap only notes the signal and the loop draws, so any POSIX
+/// shell runs it alike: one that runs a signal's trap inside the one already running (dash)
+/// would hold a redraw that waits in its trap back past the resize's wait.
+const REDRAWS: &str = "draw() { set -- $(stty size); \
                        printf '\\033[H\\033[2JSize: %sx%s\\n' \"$2\" \"$1\"; }; \
-                       trap draw WINCH; draw; while :; do sleep 1 & wait $!; done";
+                       trap 'resized=1' WINCH; draw; \
+                       while :; do sleep 0.05; \
+                       if [ -n \"$resized\" ]; then resized=; sleep 0.15; draw; fi; done";
 
 impl Client {
     fn pin(
@@ -42,13 +46,6 @@ impl Client {
             Err(ClientError::Protocol(error)) => Err(error),
             other => panic!("{other:?}"),
         }
-    }
-
-    fn record(&self, handle: &Handle) -> TerminalRecord {
-        (self.list().into_iter())
-            .find(|summary| summary.record.handle == *handle)
-            .unwrap()
-            .record
     }
 
     /// Types a line into `SIZER` and the size it prints, `<rows> <cols>`.
@@ -173,7 +170,7 @@ fn an_agents_pin_needs_its_lease_and_is_logged_and_a_persons_takes_nothing_from_
     let holder = person.record(&handle).control.holder.unwrap();
     assert_eq!(holder.actor().kind, ActorKind::Agent);
 
-    let read = read_since(&dir.journal(&handle, LogKind::Activity), 0, 1 << 20).unwrap();
+    let read = person.log(&handle, LogKind::Activity, LogFrom::Offset(0));
     let entries: Vec<ActivityEntry> = (read.lines.iter())
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
@@ -226,12 +223,7 @@ fn an_agent_sizes_a_terminal_by_opening_it_and_resizing_it_and_reads_the_redraw(
     let _stop = StopOnDrop(dir.clone());
     let checkout = std::fs::canonicalize(env!("KOYO_CHECKOUT")).unwrap();
     let relay = connect_from(&dir, ClientKind::Relay, Some(checkout));
-    let agent = Executor::new(
-        relay.connection.clone(),
-        dir.clone(),
-        relay.welcome.actor,
-        &Scope::AGENT,
-    );
+    let agent = Executor::new(relay.connection.clone(), relay.welcome.actor, &Scope::AGENT);
     let call = |name: &str, args: Value| agent.call(name, args).unwrap().structured;
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let opened = call(
@@ -295,7 +287,6 @@ fn an_open_pins_its_size_only_with_the_hold_and_says_so_when_refused() {
     let agent = |relay: &Client| {
         Executor::new(
             relay.connection.clone(),
-            dir.clone(),
             relay.welcome.actor.clone(),
             &Scope::AGENT,
         )

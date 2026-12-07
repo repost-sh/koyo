@@ -1,0 +1,24 @@
+[package]
+name = "koyo-gateway-wire"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What a device and a gateway agree on over a stream: a device's key, the pool, a code, the wire's messages and frames, and the caller's half of the hello (docs/remote.md 4, 5.3, 5.5)."
+
+[dependencies]
+# Every frame of the wire is CBOR, as the terminal daemon's control frames are:
+# self-describing, so a field can be added, and compact for the phone.
+ciborium = "0.2"
+# A device's key written out in the pool's file.
+hex = "0.4"
+# Ed25519 and the system's randomness: the version the device host's TLS already builds.
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+# Keys, challenges and signatures as CBOR byte strings.
+serde_bytes = "0.11"
+# The pool and settings a gateway or a phone keeps in a file.
+serde_json = "1"
+
+[lints]
+workspace = true

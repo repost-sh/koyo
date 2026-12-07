@@ -10,12 +10,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use koyo_term_control::catalog::Scope;
-use koyo_term_control::{ClientKind, DaemonCommand, EventKind, Handle, Pinned};
-use koyo_term_mcp::Config;
+use koyo_term_control::{ClientKind, EventKind, Handle, Pinned};
 use koyo_term_mcp::http::HttpServer;
+use koyo_term_mcp::{Config, Reach};
 use serde_json::{Value, json};
 
-use super::{Client, DAEMON, StopOnDrop, connect, test_dir};
+use super::{Client, StopOnDrop, connect, test_dir};
 
 /// One MCP session over HTTP, as a client speaks it: each request on a connection of its
 /// own, with the session's id once `initialize` gave one.
@@ -194,12 +194,12 @@ fn an_http_sessions_pin_goes_when_its_client_ends_it_or_the_server_stops() {
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
     let config = Config {
-        dir,
-        daemon: DaemonCommand::binary(DAEMON),
+        daemon: Reach::Own(super::own(&dir)),
         grants: Scope::AGENT.to_vec(),
         cwd: Some(checkout),
         session: None,
         client: None,
+        release: "0",
     };
     let connect =
         koyo_term_mcp::socket_backend(Err(koyo_app_control::ControlError::app_not_running()));

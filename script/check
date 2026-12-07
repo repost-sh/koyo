@@ -1,21 +1,29 @@
 #!/bin/sh
-# The checks a change passes before it's committed: the lints in script/lint, then the tests.
+# The checks a change passes before it's committed: the lints in script/lint, then the tests. On
+# Linux, the Rust tests are the headless host's packages' alone (script/host-packages).
 set -eu
 cd "$(dirname "$0")/.."
 
 script/lint
 # koyo-agent's tests run the compiled host, on its fake provider.
 script/agent-host
-# The browser engine's tests run the engine packaged from the host just built.
-script/browser-engine
 # Tests keep their settings in the checkout, away from the app's own.
 config="$PWD/koyo-rs/target/test-config"
-KOYO_CONFIG_DIR="$config" script/cargo test --workspace
-# The tests that run the real engine wait for a packaged one (--ignored). Its host never comes
-# forward, so they run while the person works; four at a time, as each starts a host of its own.
-# The location test is left out: it waits for a person to answer macOS.
-KOYO_CONFIG_DIR="$config" script/cargo test -p koyo-browser-host --test smoke --test embedded \
-  -- --ignored --test-threads=4 --skip location::
-KOYO_CONFIG_DIR="$config" script/cargo test -p koyo --bin koyo browser::host_tests \
-  -- --ignored --test-threads=4
+if [ "$(uname -s)" = Linux ]; then
+  # Linux builds the headless host alone (docs/remote.md 7.1): the app and the browser engine
+  # need macOS.
+  # shellcheck disable=SC2046 # one word per flag
+  KOYO_CONFIG_DIR="$config" script/cargo test $(script/host-packages)
+else
+  # The browser engine's tests run the engine packaged from the host just built.
+  script/browser-engine
+  KOYO_CONFIG_DIR="$config" script/cargo test --workspace
+  # The tests that run the real engine wait for a packaged one (--ignored). Its host never comes
+  # forward, so they run while the person works; four at a time, as each starts a host of its
+  # own. The location test is left out: it waits for a person to answer macOS.
+  KOYO_CONFIG_DIR="$config" script/cargo test -p koyo-browser-host --test smoke --test embedded \
+    -- --ignored --test-threads=4 --skip location::
+  KOYO_CONFIG_DIR="$config" script/cargo test -p koyo --bin koyo browser::host_tests \
+    -- --ignored --test-threads=4
+fi
 script/bun test

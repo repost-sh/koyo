@@ -42,7 +42,7 @@ impl Chats {
         M::Params: Send + 'static,
         M::Result: Send + 'static,
     {
-        let Some(client) = self.client.clone() else {
+        let Some(client) = self.client() else {
             return Task::ready(Err(ClientError::Closed));
         };
         cx.background_spawn(async move { client.request::<M>(&params) })
@@ -188,7 +188,8 @@ impl GoingBack {
                 }
                 Err(error) => {
                     this.going = None;
-                    modal::fail(&mut this.error, "go back", error.to_string());
+                    log::warn!("couldn't go back: {error}");
+                    this.error = Some(this.chats.read(cx).why(&error, cx));
                     cx.notify();
                 }
             })

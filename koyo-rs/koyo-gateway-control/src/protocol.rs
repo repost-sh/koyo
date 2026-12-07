@@ -1,0 +1,247 @@
+//! The local protocol, on the gateway's Unix socket (`docs/remote.md` 5.1): how the app, and
+//! anything else running as the person, works the gateway. The client says [`LocalHello`] and
+//! the daemon [`Welcome`]; then each [`Request`] gets one reply, `Result<T, Failure>` with the
+//! `T` its variant names. After a [`Request::Connect`] answered `Ok`, the connection is a pipe
+//! to the service on the host named, and carries that service's own bytes both ways. After a
+//! [`Request::Watch`] answered `Ok`, it carries a [`Snapshot`] each time the gateway's state
+//! changes, and takes no more requests. After a [`Request::Update`] answered `Ok`, it carries
+//! what the host asked says, frame by frame ([`update::Said`]), until it ends.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use koyo_gateway_wire::update;
+use koyo_gateway_wire::{Behind, DeviceId, JoinCode, Refusal, Secret, Service};
+use serde::{Deserialize, Serialize};
+
+/// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
+/// version or has it replaced. Any change to what the daemon runs bumps it
+/// (`script/daemon-version`).
+pub const DAEMON_VERSION: u32 = 9;
+
+/// The client's first frame.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalHello {
+    /// The [`DAEMON_VERSION`] the client was built with. A daemon of another one takes only
+    /// [`Request::Stop`] from it.
+    pub version: u32,
+}
+
+/// The daemon's answer to [`LocalHello`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Welcome {
+    pub version: u32,
+    /// The release the gateway came with, which it says in every hello on the wire.
+    pub release: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Request {
+    /// Replies [`Status`].
+    Status,
+    /// A code that admits one device once, for `lifetime`. Replies [`Code`].
+    MintCode { lifetime: Duration },
+    /// Presents `code` to the gateway at `address`, which showed it; the two pools merge.
+    /// Replies [`Joined`].
+    Join { address: SocketAddr, code: Secret },
+    /// Replies the members, `Vec<Member>`.
+    Pool,
+    /// Removes `device` from the pool for good. Replies `()`.
+    Remove { device: DeviceId },
+    /// Stops the daemon. Replies `()`.
+    Stop,
+    /// Reaches `service` on `host`; after the reply `()` the connection is a pipe to it.
+    Connect { host: DeviceId, service: Service },
+    /// Follows the gateway's state. Replies the whole of it, a [`Snapshot`]; after that the
+    /// connection carries the whole again, a `Snapshot` frame, each time it changes, until it
+    /// ends, and takes no more requests.
+    Watch,
+    /// Turns the option to keep the Mac awake while it is plugged in on or off
+    /// (`docs/remote.md` 7.4). Replies `()`; [`Failure::NoStayAwake`] where the system has no
+    /// such option.
+    StayAwake { on: bool },
+    /// Asks `host` to update as `request` says (`docs/remote.md` 7.6), whatever wire number it
+    /// speaks. Replies `()` once the host proved its key and has the request; after that the
+    /// connection carries what the host says, an [`update::Said`] frame each, until it ends, and
+    /// takes no more requests. A host whose gateway restarts into the release ends it then.
+    Update {
+        host: DeviceId,
+        request: update::Request,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub device: DeviceId,
+    pub name: String,
+    pub listening: Listening,
+    /// Whether the gateway keeps the Mac awake while it is plugged in; `None` where the system
+    /// has no such option, as on Linux.
+    pub stay_awake: Option<bool>,
+}
+
+/// The gateway's state as a whole: what [`Request::Status`] and [`Request::Pool`] answer, and
+/// the count of this device's own joins. A member that joined since the snapshot before is one
+/// listed now and not then, under the same count; a snapshot under another count lists the pool
+/// this device's own join brought, which nothing joined: a reader starts from it, as from the
+/// first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub status: Status,
+    pub members: Vec<Member>,
+    /// How many times this device joined a pool with a code since its gateway started, raised
+    /// with the pool the join merged in and kept in memory only: equal or not is all it says.
+    pub joins: u64,
+}
+
+/// Where the gateway listens.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Listening {
+    /// On these addresses, the one a code carries first.
+    At(Vec<SocketAddr>),
+    /// Nowhere: Tailscale's interface isn't there.
+    Absent,
+    /// Nowhere: the interface is there and the system wouldn't let the gateway listen on it,
+    /// as when another install has the port.
+    Failed(String),
+}
+
+/// A code to join the pool by: the showing gateway's address and a one-time secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Code {
+    pub address: SocketAddr,
+    pub secret: Secret,
+    pub lifetime: Duration,
+}
+
+impl Code {
+    /// The code as a device presents it, without its lifetime.
+    pub fn join_code(&self) -> JoinCode {
+        JoinCode {
+            address: self.address,
+            secret: self.secret,
+        }
+    }
+}
+
+/// As [`JoinCode`] writes it: "100.101.102.103 · 4821 9937", or `{:#}`, what a QR code carries.
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.join_code(), f)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Joined {
+    /// The pool's members once the two merged.
+    pub members: usize,
+}
+
+/// A device of the pool, as this gateway knows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub device: DeviceId,
+    pub name: String,
+    /// Where its gateway listens, as it last said; `None` for a phone.
+    pub address: Option<SocketAddr>,
+    /// Whether this gateway's control connection to it is up.
+    pub connected: bool,
+    /// Whether it is this gateway's own device.
+    pub this_device: bool,
+    /// Which of this device and it is behind, and the release that side needs, when a call this
+    /// gateway made to it found their wire numbers differ. `None` when no call since the gateway
+    /// started did, or a call between the two agreed since, whichever side made it.
+    pub behind: Option<Behind>,
+}
+
+/// What went wrong with a request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Failure {
+    /// The gateway listens nowhere: Tailscale's interface isn't there.
+    NoNetwork,
+    UnknownDevice(DeviceId),
+    /// A member with no address: a phone, or a computer that never listened.
+    NotAHost(DeviceId),
+    Unreachable {
+        address: SocketAddr,
+        detail: String,
+    },
+    /// The other gateway refused this one.
+    Refused(Refusal),
+    /// The gateway at the member's address proved another key.
+    WrongKey {
+        expected: DeviceId,
+        found: DeviceId,
+    },
+    /// The other side speaks another wire number: which side is behind, and the release it
+    /// needs.
+    Wire(Behind),
+    /// The daemon is another build's, which takes only `Stop`.
+    OtherVersion {
+        daemon: u32,
+    },
+    /// The system has no option to stay awake while plugged in: it's a Mac's.
+    NoStayAwake,
+    Failed(String),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Failure::NoNetwork => f.write_str("Tailscale isn't running here."),
+            Failure::UnknownDevice(device) => write!(f, "no device {device} in the pool"),
+            Failure::NotAHost(device) => write!(f, "{device} isn't a host: it listens nowhere"),
+            Failure::Unreachable { address, detail } => {
+                write!(f, "can't reach {address}: {detail}")
+            }
+            Failure::Refused(refusal) => write!(f, "{refusal}"),
+            Failure::WrongKey { expected, found } => write!(
+                f,
+                "the gateway at that address is {found}, not the member {expected}"
+            ),
+            Failure::Wire(behind) => write!(f, "{behind}"),
+            Failure::OtherVersion { daemon } => {
+                write!(
+                    f,
+                    "the gateway running is another build's, version {daemon}"
+                )
+            }
+            Failure::NoStayAwake => {
+                f.write_str("staying awake while plugged in is an option of a Mac's")
+            }
+            Failure::Failed(detail) => f.write_str(detail),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mismatch_names_the_release_the_side_behind_needs() {
+        let behind = Failure::Wire(Behind::ThisDevice {
+            needs: "1.9".parse().unwrap(),
+        });
+        assert_eq!(behind.to_string(), "Needs Koyo 1.9 or later.");
+        let ahead = Failure::Wire(Behind::ThatDevice {
+            needs: "1.9".parse().unwrap(),
+        });
+        assert_eq!(ahead.to_string(), "That device needs Koyo 1.9 or later.");
+    }
+
+    #[test]
+    fn a_code_reads_as_its_address_and_two_groups_of_digits() {
+        let code = Code {
+            address: "100.101.102.103:6278".parse().unwrap(),
+            secret: "48219937".parse().unwrap(),
+            lifetime: Duration::from_secs(300),
+        };
+        assert_eq!(code.to_string(), "100.101.102.103 · 4821 9937");
+        assert_eq!(format!("{code:#}"), "KOYO:100.101.102.103:6278/48219937");
+    }
+}

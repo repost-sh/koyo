@@ -1,0 +1,433 @@
+//! The hosts the window reaches (`docs/remote.md` 6.1, 6.8, 10.5): this machine, whose own
+//! daemons only the app starts, stops and replaces, and the pool's other members, whose daemons it
+//! only connects to, through what the gateway opens to them. Each is known by its `HostId`, with
+//! its name, its terminal client, and for a member how its link stands. A leaf beside `place`:
+//! what it needs of the app is given to it, and the app watches it for what changes.
+//!
+//! A host's services join it the same way: this machine's own type of each in `Own`, and in
+//! `Through` a member's client made from the connector the member was listed with, typed by the
+//! service's client, which can only connect.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::{App, Global, SharedString};
+use koyo_agent::agent_client::AgentClient;
+use koyo_agent::client::{ClientError, Connected};
+use koyo_agent::own::OwnHost;
+use koyo_gateway_control::{Behind, DeviceId, Service};
+use koyo_term::{OwnTerminals, TermClient};
+use koyo_workspace_control::OwnWorkspace;
+
+use crate::place::HostId;
+
+#[cfg(test)]
+mod tests;
+
+/// What this machine is called among the hosts while the gateway doesn't say: remote access is
+/// off.
+const THIS: &str = "This Mac";
+
+/// Hands over a connection to a member's agent host that has said hello: what the gateway opens
+/// to it (`docs/remote.md` 5.1), with the client's hello written.
+pub type ChatConnector = Box<dyn Fn() -> Result<Connected, ClientError> + Send + Sync>;
+
+/// One of the pool's other members that is a host, as the gateway lists it, with a connector for
+/// each of its services.
+pub struct Member {
+    pub key: DeviceId,
+    pub name: String,
+    /// Which of this device and it is behind, when a call found their protocols differ.
+    pub behind: Option<Behind>,
+    pub terminals: koyo_term::Connector,
+    pub chats: ChatConnector,
+    pub workspace: koyo_workspace_control::Connector,
+}
+
+#[cfg(test)]
+impl Member {
+    /// The member `key`, called `name`, none of whose services can be reached, as a test's.
+    pub fn unreachable(key: DeviceId, name: &str) -> Member {
+        use std::io::{Error, ErrorKind};
+        let refused = || Error::new(ErrorKind::ConnectionRefused, "nobody listens");
+        Member {
+            key,
+            name: name.to_owned(),
+            behind: None,
+            terminals: Box::new(move || Err(refused())),
+            chats: Box::new(move || Err(ClientError::Io(refused()))),
+            workspace: Box::new(move || Err(refused())),
+        }
+    }
+}
+
+/// How a member's link stands, as the connections to its followed services last went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    Online,
+    Reconnecting,
+    Offline,
+}
+
+impl Link {
+    /// What the sidebar says beside the host's name (`docs/remote.md` 10.5): nothing while it's
+    /// online.
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Link::Online => None,
+            Link::Reconnecting => Some("Reconnecting…"),
+            Link::Offline => Some("Offline"),
+        }
+    }
+}
+
+/// What the connection to a followed service last did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// It answered on a connection open now.
+    Up,
+    /// The connection ended.
+    Ended,
+    /// An attempt to reach it failed.
+    Failed,
+}
+
+/// This machine's own daemons, which only the app starts, stops and replaces: none of each where
+/// Koyo's can't be found, as in a test.
+#[derive(Default)]
+pub struct Own {
+    /// The terminal daemon of the app's data folder, with its client.
+    pub terminals: Option<OwnTerminals>,
+    /// The agent host of the app's data folder, with its client.
+    pub chats: Option<OwnHost>,
+    /// The workspace service of the app's data folder, with its client.
+    pub workspace: Option<(OwnWorkspace, Arc<koyo_workspace_control::Client>)>,
+}
+
+/// A member's daemons, which the app only connects to, and what their connections last did.
+pub struct Through {
+    terminals: Arc<TermClient>,
+    chats: Arc<AgentClient>,
+    workspace: Arc<koyo_workspace_control::Client>,
+    behind: Option<Behind>,
+    heard: BTreeMap<Service, Heard>,
+}
+
+impl Through {
+    /// The clients of `member`'s services; none if a client's thread couldn't be started.
+    fn of(member: Member) -> std::io::Result<Through> {
+        Ok(Through {
+            terminals: TermClient::over(member.terminals, env!("CARGO_PKG_VERSION")),
+            chats: AgentClient::over(member.chats)?,
+            workspace: Arc::new(koyo_workspace_control::Client::over(
+                member.workspace,
+                env!("CARGO_PKG_VERSION"),
+            )),
+            behind: member.behind,
+            heard: BTreeMap::new(),
+        })
+    }
+
+    /// An attempt failing makes the link offline, a connection ending makes it reconnecting,
+    /// and with every followed service up it's online. Nothing heard yet, it's being reached.
+    fn link(&self) -> Link {
+        let heard = |word: Heard| self.heard.values().any(|said| *said == word);
+        if heard(Heard::Failed) {
+            Link::Offline
+        } else if heard(Heard::Ended) || self.heard.is_empty() {
+            Link::Reconnecting
+        } else {
+            Link::Online
+        }
+    }
+}
+
+/// How a host's daemons are reached.
+pub enum Reach {
+    /// This machine's.
+    Own(Own),
+    /// A member's.
+    Through(Through),
+}
+
+pub struct Host {
+    id: HostId,
+    name: String,
+    reach: Reach,
+}
+
+impl Host {
+    pub fn id(&self) -> HostId {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn reach(&self) -> &Reach {
+        &self.reach
+    }
+
+    /// The client of its terminal daemon: none on this machine where Koyo's daemon can't be
+    /// found.
+    pub fn terminals(&self) -> Option<&Arc<TermClient>> {
+        match &self.reach {
+            Reach::Own(own) => own.terminals.as_ref().map(|own| &own.client),
+            Reach::Through(through) => Some(&through.terminals),
+        }
+    }
+
+    /// The client of its agent host: none on this machine where Koyo's agent host can't be
+    /// found.
+    pub fn chats(&self) -> Option<&Arc<AgentClient>> {
+        match &self.reach {
+            Reach::Own(own) => own.chats.as_ref().map(OwnHost::client),
+            Reach::Through(through) => Some(&through.chats),
+        }
+    }
+
+    /// The client of its workspace service, which every project and worktree flow acts through:
+    /// none on this machine where Koyo's service can't be found.
+    pub fn workspace(&self) -> Option<&Arc<koyo_workspace_control::Client>> {
+        match &self.reach {
+            Reach::Own(own) => own.workspace.as_ref().map(|(_, client)| client),
+            Reach::Through(through) => Some(&through.workspace),
+        }
+    }
+
+    /// Which of this device and it is behind, as the gateway last found: what's said beside its
+    /// name (`docs/remote.md` 10.5), "Needs Koyo 1.9 or later."; none on this machine.
+    pub fn behind(&self) -> Option<&Behind> {
+        match &self.reach {
+            Reach::Own(_) => None,
+            Reach::Through(through) => through.behind.as_ref(),
+        }
+    }
+
+    /// How its link stands; this machine has none.
+    pub fn link(&self) -> Option<Link> {
+        match &self.reach {
+            Reach::Own(_) => None,
+            Reach::Through(through) => Some(through.link()),
+        }
+    }
+
+    /// What a terminal's pane and a chat say while it can't be reached: "Can't reach {host}."
+    /// (`docs/remote.md` 10.3), the details being the log's, and how its link stands the
+    /// sidebar's, beside its name (10.5). None on this machine, whose own daemons are spoken of
+    /// in their own words.
+    pub fn unreached(&self) -> Option<SharedString> {
+        self.link()?;
+        Some(format!("Can't reach {}.", self.name).into())
+    }
+}
+
+/// The hosts, this machine first.
+pub struct Hosts {
+    this: Host,
+    members: BTreeMap<DeviceId, Host>,
+}
+
+impl Global for Hosts {}
+
+impl Hosts {
+    /// This machine alone, with its `own` daemons.
+    pub fn new(own: Own) -> Hosts {
+        Hosts {
+            this: Host {
+                id: HostId::This,
+                name: THIS.to_owned(),
+                reach: Reach::Own(own),
+            },
+            members: BTreeMap::new(),
+        }
+    }
+
+    pub fn global(cx: &App) -> &Hosts {
+        cx.global::<Hosts>()
+    }
+
+    #[cfg_attr(
+        not(any(test, feature = "visual-check")),
+        expect(dead_code, reason = "the sidebar's sections start with it (docs/remote.md 10.5)")
+    )]
+    pub fn this(&self) -> &Host {
+        &self.this
+    }
+
+    /// This machine's own daemons, which alone are started, stopped or replaced.
+    pub fn own(&self) -> Option<&Own> {
+        match &self.this.reach {
+            Reach::Own(own) => Some(own),
+            Reach::Through(_) => None,
+        }
+    }
+
+    /// This machine's own terminal daemon and its client, which alone stops or replaces it.
+    pub fn own_terminals(&self) -> Option<&OwnTerminals> {
+        self.own()?.terminals.as_ref()
+    }
+
+    /// This machine's own agent host and its client, which alone is told the machine's settings,
+    /// sets Koyo up in a provider's CLI, or is replaced or stopped.
+    pub fn own_chats(&self) -> Option<&OwnHost> {
+        self.own()?.chats.as_ref()
+    }
+
+    /// This machine's own workspace service, which alone is made this build's.
+    pub fn own_workspace(&self) -> Option<&OwnWorkspace> {
+        self.own()?.workspace.as_ref().map(|(own, _)| own)
+    }
+
+    /// This machine is called `name` from now on, as the gateway calls this device while remote
+    /// access is on; with none, it's "This Mac".
+    pub fn name_this(&mut self, name: Option<String>) {
+        self.this.name = name.unwrap_or_else(|| THIS.to_owned());
+    }
+
+    pub fn get(&self, id: &HostId) -> Option<&Host> {
+        match id {
+            HostId::This => Some(&self.this),
+            HostId::Member(key) => self.members.get(key),
+        }
+    }
+
+    /// Every host: this machine, then the members by their keys.
+    pub fn all(&self) -> impl Iterator<Item = &Host> {
+        std::iter::once(&self.this).chain(self.members.values())
+    }
+
+    /// The pool's other members that are hosts are `members` from now on: a member listed again
+    /// keeps its clients, with their connections, and its link, as its connectors reach the same
+    /// host, and takes its name and how it stands; one no longer listed goes.
+    pub fn set_members(&mut self, members: Vec<Member>) {
+        let mut were = std::mem::take(&mut self.members);
+        for member in members {
+            let key = member.key;
+            let host = if let Some(mut host) = were.remove(&key) {
+                if let Reach::Through(through) = &mut host.reach {
+                    through.behind = member.behind;
+                }
+                Host {
+                    name: member.name,
+                    ..host
+                }
+            } else {
+                let name = member.name.clone();
+                match Through::of(member) {
+                    Ok(through) => Host {
+                        id: HostId::Member(key),
+                        name,
+                        reach: Reach::Through(through),
+                    },
+                    Err(error) => {
+                        log::error!("can't make the clients of {name}: {error}");
+                        continue;
+                    }
+                }
+            };
+            self.members.insert(key, host);
+        }
+    }
+
+    /// The connection to `service` of host `id` did as `word` says: whether that's news. This
+    /// machine has no link to change.
+    pub fn heard(&mut self, id: &HostId, service: Service, word: Heard) -> bool {
+        let HostId::Member(key) = id else {
+            return false;
+        };
+        let Some(Reach::Through(through)) = self.members.get_mut(key).map(|host| &mut host.reach)
+        else {
+            return false;
+        };
+        through.heard.insert(service, word) != Some(word)
+    }
+
+    /// Whether `word` of `service` of host `id` would be news.
+    fn news(&self, id: &HostId, service: Service, word: Heard) -> bool {
+        match self.get(id).map(Host::reach) {
+            Some(Reach::Through(through)) => through.heard.get(&service) != Some(&word),
+            Some(Reach::Own(_)) | None => false,
+        }
+    }
+
+    /// This machine's terminals are `own`'s from now on, as a test's stand-in.
+    #[cfg(test)]
+    pub fn use_own_terminals(&mut self, own: OwnTerminals) {
+        if let Reach::Own(this) = &mut self.this.reach {
+            this.terminals = Some(own);
+        }
+    }
+
+    /// This machine's agent host is `own` from now on, as a test's stand-in.
+    #[cfg(test)]
+    pub fn use_own_chats(&mut self, own: OwnHost) {
+        if let Reach::Own(this) = &mut self.this.reach {
+            this.chats = Some(own);
+        }
+    }
+
+    /// This machine's workspace service is `workspace` from now on: a test's or a visual check's
+    /// stand-in, or none, for a window whose projects a visual check feeds it.
+    #[cfg(any(test, feature = "visual-check"))]
+    pub fn use_own_workspace(
+        &mut self,
+        workspace: Option<(OwnWorkspace, Arc<koyo_workspace_control::Client>)>,
+    ) {
+        if let Reach::Own(this) = &mut self.this.reach {
+            this.workspace = workspace;
+        }
+    }
+}
+
+/// Sets the hosts up with this machine alone and its `own` daemons, as the app starts.
+pub fn init(cx: &mut App, own: Own) {
+    cx.set_global(Hosts::new(own));
+}
+
+/// The pool's other members are `members` from now on (`Hosts::set_members`), as a test's.
+#[cfg(test)]
+pub fn set_members(cx: &mut App, members: Vec<Member>) {
+    cx.global_mut::<Hosts>().set_members(members);
+}
+
+/// The gateway shows the pool (`crate::gateway_feed`): this machine is called `name`, none while
+/// remote access is off, and the pool's other members that are hosts are `members`.
+pub fn follow_pool(cx: &mut App, name: Option<String>, members: Vec<Member>) {
+    let hosts = cx.global_mut::<Hosts>();
+    hosts.name_this(name);
+    hosts.set_members(members);
+}
+
+/// What a client following `service` of host `id` heard of its connection, `word`; those who
+/// watch the hosts hear only news.
+pub fn heard(cx: &mut App, id: &HostId, service: Service, word: Heard) {
+    if Hosts::global(cx).news(id, service, word) {
+        cx.global_mut::<Hosts>().heard(id, service, word);
+    }
+}
+
+/// How long a client waits between attempts to reach a host's service while it can't: a second,
+/// then twice as long each time, up to half a minute.
+pub struct Backoff(Duration);
+
+impl Backoff {
+    /// The first wait, and the wait before reaching again a service whose connection ended.
+    pub const FIRST: Duration = Duration::from_secs(1);
+    const LONGEST: Duration = Duration::from_secs(30);
+
+    /// The wait before the next attempt; the one after is longer.
+    pub fn next(&mut self) -> Duration {
+        let wait = self.0;
+        self.0 = (wait * 2).min(Self::LONGEST);
+        wait
+    }
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Backoff(Self::FIRST)
+    }
+}

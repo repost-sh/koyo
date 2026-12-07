@@ -30,6 +30,7 @@
 //!   script/cargo run -p koyo --features visual-check -- --visual-check-chat
 //! ```
 
+pub mod lane;
 mod markdown;
 mod progress;
 mod providers;

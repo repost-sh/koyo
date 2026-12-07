@@ -57,7 +57,7 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
             selected: Selected {
                 project: workspace
                     .project()
-                    .map(|project| project.path.display().to_string()),
+                    .map(|project| project.id.path.display().to_string()),
                 worktree: (workspace.branch()).map(|unit| unit.worktree.path.display().to_string()),
                 pane: shell.focused_pane(window, cx),
             },
@@ -187,6 +187,7 @@ fn route(settings: Option<&SettingsTab>) -> String {
                 Page::McpServer => "mcp",
                 Page::AgentDesktop => "agent_desktop",
                 Page::Devices => "devices",
+                Page::RemoteAccess => "remote_access",
                 Page::About => "about",
             }
         ),

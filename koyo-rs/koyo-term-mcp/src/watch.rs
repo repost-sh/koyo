@@ -28,8 +28,18 @@ pub enum Update {
     List,
 }
 
+/// One change, said whole: what it changed, and its number among the changes said, which tells
+/// a subscription made before it from one made after.
+#[derive(Clone, Debug)]
+pub struct Change {
+    pub number: u64,
+    pub updates: Arc<BTreeSet<Update>>,
+}
+
 pub struct Watch {
-    updates: broadcast::Sender<Update>,
+    updates: broadcast::Sender<Change>,
+    /// How many changes were said.
+    said: Mutex<u64>,
     /// How many subscriptions watch each resource.
     watched: Mutex<HashMap<Uri, usize>>,
     /// The frame each watched screen showed when last looked at.
@@ -40,13 +50,19 @@ impl Watch {
     pub fn new() -> Watch {
         Watch {
             updates: broadcast::channel(256).0,
+            said: Mutex::default(),
             watched: Mutex::default(),
             frames: Mutex::default(),
         }
     }
 
-    pub fn updates(&self) -> broadcast::Receiver<Update> {
+    pub fn updates(&self) -> broadcast::Receiver<Change> {
         self.updates.subscribe()
+    }
+
+    /// How many changes were said so far: a subscription made now hears those numbered after.
+    pub fn said(&self) -> u64 {
+        *self.said.lock()
     }
 
     /// Watches `uri`; a screen's frame is taken now, on the daemon connection, so a change
@@ -97,10 +113,18 @@ impl Watch {
         self.say(watched);
     }
 
+    /// Says `updates` as one change, numbered after the last, when there are any.
     fn say(&self, updates: BTreeSet<Update>) {
-        for update in updates {
-            let _ = self.updates.send(update);
+        if updates.is_empty() {
+            return;
         }
+        let mut said = self.said.lock();
+        *said += 1;
+        let change = Change {
+            number: *said,
+            updates: Arc::new(updates),
+        };
+        let _ = self.updates.send(change);
     }
 
     /// What `event` changed among the watched resources.

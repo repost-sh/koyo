@@ -20,9 +20,10 @@ use gpui_kit::{
 };
 
 use crate::changes::ChangesPanel;
-use crate::checkout::{Checkout, HeadMoved, Seen, TotalsChanged};
+use crate::checkout::{Checkout, Seen, TotalsChanged};
 use crate::files::{FilesPanel, Place};
 use crate::language;
+use crate::place::WorktreeId;
 use crate::settings;
 use crate::shell::{Shell, ToggleRightPanel};
 use crate::theme::{self, Palette, header};
@@ -272,13 +273,6 @@ impl RightPanel {
                     cx.notify();
                 }
             });
-            let worktree = path.to_owned();
-            let moved = cx.subscribe(&checkout, move |shell, _, _: &HeadMoved, cx| {
-                let project = shell.workspace.project_of(&worktree);
-                if let Some(project) = project.map(|project| project.path.clone()) {
-                    shell.reload_project(project, cx);
-                }
-            });
             let root = path.to_owned();
             let seen = cx.subscribe(&checkout, move |_, _, Seen(seen), cx| {
                 language::seen(&root, *seen, cx);
@@ -291,7 +285,7 @@ impl RightPanel {
                 checkout,
                 changes: None,
                 files: None,
-                _subscriptions: vec![counted, moved, seen, gone],
+                _subscriptions: vec![counted, seen, gone],
             };
             self.checkouts.insert(path.to_owned(), panels);
         }
@@ -300,18 +294,19 @@ impl RightPanel {
 
 impl Shell {
     /// Lets go of the panels of checkouts gone from the sidebar, and of their language servers.
-    /// Says how many.
+    /// Says how many. They're all of this machine's checkouts.
     pub(crate) fn let_go_of_checkouts_gone(&mut self, cx: &mut Context<Self>) -> usize {
         let (panel, workspace) = (&mut self.right_panel, &self.workspace);
+        let listed = |path: &Path| workspace.project_of(&WorktreeId::here(path)).is_some();
         let mut gone = Vec::new();
         panel.checkouts.retain(|path, _| {
-            let kept = workspace.project_of(path).is_some();
+            let kept = listed(path);
             if !kept {
                 gone.push(path.clone());
             }
             kept
         });
-        (panel.sides).retain(|path, _| workspace.project_of(path).is_some());
+        (panel.sides).retain(|path, _| listed(path));
         for root in &gone {
             language::forget(root, cx);
         }
@@ -320,14 +315,13 @@ impl Shell {
 
     /// Points the right panel at the selected checkout, and its file tree at the file the
     /// shown tab shows; makes what it shows now if it isn't made; colours the checkout's
-    /// diffs while its Changes tab is shown. Runs after each change to the shell.
+    /// diffs while its Changes tab is shown. Runs after each change to the shell. Its panels read
+    /// the checkout's files and git, so a checkout on another host has none.
     pub fn follow_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (panel, workspace) = (&mut self.right_panel, &self.workspace);
-        let selected = workspace
-            .branch()
-            .map(|branch| branch.worktree.path.as_path());
-        let located = (workspace.project().zip(selected))
-            .map(|(project, root)| (root, project.path.as_path()));
+        let selected = workspace.branch().and_then(|branch| branch.local());
+        let project = workspace.project().and_then(|project| project.id.local());
+        let located = selected.zip(project);
         self.status_bar.follow(located, cx);
         let reselected = panel.selected.as_deref() != selected;
         if reselected {

@@ -1,0 +1,37 @@
+[package]
+name = "koyo-phone"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The phone's core (docs/remote.md 11): its key, joining with a code, a control connection to every host of the pool, the pool's devices and their states, removing one, and each host's projects, chats and terminals."
+
+[lib]
+# An rlib for Rust and the gateway's tests, a static library for the iPhone app to link
+# (script/phone core).
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+# Waits on a host's answer, a keeper's next call and the phone's end, all at once.
+crossbeam-channel = "0.5"
+# Following a host's chats: the notices its client sends, read as they come.
+futures = { version = "0.3", features = ["executor"] }
+# A host's chats, its projects and worktrees, over service connections the phone opens.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
+# Which side is behind when a host's service speaks another protocol.
+koyo-frame = { path = "../koyo-frame" }
+koyo-gateway-wire = { path = "../koyo-gateway-wire" }
+# A host's terminals: the client of its daemon, a VT thread per terminal attached, and the
+# engine's frames, packed for a renderer.
+koyo-term-engine = { path = "../koyo-term-engine" }
+koyo-term-session = { path = "../koyo-term-session" }
+koyo-term-wire = { path = "../koyo-term-wire" }
+koyo-workspace-wire = { path = "../koyo-workspace-wire" }
+log = "0.4"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+# The requests, answers and updates that cross the C boundary as JSON.
+serde_json = "1"
+
+[lints]
+workspace = true

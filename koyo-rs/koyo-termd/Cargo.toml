@@ -18,20 +18,20 @@ name = "koyo-term"
 path = "src/bin/koyo-term.rs"
 
 [dependencies]
-# Listening on its socket however deep its folder is.
+# Claiming its folder and socket, and its log.
 koyo-daemon = { path = "../koyo-daemon" }
 koyo-term-control = { path = "../koyo-term-control" }
 koyo-term-engine = { path = "../koyo-term-engine" }
 bytes = "1"
-# Timestamps in the log and the activity files; the version the app already builds.
+# Timestamps in the activity files; the version the app already builds.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The session thread selects over its PTY, its commands and its timers.
 crossbeam-channel = "0.5"
 # The home folder, for `path:~/...` selectors.
 dirs = "6"
-# Peer credentials on the socket and signals to the child's process group.
+# Waiting on its socket and signals to the child's process group.
 libc = "0.2"
-log = { version = "0.4", features = ["std"] }
+log = "0.4"
 parking_lot = "0.12"
 # The pseudo-terminal, as agent-terminal opens it.
 portable-pty = "0.9"
@@ -39,6 +39,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+# Which side is behind, as a client of another protocol is told.
+koyo-frame = { path = "../koyo-frame" }
 # The MCP server end to end, over a pipe, against the daemon the tests start.
 koyo-term-mcp = { path = "../koyo-term-mcp" }
 # The error the server's app tools answer with when no app runs.

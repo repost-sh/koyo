@@ -131,9 +131,9 @@ fn daemon_terminals(cx: &mut App) -> Option<Task<Result<Option<Vec<TerminalRecor
     if !Control::get(cx).test_terminals.is_empty() {
         return Some(Task::ready(Ok(Some(Control::get(cx).test_terminals.clone()))));
     }
-    let client = daemon(cx)?;
+    let own = crate::hosts::Hosts::global(cx).own_terminals().cloned()?;
     Some(cx.background_spawn(async move {
-        let listed = client.request_if_running(RequestBody::ListTerminals {
+        let listed = own.request_if_running(RequestBody::ListTerminals {
             worktree: None,
             status: None,
         })?;
@@ -144,15 +144,6 @@ fn daemon_terminals(cx: &mut App) -> Option<Task<Result<Option<Vec<TerminalRecor
             _ => Vec::new(),
         }))
     }))
-}
-
-/// The terminal daemon's client, made on first use.
-fn daemon(cx: &mut App) -> Option<std::sync::Arc<koyo_term::TermClient>> {
-    let control = Control::get_mut(cx);
-    if control.terminal_client.is_none() {
-        control.terminal_client = crate::terminals::daemon_client();
-    }
-    control.terminal_client.clone()
 }
 
 /// Answers an external client's hello.

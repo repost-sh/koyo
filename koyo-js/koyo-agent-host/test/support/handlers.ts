@@ -13,7 +13,8 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
   return {
     "hello": notHere,
     "shutdown": notHere,
-    "config.set": notHere,
+    "preferences.set": notHere,
+    "machine.reload": notHere,
     "providers.status": notHere,
     "catalog": notHere,
     "threads.watch": notHere,
@@ -35,6 +36,8 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "threads.filesBack": notHere,
     "threads.rewind": notHere,
     "requests.respond": notHere,
+    "attachments.write": notHere,
+    "attachments.read": notHere,
     "cli.launch": notHere,
     "cli.report": notHere,
     "cli.ask": notHere,

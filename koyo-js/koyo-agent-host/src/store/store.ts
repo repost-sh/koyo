@@ -274,19 +274,19 @@ export class Store {
   }
 
   /**
-   * Koyo's settings as an app last told them, as they were written; `null` in a store no app
-   * has told any.
+   * The person's preferences as a client last set them, as they were written; `null` in a store
+   * no client has set any in.
    */
-  config(): unknown {
+  preferences(): unknown {
     const row = this.#db.query("SELECT data FROM config WHERE id = 1").get();
     return row === null ? null : JSON.parse(DataRow.parse(row).data);
   }
 
-  /** Keeps Koyo's settings, for a host that starts with no app to tell it. */
-  keepConfig(config: unknown): void {
+  /** Keeps the person's preferences, for a host that starts with no client to set them. */
+  keepPreferences(preferences: unknown): void {
     const sql = `INSERT INTO config (id, data) VALUES (1, ?)
       ON CONFLICT (id) DO UPDATE SET data = excluded.data`;
-    this.#db.query(sql).run(JSON.stringify(config));
+    this.#db.query(sql).run(JSON.stringify(preferences));
   }
 
   /** The CLI chat `id`: its provider, and the conversation its CLI last said it's in. */

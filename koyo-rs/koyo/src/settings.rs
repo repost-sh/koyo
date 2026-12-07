@@ -70,6 +70,7 @@ use crate::blocking::{self, Blocking};
 use crate::gradient::GradientTheme;
 use crate::key_repeat::KeyRepeat;
 use crate::theme::{self, ThemePreference};
+use crate::workspace_service::Heard;
 
 const FILE: &str = "settings.json";
 /// How long changes must settle before they are written, so a drag saves once.
@@ -132,10 +133,9 @@ pub struct Settings {
     /// Whether the pointer coming over a pane of a split, or the Changes or Files panel beside
     /// the panes, puts the person in it, with the keyboard, as a click does. On unless turned off.
     pub focus_follows_mouse: bool,
-    /// The main checkouts of the projects in the sidebar, in order.
-    pub projects: Vec<PathBuf>,
-    /// The spaces the sidebar shows the projects in (`docs/sidebar.md` 9), and the
-    /// one it shows, by its place among them.
+    /// The spaces the sidebar shows the projects in (`docs/sidebar.md` 9), each its projects in
+    /// the order the sidebar lists them, and the one it shows, by its place among them. The
+    /// projects are their hosts' (`workspace_service`).
     pub spaces: Vec<crate::spaces::Space>,
     pub space: usize,
     /// What projects are called and show as in Koyo, by their main checkout.
@@ -145,9 +145,6 @@ pub struct Settings {
     pub pinned_zone_dismissed: bool,
     /// Whether each space lists loose pages of its own or every space the same ones.
     pub loose_pages: LoosePages,
-    /// Where new worktrees go, in a folder per project. Unset, they go in
-    /// `~/koyo/workspaces`.
-    pub worktrees_dir: Option<PathBuf>,
     pub branch_prefix: BranchPrefix,
     /// The most language servers running at once, or `None` (`null`) for no limit, as in Zed
     /// and VS Code. rust-analyzer takes a few gigabytes on a big workspace; past this, the
@@ -237,6 +234,10 @@ pub struct Settings {
     pub external_control: crate::control::Policy,
     /// Claude accounts: whether Koyo manages the login, and auto-switch (`docs/claude-accounts.md`).
     pub accounts: AccountSettings,
+    /// The destination a host was last added over SSH by, as it was typed, which Settings →
+    /// Remote access offers again for the same command (`docs/remote.md` 8.1). Only the person
+    /// sets it, by adding a host.
+    pub ssh_destination: Option<String>,
 }
 
 impl Settings {
@@ -255,18 +256,6 @@ impl Settings {
         } else {
             &mut self.light_theme
         }
-    }
-
-    /// The folder new worktrees go in, each project's in a folder of its own.
-    pub fn worktrees_root(&self) -> PathBuf {
-        self.worktrees_dir
-            .clone()
-            .unwrap_or_else(default_worktrees_dir)
-    }
-
-    /// The folder new worktrees of a project called `project` go in.
-    pub fn worktrees_dir(&self, project: &str) -> PathBuf {
-        self.worktrees_root().join(project)
     }
 
     /// The sidebar's width, kept within its limits even if the file says otherwise.
@@ -297,13 +286,11 @@ impl Default for Settings {
             semantic_colouring: true,
             sidebar_open_on_launch: true,
             focus_follows_mouse: true,
-            projects: Vec::new(),
             spaces: Vec::new(),
             space: 0,
             project_looks: crate::spaces::ProjectLooks::new(),
             pinned_zone_dismissed: false,
             loose_pages: LoosePages::default(),
-            worktrees_dir: None,
             branch_prefix: BranchPrefix::default(),
             most_language_servers: None,
             stop_idle_language_servers: false,
@@ -340,6 +327,7 @@ impl Default for Settings {
             simulators_at_once: 2,
             external_control: crate::control::Policy::default(),
             accounts: AccountSettings::default(),
+            ssh_destination: None,
         }
     }
 }
@@ -348,13 +336,6 @@ impl Default for Settings {
 /// daemons and relays find, wherever `KOYO_DATA_DIR` points or the app's own.
 pub fn data_dir() -> Option<PathBuf> {
     koyo_daemon::data_dir()
-}
-
-fn default_worktrees_dir() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_default()
-        .join("koyo")
-        .join("workspaces")
 }
 
 /// The settings, and their file's bookkeeping apart from them in a cell: noting a save or a
@@ -388,7 +369,7 @@ pub fn init(cx: &mut App, may: Blocking<'_>) {
     let mut settings: Settings = (path.as_deref())
         .map(|path| file::load(path, may))
         .unwrap_or_default();
-    settings.reconcile_spaces();
+    settings.reconcile_spaces(&[], &Heard::default());
     let seen = path.as_deref().and_then(|path| file::modified(path, may));
     let file = RefCell::new(OnDisk {
         seen,

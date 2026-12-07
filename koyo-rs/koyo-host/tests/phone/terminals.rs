@@ -1,0 +1,236 @@
+//! A host's terminal through the phone (`docs/terminals.md` 10, D13): opened with the host's
+//! shell, attached with the phone's grid, typed into, read back from its packed screens, and
+//! resized; a second phone attached to it shows it at the first one's size, flagged as led
+//! elsewhere, until it types; and closed on one phone, it's let go on the other.
+
+use std::cell::Cell;
+
+use koyo_gateway_control::{DeviceId, Service};
+use koyo_phone::packed::{LEADS_ELSEWHERE, Unpacked, unpack};
+use koyo_phone::{Act, Answer, PhoneError, Request, ServiceState, Update};
+use koyo_term_control::{Handle, Size};
+
+use super::{Host, TestPhone, repository, stands, started};
+
+fn grid(cols: u16, rows: u16) -> Size {
+    Size {
+        cols,
+        rows,
+        cell_width_px: 8,
+        cell_height_px: 16,
+    }
+}
+
+impl TestPhone {
+    fn act(&self, host: DeviceId, terminal: &Handle, act: Act) {
+        let request = Request::Terminal {
+            host,
+            terminal: terminal.clone(),
+            act,
+        };
+        assert_eq!(self.phone().request(request).unwrap(), Answer::Done);
+    }
+
+    /// Joins `host`'s pool, opens a terminal in a repository there and attaches it at 80 by 24:
+    /// the host's device and the terminal.
+    fn opened(&self, host: &Host) -> (DeviceId, Handle) {
+        let project = host.root().join("project");
+        repository(&project).unwrap();
+        self.join(host);
+        let device = host.device().unwrap();
+        let opened = self.phone().request(Request::OpenTerminal {
+            host: device,
+            worktree: project,
+        });
+        let Ok(Answer::Terminal(record)) = opened else {
+            panic!("opening a terminal was answered {opened:?}");
+        };
+        self.act(device, &record.handle, Act::Attach { grid: grid(80, 24) });
+        (device, record.handle)
+    }
+
+    /// `terminal`'s screens until one where `holds` holds.
+    fn screen(&self, terminal: &Handle, what: &str, holds: impl Fn(&Unpacked) -> bool) -> Unpacked {
+        self.until(what, |update| match update {
+            Update::Frame {
+                terminal: shown,
+                packed,
+                ..
+            } if shown == terminal => Some(unpack(packed).unwrap()).filter(|screen| holds(screen)),
+            _ => None,
+        })
+    }
+}
+
+fn led_elsewhere(screen: &Unpacked) -> bool {
+    screen.flags & LEADS_ELSEWHERE != 0
+}
+
+#[test]
+fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types() {
+    let alpha = started("alpha");
+    let first = TestPhone::new();
+    let (host, terminal) = first.opened(&alpha);
+    let marker = "koyo-phone-marker";
+    first.act(
+        host,
+        &terminal,
+        Act::Type {
+            text: format!("echo {marker}"),
+        },
+    );
+    first.act(
+        host,
+        &terminal,
+        Act::Key {
+            key: "enter".to_owned(),
+        },
+    );
+    let screen = first.screen(&terminal, "the marker echoed", |screen| {
+        screen.text().lines().any(|line| line.trim_end() == marker)
+    });
+    assert_eq!((screen.cols, screen.rows), (80, 24));
+    assert!(!led_elsewhere(&screen));
+
+    first.act(host, &terminal, Act::Resize { grid: grid(60, 20) });
+    first.screen(&terminal, "the screen at the new grid", |screen| {
+        (screen.cols, screen.rows) == (60, 20) && !led_elsewhere(screen)
+    });
+
+    let second = TestPhone::new();
+    second.join(&alpha);
+    second.act(
+        host,
+        &terminal,
+        Act::Attach {
+            grid: grid(100, 30),
+        },
+    );
+    let seen = second.screen(&terminal, "the second phone's first screen", |_| true);
+    assert_eq!(
+        (seen.cols, seen.rows, led_elsewhere(&seen)),
+        (60, 20, true),
+        "attaching took the size before typing"
+    );
+    second.act(
+        host,
+        &terminal,
+        Act::Type {
+            text: " ".to_owned(),
+        },
+    );
+    second.screen(&terminal, "the second phone leading the size", |screen| {
+        (screen.cols, screen.rows) == (100, 30) && !led_elsewhere(screen)
+    });
+    first.screen(
+        &terminal,
+        "the first phone told it's led elsewhere",
+        |screen| (screen.cols, screen.rows) == (100, 30) && led_elsewhere(screen),
+    );
+}
+
+#[test]
+fn a_terminal_closed_on_one_phone_is_let_go_on_another_that_has_it_attached() {
+    let alpha = started("alpha");
+    let first = TestPhone::new();
+    let (host, terminal) = first.opened(&alpha);
+    let second = TestPhone::new();
+    second.join(&alpha);
+    second.act(host, &terminal, Act::Attach { grid: grid(80, 24) });
+    second.screen(&terminal, "the second phone's first screen", |_| true);
+
+    first.act(host, &terminal, Act::Close { force: true });
+    second.until("the second phone told the terminal closed", |update| {
+        matches!(update, Update::TerminalClosed { terminal: closed, .. } if *closed == terminal)
+            .then_some(())
+    });
+    let typed = second.phone().request(Request::Terminal {
+        host,
+        terminal: terminal.clone(),
+        act: Act::Type {
+            text: "x".to_owned(),
+        },
+    });
+    assert_eq!(typed, Err(PhoneError::NotAttached(terminal)));
+}
+
+#[test]
+fn a_terminal_whose_connection_ends_says_so_and_takes_no_keys_until_attached_again() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    let (host, terminal) = phone.opened(&alpha);
+    phone.act(
+        host,
+        &terminal,
+        Act::Type {
+            text: "echo before-the-cut\n".to_owned(),
+        },
+    );
+    phone.screen(&terminal, "the first marker", |screen| {
+        screen
+            .text()
+            .lines()
+            .any(|line| line.trim_end() == "before-the-cut")
+    });
+    let link = |up: bool, service: ServiceState| {
+        let terminal = terminal.clone();
+        let (linked, stood) = (Cell::new(false), Cell::new(false));
+        move |update: &Update| {
+            match update {
+                Update::TerminalLink {
+                    terminal: of,
+                    attached,
+                    ..
+                } if *of == terminal && *attached == up => linked.set(true),
+                Update::State(state)
+                    if stands(state, host, Service::Terminals).as_ref() == Some(&service) =>
+                {
+                    stood.set(true);
+                }
+                _ => {}
+            }
+            (linked.get() && stood.get()).then_some(())
+        }
+    };
+
+    let port = alpha.port().unwrap();
+    alpha.stop_gateway().unwrap();
+    phone.until(
+        "the terminal's connection down, the terminals offline",
+        link(false, ServiceState::Offline),
+    );
+    let typed = phone.phone().request(Request::Terminal {
+        host,
+        terminal: terminal.clone(),
+        act: Act::Type {
+            text: "echo lost-$((40+2))\n".to_owned(),
+        },
+    });
+    assert_eq!(typed, Err(PhoneError::NotAttached(terminal.clone())));
+
+    alpha.start_gateway(port).unwrap();
+    phone.until(
+        "the terminal attached again, the terminals online",
+        link(true, ServiceState::Online),
+    );
+    phone.act(
+        host,
+        &terminal,
+        Act::Type {
+            text: "echo found-$((40+2))\n".to_owned(),
+        },
+    );
+    let screen = phone.screen(&terminal, "what's typed once attached again", |screen| {
+        screen
+            .text()
+            .lines()
+            .any(|line| line.trim_end() == "found-42")
+    });
+    assert!(
+        !screen
+            .text()
+            .lines()
+            .any(|line| line.trim_end() == "lost-42")
+    );
+    assert!(screen.text().contains("before-the-cut"));
+}

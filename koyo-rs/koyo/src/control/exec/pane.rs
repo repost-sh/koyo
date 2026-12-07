@@ -8,7 +8,6 @@ use koyo_app_control::ops::shared::Edge;
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use super::open::Opened;
 use super::{Exec, info, open, output, select, try_update_shell};
 use crate::model::{self, SPLIT_MIN, Tab};
 
@@ -36,7 +35,7 @@ pub(crate) fn split(
     let (source, target, side) = (input.source()?, input.pane, input.edge.into());
     let made_by = matches!(source, SplitSource::New(_)).then(|| caller.clone());
     let shown = policy::shows(input.select, cx);
-    let opened = try_update_shell(cx, |shell, window, cx| {
+    let pane = try_update_shell(cx, |shell, window, cx| {
         let (project, branch, _) = select::pane(&shell.workspace, target)?;
         match source {
             SplitSource::Move(moved) => {
@@ -46,7 +45,7 @@ pub(crate) fn split(
                         "The pane moved must be on the same worktree as the pane split.",
                     ));
                 }
-                Ok(Opened::Now(Ok(moved)))
+                Ok(moved)
             }
             SplitSource::New(spec) => {
                 let at = (project, branch);
@@ -54,8 +53,7 @@ pub(crate) fn split(
             }
         }
     })?;
-    Ok(opened.then(cx, move |pane, cx| {
-        try_update_shell(cx, |shell, window, cx| {
+    Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
             let (project, branch, _) = select::pane(&shell.workspace, target)?;
             let unit = (shell.workspace.unit_mut(project, branch))
                 .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
@@ -76,8 +74,7 @@ pub(crate) fn split(
             open::open_agents_page(shell, made_by.as_ref(), pane, window, cx);
             cx.notify();
             output(&info::place(shell, pane)?)
-        })
-    }))
+    })))
 }
 
 /// Shows the tab holding a pane and gives the pane the keyboard.

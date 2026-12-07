@@ -25,7 +25,6 @@ mod topics;
 pub(crate) mod tests;
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -34,7 +33,6 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui_kit::{App, Global, Subscription};
 use koyo_app_control::transport::{BindError, Listener};
 use koyo_app_control::{CONFIRM_TIMEOUT, ControlError, Endpoint, Hello, Scope, Topic};
-use koyo_term::TermClient;
 
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
@@ -132,8 +130,6 @@ pub(crate) struct Control {
     http: Option<http::Serving>,
     /// Why the policy's port couldn't be served.
     http_error: Option<String>,
-    /// The terminal daemon's client, to tell an agent's terminal is real; made on first use.
-    terminal_client: Option<Arc<TermClient>>,
     /// The terminals tests say the daemon runs, as no daemon runs in them.
     #[cfg(test)]
     pub(crate) test_terminals: Vec<koyo_term_control::TerminalRecord>,
@@ -245,7 +241,6 @@ fn install(cx: &mut App) -> UnboundedReceiver<Request> {
         hub: topics::Hub::default(),
         http: None,
         http_error: None,
-        terminal_client: None,
         #[cfg(test)]
         test_terminals: Vec::new(),
         _subscriptions: vec![shells, settings],

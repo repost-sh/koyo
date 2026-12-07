@@ -20,13 +20,18 @@
 //! Two Koyos run from one bundle are not designed for: each stages in a folder of its own and
 //! leaves the other's alone, but an installer that replaces the bundle while the other still
 //! runs has that one start its engine's helpers from the new release.
+//!
+//! The same updater updates a Mac host when a member of its pool asks (`docs/remote.md` 7.6), in
+//! its gateway's process, with no window ([`MacHost`]); and the bundle names the Linux artifacts
+//! of its release ([`host_artifacts`]), which a Linux host this Koyo asks to update fetches.
 
+mod artifacts;
 mod attempt;
 mod feed;
-mod fetch;
 #[cfg(test)]
 mod fixtures;
 mod hand_over;
+mod host;
 mod install;
 mod installed;
 mod signature;
@@ -45,15 +50,18 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::future::select;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, actions};
+use koyo_host::fetch::{Curl, Fetch};
 
 use crate::blocking::{self, Blocking};
 use feed::Answer;
-use fetch::{Curl, Fetch};
 use install::{Job, Progress};
-use installed::{Installed, Unreleased};
+use installed::Installed;
+pub use installed::Unreleased;
 use stage::{Checked, Failure, Stage, Step};
 
+pub use artifacts::{ForHosts, for_hosts, host_artifacts};
 pub use hand_over::{INSTALL_UPDATE, main};
+pub use host::MacHost;
 pub use version::Version;
 pub use words::Shown;
 

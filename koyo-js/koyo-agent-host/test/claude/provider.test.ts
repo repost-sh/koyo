@@ -78,8 +78,11 @@ describe("Claude's status", () => {
 
   test("is missing when no claude is found", async () => {
     const { claude } = provider({ find: () => INSTALLED[0] });
-    expect(await claude.status(false))
-      .toMatchObject({ state: "missing", message: "Install Claude Code." });
+    expect(await claude.status(false)).toMatchObject({
+      state: "missing",
+      message: "Install Claude Code.",
+      installCommand: CLAUDE_INSTALL,
+    });
   });
 
   test("looks for claude where Koyo's setting says first", async () => {
@@ -106,6 +109,7 @@ describe("Claude's status", () => {
       state: "signed_out",
       account: null,
       message: "Sign in to Claude.",
+      signInCommand: CLAUDE_SIGN_IN,
     });
   });
 });

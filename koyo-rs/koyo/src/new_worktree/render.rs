@@ -12,8 +12,8 @@ use koyo_git::{NewWorktree, Ref};
 
 use super::NewWorktreeDialog;
 use crate::modal::{self, Button, Tone};
-use crate::projects::display_path;
 use crate::shell::{self, ellipsized, icon};
+use crate::workspace_service::display_on;
 use crate::theme;
 use crate::toggle::Toggle;
 
@@ -46,7 +46,7 @@ impl NewWorktreeDialog {
                 line(IconName::GitBranch, request.branch(), p.text),
                 line(
                     IconName::Folder,
-                    display_path(&request.parent.join(&slug)),
+                    display_on(&self.main.host, &request.parent.join(&slug), cx),
                     p.muted,
                 ),
             ),
@@ -55,17 +55,16 @@ impl NewWorktreeDialog {
                     .project
                     .as_ref()
                     .and_then(|project| project.prefix.as_ref());
+                let folder = (self.project.as_ref()).map_or("…".to_owned(), |project| {
+                    format!("{}/…", display_on(&self.main.host, &project.folder, cx))
+                });
                 (
                     line(
                         IconName::GitBranch,
                         prefix.map_or("…".to_owned(), |prefix| format!("{prefix}/…")),
                         p.muted,
                     ),
-                    line(
-                        IconName::Folder,
-                        format!("{}/…", display_path(&self.parent)),
-                        p.muted,
-                    ),
+                    line(IconName::Folder, folder, p.muted),
                 )
             }
         };

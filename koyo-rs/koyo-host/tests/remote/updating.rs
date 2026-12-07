@@ -1,0 +1,223 @@
+//! A Linux host updated by another member of its pool (`docs/remote.md` 7.6), end to end: two
+//! gateways of this crate's program on loopback, the host's run from an install in a folder of
+//! its own, as `<root>/versions/<version>/koyo`; the caller asking through its local socket as
+//! the app does; the host's gateway carrying the update out with `koyo update`'s own code, which
+//! fetches the release over HTTPS from a server of the test's own (`openssl s_server`, trusted
+//! through `CURL_CA_BUNDLE`), checks it and has its `koyo install`, a stand-in, put it in place.
+//! No job is registered, so nothing restarts and the update ends saying so.
+#![cfg(target_os = "linux")]
+
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use koyo_gateway_control::update::{Artifact, Outcome, Request, Said, Step};
+use koyo_gateway_control::{Client, GatewayDir, Listening};
+
+use super::{PROGRAM, WAIT, release, scratch};
+
+/// The version the host is asked to update to: another than this crate's, which it runs.
+const NEXT: &str = "0.2.0";
+
+/// A server of HTTPS on loopback that serves the files of a folder, stopped when dropped.
+struct Served {
+    server: Child,
+    port: u16,
+    /// The certificate it presents, for curl to trust.
+    certificate: PathBuf,
+}
+
+impl Served {
+    fn folder(folder: &Path, keys: &Path) -> Served {
+        std::fs::create_dir_all(keys).unwrap();
+        let (certificate, key) = (keys.join("cert.pem"), keys.join("key.pem"));
+        let made = Command::new("openssl")
+            .args([
+                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            ])
+            .args([
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+            ])
+            .arg("-keyout")
+            .arg(&key)
+            .arg("-out")
+            .arg(&certificate)
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(made.success(), "openssl made no certificate");
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let server = Command::new("openssl")
+            .args(["s_server", "-quiet", "-WWW", "-accept", &port.to_string()])
+            .arg("-cert")
+            .arg(&certificate)
+            .arg("-key")
+            .arg(&key)
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let until = Instant::now() + WAIT;
+        while TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).is_err() {
+            assert!(Instant::now() < until, "the HTTPS server never listened");
+            std::thread::park_timeout(Duration::from_millis(50));
+        }
+        Served {
+            server,
+            port,
+            certificate,
+        }
+    }
+
+    fn address(&self) -> String {
+        format!("https://127.0.0.1:{}", self.port)
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = self.server.kill();
+        let _ = self.server.wait();
+    }
+}
+
+/// The artifact of [`NEXT`] for this processor, in `folder`, holding stand-ins for the two
+/// programs, its `koyo install` putting its version in place as the real one does: what it
+/// weighs and hashes to, and its target.
+fn publish(folder: &Path, made: &Path) -> Artifact {
+    std::fs::create_dir_all(folder).unwrap();
+    release::programs(made, NEXT);
+    let arch = std::env::consts::ARCH;
+    let target = format!("{arch}-unknown-linux-gnu");
+    let artifact = folder.join(format!("koyo-{NEXT}-{target}.tar.gz"));
+    let (sha256, bytes) = release::artifact(made, &artifact);
+    Artifact {
+        target,
+        address: String::new(),
+        sha256,
+        bytes,
+    }
+}
+
+/// A gateway of this crate's program run as `program`, on the data folder `data` and home
+/// `home`, called `name`, trusting `certificate` for HTTPS: its folder.
+fn gateway(program: &Path, data: &Path, home: &Path, name: &str, certificate: &Path) -> GatewayDir {
+    let dir = GatewayDir::at(data.join("gateway"));
+    std::fs::create_dir_all(dir.root()).unwrap();
+    std::fs::write(dir.settings(), r#"{"port": 0}"#).unwrap();
+    let mut command = Command::new(program);
+    command
+        .args(["gateway", "--network", "loopback", "--heartbeat", "250"])
+        .args(["--name", name])
+        .env("KOYO_DATA_DIR", data)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("CURL_CA_BUNDLE", certificate);
+    koyo_daemon::start(&dir.daemon(), command).unwrap();
+    dir
+}
+
+fn stop(dir: &GatewayDir) {
+    let stopping = dir.clone();
+    let _ = koyo_daemon::stop(&dir.daemon(), move |_| {
+        Client::connect(&stopping).and_then(Client::stop).is_ok()
+    });
+}
+
+/// `steps` with the downloads between the first and the last left out: how many come depends on
+/// how the bytes arrive.
+fn told(said: Vec<Said>) -> Vec<Said> {
+    said.into_iter()
+        .filter(|said| {
+            !matches!(said, Said::Step(Step::Downloading { received, of }) if *received != 0 && received != of)
+        })
+        .collect()
+}
+
+#[test]
+fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
+    let root = scratch("update-linux");
+    let install = root.join("i");
+    let runs = install.join("versions").join(env!("CARGO_PKG_VERSION"));
+    std::fs::create_dir_all(&runs).unwrap();
+    std::fs::copy(PROGRAM, runs.join("koyo")).unwrap();
+    std::os::unix::fs::symlink(
+        Path::new("versions").join(env!("CARGO_PKG_VERSION")),
+        install.join("current"),
+    )
+    .unwrap();
+    let release = root.join("r");
+    let mut artifact = publish(&release, &root.join("made"));
+    let served = Served::folder(&release, &root.join("k"));
+    artifact.address = served.address();
+
+    let homes = [root.join("hb"), root.join("ha")];
+    for home in &homes {
+        std::fs::create_dir_all(home).unwrap();
+    }
+    let host = gateway(
+        &install.join("current").join("koyo"),
+        &root.join("db"),
+        &homes[0],
+        "beta",
+        &served.certificate,
+    );
+    let caller = gateway(
+        Path::new(PROGRAM),
+        &root.join("da"),
+        &homes[1],
+        "alpha",
+        &served.certificate,
+    );
+    let code = Client::connect(&host)
+        .unwrap()
+        .mint_code(Duration::from_secs(60))
+        .unwrap();
+    let joined = Client::connect(&caller)
+        .unwrap()
+        .join(code.address, code.secret);
+    assert!(joined.is_ok(), "{joined:?}");
+    let beta = Client::connect(&host).unwrap().status().unwrap();
+    assert!(matches!(beta.listening, Listening::At(_)));
+
+    let request = Request {
+        version: NEXT.parse().unwrap(),
+        artifacts: vec![artifact.clone()],
+        end_terminals: false,
+    };
+    let updating = Client::connect(&caller)
+        .unwrap()
+        .update(beta.device, request)
+        .unwrap();
+    let said: Vec<Said> = updating.map(Result::unwrap).collect();
+    stop(&caller);
+    stop(&host);
+    let of = artifact.bytes;
+    assert_eq!(
+        told(said),
+        [
+            Said::Step(Step::Downloading { received: 0, of }),
+            Said::Step(Step::Downloading { received: of, of }),
+            Said::Step(Step::Checking),
+            Said::Step(Step::Unpacking),
+            Said::Step(Step::Installing),
+            Said::Step(Step::Installed),
+            Said::Ended(Outcome::Updated),
+        ]
+    );
+    assert_eq!(
+        std::fs::read_link(install.join("current")).unwrap(),
+        Path::new("versions").join(NEXT)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

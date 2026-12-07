@@ -11,6 +11,8 @@ description = "The app-control MCP's no-UI half: operations, scopes, errors, fra
 crossbeam-channel = "0.5"
 # The control socket, bound and reached however deep its folder is.
 koyo-daemon = { path = "../koyo-daemon" }
+# JSON lines, one frame a line, read and written as the workspace service's are.
+koyo-frame = { path = "../koyo-frame" }
 # The user id the fallback socket folder is named after.
 libc = "0.2"
 parking_lot = "0.12"

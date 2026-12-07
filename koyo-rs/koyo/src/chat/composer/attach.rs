@@ -1,8 +1,10 @@
 //! What's attached to the message being written (`docs/chat.md` 5.3): pasted, dropped or chosen,
-//! each shown as a tile above what's typed from the moment it's asked for, while it's kept off the
-//! main thread. What's sent goes with the message; anything else goes with its tile.
+//! or read back from the host with a message taken back, each shown as a tile above what's typed
+//! from the moment it's asked for, while it's kept off the main thread. What's sent goes with the
+//! message; anything else goes with its tile.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui_kit::component::attachment::{Attachment as Tile, AttachmentMedia, AttachmentStatus};
 use gpui_kit::{
@@ -13,7 +15,9 @@ use gpui_kit::{
 use koyo_agent::protocol::model::Attachment;
 
 use super::ChatComposer;
-use crate::chat::attachments::{self, Source};
+use crate::blocking;
+use crate::chat::attachments::{self, Picture, Source};
+use crate::chat::host_files;
 use crate::theme::Palette;
 
 /// How wide and tall a tile of a picture is.
@@ -47,21 +51,43 @@ impl ChatComposer {
             return;
         };
         for source in sources {
-            let id = self.next_tile();
             let folder = folder.clone();
             let kept = cx.background_spawn(async move { attachments::keep(source, &folder) });
-            let keeping = cx.spawn(async move |this, cx| {
-                let kept = kept.await;
-                this.update(cx, |this, cx| this.was_kept(id, kept, cx)).ok();
-            });
-            self.attached.push(Attached {
-                id,
-                kept: None,
-                _keeping: keeping,
-            });
+            self.keeping(kept, cx);
         }
         self.error = None;
         cx.notify();
+    }
+
+    /// Attaches the host's files of `attachments`, a message's taken back, each with a tile at
+    /// once, read into the draft off the main thread.
+    pub(super) fn attach_from_host(&mut self, attachments: Vec<Attachment>, cx: &mut Context<Self>) {
+        let (Some(folder), Some(client)) = (self.attachments.clone(), self.chats.read(cx).client())
+        else {
+            return;
+        };
+        for attachment in attachments {
+            let (folder, client) = (folder.clone(), Arc::clone(&client));
+            let kept = blocking::spawn(cx.background_executor(), move |may| {
+                host_files::into_draft(&client, &attachment, &folder, may)
+            });
+            self.keeping(kept, cx);
+        }
+        cx.notify();
+    }
+
+    /// A tile for what `kept` keeps, which has it once that's done.
+    fn keeping(&mut self, kept: Task<Result<Attachment, String>>, cx: &mut Context<Self>) {
+        let id = self.next_tile();
+        let keeping = cx.spawn(async move |this, cx| {
+            let kept = kept.await;
+            this.update(cx, |this, cx| this.was_kept(id, kept, cx)).ok();
+        });
+        self.attached.push(Attached {
+            id,
+            kept: None,
+            _keeping: keeping,
+        });
     }
 
     fn next_tile(&mut self) -> usize {
@@ -178,7 +204,11 @@ impl ChatComposer {
         let id = attached.id;
         let keyed = ("chat-attached", id);
         let tile = match &attached.kept {
-            Some(kept) => attachments::tile(keyed, kept, self.attachments.as_deref(), TILE, p),
+            Some(kept) => {
+                let read = (self.attachments.as_ref())
+                    .map(|folder| Picture::Here(folder.join(&kept.file)));
+                attachments::tile(keyed, kept, read, TILE, p)
+            }
             None => attachments::bare_tile(keyed, p)
                 .status(AttachmentStatus::Processing)
                 .axis(Axis::Vertical)

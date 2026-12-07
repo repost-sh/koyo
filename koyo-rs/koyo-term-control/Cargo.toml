@@ -4,29 +4,23 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+description = "The terminal daemon's local half: its folder and the app's own daemon, on top of koyo-term-wire, re-exported whole."
 
 [dependencies]
-# Frames are split off the socket's buffer and handed on without a copy.
-bytes = "1"
-# Control frames are CBOR: self-describing like JSON, so a field can be added behind a
-# feature flag, and compact enough for the mobile path.
-ciborium = "0.2"
-# The client's inbox and the channels answers come back on.
+# The client's inbox, which the own daemon's connection hands its frames to.
 crossbeam-channel = "0.5"
-log = "0.4"
-parking_lot = "0.12"
 # Starting and stopping the daemon, as the app's other daemon (the agent host) is.
 koyo-daemon = { path = "../koyo-daemon" }
-# The random half of a handle's ULID.
-fastrand = "2"
+# What every client speaks to the daemon, re-exported whole.
+koyo-term-wire = { path = "../koyo-term-wire" }
+log = "0.4"
+# The registry the own daemon keeps in its folder, read as JSON whatever build wrote it.
+serde_json = "1"
+
+[dev-dependencies]
+# Protocol 4's shapes, frozen as its daemon reads and writes them.
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
-# The operation catalog: arguments and results as agents see them, and the schemas the MCP
-# lists for each tool.
-serde_json = "1"
-schemars = "1"
-# `terminal_wait`'s text and gone patterns.
-regex = "1"
 
 [lints]
 workspace = true

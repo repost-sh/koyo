@@ -202,7 +202,7 @@ impl ChatView {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx));
         let timeline = {
             let source = TimelineSource {
-                providers: self.chats.read(cx).providers_entity().clone(),
+                chats: self.chats.clone(),
                 thread: thread.clone(),
                 catalog,
             };

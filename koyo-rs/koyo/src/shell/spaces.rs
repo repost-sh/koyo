@@ -5,8 +5,6 @@
 //! `tab_steps.rs`, and the dialog that deletes one `delete.rs`; one's renamed in the dialog that
 //! asks for a name (`modal::rename`).
 
-use std::path::{Path, PathBuf};
-
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     Action, App, Context, Div, InteractiveElement as _, KeyBinding, Window, actions,
@@ -14,6 +12,8 @@ use gpui_kit::{
 
 use crate::chat::Activity;
 use crate::modal::rename;
+use crate::hosts::{Host, Hosts, Link};
+use crate::place::{HostId, WorktreeId};
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;
 use crate::shell::Shell;
@@ -110,7 +110,77 @@ pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
         )
 }
 
+/// A host's part of the sidebar (`docs/remote.md` 10.5): its heading, once the sidebar heads
+/// them, and the space's projects on it, or with none the row that adds one there.
+pub struct HostSection {
+    pub host: HostId,
+    /// The host's name, and how it stands beside it: "Offline", "Reconnecting…", or what the
+    /// side that's behind needs. None while the pool has no other host: the sidebar heads no
+    /// section then.
+    pub heading: Option<(String, Option<String>)>,
+    /// The space's projects on it, by their place in the workspace, in the sidebar's order.
+    pub projects: Vec<usize>,
+    /// What the row says where it lists none of them.
+    pub adding: Adding,
+}
+
+/// The row a host's section shows where it lists no project of the space shown, as the sidebar
+/// shows a space with none (`docs/sidebar.md` 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Adding {
+    /// It adds one on the host (`projects::AddProject`).
+    Open,
+    /// The host is offline: it says so, and opens nothing.
+    Offline,
+}
+
+impl Adding {
+    /// How `host` takes a project added on it: not while it's offline.
+    pub fn of(host: &Host) -> Adding {
+        if host.link() == Some(Link::Offline) {
+            Adding::Offline
+        } else {
+            Adding::Open
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Adding::Open => "Add project",
+            Adding::Offline => "Can't add while offline",
+        }
+    }
+}
+
+/// How `host` stands, as its section says beside its name: what the side behind needs, else
+/// how its link stands; nothing while it's reached, or for this machine.
+fn standing(host: &Host) -> Option<String> {
+    if let Some(behind) = host.behind() {
+        return Some(behind.to_string().trim_end_matches('.').to_owned());
+    }
+    host.link()?.label().map(str::to_owned)
+}
+
 impl Shell {
+    /// The sidebar's sections, a host's each, this machine's first: headed once the pool has
+    /// another host, each with its name and how it stands, and adding a project on it unless
+    /// it's offline.
+    pub fn host_sections(&self, cx: &App) -> Vec<HostSection> {
+        let projects = self.space_projects(cx);
+        let hosts = Hosts::global(cx);
+        let headed = hosts.all().nth(1).is_some();
+        (hosts.all())
+            .map(|host| HostSection {
+                host: host.id(),
+                heading: headed.then(|| (host.name().to_owned(), standing(host))),
+                projects: (projects.iter().copied())
+                    .filter(|&at| self.workspace.projects[at].id.host == host.id())
+                    .collect(),
+                adding: Adding::of(host),
+            })
+            .collect()
+    }
+
     /// The projects of the space shown, by their place in the workspace, in the order the
     /// sidebar lists them. Every project is in a space (`Settings::reconcile_spaces`).
     pub fn space_projects(&self, cx: &App) -> Vec<usize> {
@@ -118,7 +188,7 @@ impl Shell {
             return Vec::new();
         };
         (space.projects.iter())
-            .filter_map(|path| self.workspace.project_index(path))
+            .filter_map(|project| self.workspace.project_index(project))
             .collect()
     }
 
@@ -130,7 +200,7 @@ impl Shell {
             return Activity::default();
         };
         (space.projects.iter())
-            .filter_map(|path| self.workspace.project_index(path))
+            .filter_map(|project| self.workspace.project_index(project))
             .map(|project| self.project_activity(&self.workspace.projects[project], cx))
             .sum()
     }
@@ -145,7 +215,7 @@ impl Shell {
         let target = settings::get(cx)
             .shown_space()
             .and_then(Space::shown_project);
-        let index = target.and_then(|path| self.workspace.project_index(path));
+        let index = target.and_then(|project| self.workspace.project_index(project));
         self.workspace.select_project(index);
         self.follow_space_pages(cx);
         self.workspace.leave_settings();
@@ -175,12 +245,12 @@ impl Shell {
     /// shown. Followed into another space, it's the project that was asked for: its tab shows,
     /// not the loose page that space showed last, which would come back with the space's pages.
     pub(crate) fn follow_space(&mut self, cx: &mut Context<Self>) {
-        let Some(active) = self.workspace.project().map(|project| &project.path) else {
+        let Some(active) = self.workspace.project().map(|project| &project.id) else {
             return;
         };
         let settings = settings::get(cx);
         let shown = settings.shown_space();
-        if shown.is_some_and(|space| space.selected.as_deref() == Some(active.as_path())) {
+        if shown.is_some_and(|space| space.selected.as_ref() == Some(active)) {
             return;
         }
         let Some(space) = settings.space_of(active) else {
@@ -198,8 +268,10 @@ impl Shell {
         }
     }
 
-    /// Moves `project` to the space with id `to`, or a new one, and shows it there.
-    fn move_project(&mut self, project: &Path, to: Option<u64>, cx: &mut Context<Self>) {
+    /// Moves `project` to the space with id `to`, or a new one, among its projects in the order
+    /// the window lists them, and shows it there.
+    fn move_project(&mut self, project: &WorktreeId, to: Option<u64>, cx: &mut Context<Self>) {
+        let listed = self.workspace_projects();
         settings::update(cx, |settings| {
             let to = match to {
                 Some(to) => settings.space_index(to),
@@ -209,8 +281,9 @@ impl Shell {
                 return;
             };
             settings.move_project(project, to);
+            settings.order_spaces(&listed);
             if let Some(space) = settings.spaces.get_mut(to) {
-                space.selected = Some(project.to_owned());
+                space.selected = Some(project.clone());
             }
         });
         if let Some(space) = settings::get(cx).space_of(project) {
@@ -218,14 +291,18 @@ impl Shell {
         }
     }
 
-    /// Takes `projects` out of Koyo, as a deleted space's are.
-    pub(crate) fn remove_projects(&mut self, projects: &[PathBuf], cx: &mut Context<Self>) {
+    /// Takes `projects` out of Koyo, as a deleted space's are, each through its host's
+    /// workspace service.
+    pub(crate) fn remove_projects(&mut self, projects: &[WorktreeId], cx: &mut Context<Self>) {
         for project in projects {
-            if let Some(index) = self.workspace.project_index(project) {
-                self.workspace.remove_project(index);
-            }
+            let removing = self.remove_project(project, cx);
+            cx.spawn(async move |_, _| {
+                if let Err(error) = removing.await {
+                    log::warn!("couldn't take a deleted space's project out: {error}");
+                }
+            })
+            .detach();
         }
-        self.save_projects(cx);
         let shown = settings::get(cx).space;
         self.show_space(shown, cx);
     }

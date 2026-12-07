@@ -57,10 +57,11 @@ impl Shell {
     ) {
         for id in made {
             let here = Here::of(self, Opens::Tab, cx);
+            let host = here.place.worktree.host;
             let shell = cx.weak_entity();
             let view = cx.new(|cx| view::in_pane((shell, id), here, window, cx));
             if view.read(cx).kind == super::Kind::Chat {
-                self.reach_chats(cx);
+                self.reach_chats(&host, cx);
             }
             let shown_at = self.workspace.pane(id).map_or(0, |pane| pane.shown_at);
             self.launchers.views.insert(id, Made { view, shown_at });
@@ -123,10 +124,13 @@ impl Shell {
     }
 
     /// A branch shown with no tab has a launcher pane: the person always has a pane to be in.
-    pub(crate) fn launcher_on_empty_branch(&mut self) {
+    /// The shell is told, as of any change to its tabs, so what goes with a pane once it's gone
+    /// (`Shell::let_go_of_what_is_gone`) counts this one.
+    pub(crate) fn launcher_on_empty_branch(&mut self, cx: &mut Context<Self>) {
         let empty = (self.workspace.branch()).is_some_and(|unit| unit.tabs().is_empty());
         if empty && self.workspace.checkout_shown() {
             self.workspace.push_tab(Tab::Single(Pane::new(PaneKind::Launcher)));
+            cx.notify();
         }
     }
 

@@ -15,16 +15,17 @@ impl ChatComposer {
         self.capabilities
     }
 
-    /// Recomputes cached capabilities and setup banner state from `chats.providers_entity()`,
+    /// Recomputes cached capabilities and setup banner state from `chats.providers()`,
     /// returning whether either changed.
     pub(super) fn sync_provider_state(&mut self, cx: &mut Context<Self>) -> bool {
-        let providers = self.chats.read(cx).providers_entity().clone();
+        let chats = self.chats.read(cx);
+        let (providers, host) = (chats.providers().clone(), chats.host());
+        let named = crate::hosts::Hosts::global(cx).get(&host).map(crate::hosts::Host::name);
+        let host = named.unwrap_or_default().to_owned();
         let statuses = providers.read(cx);
         let capabilities = capabilities_in(statuses, &self.settings.provider);
-        let setup_note = SetupNote::of(
-            &self.settings.provider,
-            status_of(statuses, &self.settings.provider),
-        );
+        let status = status_of(statuses, &self.settings.provider);
+        let setup_note = SetupNote::of(&self.settings.provider, status, &host);
         let changed = self.capabilities != capabilities || self.setup_note != setup_note;
         self.capabilities = capabilities;
         self.setup_note = setup_note;

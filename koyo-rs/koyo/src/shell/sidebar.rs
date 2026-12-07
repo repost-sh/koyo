@@ -136,15 +136,3 @@ fn shown_on_hover<E: InteractiveElement + Styled>(element: E, group: &'static st
     element.opacity(0.).group_hover(group, |style| style.opacity(1.))
 }
 
-/// `element`, noting where it's drawn as `name` says, for the visual check to find it
-/// (`crate::visual::noting`).
-#[cfg(feature = "visual-check")]
-fn noted<E: gpui_kit::base::ElementExt>(element: E, name: impl FnOnce() -> String) -> E {
-    element.on_prepaint(crate::visual::noting(name()))
-}
-
-/// `element` as it is: only the visual check notes where things are drawn.
-#[cfg(not(feature = "visual-check"))]
-fn noted<E>(element: E, _: impl FnOnce() -> String) -> E {
-    element
-}

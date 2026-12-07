@@ -5,9 +5,31 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# ghostty-vt-sys 0.8.0+ghostty.1.4.0-main.83fb956 needs Zig 0.17.x.
+# ghostty-vt-sys 0.8.0+ghostty.1.4.0-main.83fb956 needs Zig 0.17.x. One build for each system
+# and processor Koyo builds on, with the hash Zig publishes for it (download/index.json).
 ZIG_VERSION=0.17.0
-ZIG_SHA256=b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a
+case "$(uname -s) $(uname -m)" in
+  "Darwin arm64")
+    ZIG_TARGET=aarch64-macos
+    ZIG_SHA256=b607e9b9234790a008116ae5bdb71c6243b84b9fb42a53a9e70fde41c06c536a
+    ;;
+  "Darwin x86_64")
+    ZIG_TARGET=x86_64-macos
+    ZIG_SHA256=4f9a1c5269aa17ebda5e6d3c2b89d6cbf36f7d2b22a0306e9ab98f25f95529c6
+    ;;
+  "Linux aarch64")
+    ZIG_TARGET=aarch64-linux
+    ZIG_SHA256=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
+    ;;
+  "Linux x86_64")
+    ZIG_TARGET=x86_64-linux
+    ZIG_SHA256=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
+    ;;
+  *)
+    echo "script/zig: no Zig is pinned for $(uname -s) on $(uname -m)" >&2
+    exit 1
+    ;;
+esac
 ZIG_DIR=".tools/zig-$ZIG_VERSION"
 ZIG="$ZIG_DIR/zig"
 
@@ -15,7 +37,7 @@ if [ ! -x "$ZIG" ]; then
   echo "Installing zig $ZIG_VERSION into $ZIG_DIR" >&2
   mkdir -p "$ZIG_DIR"
   curl -fsSL -o "$ZIG_DIR/zig.tar.xz" \
-    "https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-macos-$ZIG_VERSION.tar.xz"
+    "https://ziglang.org/download/$ZIG_VERSION/zig-$ZIG_TARGET-$ZIG_VERSION.tar.xz"
   echo "$ZIG_SHA256  $ZIG_DIR/zig.tar.xz" | shasum -a 256 -c - >&2
   tar -xJf "$ZIG_DIR/zig.tar.xz" -C "$ZIG_DIR" --strip-components=1
   rm "$ZIG_DIR/zig.tar.xz"

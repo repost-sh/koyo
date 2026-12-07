@@ -1,9 +1,9 @@
 import type { CliChats } from "./cli/chats";
 import type { ChatViewStatus } from "./protocol/methods";
-import { eventLine, type Handlers, HOST_VERSION } from "./protocol/wire";
+import { eventLine, type Handlers, HOST_VERSION, PROTOCOL, RELEASE } from "./protocol/wire";
 import type { ChatView, Provider } from "./providers/provider";
 import type { Client } from "./server/client";
-import { checkMessage } from "./threads/attachments";
+import { checkMessage, readPiece, type Uploads } from "./threads/attachments";
 import type { Threads } from "./threads/threads";
 
 export interface Host {
@@ -13,6 +13,8 @@ export interface Host {
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
+  /** The attachments on their way in, in pieces. */
+  readonly uploads: Uploads;
   /** Stops the host: its reply goes first, as the stop starts after the step that asks. */
   readonly shutdown: () => void;
 }
@@ -25,24 +27,35 @@ function chatViewStatus(chatView: ChatView | null): ChatViewStatus | null {
 }
 
 export function handlers(host: Host): Handlers<Client> {
-  const { threads, cli } = host;
+  const { threads, cli, uploads } = host;
   const greeted = new Set<Client>();
   return {
-    "hello": ({ version }, client) => {
-      client.greet(version);
+    "hello": ({ protocol, release }, client) => {
+      client.greet(protocol, release);
       greeted.add(client);
       client.onClose(() => {
         greeted.delete(client);
         threads.forget(client);
+        uploads.drop(client);
       });
-      return { version: HOST_VERSION, pid: process.pid, busy: threads.busy() || greeted.size > 1 };
+      return {
+        protocol: PROTOCOL,
+        release: RELEASE,
+        version: HOST_VERSION,
+        pid: process.pid,
+        busy: threads.busy() || greeted.size > 1,
+      };
     },
     "shutdown": () => {
       host.shutdown();
       return {};
     },
-    "config.set": (config) => {
-      threads.configure(config);
+    "preferences.set": (preferences) => {
+      threads.setPreferences(preferences);
+      return {};
+    },
+    "machine.reload": () => {
+      threads.reloadMachine();
       return {};
     },
     "providers.status": async ({ refresh }) =>
@@ -120,6 +133,10 @@ export function handlers(host: Host): Handlers<Client> {
       threads.actor(threadId).respond(requestId, response);
       return {};
     },
+    "attachments.write": ({ uploadId, data, end }, client) => ({
+      attachment: uploads.write(client, uploadId, Buffer.from(data, "base64"), end),
+    }),
+    "attachments.read": ({ file, offset }) => readPiece(host.attachments, file, offset),
     "cli.launch": async (params) => await cli.launch(params),
     "cli.report": (params) => cli.report(params),
     "cli.ask": (params) => {

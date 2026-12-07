@@ -6,9 +6,21 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
-use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_agent::protocol::methods::{ClientKind, HelloParams};
+use koyo_agent::protocol::wire::PROTOCOL;
 use koyo_daemon::DaemonDir;
 use serde_json::{Value, json};
+
+/// The release the tests' clients say they came with.
+pub const RELEASE: &str = "1.0.0";
+
+/// The release a stand-in host says it came with.
+pub const HOST_RELEASE: &str = "0.9.0";
+
+/// The hello of a test's client of `kind`, from [`RELEASE`].
+pub fn hello(kind: ClientKind) -> HelloParams {
+    HelloParams::new(kind, RELEASE)
+}
 
 /// A host's folder of the test's own, under the checkout's ignored `.superpowers/t`, its socket
 /// right in it: reached by the way from the package however deep the checkout is
@@ -52,17 +64,26 @@ impl Host {
         writeln!(self.writer, "{line}").unwrap();
     }
 
-    /// Answers the hello the client says first, which says it's a client of `kind`, as a host
-    /// of `version`, busy or not.
-    pub fn greet_as(&mut self, kind: &str, version: u32, busy: bool) {
+    /// Answers the hello the client says first, which says it's a client of `kind` from
+    /// [`RELEASE`] in this protocol, as a host of `version` from [`HOST_RELEASE`] speaking
+    /// `protocol`, busy or not.
+    pub fn greet_speaking(&mut self, kind: &str, protocol: u32, version: u32, busy: bool) {
         let hello = self.request();
         assert_eq!(hello["method"], "hello");
         assert_eq!(
             hello["params"],
-            json!({ "client": { "kind": kind }, "version": HOST_VERSION })
+            json!({ "client": { "kind": kind }, "protocol": PROTOCOL, "release": RELEASE })
         );
-        let result = json!({ "version": version, "pid": 4242, "busy": busy });
+        let result = json!({
+            "protocol": protocol, "release": HOST_RELEASE, "version": version, "pid": 4242,
+            "busy": busy,
+        });
         self.send(&json!({ "id": hello["id"], "result": result }));
+    }
+
+    /// Answers the hello as a host of `version` in this protocol, busy or not.
+    pub fn greet_as(&mut self, kind: &str, version: u32, busy: bool) {
+        self.greet_speaking(kind, PROTOCOL, version, busy);
     }
 
     /// Answers the shutdown the client asks for next.

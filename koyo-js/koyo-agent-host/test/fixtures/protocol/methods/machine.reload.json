@@ -1,0 +1,11 @@
+{
+  "request": {
+    "id": 33,
+    "method": "machine.reload",
+    "params": {}
+  },
+  "response": {
+    "id": 33,
+    "result": {}
+  }
+}

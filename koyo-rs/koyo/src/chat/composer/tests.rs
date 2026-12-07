@@ -29,6 +29,7 @@ mod missing;
 mod note;
 mod providers;
 mod suggest;
+mod upload;
 
 fn model(id: &str, efforts: &[Effort], fast: bool, auto: bool) -> Model {
     Model {
@@ -81,7 +82,7 @@ fn provider_status(
 /// Replaces the host's reported provider statuses on `chats` and notifies observers.
 fn providers_are(chats: &Entity<Chats>, statuses: Vec<ProviderStatus>, cx: &mut TestAppContext) {
     chats.update(cx, |chats, cx| {
-        chats.providers_entity().update(cx, |held, cx| {
+        chats.providers().update(cx, |held, cx| {
             *held = statuses;
             cx.notify();
         });

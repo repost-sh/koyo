@@ -29,7 +29,10 @@ impl Session {
             self.kept.due(),
             self.pty.as_ref().and(self.status.next_change(now)),
             self.preview_due,
-            self.clients.values().any(|attached| attached.lagging).then(|| now + SOON),
+            self.clients
+                .values()
+                .any(|attached| attached.lagging)
+                .then(|| now + SOON),
         ]
         .into_iter()
         .flatten()
@@ -54,6 +57,7 @@ impl Session {
     /// When the tick is next due for a closing program: its grace's end, and again each
     /// [`SOON`] after while it hasn't ended, as the tick kills it again.
     fn closing_due(&self, now: Instant) -> Option<Instant> {
-        self.grace_ends().map(|over| if over > now { over } else { now + SOON })
+        self.grace_ends()
+            .map(|over| if over > now { over } else { now + SOON })
     }
 }

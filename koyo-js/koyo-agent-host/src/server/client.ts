@@ -2,7 +2,7 @@ import type { Socket } from "bun";
 
 import { log } from "../log";
 import type { Method } from "../protocol/methods";
-import { HOST_VERSION, MAX_LINE_BYTES } from "../protocol/wire";
+import { MAX_LINE_BYTES, PROTOCOL, RELEASE } from "../protocol/wire";
 import { LineReader, type Lines } from "./lines";
 import { Outbox } from "./outbox";
 
@@ -11,13 +11,30 @@ const encoder = new TextEncoder();
 /** How much may wait for a client before it's cut off: a few of the largest lines. */
 const MAX_WAITING = 4 * MAX_LINE_BYTES;
 
-type Greeting = "none" | "this_version" | "other_version";
+/**
+ * Where the client's hello left it: not said yet, of this protocol, or of another, with what each
+ * of its requests but `shutdown` is told.
+ */
+type Greeting = { readonly kind: "none" }
+  | { readonly kind: "agreed" }
+  | { readonly kind: "mismatch"; readonly refusal: string };
+
+/**
+ * What a client of `protocol`, from release `release`, is told by a host of another protocol: the
+ * side that's behind, and the release it needs, the one of the side that's ahead.
+ */
+function mismatch(protocol: number, release: string): string {
+  const behind = protocol < PROTOCOL
+    ? `This client is behind this host, and needs Koyo ${RELEASE} or later`
+    : `This host is behind this client, and needs Koyo ${release} or later`;
+  return `${behind}; only \`shutdown\` is answered.`;
+}
 
 export class Client {
   readonly #socket: Socket<Client>;
   readonly #reader = new LineReader(MAX_LINE_BYTES);
   readonly #outbox = new Outbox();
-  #greeting: Greeting = "none";
+  #greeting: Greeting = { kind: "none" };
   /** Ends the connection once what waits has gone. */
   #ending = false;
   #closed = false;
@@ -31,9 +48,11 @@ export class Client {
     return this.#reader.push(chunk);
   }
 
-  /** The client said hello with `version`. */
-  greet(version: number): void {
-    this.#greeting = version === HOST_VERSION ? "this_version" : "other_version";
+  /** The client said hello, speaking `protocol`, from release `release`. */
+  greet(protocol: number, release: string): void {
+    this.#greeting = protocol === PROTOCOL
+      ? { kind: "agreed" }
+      : { kind: "mismatch", refusal: mismatch(protocol, release) };
   }
 
   /** Why `method` isn't answered for this client now, if it isn't. */
@@ -41,16 +60,15 @@ export class Client {
     if (method === "hello") {
       return undefined;
     }
-    switch (this.#greeting) {
+    const greeting = this.#greeting;
+    switch (greeting.kind) {
       case "none": {
         return "Say hello first.";
       }
-      case "other_version": {
-        return method === "shutdown"
-          ? undefined
-          : "This host is another version; only `shutdown` is answered.";
+      case "mismatch": {
+        return method === "shutdown" ? undefined : greeting.refusal;
       }
-      case "this_version": {
+      case "agreed": {
         return undefined;
       }
     }

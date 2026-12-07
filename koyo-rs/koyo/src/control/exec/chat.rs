@@ -27,6 +27,7 @@ use super::{Exec, info, main_shell, output, select, try_update_shell, window_clo
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::settings;
+use crate::place::{HostId, WorktreeId};
 use crate::shell::Shell;
 
 /// How many turns of a chat are read when the input doesn't say.
@@ -182,7 +183,7 @@ fn messages(rows: Rows) -> Vec<ChatMessage> {
 pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<Value, ControlError> {
     let id = ThreadId(input.chat.clone());
     try_update_shell(cx, |shell, _, cx| {
-        let pane = shell.open_chat(&id, cx).ok_or_else(|| {
+        let pane = shell.open_chat(HostId::This, &id, cx).ok_or_else(|| {
             ControlError::not_found(format!(
                 "No chat in a checkout Koyo lists has the id `{id}`. `chat_list` lists them."
             ))
@@ -227,7 +228,7 @@ pub(crate) fn create(
         cx.update(|cx| {
             try_update_shell(cx, |shell, window, cx| {
                 let pane = shell
-                    .add_chat(&cwd, id.clone(), &thread_provider, select, cx)
+                    .add_chat(&WorktreeId::here(&cwd), id.clone(), &thread_provider, select, cx)
                     .ok_or_else(|| {
                         ControlError::not_found("The worktree went before its chat could show.")
                     })?;

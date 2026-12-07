@@ -1,0 +1,45 @@
+[package]
+name = "koyo-workspaced"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "koyo_workspaced"
+path = "src/lib.rs"
+
+[[bin]]
+name = "koyo-workspaced"
+path = "src/main.rs"
+
+[dependencies]
+# A followed project's wake-ups; the version the terminals use.
+crossbeam-channel = "0.5"
+# The user's home folder: the version the app already uses.
+dirs = "6"
+# Its folder claimed, its connections taken, its log, as the app's other daemons have them.
+koyo-daemon = { path = "../koyo-daemon" }
+# JSON lines, read and written as the app's control socket does, and which side is behind,
+# told a client of another protocol.
+koyo-frame = { path = "../koyo-frame" }
+koyo-git = { path = "../koyo-git" }
+# What runs in a worktree, listed and stopped before it's removed, through the host's terminal
+# daemon, which the service only connects to.
+koyo-term-control = { path = "../koyo-term-control" }
+koyo-workspace-control = { path = "../koyo-workspace-control" }
+log = "0.4"
+# Following a repository's git folders: the version and features the app already builds, through
+# gpui-component.
+notify = "8.2"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# The service served in a client's own process (`in_process`), for the app's tests and its
+# visual check.
+testing = []
+
+[lints]
+workspace = true

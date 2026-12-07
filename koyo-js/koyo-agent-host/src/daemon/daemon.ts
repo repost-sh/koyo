@@ -7,6 +7,7 @@ import { HOST_VERSION } from "../protocol/wire";
 import type { Provider } from "../providers/provider";
 import { serve } from "../server/server";
 import { Store } from "../store/store";
+import { Uploads } from "../threads/attachments";
 import { Threads } from "../threads/threads";
 import { claim, folder } from "./folder";
 
@@ -18,8 +19,18 @@ const IDLE_CHECK_MS = 60_000;
 export interface Options {
   /** The host's folder, `settings::data_dir()/agents`. */
   readonly root: string;
+  /**
+   * Koyo's own program on this machine, from whoever starts the host: what a chat runs for Koyo's
+   * tools and a chat's CLI runs to report.
+   */
+  readonly koyo: string;
   /** Logs to stderr rather than the folder's log. */
   readonly foreground: boolean;
+  /**
+   * Runs under a service manager (docs/remote.md 7.4), which keeps it running: it serves until
+   * it's stopped, never exiting for having nothing to do.
+   */
+  readonly service: boolean;
   readonly providers: readonly Provider[];
   /** Says the host listens: the `ready` line on stdout its starter waits for. */
   readonly ready: () => void;
@@ -40,16 +51,19 @@ export async function run(options: Options): Promise<Served> {
     logTo(dir.log);
   }
   mkdirSync(dir.attachments, { recursive: true, mode: 0o700 });
+  const uploads = Uploads.open(dir.uploads, dir.attachments);
   const store = Store.open(dir.database);
   const threads = new Threads({
     store,
     providers: options.providers,
     attachments: dir.attachments,
-    drafts: dir.drafts,
+    koyo: options.koyo,
+    machine: dir.machine,
     now: () => new Date().toISOString(),
   });
   threads.recover();
-  const cli = new CliChats({ store, threads, files: dir.cli });
+  const koyo = { program: options.koyo, dataDir: dir.data };
+  const cli = new CliChats({ store, threads, files: dir.cli, koyo });
 
   const stopped = Promise.withResolvers<undefined>();
   let stopping = false;
@@ -66,6 +80,7 @@ export async function run(options: Options): Promise<Served> {
     cli,
     providers: options.providers,
     attachments: dir.attachments,
+    uploads,
     shutdown: () => {
       stop("a client asked");
     },
@@ -75,9 +90,11 @@ export async function run(options: Options): Promise<Served> {
   };
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
-  const idle = watchIdle(() => server.clients() === 0 && !threads.busy(), () => {
+  const isIdle = (): boolean => server.clients() === 0 && !threads.busy();
+  const stopIdle = (): void => {
     stop("nothing to do for ten minutes");
-  });
+  };
+  const idle = options.service ? undefined : watchIdle(isIdle, stopIdle);
   log.info(`Host ${String(HOST_VERSION)} (pid ${String(process.pid)}) serves ${dir.socket}.`);
   options.ready();
 

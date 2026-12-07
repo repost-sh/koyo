@@ -1,82 +1,224 @@
-//! The app follows what the daemon says of every terminal (`docs/terminals.md` 7.4, 9): its
-//! list once, and again after it comes back, then its events, into `Terminals::states`. A
-//! terminal an agent opens gets a tab of its checkout, which doesn't take the focus, and a
-//! terminal closed in the daemon takes its tab with it, drawn or not. With no daemon running
-//! as the list is asked for, the app hears nothing until it next asks the daemon something:
-//! a daemon only an agent's `koyo mcp` started runs terminals the window hasn't heard of, and a
-//! caller naming one of them (`control/auth.rs`) has the window take it in and follow the
-//! daemon from then on.
+//! The app follows what each host's daemon says of its terminals (`docs/terminals.md` 7.4, 9;
+//! `docs/remote.md` 6.3, 6.8): its list, then its events, into the host's states, which are
+//! caught up from each list until its connection ends. The list is asked for until it lands, each
+//! wait longer while the host can't be reached (`hosts::Backoff`), and again once the connection
+//! ends, or one is made while the states are behind; how each attempt went is told to the hosts
+//! registry, which says how the host's link stands. Only a list that landed says a terminal is
+//! gone: a host that can't be reached keeps its panes, whose views show their last frame, until
+//! it's back and its list lands (`restore.rs`).
+//!
+//! A terminal an agent opens gets a tab of its checkout, which doesn't take the focus, and a
+//! terminal closed in a daemon takes its tab with it, drawn or not. With no daemon running on
+//! this machine as the list is asked for, the app hears nothing of it until it next asks it
+//! something: a daemon only an agent's `koyo mcp` started runs terminals the window hasn't heard
+//! of, and a caller naming one of them (`control/auth.rs`) has the window take it in and follow
+//! the daemon from then on.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
-use koyo_term::{Notice, Source, TermClient};
-use koyo_term_control::{ActorKind, Event, EventKind, RequestBody, ResponseBody, TerminalRecord};
+use gpui_kit::{App, AppContext as _, AsyncApp, Context, WeakEntity};
+use koyo_gateway_control::Service;
+use koyo_term::{Notice, OwnTerminals, Source, TermClient};
+use koyo_term_control::{
+    ActorKind, ClientError, ErrorCode, Event, EventKind, ProtocolError, RequestBody,
+    ResponseBody, TerminalRecord, TerminalSummary,
+};
 
 use super::states::{Change, NOTICE_SECS};
+use crate::hosts::{self, Backoff, Heard, Hosts};
+use crate::place::{HostId, WorktreeId};
 use crate::shell::Shell;
 
+/// What asking a host's daemon for its terminals came to.
+pub(super) enum Listed {
+    /// Its list, given on the connection open now.
+    Terminals(Vec<TerminalSummary>),
+    /// This machine runs no daemon and remembers no terminal: it has none.
+    NoDaemon,
+    /// This machine's daemon is another build's, which lists nothing of this build's.
+    OtherBuild(String),
+    /// The daemon speaks another protocol: nothing to ask it until one side is updated.
+    Behind(ClientError),
+    /// It couldn't be reached, or didn't answer with its list.
+    Failed(ClientError),
+}
+
+impl Listed {
+    /// Asks `client`'s daemon; this machine's, `own`, is started for it only when its registry
+    /// remembers terminals to bring back. Blocks.
+    fn asked(client: &TermClient, own: Option<&OwnTerminals>) -> Listed {
+        let list = RequestBody::ListTerminals {
+            worktree: None,
+            status: None,
+        };
+        let answered = match own {
+            Some(own) if !own.daemon().remembers() => own.request_if_running(list),
+            _ => client.request(list).map(Some),
+        };
+        match answered {
+            Ok(Some(ResponseBody::Terminals { terminals })) => Listed::Terminals(terminals),
+            Ok(None) => Listed::NoDaemon,
+            Ok(Some(other)) => Listed::Failed(ClientError::Protocol(ProtocolError::new(
+                ErrorCode::Internal,
+                format!("the daemon answered the list with something else: {other:?}"),
+            ))),
+            Err(ClientError::OtherBuild(which)) => Listed::OtherBuild(which),
+            Err(error @ ClientError::Behind(_)) => Listed::Behind(error),
+            Err(error) => Listed::Failed(error),
+        }
+    }
+}
+
+/// How the window asks a host's daemon for its terminals: this machine's through the app's own
+/// terminals, a member's through a client that only connects.
+#[derive(Clone)]
+struct Lister {
+    host: HostId,
+    client: Arc<TermClient>,
+    own: Option<OwnTerminals>,
+}
+
+impl Lister {
+    async fn list(&self, cx: &mut AsyncApp) -> Listed {
+        let (client, own) = (Arc::clone(&self.client), self.own.clone());
+        cx.background_spawn(async move { Listed::asked(&client, own.as_ref()) })
+            .await
+    }
+
+    /// Asks for the list after `first`, then again, each wait longer, until it lands or there's
+    /// no use asking; false once the window is gone.
+    async fn until_listed(
+        &self,
+        this: &WeakEntity<Shell>,
+        first: Duration,
+        cx: &mut AsyncApp,
+    ) -> bool {
+        if !first.is_zero() {
+            cx.background_executor().timer(first).await;
+        }
+        let mut backoff = Backoff::default();
+        loop {
+            let listed = self.list(cx).await;
+            match this.update(cx, |this, cx| this.listed(self.host, listed, cx)) {
+                Ok(true) => cx.background_executor().timer(backoff.next()).await,
+                Ok(false) => return true,
+                Err(_) => return false,
+            }
+        }
+    }
+}
+
 impl Shell {
-    /// Starts following the daemon's terminals, once.
-    pub(super) fn watch_terminals(&mut self, cx: &mut Context<Self>) {
-        if self.terminals.watching.is_some() {
+    /// Starts following `host`'s terminals, once: its list until it lands, then its events.
+    pub(super) fn watch_terminals(&mut self, host: HostId, cx: &mut Context<Self>) {
+        if (self.terminals.of(&host)).is_none_or(|of| of.watching.is_some()) {
             return;
         }
-        let Some(client) = self.terminals.client() else {
+        let Some(lister) = self.lister(host, cx) else {
             return;
         };
-        let mut inbox = client.subscribe();
+        let mut inbox = lister.client.subscribe();
         let task = cx.spawn(async move |this, cx| {
-            relist(&this, &client, cx).await;
+            if !lister.until_listed(&this, Duration::ZERO, cx).await {
+                return;
+            }
             while let Some(notice) = inbox.next().await {
-                match notice {
-                    Notice::Event(event) => {
-                        let heard = this.update(cx, |this, cx| this.terminal_notice(&event, cx));
-                        if heard.is_err() {
-                            break;
+                let going = match notice {
+                    Notice::Event(event) => (this.update(cx, |this, cx| {
+                        this.terminal_notice(host, &event, cx);
+                    }))
+                    .is_ok(),
+                    Notice::Disconnected => {
+                        let lost = this.update(cx, |this, cx| this.lost_terminals(host, cx));
+                        lost.is_ok() && lister.until_listed(&this, Backoff::FIRST, cx).await
+                    }
+                    Notice::Reachable => {
+                        match this.read_with(cx, |this, _| this.terminals.caught_up(&host)) {
+                            Ok(true) => true,
+                            Ok(false) => lister.until_listed(&this, Duration::ZERO, cx).await,
+                            Err(_) => false,
                         }
                     }
-                    Notice::Disconnected => {
-                        cx.background_executor().timer(Duration::from_secs(1)).await;
-                        relist(&this, &client, cx).await;
-                    }
+                };
+                if !going {
+                    break;
                 }
             }
         });
-        self.terminals.watching = Some(task);
+        self.terminals.of_mut(host).watching = Some(task);
     }
 
-    pub(super) fn terminal_notice(&mut self, event: &Event, cx: &mut Context<Self>) {
+    fn lister(&self, host: HostId, cx: &App) -> Option<Lister> {
+        let client = self.terminals.client(&host)?;
+        let own = (host.is_this())
+            .then(|| Hosts::global(cx).own_terminals().cloned())
+            .flatten();
+        Some(Lister { host, client, own })
+    }
+
+    /// Has `host`'s list asked for now: by starting to follow it, or, while it's followed
+    /// already, once more, its watch asking again should the connection be gone.
+    pub(super) fn list_terminals(&mut self, host: HostId, cx: &mut Context<Self>) {
+        if (self.terminals.of(&host)).is_some_and(|of| of.watching.is_none()) {
+            return self.watch_terminals(host, cx);
+        }
+        let Some(lister) = self.lister(host, cx) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let answer = lister.list(cx).await;
+            this.update(cx, |this, cx| this.listed(host, answer, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// The connection to `host`'s daemon ended: what's known of its terminals may miss what
+    /// happened since, so its panes wait for the list it gives once it's back.
+    pub(super) fn lost_terminals(&mut self, host: HostId, cx: &mut Context<Self>) {
+        self.terminals.of_mut(host).states.fell_behind();
+        let waiting: Vec<u64> = (self.workspace.terminal_tabs())
+            .map(|(_, id)| id)
+            .filter(|id| matches!(self.terminals.terminal_of(*id), Some((on, _)) if on == host))
+            .collect();
+        self.terminals.unconfirmed.extend(waiting);
+        hosts::heard(cx, &host, Service::Terminals, Heard::Ended);
+    }
+
+    pub(super) fn terminal_notice(&mut self, host: HostId, event: &Event, cx: &mut Context<Self>) {
         match &event.kind {
             EventKind::Opened { terminal } if terminal.created_by.kind == ActorKind::Agent => {
-                self.reveal(terminal, cx);
+                self.reveal(host, terminal, cx);
             }
             EventKind::Closed => {
-                self.terminals.ended(&event.handle);
-                if let Some(id) = self.terminals.tab_of(&event.handle) {
+                self.terminals.ended(host, &event.handle);
+                if let Some(id) = self.terminals.tab_of(host, &event.handle) {
                     self.close_terminal_tab(id, cx);
                 }
             }
             _ => {}
         }
-        let before = matches!(event.kind, EventKind::Control { .. })
-            .then(|| self.terminals.states.takeover.clone());
-        let change = self.terminals.states.apply(event);
+        let states = &mut self.terminals.of_mut(host).states;
+        let control = matches!(event.kind, EventKind::Control { .. });
+        let before = control.then(|| states.takeover.clone());
+        let change = states.apply(event);
+        let after = states.takeover.clone();
         if change != Change::Nothing {
             self.type_waiting(cx);
         }
         let shown = match change {
             Change::Nothing => false,
-            Change::Terminal => self.terminal_drawn(&event.handle),
+            Change::Terminal => self.terminal_drawn(host, &event.handle),
             Change::Counts => true,
         };
         if shown {
             cx.notify();
         }
-        let after = &self.terminals.states.takeover;
-        if before.is_some_and(|before| after.is_some() && *after != before) {
+        if host.is_this() && matches!(event.kind, EventKind::Closed) {
+            self.forget_cli_chats_gone(cx);
+        }
+        if before.is_some_and(|before| after.is_some() && after != before) {
             cx.spawn(async move |this, cx| {
                 let due = Duration::from_secs(NOTICE_SECS) + Duration::from_millis(100);
                 cx.background_executor().timer(due).await;
@@ -86,64 +228,31 @@ impl Shell {
         }
     }
 
-    /// The daemon runs `record`, a terminal the window hadn't heard of, which a caller named:
-    /// the window takes it in, and follows the daemon from now on.
+    /// This machine's daemon runs `record`, a terminal the window hadn't heard of, which a
+    /// caller named: the window takes it in, and follows the daemon from now on.
     pub(crate) fn terminal_heard(&mut self, record: &TerminalRecord, cx: &mut Context<Self>) {
-        self.terminals.states.upsert(record);
-        if self.terminals.watching.is_none() {
-            self.watch_terminals(cx);
-        } else if let Some(client) = self.terminals.client() {
-            cx.spawn(async move |this, cx| relist(&this, &client, cx).await)
-                .detach();
-        }
+        self.terminals.of_mut(HostId::This).states.upsert(record);
+        self.list_terminals(HostId::This, cx);
         cx.notify();
     }
 }
 
 impl Shell {
-    /// Adds a tab for `record` on its checkout, unless one shows it already.
-    fn reveal(&mut self, record: &TerminalRecord, cx: &mut Context<Self>) {
-        let Some(worktree) = record
-            .worktree
-            .as_ref()
-            .map(|worktree| worktree.path.clone())
-        else {
+    /// Adds a tab for `host`'s terminal `record` on its checkout, unless one shows it already.
+    fn reveal(&mut self, host: HostId, record: &TerminalRecord, cx: &mut Context<Self>) {
+        let Some(path) = (record.worktree.as_ref()).map(|worktree| worktree.path.clone()) else {
             return;
         };
-        if self.terminals.tab_of(&record.handle).is_some() {
+        if self.terminals.tab_of(host, &record.handle).is_some() {
             return;
         }
-        let id = self.terminals.add(Source::Existing {
+        let source = Source::Existing {
             handle: record.handle.clone(),
             name: record.name.clone(),
-        });
+        };
+        let id = self.terminals.add(host, source);
         let title = record.name.clone().into();
-        self.workspace.add_terminal_tab(&worktree, id, title, false);
+        (self.workspace).add_terminal_tab(&WorktreeId { host, path }, id, title, false);
         cx.notify();
-    }
-}
-
-/// Starts the states over from the daemon's list, when a daemon runs.
-async fn relist(this: &WeakEntity<Shell>, client: &Arc<TermClient>, cx: &mut AsyncApp) {
-    let client = Arc::clone(client);
-    let listed = cx
-        .background_spawn(async move {
-            client.request_if_running(RequestBody::ListTerminals {
-                worktree: None,
-                status: None,
-            })
-        })
-        .await;
-    match listed {
-        Ok(Some(ResponseBody::Terminals { terminals })) => {
-            this.update(cx, |this, cx| {
-                let records = terminals.into_iter().map(|summary| summary.record);
-                this.terminals.states.reset(records);
-                cx.notify();
-            })
-            .ok();
-        }
-        Ok(_) => {}
-        Err(error) => log::warn!("couldn't list the terminals: {error}"),
     }
 }

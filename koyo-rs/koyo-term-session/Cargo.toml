@@ -1,0 +1,31 @@
+[package]
+name = "koyo-term-session"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A terminal as a client of the daemon runs it, drawing nothing: the client of the daemon, the VT thread per view and the keys it encodes (docs/terminals.md 7.2). The Mac's view (koyo-term) and the phone's core both build on it."
+
+[features]
+# The tests' own daemon, which koyo-term's view tests reach too; it serves in a folder as a
+# daemon does.
+test-host = ["dep:koyo-daemon"]
+
+[dependencies]
+# The VT thread selects over the daemon's stream, the view's commands and its frame timer.
+crossbeam-channel = "0.5"
+# What the VT thread and the client tell a view arrives on a channel the view awaits.
+futures = "0.3"
+koyo-daemon = { path = "../koyo-daemon", optional = true }
+koyo-frame = { path = "../koyo-frame" }
+koyo-term-engine = { path = "../koyo-term-engine" }
+koyo-term-wire = { path = "../koyo-term-wire" }
+log = "0.4"
+parking_lot = "0.12"
+
+[dev-dependencies]
+# A daemon's socket in a folder, which the client's tests reach as a host's gateway hands it.
+koyo-daemon = { path = "../koyo-daemon" }
+
+[lints]
+workspace = true

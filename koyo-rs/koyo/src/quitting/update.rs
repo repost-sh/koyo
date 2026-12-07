@@ -21,12 +21,11 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 use koyo_agent::client::connect_if_running;
-use koyo_agent::protocol::methods::{ClientKind, Empty, ThreadsWatch};
-use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
 use koyo_daemon::DaemonDir;
 
 use super::dialog::{GAP, WIDTH, what_runs};
-use super::host::AgentHost;
+use super::host::{AgentHost, hello};
 use crate::modal::{self, Button, FOOTER, HEADING_LINE, LINE, PADDING, SMALL_LINE, Tone};
 use crate::model::titles_at_work;
 use crate::theme;
@@ -53,10 +52,10 @@ enum Host {
 /// The chats at work on a host the restart would stop.
 #[derive(Debug, PartialEq)]
 enum Chats {
-    /// By title, from a host of this Koyo's version, which lists them.
+    /// By title, from a host of this Koyo's protocol, which lists them.
     Named(Vec<String>),
-    /// On a host that doesn't list them: a busy one of yet another version, which lists its
-    /// chats to its own build alone, or one whose list didn't come.
+    /// On a host that doesn't list them: a busy one of another protocol, which answers this
+    /// Koyo only `shutdown`, or one whose list didn't come.
     Unnamed,
 }
 
@@ -84,7 +83,7 @@ pub(super) fn end_into_update(cx: &mut App) {
 /// `carried`: asked of the host that runs there, starting none. One that doesn't say its
 /// version is left as it is, to the Koyo that opens. Blocks.
 fn meet(dir: &DaemonDir, carried: u32) -> Meeting {
-    let connected = match connect_if_running(dir, ClientKind::App) {
+    let connected = match connect_if_running(dir, &hello()) {
         Ok(Some(connected)) => connected,
         Ok(None) => return Meeting::CarriesOn,
         Err(error) => {
@@ -97,7 +96,7 @@ fn meet(dir: &DaemonDir, carried: u32) -> Meeting {
         return Meeting::CarriesOn;
     }
     log::info!("updates: the release carries agent host {carried}, and {running} runs");
-    if running != HOST_VERSION {
+    if connected.mismatch.is_some() {
         return if connected.hello.busy {
             Meeting::Asks(Chats::Unnamed)
         } else {

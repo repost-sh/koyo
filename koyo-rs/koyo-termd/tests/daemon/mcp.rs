@@ -3,15 +3,15 @@
 
 use std::path::Path;
 
+use koyo_term_control::ClientKind;
 use koyo_term_control::catalog::Scope;
-use koyo_term_control::{ClientKind, DaemonCommand};
-use koyo_term_mcp::Config;
+use koyo_term_mcp::{AppSide, Config, Reach};
 use serde_json::{Value, json};
 use tokio::io::{
     AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
 };
 
-use super::{DAEMON, StopOnDrop, connect, test_dir};
+use super::{StopOnDrop, connect, test_dir};
 
 /// The client's end of the pipe.
 struct Client {
@@ -90,12 +90,12 @@ fn an_agent_drives_a_shell_over_mcp() {
     let _daemon = connect(&dir, ClientKind::Cli);
     let checkout = std::fs::canonicalize(env!("KOYO_CHECKOUT")).unwrap();
     let config = Config {
-        dir: dir.clone(),
-        daemon: DaemonCommand::binary(DAEMON),
+        daemon: Reach::Own(super::own(&dir)),
         grants: Scope::AGENT.to_vec(),
         cwd: Some(checkout),
         session: None,
         client: None,
+        release: "0",
     };
     let home = dir.root().parent().unwrap().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -109,7 +109,11 @@ fn an_agent_drives_a_shell_over_mcp() {
         let (ours, theirs) = tokio::io::duplex(1 << 20);
         let connect =
             koyo_term_mcp::socket_backend(Err(koyo_app_control::ControlError::app_not_running()));
-        let server = koyo_term_mcp::Server::new(config, &connect, None);
+        let app = AppSide {
+            connect,
+            launcher: None,
+        };
+        let server = koyo_term_mcp::Server::new(config, Some(app));
         let server = tokio::spawn(koyo_term_mcp::serve(server, tokio::io::split(theirs)));
         let (reader, writer) = tokio::io::split(ours);
         let mut client = Client {

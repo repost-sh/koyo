@@ -165,7 +165,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
     drawn.cx.update(|cx| {
         settings::update(cx, |s| s.gemini_enabled = true);
         let chats = shell.read(cx).chats().clone();
-        let providers = chats.read(cx).providers_entity().clone();
+        let providers = chats.read(cx).providers().clone();
         providers.update(cx, |list, cx| {
             *list = vec![
                 status(CLAUDE, "Claude Code", ProviderCapabilities::all()),

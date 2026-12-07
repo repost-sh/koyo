@@ -1,0 +1,70 @@
+use koyo_workspace_control::{Head, Ref, Start, Worktree};
+
+use crate::{Host, git, origin, until};
+
+#[test]
+fn a_worktree_is_made_in_the_hosts_folder_on_a_new_branch_or_an_existing_one() {
+    let host = Host::new();
+    let app = host.clone("app");
+    host.client.add_project(&app).unwrap();
+    let folder = host.root.join("worktrees");
+    host.client.set_worktrees_dir(Some(&folder)).unwrap();
+    let notices = host.client.subscribe();
+    host.client.follow(&app).unwrap();
+
+    let fresh = host
+        .client
+        .create_worktree(
+            &app,
+            "Fix Retries",
+            Start::NewBranch {
+                base: origin("main"),
+                prefix: Some("me".into()),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        fresh,
+        Worktree {
+            path: folder.join("app").join("fix-retries"),
+            head: Head::Branch("me/fix-retries".into()),
+            main: false,
+        }
+    );
+    until(&notices, |followed| followed.worktrees.contains(&fresh));
+
+    git(&app, &["branch", "feature", "main"]);
+    let local = Start::Existing {
+        branch: Ref::Local {
+            branch: "feature".into(),
+        },
+    };
+    let existing = host.client.create_worktree(&app, "", local).unwrap();
+    assert_eq!(existing.path, folder.join("app").join("feature"));
+    assert_eq!(existing.head, Head::Branch("feature".into()));
+
+    let remote = Start::Existing {
+        branch: origin("shared"),
+    };
+    let tracking = host.client.create_worktree(&app, "", remote).unwrap();
+    assert_eq!(tracking.path, folder.join("app").join("shared"));
+    assert_eq!(tracking.head, Head::Branch("shared".into()));
+    until(&notices, |followed| followed.worktrees.len() == 4);
+}
+
+#[test]
+fn without_a_folder_set_new_worktrees_go_in_the_hosts_default() {
+    let host = Host::new();
+    let app = host.repo("app");
+    host.client.add_project(&app).unwrap();
+    let start = Start::NewBranch {
+        base: Ref::Local {
+            branch: "main".into(),
+        },
+        prefix: None,
+    };
+    let made = host.client.create_worktree(&app, "work", start).unwrap();
+    let default = host.root.join("home").join("koyo").join("workspaces");
+    assert_eq!(made.path, default.join("app").join("work"));
+    assert_eq!(made.head, Head::Branch("work".into()));
+}

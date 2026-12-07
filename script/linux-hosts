@@ -1,0 +1,290 @@
+#!/bin/sh
+# Runs Linux hosts for Koyo's headless host on this machine (docs/remote.md 7.4, 8): containers
+# that boot systemd as their init, each with a user koyo reached over SSH as a person reaches a
+# host, on a Docker network that looks like a tailnet, beside a server that serves Koyo's Linux
+# artifacts over HTTPS. What enrolment, the units, lingering, joining, removal and updates do
+# on a real systemd is run on them.
+#
+#   script/linux-hosts up                       the tailnet, the release server, hosts a and b
+#   script/linux-hosts add NAME [OPTION...]     another host
+#   script/linux-hosts publish FOLDER           an artifact on the release server
+#   script/linux-hosts ssh [SSH-ARG...] NAME [COMMAND]
+#   script/linux-hosts root NAME COMMAND...     a command on host NAME as its administrator
+#   script/linux-hosts down                     everything up and add made
+#
+# A host's options: --arch x86_64 runs it on the other processor, emulated; --lan puts it on a
+# plain network instead of the tailnet; --no-systemd runs sshd as its init, as a plain
+# container does; --sudo-linger gives koyo one password-less sudo rule, for
+# `loginctl enable-linger koyo`; --polkit runs polkit, which lets a user enable lingering for
+# themself. Host a is up's with --sudo-linger, host b with --polkit; with neither, koyo can't
+# enable lingering at all.
+#
+# The tailnet: Tailscale's interface is the one with an address in fd7a:115c:a1e0::/48, and its
+# IPv4 addresses are in 100.64.0.0/10 (docs/remote.md 5.2), so a Docker network with a subnet
+# in each gives every host on it an eth0 the gateway takes for Tailscale's, which its
+# processes reach each other on. Nothing of Tailscale's runs.
+#
+# The release server is nginx at https://releases.koyo.test, its name on the tailnet, with a
+# certificate from a certificate authority made for it when it starts, whose key is deleted
+# once it signed; each host trusts that authority in its system store, as an administrator
+# would add one, so curl checks the server as it checks any. publish takes a folder
+# script/host-artifact writes, koyo-rs/target/release-out/<target>, and serves its archive at
+# https://releases.koyo.test/<version>/<file>.
+#
+# The images are built here once each, from Debian 12's slim image pinned by digest, with the
+# packages of Debian's archive as it was the day that image was made (its own sources name
+# that snapshot), each at the version it had then, so an image is the same whenever it's
+# built; a host's has systemd, D-Bus, logind's PAM module, OpenSSH's server, sudo, polkit,
+# iproute2, curl, and git, as a project there is a git checkout. Each is named after its
+# recipe, so a changed recipe builds a new one and an unchanged one is never built again, as
+# script/linux's.
+#
+# Everything else made is named koyo-hosts-..., labelled koyo-hosts, and removed by down: the
+# containers, the networks, and the folder .artifacts/linux-hosts, which holds the SSH key the
+# hosts take, their host keys as the known hosts, the SSH configuration naming each host, the
+# authority's certificate and koyo's password. ssh reads that configuration alone, so nothing
+# of the person's SSH configuration, keys or agent is read or written.
+set -eu
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
+state=$root/.artifacts/linux-hosts
+prefix=koyo-hosts
+label=koyo-hosts
+tailnet=$prefix-tailnet
+lan=$prefix-lan
+release=$prefix-release
+address=releases.koyo.test
+
+base='debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e'
+# The snapshot the base's own sources name. The archive's suites for updates and security carry
+# a date their index expires at, long past in a snapshot, which apt is told not to check.
+# shellcheck disable=SC2016 # the image's build expands it
+apt='RUN k=/usr/share/keyrings/debian-archive-keyring.gpg s=http://snapshot.debian.org/archive \
+ && printf "%s\n" "deb [signed-by=$k] $s/debian/20261123T000000Z bookworm main" \
+      "deb [signed-by=$k] $s/debian/20261123T000000Z bookworm-updates main" \
+      "deb [signed-by=$k] $s/debian-security/20261123T000000Z bookworm-security main" >/tmp/snapshot.list \
+ && o="-o Dir::Etc::SourceList=/tmp/snapshot.list -o Dir::Etc::SourceParts=- -o Acquire::Check-Valid-Until=false" \
+ && apt-get $o update \
+ && DEBIAN_FRONTEND=noninteractive apt-get $o install -y --no-install-recommends'
+clean='&& rm -rf /var/lib/apt/lists/* /tmp/snapshot.list'
+
+# A host: systemd as init with no console to log in on; sshd making its own host keys when it
+# first starts, and taking keys alone; and the user koyo.
+HOST_RECIPE="FROM $base
+$apt systemd=252.39-1~deb12u2 systemd-sysv=252.39-1~deb12u2 dbus=1.14.10-1~deb12u1 \
+      dbus-user-session=1.14.10-1~deb12u1 libpam-systemd=252.39-1~deb12u2 \
+      openssh-server=1:9.2p1-2+deb12u10 sudo=1.9.13p3-1+deb12u4 polkitd=122-3 \
+      iproute2=6.1.0-3 curl=7.88.1-10+deb12u15 ca-certificates=20250419~deb12u2 procps=2:4.0.2-3 \
+      git=1:2.39.5-0+deb12u3 \
+ $clean
+RUN systemctl mask console-getty.service getty@.service systemd-udevd.service \\
+ && rm -f /etc/ssh/ssh_host_* \\
+ && mkdir -p /etc/systemd/system/ssh.service.d \\
+ && printf '%s\n' '[Service]' 'ExecStartPre=' 'ExecStartPre=/usr/bin/ssh-keygen -A' \\
+      'ExecStartPre=/usr/sbin/sshd -t' >/etc/systemd/system/ssh.service.d/keys.conf \\
+ && printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \\
+      >/etc/ssh/sshd_config.d/keys.conf \\
+ && useradd --create-home --uid 1000 --shell /bin/bash koyo
+STOPSIGNAL SIGRTMIN+3"
+
+RELEASE_RECIPE="FROM $base
+$apt nginx-light=1.22.1-9+deb12u11 openssl=3.0.22-1~deb12u2 $clean"
+
+usage() {
+  echo "usage: script/linux-hosts up | down | add NAME [--arch x86_64] [--lan] [--no-systemd]" >&2
+  echo "                          [--sudo-linger] [--polkit] | publish FOLDER" >&2
+  echo "                          | ssh [SSH-ARG...] NAME [COMMAND] | root NAME COMMAND..." >&2
+  exit 2
+}
+
+# The image of recipe $2 for platform $3, named $1-<hash>, built unless it's there.
+image() {
+  tag="$prefix-$1:$(printf '%s' "$2" | shasum -a 256 | cut -c1-12)"
+  if ! docker image inspect "$tag" >/dev/null 2>&1; then
+    echo "Building $tag" >&2
+    printf '%s\n' "$2" | docker build --quiet --platform "$3" --tag "$tag" - >&2
+  fi
+  echo "$tag"
+}
+
+# The certificate authority's and the server's keys and certificates, the authority's key
+# deleted once it signed, and nginx serving /srv/release over HTTPS.
+# shellcheck disable=SC2016 # the server's sh expands it
+serve='set -eu
+mkdir -p /srv/release /etc/koyo-hosts
+cd /etc/koyo-hosts
+openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key \
+  -out ca.crt -days 30 -subj "/CN=koyo-hosts scratch CA" \
+  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout release.key \
+  -out release.csr -subj "/CN=$1" 2>/dev/null
+printf "%s\n" "subjectAltName=DNS:$1" extendedKeyUsage=serverAuth basicConstraints=critical,CA:FALSE \
+  >release.ext
+openssl x509 -req -in release.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 \
+  -extfile release.ext -out release.crt 2>/dev/null
+rm ca.key release.csr
+printf "%s\n" "server {" "listen 443 ssl; listen [::]:443 ssl; server_name $1;" \
+  "ssl_certificate /etc/koyo-hosts/release.crt; ssl_certificate_key /etc/koyo-hosts/release.key;" \
+  "root /srv/release; autoindex off;" "}" >/etc/nginx/sites-enabled/default
+nginx'
+
+up() {
+  mkdir -p "$state"
+  chmod 700 "$state"
+  [ -f "$state/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C koyo-hosts -f "$state/id_ed25519"
+  [ -f "$state/password" ] || (umask 077 && openssl rand -hex 12 >"$state/password")
+  [ -f "$state/known_hosts" ] || : >"$state/known_hosts"
+  [ -f "$state/ssh_config" ] || printf '%s\n' 'Host *' "  IdentityFile $state/id_ed25519" \
+    '  IdentitiesOnly yes' '  IdentityAgent none' "  UserKnownHostsFile $state/known_hosts" \
+    '  GlobalKnownHostsFile /dev/null' '  StrictHostKeyChecking yes' '  UpdateHostKeys no' \
+    '  User koyo' '  HostName 127.0.0.1' >"$state/ssh_config"
+  network "$tailnet" --ipv6 --subnet 100.100.64.0/24 --subnet fd7a:115c:a1e0:6b05::/64
+  if ! running "$release"; then
+    arch=$(arch "$(uname -m)")
+    platform=$(platform "$arch")
+    docker run --detach --init --name "$release" --hostname release --label "$label" \
+      --network "$tailnet" --network-alias "$address" --platform "$platform" \
+      "$(image "release-$arch" "$RELEASE_RECIPE" "$platform")" sleep infinity >/dev/null
+    docker exec "$release" sh -c "$serve" serve "$address"
+    docker cp --quiet "$release:/etc/koyo-hosts/ca.crt" "$state/ca.crt"
+  fi
+  add a --sudo-linger
+  add b --polkit
+}
+
+# Makes the network $1 with the options after it, unless it's there.
+network() {
+  network=$1
+  shift
+  docker network inspect "$network" >/dev/null 2>&1 ||
+    docker network create --label "$label" "$@" "$network" >/dev/null
+}
+
+running() {
+  [ "$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null)" = true ]
+}
+
+# The processor $1 by its name in a Linux target, as script/linux names it.
+arch() {
+  case $1 in
+    aarch64 | arm64) echo aarch64 ;;
+    x86_64) echo x86_64 ;;
+    *) usage ;;
+  esac
+}
+
+platform() {
+  case $1 in
+    aarch64) echo linux/arm64 ;;
+    x86_64) echo linux/amd64 ;;
+  esac
+}
+
+add() {
+  [ $# -ge 1 ] || usage
+  name=$1
+  shift
+  arch=$(arch "$(uname -m)") net=$tailnet init=systemd sudo='' polkit=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --arch) [ $# -ge 2 ] || usage; arch=$(arch "$2"); shift ;;
+      --lan) net=$lan ;;
+      --no-systemd) init=none ;;
+      --sudo-linger) sudo=yes ;;
+      --polkit) polkit=yes ;;
+      *) usage ;;
+    esac
+    shift
+  done
+  [ -f "$state/ssh_config" ] || { echo "script/linux-hosts: run up first" >&2; exit 1; }
+  case $name in
+    '' | *[!a-z0-9-]*) echo "script/linux-hosts: a host's name is lowercase letters, digits and -" >&2; exit 2 ;;
+  esac
+  container=$prefix-$name
+  platform=$(platform "$arch")
+  host_image=$(image "host-$arch" "$HOST_RECIPE" "$platform")
+  if [ "$net" = "$lan" ]; then network "$lan" --subnet 10.213.77.0/24; fi
+  if ! running "$container"; then
+    if [ "$init" = systemd ]; then
+      docker run --detach --name "$container" --hostname "host-$name" --label "$label" \
+        --platform "$platform" --network "$net" --publish 127.0.0.1::22 \
+        --privileged --cgroupns private --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
+        "$host_image" /sbin/init >/dev/null
+      docker exec "$container" sh -c 'until [ -S /run/systemd/private ]; do :; done'
+      booted=$(docker exec "$container" systemctl is-system-running --wait || true)
+      echo "host-$name ($arch): systemd is $booted" >&2
+      [ "$booted" = running ] || docker exec "$container" systemctl --failed --no-pager >&2
+    else
+      docker run --detach --init --name "$container" --hostname "host-$name" --label "$label" \
+        --platform "$platform" --network "$net" --publish 127.0.0.1::22 "$host_image" \
+        sh -c 'mkdir -p /run/sshd && ssh-keygen -A && exec /usr/sbin/sshd -D -e' >/dev/null
+      docker exec "$container" sh -c 'until [ -s /etc/ssh/ssh_host_ed25519_key.pub ] && pgrep -x sshd >/dev/null; do :; done'
+      echo "host-$name ($arch): sshd is its init" >&2
+    fi
+    administer "$container"
+    [ "$sudo" != yes ] || printf '%s\n' 'koyo ALL=(root) NOPASSWD: /usr/bin/loginctl enable-linger koyo' |
+      docker exec -i "$container" sh -c 'cat >/etc/sudoers.d/koyo-linger && chmod 440 /etc/sudoers.d/koyo-linger && visudo -cq'
+    [ "$init" != systemd ] || [ "$polkit" = yes ] ||
+      docker exec "$container" systemctl mask --now --quiet polkit.service
+  fi
+  port=$(docker port "$container" 22/tcp | sed -n 's/^127\.0\.0\.1:\([0-9]*\)$/\1/p')
+  key=$(docker exec "$container" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1-2)
+  known=$(grep -v "^$name " "$state/known_hosts" || true)
+  printf '%s\n' "$known" "$name $key" | sed '/^$/d' >"$state/known_hosts"
+  config=$(sed "/^Host $name\$/,/^  Port /d" "$state/ssh_config")
+  printf '%s\n' "$config" "Host $name" "  HostKeyAlias $name" "  Port $port" >"$state/ssh_config"
+  echo "$name: ssh -F $state/ssh_config $name" >&2
+}
+
+# What an administrator does once on a host: lets koyo in with the harness's key, gives koyo a
+# password, which sudo asks for, and trusts the release server's certificate authority.
+administer() {
+  docker exec -i "$1" sh -c 'install -d -m 700 -o koyo -g koyo /home/koyo/.ssh &&
+    cat >/home/koyo/.ssh/authorized_keys && chown koyo:koyo /home/koyo/.ssh/authorized_keys' \
+    <"$state/id_ed25519.pub"
+  printf 'koyo:%s\n' "$(cat "$state/password")" | docker exec -i "$1" chpasswd
+  docker exec -i "$1" sh -c 'cat >/usr/local/share/ca-certificates/koyo-hosts.crt &&
+    update-ca-certificates >/dev/null' <"$state/ca.crt"
+}
+
+publish() {
+  [ $# -eq 1 ] || usage
+  file=$(sed -n 's/^  "file": "\(.*\)",$/\1/p' "$1/artifact.json")
+  version=$(printf '%s' "$file" | sed -n 's/^koyo-\([0-9.]*\)-[a-z0-9_]*-unknown-linux-gnu\.tar\.gz$/\1/p')
+  [ -n "$version" ] || { echo "script/linux-hosts: $1/artifact.json names no artifact" >&2; exit 1; }
+  docker exec "$release" mkdir -p "/srv/release/$version"
+  docker cp --quiet "$1/$file" "$release:/srv/release/$version/$file"
+  docker exec "$release" chmod -R a+rX /srv/release
+  echo "https://$address/$version/$file"
+}
+
+down() {
+  containers=$(docker container ls --all --quiet --filter "label=$label")
+  if [ -n "$containers" ]; then
+    echo "$containers" | xargs docker container rm --force --volumes >/dev/null
+  fi
+  for kind in network volume; do
+    names=$(docker "$kind" ls --quiet --filter "label=$label")
+    if [ -n "$names" ]; then echo "$names" | xargs docker "$kind" rm >/dev/null; fi
+  done
+  rm -rf "$state"
+}
+
+[ $# -gt 0 ] || usage
+command=$1
+shift
+case $command in
+  up) [ $# -eq 0 ] || usage; up ;;
+  down) [ $# -eq 0 ] || usage; down ;;
+  add) add "$@" ;;
+  publish) publish "$@" ;;
+  ssh) exec ssh -F "$state/ssh_config" "$@" ;;
+  root)
+    [ $# -ge 2 ] || usage
+    name=$1
+    shift
+    if [ -t 0 ] && [ -t 1 ]; then set -- -t "$@"; fi
+    exec docker exec -i "$prefix-$name" "$@"
+    ;;
+  *) usage ;;
+esac

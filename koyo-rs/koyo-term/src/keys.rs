@@ -5,32 +5,8 @@
 //! character names well enough.
 
 use gpui_kit::{Keystroke, Modifiers};
-use koyo_term_engine::{Key, KeyAction, KeyInput, Mods, OptionAsAlt, key_named};
-
-/// A key event to encode, owned so it can cross to the VT thread.
-#[derive(Clone, Debug)]
-pub struct OwnedKey {
-    pub key: Key,
-    pub action: KeyAction,
-    pub mods: Mods,
-    pub consumed_mods: Mods,
-    pub text: Option<String>,
-    pub unshifted: Option<char>,
-}
-
-impl OwnedKey {
-    pub fn as_input(&self) -> KeyInput<'_> {
-        KeyInput {
-            key: self.key,
-            action: self.action,
-            mods: self.mods,
-            consumed_mods: self.consumed_mods,
-            text: self.text.as_deref(),
-            unshifted: self.unshifted,
-            composing: false,
-        }
-    }
-}
+use koyo_term_engine::{KeyAction, Mods, OptionAsAlt, key_named};
+use koyo_term_session::OwnedKey;
 
 /// GPUI's modifiers as the encoders read them.
 pub fn mods(modifiers: Modifiers) -> Mods {
@@ -104,6 +80,8 @@ pub fn encode(
 
 #[cfg(test)]
 mod tests {
+    use koyo_term_engine::Key;
+
     use super::*;
 
     fn stroke(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Keystroke {

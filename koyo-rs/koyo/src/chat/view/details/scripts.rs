@@ -1,6 +1,6 @@
 //! The card's project scripts, which run in a terminal tab of the checkout the chat works in.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -14,6 +14,7 @@ use super::super::{ChatView, ChatViewEvent};
 use super::{clickable, row};
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, Tone};
 use crate::pane::close_button;
+use crate::place::WorktreeId;
 use crate::settings::{self, ProjectScript};
 use crate::shell::ellipsized;
 use crate::theme::{self, Palette};
@@ -47,14 +48,14 @@ pub(super) fn section(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Op
 }
 
 fn line(
-    project: &Path,
+    project: &WorktreeId,
     folder: &Path,
     at: usize,
     script: ProjectScript,
     p: Palette,
     cx: &Context<ChatView>,
 ) -> Stateful<Div> {
-    let (project, folder) = (project.to_owned(), folder.to_owned());
+    let (project, folder) = (project.clone(), folder.to_owned());
     let remove = close_button(("chat-details-remove-script", at), p)
         .opacity(0.)
         .group_hover(LINE, |remove| remove.opacity(1.))
@@ -76,7 +77,7 @@ fn line(
     ))
 }
 
-fn open_adding(project: PathBuf, window: &mut Window, cx: &mut App) {
+fn open_adding(project: WorktreeId, window: &mut Window, cx: &mut App) {
     modal::open(WIDTH, HEIGHT, window, cx, |window, cx| {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name, like Dev server"));
         let command =
@@ -114,7 +115,7 @@ fn open_adding(project: PathBuf, window: &mut Window, cx: &mut App) {
 }
 
 struct AddScript {
-    project: PathBuf,
+    project: WorktreeId,
     name: Entity<InputState>,
     command: Entity<InputState>,
     _typing: [Subscription; 2],

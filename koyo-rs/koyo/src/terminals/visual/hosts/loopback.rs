@@ -1,0 +1,138 @@
+//! Hosts on one Mac, as the hosts check makes them and the lane check's loopback hosts do
+//! (`docs/remote.md` 13): a data folder's gateway on a loopback port of its own, as its settings
+//! say, started and stopped as its daemon, never through the service manager; a host's terminal
+//! daemon, agent host and workspace service started as this install runs them, and stopped again;
+//! and a gateway joining another's pool with a code the other mints.
+
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use koyo_agent::protocol::methods::{ClientKind, HelloParams};
+use koyo_gateway_control::{Client, GatewayDir};
+use koyo_host::daemons::Daemon;
+use koyo_term::OwnTerminals;
+use koyo_workspace_control::{OwnWorkspace, WorkspaceDir};
+
+use super::super::stop_daemon;
+use crate::blocking;
+use crate::visual::Result;
+
+/// How long a code a gateway mints lasts.
+const CODE: Duration = Duration::from_secs(300);
+
+/// A data folder, its gateway, the loopback port it listens on and what it's called in the pool.
+pub(crate) struct Folder {
+    pub(crate) data: PathBuf,
+    pub(crate) gateway: GatewayDir,
+    pub(crate) port: u16,
+    pub(crate) name: String,
+}
+
+impl Folder {
+    /// The data folder `data`'s gateway, called `name`, on `port`, or on a loopback port free now.
+    pub(crate) fn at(data: &Path, name: &str, port: Option<u16>) -> Result<Folder> {
+        let daemon = Daemon::gateway(data).map_err(|error| error.to_string())?;
+        let port = port.map_or_else(free_port, Ok)?;
+        Ok(Folder {
+            data: data.to_owned(),
+            gateway: GatewayDir::at(daemon.dir().root()),
+            port,
+            name: name.to_owned(),
+        })
+    }
+}
+
+/// A loopback port nothing listens on now.
+fn free_port() -> Result<u16> {
+    let free = TcpListener::bind("127.0.0.1:0").and_then(|listener| listener.local_addr());
+    Ok(free.map_err(|error| error.to_string())?.port())
+}
+
+/// The folder `dir`, emptied so nothing of an earlier run comes back.
+pub(crate) fn emptied(dir: &Path) -> Result<PathBuf> {
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    Ok(dir.to_owned())
+}
+
+/// Starts `folder`'s gateway on loopback, on its port, as its settings say.
+pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
+    let daemon = Daemon::gateway(&folder.data).map_err(|error| error.to_string())?;
+    let root = folder.gateway.root();
+    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+    let settings = format!("{{\"port\": {}}}", folder.port);
+    std::fs::write(folder.gateway.settings(), settings).map_err(|error| error.to_string())?;
+    let mut command = daemon.command().command();
+    command.args(["--network", "loopback", "--name", &folder.name]);
+    koyo_daemon::start(&folder.gateway.daemon(), command)
+        .map_err(|error| format!("{}'s gateway didn't start: {error}", folder.name))
+}
+
+/// Stops `folder`'s gateway, and returns once nothing listens on its socket.
+pub(crate) fn stop_gateway(folder: &Folder) -> Result<()> {
+    let dir = folder.gateway.clone();
+    koyo_daemon::stop(&folder.gateway.daemon(), move |_| {
+        Client::connect(&dir).and_then(Client::stop).is_ok()
+    })
+    .map_err(|error| format!("{}'s gateway didn't stop: {error}", folder.name))
+}
+
+/// The workspace service of the data folder `data`, as this install runs it.
+fn workspace(data: &Path) -> Result<OwnWorkspace> {
+    let daemon = Daemon::workspace(data).map_err(|error| error.to_string())?;
+    let command = daemon.command();
+    Ok(OwnWorkspace::new(WorkspaceDir::at(daemon.dir().root()), move || {
+        command.command()
+    }))
+}
+
+/// Starts the data folder `data`'s terminal daemon, agent host and workspace service, as this
+/// install runs them, and returns once each answers.
+pub(crate) fn start_daemons(data: &Path) -> Result<()> {
+    let release = env!("CARGO_PKG_VERSION");
+    let daemon = crate::terminals::own_daemon(data).map_err(|error| error.to_string())?;
+    let terminals = OwnTerminals::new(daemon, release);
+    (terminals.client.reach()).map_err(|error| format!("the terminal daemon didn't start: {error}"))?;
+    let hello = HelloParams::new(ClientKind::App, release);
+    blocking::in_test(|may| {
+        let host = Daemon::agent_host(data, may).map_err(|error| error.to_string())?;
+        (host.connect_or_start(&hello, may)).map(drop).map_err(|error| error.to_string())
+    })
+    .map_err(|error| format!("the agent host didn't start: {error}"))?;
+    let workspace = workspace(data)?;
+    (koyo_workspace_control::Client::over(workspace.connector(), release).projects())
+        .map_err(|error| format!("the workspace service didn't start: {error}"))?;
+    Ok(())
+}
+
+/// Stops the data folder `data`'s terminal daemon, workspace service and agent host, saying in
+/// `said` what couldn't be.
+pub(crate) fn stop_daemons(data: &Path, said: &mut Vec<String>) {
+    match crate::terminals::own_daemon(data) {
+        Ok(daemon) => {
+            if let Err(error) = stop_daemon(daemon.dir()) {
+                said.push(format!("couldn't stop the terminal daemon of {}: {error}", data.display()));
+            }
+        }
+        Err(error) => said.push(format!("no terminal daemon of {}: {error}", data.display())),
+    }
+    if let Err(error) = workspace(data).and_then(|own| own.stop().map_err(|error| error.to_string())) {
+        said.push(format!("couldn't stop the workspace service of {}: {error}", data.display()));
+    }
+    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
+    let dir = koyo_agent::client::host_dir(data);
+    if let Err(error) = koyo_agent::client::stop_host(&dir, &hello) {
+        said.push(format!("couldn't stop the agent host of {}: {error}", data.display()));
+    }
+}
+
+/// `two`'s gateway joins `one`'s pool with a code `one`'s mints.
+pub(crate) fn join(one: &Folder, two: &Folder, said: &mut Vec<String>) -> Result<()> {
+    let code = (Client::connect(&one.gateway).and_then(|mut client| client.mint_code(CODE)))
+        .map_err(|error| format!("{}'s gateway minted no code: {error}", one.name))?;
+    (Client::connect(&two.gateway).and_then(|mut client| client.join(code.address, code.secret)))
+        .map_err(|error| format!("{} didn't join: {error}", two.name))?;
+    said.push(format!("{} joined {}'s pool with a code it minted", two.name, one.name));
+    Ok(())
+}

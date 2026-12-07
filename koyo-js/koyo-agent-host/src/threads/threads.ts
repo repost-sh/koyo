@@ -1,6 +1,7 @@
+import { type Machine, readMachine } from "../daemon/machine";
 import { log } from "../log";
 import type { RunId, ThreadId } from "../protocol/ids";
-import { type FilesBack, methods, type Params } from "../protocol/methods";
+import { type FilesBack, type Params, Preferences } from "../protocol/methods";
 import {
   NOTHING_BESIDE,
   type Prompt,
@@ -12,7 +13,7 @@ import { eventLine, HostError } from "../protocol/wire";
 import {
   type ChatView,
   type Config,
-  DEFAULT_CONFIG,
+  configOf,
   noChatView,
   noProvider,
   type Provider,
@@ -20,7 +21,7 @@ import {
 } from "../providers/provider";
 import type { Store } from "../store/store";
 import { ThreadActor } from "./actor";
-import { draftAttachments, removeAttachments, sweepAttachments } from "./attachments";
+import { removeAttachments, sweepAttachments } from "./attachments";
 import type { Context } from "./context";
 import { newThread, opening } from "./records";
 import { filesBack, rewind } from "./rewind";
@@ -35,8 +36,10 @@ export interface Options {
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
-  /** The app's drafts, whose attachments no message names yet. */
-  readonly drafts: string;
+  /** The host's own `koyo` (`--koyo`), which a chat's session runs for Koyo's tools. */
+  readonly koyo: string;
+  /** The machine's settings, `machine.json` in the host's folder. */
+  readonly machine: string;
   readonly now: () => string;
 }
 
@@ -48,24 +51,31 @@ export class Threads {
   /** The actors with a session open, the least recently used first. */
   #sessions: ThreadActor[] = [];
   /**
-   * Koyo's settings for the agents, as an app last told them, this host or one before it in the
-   * folder: they're kept in the store, so a host that a chat's CLI starts, with no app to tell
-   * it, knows them. `null` while no app has told any.
+   * The person's preferences, as a client last set them, this host or one before it in the
+   * folder: they're kept in the store, so a host nobody has spoken to since starts with them.
    */
-  #told: Config | null;
+  #preferences: Preferences;
+  /** What the machine runs, as its `machine.json` said when the host last read it. */
+  #machine: Machine;
+  /** What the providers follow: the two together. */
+  #config: Config;
 
   constructor(options: Options) {
     this.#options = options;
     this.#providers = new Map(options.providers.map((provider) => [provider.id, provider]));
-    this.#told = keptConfig(options.store);
-    if (this.#told !== null) {
-      this.#follow(this.#told);
-    }
+    this.#preferences = keptPreferences(options.store);
+    this.#machine = readMachine(options.machine);
+    this.#config = this.#follow();
   }
 
-  /** Settles what a host that stopped left live, as this one starts (4.1). */
+  /**
+   * Settles what a host that stopped left live, as this one starts (4.1), and removes every file
+   * of the attachments folder no message names. Only a host that serves no client yet may sweep
+   * so: a file a client sends up is named by no message until the message that attaches it is
+   * sent (docs/remote.md 6.4).
+   */
   recover(): void {
-    const { store, attachments, drafts, now } = this.#options;
+    const { store, attachments } = this.#options;
     for (const id of store.unsettledThreads()) {
       const parent = store.thread(id)?.parent;
       if (parent !== null && parent !== undefined) {
@@ -74,31 +84,31 @@ export class Threads {
       this.actor(id);
     }
     try {
-      const named = new Set([...store.allAttachments(), ...draftAttachments(drafts)]);
-      sweepAttachments(attachments, named, Date.parse(now()));
+      sweepAttachments(attachments, new Set(store.allAttachments()));
     } catch (error) {
       log.warn("Attachments no message names weren't swept", error);
     }
   }
 
-  /** Koyo's settings, which are empty until an app tells them. */
+  /** What the providers follow: the person's preferences on what the machine runs. */
   get config(): Config {
-    return this.#told ?? DEFAULT_CONFIG;
-  }
-
-  /** Whether an app ever told Koyo's settings, to this host or one before it in the folder. */
-  get configured(): boolean {
-    return this.#told !== null;
+    return this.#config;
   }
 
   /**
-   * Keeps Koyo's settings, which the providers follow from now on, and the next session a
-   * thread opens.
+   * Keeps the person's preferences, which the providers follow from now on, and the next session
+   * a thread opens.
    */
-  configure(config: Config): void {
-    this.#options.store.keepConfig(config);
-    this.#told = config;
-    this.#follow(config);
+  setPreferences(preferences: Preferences): void {
+    this.#options.store.keepPreferences(preferences);
+    this.#preferences = preferences;
+    this.#config = this.#follow();
+  }
+
+  /** Reads the machine's settings again, which the providers follow from now on. */
+  reloadMachine(): void {
+    this.#machine = readMachine(this.#options.machine);
+    this.#config = this.#follow();
   }
 
   /** Tells the clients that watch threads. */
@@ -108,10 +118,13 @@ export class Threads {
     }
   }
 
-  #follow(config: Config): void {
+  /** What the preferences come to on the machine, handed to every provider. */
+  #follow(): Config {
+    const config = configOf(this.#preferences, this.#machine, this.#options.koyo);
     for (const provider of this.#providers.values()) {
       provider.setConfig(config);
     }
+    return config;
   }
 
   /** The provider `id`, or the host's first for `null`. */
@@ -300,18 +313,16 @@ export class Threads {
 }
 
 /**
- * Koyo's settings as the store has them, read as `config.set` reads them. What another build
- * kept and this one can't read counts as none: the app tells them again as it connects.
+ * The person's preferences as the store has them, read as `preferences.set` reads them; the
+ * defaults where none were kept, or where what another build kept can't be read, until a client
+ * sets them again.
  */
-function keptConfig(store: Store): Config | null {
-  const kept = store.config();
-  if (kept === null) {
-    return null;
-  }
-  const read = methods["config.set"].params.safeParse(kept);
+function keptPreferences(store: Store): Preferences {
+  const kept = store.preferences();
+  const read = Preferences.safeParse(kept ?? {});
   if (!read.success) {
-    log.warn("The settings Koyo's agent host kept can't be read", read.error);
-    return null;
+    log.warn("The preferences Koyo's agent host kept can't be read", read.error);
+    return Preferences.parse({});
   }
   return read.data;
 }

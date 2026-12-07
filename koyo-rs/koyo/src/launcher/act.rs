@@ -91,7 +91,8 @@ fn act_on(
             }
         }
         Act::StartWorktree(name) => {
-            new_worktree::open_named(cx.weak_entity(), place.project.clone(), &name, window, cx);
+            let project = place.project.clone();
+            new_worktree::open_named(cx.weak_entity(), project, &name, window, cx);
         }
         Act::Visit(url) => {
             if let Some(pane) = shell.open_browser_tab(Some(url), opening, None, window, cx) {
@@ -106,8 +107,8 @@ fn act_on(
         Act::Switch(pane) => {
             shell.focus_pane(pane, Intent::Launcher, window, cx);
         }
-        Act::Resume(id) => {
-            shell.open_chat(&id, cx);
+        Act::Resume(host, id) => {
+            shell.open_chat(host, &id, cx);
         }
         Act::Ask(text) => shell.ask_new_chat(text, cx),
         Act::Device(chosen) => {

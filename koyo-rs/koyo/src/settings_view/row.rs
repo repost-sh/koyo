@@ -50,6 +50,19 @@ impl SettingRow {
         self
     }
 
+    /// What it says, as a test or a visual check reads it: its name, and under it its badge, its
+    /// words and its code.
+    #[cfg(any(test, feature = "visual-check"))]
+    pub fn words(&self) -> String {
+        let under = [&self.badge, &self.description, &self.code];
+        let under: Vec<&str> = under.into_iter().flatten().map(SharedString::as_ref).collect();
+        if under.is_empty() {
+            self.title.to_string()
+        } else {
+            format!("{}: {}", self.title, under.join(" · "))
+        }
+    }
+
     /// Its name.
     #[cfg(test)]
     pub(super) fn title(&self) -> &str {

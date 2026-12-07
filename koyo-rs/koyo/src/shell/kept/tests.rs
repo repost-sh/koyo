@@ -5,10 +5,12 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Entity, TestAppContext};
+use koyo_gateway_control::DeviceId;
 
 use super::{Kept, KeptCheckout, KeptPane, KeptProject, KeptTree, SAVE_DELAY};
 use crate::blocking::in_test;
 use crate::model::{Edge, PaneKind, SplitAxis};
+use crate::place::{HostId, WorktreeId};
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
 use crate::test_support::{draw, iphone, open_page, repo, scratch, select, shell_with};
@@ -19,6 +21,7 @@ mod kinds;
 mod loose;
 mod pinned;
 mod quit;
+mod waiting;
 
 /// What the window's file at `path` holds, as a launch reads it.
 pub(super) fn read_file(path: &Path) -> Kept {
@@ -45,6 +48,7 @@ fn split(axis: SplitAxis, ratio: f32, first: KeptTree, second: KeptTree) -> Kept
 
 fn checkout(project: &Path, checkout: &Path, shown: usize, tabs: &[KeptTree]) -> KeptCheckout {
     KeptCheckout {
+        host: HostId::This,
         project: project.to_owned(),
         checkout: checkout.to_owned(),
         shown,
@@ -53,13 +57,19 @@ fn checkout(project: &Path, checkout: &Path, shown: usize, tabs: &[KeptTree]) ->
     }
 }
 
+/// The checkout at `checkout` selected in the project at `project`, both on this machine.
+fn selected(project: &Path, checkout: &Path) -> KeptProject {
+    KeptProject {
+        host: HostId::This,
+        project: project.to_owned(),
+        checkout: checkout.to_owned(),
+    }
+}
+
 /// The main checkout at `root`, selected in its project, with `tabs`, the one at `shown` shown.
 fn main_with(root: &Path, shown: usize, tabs: &[KeptTree]) -> Kept {
     Kept {
-        projects: vec![KeptProject {
-            project: root.to_owned(),
-            checkout: root.to_owned(),
-        }],
+        projects: vec![selected(root, root)],
         checkouts: vec![checkout(root, root, shown, tabs)],
         ..Kept::default()
     }
@@ -89,6 +99,10 @@ fn launch(shell: &Entity<Shell>, path: &Path, roots: &[&Path], cx: &mut TestAppC
         for root in roots {
             shell.show_worktrees(root, read_worktrees(root), cx);
         }
+        shell.restore_window(cx);
+        shell.restore_terminals(cx);
+        shell.follow_chats(cx);
+        cx.notify();
     });
     cx.run_until_parked();
 }
@@ -112,7 +126,8 @@ fn at(shell: &Entity<Shell>, pane: u64, cx: &TestAppContext) -> (usize, usize, u
 fn tabs_of(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<Vec<String>>, usize) {
     cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
-        let (project, branch) = workspace.unit_at(root).expect("the checkout is listed");
+        let checkout = WorktreeId::here(root);
+        let (project, branch) = workspace.unit_at(&checkout).expect("the checkout is listed");
         let unit = &workspace.projects[project].branches[branch];
         let titles = |tab: &crate::model::Tab| {
             (tab.panes().into_iter())
@@ -153,6 +168,8 @@ fn an_agents_page_is_kept_as_one_and_any_other_as_before() {
 fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     let app = Path::new("/src/app");
     let feature = Path::new("/src/app-feature");
+    let member = DeviceId::from_bytes([1; 32]);
+    let there = HostId::Member(member);
     let terminal = KeptTree::Pane(KeptPane::Terminal {
         handle: koyo_term_control::Handle("term_01".into()),
         name: "zsh".into(),
@@ -163,10 +180,18 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
         provider: None,
     });
     let kept = Kept {
-        projects: vec![KeptProject {
-            project: app.to_owned(),
-            checkout: feature.to_owned(),
-        }],
+        projects: vec![
+            KeptProject {
+                host: HostId::This,
+                project: app.to_owned(),
+                checkout: feature.to_owned(),
+            },
+            KeptProject {
+                host: there,
+                project: app.to_owned(),
+                checkout: app.to_owned(),
+            },
+        ],
         checkouts: vec![
             checkout(
                 app,
@@ -189,6 +214,10 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
                     KeptTree::Pane(KeptPane::Changes),
                 ],
             ),
+            KeptCheckout {
+                host: there,
+                ..checkout(app, app, 0, &[KeptTree::Pane(KeptPane::NewChat)])
+            },
         ],
         ..Kept::default()
     };
@@ -196,6 +225,10 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     assert_eq!(read_file(&path), kept);
     let json: serde_json::Value = in_test(|may| crate::kept_file::read(&path, may)).unwrap();
     assert_eq!(json["projects"][0]["checkout"], "/src/app-feature");
+    assert!(json["projects"][0].get("host").is_none(), "this machine's names no host");
+    let member = serde_json::Value::from(member.to_string());
+    assert_eq!(json["projects"][1]["host"], member);
+    assert_eq!(json["checkouts"][2]["host"], member, "another's names its host");
     let tabs = &json["checkouts"][0]["tabs"];
     assert_eq!(tabs[0]["kind"], "page");
     assert_eq!(tabs[0]["url"], "https://example.com/");
@@ -210,6 +243,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     let read = read_file(&path);
     assert_eq!(read.checkouts[0].tabs, [KeptTree::Pane(KeptPane::Unknown)]);
     assert_eq!(read.checkouts[0].shown, 0);
+    assert_eq!(read.checkouts[0].host, HostId::This, "one naming no host is this machine's");
 
     std::fs::write(&path, "{ not json").unwrap();
     assert_eq!(read_file(&path), Kept::default());
@@ -270,60 +304,6 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
     assert!(none.checkouts.is_empty(), "closed, it's gone");
     assert_eq!(none.projects.len(), 1, "its project's checkout still noted");
     draw(window, cx);
-}
-
-#[gpui_kit::test]
-fn tabs_wait_for_their_checkout_and_go_with_it_or_its_project(cx: &mut TestAppContext) {
-    let root = repo("kept-window-wait", &[("README.md", "hi\n")]);
-    let later = repo("kept-window-wait-later", &[("README.md", "hi\n")]);
-    let gone = root.with_file_name("kept-window-wait-gone");
-    let example = page("https://example.com/", "Example");
-    let waiting = checkout(&later, &later, 0, &[page("https://example.net/", "Later")]);
-    let kept = Kept {
-        projects: vec![KeptProject {
-            project: later.clone(),
-            checkout: later.clone(),
-        }],
-        checkouts: vec![
-            checkout(&root, &root, 0, std::slice::from_ref(&example)),
-            checkout(&root, &gone, 0, &[page("https://example.org/", "Gone")]),
-            waiting.clone(),
-        ],
-        ..Kept::default()
-    };
-    let path = file("kept-window-wait-file", &kept);
-    let (window, shell) = shell_with(&[&root], cx);
-    shell.update(cx, |shell, _| {
-        shell.workspace.add_project(later.clone());
-    });
-    select(&shell, &root, cx);
-    launch(&shell, &path, &[&root], cx);
-    let now = written(&path, cx);
-    assert_eq!(
-        now.checkouts,
-        [checkout(&root, &root, 0, &[example]), waiting.clone()],
-        "a checkout its project lists no more goes; one not listed yet waits"
-    );
-    assert!(
-        now.projects.contains(&kept.projects[0]),
-        "and so does what its project had selected"
-    );
-
-    open_page(window, &shell, Some("https://example.edu/"), cx);
-    let carried = written(&path, cx);
-    assert_eq!(carried.checkouts.last(), Some(&waiting));
-    assert_eq!(carried.checkouts[0].tabs.len(), 2);
-
-    shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&later, read_worktrees(&later), cx);
-    });
-    cx.run_until_parked();
-    assert_eq!(tabs_of(&shell, &later, cx), (titles(&[&["Later"]]), 0));
-    shell.update(cx, |shell, cx| shell.remove_project(&later, cx));
-    let left = written(&path, cx);
-    assert_eq!(left.checkouts.len(), 1);
-    assert_eq!(left.checkouts[0].checkout, root);
-    assert_eq!(left.projects.len(), 1);
 }
 
 #[gpui_kit::test]

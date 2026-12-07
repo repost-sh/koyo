@@ -75,14 +75,14 @@ pub fn clicks() -> Option<UnboundedReceiver<String>> {
     Some(hears)
 }
 
-/// The name of a notification about the chat of thread `thread`.
-pub fn chat(thread: &str) -> String {
-    format!("chat:{thread}")
+/// The name of a notification about the chat of thread `thread` on the host the app calls `host`.
+pub fn chat(host: &str, thread: &str) -> String {
+    format!("chat:{host}:{thread}")
 }
 
-/// The thread of a notification named `name`, if it's about a chat.
-pub fn chat_of(name: &str) -> Option<&str> {
-    name.strip_prefix("chat:")
+/// The host and the thread of a notification named `name`, if it's about a chat.
+pub fn chat_of(name: &str) -> Option<(&str, &str)> {
+    name.strip_prefix("chat:")?.split_once(':')
 }
 
 /// Posts a notification named `name`, if the app has a bundle and the person lets it: they're

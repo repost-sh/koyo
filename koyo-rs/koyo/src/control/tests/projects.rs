@@ -40,7 +40,7 @@ fn projects_are_added_selected_moved_and_removed(cx: &mut TestAppContext) {
         read_shell(&rig, cx, |shell, _| shell
             .workspace
             .project()
-            .map(|project| project.path.clone())),
+            .map(|project| project.id.path.clone())),
         Some(first.clone()),
         "the selected project stays selected"
     );
@@ -49,10 +49,9 @@ fn projects_are_added_selected_moved_and_removed(cx: &mut TestAppContext) {
     let listed = call(&agent, "project_list", json!({}), cx).unwrap();
     assert_eq!(listed["projects"].as_array().unwrap().len(), 1);
     assert_eq!(listed["projects"][0]["path"], json!(second));
-    assert_eq!(
-        cx.read(|cx| crate::settings::get(cx).projects.clone()),
-        vec![second]
-    );
+    let host = cx.read(|cx| crate::hosts::Hosts::global(cx).this().workspace().cloned().unwrap());
+    let kept: Vec<_> = (host.projects().unwrap().into_iter()).map(|project| project.path).collect();
+    assert_eq!(kept, vec![second], "the host's list without it");
     assert!(first.join("README.md").exists());
 }
 

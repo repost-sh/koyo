@@ -7,6 +7,7 @@ use gpui_kit::{AppContext as _, TestAppContext};
 
 use super::{file, launch, main_with, page, read_file};
 use crate::kept_file::{Stuck, WAITS};
+use crate::place::WorktreeId;
 use crate::shell::kept::Kept;
 use crate::test_support::{open_page, repo, select, shell_window, shell_with};
 
@@ -66,7 +67,7 @@ fn quitting_after_the_window_opened_again_waits_once_on_a_stuck_write(cx: &mut T
         .unwrap();
     cx.run_until_parked();
     let (window, shell) = shell_window(cx);
-    shell.update(cx, |shell, _| shell.workspace.add_project(root.clone()));
+    shell.update(cx, |shell, _| shell.workspace.add_project(WorktreeId::here(&root)));
     launch(&shell, &path, &[&root], cx);
     select(&shell, &root, cx);
     open_page(window, &shell, Some("https://example.com/"), cx);

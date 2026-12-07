@@ -54,7 +54,13 @@ const PICTURE_RUNS: usize = 21;
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("termd") {
-        return koyo_termd::main(args);
+        return match std::env::current_exe() {
+            Ok(itself) => koyo_termd::main(args, env!("CARGO_PKG_VERSION"), itself),
+            Err(error) => {
+                let _ = writeln!(std::io::stderr().lock(), "koyo-bench: {error}");
+                ExitCode::FAILURE
+            }
+        };
     }
     match cli() {
         Ok(()) => ExitCode::SUCCESS,

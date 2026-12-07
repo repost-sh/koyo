@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 pub use act::{
     DeviceActed, DeviceButton, DeviceButtonInput, DeviceKey, DeviceKeyInput, DevicePinch,
     DevicePinchInput, DeviceRotate, DeviceRotateInput, DeviceScroll, DeviceScrollInput,
-    DeviceSwipe, DeviceSwipeInput, DeviceTap, DeviceTapInput, DeviceType, DeviceTypeInput,
-    Facing, Pressed, Region, Spot, spot,
+    DeviceSwipe, DeviceSwipeInput, DeviceTap, DeviceTapInput, DeviceType, DeviceTypeInput, Facing,
+    Pressed, Region, Spot, spot,
 };
 pub use apps::{
     DeviceApp, DeviceApps, DeviceAppsOutput, DeviceDone, DeviceInstall, DeviceInstallInput,
@@ -168,7 +168,11 @@ impl Operation for DeviceOpen {
         if output.ready {
             format!("Opened {}", output.name)
         } else {
-            format!("Starting {} ({})", output.name, output.step.as_deref().unwrap_or("starting"))
+            format!(
+                "Starting {} ({})",
+                output.name,
+                output.step.as_deref().unwrap_or("starting")
+            )
         }
     }
 }
@@ -215,7 +219,9 @@ impl DeviceScreenshotInput {
     pub fn scale(&self) -> Result<u8, ControlError> {
         match self.scale.unwrap_or(1) {
             scale @ 1..=3 => Ok(scale),
-            other => Err(ControlError::invalid_input(format!("`scale` is 1, 2 or 3, not {other}."))),
+            other => Err(ControlError::invalid_input(format!(
+                "`scale` is 1, 2 or 3, not {other}."
+            ))),
         }
     }
 }
@@ -354,7 +360,9 @@ impl DeviceWaitInput {
     }
 
     pub fn timeout_ms(&self) -> u64 {
-        self.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).min(MAX_TIMEOUT_MS)
+        self.timeout_ms
+            .unwrap_or(DEFAULT_TIMEOUT_MS)
+            .min(MAX_TIMEOUT_MS)
     }
 }
 

@@ -8,6 +8,8 @@ use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use koyo_git::Worktree;
 
+use crate::place::WorktreeId;
+
 mod branch;
 mod chats;
 mod closed;
@@ -98,7 +100,8 @@ fn short(commit: &str) -> &str {
 /// A git repository the user added, by its main checkout.
 #[derive(Clone, Debug)]
 pub struct Project {
-    pub path: PathBuf,
+    /// Its main checkout, on its host.
+    pub id: WorktreeId,
     pub name: SharedString,
     /// Empty until git has been asked for them.
     pub branches: Vec<BranchUnit>,
@@ -123,10 +126,10 @@ pub fn project_name(path: &Path) -> SharedString {
 }
 
 impl Project {
-    fn new(path: PathBuf) -> Self {
+    fn new(id: WorktreeId) -> Self {
         Project {
-            name: project_name(&path),
-            path,
+            name: project_name(&id.path),
+            id,
             branches: Vec::new(),
             active_branch: 0,
             error: None,
@@ -170,11 +173,12 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// The projects at `paths`, their worktrees not yet read.
-    pub fn new(paths: &[PathBuf]) -> Self {
+    /// The projects of these main checkouts, their worktrees not yet read.
+    pub fn new(projects: impl IntoIterator<Item = WorktreeId>) -> Self {
+        let projects: Vec<Project> = projects.into_iter().map(Project::new).collect();
         Workspace {
-            projects: paths.iter().cloned().map(Project::new).collect(),
-            active_project: (!paths.is_empty()).then_some(0),
+            active_project: (!projects.is_empty()).then_some(0),
+            projects,
             closed: Vec::new(),
             turn: 0,
             entered: 0,
@@ -205,42 +209,40 @@ impl Workspace {
         project.branches.get_mut(project.active_branch)
     }
 
-    /// The project the checkout at `worktree` belongs to.
-    pub fn project_of(&self, worktree: &Path) -> Option<&Project> {
+    /// The project the checkout `worktree` belongs to.
+    pub fn project_of(&self, worktree: &WorktreeId) -> Option<&Project> {
         let (project, _) = self.unit_at(worktree)?;
         Some(&self.projects[project])
     }
 
-    /// Where the checkout at `worktree` is, as `(project, branch)`.
-    pub fn unit_at(&self, worktree: &Path) -> Option<(usize, usize)> {
+    /// Where the checkout `worktree` is, as `(project, branch)`.
+    pub fn unit_at(&self, worktree: &WorktreeId) -> Option<(usize, usize)> {
         self.projects
             .iter()
             .enumerate()
             .find_map(|(project, held)| {
-                let branch =
-                    (held.branches.iter()).position(|unit| unit.worktree.path == worktree)?;
+                let branch = (held.branches.iter()).position(|unit| unit.is_at(worktree))?;
                 Some((project, branch))
             })
     }
 
-    pub fn project_index(&self, path: &Path) -> Option<usize> {
-        self.projects
-            .iter()
-            .position(|project| project.path == path)
+    /// Where the project whose main checkout is `id` is.
+    pub fn project_index(&self, id: &WorktreeId) -> Option<usize> {
+        self.projects.iter().position(|project| project.id == *id)
     }
 
-    /// The main checkouts of the projects, in order, for the settings file.
-    pub fn paths(&self) -> Vec<PathBuf> {
-        self.projects
-            .iter()
-            .map(|project| project.path.clone())
+    /// The main checkouts of the projects on this machine, in order, for the settings file.
+    pub fn local_paths(&self) -> Vec<PathBuf> {
+        (self.projects.iter())
+            .filter_map(|project| project.id.local())
+            .map(Path::to_path_buf)
             .collect()
     }
 
-    /// Adds the project at `path` unless it is already there, and selects it.
-    pub fn add_project(&mut self, path: PathBuf) -> usize {
-        let index = self.project_index(&path).unwrap_or_else(|| {
-            self.projects.push(Project::new(path));
+    /// Adds the project whose main checkout is `id` unless it is already there, and selects it.
+    pub fn add_project(&mut self, id: WorktreeId) -> usize {
+        let index = self.project_index(&id).unwrap_or_else(|| {
+            self.projects.push(Project::new(id));
             self.projects.len() - 1
         });
         self.active_project = Some(index);
@@ -269,6 +271,7 @@ impl Workspace {
     /// is selected.
     pub fn set_worktrees(&mut self, project: usize, worktrees: Vec<Worktree>, order: &[PathBuf]) {
         let project = &mut self.projects[project];
+        let host = project.id.host;
         let selected = project.branch().map(|unit| unit.worktree.path.clone());
         let mut previous = std::mem::take(&mut project.branches);
         project.branches = worktrees
@@ -279,7 +282,7 @@ impl Workspace {
                     .position(|unit| unit.worktree.path == worktree.path)
                 {
                     Some(index) => previous.swap_remove(index).reported(worktree),
-                    None => BranchUnit::new(worktree),
+                    None => BranchUnit::new(host, worktree),
                 }
             })
             .collect();
@@ -297,7 +300,7 @@ impl Workspace {
         let project = &mut self.projects[project];
         let error = error.into();
         if project.error.as_ref() != Some(&error) {
-            log::warn!("couldn't read {}: {error}", project.path.display());
+            log::warn!("couldn't read {}: {error}", project.id.path.display());
         }
         project.error = Some(error);
     }

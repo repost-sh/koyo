@@ -1,6 +1,9 @@
 //! Catch-up end to end (`docs/terminals.md` 5.4): a client that stops reading falls behind a
 //! flood, is told it's lagging, and once it reads again gets a fresh snapshot and the stream
-//! from there on, its screen the live one.
+//! from there on, its screen the live one. And a client attached again from where it was
+//! (`docs/remote.md` 6.7): over a new connection it's sent what it missed and nothing more;
+//! on the connection it's attached through, which every view of the terminal shares, it's sent
+//! a snapshot.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -12,7 +15,7 @@ use koyo_term_control::{
 };
 use koyo_term_engine::{Engine, TextFormat};
 
-use super::{Client, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
+use super::{Client, ECHOER, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
 
 /// A client on the bare socket, which reads only when told to.
 struct Slow {
@@ -168,5 +171,77 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
             offset += output.bytes.len() as u64;
             engine.write(&output.bytes);
         }
+    }
+}
+
+/// The first output or snapshot on `index`.
+fn first_on(client: &Client, index: u32) -> Message {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match client.inbox.recv_timeout(left) {
+            Ok(Message::Output(output)) if output.index == index => {
+                return Message::Output(output);
+            }
+            Ok(Message::Snapshot(chunk)) if chunk.index == index => {
+                return Message::Snapshot(chunk);
+            }
+            Ok(_) => {}
+            Err(timeout) => panic!("nothing on {index} within {WAIT:?} ({timeout})"),
+        }
+    }
+}
+
+#[test]
+fn a_client_attached_again_after_a_drop_is_sent_what_it_missed_and_no_snapshot() {
+    let dir = test_dir("catchup-again");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let typist = connect(&dir, ClientKind::Cli);
+    let handle = typist.open("echoer", &cwd, &ECHOER, false).0.handle;
+    let typing = typist.attach_ready(&handle);
+    let first = connect(&dir, ClientKind::App);
+    let index = first.attach_ready(&handle);
+    typist.connection.input(typing, b"one\r").unwrap();
+    let (_, reached) = first.output_until(index, "got:one");
+    first.connection.close();
+    drop(first);
+
+    typist.connection.input(typing, b"two\r").unwrap();
+    typist.output_until(typing, "got:two");
+    let again = connect(&dir, ClientKind::App);
+    let (index, offset) = again.attach(&handle, Some(reached));
+    assert_eq!(offset, reached);
+    match first_on(&again, index) {
+        Message::Output(output) => {
+            assert_eq!(output.offset, reached);
+            let missed = String::from_utf8_lossy(&output.bytes);
+            assert!(missed.contains("got:two"), "{missed:?}");
+            assert!(!missed.contains("got:one"), "{missed:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_second_attach_on_the_same_connection_is_sent_a_snapshot() {
+    let dir = test_dir("catchup-shared");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let app = connect(&dir, ClientKind::App);
+    let handle = app.open("echoer", &cwd, &ECHOER, false).0.handle;
+    let index = app.attach_ready(&handle);
+    app.connection.input(index, b"one\r").unwrap();
+    let (_, reached) = app.output_until(index, "got:one");
+
+    let (shared, offset) = app.attach(&handle, Some(0));
+    assert_eq!(shared, index, "one index per terminal on a connection");
+    assert!(
+        offset >= reached,
+        "attached at {offset}, before the live end"
+    );
+    match first_on(&app, index) {
+        Message::Snapshot(chunk) => assert_eq!(chunk.offset, offset),
+        other => panic!("{other:?}"),
     }
 }

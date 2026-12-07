@@ -224,10 +224,9 @@ fn add_google_account(cx: &mut App) {
     let mut launched = false;
     if let Some((_, shell)) = crate::control::main_shell(cx) {
         shell.update(cx, |shell, cx| {
-            let worktree = shell
-                .workspace
-                .branch()
-                .map(|unit| unit.worktree.path.clone());
+            let worktree = (shell.workspace.branch())
+                .and_then(|unit| unit.local())
+                .map(std::path::Path::to_path_buf);
             if let Some(worktree) = worktree {
                 let script = ProjectScript {
                     name: "Antigravity Sign In".to_owned(),

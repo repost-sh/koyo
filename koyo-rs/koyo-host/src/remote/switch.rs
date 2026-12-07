@@ -1,0 +1,316 @@
+//! Switching remote access on and off (`docs/remote.md` 7.4): the four daemons' jobs registered
+//! with the service manager, which keeps them running, or none, the daemons then started by
+//! their clients as with no remote access. A daemon a client started is stopped before its job
+//! is registered, or the job's would find it holding the daemon's claim; a job removed stops
+//! its daemon. Either way the terminal daemon's terminals end, so a switch that would end some
+//! names them and does nothing, unless it's told it may. On a Mac, the jobs loaded over SSH
+//! with nobody at the screen are the app's to take over once it's opened there.
+
+use std::io;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use koyo_agent::client::stop_host;
+use koyo_agent::protocol::methods::{ClientKind as AgentClient, HelloParams};
+use koyo_daemon::service::{self, Manager, OwnJob, System};
+use koyo_gateway_control::update::Daemon;
+use koyo_gateway_control::{Client, GatewayDir, Status as GatewayStatus};
+use koyo_term_control::{
+    ClientKind, Connection, Hello, OwnDaemon, RequestBody, ResponseBody, Status,
+};
+
+use super::{OFF, Remote};
+use crate::blocking::Blocking;
+use crate::daemons::{All, through_hang_up};
+
+/// How long the gateway of a device removed may take to take its own job away.
+const GATEWAY_GONE: Duration = Duration::from_secs(10);
+
+/// What the gateway's command does once its gateway was removed from the pool
+/// (`docs/remote.md` 4): this host's remote access is off, so the gateway's job is taken away,
+/// from inside the job's own process, its last act, and nothing starts it again or listens. The
+/// other three daemons' jobs stay, so nothing running here ends for an act on another device;
+/// the next `koyo remote off` or `on` sees to them.
+pub fn removed(dir: &GatewayDir, _: Blocking<'_>) -> io::Result<()> {
+    OwnJob::of(&dir.daemon()).unregister(&System::of_this_user()?)
+}
+
+/// Whether remote access is on: off, or on with what the gateway says of itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    Off,
+    On(GatewayStatus),
+}
+
+/// Remote access, switched on: what the gateway says of itself, and, on Linux where only an
+/// administrator can let this user linger, the user by name: the daemons stop once they log
+/// out (`docs/remote.md` 7.4, 8.4). A Mac has no lingering.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct On {
+    pub status: GatewayStatus,
+    pub until_logout: Option<String>,
+}
+
+/// A terminal whose process runs here, which an act would end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Running {
+    pub name: String,
+    /// Where its shell is, as it last said.
+    pub cwd: PathBuf,
+}
+
+/// Why an act that may end the terminals running here wasn't done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It would end these, and wasn't told it may.
+    TerminalsRun(Vec<Running>),
+    /// Why it couldn't, a sentence.
+    Failed(String),
+}
+
+impl From<String> for Refused {
+    fn from(sentence: String) -> Refused {
+        Refused::Failed(sentence)
+    }
+}
+
+impl<M: Manager> Remote<'_, M> {
+    /// Whether remote access is on: the gateway's job is registered. A host removed from the
+    /// pool has its gateway's job taken away and is off, though the other three's stay
+    /// registered until it's turned off or on again.
+    pub(super) fn is_on(&self, may: Blocking<'_>) -> Result<bool, String> {
+        self.registered(Daemon::Gateway, may)
+    }
+
+    /// Whether remote access is on, and what the gateway says of itself when it is.
+    pub fn state(&self, may: Blocking<'_>) -> Result<State, String> {
+        if !self.is_on(may)? {
+            return Ok(State::Off);
+        }
+        let status = (self.started_gateway(may)?.status())
+            .map_err(|error| format!("Koyo's gateway didn't answer: {error}."))?;
+        Ok(State::On(status))
+    }
+
+    /// Turns remote access on, registering what of the four daemons' jobs is missing, and says
+    /// what the gateway says of itself, where it listens among it. On Linux it makes sure this
+    /// user lingers, so the daemons run once they log out, and says whether they do: where only
+    /// an administrator can let them, remote access is on all the same, for as long as the user
+    /// is logged in (`docs/remote.md` 8.4). Refused while terminals run that it would end,
+    /// unless `end_terminals`.
+    pub fn switch_on(&self, end_terminals: bool, may: Blocking<'_>) -> Result<On, Refused> {
+        let mut unregistered = Vec::new();
+        for daemon in All::ALL {
+            if !self.registered(daemon, may)? {
+                unregistered.push(daemon);
+            }
+        }
+        if unregistered.contains(&Daemon::Terminals) {
+            self.terminals_may_end(end_terminals, may)?;
+        }
+        #[cfg(target_os = "linux")]
+        let until_logout = service::linger(self.manager).map_err(|error| {
+            format!("Koyo can't tell whether it keeps running here after you log out: {error}.")
+        })?;
+        #[cfg(target_os = "macos")]
+        let until_logout = None;
+        through_hang_up(|| self.keep(&unregistered, may))?;
+        let status = (self.started_gateway(may)?.status())
+            .map_err(|error| format!("Koyo's gateway didn't answer: {error}."))?;
+        Ok(On {
+            status,
+            until_logout,
+        })
+    }
+
+    /// Turns remote access off: each daemon's job is removed, which stops the daemon. Refused
+    /// while terminals run, unless `end_terminals`.
+    pub fn switch_off(&self, end_terminals: bool, may: Blocking<'_>) -> Result<(), Refused> {
+        if self.registered(Daemon::Terminals, may)? {
+            self.terminals_may_end(end_terminals, may)?;
+        }
+        let all: Vec<Daemon> = All::ALL.into_iter().rev().collect();
+        Ok(through_hang_up(|| self.unregister(&all))?)
+    }
+
+    /// Keeps a Mac to one set of jobs, the app's at the screen (`docs/remote.md` 7.4): the
+    /// four daemons' jobs loaded over SSH with nobody at the screen move to the screen's
+    /// login, where they read the Keychain. Their daemons restart; the terminal daemon's
+    /// terminals end with it, so it's refused while some run, unless `end_terminals`. Whether
+    /// any moved.
+    #[cfg(target_os = "macos")]
+    pub fn take_over(&self, end_terminals: bool, may: Blocking<'_>) -> Result<bool, Refused> {
+        let jobs = (All::ALL.into_iter())
+            .map(|daemon| (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error)))
+            .collect::<Result<Vec<_>, String>>()?;
+        let loaded = |error: io::Error| {
+            format!("Koyo can't tell how its daemons' jobs were loaded: {error}.")
+        };
+        let over_ssh = service::loaded_over_ssh(&jobs, self.manager).map_err(loaded)?;
+        if over_ssh.is_empty() {
+            return Ok(false);
+        }
+        let terminal = service::label(self.daemons.dir(Daemon::Terminals));
+        if over_ssh.iter().any(|job| job.label() == terminal) {
+            self.terminals_may_end(end_terminals, may)?;
+        }
+        service::take_over(&jobs, self.manager).map_err(|error| {
+            format!("The service manager failed to move Koyo's daemons' jobs: {error}.")
+        })?;
+        Ok(true)
+    }
+
+    /// Turns remote access off once this device was removed from the pool, whose gateway takes
+    /// its own job away as it ends (`koyo gateway`): the other three daemons' jobs are removed,
+    /// and the gateway's is waited for.
+    pub(super) fn off_once_removed(&self, may: Blocking<'_>) -> Result<(), String> {
+        let others = [Daemon::Workspace, Daemon::Chats, Daemon::Terminals];
+        through_hang_up(|| self.unregister(&others))?;
+        let until = Instant::now() + GATEWAY_GONE;
+        while self.registered(Daemon::Gateway, may)? {
+            if Instant::now() >= until {
+                return Err(format!(
+                    "Koyo's gateway didn't take its job away; see {}.",
+                    self.daemons.gateway_dir().log().display()
+                ));
+            }
+            std::thread::park_timeout(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+
+    /// Removes the jobs of `which`, which stops their daemons.
+    fn unregister(&self, which: &[Daemon]) -> Result<(), String> {
+        for daemon in which.iter().copied() {
+            service::unregister(self.daemons.dir(daemon), self.manager)
+                .map_err(|error| cant(daemon, &error))?;
+        }
+        Ok(())
+    }
+
+    /// Has the manager keep the four daemons: each of `unregistered` stopped if a client
+    /// started it and its job registered, then all four started, once each listens.
+    fn keep(&self, unregistered: &[Daemon], may: Blocking<'_>) -> Result<(), String> {
+        for daemon in unregistered.iter().copied() {
+            self.stop(daemon, may)?;
+            let job = (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error))?;
+            job.register(self.manager)
+                .map_err(|error| cant(daemon, &error))?;
+        }
+        for daemon in All::ALL {
+            (service::start(self.daemons.dir(daemon), self.manager))
+                .map_err(|error| cant(daemon, &error))?;
+        }
+        Ok(())
+    }
+
+    /// A connection to the gateway when remote access is on; else the sentence that says it's
+    /// off.
+    pub(super) fn gateway_client(&self, may: Blocking<'_>) -> Result<Client, String> {
+        if self.is_on(may)? {
+            self.started_gateway(may)
+        } else {
+            Err(OFF.to_owned())
+        }
+    }
+
+    /// A connection to the gateway, whose job is registered: the manager starts it when it
+    /// isn't running, as after a restart of a Mac with nobody at its screen.
+    fn started_gateway(&self, _: Blocking<'_>) -> Result<Client, String> {
+        let unanswered =
+            |error: &dyn std::fmt::Display| format!("Koyo's gateway didn't answer: {error}.");
+        service::start(self.daemons.dir(Daemon::Gateway), self.manager)
+            .map_err(|error| unanswered(&error))?;
+        Client::connect(&self.daemons.gateway_dir()).map_err(|error| unanswered(&error))
+    }
+
+    /// Nothing, when the act ends no terminal or `end_terminals` lets it; else the terminals
+    /// it would end.
+    pub(super) fn terminals_may_end(
+        &self,
+        end_terminals: bool,
+        may: Blocking<'_>,
+    ) -> Result<(), Refused> {
+        if end_terminals {
+            return Ok(());
+        }
+        let running = self.running_terminals(may)?;
+        if running.is_empty() {
+            Ok(())
+        } else {
+            Err(Refused::TerminalsRun(running))
+        }
+    }
+
+    /// The terminals whose process runs, of the terminal daemon if it's running.
+    pub fn running_terminals(&self, _: Blocking<'_>) -> Result<Vec<Running>, String> {
+        let unread = |error: &dyn std::fmt::Display| {
+            format!("Koyo can't tell which terminals are running here: {error}.")
+        };
+        let stream = match koyo_daemon::connect(&self.daemons.terminals().socket()) {
+            Ok(stream) => stream,
+            Err(error) if koyo_daemon::not_running(&error) => return Ok(Vec::new()),
+            Err(error) => return Err(unread(&error)),
+        };
+        let (tx, _inbox) = koyo_term_control::client::inbox();
+        let (connection, _) =
+            Connection::over(stream, &self.terminal_hello(), tx).map_err(|error| unread(&error))?;
+        let listed = connection.request(RequestBody::ListTerminals {
+            worktree: None,
+            status: None,
+        });
+        match listed {
+            Ok(ResponseBody::Terminals { terminals }) => Ok((terminals.into_iter())
+                .map(|terminal| terminal.record)
+                .filter(|record| record.status != Status::Exited)
+                .map(|record| Running {
+                    name: record.name,
+                    cwd: record.cwd,
+                })
+                .collect()),
+            Ok(_) => Err(unread(&"it answered something else")),
+            Err(error) => Err(unread(&error)),
+        }
+    }
+
+    /// Whether `daemon`'s job is registered.
+    fn registered(&self, daemon: Daemon, _: Blocking<'_>) -> Result<bool, String> {
+        (service::registered(self.daemons.dir(daemon), self.manager))
+            .map_err(|error| cant(daemon, &error))
+    }
+
+    /// Stops `daemon` if a client started it, as it's stopped for another build's to start.
+    fn stop(&self, daemon: Daemon, _: Blocking<'_>) -> Result<(), String> {
+        let stopped = match daemon {
+            Daemon::Terminals => OwnDaemon::stop(&self.daemons.terminals(), &self.terminal_hello())
+                .map_err(|error| error.to_string()),
+            Daemon::Chats => {
+                let hello = HelloParams::new(AgentClient::Cli, self.release);
+                stop_host(self.daemons.agent_host().dir(), &hello)
+                    .map_err(|error| error.to_string())
+            }
+            Daemon::Workspace => koyo_daemon::stop(self.daemons.workspace().dir(), |_| false)
+                .map_err(|error| error.to_string()),
+            Daemon::Gateway => {
+                let gateway = self.daemons.gateway_dir();
+                koyo_daemon::stop(&gateway.daemon(), |_| {
+                    Client::connect(&gateway).and_then(Client::stop).is_ok()
+                })
+                .map_err(|error| error.to_string())
+            }
+        };
+        stopped.map_err(|error| format!("Koyo can't stop {}: {error}.", All::name(daemon)))
+    }
+
+    fn terminal_hello(&self) -> Hello {
+        Hello::new(ClientKind::Cli, "koyo remote", self.release)
+    }
+}
+
+/// Why the service manager couldn't do what was asked of `daemon`.
+fn cant(daemon: Daemon, error: &io::Error) -> String {
+    format!(
+        "The service manager failed with {}'s job: {error}.",
+        All::name(daemon)
+    )
+}

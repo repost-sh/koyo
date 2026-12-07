@@ -102,6 +102,22 @@ fn opening_from_a_linked_worktree_finds_the_main_checkout() {
 }
 
 #[test]
+fn the_metadata_folders_are_the_git_folder_and_each_linked_worktrees() {
+    let fixture = Fixture::new();
+    let git_dir = fixture.repo.path().join(".git");
+    assert_eq!(fixture.repo.metadata_dirs().unwrap(), vec![git_dir.clone()]);
+    fixture.create("Payouts", new_branch("me")).unwrap();
+    assert_eq!(
+        fixture.repo.metadata_dirs().unwrap(),
+        vec![
+            git_dir.clone(),
+            git_dir.join("worktrees"),
+            git_dir.join("worktrees").join("payouts"),
+        ]
+    );
+}
+
+#[test]
 fn opening_a_folder_outside_any_repository_is_refused() {
     let error = Repo::open(Path::new("/")).unwrap_err();
     assert_eq!(error.message, "/ is not in a git repository.");

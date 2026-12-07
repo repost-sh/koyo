@@ -31,8 +31,8 @@ pub use act::{
 };
 pub use duplicate::{BrowserDuplicate, BrowserDuplicateInput};
 pub use heard::{
-    BrowserConsole, BrowserConsoleOutput, BrowserHeardInput, BrowserNetwork,
-    BrowserNetworkOutput, ConsoleLevel, ConsoleMessage, KEPT, NetworkRequest,
+    BrowserConsole, BrowserConsoleOutput, BrowserHeardInput, BrowserNetwork, BrowserNetworkOutput,
+    ConsoleLevel, ConsoleMessage, KEPT, NetworkRequest,
 };
 pub use upload::{BrowserUpload, BrowserUploadInput};
 pub use viewport::{
@@ -135,9 +135,7 @@ pub struct PageOwner {
 }
 
 /// Where a browser page is.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PagePlace {
     /// A worktree's tab.
@@ -150,9 +148,7 @@ pub enum PagePlace {
 }
 
 /// Whether the person let the caller use one of their own pages.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Consent {
     /// Not, or no longer.

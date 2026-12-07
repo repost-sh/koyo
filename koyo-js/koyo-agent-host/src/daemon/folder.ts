@@ -1,18 +1,23 @@
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { SOCKET_PATH_MAX, socketAddress } from "../socket";
 import { type Lock, takeLock } from "./lock";
 
 export interface Folder {
+  /** The host's folder: `agents` in Koyo's data folder. */
   readonly root: string;
+  /** Koyo's data folder, which the host's own `koyo` serves. */
+  readonly data: string;
   readonly socket: string;
   readonly lock: string;
   readonly log: string;
   readonly database: string;
   readonly attachments: string;
-  /** The app's drafts, which name attachments no message does yet. */
-  readonly drafts: string;
+  /** The attachments on their way in, a file each until its last piece names it. */
+  readonly uploads: string;
+  /** What the machine runs, which only someone on it writes (`machine.reload`). */
+  readonly machine: string;
   /** The files a provider's own CLI is started with as a chat, one folder each. */
   readonly cli: string;
 }
@@ -20,12 +25,14 @@ export interface Folder {
 export function folder(root: string): Folder {
   return {
     root,
+    data: dirname(root),
     socket: join(root, "host.sock"),
     lock: join(root, "host.lock"),
     log: join(root, "host.log"),
     database: join(root, "chats.sqlite"),
     attachments: join(root, "attachments"),
-    drafts: join(root, "chat-drafts.json"),
+    uploads: join(root, "uploads"),
+    machine: join(root, "machine.json"),
     cli: join(root, "cli"),
   };
 }

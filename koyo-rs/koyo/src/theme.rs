@@ -20,6 +20,7 @@ pub mod hover;
 pub mod into_focus;
 #[cfg(target_os = "macos")]
 mod system_accent;
+pub mod terminal;
 mod text;
 #[cfg(feature = "visual-check")]
 pub mod visual;

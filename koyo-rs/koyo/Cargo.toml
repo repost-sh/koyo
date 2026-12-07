@@ -1,23 +1,33 @@
 [package]
 name = "koyo"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# What the app shares with a headless host (docs/remote.md 7.1): the right to block, the log, the
+# daemons and how each is started, and the commands it runs from its own executable with no
+# window (`koyo termd`, `koyo mcp`, `koyo cli-chat`, `koyo workspace`, `koyo gateway`).
+koyo-host = { path = "../koyo-host" }
 # The chats: the agent host's protocol and client (`docs/chat.md` 5.1).
 koyo-agent = { path = "../koyo-agent" }
 # Claude accounts (`docs/claude-accounts.md`): the login switched, usage read, auto-switch.
 koyo-accounts = { path = "../koyo-accounts" }
 # A daemon's socket, reached however deep its folder is, as the visual checks stand in for one.
 koyo-daemon = { path = "../koyo-daemon" }
+# A member of the pool by its key, as a worktree on another host names it (docs/remote.md 4, 6.1).
+koyo-gateway-control = { path = "../koyo-gateway-control" }
 # App control: the operations agents and scripts drive the window with, the control socket and
 # `koyo app`, the CLI the app runs from its own executable.
 koyo-app-control = { path = "../koyo-app-control" }
 koyo-git = { path = "../koyo-git" }
-# Terminals: the view and its client, the protocol's types, the engine's colours, and the
-# daemon itself, which the app runs from its own executable as `koyo termd`.
+# Each host's projects and worktrees, through its workspace service; this machine's is the app's
+# own, whose store the app hands what it kept of the host's settings before the service did.
+koyo-workspace-control = { path = "../koyo-workspace-control" }
+koyo-workspaced = { path = "../koyo-workspaced" }
+# Terminals: the view and its client, the protocol's types, the engine's colours, the daemon's
+# own reading of a terminal's output, and the MCP server the app serves over HTTP.
 koyo-term = { path = "../koyo-term" }
 koyo-term-control = { path = "../koyo-term-control" }
 koyo-term-engine = { path = "../koyo-term-engine" }
@@ -108,8 +118,8 @@ markdown = "1"
 dirs = "6"
 # The process on the other end of the agent desktop's socket, whose frames alone are taken.
 libc = "0.2"
-# The log: the facade GPUI and gix already log through, and the clock its lines are stamped
-# with, both already built for GPUI.
+# The facade GPUI and gix already log through, which koyo-host's log writes out, and the clock
+# times are read with, both already built for GPUI.
 log = { version = "0.4", features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
@@ -130,6 +140,10 @@ gpui-kit = { workspace = true, features = ["test-support"] }
 koyo-accounts = { path = "../koyo-accounts", features = ["testing"] }
 # The keyboard's fake `AppKit`, for the tests of what's GPUI's of the keyboard.
 koyo-seam = { path = "../koyo-seam", features = ["testing"] }
+# The tests' own terminal daemon, which a host's terminals are reached at.
+koyo-term-session = { path = "../koyo-term-session", features = ["test-host"] }
+# The workspace service served in the test's own process, in place of the daemon.
+koyo-workspaced = { path = "../koyo-workspaced", features = ["testing"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Browser pages (browser/native/): the browser host as a library, run in the app's own process.
@@ -339,7 +353,7 @@ inspector = ["gpui-kit/inspector"]
 # foreground work, which the probe's `fps` reads the frames each window presented from.
 profiler = ["gpui-kit/profiler"]
 # `--visual-check`: draws the Files panel in the real shell off screen and saves PNGs.
-visual-check = ["gpui-kit/test-support"]
+visual-check = ["gpui-kit/test-support", "koyo-workspaced/testing"]
 
 [lints]
 workspace = true

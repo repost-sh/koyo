@@ -50,13 +50,6 @@ pub fn route(body: RequestBody, reply: impl Fn() -> Reply) -> Route {
                 signal,
             },
         ),
-        RequestBody::Paste { handle, text } => (
-            handle,
-            Cmd::Paste {
-                reply: reply(),
-                text,
-            },
-        ),
         RequestBody::Claim {
             handle,
             takeover,
@@ -99,6 +92,9 @@ pub fn route(body: RequestBody, reply: impl Fn() -> Reply) -> Route {
         | RequestBody::Rename { .. }
         | RequestBody::Close { .. }
         | RequestBody::Theme(_)
+        | RequestBody::ReadLog { .. }
+        | RequestBody::ReadScreenshot { .. }
+        | RequestBody::Diagnostics { .. }
         | RequestBody::Shutdown) => return Route::Daemon(body),
     };
     Route::Session(handle, cmd)

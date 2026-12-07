@@ -144,7 +144,11 @@ mod tests {
         tracker.output(start, &[]);
         assert_eq!(tracker.next_change(at(start, 10)), Some(at(start, 1500)));
         let _ = status(&mut tracker, at(start, 1500));
-        assert_eq!(tracker.next_change(at(start, 1500)), None, "idle, and nothing more to come");
+        assert_eq!(
+            tracker.next_change(at(start, 1500)),
+            None,
+            "idle, and nothing more to come"
+        );
         tracker.bell(at(start, 1600));
         assert_eq!(tracker.next_change(at(start, 1700)), Some(at(start, 3600)));
         assert_eq!(

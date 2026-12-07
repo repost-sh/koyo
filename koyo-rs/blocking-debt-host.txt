@@ -1,0 +1,9 @@
+# The files of koyo-host's shipped build (the library the app and a headless host share, whose
+# code runs on the app's main thread as the app calls it) that still read files, probe paths,
+# start or wait on processes, or wait on an executor or a park where no `Blocking` is in scope
+# (a function that takes one, or the closure koyo-host/src/blocking.rs's thread or at_launch, or
+# what koyo/src/blocking.rs builds on them, lends one to), one `path count` line each, as
+# koyo-rs/blocking-debt.txt is the app's. It only shrinks, as that list does: koyo-hygiene fails
+# on a call the list doesn't allow, and on a line the last commit's list lacks or allows less,
+# but for a file git finds renamed, which keeps its line by its new path;
+# `script/cargo run -q -p koyo-hygiene -- --prune` lowers a line once its file makes fewer.

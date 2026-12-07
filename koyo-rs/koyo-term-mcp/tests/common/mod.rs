@@ -18,8 +18,8 @@ use koyo_app_control::frame::{Call, ClientFrame, MAX_CLIENT_FRAME, MAX_SERVER_FR
 use koyo_app_control::transport::{Connection, FrameWriter, Listener};
 use koyo_app_control::{ControlError, Endpoint, Hello, Scope as AppScope, Topic};
 use koyo_term_control::catalog::Scope;
-use koyo_term_control::{DaemonCommand, TermDir};
-use koyo_term_mcp::{Config, Launcher, Server, serve, socket_backend};
+use koyo_term_control::{DaemonCommand, OwnDaemon, TermDir};
+use koyo_term_mcp::{AppSide, Config, Launcher, Reach, Server, serve, socket_backend};
 use parking_lot::Mutex;
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ClientRequest,
@@ -60,22 +60,28 @@ pub fn endpoint(dir: &Path) -> Endpoint {
 /// The server's terminal side, on a daemon folder in `dir` and a daemon that can't start,
 /// so a test that reached for the terminals would fail rather than start one.
 pub fn config(dir: &Path) -> Config {
+    let command = DaemonCommand::binary(dir.join("no-daemon"));
     Config {
-        dir: TermDir::at(dir.join("term")),
-        daemon: DaemonCommand {
-            program: dir.join("no-daemon"),
-            args: Vec::new(),
-        },
+        daemon: Reach::Own(OwnDaemon::new(TermDir::at(dir.join("term")), command)),
         grants: Scope::AGENT.to_vec(),
         cwd: None,
         session: None,
         client: None,
+        release: "0",
+    }
+}
+
+/// The app at `endpoint`, with `launcher` answering `app_launch`.
+pub fn app(endpoint: &Endpoint, launcher: Option<Launcher>) -> AppSide {
+    AppSide {
+        connect: socket_backend(Ok(endpoint.clone())),
+        launcher,
     }
 }
 
 /// The stdio relay's server on `endpoint`, with `launcher` answering `app_launch`.
 pub fn relay(dir: &Path, endpoint: &Endpoint, launcher: Option<Launcher>) -> Server {
-    Server::new(config(dir), &socket_backend(Ok(endpoint.clone())), launcher)
+    Server::new(config(dir), Some(app(endpoint, launcher)))
 }
 
 /// How the fake app answers a call.

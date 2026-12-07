@@ -1,0 +1,56 @@
+[package]
+name = "koyo-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What Koyo runs without its window, which the app and a headless host share (docs/remote.md 7.1): the right to block, the log, the daemons and how each is started, the commands they run as, and a CLI chat's own."
+
+# The headless host's program: the commands the app runs from its own executable, with no app.
+# A Linux artifact installs it as `koyo`; its name here is its own, as the app's bin is `koyo` in
+# the same target folder.
+[[bin]]
+name = "koyo-host"
+path = "src/main.rs"
+
+[dependencies]
+# The log: the facade GPUI and gix already log through, the clock its lines are stamped with, and
+# where the platform keeps logs; all versions the app already builds.
+log = { version = "0.4", features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs = "6"
+# The daemons, run as this program's commands: the terminal daemon, its MCP relay, the workspace
+# service and the gateway; and what each keeps in its folder, and is started and kept with.
+koyo-daemon = { path = "../koyo-daemon" }
+koyo-termd = { path = "../koyo-termd" }
+koyo-term-mcp = { path = "../koyo-term-mcp" }
+koyo-term-control = { path = "../koyo-term-control" }
+koyo-workspaced = { path = "../koyo-workspaced" }
+koyo-workspace-control = { path = "../koyo-workspace-control" }
+koyo-gateway = { path = "../koyo-gateway" }
+koyo-gateway-control = { path = "../koyo-gateway-control" }
+# The agent host's client, which a CLI chat asks what to start and tells what its CLI did.
+koyo-agent = { path = "../koyo-agent" }
+serde_json = "1"
+# A switch of remote access holds off the hang-up of the terminal it ends (`koyo remote`);
+# the version the daemons already build.
+libc = "0.2"
+# The QR code a code to join the pool is drawn as, for a phone to scan (`docs/remote.md` 10.1):
+# MIT or Apache-2.0, and with its default features off it depends on nothing.
+qrcode = { version = "0.15", default-features = false }
+# A Linux host's update checks the artifact's SHA-256 (`koyo update`), and the enrolment script
+# travels to a host in base64 (`enrol`): the versions the daemons and the agent client build.
+sha2 = "0.10"
+base64 = "0.22"
+
+[dev-dependencies]
+# The fake service manager the tests keep the daemons' jobs with.
+koyo-daemon = { path = "../koyo-daemon", features = ["testing"] }
+# Which side is behind, as the phone says of a service of another protocol.
+koyo-frame = { path = "../koyo-frame" }
+# The phone's core, which the phone tests join a host with and work its projects and chats
+# through.
+koyo-phone = { path = "../koyo-phone" }
+
+[lints]
+workspace = true

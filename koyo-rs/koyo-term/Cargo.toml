@@ -6,9 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Reaching the daemon's socket however deep its folder is.
-koyo-daemon = { path = "../koyo-daemon" }
+# Which side is behind when a daemon speaks another protocol.
+koyo-frame = { path = "../koyo-frame" }
+# The app's own daemon, which its own terminals hold.
 koyo-term-control = { path = "../koyo-term-control" }
+# The client of the daemon and the VT thread, which draw nothing.
+koyo-term-session = { path = "../koyo-term-session" }
 percent-encoding = "2.3"
 koyo-term-engine = { path = "../koyo-term-engine" }
 # The VT thread selects over the daemon's stream, the view's commands and its frame timer.
@@ -26,6 +29,10 @@ tempfile = "3"
 [dev-dependencies]
 # Headless windows for testing the view.
 gpui-kit = { workspace = true, features = ["test-support"] }
+# A daemon's socket in a folder, which the own terminals' tests reach as a host's client does.
+koyo-daemon = { path = "../koyo-daemon" }
+# The tests' own daemon, which the views' tests reach.
+koyo-term-session = { path = "../koyo-term-session", features = ["test-host"] }
 
 [lints]
 workspace = true

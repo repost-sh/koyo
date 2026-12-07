@@ -9,10 +9,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use koyo_term_control::message::decode_cbor;
 use koyo_term_control::{
-    Actor, ActorKind, ClientInfo, ClientKind, DAEMON_VERSION, Decoder, ErrorCode, Event, EventKind,
-    Handle, Hello, Message, Outcome, PROTOCOL, ProtocolError, Response, ResponseBody,
-    SNAPSHOT_FORMAT, Welcome,
+    Actor, ActorKind, ClientInfo, ClientKind, DAEMON_VERSION, Decoder, Event, EventKind, FrameKind,
+    HANDSHAKE_LIMIT, Handle, Hello, HelloHead, Message, Outcome, PROTOCOL, ProtocolError, Response,
+    ResponseBody, Speaks, Theme, Welcome,
 };
 use parking_lot::Mutex;
 
@@ -28,6 +29,9 @@ pub struct Client {
     pub capabilities: Vec<String>,
     pub outbound: Arc<Outbound>,
     attachments: Mutex<Attachments>,
+    /// The client's theme, once it said one: the terminals it leads or opens tell it their
+    /// programs.
+    theme: Mutex<Option<Theme>>,
 }
 
 #[derive(Default)]
@@ -97,6 +101,14 @@ impl Client {
         self.attachments.lock().by_handle.keys().cloned().collect()
     }
 
+    pub fn theme(&self) -> Option<Theme> {
+        *self.theme.lock()
+    }
+
+    pub fn set_theme(&self, theme: Theme) {
+        *self.theme.lock() = Some(theme);
+    }
+
     /// Whether this client runs an engine that answers the terminal's queries itself.
     pub fn answers_queries(&self) -> bool {
         self.capabilities
@@ -115,10 +127,9 @@ pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
         }
     };
     log::info!(
-        "client {id} is {} ({} {} pid {})",
+        "client {id} is {} ({} pid {})",
         client.actor.id,
         client.info.name,
-        client.info.version,
         client.info.pid
     );
     daemon.add_client(Arc::clone(&client));
@@ -140,6 +151,7 @@ pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
                 Ok(Some(frame)) => match Message::decode(frame) {
                     Ok(Message::Request(request)) => daemon.request(&client, request),
                     Ok(Message::Input(input)) => daemon.input(&client, input),
+                    Ok(Message::Paste(paste)) => daemon.paste(&client, paste),
                     Ok(other) => log::warn!(
                         "client {id} sent a {:?} frame, which only the daemon sends",
                         other.kind()
@@ -166,25 +178,30 @@ pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
     log::info!("client {id} left");
 }
 
-/// Reads the `Hello`, answers `Welcome`, and makes the client.
+/// Reads the `Hello`, answers `Welcome`, and makes the client. A hello in another protocol
+/// is refused, saying what the daemon speaks, read from the part of it every protocol keeps.
 fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Result<Arc<Client>> {
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let hello = read_hello(stream)?;
+    stream.set_read_timeout(Some(HANDSHAKE_LIMIT))?;
+    let payload = read_hello(stream)?;
     stream.set_read_timeout(None)?;
     let writer = stream.try_clone()?;
     let outbound = Outbound::start(writer, &id.to_string())?;
-    if hello.protocol != PROTOCOL {
-        let error = ProtocolError::new(
-            ErrorCode::DaemonVersionMismatch,
-            format!(
-                "this daemon speaks protocol {PROTOCOL}, the client protocol {}",
-                hello.protocol
-            ),
+    let head: HelloHead = decode_cbor(FrameKind::Hello, &payload).map_err(io::Error::other)?;
+    let speaks = head.speaks();
+    if speaks.protocol != PROTOCOL {
+        log::info!(
+            "connection {id} speaks protocol {}, of Koyo {}",
+            speaks.protocol,
+            speaks.release
         );
+        let ours = Speaks {
+            protocol: PROTOCOL,
+            release: daemon.host.release.to_owned(),
+        };
         let mut out = Vec::new();
         if Message::Response(Response {
             req: 0,
-            outcome: Outcome::Err(error),
+            outcome: Outcome::Err(ProtocolError::speaks_other(ours, speaks.protocol)),
         })
         .encode(&mut out)
         .is_ok()
@@ -194,9 +211,11 @@ fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Resu
         outbound.close_after(std::time::Instant::now() + Duration::from_secs(1));
         return Err(io::Error::other(format!(
             "client speaks protocol {}",
-            hello.protocol
+            speaks.protocol
         )));
     }
+    let hello: Hello = decode_cbor(FrameKind::Hello, &payload).map_err(io::Error::other)?;
+    log::info!("connection {id} is of Koyo {}", hello.client.version);
     let actor = actor_for(&hello.client, id);
     let client = Arc::new(Client {
         id,
@@ -206,12 +225,12 @@ fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Resu
         capabilities: hello.capabilities,
         outbound,
         attachments: Mutex::default(),
+        theme: Mutex::default(),
     });
     client.send(&Message::Welcome(Welcome {
         protocol: PROTOCOL,
+        release: daemon.host.release.to_owned(),
         daemon_version: DAEMON_VERSION.to_string(),
-        engine_commit: koyo_term_engine::GHOSTTY_COMMIT.to_owned(),
-        snapshot_format: SNAPSHOT_FORMAT,
         client_id: id,
         actor,
         features: daemon.features(),
@@ -219,7 +238,8 @@ fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Resu
     Ok(client)
 }
 
-fn read_hello(stream: &mut UnixStream) -> io::Result<Hello> {
+/// The payload of the client's first frame, which must be a hello.
+fn read_hello(stream: &mut UnixStream) -> io::Result<Bytes> {
     let mut decoder = Decoder::new();
     let mut buf = [0u8; 4096];
     loop {
@@ -232,11 +252,10 @@ fn read_hello(stream: &mut UnixStream) -> io::Result<Hello> {
         }
         decoder.feed(&buf[..n]);
         if let Some(frame) = decoder.next_frame().map_err(io::Error::other)? {
-            return match Message::decode(frame).map_err(io::Error::other)? {
-                Message::Hello(hello) => Ok(hello),
+            return match frame.kind {
+                FrameKind::Hello => Ok(frame.payload),
                 other => Err(io::Error::other(format!(
-                    "first frame was a {:?}, not a hello",
-                    other.kind()
+                    "first frame was a {other:?}, not a hello"
                 ))),
             };
         }

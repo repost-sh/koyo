@@ -1,0 +1,156 @@
+//! A host's chats through the phone (`docs/chat.md` 5): a thread made, opened and followed
+//! row by row as the agent answers, a message sent with a file larger than two of the pieces it
+//! goes up in (`docs/remote.md` 6.4), and a chat closed on one phone told to another that has it
+//! open (D13).
+
+use std::path::{Path, PathBuf};
+
+use koyo_agent::protocol::model::{ItemBody, UserMessage};
+use koyo_agent::protocol::wire::ATTACHMENT_PIECE_BYTES;
+use koyo_phone::{Answer, FileToSend, Request, ThreadView, Update};
+
+use super::{TestPhone, started};
+
+/// A file of `len` bytes, each byte its offset's remainder by 251.
+fn file_of(path: &Path, len: usize) {
+    let bytes: Vec<u8> = (0..len).map(|at| (at % 251) as u8).collect();
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// The file the host keeps called `file`, somewhere under `root`.
+fn kept(root: &Path, file: &str) -> Option<PathBuf> {
+    let mut folders = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).ok()?.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.file_name().is_some_and(|name| name == file) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// The person's message in `thread`, once it's there.
+fn said(thread: &ThreadView) -> Option<&UserMessage> {
+    thread.items.iter().find_map(|item| match &item.body {
+        ItemBody::UserMessage(message) => Some(message),
+        _ => None,
+    })
+}
+
+/// The agent's answer in `thread`, once it's there.
+fn answered(thread: &ThreadView) -> Option<&str> {
+    thread.items.iter().find_map(|item| match &item.body {
+        ItemBody::AssistantText(text) => Some(text.text.as_str()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let made = phone
+        .phone()
+        .request(Request::CreateThread { host, cwd })
+        .unwrap();
+    let Answer::Thread(thread) = made else {
+        panic!("a new thread was answered {made:?}");
+    };
+    assert_eq!(thread.provider, "fake");
+    let opened = phone
+        .phone()
+        .request(Request::OpenThread {
+            host,
+            thread: thread.id.clone(),
+        })
+        .unwrap();
+    let Answer::Opened(view) = opened else {
+        panic!("opening the thread was answered {opened:?}");
+    };
+    assert!(view.items.is_empty() && view.rows.is_empty());
+
+    let big = phone.root.join("big.bin");
+    let len = 9 << 20;
+    assert!(len > 2 * ATTACHMENT_PIECE_BYTES);
+    file_of(&big, len);
+    let send = Request::Send {
+        host,
+        thread: thread.id.clone(),
+        text: "Is it on?".to_owned(),
+        files: vec![FileToSend {
+            path: big.clone(),
+            name: "big.bin".to_owned(),
+            mime: "application/octet-stream".to_owned(),
+        }],
+    };
+    assert_eq!(phone.phone().request(send).unwrap(), Answer::Done);
+    let view = phone.until("the agent's whole answer, in rows", |update| match update {
+        Update::Thread { thread: view, .. }
+            if answered(view) == Some("You said: Is it on?") && !view.rows.is_empty() =>
+        {
+            Some(view.clone())
+        }
+        _ => None,
+    });
+    let message = said(&view).unwrap();
+    assert_eq!(message.text, "Is it on?");
+    let [attachment] = &message.attachments[..] else {
+        panic!("the message came with {:?}", message.attachments);
+    };
+    assert_eq!(attachment.name, "big.bin");
+    let on_host = kept(&alpha.data(), &attachment.file)
+        .unwrap_or_else(|| panic!("the host keeps no {}", attachment.file));
+    assert_eq!(std::fs::read(on_host).unwrap(), std::fs::read(big).unwrap());
+}
+
+#[test]
+fn a_chat_closed_on_one_phone_says_so_to_another_that_has_it_open() {
+    let alpha = started("alpha");
+    let first = TestPhone::new();
+    first.join(&alpha);
+    let second = TestPhone::new();
+    second.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let made = first
+        .phone()
+        .request(Request::CreateThread { host, cwd })
+        .unwrap();
+    let Answer::Thread(thread) = made else {
+        panic!("a new thread was answered {made:?}");
+    };
+    for phone in [&first, &second] {
+        let open = Request::OpenThread {
+            host,
+            thread: thread.id.clone(),
+        };
+        let Answer::Opened(view) = phone.phone().request(open).unwrap() else {
+            panic!("opening the thread was answered otherwise");
+        };
+        assert!(view.thread.tab_open);
+    }
+
+    let close = Request::CloseThread {
+        host,
+        thread: thread.id.clone(),
+    };
+    assert_eq!(first.phone().request(close).unwrap(), Answer::Done);
+    second.until(
+        "the second phone told the chat closed",
+        |update| match update {
+            Update::Thread { thread: view, .. }
+                if view.id == thread.id && !view.thread.tab_open =>
+            {
+                Some(())
+            }
+            _ => None,
+        },
+    );
+}

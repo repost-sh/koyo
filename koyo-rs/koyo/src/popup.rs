@@ -16,6 +16,8 @@
 //!   it's a task of its own.
 //! - Unless it's a kept dialog, it goes once neither it nor the window it belongs to is the one in
 //!   front: the person went to another window, another app or another Space.
+//! - A held dialog, one whose view holds what the person would lose, goes only as its view
+//!   closes it: a press in the window behind leaves it.
 //! - Its edge is worked out again once its first frames are in, and a panel can fit what it holds
 //!   as that changes, keeping the corner it opened from ([`fit`]).
 //! - It's drawn again as the settings change, as the shell is: it's in the theme's colours.
@@ -85,13 +87,24 @@ pub struct Opening {
     pub kind: Kind,
     /// Where, on the screen.
     pub bounds: Bounds<Pixels>,
-    /// Whether it stays while the person is away, a dialog they leave Koyo for and come back to:
-    /// only unseen meanwhile.
-    pub kept: bool,
+    /// What it stays through.
+    pub stays: Stays,
     /// Whether it draws its own shape, a callout's arrow or corners rounder than the frame's,
     /// in a window without the frame macOS gives it (`native::window::borderless`).
     pub shaped: bool,
     pub source: Option<Source>,
+}
+
+/// What a floating window stays through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stays {
+    /// Nothing: it goes as the person leaves it, and on a press in the window behind.
+    Leaves,
+    /// The person being away, a dialog they leave Koyo for and come back to: only unseen
+    /// meanwhile. A press in the window behind still closes it.
+    Kept,
+    /// Both: a dialog whose view closes it itself, once what it holds may go.
+    Held,
 }
 
 /// A floating window that's up.
@@ -99,6 +112,8 @@ struct Up {
     window: AnyWindowHandle,
     /// The window it floats over.
     over: AnyWindowHandle,
+    /// Whether only its view closes it.
+    held: bool,
     source: Option<Source>,
     /// Its watch on the settings, its own window and the window under it: held here, so they go
     /// as it does.
@@ -152,7 +167,7 @@ pub fn open<V: Render>(
     let Opening {
         kind,
         bounds,
-        kept,
+        stays,
         shaped,
         source,
     } = opening;
@@ -170,7 +185,7 @@ pub fn open<V: Render>(
         crate::keyboard::opened_over(window, over);
         cx.new(|cx| {
             watching.push(crate::settings::observe(cx));
-            if !kept {
+            if stays == Stays::Leaves {
                 let popup = window.window_handle();
                 let left = move |_: &mut V, _: &mut Window, cx: &mut Context<V>| {
                     settle(kind, popup, over, cx);
@@ -194,6 +209,7 @@ pub fn open<V: Render>(
     let up = Up {
         window: handle.into(),
         over,
+        held: stays == Stays::Held,
         source,
         _watching: watching,
         settling: None,
@@ -293,11 +309,11 @@ pub fn listener() -> impl IntoElement {
 }
 
 /// A press at `position` in the window `over`: every floating window over it goes, but one whose
-/// trigger was pressed, which the trigger toggles.
+/// trigger was pressed, which the trigger toggles, and a held dialog.
 pub fn pressed(over: AnyWindowHandle, position: Point<Pixels>, cx: &mut App) {
     let on_trigger =
         |up: &Up| (up.source.as_ref()).is_some_and(|source| source.drawn.get().contains(&position));
-    close_over(over, |_, up| !on_trigger(up), cx);
+    close_over(over, |_, up| !up.held && !on_trigger(up), cx);
 }
 
 /// The window `over` shows `what` now: if that's changed since it last said, the floating windows

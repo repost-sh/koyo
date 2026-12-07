@@ -129,7 +129,7 @@ pub struct Launcher {
     /// The search engine's suggestions for what's typed, and the fetch on its way.
     suggested: Vec<String>,
     suggesting: Option<Task<()>>,
-    shell: WeakEntity<Shell>,
+    pub(super) shell: WeakEntity<Shell>,
     /// The window the launcher sits over, where tabs open.
     behind: AnyWindowHandle,
     /// Whether a row was picked, so what's typed isn't kept as dismissed.
@@ -219,7 +219,8 @@ impl Launcher {
         if self.kind != Kind::Chat {
             return;
         }
-        self.shell.update(cx, |shell, cx| shell.reach_chats(cx)).ok();
+        let host = self.here.place.worktree.host;
+        self.shell.update(cx, |shell, cx| shell.reach_chats(&host, cx)).ok();
     }
 
     /// What's typed changed: a host completes it if it grew at its end, as Firefox autofills, and

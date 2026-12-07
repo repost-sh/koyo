@@ -1,4 +1,4 @@
-use super::support::{CallCase, assert_call_cases, launches, with_debt};
+use super::support::{CallCase, assert_call_cases, forged, launches, with_debt};
 
 const ROOT: &str = "mod a;\n";
 
@@ -150,7 +150,7 @@ fn reads() {
 }
 
 #[test]
-fn only_the_logs_sink_blocks_as_it_pleases() {
+fn no_file_of_the_app_blocks_as_it_pleases() {
     assert_call_cases(&[CallCase {
         name: "free-files",
         files: &[
@@ -165,7 +165,10 @@ fn only_the_logs_sink_blocks_as_it_pleases() {
                 "fn open() {\n    std::fs::File::create(\"x\");\n}\n",
             ),
         ],
-        calls: &["blocking.rs:2:5: std::fs::read"],
+        calls: &[
+            "blocking.rs:2:5: std::fs::read",
+            "logs/sink.rs:2:5: std::fs::File::create",
+        ],
     }]);
 }
 
@@ -196,6 +199,48 @@ fn a_launch_read_outside_main_fails_whatever_the_list_allows() {
         [
             "a.rs:2:5: crate::blocking::at_launch",
             "b.rs:3:5: crate::blocking::at_launch",
+        ]
+    );
+    assert!(run.stdout.contains("no debt allows it"), "{}", run.stdout);
+}
+
+#[test]
+fn a_blocking_is_made_in_the_crates_blocking_rs_alone_whatever_the_list_allows() {
+    let scratch = with_debt(
+        "forged",
+        &[
+            (
+                "main.rs",
+                "mod a;\nmod b;\nmod blocking;\nmod nested;\nfn main() {\n    blocking::Blocking::lent();\n}\n",
+            ),
+            (
+                "blocking.rs",
+                "pub use koyo_host::blocking::Blocking;\npub fn spawn() {\n    Blocking::lent();\n}\n",
+            ),
+            (
+                "a.rs",
+                "fn f() {\n    let _ = crate::blocking::Blocking::lent();\n}\n",
+            ),
+            (
+                "b.rs",
+                "use koyo_host::blocking::Blocking as Right;\nfn f(_: Right<'_>) {\n    [1].map(|_| Right::lent());\n}\n",
+            ),
+            ("nested.rs", "mod blocking;\n"),
+            (
+                "nested/blocking.rs",
+                "fn f() {\n    super::super::blocking::Blocking::lent();\n}\n",
+            ),
+        ],
+        "koyo/src/a.rs 1\nkoyo/src/b.rs 1\n",
+    );
+    let run = scratch.run(&[]);
+    assert_eq!(
+        forged(&run),
+        [
+            "a.rs:2:13: crate::blocking::Blocking::lent",
+            "b.rs:3:17: koyo_host::blocking::Blocking::lent",
+            "main.rs:6:5: blocking::Blocking::lent",
+            "nested/blocking.rs:2:5: super::super::blocking::Blocking::lent",
         ]
     );
     assert!(run.stdout.contains("no debt allows it"), "{}", run.stdout);

@@ -14,7 +14,7 @@ use common::{
 };
 use koyo_app_control::{APP_LAUNCH, APP_LAUNCH_TITLE, ControlError, catalog, summarize};
 use koyo_term_control::catalog::{CATALOG, Scope};
-use koyo_term_mcp::{Launcher, Server, socket_backend};
+use koyo_term_mcp::{Config, Launcher, Reach, Server};
 use rmcp::model::{ProtocolVersion, ReadResourceRequestParams, ResourceContents};
 use serde_json::{Value, json};
 
@@ -83,13 +83,81 @@ async fn tools_list_both_catalogs_with_their_annotations() {
     assert_eq!(tools.len(), terminals.len() + catalog().len() + 1);
 
     let (session, _) = connect(
-        Server::new(config(&dir), &socket_backend(Ok(endpoint)), None),
+        Server::new(config(&dir), Some(common::app(&endpoint, None))),
         ProtocolVersion::V_2025_11_25,
     )
     .await;
     let tools = session.peer().list_all_tools().await.unwrap();
     assert!(tools.iter().all(|tool| tool.name != APP_LAUNCH));
     assert_eq!(tools.len(), terminals.len() + catalog().len());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_with_no_app_serves_the_terminals_alone_as_the_release_it_came_with() {
+    let dir = scratch("no-app");
+    let released = Config {
+        release: "7.3.1",
+        ..config(&dir)
+    };
+    let (session, _) = connect(Server::new(released, None), ProtocolVersion::V_2025_11_25).await;
+    let server = session
+        .peer()
+        .peer_info()
+        .and_then(|info| info.server_info.clone());
+    assert_eq!(
+        server.map(|server| server.version).as_deref(),
+        Some("7.3.1")
+    );
+    let tools = session.peer().list_all_tools().await.unwrap();
+    let mut listed: Vec<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
+    listed.sort_unstable();
+    let mut terminals: Vec<String> = (CATALOG.iter())
+        .filter(|operation| Scope::AGENT.contains(&operation.scope))
+        .map(|operation| operation.name.to_owned())
+        .collect();
+    terminals.sort_unstable();
+    assert_eq!(listed, terminals, "the terminal catalog, and no app_launch");
+
+    let prompts = session.peer().list_all_prompts().await.unwrap();
+    let prompts: Vec<&str> = prompts.iter().map(|prompt| prompt.name.as_str()).collect();
+    assert_eq!(prompts, ["terminal_guide"]);
+    let instructions = (session.peer().peer_info())
+        .and_then(|info| info.instructions.clone())
+        .unwrap();
+    assert!(
+        instructions.contains("a host with no app"),
+        "{instructions}"
+    );
+    assert!(!instructions.contains("app_launch"), "{instructions}");
+
+    let read = ReadResourceRequestParams::new("koyo://app");
+    let refused = session.peer().read_resource(read).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("this host has none"),
+        "{refused}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn terminals_a_service_manager_no_longer_keeps_are_said_not_to_run_and_what_to_do() {
+    let dir = scratch("unkept");
+    let kept = Config {
+        daemon: Reach::Kept(dir.join("term").join("daemon.sock")),
+        ..config(&dir)
+    };
+    let (session, _) = connect(Server::new(kept, None), ProtocolVersion::V_2025_11_25).await;
+
+    let result = call(&session, "terminal_list", json!({})).await;
+    let error = failure(&result);
+    assert_eq!(error["code"], "app_not_running");
+    assert_eq!(error["retryable"], false);
+    assert_eq!(
+        error["message"],
+        "Koyo's terminals aren't running here, and this MCP server doesn't start them: they \
+         run while remote access is on. Turn it on with `koyo remote on` and try again, or \
+         restart this MCP server to have it start them."
+    );
+    assert_eq!(error["message"], texts(&result)[0]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -203,7 +271,7 @@ async fn the_client_flag_names_the_caller() {
     let app = FakeApp::start(&endpoint, Arc::new(|_| Ok(json!({}))));
     let mut named = config(&dir);
     named.client = Some("night-shift".into());
-    let server = Server::new(named, &socket_backend(Ok(endpoint)), None);
+    let server = Server::new(named, Some(common::app(&endpoint, None)));
     let (session, _) = connect(server, ProtocolVersion::V_2025_11_25).await;
 
     let result = call(&session, "app_focus", json!({})).await;

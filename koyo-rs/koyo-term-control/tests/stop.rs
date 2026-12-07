@@ -4,8 +4,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use koyo_term_control::client::stop_daemon;
-use koyo_term_control::{ClientKind, Hello, TermDir};
+use koyo_term_control::{ClientKind, Hello, OwnDaemon, TermDir};
 
 /// A daemon of an old build that never stops when asked: it holds the lock with its pid,
 /// listens on the socket, hangs up on every hello it can't read, and ignores SIGTERM.
@@ -48,17 +47,14 @@ fn a_daemon_that_ignores_sigterm_is_killed_so_this_builds_can_start() {
     assert!(koyo_daemon::connect(&dir.socket()).is_ok(), "it listens");
 
     let start = Instant::now();
-    let stopped = stop_daemon(&dir, &Hello::new(ClientKind::App, "test", "0"));
+    let stopped = OwnDaemon::stop(&dir, &Hello::new(ClientKind::App, "test", "0"));
     let took = start.elapsed();
     let alive = deaf.try_wait().expect("its state").is_none();
     if alive {
         let _ = deaf.kill();
     }
     let status = deaf.wait().expect("it ends");
-    assert!(
-        !alive,
-        "still running after stop_daemon answered {stopped:?}"
-    );
+    assert!(!alive, "still running after the stop answered {stopped:?}");
 
     assert!(stopped.is_ok(), "stopped: {stopped:?}");
     assert!(

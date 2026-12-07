@@ -22,6 +22,8 @@
 mod control;
 mod delete;
 mod drive;
+pub mod hosts;
+pub mod lane;
 mod links;
 pub mod opencode;
 mod panel;
@@ -33,9 +35,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use koyo_term::{ScrollPageUp, ScrollToBottom, TermClient};
-use koyo_term_control::{ClientKind, DaemonCommand, Hello, TermDir};
+use koyo_term::{OwnTerminals, ScrollPageUp, ScrollToBottom};
+use koyo_term_control::{ClientKind, DaemonCommand, Hello, OwnDaemon, TermDir};
 
+use crate::place::WorktreeId;
 use crate::projects::read_worktrees;
 use crate::settings;
 use crate::shell::{NewTerminal, Shell, ToggleRightPanel};
@@ -56,6 +59,7 @@ pub fn run() -> ExitCode {
 }
 
 fn draw() -> Result<Vec<String>> {
+    crate::sight::count_unseen(true);
     let term = own_daemon()?;
     let repo = scratch_repository(OUT, "A scratch repository for the terminal check.\n")?;
     let mut drawn = Drawn::open_in(OUT)?;
@@ -84,13 +88,14 @@ fn own_daemon() -> Result<PathBuf> {
 /// Stops the check's own daemon, in `term`, and waits until it's gone.
 fn stop_own_daemon(drawn: &mut Drawn, term: PathBuf, said: &mut Vec<String>) {
     let shell = drawn.shell.clone();
-    let client = drawn
+    let own = drawn
         .cx
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
-    let client = client.unwrap_or_else(|| {
-        TermClient::new(TermDir::at(term.clone()), DaemonCommand::binary("koyo"))
+        .update(|cx| shell.read(cx).own_terminals(cx));
+    let own = own.unwrap_or_else(|| {
+        let daemon = OwnDaemon::new(TermDir::at(term.clone()), DaemonCommand::binary("koyo"));
+        OwnTerminals::new(daemon, "0")
     });
-    if let Err(error) = client.shutdown() {
+    if let Err(error) = own.shutdown() {
         said.push(format!("couldn't stop the check's daemon: {error}"));
     }
     let socket = TermDir::at(term).socket();
@@ -104,7 +109,7 @@ fn select_repository(drawn: &mut Drawn, repo: &std::path::Path) -> Result<()> {
     let shell = drawn.shell.clone();
     let selected = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            let project = shell.workspace.add_project(repo.to_path_buf());
+            let project = shell.workspace.add_project(WorktreeId::here(repo));
             shell.show_worktrees(repo, read_worktrees(repo), cx);
             shell.save_projects(cx);
             shell.workspace.select_worktree(project, repo)
@@ -340,11 +345,12 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     (drawn.cx).update(|cx| shell.update(cx, Shell::let_go_of_shown_terminal));
     wait_until(drawn, "the tab to go", |drawn| Ok(terminal(drawn).is_err()))?;
     wait_until(drawn, "its view to go", |_| Ok(closed.upgrade().is_none()))?;
-    let client = drawn
+    let own = drawn
         .cx
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
-    let dir = client
+        .update(|cx| shell.read(cx).own_terminals(cx));
+    let dir = own
         .ok_or("the app has no terminal client")?
+        .daemon()
         .dir()
         .clone();
     stop_daemon(&dir)?;
@@ -366,19 +372,22 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// Stops the daemon as the command line does; the app's own client wouldn't start it again.
 fn stop_daemon(dir: &TermDir) -> Result<()> {
     let hello = Hello::new(ClientKind::Cli, "visual-check", "0");
-    koyo_term_control::client::stop_daemon(dir, &hello)
-        .map_err(|error| format!("the daemon didn't stop: {error}"))
+    OwnDaemon::stop(dir, &hello).map_err(|error| format!("the daemon didn't stop: {error}"))
 }
 
 /// A repository of one commit under a check's folder, `out`, made afresh, with `readme` as its
 /// README.
 fn scratch_repository(out: &str, readme: &str) -> Result<PathBuf> {
-    let root = checkout()?.join(out).join("repo");
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+    repository_at(&checkout()?.join(out).join("repo"), readme)
+}
+
+/// A repository of one commit at `root`, made afresh, with `readme` as its README.
+fn repository_at(root: &std::path::Path, readme: &str) -> Result<PathBuf> {
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
     std::fs::write(root.join("README.md"), readme).map_err(|error| error.to_string())?;
-    try_git(&root, &["init", "-q", "-b", "main"])?;
-    try_git(&root, &["add", "."])?;
-    try_git(&root, &["commit", "-q", "-m", "scratch"])?;
+    try_git(root, &["init", "-q", "-b", "main"])?;
+    try_git(root, &["add", "."])?;
+    try_git(root, &["commit", "-q", "-m", "scratch"])?;
     root.canonicalize().map_err(|error| error.to_string())
 }

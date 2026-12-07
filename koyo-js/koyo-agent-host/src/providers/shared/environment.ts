@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { delimiter, join } from "node:path";
 
 import { log } from "../../log";
@@ -49,12 +49,16 @@ const INHERITED = [
 
 /**
  * The login shell's environment, as `$SHELL -l -c 'env -0'` prints it: a login shell, not an
- * interactive one, whose rc files would print, prompt or hang. Failing that, the host's own,
- * with the usual places on its PATH.
+ * interactive one, whose rc files would print, prompt or hang. Without `$SHELL`, as a service
+ * manager starts the host, the shell is the user's own, as the system has it. Failing that,
+ * the host's own environment, with the usual places on its PATH.
  */
 export async function loginEnvironment(base: NodeJS.ProcessEnv = process.env): Promise<Env> {
-  const shell = base["SHELL"] ?? "/bin/zsh";
   try {
+    const shell = base["SHELL"] ?? userInfo().shell;
+    if (shell === null) {
+      throw new Error("Neither $SHELL nor the system names the user's shell.");
+    }
     const printed = await output(shell, ["-l", "-c", "env -0"], { env: base, timeoutMs: LOGIN_MS });
     const env = parseEnv(printed);
     if (env["PATH"] === undefined) {

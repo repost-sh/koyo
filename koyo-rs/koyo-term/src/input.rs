@@ -21,7 +21,7 @@ use crate::view::{
     Copy, Link, Paste, ScrollPageDown, ScrollPageUp, ScrollToBottom, ScrollToTop, TerminalEvent,
     TerminalView,
 };
-use crate::vt::Command;
+use koyo_term_session::vt::Command;
 
 /// A press being dragged: reported to the program, or growing a selection.
 #[derive(Clone, Copy, Debug)]
@@ -125,16 +125,12 @@ impl TerminalView {
 
     /// Sends `text` as a paste, which the daemon brackets when the program asked for it.
     pub fn paste_text(&mut self, text: String) {
-        let Some(handle) = self
-            .handle
-            .clone()
-            .filter(|_| self.is_attached() && !text.is_empty())
-        else {
+        if !self.is_attached() || text.is_empty() {
             return;
-        };
+        }
         self.send(Command::Scroll(Scroll::Bottom));
         self.send(Command::ClearSelection);
-        self.send(Command::Paste { handle, text });
+        self.send(Command::Paste(text));
     }
 
     fn page(&self) -> i32 {

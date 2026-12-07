@@ -106,8 +106,8 @@ fn execute(
 }
 
 /// The shipped build at `root`, walked once for the two checks that read it: the koyo crate's
-/// import graph, and its blocking calls and the browser host's, which runs on the app's main
-/// thread too.
+/// import graph, and its blocking calls, the browser host's, which runs on the app's main
+/// thread too, and koyo-host's, whose `Blocking` the app lends.
 fn shipped_build(root: &Path) -> Result<(Graph, Calls), Failure> {
     let reads = shipped::walk(root, shipped::KOYO, |file, text, code| {
         (
@@ -117,6 +117,7 @@ fn shipped_build(root: &Path) -> Result<(Graph, Calls), Failure> {
     })?;
     let (imports, mut calls): (Vec<_>, Vec<_>) = reads.into_iter().unzip();
     calls.extend(shipped::walk(root, shipped::BROWSER_HOST, blocking::read)?);
+    calls.extend(shipped::walk(root, shipped::KOYO_HOST, blocking::read)?);
     Ok((imports::graph(imports), Calls::of(calls)))
 }
 

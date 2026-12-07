@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{Entity, Modifiers, ScrollDelta, ScrollEvent, point, px};
 use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_agent::protocol::model::{Prompt, Status};
 
 use crate::chat::view::ChatView;
@@ -84,7 +85,8 @@ pub(super) fn draw() -> Result<Vec<String>> {
     check.picture()?;
     let data = settings::data_dir().ok_or("there's no data folder")?;
     let host = koyo_agent::client::host_dir(&data);
-    koyo_agent::client::stop_host(&host).map_err(|error| error.to_string())?;
+    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
+    koyo_agent::client::stop_host(&host, &hello).map_err(|error| error.to_string())?;
     Ok(check.saved)
 }
 

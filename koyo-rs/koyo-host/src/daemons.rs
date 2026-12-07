@@ -1,0 +1,389 @@
+//! The daemons of a data folder, and how each is started (`docs/remote.md` 7.4): the terminal
+//! daemon, the workspace service and the gateway, each a command of Koyo's own program, run at
+//! the path that stays the same across versions (`install::program`), and the agent host, a
+//! program of its own beside it at such a path too (`install::beside`): no job names a version,
+//! so an update flips the version that runs and restarts them, the jobs unchanged. Each says
+//! its folder and its command once, for a client that starts it
+//! when none runs (`koyo_daemon::connect_or_start`) and for a service manager that keeps it
+//! running as a job alike ([`Daemon::job`]). A job has nothing of the environment of whoever
+//! registers it, so it's told its data folder, which the daemon and what it runs find it by.
+//! The four remote access keeps running are [`All`].
+
+use std::ffi::OsStr;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use koyo_agent::client::{self, ClientError, Connected};
+use koyo_agent::own::OwnHost;
+use koyo_agent::protocol::methods::HelloParams;
+use koyo_daemon::DaemonDir;
+use koyo_daemon::service::{self, Job, System};
+use koyo_gateway_control::update::Daemon as Kept;
+use koyo_gateway_control::{GatewayDir, Service};
+use koyo_term_control::{DaemonCommand, TermDir};
+use koyo_workspace_control::WorkspaceDir;
+
+use crate::blocking::Blocking;
+use crate::{Command, agent_host, install};
+
+/// Each daemon's folder in its data folder.
+const TERMINAL_FOLDER: &str = "term";
+const WORKSPACE_FOLDER: &str = "workspace";
+const GATEWAY_FOLDER: &str = "gateway";
+
+/// The variable that names the data folder.
+const DATA_FOLDER_VARIABLE: &str = "KOYO_DATA_DIR";
+/// The word that tells the agent host a service manager keeps it running: it doesn't end for
+/// being idle.
+const SERVICE: &str = "--service";
+/// The word that gives the gateway a service's socket, as `<service>=<socket>`.
+const FORWARDED: &str = "--service";
+/// The word that gives the workspace service the terminal daemon's socket.
+const TERMINALS: &str = "--terminals";
+
+/// A daemon of a data folder: where it keeps its files, and the command that runs it there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Daemon {
+    dir: DaemonDir,
+    program: PathBuf,
+    /// Its words, before the `--dir` starting it adds.
+    arguments: Vec<String>,
+    /// Its data folder, which its job is told.
+    data: PathBuf,
+}
+
+impl Daemon {
+    /// The terminal daemon of the data folder `data`: `koyo termd`.
+    pub fn terminal(data: &Path) -> io::Result<Daemon> {
+        Ok(Daemon::terminal_of(data, &program()?))
+    }
+
+    /// The agent host of the data folder `data`, its program found as `agent_host::program`
+    /// says, told this program's path: what a chat runs for Koyo's tools, and a chat's CLI
+    /// runs to report.
+    pub fn agent_host(data: &Path, may: Blocking<'_>) -> io::Result<AgentHost> {
+        Ok(AgentHost::of(data, &agent_host_program(may)?, &program()?))
+    }
+
+    /// The workspace service of the data folder `data`: `koyo workspace`, told where the
+    /// terminal daemon of the same folder listens, which it reaches to stop what runs in a
+    /// worktree it removes.
+    pub fn workspace(data: &Path) -> io::Result<Daemon> {
+        Daemon::workspace_of(data, &program()?)
+    }
+
+    /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
+    /// it forwards to: the other three daemons of its data folder.
+    pub fn gateway(data: &Path) -> io::Result<Daemon> {
+        Daemon::gateway_of(data, &program()?)
+    }
+
+    fn terminal_of(data: &Path, koyo: &Path) -> Daemon {
+        let dir = TermDir::at(data.join(TERMINAL_FOLDER)).daemon();
+        Daemon::of_koyo(dir, data, koyo, Command::Termd, Vec::new())
+    }
+
+    fn workspace_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
+        let dir = WorkspaceDir::at(data.join(WORKSPACE_FOLDER)).daemon();
+        let terminals = Daemon::terminal_of(data, koyo).dir.socket();
+        let arguments = vec![
+            TERMINALS.to_owned(),
+            text(terminals.as_os_str())?.to_owned(),
+        ];
+        Ok(Daemon::of_koyo(
+            dir,
+            data,
+            koyo,
+            Command::Workspace,
+            arguments,
+        ))
+    }
+
+    fn gateway_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
+        let dir = GatewayDir::at(data.join(GATEWAY_FOLDER)).daemon();
+        let services = [
+            (Service::Terminals, Daemon::terminal_of(data, koyo).dir),
+            (Service::Chats, client::host_dir(data)),
+            (Service::Workspace, Daemon::workspace_of(data, koyo)?.dir),
+        ];
+        let mut arguments = Vec::new();
+        for (service, dir) in services {
+            let socket = dir.socket();
+            arguments.push(FORWARDED.to_owned());
+            arguments.push(format!("{}={}", service.name(), text(socket.as_os_str())?));
+        }
+        Ok(Daemon::of_koyo(
+            dir,
+            data,
+            koyo,
+            Command::Gateway,
+            arguments,
+        ))
+    }
+
+    /// The daemon in `dir` that Koyo's program `koyo` runs as `command`, with `arguments`, for
+    /// the data folder `data`.
+    fn of_koyo(
+        dir: DaemonDir,
+        data: &Path,
+        koyo: &Path,
+        command: Command,
+        arguments: Vec<String>,
+    ) -> Daemon {
+        Daemon {
+            dir,
+            program: koyo.to_owned(),
+            arguments: [command.word().to_owned()]
+                .into_iter()
+                .chain(arguments)
+                .collect(),
+            data: data.to_owned(),
+        }
+    }
+
+    /// Its folder: its socket, its locks and its log.
+    pub fn dir(&self) -> &DaemonDir {
+        &self.dir
+    }
+
+    /// The command that starts it, under the environment of whoever starts it, whose data
+    /// folder this is: its program and the words before the `--dir` starting it adds, as the
+    /// clients that start a daemon take them (`OwnDaemon`, `koyo mcp`).
+    pub fn command(&self) -> DaemonCommand {
+        DaemonCommand {
+            program: self.program.clone(),
+            args: self.arguments.clone(),
+        }
+    }
+
+    /// Its job for this user's service manager (`koyo_daemon::service`): its command, given its
+    /// data folder and nothing of the environment of whoever registers it.
+    pub fn job(&self) -> io::Result<Job> {
+        let arguments: Vec<&str> = self.arguments.iter().map(String::as_str).collect();
+        let environment = [(DATA_FOLDER_VARIABLE, self.data.as_os_str())];
+        Job::of(&self.dir, &self.program, &arguments, &environment)
+    }
+
+    /// Whether this user's service manager keeps it running: its job is registered there.
+    pub fn kept(&self, _: Blocking<'_>) -> io::Result<bool> {
+        service::registered(&self.dir, &System::of_this_user()?)
+    }
+}
+
+/// The agent host of a data folder (`docs/chat.md` 4.1), which is started as `koyo_agent` says
+/// (`client::host_command`): given only the environment it keeps, and told Koyo's program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentHost {
+    dir: DaemonDir,
+    data: PathBuf,
+    program: PathBuf,
+    koyo: PathBuf,
+}
+
+impl AgentHost {
+    /// The agent host of `data` whose program is `program`, for Koyo's program `koyo`.
+    fn of(data: &Path, program: &Path, koyo: &Path) -> AgentHost {
+        AgentHost {
+            dir: client::host_dir(data),
+            data: data.to_owned(),
+            program: program.to_owned(),
+            koyo: koyo.to_owned(),
+        }
+    }
+
+    /// Its folder: its socket, its locks and its log.
+    pub fn dir(&self) -> &DaemonDir {
+        &self.dir
+    }
+
+    /// Its job for this user's service manager: the command that starts it with `--service`,
+    /// given the environment it keeps, as whoever registers it has it, with its data folder.
+    pub fn job(&self) -> io::Result<Job> {
+        let command = client::host_command(&self.program, &self.koyo, &self.dir);
+        let mut arguments = (command.get_args())
+            .map(text)
+            .collect::<io::Result<Vec<_>>>()?;
+        arguments.push(SERVICE);
+        let mut environment = Vec::new();
+        for (name, value) in command.get_envs() {
+            if let Some(value) = value.filter(|_| name != DATA_FOLDER_VARIABLE) {
+                environment.push((text(name)?, value));
+            }
+        }
+        environment.push((DATA_FOLDER_VARIABLE, self.data.as_os_str()));
+        Job::of(&self.dir, &self.program, &arguments, &environment)
+    }
+
+    /// This machine's host, which its client starts when none runs, replaces when an idle one
+    /// of another build runs, and stops for good (`OwnHost`), saying `hello` on each
+    /// connection: the app's.
+    pub fn own(&self, hello: HelloParams) -> io::Result<OwnHost> {
+        let host = self.clone();
+        OwnHost::new(self.dir.clone(), hello, move || {
+            client::host_command(&host.program, &host.koyo, &host.dir)
+        })
+    }
+
+    /// A connection to it, saying `hello`, started if it isn't running: a client other than
+    /// the app's, which neither replaces nor stops it.
+    pub fn connect_or_start(
+        &self,
+        hello: &HelloParams,
+        _: Blocking<'_>,
+    ) -> Result<Connected, ClientError> {
+        let start = || client::host_command(&self.program, &self.koyo, &self.dir);
+        client::connect_or_start(&self.dir, start, hello)
+    }
+}
+
+/// The four daemons of a data folder that remote access keeps running as jobs of this user's
+/// service manager (`docs/remote.md` 7.4): the terminal daemon, the agent host, the workspace
+/// service and the gateway, each named as an update names it ([`Kept`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct All {
+    data: PathBuf,
+    terminal: Daemon,
+    agent_host: AgentHost,
+    workspace: Daemon,
+    gateway: Daemon,
+}
+
+impl All {
+    /// The four, in the order they're started: the gateway last, as it forwards to the others.
+    pub const ALL: [Kept; 4] = [Kept::Terminals, Kept::Chats, Kept::Workspace, Kept::Gateway];
+
+    /// What a sentence calls `daemon`.
+    pub fn name(daemon: Kept) -> &'static str {
+        match daemon {
+            Kept::Terminals => "the terminal daemon",
+            Kept::Chats => "the agent host",
+            Kept::Workspace => "the workspace service",
+            Kept::Gateway => "the gateway",
+        }
+    }
+
+    /// This install's, of its data folder, and this user's service manager, which keeps them. An
+    /// error is why they can't be found, a sentence.
+    pub fn of_this_user(may: Blocking<'_>) -> Result<(All, System), String> {
+        let data = koyo_daemon::data_dir()
+            .ok_or("Koyo can't tell where its data folder is: there's no home folder.")?;
+        let daemons = All::of(&data, may).map_err(|error| format!("{error}."))?;
+        let manager = System::of_this_user()
+            .map_err(|error| format!("Koyo can't reach this user's service manager: {error}."))?;
+        Ok((daemons, manager))
+    }
+
+    /// This install's, of the data folder `data`.
+    fn of(data: &Path, may: Blocking<'_>) -> io::Result<All> {
+        All::run_by(data, &program()?, &agent_host_program(may)?)
+    }
+
+    /// Those of the data folder `data` that Koyo's program `koyo` and the agent host's program
+    /// `agent_host` run.
+    pub fn run_by(data: &Path, koyo: &Path, agent_host: &Path) -> io::Result<All> {
+        Ok(All {
+            data: data.to_owned(),
+            terminal: Daemon::terminal_of(data, koyo),
+            agent_host: AgentHost::of(data, agent_host, koyo),
+            workspace: Daemon::workspace_of(data, koyo)?,
+            gateway: Daemon::gateway_of(data, koyo)?,
+        })
+    }
+
+    pub fn terminal(&self) -> &Daemon {
+        &self.terminal
+    }
+
+    pub fn agent_host(&self) -> &AgentHost {
+        &self.agent_host
+    }
+
+    pub fn workspace(&self) -> &Daemon {
+        &self.workspace
+    }
+
+    pub fn gateway(&self) -> &Daemon {
+        &self.gateway
+    }
+
+    /// `daemon`'s folder: its socket, its locks and its log.
+    pub fn dir(&self, daemon: Kept) -> &DaemonDir {
+        match daemon {
+            Kept::Terminals => self.terminal.dir(),
+            Kept::Chats => self.agent_host.dir(),
+            Kept::Workspace => self.workspace.dir(),
+            Kept::Gateway => self.gateway.dir(),
+        }
+    }
+
+    /// `daemon`'s job for this user's service manager.
+    pub fn job(&self, daemon: Kept) -> io::Result<Job> {
+        match daemon {
+            Kept::Terminals => self.terminal.job(),
+            Kept::Chats => self.agent_host.job(),
+            Kept::Workspace => self.workspace.job(),
+            Kept::Gateway => self.gateway.job(),
+        }
+    }
+
+    /// The terminal daemon's folder, as its clients take it.
+    pub fn terminals(&self) -> TermDir {
+        TermDir::at(self.data.join(TERMINAL_FOLDER))
+    }
+
+    /// The gateway's folder, as its clients take it.
+    pub fn gateway_dir(&self) -> GatewayDir {
+        GatewayDir::at(self.data.join(GATEWAY_FOLDER))
+    }
+}
+
+/// The agent host's program, found as `agent_host::program` says, or why it can't be.
+fn agent_host_program(may: Blocking<'_>) -> io::Result<PathBuf> {
+    agent_host::program(may).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            "Koyo's agent host isn't where Koyo keeps it",
+        )
+    })
+}
+
+/// This program's path that stays the same across versions, or why it can't be told.
+fn program() -> io::Result<PathBuf> {
+    install::program().map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("Koyo can't tell where its own program is: {error}"),
+        )
+    })
+}
+
+/// Runs `switch` with the hang-up held off. A switch stops the terminal daemon, whose terminals
+/// end, the one this command was typed in among them: their hang-up comes while the switch
+/// runs and is let go, so the switch finishes, and what the command says after goes nowhere,
+/// its writes to the terminal gone failing unheard.
+pub(crate) fn through_hang_up<T>(switch: impl FnOnce() -> T) -> T {
+    // SAFETY: `signal` takes a signal number and the system's own `SIG_IGN`, and touches no
+    // memory of this process's.
+    let before = unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+    let switched = switch();
+    // SAFETY: as above, with the handler `signal` gave back.
+    unsafe { libc::signal(libc::SIGHUP, before) };
+    switched
+}
+
+/// `word` as UTF-8, or the error that says it isn't: a daemon's words are written into its job,
+/// which holds text alone.
+fn text(word: &OsStr) -> io::Result<&str> {
+    word.to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "a daemon can't be told {}, which isn't UTF-8",
+                word.display()
+            ),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests;

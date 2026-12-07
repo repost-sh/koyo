@@ -12,7 +12,7 @@ mod rank;
 mod tests;
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{App, Global};
@@ -26,6 +26,7 @@ pub use rank::{Found, Origins, match_words};
 
 use crate::blocking::Blocking;
 use crate::kept_file::{self, KeptFile};
+use crate::place::WorktreeId;
 use crate::settings;
 
 /// What the file is called, in the app's data folder.
@@ -89,11 +90,12 @@ pub struct Entry {
     pub uses: Vec<Use>,
     /// How many times it was used in all.
     pub count: u32,
-    /// The checkouts it was used in lately, and their projects' main checkouts, the latest first.
+    /// The checkouts it was used in lately, and their projects' main checkouts, each on its
+    /// host, the latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub worktrees: Vec<PathBuf>,
+    pub worktrees: Vec<WorktreeId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub projects: Vec<PathBuf>,
+    pub projects: Vec<WorktreeId>,
 }
 
 impl Entry {
@@ -119,10 +121,10 @@ pub struct Learned {
 }
 
 /// Where something was done: the checkout, and its project's main checkout.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
-    pub worktree: PathBuf,
-    pub project: PathBuf,
+    pub worktree: WorktreeId,
+    pub project: WorktreeId,
 }
 
 /// The history, written as its entries and what was learned, and where it's kept.
@@ -134,7 +136,7 @@ pub struct History {
     learned: Vec<Learned>,
     /// The project each checkout listed belongs to, by its main checkout.
     #[serde(skip)]
-    projects: HashMap<PathBuf, PathBuf>,
+    projects: HashMap<WorktreeId, WorktreeId>,
     /// Where it's kept, if the app has a folder to keep it in.
     #[serde(skip)]
     file: KeptFile,
@@ -222,23 +224,26 @@ pub fn retitled(url: &str, title: &str, cx: &mut App) {
 
 /// Tells the history the checkouts listed, each with its project's main checkout, so what's done
 /// in a checkout is known to its project too.
-pub fn know_checkouts(checkouts: impl IntoIterator<Item = (PathBuf, PathBuf)>, cx: &mut App) {
+pub fn know_checkouts(
+    checkouts: impl IntoIterator<Item = (WorktreeId, WorktreeId)>,
+    cx: &mut App,
+) {
     if let Some(history) = cx.try_global::<History>() {
-        let projects: HashMap<PathBuf, PathBuf> = checkouts.into_iter().collect();
+        let projects: HashMap<WorktreeId, WorktreeId> = checkouts.into_iter().collect();
         if history.projects != projects {
             cx.global_mut::<History>().projects = projects;
         }
     }
 }
 
-/// Where something done in the checkout at `worktree` was done.
-pub fn place_of(worktree: &Path, cx: &App) -> Place {
+/// Where something done in the checkout `worktree` was done.
+pub fn place_of(worktree: &WorktreeId, cx: &App) -> Place {
     let project = cx
         .try_global::<History>()
         .and_then(|history| history.projects.get(worktree));
     Place {
-        worktree: worktree.to_owned(),
-        project: project.cloned().unwrap_or_else(|| worktree.to_owned()),
+        worktree: worktree.clone(),
+        project: project.cloned().unwrap_or_else(|| worktree.clone()),
     }
 }
 
@@ -389,12 +394,12 @@ impl History {
     }
 }
 
-/// Puts `path` first in `list`, keeping at most [`PLACES`].
-fn latest_first(list: &mut Vec<PathBuf>, path: &Path) {
-    if path.as_os_str().is_empty() {
+/// Puts `place` first in `list`, keeping at most [`PLACES`].
+fn latest_first(list: &mut Vec<WorktreeId>, place: &WorktreeId) {
+    if place.path.as_os_str().is_empty() {
         return;
     }
-    list.retain(|kept| kept != path);
-    list.insert(0, path.to_owned());
+    list.retain(|kept| kept != place);
+    list.insert(0, place.clone());
     list.truncate(PLACES);
 }

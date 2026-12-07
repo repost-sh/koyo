@@ -9,9 +9,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
 use koyo_app_control::transport::{BindError, Connection, Listener};
-use koyo_app_control::{
-    Endpoint, ErrorCode, FALLBACK_SOCKET_FILE, MAX_SOCKET_PATH, fallback_dir,
-};
+use koyo_app_control::{Endpoint, ErrorCode, FALLBACK_SOCKET_FILE, MAX_SOCKET_PATH, fallback_dir};
 
 /// A fresh, empty folder of the build's own (`target/tmp`).
 #[cfg(test)]

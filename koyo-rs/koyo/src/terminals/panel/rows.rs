@@ -3,11 +3,13 @@
 //! siblings): a row a line, expanded by a click; Follow, Jump to latest and Clear on the
 //! activity; "Failed only" on the commands.
 
+use std::sync::Arc;
+
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, img, px,
+    AnyElement, Context, Div, FontWeight, Image, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollEvent, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
 };
 use koyo_term_control::{ActivityEntry, ActorKind, CommandRecord, ScreenshotEntry};
 
@@ -183,9 +185,11 @@ impl ActivityPanel {
         if self.screenshots.rows().is_empty() {
             return vec![empty("No screenshots yet", p)];
         }
-        let folder = self.client.dir().terminal(&self.handle);
         (self.screenshots.rows().iter().rev())
-            .map(|shot| screenshot_row(shot, folder.join(&shot.path), p).into_any_element())
+            .map(|shot| {
+                let image = self.images.get(&shot.path).cloned().flatten();
+                screenshot_row(shot, image, p).into_any_element()
+            })
             .collect()
     }
 
@@ -360,7 +364,8 @@ fn command_row(record: &CommandRecord, index: usize, open: bool, p: Palette) -> 
         })
 }
 
-fn screenshot_row(shot: &ScreenshotEntry, path: std::path::PathBuf, p: Palette) -> Div {
+/// A screenshot's row: when and by whom, and the picture once the daemon gave it.
+fn screenshot_row(shot: &ScreenshotEntry, image: Option<Arc<Image>>, p: Palette) -> Div {
     div()
         .px_2()
         .py_1()
@@ -379,7 +384,7 @@ fn screenshot_row(shot: &ScreenshotEntry, path: std::path::PathBuf, p: Palette) 
                         .child(format!("{} × {}", shot.cols, shot.rows)),
                 ),
         )
-        .child(img(path).max_w(px(240.)).rounded(px(4.)))
+        .children(image.map(|image| img(image).max_w(px(240.)).rounded(px(4.))))
 }
 
 fn row(id: (&'static str, usize), p: Palette) -> Stateful<Div> {

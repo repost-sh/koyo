@@ -3,7 +3,10 @@
 //! socket, trusted only while the lock beside it is held; the lock, holding the daemon's pid;
 //! a start lock, under which one client starts the daemon; and its log. What a client says
 //! once connected is its protocol's, not this crate's. A socket is reached however deep its
-//! folder is (`socket`), as a daemon runs in its folder.
+//! folder is (`socket`), as a daemon runs in its folder. A daemon claims its folder (`claim`),
+//! accepts its connections (`serve`) and logs to its file (`logfile`) the same way whichever
+//! it is. A daemon whose job the service manager keeps (`service`) is started and restarted
+//! through the manager rather than by its clients.
 
 use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::os::unix::net::UnixStream;
@@ -13,10 +16,18 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 mod app;
+mod claim;
+pub mod logfile;
+mod serve;
+pub mod service;
 mod socket;
+mod user;
 
 pub use app::{APP_ID, FORMER_APP_ID, app_folder, data_dir, own_data_dir};
+pub use claim::{Claimed, claim, same_user};
+pub use serve::{Stopper, Stopping, serve, stopper};
 pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address};
+pub use user::{user_name, user_shell};
 
 /// A daemon's folder, and its files there, named after the daemon.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,8 +78,9 @@ pub fn not_running(error: &io::Error) -> bool {
     )
 }
 
-/// Connects to the daemon in `dir`, starting it with `command` when none listens. Only one
-/// client starts it; the others find it listening once the start lock is theirs.
+/// Connects to the daemon in `dir`, starting it when none listens: through the service manager
+/// when its job is registered there (`service::start`), else with `command`. Only one client
+/// starts it; the others find it listening once the start lock is theirs.
 pub fn connect_or_start(
     dir: &DaemonDir,
     command: impl FnOnce() -> Command,
@@ -77,6 +89,17 @@ pub fn connect_or_start(
         Err(error) if not_running(&error) => {}
         other => return other,
     }
+    connect_once_started(dir, command, &service::System::of_this_user()?)
+}
+
+/// Connects to the daemon in `dir` once it listens, started under the start lock unless another
+/// client started it first: through `manager` when its job is registered there, else with
+/// `command`.
+fn connect_once_started(
+    dir: &DaemonDir,
+    command: impl FnOnce() -> Command,
+    manager: &impl service::Manager,
+) -> io::Result<UnixStream> {
     std::fs::create_dir_all(dir.root())?;
     let lock = std::fs::File::create(dir.start_lock())?;
     lock.lock()?;
@@ -84,7 +107,11 @@ pub fn connect_or_start(
         Err(error) if not_running(&error) => {}
         other => return other,
     }
-    start(dir, command())?;
+    if service::registered(dir, manager)? {
+        service::start(dir, manager)?;
+    } else {
+        start(dir, command())?;
+    }
     connect(&dir.socket())
 }
 
@@ -156,7 +183,24 @@ const KILL_WAIT: Duration = Duration::from_secs(5);
 /// listening after [`STOP_WAIT`] is killed the same way: an old build that doesn't stop would
 /// keep the new one from ever starting. Returns once nothing listens in `dir`; nothing
 /// listening is nothing to do.
+///
+/// A daemon whose job the service manager keeps is the manager's to stop, and it would start
+/// the daemon again at once: the manager restarts it instead (`service::restart`), running the
+/// program its job names, and this returns once that one listens. Its job stays registered;
+/// `service::unregister` stops it for good.
 pub fn stop(dir: &DaemonDir, ask: impl FnOnce(UnixStream) -> bool) -> io::Result<()> {
+    stop_through(dir, ask, &service::System::of_this_user()?)
+}
+
+/// [`stop`], `manager` being the service manager.
+fn stop_through(
+    dir: &DaemonDir,
+    ask: impl FnOnce(UnixStream) -> bool,
+    manager: &impl service::Manager,
+) -> io::Result<()> {
+    if service::registered(dir, manager)? {
+        return service::restart(dir, manager);
+    }
     match connect(&dir.socket()) {
         Ok(stream) => {
             if !ask(stream) {

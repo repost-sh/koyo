@@ -8,9 +8,9 @@
 
 mod claim;
 mod connection;
+mod host;
 mod journal;
 mod listen;
-mod logfile;
 mod open;
 mod outbound;
 mod plain;
@@ -21,15 +21,25 @@ mod session;
 mod worktree;
 
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 pub use plain::skip_escape;
 
 use koyo_term_control::TermDir;
 
+use crate::host::Host;
+
 /// Runs the daemon with `args` (what follows the program or subcommand name) until it's
-/// stopped. Call it before anything else in the process sets a logger or starts a thread.
-pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
+/// stopped, as of Koyo's `release`, which the binary knows and tells every client. `koyo` is
+/// the program the binary was started as, which runs a chat's CLI: the app's own executable,
+/// as `koyo cli-chat`. Call it before anything else in the process sets a logger or starts a
+/// thread.
+pub fn main(
+    args: impl IntoIterator<Item = String>,
+    release: &'static str,
+    koyo: PathBuf,
+) -> ExitCode {
     let mut args = args.into_iter();
     let mut dir = None;
     let mut foreground = false;
@@ -47,11 +57,18 @@ pub fn main(args: impl IntoIterator<Item = String>) -> ExitCode {
     let Some(dir) = dir.or_else(TermDir::from_env) else {
         return fail("no data folder: set KOYO_DATA_DIR or pass --dir");
     };
+    let Some(data_dir) = dir.data_dir().map(PathBuf::from) else {
+        return fail("the terminal folder must be in a data folder, not at the root");
+    };
+    let Some(shell) = koyo_daemon::user_shell(std::env::var_os("SHELL")) else {
+        return fail("no shell: SHELL is unset and the user database has none");
+    };
+    let host = Host::new(release, koyo, data_dir, shell);
     if std::env::var_os("GHOSTTY_VT_CACHE_DIR").is_none() {
         // SAFETY: called before the daemon starts any thread, as documented above.
         unsafe { std::env::set_var("GHOSTTY_VT_CACHE_DIR", dir.root().join("cache")) };
     }
-    match listen::run(dir, foreground) {
+    match listen::run(dir, foreground, host) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log::error!("{error}");

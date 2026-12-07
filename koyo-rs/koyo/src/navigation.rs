@@ -21,6 +21,7 @@ pub enum SettingsPage {
     McpServer,
     AgentDesktop,
     Devices,
+    RemoteAccess,
     About,
 }
 

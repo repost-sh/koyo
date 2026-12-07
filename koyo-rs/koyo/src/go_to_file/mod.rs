@@ -16,6 +16,7 @@ use std::sync::Arc;
 use gpui_kit::{App, Context, Div, Global, InteractiveElement as _, KeyBinding, Window, actions};
 use koyo_project::Finder;
 
+use crate::place::WorktreeId;
 use crate::shell::Shell;
 
 pub(crate) use self::render::Row;
@@ -83,7 +84,7 @@ impl Shell {
         let root = checkout.read(cx).root().clone();
         let workspace = &self.workspace;
         let checkouts = &mut cx.default_global::<Checkouts>().0;
-        checkouts.retain(|path, _| workspace.project_of(path).is_some());
+        checkouts.retain(|path, _| workspace.project_of(&WorktreeId::here(path)).is_some());
         let kept = checkouts.entry(root).or_default();
         let finder = kept.finder.clone();
         let recent: Vec<Arc<str>> = kept.recent.iter().cloned().collect();

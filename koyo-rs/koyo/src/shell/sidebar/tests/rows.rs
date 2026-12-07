@@ -9,6 +9,7 @@ use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, VisualTestContext, point
 use koyo_agent::protocol::model::{Status, ThreadSummary};
 
 use crate::model::PaneKind;
+use crate::place::WorktreeId;
 use crate::projects::read_worktrees;
 use crate::right_panel::View;
 use crate::settings;
@@ -28,7 +29,8 @@ fn a_projects_row_folds_its_branches_away_and_shows_their_mark(cx: &mut TestAppC
         ..crate::chat::tests::summary("0001", &root, "A chat", true)
     };
     crate::chat::tests::tell(&shell, summary, cx);
-    let folded = |cx: &TestAppContext| cx.read(|cx| settings::get(cx).is_folded(&root));
+    let project = WorktreeId::here(&root);
+    let folded = |cx: &TestAppContext| cx.read(|cx| settings::get(cx).is_folded(&project));
     assert!(drawn(window, "sidebar-branch-0-0", cx).is_some());
     let mark = |cx: &mut TestAppContext| drawn(window, "sidebar-project-mark-0", cx).is_some();
     assert!(!mark(cx), "open: the branch's row says it");
@@ -91,12 +93,17 @@ fn projects_and_their_branches_are_dragged_into_the_order_the_person_likes(
     cx: &mut TestAppContext,
 ) {
     let (window, shell, roots) = two_projects(cx);
-    let projects = |cx: &TestAppContext| cx.read(|cx| settings::get(cx).projects.clone());
+    let projects = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let space = settings::get(cx).shown_space().unwrap();
+            space.projects.iter().map(|project| project.path.clone()).collect::<Vec<_>>()
+        })
+    };
     assert_eq!(projects(cx), roots.to_vec());
 
     drag_past(window, "sidebar-project-0", "sidebar-branch-1-0", cx);
     assert_eq!(projects(cx), [roots[1].clone(), roots[0].clone()], "saved");
-    let listed = cx.read(|cx| shell.read(cx).workspace.paths());
+    let listed = cx.read(|cx| shell.read(cx).workspace.local_paths());
     assert_eq!(listed, [roots[1].clone(), roots[0].clone()], "listed");
 
     let names = |cx: &TestAppContext| {
@@ -111,7 +118,8 @@ fn projects_and_their_branches_are_dragged_into_the_order_the_person_likes(
     let after = names(cx);
     let first_last = [before[1].clone(), before[2].clone(), before[0].clone()];
     assert_eq!(after, first_last, "the first now last");
-    let kept = cx.read(|cx| settings::get(cx).worktree_order(&roots[0]).len());
+    let first = WorktreeId::here(&roots[0]);
+    let kept = cx.read(|cx| settings::get(cx).worktree_order(&first).len());
     assert_eq!(kept, 3, "the order saved");
 }
 

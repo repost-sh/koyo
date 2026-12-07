@@ -1,0 +1,22 @@
+#!/bin/sh
+# Prints the `-p` flags of the headless host's packages (docs/remote.md 7.1): koyo-host and every
+# package of this workspace it's built from, as `cargo tree` resolves them for the machine that
+# runs this. On Linux, where the app doesn't build, script/lint and script/check build, lint and
+# test these and nothing else:
+#
+#   script/cargo clippy $(script/host-packages) --all-targets -- -D warnings
+#
+# The tree is read as script/daemon-version reads a daemon's, but for this machine's own target:
+# a package only another system builds isn't one to build here.
+set -eu
+# Cargo prints a package's folder by its physical path, so the workspace is entered by its own.
+cd -P "$(dirname "$0")/../koyo-rs"
+
+# Apart from the sort, so a cargo that fails stops this rather than print nothing.
+tree=$(../script/cargo tree --quiet --locked -p koyo-host -e normal,build --prefix none)
+# A package of this workspace is one whose folder is a member's, `koyo-rs/koyo*`; one met again
+# in the tree is marked `(*)` after its folder.
+printf '%s\n' "$tree" |
+  sed -n "s|^\([^ ]*\) v[^ ]* ($PWD/koyo[^/)]*)\( (\*)\)\{0,1\}$|-p \1|p" |
+  LC_ALL=C sort -u |
+  paste -s -d ' ' -

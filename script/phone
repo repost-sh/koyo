@@ -1,0 +1,209 @@
+#!/bin/sh
+# Builds the phone (docs/remote.md 11) for an iPhone and for the iOS Simulator on an Apple
+# silicon Mac, the two targets koyo-rs/rust-toolchain.toml installs, and tests the app:
+#
+#   script/phone core
+#   script/phone engine
+#   script/phone app
+#   script/phone test
+#
+# `core` builds koyo-phone, the phone's core: its key, joining with a code, a control
+# connection to every host, the pool, and each host's projects, chats and terminals, the last
+# with the terminal engine built as `engine` builds it. Its manifest makes a static library of
+# it, the form an iOS app links, beside the rlib Rust links; the app calls it through the C
+# header koyo-rs/koyo-phone/include/koyo_phone.h, whose path it prints too.
+#
+# `engine` builds koyo-term-engine, with the libghostty-vt ghostty-vt-sys builds from Ghostty's
+# source with the Zig script/zig pins; cargo builds that crate as an rlib only Rust links, so
+# `rustc --crate-type` makes this one build of it a static library instead, one target at a
+# time.
+#
+# Each prints where its library is in koyo-rs/target, one for each target. Both are built for
+# the oldest iOS koyo-rs/.cargo/config.toml names (IPHONEOS_DEPLOYMENT_TARGET).
+#
+# `app` builds the core for both targets and makes of the two libraries and the header the
+# XCFramework the app links, koyo-rs/target/phone/KoyoPhoneCore.xcframework (koyo-swift's
+# KoyoKit package names it), then builds the app, koyo-swift/Koyo.xcodeproj, in its debug
+# configuration for any iPhone Simulator, and prints where the .app is. A debug build launched
+# with the argument pair `-scanned-code <code>` reads that code as if the camera had scanned it.
+#
+# `test` builds the core and the XCFramework the same way, builds the app for the Simulator
+# and runs its tests on an iPhone Simulator of the script's own, made in a device set of its
+# own, .artifacts/phone/simulators, which xcodebuild is pointed at and which is deleted when the
+# script ends; no other Simulator is touched. KoyoKit's unit tests read what the core says as
+# koyo-host's `phone_host` example captures it from a scratch host (`phone_host fixtures`); the
+# app's UI tests join, work and leave a host `phone_host serve` runs on this Mac's loopback, its
+# daemons in a scratch folder under koyo-rs/target/phone, which they drive over its control line
+# (codes, its gateway stopped and started, the host set up again under a new key, another
+# device joining), stopped when the script ends. They run twice, from a fresh install, the Simulator light and then dark, and keep a
+# screenshot of each screen in .artifacts/qa/phone. Build products and derived data go to
+# koyo-rs/target/phone, results to .artifacts/phone.
+set -eu
+cd "$(dirname "$0")/.."
+
+TARGETS="aarch64-apple-ios aarch64-apple-ios-sim"
+# The iPhone the tests run on, as the newest iOS runtime Xcode has.
+DEVICE_TYPE=com.apple.CoreSimulator.SimDeviceType.iPhone-17
+
+usage() {
+  echo "usage: script/phone core|engine|app|test" >&2
+  exit 2
+}
+
+build_core() {
+  script/zig >/dev/null
+  for target in $TARGETS; do
+    script/cargo build -p koyo-phone --lib --target "$target"
+  done
+}
+
+say_built() {
+  part=$1
+  library=$2
+  for target in $TARGETS; do
+    case $target in
+      aarch64-apple-ios) device="An iPhone's" ;;
+      aarch64-apple-ios-sim) device="The iOS Simulator's" ;;
+    esac
+    echo "$device $part: koyo-rs/target/$target/debug/$library"
+  done
+}
+
+# The XCFramework of the core for both targets, with the header and a module map naming it
+# KoyoPhoneCore, as Swift imports it.
+make_xcframework() {
+  headers=koyo-rs/target/phone/headers
+  rm -rf "$headers" "$PHONE/KoyoPhoneCore.xcframework"
+  mkdir -p "$headers"
+  cp koyo-rs/koyo-phone/include/koyo_phone.h "$headers/"
+  printf 'module KoyoPhoneCore {\n  header "koyo_phone.h"\n  export *\n}\n' >"$headers/module.modulemap"
+  xcodebuild -create-xcframework \
+    -library koyo-rs/target/aarch64-apple-ios/debug/libkoyo_phone.a -headers "$headers" \
+    -library koyo-rs/target/aarch64-apple-ios-sim/debug/libkoyo_phone.a -headers "$headers" \
+    -output "$PHONE/KoyoPhoneCore.xcframework" >/dev/null
+  echo "The core's XCFramework: $PHONE/KoyoPhoneCore.xcframework"
+}
+
+# Deletes the device set of the script's own and every Simulator in it.
+forget_set() {
+  if [ -d "$SET" ]; then
+    xcrun simctl --set "$SET" shutdown all >/dev/null 2>&1 || true
+    xcrun simctl --set "$SET" delete all
+    rm -rf "$SET"
+  fi
+}
+
+# Ends what `test` started: the host, then the Simulator and its device set.
+finish() {
+  if [ -n "${HOST_PID:-}" ]; then
+    exec 3>&- 4<&-
+    wait "$HOST_PID" || echo "The test host ended with an error." >&2
+  fi
+  forget_set
+}
+
+# xcodebuild, at the device set of the script's own, keeping its products in koyo-rs/target, in
+# a folder named $1, and its result bundle, named $2, in .artifacts.
+on_simulator() {
+  products=$1
+  results=$2
+  shift 2
+  rm -rf "$ROOT/.artifacts/phone/results/$results.xcresult"
+  xcodebuild "$@" -quiet \
+    "-DVTSimulatorSetLocation=$SET" \
+    -destination "platform=iOS Simulator,id=$UDID" \
+    -derivedDataPath "$ROOT/$PHONE/derived/$products" \
+    -resultBundlePath "$ROOT/.artifacts/phone/results/$results.xcresult"
+}
+
+# The debug app for the Simulator, built with nothing run, as a device of any device set installs
+# it.
+build_app() {
+  build_core
+  make_xcframework
+  xcodebuild build -quiet -project koyo-swift/Koyo.xcodeproj -scheme Koyo -configuration Debug \
+    -destination "generic/platform=iOS Simulator" -derivedDataPath "$ROOT/$PHONE/derived/simulator"
+  echo "The app for the Simulator: $PHONE/derived/simulator/Build/Products/Debug-iphonesimulator/Koyo.app"
+}
+
+test_app() {
+  build_core
+  make_xcframework
+  script/agent-host
+  script/cargo build -p koyo-host --bin koyo-host --example phone_host
+  host_program="$PWD/koyo-rs/target/debug/koyo-host"
+  agent_host="$PWD/koyo-js/koyo-agent-host/dist/koyo-agent-host"
+  launcher=koyo-rs/target/debug/examples/phone_host
+
+  rm -rf "$PHONE/fixtures"
+  "$launcher" fixtures "$PHONE/hf" "$host_program" "$agent_host" "$PHONE/fixtures"
+  echo "What the core says: $PHONE/fixtures"
+
+  SET="$ROOT/.artifacts/phone/simulators"
+  trap finish EXIT
+  trap 'exit 1' INT TERM
+  forget_set
+  rm -rf .artifacts/qa/phone .artifacts/phone/run
+  mkdir -p "$SET" .artifacts/qa/phone .artifacts/phone/run .artifacts/phone/results
+  runtime=$(xcrun simctl list runtimes | awk '/^iOS / { id = $NF } END { print id }')
+  [ -n "$runtime" ] || { echo "Xcode has no iOS Simulator runtime." >&2; exit 1; }
+  UDID=$(xcrun simctl --set "$SET" create "Koyo Phone" "$DEVICE_TYPE" "$runtime")
+  echo "The Simulator: $UDID ($runtime) in $SET"
+
+  (
+    cd koyo-swift/KoyoKit
+    export TEST_RUNNER_KOYO_FIXTURES="$ROOT/$PHONE/fixtures"
+    on_simulator kit unit test -scheme KoyoKit
+  )
+  echo "KoyoKit's unit tests passed."
+
+  on_simulator app build build-for-testing -project koyo-swift/Koyo.xcodeproj -scheme Koyo
+  run=.artifacts/phone/run
+  mkfifo "$run/host-in" "$run/host-out"
+  "$launcher" serve "$PHONE/hs" "$host_program" "$agent_host" <"$run/host-in" >"$run/host-out" &
+  HOST_PID=$!
+  exec 3>"$run/host-in"
+  exec 4<"$run/host-out"
+  IFS= read -r control <&4 || { echo "The test host didn't start." >&2; exit 1; }
+  echo "The test host runs; its control line is $control."
+  xcrun simctl --set "$SET" bootstatus "$UDID" -b >/dev/null
+  for look in light dark; do
+    # Each run starts as a phone does the first time: no app, no key.
+    if xcrun simctl --set "$SET" get_app_container "$UDID" codes.koyo.phone >/dev/null 2>&1; then
+      xcrun simctl --set "$SET" uninstall "$UDID" codes.koyo.phone
+    fi
+    xcrun simctl --set "$SET" keychain "$UDID" reset
+    xcrun simctl --set "$SET" ui "$UDID" appearance "$look"
+    (
+      export TEST_RUNNER_KOYO_HOST="$control" TEST_RUNNER_KOYO_LOOK="$look" \
+        TEST_RUNNER_KOYO_SHOTS="$ROOT/.artifacts/qa/phone"
+      on_simulator app "ui-$look" test-without-building -project koyo-swift/Koyo.xcodeproj -scheme Koyo
+    )
+    echo "The app's UI tests passed, $look."
+  done
+  echo "Its screens are in .artifacts/qa/phone."
+}
+
+ROOT=$PWD
+PHONE=koyo-rs/target/phone
+
+[ $# -eq 1 ] || usage
+case "$1" in
+  core)
+    build_core
+    say_built core libkoyo_phone.a
+    echo "Its C header: koyo-rs/koyo-phone/include/koyo_phone.h"
+    ;;
+  engine)
+    # The Zig that builds libghostty-vt, fetched on first use; koyo-rs/.cargo/config.toml hands
+    # it to cargo.
+    script/zig >/dev/null
+    for target in $TARGETS; do
+      script/cargo rustc -p koyo-term-engine --lib --crate-type staticlib --target "$target"
+    done
+    say_built engine libkoyo_term_engine.a
+    ;;
+  app) build_app ;;
+  test) test_app ;;
+  *) usage ;;
+esac

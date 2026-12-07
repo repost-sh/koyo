@@ -16,7 +16,7 @@ use crate::chat::tests::asks::{Asking, request};
 use crate::test_support::draw;
 
 /// A chat that keeps what's attached in a folder of the test's own.
-fn attaching(name: &str, cx: &mut TestAppContext) -> (Asking, PathBuf) {
+pub(super) fn attaching(name: &str, cx: &mut TestAppContext) -> (Asking, PathBuf) {
     let chat = chat(name, cx);
     let folder = chat.composer.update(cx, |composer, _| {
         let folder = composer.cwd.join("attachments");
@@ -26,7 +26,7 @@ fn attaching(name: &str, cx: &mut TestAppContext) -> (Asking, PathBuf) {
     (chat, folder)
 }
 
-fn picture() -> Vec<u8> {
+pub(super) fn picture() -> Vec<u8> {
     let mut bytes = Vec::new();
     let picture = image::DynamicImage::ImageRgb8(image::RgbImage::new(4, 4));
     picture
@@ -44,7 +44,7 @@ fn attach_picture(chat: &Asking, cx: &mut TestAppContext) {
         .update(cx, |composer, cx| composer.attach(vec![source], cx));
 }
 
-fn tiles(chat: &Asking, cx: &TestAppContext) -> usize {
+pub(super) fn tiles(chat: &Asking, cx: &TestAppContext) -> usize {
     chat.composer
         .read_with(cx, |composer, _| composer.attached.len())
 }
@@ -53,7 +53,7 @@ pub(super) fn kept_files(folder: &Path) -> usize {
     std::fs::read_dir(folder).map_or(0, Iterator::count)
 }
 
-fn send(chat: &Asking, cx: &mut TestAppContext) {
+pub(super) fn send(chat: &Asking, cx: &mut TestAppContext) {
     let composer = chat.composer.clone();
     cx.update_window(chat.window, |_, window, cx| {
         composer.update(cx, |composer, cx| composer.send(window, cx));
@@ -246,7 +246,7 @@ fn a_message_sent_again_as_it_was_keeps_its_id(cx: &mut TestAppContext) {
             composer
                 .unsent
                 .as_ref()
-                .map(|prompt| prompt.message_id.clone())
+                .map(|unsent| unsent.prompt.message_id.clone())
         })
     };
     attach_picture(&chat, cx);

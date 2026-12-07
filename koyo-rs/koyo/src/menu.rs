@@ -354,7 +354,7 @@ fn open_surface<B: MenuBody>(
     let opening = Opening {
         kind: Kind::Menu,
         bounds: Bounds::new(origin, extent),
-        kept: false,
+        stays: popup::Stays::Leaves,
         shaped: tip.is_some(),
         source: Some(source),
     };

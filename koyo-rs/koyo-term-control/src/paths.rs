@@ -29,6 +29,12 @@ impl TermDir {
         &self.root
     }
 
+    /// The data folder this one is in, which the daemon's own `koyo` runs a chat's CLI on;
+    /// `None` for a folder at the root of the file system, which is in none.
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.root.parent()
+    }
+
     /// The files every daemon of the app's keeps: its socket, its locks and its log.
     pub fn daemon(&self) -> DaemonDir {
         DaemonDir::new(&self.root, "daemon")
@@ -60,27 +66,6 @@ impl TermDir {
 
     pub fn registry(&self) -> PathBuf {
         self.root.join("registry.json")
-    }
-
-    /// Whether the registry remembers terminals, which a daemon started now would list, as
-    /// after a restart; reading the file needs no daemon.
-    pub fn remembers_terminals(&self) -> bool {
-        !self.remembered().is_empty()
-    }
-
-    /// The terminals the registry remembers, as written: another build may have written
-    /// them, so they're read as JSON rather than as this build's records.
-    pub fn remembered(&self) -> Vec<serde_json::Value> {
-        let Ok(text) = std::fs::read_to_string(self.registry()) else {
-            return Vec::new();
-        };
-        match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(serde_json::Value::Object(mut stored)) => match stored.remove("terminals") {
-                Some(serde_json::Value::Array(terminals)) => terminals,
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        }
     }
 
     /// The secret app-launched agents present over HTTP.

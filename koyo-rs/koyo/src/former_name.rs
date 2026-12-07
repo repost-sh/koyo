@@ -12,9 +12,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use koyo_agent::client::{host_dir, stop_host};
+use koyo_agent::protocol::methods::{self as agent, HelloParams};
 use koyo_app_control::Endpoint;
 use koyo_daemon::{APP_ID, FORMER_APP_ID};
-use koyo_term_control::{ClientKind, Hello, TermDir};
+use koyo_term_control::{ClientKind, Hello, OwnDaemon, TermDir};
 
 use crate::blocking::Blocking;
 
@@ -33,7 +34,7 @@ pub fn move_logs(may: Blocking<'_>) {
     } else {
         dirs::data_local_dir().map(|dir| dir.join("Colosso/logs"))
     };
-    if let (Some(former), Some(logs)) = (former, crate::logs::logs_dir()) {
+    if let (Some(former), Some(logs)) = (former, koyo_host::logs::logs_dir()) {
         let _ = move_log_folder(&former, &logs, may);
     }
 }
@@ -113,8 +114,9 @@ fn answers(path: &Path) -> bool {
 fn stop_daemons(former: &Path) -> io::Result<()> {
     let hello = Hello::new(ClientKind::Cli, "koyo", env!("CARGO_PKG_VERSION"));
     let term = TermDir::at(former.join("term"));
-    koyo_term_control::client::stop_daemon(&term, &hello).map_err(io::Error::other)?;
-    stop_host(&host_dir(former)).map_err(io::Error::other)
+    OwnDaemon::stop(&term, &hello).map_err(io::Error::other)?;
+    let said = HelloParams::new(agent::ClientKind::App, env!("CARGO_PKG_VERSION"));
+    stop_host(&host_dir(former), &said).map_err(io::Error::other)
 }
 
 /// Moves `former` to `data` when only `former` is there, saying whether it did. What an older

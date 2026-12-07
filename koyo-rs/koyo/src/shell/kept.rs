@@ -22,7 +22,9 @@ use super::Shell;
 use crate::blocking::{self, Blocking};
 use crate::kept_file::{self, KeptFile};
 use crate::model::{Tab, Workspace};
+use crate::place::{HostId, WorktreeId};
 use crate::settings;
+use crate::workspace_service::{self, Heard};
 
 mod before;
 mod loose;
@@ -42,6 +44,9 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// A checkout's tabs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptCheckout {
+    /// The host its project is on; left out for this machine, as a file from before hosts has it.
+    #[serde(default, skip_serializing_if = "HostId::is_this")]
+    pub host: HostId,
     /// The main checkout of the project it's in, so its tabs go when the project does.
     pub project: PathBuf,
     pub checkout: PathBuf,
@@ -55,11 +60,39 @@ pub struct KeptCheckout {
     pub tabs: Vec<KeptTree>,
 }
 
+impl KeptCheckout {
+    fn project_id(&self) -> WorktreeId {
+        WorktreeId {
+            host: self.host,
+            path: self.project.clone(),
+        }
+    }
+
+    fn checkout_id(&self) -> WorktreeId {
+        WorktreeId {
+            host: self.host,
+            path: self.checkout.clone(),
+        }
+    }
+}
+
 /// The checkout selected in a project, by its main checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptProject {
+    /// The host the project is on; left out for this machine, as a file from before hosts has it.
+    #[serde(default, skip_serializing_if = "HostId::is_this")]
+    pub host: HostId,
     pub project: PathBuf,
     pub checkout: PathBuf,
+}
+
+impl KeptProject {
+    fn project_id(&self) -> WorktreeId {
+        WorktreeId {
+            host: self.host,
+            path: self.project.clone(),
+        }
+    }
 }
 
 /// What the file holds.
@@ -143,16 +176,22 @@ impl KeptWindow {
         addresses
     }
 
-    /// Drops what waits for a checkout that won't come: its project gone, or listed without it.
-    fn retain_waiting(&mut self, workspace: &Workspace) {
-        let project = |path: &Path| workspace.projects.iter().find(|held| held.path == path);
-        self.waiting.retain(|waiting| {
-            project(&waiting.project).is_some_and(|project| {
+    /// Drops what waits for a checkout that won't come: its project's host was heard without
+    /// it, or its project listed without the checkout. What waits for a host not heard from yet
+    /// stays (`workspace_service::Heard`).
+    fn retain_waiting(&mut self, workspace: &Workspace, heard: &Heard) {
+        let project = |id: &WorktreeId| workspace.projects.iter().find(|held| held.id == *id);
+        self.waiting.retain(|waiting| match project(&waiting.project_id()) {
+            Some(project) => {
                 project.branches.is_empty()
                     || (project.branches.iter()).any(|unit| unit.worktree.path == waiting.checkout)
-            })
+            }
+            None => heard.keeps(&waiting.project_id()),
         });
-        (self.selecting).retain(|selecting| project(&selecting.project).is_some());
+        (self.selecting).retain(|selecting| {
+            let id = selecting.project_id();
+            project(&id).is_some() || heard.keeps(&id)
+        });
     }
 }
 
@@ -287,7 +326,7 @@ impl Shell {
     /// longer is, and the window isn't what the file holds already.
     fn window_due(&mut self, cx: &App) -> Option<(PathBuf, Vec<u8>)> {
         let path = self.kept.file.take_due()?;
-        self.kept.retain_waiting(&self.workspace);
+        self.kept.retain_waiting(&self.workspace, &workspace_service::heard(cx));
         let now = self.window_now(cx);
         if now == self.kept.kept {
             return None;
@@ -303,13 +342,14 @@ impl Shell {
         for project in &self.workspace.projects {
             if let Some(unit) = project.branch() {
                 now.projects.push(KeptProject {
-                    project: project.path.clone(),
+                    host: project.id.host,
+                    project: project.id.path.clone(),
                     checkout: unit.worktree.path.clone(),
                 });
             } else {
                 let waiting = self.kept.selecting.iter();
                 now.projects
-                    .extend(waiting.filter(|kept| kept.project == project.path).cloned());
+                    .extend(waiting.filter(|kept| kept.project_id() == project.id).cloned());
             }
             for unit in &project.branches {
                 let Some(shown) = unit.shown() else {
@@ -319,7 +359,8 @@ impl Shell {
                 let (tabs, shown) = kept_and_shown(unit.tabs(), shown, kept);
                 if !tabs.is_empty() {
                     now.checkouts.push(KeptCheckout {
-                        project: project.path.clone(),
+                        host: project.id.host,
+                        project: project.id.path.clone(),
                         checkout: unit.worktree.path.clone(),
                         shown,
                         collapsed: unit.is_collapsed(),
@@ -329,6 +370,8 @@ impl Shell {
             }
         }
         now.checkouts.extend(self.kept.waiting.iter().cloned());
+        let unlisted = |kept: &&KeptProject| self.workspace.project_index(&kept.project_id()).is_none();
+        now.projects.extend(self.kept.selecting.iter().filter(unlisted).cloned());
         now.spaces = self.kept_spaces(cx);
         now
     }
@@ -343,7 +386,8 @@ impl Shell {
     pub(crate) fn restore_window(&mut self, cx: &mut Context<Self>) {
         let selecting = std::mem::take(&mut self.kept.selecting);
         for kept in selecting {
-            let Some(at) = self.workspace.project_index(&kept.project) else {
+            let Some(at) = self.workspace.project_index(&kept.project_id()) else {
+                self.kept.selecting.push(kept);
                 continue;
             };
             let project = &mut self.workspace.projects[at];
@@ -359,12 +403,13 @@ impl Shell {
         }
         let waiting = std::mem::take(&mut self.kept.waiting);
         let (listed, waiting): (Vec<_>, Vec<_>) = (waiting.into_iter())
-            .partition(|kept| self.workspace.unit_at(&kept.checkout).is_some());
+            .partition(|kept| self.workspace.unit_at(&kept.checkout_id()).is_some());
         self.kept.waiting = waiting;
         for kept in listed {
-            let back = |tree: &KeptTree| self.tab_of_kept(tree, cx);
+            let host = kept.checkout_id().host;
+            let back = |tree: &KeptTree| self.tab_of_kept(tree, host, cx);
             let (tabs, shown) = kept_and_shown(&kept.tabs, kept.shown, back);
-            let Some((project, branch)) = self.workspace.unit_at(&kept.checkout) else {
+            let Some((project, branch)) = self.workspace.unit_at(&kept.checkout_id()) else {
                 continue;
             };
             let unit = &mut self.workspace.projects[project].branches[branch];

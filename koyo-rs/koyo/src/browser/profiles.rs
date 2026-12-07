@@ -320,21 +320,28 @@ pub(super) fn init(cx: &mut App, may: Blocking<'_>) {
     let root = super::engine::profiles();
     let kept =
         |id: &str| (root.as_deref()).is_some_and(|root| koyo_browser_host::keeps_profile(root, id));
-    open(path, kept, may, cx);
+    let carried = crate::workspace_service::carried(cx).to_vec();
+    open(path, &carried, kept, may, cx);
     kept_file::write_on_quit(cx, due);
     actions::init(cx);
 }
 
 /// Takes up the profiles kept at `path`. With none kept there yet, as the first time a build
-/// with profiles starts, each project's own profile is brought over, which `kept` says has a
-/// folder (`Profiles::bring_over`), and the file's written at once, so that's done once.
-fn open(path: Option<PathBuf>, kept: impl Fn(&str) -> bool, may: Blocking<'_>, cx: &mut App) {
+/// with profiles starts, the own profile of each of `projects`, those the app kept before its
+/// host did, is brought over, which `kept` says has a folder (`Profiles::bring_over`), and the
+/// file's written at once, so that's done once.
+fn open(
+    path: Option<PathBuf>,
+    projects: &[PathBuf],
+    kept: impl Fn(&str) -> bool,
+    may: Blocking<'_>,
+    cx: &mut App,
+) {
     let read: Option<Profiles> = (path.as_deref()).and_then(|path| kept_file::read(path, may));
     let bring_over = read.is_none() && path.is_some();
     let mut profiles = read.unwrap_or_default();
     if bring_over {
-        let settings = settings::get(cx);
-        profiles.bring_over(&settings.projects, kept);
+        profiles.bring_over(projects, kept);
         kept_file::write_due(path.clone().zip(kept_file::encode(&profiles)), cx);
     }
     let file = RefCell::new(KeptFile::new(path));

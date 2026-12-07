@@ -8,8 +8,9 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use koyo_host::logs;
+
 use super::Kind;
-use crate::logs;
 
 /// A server's log, or none where there's no folder for it.
 #[derive(Clone, Debug, Default)]
@@ -30,7 +31,7 @@ impl Log {
             kind.name(),
             hasher.finish() as u32
         );
-        Log(logs::servers_dir().map(|dir| dir.join(name)))
+        Log(servers_dir().map(|dir| dir.join(name)))
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -66,4 +67,11 @@ impl Log {
             log::warn!("couldn't add to {}: {error}", path.display());
         }
     }
+}
+
+/// The folder each server's own log goes in: beside the app's log, wherever `KOYO_LOG_DIR`
+/// puts it; none in tests that don't say where.
+fn servers_dir() -> Option<PathBuf> {
+    let dir = logs::asked_dir().or_else(|| (!cfg!(test)).then(logs::logs_dir).flatten())?;
+    Some(dir.join("language-servers"))
 }

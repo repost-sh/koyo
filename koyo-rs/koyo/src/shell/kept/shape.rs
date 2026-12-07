@@ -16,6 +16,7 @@ use crate::browser;
 use crate::browser::profiles::By;
 use crate::cli_chat;
 use crate::model::{ChatPane, Content, Editor, Pane, Split, SplitAxis, Tab};
+use crate::place::HostId;
 use crate::providers;
 use crate::shell::Shell;
 
@@ -170,19 +171,24 @@ impl Shell {
         }
     }
 
-    /// The tab `tree` comes back as, if anything of it does: a split one of whose sides
-    /// doesn't come back is its other side.
-    pub(super) fn tab_of_kept(&mut self, tree: &KeptTree, cx: &mut Context<Self>) -> Option<Tab> {
+    /// The tab `tree` comes back as on `host`'s checkout, if anything of it does: a split one of
+    /// whose sides doesn't come back is its other side.
+    pub(super) fn tab_of_kept(
+        &mut self,
+        tree: &KeptTree,
+        host: HostId,
+        cx: &mut Context<Self>,
+    ) -> Option<Tab> {
         match tree {
-            KeptTree::Pane(pane) => self.pane_of_kept(pane, cx).map(Tab::Single),
+            KeptTree::Pane(pane) => self.pane_of_kept(pane, host, cx).map(Tab::Single),
             KeptTree::Split {
                 axis,
                 ratio,
                 first,
                 second,
             } => {
-                let first = self.tab_of_kept(first, cx);
-                let second = self.tab_of_kept(second, cx);
+                let first = self.tab_of_kept(first, host, cx);
+                let second = self.tab_of_kept(second, host, cx);
                 match (first, second) {
                     (Some(first), Some(second)) => Some(Tab::Split(Box::new(Split {
                         axis: *axis,
@@ -200,7 +206,12 @@ impl Shell {
     /// that opens its address then, a terminal and a chat whose views are made then, a file
     /// and the diffs opened then. Not a file that's gone; a terminal that ended or a chat
     /// deleted goes once the daemon or the host says so.
-    fn pane_of_kept(&mut self, kept: &KeptPane, cx: &mut Context<Self>) -> Option<Pane> {
+    fn pane_of_kept(
+        &mut self,
+        kept: &KeptPane,
+        host: HostId,
+        cx: &mut Context<Self>,
+    ) -> Option<Pane> {
         match kept {
             KeptPane::Page {
                 url,
@@ -212,7 +223,7 @@ impl Shell {
                 Some(browser::page_brought_back(url, title, by, session.clone(), cx))
             }
             KeptPane::Terminal { handle, name } => {
-                let id = self.terminals.bring_back(handle.clone(), name.clone());
+                let id = self.terminals.bring_back(host, handle.clone(), name.clone());
                 Some(Pane {
                     title: name.clone().into(),
                     ..Pane::of(Content::Terminal(Some(id)))
@@ -223,7 +234,7 @@ impl Shell {
                 title,
                 provider,
             } => {
-                self.chat_tabs.bring_back(thread);
+                self.chat_tabs.bring_back(host, thread);
                 let provider = provider.as_deref().unwrap_or(providers::CLAUDE);
                 let mut pane = Pane::of(Content::Chat(ChatPane::of(thread.clone(), provider)));
                 if !title.is_empty() {
@@ -240,7 +251,7 @@ impl Shell {
                 let id = match terminal {
                     Some(handle) => {
                         let name = cli_chat::terminal_name(chat);
-                        self.terminals.bring_back(handle.clone(), name)
+                        self.terminals.bring_back(host, handle.clone(), name)
                     }
                     None => self.terminals.add_chat(),
                 };

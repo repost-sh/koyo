@@ -77,6 +77,11 @@ impl Staged {
         self.attempt.hold_until_the_end();
     }
 
+    /// Its attempt, to put the bundle it holds in place in this process (`hand_over`).
+    pub(super) fn into_attempt(self) -> Attempt {
+        self.attempt
+    }
+
     /// Removes it with its attempt, and gives back the release it was.
     pub(super) fn discard(self, may: Blocking<'_>) -> Release {
         self.attempt.discard(may);

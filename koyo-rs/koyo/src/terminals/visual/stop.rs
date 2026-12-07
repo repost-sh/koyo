@@ -10,6 +10,7 @@ use koyo_term_control::{Handle, RequestBody, ResponseBody, Status};
 use super::control;
 use super::drive::{act, press, text, type_line, wait, wait_until};
 use crate::modal;
+use crate::place::HostId;
 use crate::quitting::QuitDialog;
 use crate::shell::{CloseTab, NewTerminal, ReopenClosedTab, Shell, StopTerminal};
 use crate::visual::{Drawn, Result, checkout};
@@ -29,7 +30,7 @@ pub(super) fn stop(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     wait_until(drawn, "the stopped terminal's tab to go", |drawn| {
         Ok(drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let id = shell.terminals.tab_of(&second);
+            let id = shell.terminals.tab_of(HostId::This, &second);
             !id.is_some_and(|id| shell.workspace.terminal_tabs().any(|(_, tab)| tab == id))
         }))
     })?;
@@ -111,16 +112,14 @@ pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Resul
     })?;
     asked_on_quitting(drawn, said)?;
     let shell = drawn.shell.clone();
-    let client = (drawn.cx)
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()))
+    let own = (drawn.cx)
+        .update(|cx| shell.read(cx).own_terminals(cx))
         .ok_or("the app has no terminal client")?;
     let list = RequestBody::ListTerminals {
         worktree: None,
         status: None,
     };
-    let listed = client
-        .request(list)
-        .map_err(|error| format!("listing: {error}"))?;
+    let listed = (own.client.request(list)).map_err(|error| format!("listing: {error}"))?;
     let ResponseBody::Terminals { terminals } = listed else {
         return Err("the daemon answered the list with something else".into());
     };
@@ -128,16 +127,16 @@ pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Resul
         .into_iter()
         .map(|summary| summary.record.handle)
         .collect();
-    let dir = client.dir().clone();
+    let daemon = own.daemon().clone();
     let running = crate::quitting::Running {
-        terminals: Some(client),
+        terminals: Some(own),
         handles,
         host: None,
     };
     (drawn.cx).update(|cx| crate::quitting::stop_then_quit(running, cx));
-    let socket = dir.socket();
+    let socket = daemon.dir().socket();
     drawn.until(Duration::from_secs(15), |_| Ok(!socket.exists()))?;
-    let kept = dir.remembered();
+    let kept = daemon.remembered();
     if !kept.is_empty() {
         return Err(format!(
             "the daemon kept {} terminals to run again",
@@ -171,15 +170,16 @@ fn asked_on_quitting(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// Whether the daemon lists terminal `handle`.
 fn in_the_daemon(drawn: &mut Drawn, handle: &Handle) -> Result<bool> {
     let shell = drawn.shell.clone();
-    let client = drawn
+    let own = drawn
         .cx
-        .update(|cx| shell.update(cx, |shell, _| shell.terminal_client()));
+        .update(|cx| shell.read(cx).own_terminals(cx));
     let list = RequestBody::ListTerminals {
         worktree: None,
         status: None,
     };
-    let listed = (client
+    let listed = (own
         .ok_or("the app has no terminal client")?
+        .client
         .request(list))
     .map_err(|error| format!("listing: {error}"))?;
     let ResponseBody::Terminals { terminals } = listed else {

@@ -4,8 +4,9 @@
 #   script/release-version 0.2.0          # builds from here on are Koyo 0.2.0
 #   script/release-version --next 0.2.0   # prints the version after it: 0.2.1
 #
-# The first writes the version into koyo-rs/koyo/Cargo.toml and the lockfile, where the app
-# and script/bundle read it. The release workflow does that in its own checkout, from the tag
+# The first writes the version into the workspace's manifest, koyo-rs/Cargo.toml, which the
+# crates that name the release take it from (`version.workspace = true`), and the lockfile;
+# script/bundle and the agent host read it there. The release workflow does that in its own checkout, from the tag
 # it was started for, and commits nothing: the version in the repository is the development
 # build's, and a release's is said once, by its tag.
 #
@@ -14,7 +15,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-MANIFEST=koyo-rs/koyo/Cargo.toml
+MANIFEST=koyo-rs/Cargo.toml
 
 plain() {
   case "$1" in
@@ -43,5 +44,6 @@ ours=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$MANIFEST" | head -n 1)
 awk -v from="version = \"$ours\"" -v to="version = \"$1\"" \
   '!done && $0 == from { print to; done = 1; next } { print }' "$MANIFEST" > "$MANIFEST.part"
 mv "$MANIFEST.part" "$MANIFEST"
-# The lockfile names the app's version too: cargo writes it as it resolves.
-script/cargo update --quiet --offline --package koyo
+# The lockfile names the version of each crate that takes it too: cargo writes them as it
+# resolves.
+script/cargo update --quiet --offline --workspace

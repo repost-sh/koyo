@@ -4,6 +4,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Entity, TestAppContext, Window, px, size,
 };
@@ -11,11 +14,14 @@ use koyo_agent::agent_client::Notice;
 use koyo_agent::protocol::events::{Event, Removed};
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::model::{Attachment, Prompt};
+use serde_json::json;
 
 use super::super::ChatComposer;
 use super::attach::kept_files;
 use crate::chat::Chats;
-use crate::chat::drafts::{self, DraftOf};
+use crate::chat::drafts::{self, DraftOf, Drafted};
+use crate::place::HostId;
+use crate::chat::tests::stand_in::{Reply, StandIn};
 use crate::test_support::{in_window, scratch, write};
 
 struct Place {
@@ -35,7 +41,7 @@ impl Place {
         cx.update(|cx| drafts::attach_into(&files, cx));
         write(&cwd, "note.txt", b"a note");
         Place {
-            chats: cx.new(Chats::new),
+            chats: cx.new(|cx| Chats::of(HostId::This, cx)),
             note: cwd.join("note.txt"),
             cwd,
             id: ThreadId("0001".into()),
@@ -43,12 +49,12 @@ impl Place {
         }
     }
 
-    fn thread(&self) -> DraftOf {
-        DraftOf::Thread(self.id.clone())
+    fn thread(&self) -> Drafted {
+        (HostId::This, DraftOf::Thread(self.id.clone()))
     }
 
-    fn new_chat(&self) -> DraftOf {
-        DraftOf::NewChat(self.cwd.clone())
+    fn new_chat(&self) -> Drafted {
+        (HostId::This, DraftOf::NewChat(self.cwd.clone()))
     }
 }
 
@@ -135,7 +141,7 @@ impl Open {
     }
 }
 
-fn kept_text(of: &DraftOf, cx: &TestAppContext) -> Option<String> {
+fn kept_text(of: &Drafted, cx: &TestAppContext) -> Option<String> {
     cx.read(|cx| drafts::kept(of, cx)).map(|draft| draft.text)
 }
 
@@ -355,35 +361,70 @@ fn a_file_that_cannot_be_read_is_no_drafts(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn words_taken_back_go_after_whats_typed_with_the_files_that_are_still_there(
+fn words_taken_back_go_after_whats_typed_with_their_files_read_back_from_the_host(
     cx: &mut TestAppContext,
 ) {
+    cx.executor().allow_parking();
     let place = Place::new("draft-take-back", cx);
-    let open = Open::thread(&place, cx);
-    open.attach(&place.note, cx);
-    let kept: Vec<Attachment> = open.composer.read_with(cx, |composer, _| {
-        composer.kept_attachments().cloned().collect()
+    let host = StandIn::start("draft-take-back-host", |request| {
+        let file = request["params"]["file"].as_str().unwrap_or_default();
+        match (request["method"].as_str().unwrap_or_default(), file) {
+            ("attachments.read", "0042.txt") => {
+                Reply::of(json!({ "data": STANDARD.encode("a note"), "end": true }))
+            }
+            ("attachments.read", _) => Reply::refused("There's no such file."),
+            _ => Reply::of(json!({})),
+        }
     });
-    open.with(cx, |composer, _, _| composer.attached.clear());
-    let gone = Attachment {
-        file: "gone.txt".into(),
-        ..kept[0].clone()
-    };
+    (place.chats).update(cx, |chats, cx| chats.use_over(host.connecting(), cx));
+    let open = Open::thread(&place, cx);
     open.write("typed", cx);
+    let on_host = |file: &str, name: &str| Attachment {
+        file: file.into(),
+        name: name.into(),
+        mime: "application/octet-stream".into(),
+    };
 
     open.with(cx, |composer, window, cx| {
         let prompt = Prompt {
             message_id: MessageId("m".into()),
             text: "said".into(),
-            attachments: vec![gone, kept[0].clone()],
+            attachments: vec![on_host("0041.txt", "gone.txt"), on_host("0042.txt", "note.txt")],
         };
         composer.take_back(prompt, window, cx);
     });
 
     assert_eq!(open.typed(cx), "typed\n\nsaid");
-    assert_eq!(open.tiles(cx), 1, "what's gone would only stop it going");
+    let kept: Vec<Attachment> = open.composer.read_with(cx, |composer, _| {
+        composer.kept_attachments().cloned().collect()
+    });
+    assert_eq!(kept.len(), 1, "what's gone would only stop it going");
+    assert_eq!(kept[0].name, "note.txt");
+    assert_ne!(kept[0].file, "0042.txt", "the draft names its own copy");
+    assert_eq!(std::fs::read_to_string(place.files.join(&kept[0].file)).unwrap(), "a note");
+    let why = open.composer.read_with(cx, |composer, _| composer.error.clone());
+    assert!(why.is_some_and(|why| why.starts_with("Can't attach gone.txt: ")));
     let caret = open
         .composer
         .read_with(cx, |composer, cx| composer.text.read(cx).cursor());
     assert_eq!(caret, "typed\n\nsaid".len());
+}
+
+#[gpui_kit::test]
+fn a_file_no_draft_attaches_goes_as_the_app_next_starts(cx: &mut TestAppContext) {
+    let place = Place::new("draft-sweep", cx);
+    let path = scratch("draft-sweep-file").join("drafts.json");
+    cx.update(|cx| drafts::open_at(&path, cx));
+    let open = Open::thread(&place, cx);
+    open.attach(&place.note, cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    open.close(cx);
+    write(&place.files, "left.png", b"a message on its way took it");
+    assert_eq!(kept_files(&place.files), 2);
+
+    cx.update(|cx| drafts::open_at(&path, cx));
+
+    assert_eq!(kept_files(&place.files), 1);
+    assert_eq!(Open::thread(&place, cx).tiles(cx), 1, "what a draft attaches stays");
 }

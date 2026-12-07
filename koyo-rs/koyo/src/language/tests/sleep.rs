@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::support::*;
 use crate::language::*;
+use crate::place::{HostId, WorktreeId};
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
 use crate::test_support::{on_screen, repo, select, shell_window};
@@ -27,7 +28,7 @@ fn pass(time: Duration, cx: &mut TestAppContext) {
 /// Adds the checkout at `root` to the sidebar, a project of its own.
 fn add(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        shell.workspace.add_project(root.to_owned());
+        shell.workspace.add_project(WorktreeId::here(root));
         shell.show_worktrees(root, read_worktrees(root), cx);
     });
 }
@@ -187,7 +188,8 @@ async fn a_checkout_leaving_the_sidebar_asleep_lets_go_of_its_servers(cx: &mut T
     select(&shell.1, &b, cx);
     pass(SLEEP, cx);
     assert_eq!(state(&server, cx), State::Stopped, "asleep");
-    shell.1.update(cx, |shell, cx| shell.remove_project(&a, cx));
+    let listed = vec![WorktreeId::here(&b)];
+    shell.1.update(cx, |shell, cx| shell.take_projects(HostId::This, listed, cx));
     cx.run_until_parked();
     assert!(self::server(&a, cx).is_none(), "let go of");
     let _ = std::fs::remove_dir_all(&a);

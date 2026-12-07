@@ -18,13 +18,26 @@ export type Mode = z.infer<typeof Mode>;
 export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof Effort>;
 
-/** A file the app put in the host's attachments folder, named there. */
+/** A file in the host's attachments folder, named there, as a message attaches it. */
 export const Attachment = z.object({
   file: z.string().min(1),
   name: z.string(),
   mime: z.string(),
 });
 export type Attachment = z.infer<typeof Attachment>;
+
+/**
+ * The most bytes a piece of an attachment holds, as a client writes one to the host
+ * (`attachments.write`) or reads one back (`attachments.read`): 4 MiB, which base64 makes
+ * 5.6 MiB, under the longest line.
+ */
+export const ATTACHMENT_PIECE_BYTES = 4 * 1024 * 1024;
+
+/** A piece of an attachment: `ATTACHMENT_PIECE_BYTES` at most, base64. */
+export const Piece = z.base64().refine(
+  (data) => Buffer.byteLength(data, "base64") <= ATTACHMENT_PIECE_BYTES,
+  { error: "A piece holds 4 MiB at most." },
+);
 
 /** What a person sends: the text and what's attached to it. */
 export const Prompt = z.object({

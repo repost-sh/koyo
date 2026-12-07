@@ -1,7 +1,7 @@
 use std::fs;
 
 use super::support::{DEBT, with_debt};
-use crate::imports::support::{HOST, HOST_DEBT, LIST, SOURCE};
+use crate::imports::support::{HOST, HOST_DEBT, KOYO_HOST_DEBT, LIST, SOURCE};
 use crate::support::Scratch;
 
 /// Two blocking calls, among lines enough that a file holding them stays the same file through
@@ -207,7 +207,7 @@ fn before_the_commit_that_adds_the_list_a_renamed_file_is_compared_with_nothing(
         &[("main.rs", "mod a;\n"), ("a.rs", READS)],
         "",
     );
-    for list in [LIST, DEBT, HOST_DEBT] {
+    for list in [LIST, DEBT, HOST_DEBT, KOYO_HOST_DEBT] {
         fs::remove_file(scratch.path(list)).expect("remove the list");
     }
     scratch.commit();
@@ -215,6 +215,7 @@ fn before_the_commit_that_adds_the_list_a_renamed_file_is_compared_with_nothing(
     scratch.write(&source("main.rs"), "mod c;\n");
     scratch.write(LIST, "");
     scratch.write(HOST_DEBT, "");
+    scratch.write(KOYO_HOST_DEBT, "");
     let run = scratch.run(&[]);
     assert_eq!((run.code, run.stdout.as_str()), (0, ""));
 }

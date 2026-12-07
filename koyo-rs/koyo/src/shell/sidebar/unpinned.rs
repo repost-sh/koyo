@@ -20,7 +20,8 @@ use gpui_kit::{
 
 use super::pinned::takes_pins;
 use super::rows::{GAP, ROW_END, TAB_ICON, sidebar_row};
-use super::{Look, noted, shown_on_hover};
+use super::{Look, shown_on_hover};
+use crate::shell::noted;
 use crate::launcher::NewUnpinnedPage;
 use crate::model::{Loose, SettingsTab};
 use crate::pane::{ROW_GLYPH, row_sized, sized_close_button};

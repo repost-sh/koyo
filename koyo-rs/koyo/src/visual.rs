@@ -19,17 +19,18 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Pixels,
     PlatformInput, Point, ScrollDelta, ScrollEvent, VisualTestAppContext, Window, point, px, size,
 };
-use koyo_agent::protocol::ids::{MessageId, ThreadId};
-use koyo_agent::protocol::methods::Delivery;
+use koyo_agent::protocol::ids::MessageId;
 use koyo_agent::protocol::model::Prompt;
 use koyo_project::Feed;
 
-use crate::chat::chosen::Settings;
+use crate::place::WorktreeId;
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
 use crate::theme::UseLightTheme;
 
+mod chats;
 mod host;
+pub mod lane;
 
 pub use host::stop_host;
 
@@ -40,7 +41,7 @@ const PARK: Duration = Duration::from_secs(5);
 /// How often a wait draws the window, so what changes meanwhile is laid out.
 const FRAME: Duration = Duration::from_millis(100);
 /// How long the host gets to start a chat, or to take what's said in it.
-const HOST_PATIENCE: Duration = Duration::from_secs(20);
+pub(crate) const HOST_PATIENCE: Duration = Duration::from_secs(20);
 
 thread_local! {
     /// Where what the app notes for the checks was last drawn, by name (`noting`).
@@ -60,12 +61,15 @@ pub fn noted(name: &str) -> Option<Bounds<Pixels>> {
     NOTED.with_borrow(|noted| noted.get(name).copied())
 }
 
-/// A laptop-sized window off screen with a shell of its own in it.
-fn shell_window(cx: &mut VisualTestAppContext) -> Result<(AnyWindowHandle, Entity<Shell>)> {
+/// A laptop-sized window off screen with a shell of its own in it, which brings back what `kept`
+/// holds.
+fn shell_window(
+    cx: &mut VisualTestAppContext,
+    kept: crate::shell::KeptWindow,
+) -> Result<(AnyWindowHandle, Entity<Shell>)> {
     let mut made = None;
     let window = cx
         .open_offscreen_window(size(px(1600.), px(1000.)), |window, cx| {
-            let kept = crate::shell::KeptWindow::default();
             let shell = cx.new(|cx| Shell::new(window, kept, cx));
             made = Some(shell.clone());
             cx.new(|cx| Root::new(shell, window, cx))
@@ -127,7 +131,8 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// The shell in a laptop-sized window off screen, in the light theme.
+    /// The shell in a laptop-sized window off screen, in the light theme, reaching no host's
+    /// workspace service: a check feeds it its projects.
     pub fn open(out: PathBuf) -> Result<Drawn> {
         let platform = gpui_kit::platform::current_platform(false);
         let assets = Arc::new(gpui_kit::assets::AllAssets);
@@ -135,15 +140,44 @@ impl Drawn {
         cx.executor().allow_parking();
         cx.update(|cx| {
             crate::test_support::init(cx);
+            cx.global_mut::<crate::hosts::Hosts>().use_own_workspace(None);
             cx.dispatch_action(&UseLightTheme);
         });
-        let (window, shell) = shell_window(&mut cx)?;
+        let (window, shell) = shell_window(&mut cx, crate::shell::KeptWindow::default())?;
         Ok(Drawn {
             cx,
             window,
             shell,
             out,
         })
+    }
+
+    /// The shell off screen as the app opens its window, its pictures going to `out`: set up as
+    /// the app sets itself up, remote access read and followed as at launch, this machine's and
+    /// every member's workspace service reached, and the window the data folder keeps brought
+    /// back, so what a run leaves the next finds, as quitting the app and opening it again does.
+    pub fn open_as_app(out: PathBuf) -> Result<Drawn> {
+        let platform = gpui_kit::platform::current_platform(false);
+        let assets = Arc::new(gpui_kit::assets::AllAssets);
+        let mut cx = VisualTestAppContext::with_asset_source(platform, assets);
+        cx.executor().allow_parking();
+        let kept = cx.update(|cx| {
+            crate::test_support::init(cx);
+            crate::settings_view::remote_access::follow(cx);
+            crate::blocking::in_test(crate::shell::KeptWindow::read)
+        });
+        let (window, shell) = shell_window(&mut cx, kept)?;
+        Ok(Drawn {
+            cx,
+            window,
+            shell,
+            out,
+        })
+    }
+
+    /// Where its pictures go.
+    pub fn out(&self) -> &Path {
+        &self.out
     }
 
     /// The shell off screen, its pictures going to `out` under the checkout, and its
@@ -165,9 +199,9 @@ impl Drawn {
             .collect();
         let selected = drawn.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                let project = shell.workspace.add_project(root.clone());
+                let project = shell.workspace.add_project(WorktreeId::here(&root));
                 for (root, worktrees) in read {
-                    shell.workspace.add_project(root.clone());
+                    shell.workspace.add_project(WorktreeId::here(&root));
                     shell.show_worktrees(&root, worktrees, cx);
                 }
                 shell.save_projects(cx);
@@ -316,56 +350,6 @@ impl Drawn {
                 done.set(true);
             });
         }
-        Ok(())
-    }
-
-    /// Starts a chat in `root` on the fake provider, says `said` in it and shows its tab: its id,
-    /// once the host took what was said. What the provider says back is still to come.
-    pub fn chat_saying(&mut self, root: &Path, said: &str) -> Result<ThreadId> {
-        self.chat_sending(root, prompt(said))
-    }
-
-    /// [`Self::chat_saying`], with `prompt` what's sent, attachments and all.
-    pub fn chat_sending(&mut self, root: &Path, prompt: Prompt) -> Result<ThreadId> {
-        if std::env::var_os("KOYO_AGENT_PROVIDER").is_none_or(|provider| provider != "fake") {
-            return Err("set KOYO_AGENT_PROVIDER=fake, so the chat doesn't go to Claude".into());
-        }
-        let shell = self.shell.clone();
-        let chats = self.cx.read(|cx| shell.read(cx).chats().clone());
-        let made = self.cx.update(|cx| {
-            chats.update(cx, |chats, cx| {
-                let mut params = Settings::default().to_create(root);
-                params.provider = None;
-                chats.create(params, cx)
-            })
-        });
-        let mut thread = None;
-        self.finish(HOST_PATIENCE, async { thread = Some(made.await) })?;
-        let made = thread
-            .ok_or("the chat wasn't started")?
-            .map_err(|error| format!("the chat wouldn't start: {error}"))?;
-        let id = made.id;
-        let provider = made.provider;
-        self.send(&id, prompt)?;
-        self.cx.update(|cx| {
-            shell.update(cx, |shell, cx| {
-                shell.add_chat(root, id.clone(), &provider, true, cx);
-            });
-        });
-        Ok(id)
-    }
-
-    /// Says `prompt` in chat `id`, once the host took it.
-    pub fn send(&mut self, id: &ThreadId, prompt: Prompt) -> Result<()> {
-        let chats = self.cx.read(|cx| self.shell.read(cx).chats().clone());
-        let sent = self
-            .cx
-            .read(|cx| chats.read(cx).send(id, prompt, Delivery::Auto));
-        let mut taken = None;
-        self.finish(HOST_PATIENCE, async { taken = Some(sent.await) })?;
-        taken
-            .ok_or("nothing was said")?
-            .map_err(|error| format!("the chat wouldn't take it: {error}"))?;
         Ok(())
     }
 

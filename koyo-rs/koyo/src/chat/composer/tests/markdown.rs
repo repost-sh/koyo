@@ -171,7 +171,7 @@ fn a_message_goes_as_the_markdown_that_was_typed(cx: &mut TestAppContext) {
     .unwrap();
     draw(chat.window, cx);
     let said = chat.composer.read_with(cx, |composer, _| {
-        composer.unsent.as_ref().map(|prompt| prompt.text.clone())
+        composer.unsent.as_ref().map(|unsent| unsent.prompt.text.clone())
     });
     assert_eq!(said.as_deref(), Some(typed));
     assert_eq!(chat.typed(cx), typed, "and it's back as it was");

@@ -2,7 +2,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { eventLine, HOST_VERSION, HostError, MAX_LINE_BYTES } from "../src/protocol/wire";
+import {
+  eventLine,
+  HOST_VERSION,
+  HostError,
+  MAX_LINE_BYTES,
+  PROTOCOL,
+  RELEASE,
+} from "../src/protocol/wire";
 import { serve, type Server } from "../src/server/server";
 import { handlers } from "./support/handlers";
 import { LineClient } from "./support/line-client";
@@ -11,9 +18,15 @@ import { permissions, removeScratch, scratch } from "./support/scratch";
 const THREAD = "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192";
 
 const greeted = handlers({
-  "hello": ({ version }, client) => {
-    client.greet(version);
-    return { version: HOST_VERSION, pid: process.pid, busy: false };
+  "hello": ({ protocol, release }, client) => {
+    client.greet(protocol, release);
+    return {
+      protocol: PROTOCOL,
+      release: RELEASE,
+      version: HOST_VERSION,
+      pid: process.pid,
+      busy: false,
+    };
   },
   "shutdown": () => ({}),
   "threads.read": () => ({}),
@@ -59,10 +72,11 @@ async function connected(): Promise<{ client: LineClient; socket: string }> {
   return { client, socket };
 }
 
-async function hello(client: LineClient, version = HOST_VERSION): Promise<void> {
-  expect(await client.hello(version)).toStrictEqual({
+async function hello(client: LineClient, protocol = PROTOCOL, release = RELEASE): Promise<void> {
+  const result = { protocol: PROTOCOL, release: RELEASE, version: HOST_VERSION, pid: process.pid };
+  expect(await client.hello(protocol, release)).toStrictEqual({
     kind: "line",
-    line: { id: 0, result: { version: HOST_VERSION, pid: process.pid, busy: false } },
+    line: { id: 0, result: { ...result, busy: false } },
   });
 }
 
@@ -86,13 +100,30 @@ describe("serve", () => {
     expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 2, result: {} } });
   });
 
-  test("lets a client of another version only shut the host down", async () => {
+  test.each<[number, string, string]>([
+    [PROTOCOL - 1, "0.0.1", `This client is behind this host, and needs Koyo ${RELEASE} or later`],
+    [PROTOCOL + 1, "9.9.0", "This host is behind this client, and needs Koyo 9.9.0 or later"],
+  ])(
+    "tells a client of protocol %d which side is behind; answers it only shutdown",
+    async (protocol, release, behind) => {
+      const { client } = await connected();
+      await hello(client, protocol, release);
+      client.request(1, "threads.read", { threadId: THREAD });
+      const message = `${behind}; only \`shutdown\` is answered.`;
+      expect(await client.next()).toStrictEqual({
+        kind: "line",
+        line: { id: 1, error: { code: "not_allowed", message } },
+      });
+      client.request(2, "shutdown", {});
+      expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 2, result: {} } });
+    },
+  );
+
+  test("serves a client of its protocol from any release", async () => {
     const { client } = await connected();
-    await hello(client, HOST_VERSION + 1);
+    await hello(client, PROTOCOL, "0.0.1");
     client.request(1, "threads.read", { threadId: THREAD });
-    await refused(client, 1, "not_allowed");
-    client.request(2, "shutdown", {});
-    expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 2, result: {} } });
+    expect(await client.next()).toStrictEqual({ kind: "line", line: { id: 1, result: {} } });
   });
 
   test("says why a line isn't a request it can answer", async () => {

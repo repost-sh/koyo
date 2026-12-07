@@ -99,6 +99,29 @@ impl Repo {
         Ok(worktree::parse_list(&output))
     }
 
+    /// The folders whose changes can change what `worktrees` lists: the repository's own git
+    /// folder, with the main checkout's `HEAD`, its `worktrees` folder when it has one, and the
+    /// folder there of each linked worktree, with that worktree's `HEAD` and where it is.
+    pub fn metadata_dirs(&self) -> Result<Vec<PathBuf>> {
+        let common = Git::new(&self.path)
+            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .read()?;
+        let common = real_path(Path::new(common.trim_end_matches('\n')));
+        let linked = common.join("worktrees");
+        let mut dirs = vec![common];
+        let Ok(entries) = std::fs::read_dir(&linked) else {
+            return Ok(dirs);
+        };
+        let mut each: Vec<PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|path| path.is_dir())
+            .collect();
+        each.sort();
+        dirs.push(linked);
+        dirs.extend(each);
+        Ok(dirs)
+    }
+
     /// Local and remote-tracking branches, most recently committed to first.
     pub fn branches(&self) -> Result<Vec<Ref>> {
         let output = Git::new(&self.path)

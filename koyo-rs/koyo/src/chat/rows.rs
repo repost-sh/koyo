@@ -23,13 +23,15 @@ use koyo_agent::protocol::model::{Attachment, Item, ItemBody, Run, UserMessage};
 use koyo_agent::protocol::requests::{Request, RequestPayload};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::{Row, RowId, RowKind};
-use koyo_agent::words::{answer_meta, duration, live_line, plan_parts, worked_for};
+use koyo_agent::words::{answer_meta, duration, fold_line, live_line, plan_parts};
 
 use super::output::PatchColours;
 use super::thread::ChatThread;
-use super::timeline::{OpenPicture, Timeline};
+use super::attachments::{self, Picture};
+use super::host_files::HostFiles;
+use super::timeline::Timeline;
 use super::work;
-use super::{asks, attachments, subagents};
+use super::{asks, subagents};
 use crate::files::FileLinks;
 use crate::pane::tab_button;
 use crate::settings::{ChatWidth, Shows, Verbosity};
@@ -87,6 +89,8 @@ pub(super) struct Drawing {
     pub(super) queued_edit: Option<(RunId, Entity<TextareaState>)>,
     /// Who an answer to what's asked is said to.
     pub(super) composer: FocusHandle,
+    /// Where the files the messages attach are read from.
+    pub(super) files: Option<HostFiles>,
     /// Whether a message can be gone back to.
     pub(super) can_go_back: bool,
     /// The room under the last row.
@@ -227,21 +231,19 @@ impl Drawing {
     }
 
     /// What a message attached, above its words: a picture a fixed size, so the row's height is
-    /// known before it's read, and any other file by its name. A picture opens in Koyo's viewer
-    /// over the chat, anything else where the person would.
+    /// known before it's read, and any other file by its name, each read from the host. A
+    /// picture opens in Koyo's viewer over the chat, anything else where the person would.
     pub(super) fn attached(&self, key: &str, attachments: &[Attachment]) -> Div {
-        let folder = attachments::folder();
         let tiles = attachments.iter().enumerate().map(|(at, attachment)| {
             let id: SharedString = format!("attached-{key}-{at}").into();
-            let path = folder.as_ref().map(|folder| folder.join(&attachment.file));
-            let tile =
-                attachments::tile(id, attachment, folder.as_deref(), ATTACHED_PICTURE, self.p);
-            match path {
-                Some(path) if attachments::shows_picture(attachment) => tile
-                    .on_click(self.on_timeline(move |_, _, cx| cx.emit(OpenPicture(path.clone())))),
-                Some(path) => {
-                    tile.on_click(move |_: &ClickEvent, _, cx| cx.open_with_system(&path))
-                }
+            let file = (self.files.as_ref()).map(|files| files.file(&attachment.file));
+            let read = file.clone().map(Picture::OnHost);
+            let tile = attachments::tile(id, attachment, read, ATTACHED_PICTURE, self.p);
+            let picture = attachments::shows_picture(attachment);
+            match file {
+                Some(file) => tile.on_click(self.on_timeline(move |timeline, _, cx| {
+                    timeline.open_attached(file.clone(), picture, cx);
+                })),
                 None => tile,
             }
         });
@@ -327,8 +329,7 @@ impl Drawing {
     }
 
     fn fold(&self, run: &Run, requests: &[Request], id: &RowId, index: usize) -> impl IntoElement {
-        let label = worked_for(run, requests)
-            .map_or_else(|| "Worked".to_owned(), |took| format!("Worked for {took}"));
+        let label = fold_line(run, requests);
         disclosure(("chat-fold", index), self.p)
             .child(label)
             .child(chevron(self.open.contains(id)))

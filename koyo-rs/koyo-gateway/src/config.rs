@@ -1,0 +1,142 @@
+//! What the daemon is told on its command line.
+
+use std::collections::BTreeMap;
+use std::ffi::CStr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use koyo_gateway_control::{GatewayDir, HEARTBEAT, Name, Release, Service};
+
+pub const USAGE: &str = "usage: koyo-gateway [--dir <folder>] [--name <name>] \
+[--network tailscale|loopback] [--service terminals|chats|workspace=<socket>]... \
+[--heartbeat <milliseconds>] [--foreground]";
+
+/// Where the gateway listens and which callers it hears (`net`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkKind {
+    /// Tailscale's interface, the one a gateway listens on.
+    Tailscale,
+    /// 127.0.0.1, for tests: gateways on one machine, each on a port of its own.
+    Loopback,
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub dir: GatewayDir,
+    /// The release this gateway came with, said in every hello.
+    pub release: Release,
+    /// The name this device gives itself.
+    pub name: Name,
+    pub network: NetworkKind,
+    /// Each service's socket; a service without one isn't offered.
+    pub services: BTreeMap<Service, PathBuf>,
+    /// How often a beat goes out on each control connection, the wire's [`HEARTBEAT`] unless
+    /// told another. A peer heard from not once in
+    /// [`SILENT_BEATS`](koyo_gateway_control::SILENT_BEATS) beats is gone, and hosts not connected
+    /// are called again every two.
+    pub heartbeat: Duration,
+    /// Logs to stderr rather than the log file.
+    pub foreground: bool,
+}
+
+impl Config {
+    /// The configuration `args` give, the folder defaulting to the app's data folder plus
+    /// `gateway`, the name to the machine's host name.
+    pub fn from_args(
+        release: &str,
+        args: impl IntoIterator<Item = String>,
+    ) -> Result<Config, String> {
+        let mut args = args.into_iter();
+        let mut dir = None;
+        let mut name = None;
+        let mut network = NetworkKind::Tailscale;
+        let mut services = BTreeMap::new();
+        let mut heartbeat = HEARTBEAT;
+        let mut foreground = false;
+        while let Some(arg) = args.next() {
+            let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+            match arg.as_str() {
+                "--dir" => dir = Some(GatewayDir::at(value()?)),
+                "--name" => name = Some(value()?.parse::<Name>()?),
+                "--network" => {
+                    network = match value()?.as_str() {
+                        "tailscale" => NetworkKind::Tailscale,
+                        "loopback" => NetworkKind::Loopback,
+                        other => return Err(format!("no network {other}")),
+                    };
+                }
+                "--service" => {
+                    let given = value()?;
+                    let (service, socket) = given
+                        .split_once('=')
+                        .ok_or_else(|| format!("--service {given}: expected <service>=<socket>"))?;
+                    services.insert(service.parse()?, PathBuf::from(socket));
+                }
+                "--heartbeat" => {
+                    let millis: u64 = value()?
+                        .parse()
+                        .map_err(|error| format!("--heartbeat: {error}"))?;
+                    heartbeat = Duration::from_millis(millis.max(1));
+                }
+                "--foreground" => foreground = true,
+                other => return Err(format!("unknown argument {other}")),
+            }
+        }
+        let dir = dir
+            .or_else(GatewayDir::from_env)
+            .ok_or("no data folder: set KOYO_DATA_DIR or pass --dir")?;
+        let name = match name {
+            Some(name) => name,
+            None => host_name()?,
+        };
+        Ok(Config {
+            dir,
+            release: release.parse()?,
+            name,
+            network,
+            services,
+            heartbeat,
+            foreground,
+        })
+    }
+}
+
+/// The machine's host name.
+fn host_name() -> Result<Name, String> {
+    let mut buffer = [0u8; 256];
+    // SAFETY: `gethostname` writes at most the length given into the buffer, which is that
+    // long; the last byte is left for the terminating zero.
+    let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len() - 1) };
+    if result != 0 {
+        return Err(format!(
+            "no host name to name this device by: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let name = CStr::from_bytes_until_nul(&buffer)
+        .map(|name| name.to_string_lossy().into_owned())
+        .map_err(|error| format!("the host name doesn't read: {error}"))?;
+    Name::try_from(name).map_err(|error| format!("the host name won't do: {error}; pass --name"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| (*arg).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_network_is_tailscale_unless_said_and_arguments_that_wont_do_are_refused() {
+        let default = Config::from_args("1.9", args(&["--dir", "/d", "--name", "n"])).unwrap();
+        assert_eq!(default.network, NetworkKind::Tailscale);
+        assert_eq!(
+            Config::from_args("1.9", args(&["--dir", "/d", "--port", "7000"])).unwrap_err(),
+            "unknown argument --port"
+        );
+        assert!(Config::from_args("1.9", args(&["--service", "files=/x"])).is_err());
+        let long = "x".repeat(Name::MAX + 1);
+        assert!(Config::from_args("1.9", args(&["--dir", "/d", "--name", &long])).is_err());
+    }
+}

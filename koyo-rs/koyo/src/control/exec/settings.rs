@@ -1,24 +1,32 @@
 //! The settings an operation may read and change: an allowlist, camelCase. The projects in
 //! the sidebar are the project operations', and the control policy is the person's alone,
-//! so neither is here; nor are the themes' gradients or the language server tables.
+//! so neither is here; nor are the themes' gradients or the language server tables. The folder
+//! new worktrees go in is this machine's host's own setting, read from what it said last and
+//! changed through its workspace service.
 
 use std::path::PathBuf;
 
-use gpui_kit::App;
+use gpui_kit::{App, AsyncApp};
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::settings::{
     AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SaveScope,
     SettingsSetInput, SettingsValues, Tabs,
 };
+use koyo_workspace_control::{ClientError, Facts};
 use serde_json::Value;
 
-use super::{info, output};
+use super::{Exec, info, output};
+use crate::blocking;
+use crate::hosts::{Host, Hosts};
 use crate::browser::{DOCK_MIN, Dock};
+use crate::place::HostId;
 use crate::settings::{self, Settings};
 use crate::theme::{self, ThemePreference};
+use crate::workspace_service;
 
-/// The allowlisted settings as they stand.
-pub(crate) fn values(settings: &Settings) -> SettingsValues {
+/// The allowlisted settings as they stand, the folder new worktrees go in as `facts`, what this
+/// machine's host said of itself last, says: none while it's the host's default, or unknown.
+pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValues {
     SettingsValues {
         appearance: match settings.appearance {
             ThemePreference::System => Appearance::System,
@@ -39,7 +47,8 @@ pub(crate) fn values(settings: &Settings) -> SettingsValues {
         inlay_hints: settings.inlay_hints,
         semantic_colouring: settings.semantic_colouring,
         sidebar_open_on_launch: settings.sidebar_open_on_launch,
-        worktrees_dir: (settings.worktrees_dir.as_ref()).map(|dir| dir.display().to_string()),
+        worktrees_dir: (facts.filter(|facts| facts.worktrees_dir_chosen))
+            .map(|facts| facts.worktrees_dir.display().to_string()),
         branch_prefix: match &settings.branch_prefix {
             settings::BranchPrefix::GitHubUser => BranchPrefix::GithubUser,
             settings::BranchPrefix::Custom(prefix) => BranchPrefix::Custom(prefix.clone()),
@@ -64,7 +73,10 @@ pub(crate) fn values(settings: &Settings) -> SettingsValues {
 
 /// The allowlisted settings, as `settings_get` answers them.
 pub(crate) fn get(cx: &App) -> Result<Value, ControlError> {
-    output(&values(settings::get(cx)))
+    output(&values(
+        settings::get(cx),
+        workspace_service::facts(&HostId::This, cx),
+    ))
 }
 
 /// A size in pixels from the input, refused outside `min..=max`.
@@ -129,9 +141,11 @@ fn arrange(
     }
 }
 
-/// Changes the settings `input` names, all or none, and answers the settings after.
-pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Value, ControlError> {
+/// Changes the settings `input` names, all or none, and answers the settings after: the folder new
+/// worktrees go in once this machine's host has it.
+pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Exec, ControlError> {
     check(&input)?;
+    let worktrees_dir = input.worktrees_dir.clone();
     let sidebar_width = (input.sidebar_width)
         .map(|width| {
             pixels(
@@ -182,9 +196,6 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Value, Contro
                 *switch = on;
             }
         }
-        if let Some(dir) = input.worktrees_dir {
-            settings.worktrees_dir = dir.map(PathBuf::from);
-        }
         if let Some(prefix) = input.branch_prefix {
             settings.branch_prefix = match prefix {
                 BranchPrefix::GithubUser => settings::BranchPrefix::GitHubUser,
@@ -216,7 +227,36 @@ pub(crate) fn set(input: SettingsSetInput, cx: &mut App) -> Result<Value, Contro
             settings.devtools.width = width;
         }
     });
-    get(cx)
+    match worktrees_dir {
+        Some(dir) => Ok(Exec::Later(set_worktrees_dir(dir.map(PathBuf::from), cx))),
+        None => Ok(Exec::Ready(get(cx))),
+    }
+}
+
+/// Has this machine's host put new worktrees in `dir`, or its default with none, and answers
+/// the settings once it said where they go now.
+fn set_worktrees_dir(
+    dir: Option<PathBuf>,
+    cx: &mut App,
+) -> gpui_kit::Task<Result<Value, ControlError>> {
+    let host = HostId::This;
+    let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+        let unreached = ControlError::internal(workspace_service::unreached());
+        return gpui_kit::Task::ready(Err(unreached));
+    };
+    let setting = blocking::spawn(cx.background_executor(), move |_| {
+        client.set_worktrees_dir(dir.as_deref())?;
+        client.facts()
+    });
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let facts = setting
+            .await
+            .map_err(|error: ClientError| ControlError::internal(error.to_string()))?;
+        cx.update(|cx| {
+            workspace_service::told_facts(host, facts, cx);
+            get(cx)
+        })
+    })
 }
 
 impl From<settings::Tabs> for Tabs {

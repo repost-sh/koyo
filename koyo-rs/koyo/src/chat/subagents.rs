@@ -10,7 +10,7 @@ use gpui_kit::{
 use koyo_agent::protocol::model::{Item, ItemBody, ItemStatus, Subagent};
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
-use koyo_agent::words::{subagent_line, subagent_status, subagent_used};
+use koyo_agent::words::{subagent_detail, subagent_line, subagent_status};
 
 use super::rows::{Drawing, chevron, disclosure, shimmer};
 use super::timeline::OpenSubagent;
@@ -188,21 +188,11 @@ fn card(
 
 /// The line under its name: what it's doing, or the start of what it said.
 fn detail(item: &Item, agent: &Subagent, moving: bool, p: Palette) -> Option<Div> {
+    let says = subagent_detail(item.status, agent)?;
     let line = if item.status.is_open() {
-        let doing = agent
-            .progress
-            .clone()
-            .unwrap_or_else(|| "Working…".to_owned());
-        let used = agent.usage.as_ref().map(subagent_used);
-        let says = used.map_or_else(|| doing.clone(), |used| format!("{doing} · {used}"));
         shimmer(says, moving)
     } else {
-        let said = agent
-            .summary
-            .as_deref()?
-            .lines()
-            .find(|line| !line.trim().is_empty())?;
-        said.trim().to_owned().into_any_element()
+        says.into_any_element()
     };
     Some(ellipsized(line).text_xs().text_color(p.muted))
 }

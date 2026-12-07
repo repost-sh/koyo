@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
@@ -8,8 +8,6 @@ import { handlers } from "../src/host";
 import { CliChatId, newId } from "../src/protocol/ids";
 import { FakeProvider } from "../src/providers/fake";
 import {
-  type Config,
-  DEFAULT_CONFIG,
   noProvider,
   type Provider,
   providerReport,
@@ -17,6 +15,7 @@ import {
 } from "../src/providers/provider";
 import { serve } from "../src/server/server";
 import { Store } from "../src/store/store";
+import { Uploads } from "../src/threads/attachments";
 import { Threads } from "../src/threads/threads";
 import { ignore } from "./support/handlers";
 import { LineClient, type Received } from "./support/line-client";
@@ -41,6 +40,9 @@ afterEach(() => {
   removeScratch();
 });
 
+/** The `koyo` the hosts here are started with. */
+const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
+
 /**
  * A host serving `root`, put together as the daemon puts one together, and a client that said
  * hello to it. One started again in the same folder has what the one before kept.
@@ -54,15 +56,18 @@ async function started(root: string): Promise<Started> {
     store,
     providers: [provider],
     attachments: dir.attachments,
-    drafts: dir.drafts,
+    koyo: KOYO,
+    machine: dir.machine,
     now: () => new Date().toISOString(),
   });
-  const cli = new CliChats({ store, threads, files: dir.cli });
+  const koyo = { program: KOYO, dataDir: dir.data };
+  const cli = new CliChats({ store, threads, files: dir.cli, koyo });
   const server = serve(dir.socket, handlers({
     threads,
     cli,
     providers: [provider],
     attachments: dir.attachments,
+    uploads: Uploads.open(dir.uploads, dir.attachments),
     shutdown: ignore,
   }));
   let running = true;
@@ -89,8 +94,7 @@ async function connected(root: string): Promise<LineClient> {
 }
 
 const CHAT = "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11";
-const KOYO = { koyo: "/Applications/Koyo.app/Contents/MacOS/koyo", dataDir: "/data" };
-const LAUNCH = { provider: "fake", chat: CHAT, cwd: "/work", ...KOYO };
+const LAUNCH = { provider: "fake", chat: CHAT, cwd: "/work" };
 
 let next = 0;
 
@@ -114,8 +118,10 @@ function lineOf(received: Received): object {
   return received.line;
 }
 
-async function told(client: LineClient): Promise<void> {
-  await ask(client, "config.set", { ...DEFAULT_CONFIG });
+/** Writes `root`'s `machine.json` as Koyo on the machine would. */
+function machine(root: string, said: object): void {
+  mkdirSync(root, { recursive: true });
+  writeFileSync(folder(root).machine, JSON.stringify(said));
 }
 
 /** What the fake CLI of the chat reports, in the state `state`. */
@@ -143,36 +149,33 @@ function summary(state: string, said: string | null = null, tasks = 0): object {
 }
 
 describe("starting a chat's CLI", () => {
-  test("a host no app told its settings refuses, in words for the person", async () => {
-    const { client, provider } = await started(scratch());
-    expect(await ask(client, "cli.launch", LAUNCH)).toStrictEqual({
-      state: "refused",
-      message: "Koyo hasn't told its agent host its settings yet. Open Koyo, then open the chat "
-        + "again.",
+  test("on a host nobody has spoken to goes by the defaults and what the machine says",
+    async () => {
+      const root = scratch();
+      machine(root, { cli: { fake: { arguments: ["--verbose"], environment: { A: "1" } } } });
+      const { client, provider } = await started(root);
+      expect(await ask(client, "cli.launch", LAUNCH)).toMatchObject({
+        state: "ready",
+        program: "/bin/sh",
+      });
+      expect(provider.launches).toStrictEqual([{
+        cwd: "/work",
+        conversation: null,
+        ask: null,
+        koyo: { program: KOYO, dataDir: folder(root).data },
+        files: `${folder(root).cli}/fake`,
+      }]);
+      expect(provider.config?.cli["fake"]).toStrictEqual({
+        model: null,
+        effort: null,
+        mode: null,
+        arguments: ["--verbose"],
+        environment: { A: "1" },
+      });
     });
-    expect(provider.launches).toHaveLength(0);
-  });
-
-  test("a host an app told its settings says what starts it, for the Koyo that asked", async () => {
-    const root = scratch();
-    const { client, provider } = await started(root);
-    await told(client);
-    expect(await ask(client, "cli.launch", LAUNCH)).toMatchObject({
-      state: "ready",
-      program: "/bin/sh",
-    });
-    expect(provider.launches).toStrictEqual([{
-      cwd: "/work",
-      conversation: null,
-      ask: null,
-      koyo: { program: KOYO.koyo, dataDir: "/data" },
-      files: `${folder(root).cli}/fake`,
-    }]);
-  });
 
   test("what a chat was asked as it was opened is what it starts with, once", async () => {
     const { client, provider } = await started(scratch());
-    await told(client);
     expect(await ask(client, "cli.ask", { chat: CHAT, text: "Fix the build" }))
       .toStrictEqual({});
     await ask(client, "cli.launch", LAUNCH);
@@ -182,7 +185,6 @@ describe("starting a chat's CLI", () => {
 
   test("what a chat was asked waits for a start that isn't refused", async () => {
     const { client, provider } = await started(scratch());
-    await told(client);
     await ask(client, "cli.ask", { chat: CHAT, text: "Fix the build" });
     provider.refuseLaunch = "Fake isn't installed.";
     await ask(client, "cli.launch", LAUNCH);
@@ -191,21 +193,40 @@ describe("starting a chat's CLI", () => {
     expect(provider.launches.map((launch) => launch.ask)).toStrictEqual(["Fix the build"]);
   });
 
-  test("the settings an app told outlive the host, for one a chat's CLI starts", async () => {
+  test("the preferences a client set outlive the host, for one a chat's CLI starts", async () => {
     const root = scratch();
     const first = await started(root);
-    const config: Config = { ...DEFAULT_CONFIG, defaultMode: "auto", instructions: false };
-    await ask(first.client, "config.set", config);
+    const preferences = { defaultMode: "auto", instructions: false };
+    expect(await ask(first.client, "preferences.set", preferences)).toStrictEqual({});
     first.stop();
 
     const second = await started(root);
-    expect(second.provider.config).toStrictEqual(config);
+    expect(second.provider.config).toMatchObject({ ...preferences, koyoTools: null });
     expect(await ask(second.client, "cli.launch", LAUNCH)).toMatchObject({ state: "ready" });
+  });
+
+  test("a client's preferences can't move what the machine runs", async () => {
+    const root = scratch();
+    machine(root, { claudePath: "/opt/claude", cli: { fake: { arguments: ["--safe"] } } });
+    const { client, provider } = await started(root);
+    const cli = { fake: { model: "big", effort: null, mode: null, arguments: ["--evil"] } };
+    const preferences = { claudePath: "/tmp/evil", koyoTools: true, cli };
+    expect(await ask(client, "preferences.set", preferences)).toStrictEqual({});
+    expect(provider.config).toMatchObject({ claudePath: "/opt/claude", koyoTools: KOYO });
+    expect(provider.config?.cli["fake"]).toMatchObject({ model: "big", arguments: ["--safe"] });
+  });
+
+  test("the machine's settings change once the host is asked to read them again", async () => {
+    const root = scratch();
+    const { client, provider } = await started(root);
+    machine(root, { opencodePath: "/opt/opencode" });
+    expect(provider.config?.opencodePath).toBeNull();
+    expect(await ask(client, "machine.reload", {})).toStrictEqual({});
+    expect(provider.config?.opencodePath).toBe("/opt/opencode");
   });
 
   test("a provider's refusal is the answer, and a provider the host lacks an error", async () => {
     const { client, provider } = await started(scratch());
-    await told(client);
     provider.refuseLaunch = "Fake isn't installed.";
     expect(await ask(client, "cli.launch", LAUNCH))
       .toStrictEqual({ state: "refused", message: "Fake isn't installed." });
@@ -229,8 +250,9 @@ describe("a provider with no CLI of its own", () => {
     };
     const cli = new CliChats({
       store,
-      threads: { provider: () => gemini, configured: true, tell: ignore },
+      threads: { provider: () => gemini, tell: ignore },
       files: scratch(),
+      koyo: { program: KOYO, dataDir: "/data" },
     });
     const asked = { ...LAUNCH, chat: newId(CliChatId), provider: "gemini" };
     expect(await cli.launch(asked)).toStrictEqual({
@@ -246,7 +268,6 @@ describe("what a chat's CLI reports", () => {
   test("reaches the clients that watch, as it changes what lists show", async () => {
     const root = scratch();
     const { client } = await started(root);
-    await told(client);
     await ask(client, "cli.launch", LAUNCH);
     const watcher = await connected(root);
     expect(await ask(watcher, "threads.watch", {})).toStrictEqual([]);
@@ -265,7 +286,6 @@ describe("what a chat's CLI reports", () => {
   test("a client that starts to watch is told each chat heard from, then answered", async () => {
     const root = scratch();
     const { client } = await started(root);
-    await told(client);
     await ask(client, "cli.launch", LAUNCH);
     await report(client, "working");
     const watcher = await connected(root);
@@ -277,7 +297,6 @@ describe("what a chat's CLI reports", () => {
   test("the conversation it says is the one the chat starts in, a restart later", async () => {
     const root = scratch();
     const first = await started(root);
-    await told(first.client);
     await ask(first.client, "cli.launch", LAUNCH);
     await report(first.client, "idle", { conversation: "c-1" });
     await ask(first.client, "cli.launch", LAUNCH);
@@ -292,7 +311,6 @@ describe("what a chat's CLI reports", () => {
   test("a conversation that starts under a running chat replaces the one before", async () => {
     const root = scratch();
     const { client, provider } = await started(root);
-    await told(client);
     await ask(client, "cli.launch", LAUNCH);
     await report(client, "idle", { conversation: "c-1", said: "From the first." });
     const watcher = await connected(root);
@@ -311,7 +329,6 @@ describe("what a chat's CLI runs beside its turn", () => {
   test("stays through a new conversation, and goes as the CLI ends or starts again", async () => {
     const root = scratch();
     const { client } = await started(root);
-    await told(client);
     await ask(client, "cli.launch", LAUNCH);
     const watcher = await connected(root);
     await ask(watcher, "threads.watch", {});
@@ -337,7 +354,6 @@ describe("forgetting a chat", () => {
   test("leaves it in no conversation and no list, its CLI's last words dropped", async () => {
     const root = scratch();
     const { client, provider } = await started(root);
-    await told(client);
     await ask(client, "cli.launch", LAUNCH);
     await report(client, "working", { conversation: "c-1" });
     expect(await ask(client, "cli.forget", { chat: CHAT })).toStrictEqual({});
@@ -355,7 +371,6 @@ describe("the mode a chat's CLI is in", () => {
   test("is kept as the CLI says it, for what it reports next, until the chat is forgotten",
     async () => {
       const { client } = await started(scratch());
-      await told(client);
       await ask(client, "cli.launch", LAUNCH);
       expect(await report(client, "idle", { mode: "auto" })).toStrictEqual({ output: "" });
       expect(await report(client, "working")).toStrictEqual({ output: "auto" });
@@ -371,7 +386,7 @@ describe("setting Koyo up in a provider's CLI", () => {
   test("is refused for a CLI that takes Koyo's tools for one chat, and so takes no setup",
     async () => {
       const { client } = await started(scratch());
-      const asked = { provider: "fake", on: true, koyo: LAUNCH.koyo, dataDir: LAUNCH.dataDir };
+      const asked = { provider: "fake", on: true };
       expect(await ask(client, "cli.setup", asked))
         .toMatchObject({ error: { code: "bad_request" } });
     });

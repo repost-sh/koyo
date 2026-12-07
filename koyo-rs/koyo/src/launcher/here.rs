@@ -11,6 +11,7 @@ use koyo_agent::protocol::ids::ThreadId;
 use super::Opens;
 use crate::history::{self, Place};
 use crate::model::{Front, PaneKind};
+use crate::place::WorktreeId;
 use crate::shell::Shell;
 
 pub struct Here {
@@ -49,8 +50,8 @@ impl Here {
             return Here::unpinned();
         };
         let place = Place {
-            worktree: unit.worktree.path.clone(),
-            project: project.path.clone(),
+            worktree: unit.id(),
+            project: project.id.clone(),
         };
         let shown: Vec<u64> = match workspace.front() {
             Some(Front::Checkout(at)) => workspace.tab(at),
@@ -79,7 +80,7 @@ impl Here {
                 })
             })
             .collect();
-        let chats = shell.chats_without_tabs(&unit.worktree.path, cx);
+        let chats = shell.chats_without_tabs(&unit.id(), cx);
         Here {
             place,
             tabs,
@@ -95,7 +96,7 @@ impl Here {
 
     /// Where an unpinned page opens: no project's place, with no branch's tab or chat to go to.
     fn unpinned() -> Here {
-        let nowhere = std::path::PathBuf::from(crate::browser::NO_PROJECT);
+        let nowhere = WorktreeId::here(crate::browser::NO_PROJECT);
         let place = Place {
             worktree: nowhere.clone(),
             project: nowhere,

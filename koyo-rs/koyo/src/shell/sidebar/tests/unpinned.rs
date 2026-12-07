@@ -34,7 +34,7 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     assert!(drawn(window, "sidebar-project-0", cx).is_some(), "the project's row");
     act(window, NewSpace, cx);
     let project = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.path.clone()))
+        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.id.path.clone()))
     };
     assert_eq!(project(cx), None);
     assert!(drawn(window, "sidebar-project-0", cx).is_none(), "no project in the new space");

@@ -7,11 +7,11 @@ use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use super::Workspace;
 
 impl Workspace {
-    /// The checkouts there are, by their folders, as a number.
+    /// The checkouts there are, by their hosts and folders, as a number.
     pub fn checkouts_shape(&self) -> u64 {
         let mut shape = DefaultHasher::new();
         for unit in self.projects.iter().flat_map(|project| &project.branches) {
-            unit.worktree.path.as_os_str().hash(&mut shape);
+            (unit.host, unit.worktree.path.as_os_str()).hash(&mut shape);
         }
         shape.finish()
     }

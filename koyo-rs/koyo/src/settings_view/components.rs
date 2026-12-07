@@ -17,7 +17,7 @@ use gpui_kit::{
 use super::SettingsPage;
 pub use super::row::SettingRow;
 use super::native_slider::NativeSlider;
-use crate::shell::icon;
+use crate::shell::{icon, noted};
 use crate::theme::{self, Palette};
 
 /// A settings page: its title over its sections, in a column centered in the card that
@@ -96,6 +96,14 @@ impl SettingsSection {
     pub fn rows(mut self, rows: impl IntoIterator<Item = SettingRow>) -> Self {
         self.rows.extend(rows);
         self
+    }
+
+    /// What it says, a line for its title and one for each row, as a test or a visual check
+    /// reads it.
+    #[cfg(any(test, feature = "visual-check"))]
+    pub fn words(&self) -> Vec<String> {
+        let rows = self.rows.iter().map(SettingRow::words);
+        std::iter::once(format!("{}:", self.title)).chain(rows).collect()
     }
 
     /// Whether the section's title or any of its rows mentions `query`, which must already be
@@ -215,12 +223,14 @@ impl PillButton {
 impl RenderOnce for PillButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = theme::palette(cx);
-        pill(self.id.clone(), self.disabled, p)
+        let named = format!("pill-{}", self.id);
+        let pill = pill(self.id.clone(), self.disabled, p)
             .debug_selector(|| self.id.to_string())
             .when_some(self.on_click.filter(|_| !self.disabled), |pill, handler| {
                 pill.on_click(move |event, window, cx| handler(event, window, cx))
             })
-            .child(self.label)
+            .child(self.label);
+        noted(pill, || named)
     }
 }
 

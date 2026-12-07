@@ -5534,7 +5534,9 @@ dependencies = [
  "koyo-device-gestures",
  "koyo-device-wire",
  "koyo-frame",
+ "koyo-gateway-control",
  "koyo-git",
+ "koyo-host",
  "koyo-lsp",
  "koyo-project",
  "koyo-seam",
@@ -5542,7 +5544,10 @@ dependencies = [
  "koyo-term-control",
  "koyo-term-engine",
  "koyo-term-mcp",
+ "koyo-term-session",
  "koyo-termd",
+ "koyo-workspace-control",
+ "koyo-workspaced",
  "kqueue",
  "libc",
  "log",
@@ -5594,10 +5599,25 @@ name = "koyo-agent"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "futures",
+ "koyo-agent-wire",
+ "koyo-daemon",
+ "koyo-frame",
+ "libc",
+ "log",
+ "parking_lot",
+ "serde_json",
+]
+
+[[package]]
+name = "koyo-agent-wire"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
  "crossbeam-channel",
  "futures",
- "koyo-daemon",
- "libc",
+ "koyo-frame",
  "log",
  "parking_lot",
  "serde",
@@ -5611,6 +5631,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "koyo-daemon",
+ "koyo-frame",
  "koyo-term-control",
  "libc",
  "parking_lot",
@@ -5695,9 +5716,12 @@ dependencies = [
 name = "koyo-daemon"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "dirs 6.0.0",
  "libc",
  "log",
+ "plist",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5773,6 +5797,48 @@ dependencies = [
 [[package]]
 name = "koyo-frame"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "koyo-gateway"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "koyo-daemon",
+ "koyo-gateway-control",
+ "koyo-phone",
+ "libc",
+ "log",
+ "parking_lot",
+ "ring",
+ "serde",
+ "serde_json",
+ "socket2",
+]
+
+[[package]]
+name = "koyo-gateway-control"
+version = "0.1.0"
+dependencies = [
+ "koyo-daemon",
+ "koyo-gateway-wire",
+ "serde",
+]
+
+[[package]]
+name = "koyo-gateway-wire"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "hex",
+ "ring",
+ "serde",
+ "serde_bytes",
+ "serde_json",
+]
 
 [[package]]
 name = "koyo-git"
@@ -5782,6 +5848,31 @@ dependencies = [
  "libc",
  "log",
  "trash",
+]
+
+[[package]]
+name = "koyo-host"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "koyo-agent",
+ "koyo-daemon",
+ "koyo-frame",
+ "koyo-gateway",
+ "koyo-gateway-control",
+ "koyo-phone",
+ "koyo-term-control",
+ "koyo-term-mcp",
+ "koyo-termd",
+ "koyo-workspace-control",
+ "koyo-workspaced",
+ "libc",
+ "log",
+ "qrcode",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5805,6 +5896,25 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tar",
+]
+
+[[package]]
+name = "koyo-phone"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "futures",
+ "koyo-agent-wire",
+ "koyo-frame",
+ "koyo-gateway-wire",
+ "koyo-term-engine",
+ "koyo-term-session",
+ "koyo-term-wire",
+ "koyo-workspace-wire",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5838,8 +5948,10 @@ dependencies = [
  "gpui-kit",
  "image",
  "koyo-daemon",
+ "koyo-frame",
  "koyo-term-control",
  "koyo-term-engine",
+ "koyo-term-session",
  "log",
  "parking_lot",
  "percent-encoding",
@@ -5850,15 +5962,10 @@ dependencies = [
 name = "koyo-term-control"
 version = "0.1.0"
 dependencies = [
- "bytes",
- "ciborium",
  "crossbeam-channel",
- "fastrand",
  "koyo-daemon",
+ "koyo-term-wire",
  "log",
- "parking_lot",
- "regex",
- "schemars",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -5883,6 +5990,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "koyo-app-control",
+ "koyo-daemon",
  "koyo-term-control",
  "log",
  "parking_lot",
@@ -5890,6 +5998,38 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "koyo-term-session"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "futures",
+ "koyo-daemon",
+ "koyo-frame",
+ "koyo-term-engine",
+ "koyo-term-wire",
+ "log",
+ "parking_lot",
+]
+
+[[package]]
+name = "koyo-term-wire"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "ciborium",
+ "crossbeam-channel",
+ "fastrand",
+ "koyo-frame",
+ "log",
+ "parking_lot",
+ "regex",
+ "schemars",
+ "serde",
+ "serde_bytes",
+ "serde_json",
 ]
 
 [[package]]
@@ -5902,6 +6042,7 @@ dependencies = [
  "dirs 6.0.0",
  "koyo-app-control",
  "koyo-daemon",
+ "koyo-frame",
  "koyo-term-control",
  "koyo-term-engine",
  "koyo-term-mcp",
@@ -5912,6 +6053,45 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "koyo-workspace-control"
+version = "0.1.0"
+dependencies = [
+ "koyo-daemon",
+ "koyo-workspace-wire",
+]
+
+[[package]]
+name = "koyo-workspace-wire"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "koyo-frame",
+ "koyo-term-wire",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "koyo-workspaced"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "dirs 6.0.0",
+ "koyo-daemon",
+ "koyo-frame",
+ "koyo-git",
+ "koyo-term-control",
+ "koyo-workspace-control",
+ "log",
+ "notify",
+ "parking_lot",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -8214,6 +8394,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-error"

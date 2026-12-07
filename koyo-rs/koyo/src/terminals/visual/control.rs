@@ -4,27 +4,27 @@
 //! a terminal the agent opens appearing as a tab without taking the focus, and going with
 //! its tab when the agent closes it.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, Connection, ErrorCode, Handle, Hello, IfExists,
-    OpenRequest, RequestBody, ResponseBody, Selector, Status,
+    AttachMode, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello, Message,
+    Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector, Status,
 };
 
 use super::drive::{type_line, wait, wait_until};
+use crate::place::HostId;
 use crate::terminals::states::State;
 use crate::visual::{Drawn, Result};
 
 /// What the app knows of the shown terminal.
-fn state(drawn: &mut Drawn) -> Option<State> {
+pub(super) fn state(drawn: &mut Drawn) -> Option<State> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
         let id = shell.shown()?.0;
-        let handle = shell.terminals.handle_of(id)?;
-        shell.terminals.states.get(handle).cloned()
+        shell.terminals.state_of(id).cloned()
     })
 }
 
@@ -49,29 +49,14 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         let shell = shell.read(cx);
         let id = shell.shown()?.0;
         Some((
-            shell.terminals.client.clone()?,
+            shell.own_terminals(cx)?,
             shell.terminals.handle_of(id)?.clone(),
         ))
     });
-    let (client, handle) = found.ok_or("the shown terminal isn't known yet")?;
-    let (agent, _inbox) = connect_agent(client.dir())?;
-    let attach = RequestBody::Attach {
-        handle: handle.clone(),
-        size: None,
-        mode: AttachMode::Control,
-        since_offset: None,
-    };
-    agent
-        .request(attach)
-        .map_err(|error| format!("the agent's attach: {error}"))?;
-    let claim = RequestBody::Claim {
-        handle: handle.clone(),
-        takeover: false,
-        reason: None,
-    };
-    agent
-        .request(claim)
-        .map_err(|error| format!("the agent's claim: {error}"))?;
+    let (own, handle) = found.ok_or("the shown terminal isn't known yet")?;
+    let (agent, heard) = connect_agent(own.daemon().dir())?;
+    let client = own.client;
+    let index = attach_and_claim(&agent, &handle)?;
     holds(drawn, "the bar to show the agent", |state| {
         state
             .agent()
@@ -86,12 +71,15 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     holds(drawn, "the terminal to be the person's", State::yours)?;
     let noticed = drawn
         .cx
-        .read(|cx| shell.read(cx).terminals.states.takeover(&handle).is_some());
+        .read(|cx| {
+            let states = shell.read(cx).terminals.states(&HostId::This);
+            states.is_some_and(|states| states.takeover(&handle).is_some())
+        });
     if !noticed {
         return Err("typing took the terminal but no notice says so".into());
     }
     said.push(format!("{}", drawn.save("takeover.png")?.display()));
-    match refused(&agent, &handle) {
+    match refused(&agent, &heard, (index, &handle)) {
         Some(ErrorCode::PersonHasControl) => {
             said.push("the agent's write was refused: person_has_control".into());
         }
@@ -121,11 +109,8 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     let counted = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let branch = shell
-            .workspace
-            .branch()
-            .map(|unit| unit.worktree.path.clone());
-        branch.map_or(0, |path| shell.terminals_needing_input(&path))
+        let branch = shell.workspace.branch().map(crate::model::BranchUnit::id);
+        branch.map_or(0, |at| shell.terminals_needing_input(&at))
     });
     if counted != 1 {
         return Err(format!(
@@ -157,18 +142,11 @@ fn agent_opens(
             .branch()
             .map(|unit| unit.worktree.path.clone())
     });
-    let open = OpenRequest {
-        worktree: Some(Selector::Path(branch.ok_or("no branch is selected")?)),
-        name: "agent-made".into(),
-        command: ["/bin/sh", "-c", "sleep 60"].map(str::to_owned).to_vec(),
-        cwd: None,
-        env: BTreeMap::new(),
-        size: None,
-        labels: BTreeSet::new(),
-        if_exists: IfExists::Attach,
-        respawn: false,
-        chat: None,
-    };
+    let open = OpenRequest::new(
+        Place::worktree(Selector::Path(branch.ok_or("no branch is selected")?)),
+        Naming::Exactly("agent-made".into()),
+        Program::argv(["/bin/sh", "-c", "sleep 60"].map(str::to_owned).to_vec()),
+    );
     let handle = match agent.request(RequestBody::Open(open)) {
         Ok(ResponseBody::Opened { terminal, .. }) => terminal.handle,
         other => return Err(format!("the agent's open: {other:?}")),
@@ -176,7 +154,7 @@ fn agent_opens(
     let tabbed = |drawn: &mut Drawn, handle: &Handle| {
         drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let id = shell.terminals.tab_of(handle);
+            let id = shell.terminals.tab_of(HostId::This, handle);
             id.is_some_and(|id| shell.workspace.terminal_tabs().any(|(_, tab)| tab == id))
         })
     };
@@ -212,23 +190,66 @@ fn agent_opens(
     Ok(())
 }
 
-/// A connection as an agent's relay makes one, and its inbox.
-fn connect_agent(dir: &koyo_term_control::TermDir) -> Result<(Arc<Connection>, Box<dyn Send>)> {
-    let hello = Hello::new(ClientKind::Relay, "visual-agent", "0");
-    let (tx, inbox) = koyo_term_control::client::inbox();
-    let (connection, _) = Connection::connect(&dir.socket(), &hello, tx)
-        .map_err(|error| format!("the agent couldn't connect: {error}"))?;
-    Ok((connection, Box::new(inbox)))
+/// The agent attaches to terminal `handle` in control and claims it: the index it's attached
+/// at.
+fn attach_and_claim(agent: &Connection, handle: &Handle) -> Result<u32> {
+    let attach = RequestBody::Attach {
+        handle: handle.clone(),
+        size: None,
+        mode: AttachMode::Control,
+        since_offset: None,
+    };
+    let attached = agent
+        .request(attach)
+        .map_err(|error| format!("the agent's attach: {error}"))?;
+    let ResponseBody::Attached { index, .. } = attached else {
+        return Err(format!("the agent's attach was answered with {attached:?}"));
+    };
+    let claim = RequestBody::Claim {
+        handle: handle.clone(),
+        takeover: false,
+        reason: None,
+    };
+    agent
+        .request(claim)
+        .map_err(|error| format!("the agent's claim: {error}"))?;
+    Ok(index)
 }
 
-/// What the daemon says to an agent's paste.
-fn refused(agent: &Connection, handle: &Handle) -> Option<ErrorCode> {
-    let paste = RequestBody::Paste {
-        handle: handle.clone(),
-        text: "echo agent\n".into(),
-    };
-    match agent.request(paste) {
-        Err(ClientError::Protocol(error)) => Some(error.code),
-        _ => None,
+/// A connection as an agent's relay makes one, and what it hears next within a time.
+fn connect_agent(
+    dir: &koyo_term_control::TermDir,
+) -> Result<(
+    Arc<Connection>,
+    impl Fn(Duration) -> Option<Message> + use<>,
+)> {
+    let hello = Hello::new(ClientKind::Relay, "visual-agent", "0");
+    let (tx, inbox) = koyo_term_control::client::inbox();
+    let stream = koyo_daemon::connect(&dir.socket())
+        .map_err(|error| format!("the agent couldn't connect: {error}"))?;
+    let (connection, _) = Connection::over(stream, &hello, tx)
+        .map_err(|error| format!("the agent couldn't connect: {error}"))?;
+    Ok((connection, move |within| inbox.recv_timeout(within).ok()))
+}
+
+/// What the daemon says to an agent's paste into the terminal it attached at `index`, if it
+/// refuses it within a few seconds.
+fn refused(
+    agent: &Connection,
+    heard: &impl Fn(Duration) -> Option<Message>,
+    (index, handle): (u32, &Handle),
+) -> Option<ErrorCode> {
+    agent.paste(index, "echo agent\n").ok()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        if let Message::Event(Event {
+            handle: of,
+            kind: EventKind::Refused { error },
+        }) = heard(left)?
+            && of == *handle
+        {
+            return Some(error.code);
+        }
     }
 }

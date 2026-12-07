@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { z } from "zod";
 
+import { ThreadSummary } from "../src/protocol/model";
 import type { FakeSession } from "../src/providers/fake";
+import type { Subscriber } from "../src/threads/state";
 import { prompt } from "./support/actor";
 import { chat, closeChats, running, stored } from "./support/chat";
-import { APPROVAL } from "./support/records";
+import { APPROVAL, CREATE } from "./support/records";
 import { removeScratch } from "./support/scratch";
 import { started } from "./support/subagents";
 import { settle, until } from "./support/wait";
@@ -134,5 +137,51 @@ describe("a chat whose tab opens again", () => {
     expect(session.interrupts).toBe(0);
     expect(session.closed).toBe(false);
     expect(on.store.latest(thread.id, 10).runs.at(-1)?.status).toBe("running");
+  });
+});
+
+const SummaryLine = z.object({ event: z.literal("thread.summary"), params: ThreadSummary });
+
+/** A client that watches the threads: what it heard of each thread's tab, in order. */
+function watcher(): Subscriber & { readonly tabs: [string, boolean][] } {
+  const tabs: [string, boolean][] = [];
+  return {
+    tabs,
+    send: (line) => {
+      const said = SummaryLine.safeParse(JSON.parse(line));
+      if (said.success) {
+        tabs.push([said.data.params.id, said.data.params.tabOpen]);
+      }
+    },
+  };
+}
+
+describe("every client that watches (docs/remote.md 6.3)", () => {
+  test("hears a tab close and open again, whichever client said so", async () => {
+    const on = chat();
+    const [here, there] = [watcher(), watcher()];
+    on.threads.watch(here);
+    on.threads.watch(there);
+
+    on.threads.actor(on.thread.id).tab(false);
+    await settle(3);
+    on.threads.actor(on.thread.id).tab(true);
+    await settle(3);
+
+    const heard: [string, boolean][] = [[on.thread.id, false], [on.thread.id, true]];
+    expect(here.tabs).toStrictEqual(heard);
+    expect(there.tabs).toStrictEqual(heard);
+  });
+
+  test("hears of a chat another client made, with its tab open", () => {
+    const on = chat();
+    const [here, there] = [watcher(), watcher()];
+    on.threads.watch(here);
+    on.threads.watch(there);
+
+    const made = on.threads.create({ ...CREATE, cwd: "/elsewhere" });
+
+    expect(here.tabs).toStrictEqual([[made.id, true]]);
+    expect(there.tabs).toStrictEqual([[made.id, true]]);
   });
 });

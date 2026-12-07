@@ -4,15 +4,16 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::TestAppContext;
-use koyo_agent::agent_client::AgentClient;
+use koyo_agent::own::OwnHost;
 use koyo_agent::protocol::ids::{ThreadId, Time};
 use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
-use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_agent::protocol::wire::{HOST_VERSION, PROTOCOL};
 use koyo_daemon::DaemonDir;
 use serde_json::{Value, json};
 
 use super::UpdateDialog;
 use crate::modal;
+use crate::quitting::host::hello;
 use crate::test_support::{press, repo, scratch, shell_with};
 use crate::updates::testing::{Koyo, RELEASE_HOST, koyo, until};
 use crate::updates::{self, Shown};
@@ -25,8 +26,9 @@ struct Host {
     asked: Arc<Mutex<Vec<String>>>,
 }
 
-/// What a stand-in host of `version` says and lists.
+/// What a stand-in host of `version`, speaking `protocol`, says and lists.
 struct Says {
+    protocol: u32,
     version: u32,
     /// Whether its hello says it's busy.
     busy: bool,
@@ -71,7 +73,10 @@ fn serve(stream: UnixStream, says: &Says, asked: &Mutex<Vec<String>>, socket: &s
         let request: Value = serde_json::from_str(&line).unwrap();
         let method = request["method"].as_str().unwrap_or_default().to_owned();
         let result = match method.as_str() {
-            "hello" => json!({ "version": says.version, "pid": 4242, "busy": says.busy }),
+            "hello" => json!({
+                "protocol": says.protocol, "release": "9.0.0", "version": says.version,
+                "pid": 4242, "busy": says.busy,
+            }),
             "threads.watch" => serde_json::to_value(&says.chats).unwrap(),
             "shutdown" => {
                 std::fs::remove_file(socket).unwrap();
@@ -118,10 +123,10 @@ fn meeting(name: &str, says: Says, cx: &mut TestAppContext) -> (Host, Koyo) {
     let root = repo(name, &[("README.md", "hi\n")]);
     let (_, shell) = shell_with(&[&root], cx);
     let host = Host::start(&format!("{name}-host"), says);
-    let client =
-        AgentClient::new(host.dir.clone(), || Command::new("/nonexistent/koyo-agent-host")).unwrap();
+    let never = || Command::new("/nonexistent/koyo-agent-host");
+    let own = OwnHost::new(host.dir.clone(), hello(), never).unwrap();
     let chats = shell.read_with(cx, |shell, _| shell.chats().clone());
-    chats.update(cx, |chats, cx| chats.use_client(client, cx));
+    chats.update(cx, |chats, cx| chats.use_own(own, cx));
     let koyo = koyo(&format!("{name}-koyo"), true, cx);
     koyo.publish(cx);
     (host, koyo)
@@ -151,6 +156,7 @@ fn offers(cx: &mut TestAppContext) -> Option<&'static str> {
 #[gpui_kit::test]
 fn a_host_of_the_releases_version_carries_on_and_nothing_is_asked(cx: &mut TestAppContext) {
     let says = Says {
+        protocol: PROTOCOL,
         version: RELEASE_HOST,
         busy: true,
         chats: vec![chat("Fix the build", Status::Working)],
@@ -169,6 +175,7 @@ fn a_host_of_the_releases_version_carries_on_and_nothing_is_asked(cx: &mut TestA
 #[gpui_kit::test]
 fn a_host_of_another_version_with_nothing_at_work_is_stopped_without_asking(cx: &mut TestAppContext) {
     let says = Says {
+        protocol: PROTOCOL,
         version: HOST_VERSION,
         busy: true,
         chats: vec![chat("Done", Status::Idle)],
@@ -190,6 +197,7 @@ fn a_host_of_another_version_with_nothing_at_work_is_stopped_without_asking(cx: 
 #[gpui_kit::test]
 fn a_host_of_another_version_with_a_chat_at_work_asks_and_later_leaves_it_running(cx: &mut TestAppContext) {
     let says = Says {
+        protocol: PROTOCOL,
         version: HOST_VERSION,
         busy: true,
         chats: vec![chat("Fix the build", Status::Working), chat("Done", Status::Idle)],
@@ -219,6 +227,7 @@ fn a_host_of_another_version_with_a_chat_at_work_asks_and_later_leaves_it_runnin
 #[gpui_kit::test]
 fn update_now_hands_the_release_over_and_stops_the_host(cx: &mut TestAppContext) {
     let says = Says {
+        protocol: PROTOCOL,
         version: HOST_VERSION,
         busy: true,
         chats: vec![chat("Docs", Status::Working), chat("Fix the build", Status::Working)],
@@ -244,8 +253,9 @@ fn update_now_hands_the_release_over_and_stops_the_host(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn a_busy_host_of_yet_another_version_asks_without_naming_its_chats(cx: &mut TestAppContext) {
+fn a_busy_host_of_another_protocol_asks_without_naming_its_chats(cx: &mut TestAppContext) {
     let says = Says {
+        protocol: PROTOCOL + 1,
         version: HOST_VERSION + 2,
         busy: true,
         chats: Vec::new(),
@@ -257,5 +267,5 @@ fn a_busy_host_of_yet_another_version_asks_without_naming_its_chats(cx: &mut Tes
     let (_, what, why) = asked(cx);
     assert_eq!(what, "Chats are still running.");
     assert_eq!(why, "The update brings a new agent host, so they stop.");
-    assert_eq!(host.asked(), ["hello"], "a host of another build was asked for its chats");
+    assert_eq!(host.asked(), ["hello"], "a host of another protocol was asked for its chats");
 }

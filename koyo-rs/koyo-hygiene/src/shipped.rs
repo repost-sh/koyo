@@ -20,6 +20,10 @@ pub const KOYO_FILES: &str = "koyo-rs/koyo/src";
 /// thread.
 pub const BROWSER_HOST: &str = "koyo-rs/koyo-browser-host/src/lib.rs";
 
+/// The root of koyo-host's, the library that holds what the app and a headless host share:
+/// the right to block and the log.
+pub const KOYO_HOST: &str = "koyo-rs/koyo-host/src/lib.rs";
+
 /// A file of a crate's module tree, by its path in the checkout.
 pub struct File {
     pub path: PathBuf,

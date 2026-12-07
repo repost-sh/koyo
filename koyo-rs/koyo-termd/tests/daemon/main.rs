@@ -7,7 +7,6 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,8 +15,9 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
     AttachMode, ClientError, ClientKind, Connection, DaemonCommand, ErrorCode, EventKind, Handle,
-    Hello, IfExists, Message, OpenRequest, PROTOCOL, RequestBody, ResponseBody, ScreenRead,
-    Selector, Size, Status, TermDir, TerminalRecord, TerminalSummary, Welcome,
+    Hello, LogFrom, LogKind, LogRead, Message, Naming, OpenRequest, OwnDaemon, PROTOCOL, Place,
+    Program, RequestBody, ResponseBody, ScreenRead, Selector, Size, Status, TermDir,
+    TerminalRecord, TerminalSummary, Welcome,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -25,6 +25,8 @@ mod catalog;
 mod catchup;
 mod chat;
 mod control;
+mod devices;
+mod host;
 mod http;
 mod logs;
 mod mcp;
@@ -65,12 +67,17 @@ struct Client {
     welcome: Welcome,
 }
 
+/// A test's daemon, in `dir`: the `koyo-termd` this crate builds.
+fn own(dir: &TermDir) -> OwnDaemon {
+    OwnDaemon::new(dir.clone(), DaemonCommand::binary(DAEMON))
+}
+
 /// Shuts a test's daemon down when the test ends, passed or failed, so none is left running.
 struct StopOnDrop(TermDir);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        let _ = koyo_term_control::client::stop_daemon(&self.0, &hello(ClientKind::Cli, None));
+        let _ = OwnDaemon::stop(&self.0, &hello(ClientKind::Cli, None));
     }
 }
 
@@ -81,9 +88,8 @@ fn connect(dir: &TermDir, kind: ClientKind) -> Client {
 /// Connects as a client running in `cwd`, which the daemon takes `current` to mean.
 fn connect_from(dir: &TermDir, kind: ClientKind, cwd: Option<PathBuf>) -> Client {
     let (tx, inbox) = koyo_term_control::client::inbox();
-    let (connection, welcome) =
-        Connection::connect_or_start(dir, &DaemonCommand::binary(DAEMON), &hello(kind, cwd), tx)
-            .unwrap();
+    let stream = own(dir).connect().unwrap();
+    let (connection, welcome) = Connection::over(stream, &hello(kind, cwd), tx).unwrap();
     Client {
         connection,
         inbox,
@@ -99,20 +105,44 @@ impl Client {
         command: &[&str],
         respawn: bool,
     ) -> (TerminalRecord, bool) {
-        let request = OpenRequest {
-            worktree: None,
-            name: name.into(),
-            command: command.iter().map(|s| (*s).to_owned()).collect(),
+        let place = Place::Worktree {
+            selector: Selector::Current,
             cwd: Some(cwd.to_path_buf()),
-            env: BTreeMap::new(),
-            size: Some(Size::cells(60, 12)),
-            labels: BTreeSet::new(),
-            if_exists: IfExists::Attach,
-            respawn,
-            chat: None,
         };
+        let program = Program::argv(command.iter().map(|s| (*s).to_owned()).collect());
+        self.opened(OpenRequest {
+            size: Some(Size::cells(60, 12)),
+            respawn,
+            ..OpenRequest::new(place, Naming::Exactly(name.into()), program)
+        })
+    }
+
+    /// The terminal `request` opened, and whether it existed already.
+    fn opened(&self, request: OpenRequest) -> (TerminalRecord, bool) {
         match self.connection.request(RequestBody::Open(request)).unwrap() {
             ResponseBody::Opened { terminal, existed } => (*terminal, existed),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The terminal `handle` as the daemon lists it now.
+    fn record(&self, handle: &Handle) -> TerminalRecord {
+        (self.list().into_iter())
+            .find(|summary| summary.record.handle == *handle)
+            .unwrap()
+            .record
+    }
+
+    /// One of the terminal's logs from `from` on, read through the connection.
+    fn log(&self, handle: &Handle, kind: LogKind, from: LogFrom) -> LogRead {
+        let read = RequestBody::ReadLog {
+            handle: handle.clone(),
+            kind,
+            from,
+            max_bytes: 1 << 20,
+        };
+        match self.connection.request(read).unwrap() {
+            ResponseBody::Log(read) => read,
             other => panic!("{other:?}"),
         }
     }
@@ -130,15 +160,20 @@ impl Client {
         }
     }
 
-    /// Attaches to a program that prints `ready`, and waits for it: in the snapshot when
-    /// the program was quicker than the attach, else in the output after it.
+    /// Attaches to a program that prints `ready`, and waits for it ([`Client::ready`]).
     fn attach_ready(&self, handle: &Handle) -> u32 {
         let (index, _) = self.attach(handle, None);
+        self.ready(index);
+        index
+    }
+
+    /// Waits for the program attached on `index` to print `ready`: in the snapshot when the
+    /// program was quicker than the attach, else in the output after it.
+    fn ready(&self, index: u32) {
         let (_, screen) = self.snapshot_text(index);
         if !screen.contains("ready") {
             self.output_until(index, "ready");
         }
-        index
     }
 
     /// Output on `index` until the text seen so far contains `needle`; the text and the

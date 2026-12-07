@@ -23,12 +23,7 @@ fn an_agent_drives_a_shell_through_the_catalog() {
     let _stop = StopOnDrop(dir.clone());
     let checkout = std::fs::canonicalize(env!("KOYO_CHECKOUT")).unwrap();
     let relay = connect_from(&dir, ClientKind::Relay, Some(checkout));
-    let agent = Executor::new(
-        relay.connection.clone(),
-        dir.clone(),
-        relay.welcome.actor,
-        &Scope::AGENT,
-    );
+    let agent = Executor::new(relay.connection.clone(), relay.welcome.actor, &Scope::AGENT);
     let call = |name: &str, args: Value| -> Result<Done, ProtocolError> { agent.call(name, args) };
     let home = dir.root().parent().unwrap().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -158,12 +153,7 @@ fn each_agent_sees_its_own_worktrees_terminals() {
     std::fs::write(other.join(".git/HEAD"), "ref: refs/heads/elsewhere\n").unwrap();
     let agent = |cwd: &Path| {
         let relay = connect_from(&dir, ClientKind::Relay, Some(cwd.to_path_buf()));
-        Executor::new(
-            relay.connection,
-            dir.clone(),
-            relay.welcome.actor,
-            &Scope::AGENT,
-        )
+        Executor::new(relay.connection, relay.welcome.actor, &Scope::AGENT)
     };
     let (here, there) = (agent(&checkout), agent(&other));
     let sleeper = |name: &str| json!({ "name": name, "command": ["/bin/sleep", "60"] });

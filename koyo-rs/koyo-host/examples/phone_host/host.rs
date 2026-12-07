@@ -1,0 +1,208 @@
+//! A host in a scratch folder, which `tests/phone` starts too: its data folder, the terminal
+//! daemon, the agent host on its fake provider, the workspace service, and the gateway on
+//! loopback on a port the system picks. Its daemons are stopped and its folder removed when it's
+//! dropped.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use koyo_daemon::DaemonDir;
+use koyo_gateway_control::{Client, DeviceId, GatewayDir, Listening};
+use koyo_host::daemons::All;
+
+/// The release this build of the host says it is, which the app's own matches.
+pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
+
+pub type Failed = Box<dyn Error>;
+
+pub struct Host {
+    root: PathBuf,
+    name: String,
+    daemons: All,
+    heartbeat: Duration,
+}
+
+impl Host {
+    /// A host called `name` in `root`, emptied first, whose gateway beats every `heartbeat`, with
+    /// all four daemons running, run by `program` (koyo-host) and `agent_host`
+    /// (`script/agent-host`'s).
+    pub fn start(
+        root: &Path,
+        name: &str,
+        program: &Path,
+        agent_host: &Path,
+        heartbeat: Duration,
+    ) -> Result<Host, Failed> {
+        let host = Host::new(root, name, program, agent_host, heartbeat)?;
+        host.start_workspace()?;
+        host.start_gateway(0)?;
+        Ok(host)
+    }
+
+    /// The host [`start`](Host::start) starts with only its terminal daemon and agent host
+    /// running: no workspace service, and no gateway.
+    pub fn new(
+        root: &Path,
+        name: &str,
+        program: &Path,
+        agent_host: &Path,
+        heartbeat: Duration,
+    ) -> Result<Host, Failed> {
+        if root.exists() {
+            std::fs::remove_dir_all(root)?;
+        }
+        std::fs::create_dir_all(root)?;
+        let root = std::fs::canonicalize(root)?;
+        let daemons = All::run_by(&root.join("d"), program, agent_host)?;
+        let host = Host {
+            root,
+            name: name.to_owned(),
+            daemons,
+            heartbeat,
+        };
+        host.run(
+            host.daemons.terminal().dir(),
+            host.daemons.terminal().command().command(),
+        )?;
+        let mut agents =
+            koyo_agent::client::host_command(agent_host, program, host.daemons.agent_host().dir());
+        agents.env("KOYO_AGENT_PROVIDER", "fake");
+        host.run(host.daemons.agent_host().dir(), agents)?;
+        Ok(host)
+    }
+
+    pub fn start_workspace(&self) -> Result<(), Failed> {
+        let workspace = self.daemons.workspace();
+        self.run(workspace.dir(), workspace.command().command())
+    }
+
+    /// Starts the gateway, on loopback, on `port`, or on one the system picks for 0.
+    pub fn start_gateway(&self, port: u16) -> Result<(), Failed> {
+        let gateway = self.gateway_dir();
+        std::fs::create_dir_all(gateway.root())?;
+        std::fs::write(gateway.settings(), format!(r#"{{"port": {port}}}"#))?;
+        let mut command = self.daemons.gateway().command().command();
+        command.args(["--network", "loopback", "--name", &self.name, "--heartbeat"]);
+        command.arg(self.heartbeat.as_millis().to_string());
+        self.run(self.daemons.gateway().dir(), command)
+    }
+
+    /// Stops the gateway, and with it every connection it forwards: the host is unreachable
+    /// until it starts again.
+    pub fn stop_gateway(&self) -> Result<(), Failed> {
+        koyo_daemon::stop(self.daemons.gateway().dir(), |_| false)?;
+        Ok(())
+    }
+
+    /// The host set up again, as remote access switched off and on sets it up: its gateway wiped
+    /// and started again on `port`, the one it had, under a new key, a pool of one.
+    pub fn set_up_again(&self, port: u16) -> Result<(), Failed> {
+        self.stop_gateway()?;
+        std::fs::remove_dir_all(self.gateway_dir().root())?;
+        self.start_gateway(port)
+    }
+
+    /// The port the gateway listens on.
+    pub fn port(&self) -> Result<u16, Failed> {
+        match Client::connect(&self.gateway_dir())?.status()?.listening {
+            Listening::At(addresses) => Ok(addresses.first().ok_or("no address")?.port()),
+            other => Err(format!("the gateway listens nowhere: {other:?}").into()),
+        }
+    }
+
+    fn run(&self, dir: &DaemonDir, mut command: Command) -> Result<(), Failed> {
+        std::fs::create_dir_all(dir.root())?;
+        command.env("KOYO_DATA_DIR", self.data());
+        koyo_daemon::start(dir, command)?;
+        Ok(())
+    }
+
+    pub fn gateway_dir(&self) -> GatewayDir {
+        self.daemons.gateway_dir()
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Its data folder.
+    pub fn data(&self) -> PathBuf {
+        self.root.join("d")
+    }
+
+    pub fn workspace_socket(&self) -> PathBuf {
+        self.daemons.workspace().dir().socket()
+    }
+
+    pub fn device(&self) -> Result<DeviceId, Failed> {
+        Ok(Client::connect(&self.gateway_dir())?.status()?.device)
+    }
+
+    /// A code this host shows, as a phone scans it, good for `lifetime`.
+    pub fn code(&self, lifetime: Duration) -> Result<String, Failed> {
+        let code = Client::connect(&self.gateway_dir())?.mint_code(lifetime)?;
+        Ok(format!("{:#}", code.join_code()))
+    }
+
+    /// A git repository called `name` in the host's folder, with one commit, added to its
+    /// workspace service as the Mac's window adds one.
+    pub fn project(&self, name: &str) -> Result<PathBuf, Failed> {
+        let path = self.root.join(name);
+        repository(&path)?;
+        let socket = self.workspace_socket();
+        let local =
+            koyo_workspace_control::Client::over(move || koyo_daemon::connect(&socket), RELEASE);
+        local.add_project(&path)?;
+        Ok(path)
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        for daemon in [
+            self.daemons.gateway().dir(),
+            self.daemons.workspace().dir(),
+            self.daemons.agent_host().dir(),
+            self.daemons.terminal().dir(),
+        ] {
+            let _ = koyo_daemon::stop(daemon, |_| false);
+        }
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A git repository at `path`, with one commit.
+pub fn repository(path: &Path) -> Result<(), Failed> {
+    std::fs::create_dir_all(path)?;
+    git(path, &["init", "-q", "-b", "main"])?;
+    git(
+        path,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "start",
+        ],
+    )
+}
+
+/// Runs git in `path` with `words`.
+pub fn git(path: &Path, words: &[&str]) -> Result<(), Failed> {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(words)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("git {words:?} failed: {status}").into())
+    }
+}

@@ -1,16 +1,36 @@
 import { z } from "zod";
 
+import manifest from "../../../../koyo-rs/Cargo.toml";
 import type { EventName, EventParams } from "./events";
 import hostVersion from "./host-version.json";
 import { type Method, methods, type Params, type Result } from "./methods";
 
 /**
- * The host's version (docs/chat.md C9), which `script/daemon-version` keeps beside a
- * fingerprint of the host's sources: a change a running host must restart for raises it.
+ * The host's version (docs/chat.md C9): its build's, which `script/daemon-version` keeps beside
+ * a fingerprint of the host's sources, so a change a running host must restart for raises it.
  * It's the number in `host-version.json`, which the app is compiled from too
  * (`koyo-rs/koyo-agent/src/protocol/wire.rs`), so an app and the host it carries say the same.
+ * It says which build a host is, not whether a client can talk to it: that's `PROTOCOL`'s.
  */
 export const HOST_VERSION: number = hostVersion;
+
+/**
+ * The protocol's number (docs/remote.md 5.5): it changes when what's on the wire changes, and a
+ * client and a host work together when theirs match. A client of another number may only shut
+ * the host down. `koyo-rs/koyo-agent/src/protocol/wire.rs` has the same number.
+ */
+export const PROTOCOL = 1;
+
+/** What the host reads of the Rust workspace's manifest. */
+const Manifest = z.object({
+  workspace: z.object({ package: z.object({ version: z.string().min(1) }) }),
+});
+
+/**
+ * The release of Koyo this host came with, as `0.2.0`: the workspace's version, which
+ * `script/release-version` sets in its manifest, read from it as the host is built.
+ */
+export const RELEASE: string = Manifest.parse(manifest).workspace.package.version;
 
 /** The longest line either side accepts. */
 export const MAX_LINE_BYTES = 8 * 1024 * 1024;
@@ -18,7 +38,7 @@ export const MAX_LINE_BYTES = 8 * 1024 * 1024;
 export const ErrorCode = z.enum([
   "bad_request",
   "unknown_method",
-  /** A method before `hello`, or one a client of another version may not call. */
+  /** A method before `hello`, or one a client of another protocol may not call. */
   "not_allowed",
   "thread_not_found",
   "run_not_found",

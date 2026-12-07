@@ -1,17 +1,39 @@
 use std::path::PathBuf;
 
-use super::*;
+use koyo_gateway_control::DeviceId;
 
-fn path(name: &str) -> PathBuf {
+use super::*;
+use crate::place::HostId;
+use crate::workspace_service::Heard;
+
+fn folder(name: &str) -> PathBuf {
     PathBuf::from(format!("/src/{name}"))
 }
 
-/// Settings with the projects named, in no space yet.
-fn settings(projects: &[&str]) -> Settings {
-    Settings {
-        projects: projects.iter().map(|name| path(name)).collect(),
-        ..Settings::default()
+/// The project named, on this machine.
+fn path(name: &str) -> WorktreeId {
+    WorktreeId::here(folder(name))
+}
+
+/// The project named, on another host.
+fn elsewhere(name: &str) -> WorktreeId {
+    WorktreeId {
+        host: HostId::Member(DeviceId::from_bytes([1; 32])),
+        path: folder(name),
     }
+}
+
+/// The projects named, on this machine, as the window lists them.
+fn listed(names: &[&str]) -> Vec<WorktreeId> {
+    names.iter().map(|name| path(name)).collect()
+}
+
+/// Settings whose spaces take the projects named, as the window lists them, their host not heard
+/// from yet.
+fn settings(names: &[&str]) -> Settings {
+    let mut settings = Settings::default();
+    settings.reconcile_spaces(&listed(names), &Heard::default());
+    settings
 }
 
 /// The id of the space at `at`.
@@ -21,8 +43,7 @@ fn id(settings: &Settings, at: usize) -> u64 {
 
 #[test]
 fn projects_from_before_spaces_all_join_a_first_space() {
-    let mut settings = settings(&["app", "site"]);
-    settings.reconcile_spaces();
+    let settings = settings(&["app", "site"]);
     assert_eq!(settings.spaces.len(), 1);
     assert_eq!(settings.spaces[0].name, "Space 1");
     assert_eq!(settings.spaces[0].projects, vec![path("app"), path("site")]);
@@ -31,48 +52,72 @@ fn projects_from_before_spaces_all_join_a_first_space() {
 }
 
 #[test]
-fn a_space_lists_its_projects_in_the_sidebars_order() {
+fn a_project_moved_to_a_space_goes_last_and_the_windows_order_orders_every_space() {
     let mut settings = settings(&["app", "site", "docs"]);
-    settings.reconcile_spaces();
     let second = settings.add_space();
     settings.move_project(&path("docs"), second);
     settings.move_project(&path("app"), second);
     assert_eq!(
         settings.spaces[second].projects,
-        vec![path("app"), path("docs")],
-        "as the sidebar lists them, not as they came"
+        vec![path("docs"), path("app")],
+        "as they came"
     );
-    settings.projects = vec![path("docs"), path("site"), path("app")];
-    settings.reconcile_spaces();
+    settings.spaces[second].projects.push(elsewhere("api"));
+    settings.order_spaces(&listed(&["site", "app", "docs"]));
     assert_eq!(
         settings.spaces[second].projects,
-        vec![path("docs"), path("app")]
+        vec![path("app"), path("docs"), elsewhere("api")],
+        "as the window lists them, one it doesn't after"
+    );
+    settings.reconcile_spaces(&listed(&["docs", "site", "app"]), &Heard::default());
+    assert_eq!(
+        settings.spaces[second].projects,
+        vec![path("app"), path("docs"), elsewhere("api")],
+        "a space keeps its order whatever the host's"
     );
 }
 
 #[test]
 fn a_new_project_joins_the_space_shown() {
     let mut settings = settings(&["app"]);
-    settings.reconcile_spaces();
     settings.space = settings.add_space();
-    settings.projects.push(path("site"));
-    settings.reconcile_spaces();
+    settings.reconcile_spaces(&listed(&["app", "site"]), &Heard::default());
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert_eq!(settings.spaces[1].projects, vec![path("site")]);
     assert_eq!(settings.spaces[1].selected, Some(path("site")));
 }
 
 #[test]
-fn a_removed_project_leaves_its_space_and_its_look() {
+fn a_project_its_host_was_heard_without_leaves_its_space_and_its_look() {
     let mut settings = settings(&["app", "site"]);
-    settings.reconcile_spaces();
     settings.toggle_folded(&path("site"));
     settings.spaces[0].selected = Some(path("site"));
-    settings.projects.retain(|project| *project != path("site"));
-    settings.reconcile_spaces();
+    let app = listed(&["app"]);
+    settings.reconcile_spaces(&app, &Heard::listing(HostId::This, app.clone()));
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert_eq!(settings.spaces[0].selected, Some(path("app")));
     assert!(settings.project_looks.is_empty());
+}
+
+#[test]
+fn a_host_not_heard_from_yet_keeps_its_projects_in_their_spaces_and_their_looks() {
+    let mut settings = settings(&["app", "site"]);
+    let second = settings.add_space();
+    settings.move_project(&elsewhere("api"), second);
+    settings.toggle_folded(&path("site"));
+    settings.reconcile_spaces(&[], &Heard::default());
+    assert_eq!(settings.spaces[0].projects, vec![path("app"), path("site")]);
+    assert_eq!(settings.spaces[second].projects, vec![elsewhere("api")]);
+    assert!(settings.is_folded(&path("site")), "its look kept");
+
+    let app = listed(&["app"]);
+    settings.reconcile_spaces(&app, &Heard::listing(HostId::This, app.clone()));
+    assert_eq!(settings.spaces[0].projects, vec![path("app")], "this host heard");
+    assert_eq!(
+        settings.spaces[second].projects,
+        vec![elsewhere("api")],
+        "the other not yet"
+    );
 }
 
 #[test]
@@ -81,7 +126,7 @@ fn a_project_held_twice_stays_in_the_first_space_only() {
     settings.spaces = vec![Space::named("A"), Space::named("B")];
     settings.spaces[0].projects.push(path("app"));
     settings.spaces[1].projects.push(path("app"));
-    settings.reconcile_spaces();
+    settings.reconcile_spaces(&listed(&["app"]), &Heard::default());
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert!(settings.spaces[1].projects.is_empty());
 }
@@ -89,7 +134,6 @@ fn a_project_held_twice_stays_in_the_first_space_only() {
 #[test]
 fn a_project_moves_to_another_space_and_its_old_space_shows_another() {
     let mut settings = settings(&["app", "site"]);
-    settings.reconcile_spaces();
     let to = settings.add_space();
     settings.move_project(&path("app"), to);
     assert_eq!(settings.spaces[0].projects, vec![path("site")]);
@@ -101,7 +145,6 @@ fn a_project_moves_to_another_space_and_its_old_space_shows_another() {
 #[test]
 fn new_spaces_take_the_lowest_free_number() {
     let mut settings = settings(&[]);
-    settings.reconcile_spaces();
     settings.add_space();
     settings.spaces[0].name = "Work".into();
     let third = settings.add_space();
@@ -112,7 +155,6 @@ fn new_spaces_take_the_lowest_free_number() {
 #[test]
 fn deleting_a_space_moves_its_projects_or_removes_them() {
     let mut settings = settings(&["app", "site", "docs"]);
-    settings.reconcile_spaces();
     let second = settings.add_space();
     settings.move_project(&path("site"), second);
     let third = settings.add_space();
@@ -145,7 +187,6 @@ fn deleting_a_space_moves_its_projects_or_removes_them() {
 #[test]
 fn a_space_is_deleted_by_its_id_wherever_it_has_moved() {
     let mut settings = settings(&["app", "site"]);
-    settings.reconcile_spaces();
     let second = settings.add_space();
     settings.move_project(&path("site"), second);
     let (first, second) = (id(&settings, 0), id(&settings, second));
@@ -160,7 +201,6 @@ fn a_space_is_deleted_by_its_id_wherever_it_has_moved() {
 #[test]
 fn a_space_moves_among_the_others_the_space_shown_staying_shown_and_the_order_kept() {
     let mut settings = settings(&[]);
-    settings.reconcile_spaces();
     settings.add_space();
     settings.add_space();
     let names = |settings: &Settings| -> Vec<String> {
@@ -192,7 +232,6 @@ fn a_space_moves_among_the_others_the_space_shown_staying_shown_and_the_order_ke
 #[test]
 fn the_last_space_is_never_deleted() {
     let mut settings = settings(&["app"]);
-    settings.reconcile_spaces();
     let only = id(&settings, 0);
     assert!(settings.delete_space(only, Leftovers::Remove).is_empty());
     assert_eq!(settings.spaces.len(), 1);
@@ -202,34 +241,36 @@ fn the_last_space_is_never_deleted() {
 #[test]
 fn a_projects_worktrees_keep_their_order_until_git_no_longer_lists_them() {
     let mut settings = settings(&["app"]);
-    let (app, feat, fix) = (path("app"), path("app-feat"), path("app-fix"));
-    assert!(settings.worktree_order(&app).is_empty(), "git's order");
-    settings.set_worktree_order(&app, vec![fix.clone(), app.clone(), feat.clone()]);
-    settings.reconcile_spaces();
+    let project = path("app");
+    let (app, feat, fix) = (folder("app"), folder("app-feat"), folder("app-fix"));
+    assert!(settings.worktree_order(&project).is_empty(), "git's order");
+    settings.set_worktree_order(&project, vec![fix.clone(), app.clone(), feat.clone()]);
+    settings.reconcile_spaces(&listed(&["app"]), &Heard::listing(HostId::This, listed(&["app"])));
     assert_eq!(
-        settings.worktree_order(&app),
+        settings.worktree_order(&project),
         [fix.clone(), app.clone(), feat]
     );
-    settings.keep_worktrees(&app, &[app.clone(), fix.clone()]);
-    assert_eq!(settings.worktree_order(&app), [fix, app.clone()]);
-    settings.set_worktree_order(&app, Vec::new());
+    settings.keep_worktrees(&project, &[app.clone(), fix.clone()]);
+    assert_eq!(settings.worktree_order(&project), [fix, app]);
+    settings.set_worktree_order(&project, Vec::new());
     assert!(settings.project_looks.is_empty());
 }
 
 #[test]
 fn spaces_survive_a_round_trip() {
     let mut settings = settings(&["app"]);
-    settings.reconcile_spaces();
-    settings.set_worktree_order(&path("app"), vec![path("app-feat"), path("app")]);
+    settings.set_worktree_order(&path("app"), vec![folder("app-feat"), folder("app")]);
     settings.toggle_folded(&path("app"));
-    let json = serde_json::to_vec(&settings).unwrap();
-    let read: Settings = serde_json::from_slice(&json).unwrap();
+    let json = serde_json::to_value(&settings).unwrap();
+    assert_eq!(json["spaces"][0]["projects"][0], "/src/app", "this machine's, by its path");
+    assert_eq!(json["project_looks"][0]["project"], "/src/app");
+    let read: Settings = serde_json::from_value(json).unwrap();
     assert_eq!(read, settings);
     let older: Settings =
         serde_json::from_str(r#"{ "spaces": [{ "name": "Work", "icon": "rocket" }] }"#).unwrap();
     assert_eq!(older.spaces[0].name, "Work");
-    let older: Settings =
-        serde_json::from_str(r#"{ "project_looks": { "/src/app": { "name": "App" } } }"#).unwrap();
+    let looked = r#"{ "project_looks": [{ "project": "/src/app", "name": "App" }] }"#;
+    let older: Settings = serde_json::from_str(looked).unwrap();
     assert!(older.worktree_order(&path("app")).is_empty());
     assert!(!older.is_folded(&path("app")));
 }
@@ -244,4 +285,23 @@ fn a_project_folds_and_opens_again_and_forgets_it_once_open() {
     settings.toggle_folded(&app);
     assert!(!settings.is_folded(&app), "open again");
     assert!(settings.project_looks.is_empty(), "nothing's kept of an open project");
+}
+
+#[test]
+fn the_same_folder_on_another_host_is_another_project_in_its_own_space_with_its_own_look() {
+    let mut settings = settings(&["app"]);
+    let (here, there) = (path("app"), elsewhere("app"));
+    let second = settings.add_space();
+    settings.move_project(&there, second);
+    assert_eq!((settings.space_of(&here), settings.space_of(&there)), (Some(0), Some(second)));
+    settings.toggle_folded(&there);
+    settings.set_worktree_order(&there, vec![folder("app-feat")]);
+    assert!(settings.is_folded(&there) && !settings.is_folded(&here));
+    assert!(settings.worktree_order(&here).is_empty());
+    let json = serde_json::to_value(&settings).unwrap();
+    let member = serde_json::json!({ "host": "01".repeat(32), "path": "/src/app" });
+    assert_eq!(json["spaces"][second]["projects"][0], member);
+    assert_eq!(json["project_looks"][0]["project"], member);
+    let read: Settings = serde_json::from_value(json).unwrap();
+    assert_eq!(read, settings);
 }

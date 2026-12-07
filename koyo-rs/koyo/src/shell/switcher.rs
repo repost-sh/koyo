@@ -117,7 +117,7 @@ fn open(shell: Entity<Shell>, cards: Vec<Card>, picked: usize, window: &mut Wind
     let opening = Opening {
         kind: Kind::Switcher,
         bounds,
-        kept: false,
+        stays: popup::Stays::Leaves,
         shaped: true,
         source: None,
     };

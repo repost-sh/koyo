@@ -2,36 +2,38 @@
 //! or the Stop Terminal action; a tab's or a pane's, by closing it; or every terminal of a
 //! checkout from its row's menu. A busy program asks first, and so does stopping a checkout's
 //! terminals; stopping ends the program and closes the terminal in the daemon, whose word
-//! takes its tab away unless closing it already has. Deleting a worktree stops its terminals
-//! too, once its dialog has named them.
+//! takes its tab away unless closing it already has.
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use koyo_term::{Source, TermClient};
 
-use gpui_kit::{AppContext as _, Context, Focusable as _, SharedString, Window};
-use koyo_term_control::{Handle, RequestBody, Status};
+use gpui_kit::{AppContext as _, Context, Focusable as _, Window};
+use koyo_term_control::{Handle, Naming, RequestBody, Status};
 
-use super::open_request;
 use super::states::State;
+use super::{Shown, open_request};
+use crate::place::{HostId, WorktreeId};
 use crate::shell::{Shell, confirm};
 
 impl Shell {
     /// Stops the terminal of pane `id`, asking first when its program is busy.
     pub fn stop_terminal(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(handle) = self.terminals.handle_of(id).cloned() else {
+        let Some((host, handle)) = (self.terminals.terminal_of(id))
+            .map(|(host, handle)| (host, handle.clone()))
+        else {
             return;
         };
-        let Some(state) = self.terminals.states.get(&handle) else {
+        let Some(state) = self.terminals.state(&host, &handle) else {
             return;
         };
         if !busy(state) {
-            return self.close_terminals(vec![handle], cx);
+            return self.close_terminals(host, vec![handle], cx);
         }
         let question = format!("Stop {}?", state.name);
         let detail = format!("Its program is {}; it ends.", doing(state));
-        self.ask_to_stop(&question, &detail, vec![handle], window, cx);
+        self.ask_to_stop(&question, &detail, (host, vec![handle]), window, cx);
     }
 
     /// Stops the terminal that has the keyboard, else the shown tab's first, as the Stop
@@ -55,12 +57,19 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let busy: Vec<(&str, String)> = (ids.iter())
-            .filter_map(|id| match self.terminals.sources.get(id)? {
-                Source::Existing { handle, name } => match self.terminals.states.get(handle) {
-                    Some(state) => busy(state).then(|| (state.name.as_str(), doing(state))),
-                    None => Some((name.as_str(), "not known yet".to_owned())),
-                },
-                Source::Open(_) => None,
+            .filter_map(|id| {
+                let shown = self.terminals.sources.get(id)?;
+                match &shown.source {
+                    Source::Existing { handle, name } => {
+                        match self.terminals.state(&shown.host, handle) {
+                            Some(state) => {
+                                busy(state).then(|| (state.name.as_str(), doing(state)))
+                            }
+                            None => Some((name.as_str(), "not known yet".to_owned())),
+                        }
+                    }
+                    Source::Open(_) => None,
+                }
             })
             .collect();
         let question = match busy.as_slice() {
@@ -78,37 +87,45 @@ impl Shell {
     /// Closes the terminals of panes `ids` in the daemon as their tab or pane closes, so they
     /// don't come back. The tab, should ⌘⇧T open it again, starts a new shell of the name.
     pub(crate) fn end_terminals(&mut self, ids: &[u64], cx: &mut Context<Self>) {
-        let panes: Vec<(PathBuf, u64)> = (self.workspace.terminal_tabs())
+        let panes: Vec<(WorktreeId, u64)> = (self.workspace.terminal_tabs())
             .filter(|(_, id)| ids.contains(id))
-            .map(|(worktree, id)| (worktree.to_path_buf(), id))
+            .map(|(unit, id)| (unit.id(), id))
             .collect();
         let mut handles = Vec::new();
         for (worktree, id) in panes {
-            match self.terminals.sources.get(&id) {
-                Some(Source::Existing { handle, name }) => {
-                    handles.push(handle.clone());
-                    let shell = open_request(&worktree, name.clone());
-                    (self.terminals.sources).insert(id, Source::Open(Box::new(shell)));
+            let Some(Shown { host, source }) = self.terminals.sources.get(&id).cloned() else {
+                continue;
+            };
+            match source {
+                Source::Existing { handle, name } => {
+                    handles.push((host, handle));
+                    let shell = Source::Open(Box::new(open_request(&worktree.path, name)));
+                    (self.terminals.sources).insert(id, Shown { host, source: shell });
                 }
-                Some(Source::Open(request)) => handles.extend(
-                    (self.terminals.states.of_worktree(&worktree).into_iter())
-                        .find(|(_, state)| state.name == request.name)
-                        .map(|(handle, _)| handle),
+                Source::Open(request) => handles.extend(
+                    (self.terminals.states(&host).into_iter())
+                        .flat_map(|states| states.of_worktree(&worktree.path))
+                        .find(|(_, state)| {
+                            matches!(&request.name, Naming::Exactly(name) if *name == state.name)
+                        })
+                        .map(|(handle, _)| (host, handle)),
                 ),
-                None => {}
             }
         }
-        self.close_terminals(handles, cx);
+        self.close_on_hosts(handles, cx);
     }
 
-    /// Stops every terminal of the checkout at `worktree`, once the person says so.
+    /// Stops every terminal of the checkout `worktree`, on its host, once the person says so.
     pub fn stop_terminals_of(
         &mut self,
-        worktree: &Path,
+        worktree: &WorktreeId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let terminals = self.terminals.states.shells_of(worktree);
+        let Some(states) = self.terminals.states(&worktree.host) else {
+            return;
+        };
+        let terminals = states.shells_of(&worktree.path);
         if terminals.is_empty() {
             return;
         }
@@ -121,59 +138,54 @@ impl Shell {
         };
         let detail = format!("{}. Their programs end.", listed.join(" · "));
         let handles = terminals.into_iter().map(|(handle, _)| handle).collect();
-        self.ask_to_stop(&question, &detail, handles, window, cx);
-    }
-
-    /// The terminals deleting the checkout at `worktree` stops, as its dialog names them.
-    pub fn terminals_listed(&self, worktree: &Path) -> Vec<SharedString> {
-        (self.terminals.states.of_worktree(worktree).into_iter())
-            .map(|(_, state)| {
-                let name = match &state.chat {
-                    Some(chat) => crate::providers::display_name(&chat.provider),
-                    None => state.name.as_str(),
-                };
-                format!("{name} ({})", doing(state)).into()
-            })
-            .collect()
-    }
-
-    /// What closes the checkout's terminals in the daemon, one after the other, to run before
-    /// its folder goes, so none of their programs is left in it.
-    pub fn closing_terminals_of(&mut self, worktree: &Path) -> impl FnOnce() + Send + use<> {
-        let handles: Vec<Handle> = (self.terminals.states.of_worktree(worktree).into_iter())
-            .map(|(handle, _)| handle)
-            .collect();
-        let client = (!handles.is_empty())
-            .then(|| self.terminals.client())
-            .flatten();
-        move || {
-            if let Some(client) = client {
-                close_all(&client, handles);
-            }
-        }
+        self.ask_to_stop(&question, &detail, (worktree.host, handles), window, cx);
     }
 
     fn ask_to_stop(
         &mut self,
         question: &str,
         detail: &str,
-        handles: Vec<Handle>,
+        (host, handles): (HostId, Vec<Handle>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let stop = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-            this.close_terminals(handles, cx);
+            this.close_terminals(host, handles, cx);
         };
         confirm(question, detail, "Stop", stop, window, cx);
     }
 
-    /// Closes `handles` in the daemon; their tabs go when it says they closed.
-    pub(super) fn close_terminals(&mut self, handles: Vec<Handle>, cx: &mut Context<Self>) {
-        let Some(client) = self.terminals.client() else {
+    /// Closes `host`'s terminals `handles` in its daemon; their tabs go when it says they
+    /// closed.
+    pub(super) fn close_terminals(
+        &mut self,
+        host: HostId,
+        handles: Vec<Handle>,
+        cx: &mut Context<Self>,
+    ) {
+        if handles.is_empty() {
+            return;
+        }
+        let Some(client) = self.terminals.client(&host) else {
             return;
         };
         cx.background_spawn(async move { close_all(&client, handles) })
             .detach();
+    }
+
+    /// Closes each of `terminals`, by its host, in that host's daemon.
+    pub(super) fn close_on_hosts(
+        &mut self,
+        terminals: Vec<(HostId, Handle)>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut by_host: BTreeMap<HostId, Vec<Handle>> = BTreeMap::new();
+        for (host, handle) in terminals {
+            by_host.entry(host).or_default().push(handle);
+        }
+        for (host, handles) in by_host {
+            self.close_terminals(host, handles, cx);
+        }
     }
 }
 

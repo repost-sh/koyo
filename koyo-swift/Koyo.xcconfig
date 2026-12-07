@@ -1,0 +1,37 @@
+// The iPhone app's build settings, which the project reads for every target and configuration
+// (docs/remote.md 11). A device build needs the owner's Apple developer team, never written
+// here: Signing.local.xcconfig beside this file, which git ignores, sets KOYO_DEVELOPMENT_TEAM.
+
+#include? "Signing.local.xcconfig"
+
+DEVELOPMENT_TEAM = $(KOYO_DEVELOPMENT_TEAM)
+CODE_SIGN_STYLE = Automatic
+
+// The oldest iOS koyo-rs/.cargo/config.toml builds the core for.
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+// The core is built for Apple silicon's Simulator only: Rust has no Intel Simulator target here.
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
+SUPPORTS_MACCATALYST = NO
+TARGETED_DEVICE_FAMILY = 1
+SWIFT_VERSION = 6.0
+
+// The release the phone says in every hello: the Koyo release it was built with, which is the
+// workspace version in koyo-rs/Cargo.toml.
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+
+GENERATE_INFOPLIST_FILE = YES
+ALWAYS_SEARCH_USER_PATHS = NO
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+DEAD_CODE_STRIPPING = YES
+ENABLE_TESTABILITY[config=Debug] = YES
+ONLY_ACTIVE_ARCH[config=Debug] = YES
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug] = DEBUG
+SWIFT_OPTIMIZATION_LEVEL[config=Debug] = -Onone
+SWIFT_OPTIMIZATION_LEVEL[config=Release] = -O
+SWIFT_COMPILATION_MODE[config=Release] = wholemodule
+DEBUG_INFORMATION_FORMAT[config=Debug] = dwarf
+DEBUG_INFORMATION_FORMAT[config=Release] = dwarf-with-dsym
+VALIDATE_PRODUCT[config=Release] = YES

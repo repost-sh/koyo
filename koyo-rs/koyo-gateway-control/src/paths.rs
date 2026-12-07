@@ -1,0 +1,59 @@
+//! Where the gateway keeps its files, which its clients need to find it: under the app's data
+//! folder, `~/Library/Application Support/codes.koyo.desktop/gateway/` on macOS, or wherever
+//! `KOYO_DATA_DIR` points, as the other daemons' are. `docs/remote.md` 5.1.
+
+use std::path::{Path, PathBuf};
+
+use koyo_daemon::DaemonDir;
+
+/// The gateway's folder and the files in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GatewayDir {
+    root: PathBuf,
+}
+
+impl GatewayDir {
+    /// The folder the environment points to, or the platform's; `None` when the platform
+    /// has no data directory for this user.
+    pub fn from_env() -> Option<GatewayDir> {
+        Some(GatewayDir::at(koyo_daemon::data_dir()?.join("gateway")))
+    }
+
+    pub fn at(root: impl Into<PathBuf>) -> GatewayDir {
+        GatewayDir { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The files every daemon of the app's keeps: its socket, its locks and its log.
+    pub fn daemon(&self) -> DaemonDir {
+        DaemonDir::new(&self.root, "gateway")
+    }
+
+    /// The socket local callers reach the gateway on, mode 0600.
+    pub fn socket(&self) -> PathBuf {
+        self.daemon().socket()
+    }
+
+    pub fn log(&self) -> PathBuf {
+        self.daemon().log()
+    }
+
+    /// The device's private key, PKCS#8, readable by its user alone.
+    pub fn key(&self) -> PathBuf {
+        self.root.join("device.key")
+    }
+
+    /// This host's copy of the pool, JSON.
+    pub fn pool(&self) -> PathBuf {
+        self.root.join("pool.json")
+    }
+
+    /// The gateway's settings, JSON: the port it listens on, and, on a Mac, whether to stay
+    /// awake while plugged in.
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+}

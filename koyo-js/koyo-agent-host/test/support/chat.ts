@@ -27,7 +27,8 @@ export function chat(cwd = "/work", capabilities: Partial<Capabilities> = {}): C
     store,
     providers: [provider],
     attachments: scratch(),
-    drafts: "/not/here/chat-drafts.json",
+    koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
+    machine: "/not/here/machine.json",
     now: () => new Date().toISOString(),
   });
   return { store, provider, threads, thread: threads.create({ ...CREATE, cwd }) };

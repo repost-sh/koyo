@@ -1,0 +1,242 @@
+//! The window's projects fed from a stand-in of their host's workspace service: listed as it
+//! lists them and as it says they change, each one's worktrees followed, added and taken out
+//! through it; and a listing it sends again draws nothing.
+
+use std::cell::RefCell;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use gpui_kit::{Entity, TestAppContext};
+use koyo_gateway_control::DeviceId;
+use koyo_workspace_control::{Client, Followed, Head, Request, Worktree};
+
+use super::read_worktrees;
+use crate::budget::{Built, built_after, ratchet};
+use crate::hosts::{self, Host, Hosts, Link, Member};
+use crate::place::{HostId, WorktreeId};
+use crate::settings;
+use crate::shell::Shell;
+use crate::test_support::{repo, shell_on, shell_with};
+use crate::workspace_service::stand_in::{StandIn, keeping, main_checkout, reach_here, until};
+
+/// A stand-in host that keeps a list of projects, as the service does, starting with
+/// `projects`: each added by the folder it's given, its only checkout its main one. With its
+/// client.
+fn host_of(projects: &[&Path]) -> (StandIn, Client) {
+    StandIn::start(keeping(projects))
+}
+
+/// The shell of a window that lists no project yet, this machine's service reached through
+/// `client`.
+fn shell_over(client: Client, cx: &mut TestAppContext) -> Entity<Shell> {
+    let (_, shell) = shell_with(&[], cx);
+    cx.update(|cx| reach_here(client, cx));
+    shell
+}
+
+/// The main checkouts the window lists, each with how many checkouts it shows.
+fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
+    cx.read(|cx| {
+        (shell.read(cx).workspace.projects.iter())
+            .map(|project| (project.id.path.clone(), project.branches.len()))
+            .collect()
+    })
+}
+
+/// The projects of the space shown.
+fn in_space(cx: &TestAppContext) -> Vec<WorktreeId> {
+    cx.read(|cx| {
+        (settings::get(cx).shown_space()).map_or_else(Vec::new, |space| space.projects.clone())
+    })
+}
+
+/// What `task` ends with, run as what it waits on comes from threads of its own.
+fn finished<T: 'static>(task: gpui_kit::Task<T>, what: &str, cx: &mut TestAppContext) -> T {
+    let done = Rc::new(RefCell::new(None));
+    let landing = Rc::clone(&done);
+    cx.update(|cx| {
+        cx.spawn(async move |_| *landing.borrow_mut() = Some(task.await))
+            .detach();
+    });
+    until(cx, what, |_| done.borrow().is_some());
+    done.borrow_mut().take().unwrap()
+}
+
+#[gpui_kit::test]
+fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut TestAppContext) {
+    let app = repo("projects-heard-app", &[("README.md", "hi\n")]);
+    let (host, client) = host_of(&[&app]);
+    let shell = shell_over(client, cx);
+    shell.update(cx, Shell::follow_projects);
+    until(cx, "the host's projects listed", |cx| {
+        listed(&shell, cx) == [(app.clone(), 1)]
+    });
+    let asked = host.asked();
+    assert_eq!(asked[..2], [Request::FollowProjects, Request::HostFacts]);
+    assert!(asked.contains(&Request::FollowWorktrees {
+        project: app.clone()
+    }));
+    assert_eq!(in_space(cx), [WorktreeId::here(&app)], "it joined the space shown");
+    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.id.clone()));
+    assert_eq!(selected, Some(WorktreeId::here(&app)));
+
+    let side = app.with_file_name("projects-heard-side");
+    let added = Worktree {
+        path: side,
+        head: Head::Branch("side".into()),
+        main: false,
+    };
+    host.tell(Followed {
+        project: app.clone(),
+        worktrees: vec![main_checkout(&app), added],
+        user: Some("me".into()),
+    });
+    until(cx, "the host's new worktree followed", |cx| {
+        listed(&shell, cx) == [(app.clone(), 2)]
+    });
+    let user = cx.read(|cx| shell.read(cx).workspace.projects[0].user.clone());
+    assert_eq!(user.as_deref(), Some("me"));
+}
+
+#[gpui_kit::test]
+fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
+    let app = repo("projects-added-app", &[("README.md", "hi\n")]);
+    let (host, client) = host_of(&[]);
+    let shell = shell_over(client, cx);
+    let adding = shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, app.clone(), true, cx));
+    assert_eq!(finished(adding, "the project added", cx), Ok(app.clone()));
+    let here = WorktreeId::here(&app);
+    assert_eq!(listed(&shell, cx), [(app.clone(), 1)]);
+    assert_eq!(in_space(cx), std::slice::from_ref(&here));
+    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.id.clone()));
+    assert_eq!(selected, Some(here.clone()), "selected, as asked");
+    let added = Request::AddProject { path: app.clone() };
+    assert_eq!(host.asked().first(), Some(&added));
+
+    let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
+    assert_eq!(finished(removing, "the project taken out", cx), Ok(()));
+    let removed = Request::RemoveProject {
+        project: app.clone(),
+    };
+    assert!(host.asked().contains(&removed));
+    assert!(listed(&shell, cx).is_empty());
+    assert!(in_space(cx).is_empty(), "its host lists it no more");
+    assert!(app.join("README.md").exists(), "its files stay");
+}
+
+#[gpui_kit::test]
+fn with_no_service_to_reach_nothing_is_added_or_taken_out(cx: &mut TestAppContext) {
+    let app = repo("projects-unreached-app", &[("README.md", "hi\n")]);
+    let (_, shell) = shell_with(&[&app], cx);
+    let adding = shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, app.clone(), true, cx));
+    assert!(finished(adding, "refused", cx).is_err());
+    let here = WorktreeId::here(&app);
+    let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
+    assert!(finished(removing, "refused", cx).is_err());
+    assert_eq!(listed(&shell, cx), [(app.clone(), 1)], "kept as it was");
+    let heard = cx.read(crate::workspace_service::heard);
+    assert_eq!(heard.of(&HostId::This), Some(&[here][..]), "as the host last listed them");
+}
+
+/// The main checkouts the sidebar lists under `host`'s section, each with how many checkouts it
+/// shows.
+fn under(shell: &Entity<Shell>, host: HostId, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
+    cx.read(|cx| {
+        let shell = shell.read(cx);
+        let section = (shell.host_sections(cx).into_iter()).find(|section| section.host == host);
+        (section.map(|section| section.projects).unwrap_or_default().into_iter())
+            .map(|at| &shell.workspace.projects[at])
+            .map(|project| (project.id.path.clone(), project.branches.len()))
+            .collect()
+    })
+}
+
+/// A member's projects follow its service: one another device adds there comes under its
+/// section by itself, its worktrees followed, and one removed there goes, with nothing else
+/// asked of the member again.
+#[gpui_kit::test]
+fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
+    cx: &mut TestAppContext,
+) {
+    let app = repo("projects-member-app", &[("README.md", "hi\n")]);
+    let site = repo("projects-member-site", &[("README.md", "hi\n")]);
+    let (host, workspace) = StandIn::serve(keeping(&[&app]));
+    let (_, shell) = shell_with(&[], cx);
+    let key = DeviceId::from_bytes([9; 32]);
+    let member = HostId::Member(key);
+    let reached = Member {
+        workspace,
+        ..Member::unreachable(key, "Studio")
+    };
+    cx.update(|cx| hosts::set_members(cx, vec![reached]));
+    until(cx, "the member's project listed", |cx| {
+        under(&shell, member, cx) == [(app.clone(), 1)]
+    });
+    let asked = host.asked();
+    assert_eq!(asked[..2], [Request::FollowProjects, Request::HostFacts]);
+
+    host.tell_projects(&[&app, &site]);
+    until(cx, "the project added elsewhere listed under the member", |cx| {
+        under(&shell, member, cx) == [(app.clone(), 1), (site.clone(), 1)]
+    });
+    host.tell_projects(&[&site]);
+    until(cx, "the project removed elsewhere gone", |cx| {
+        under(&shell, member, cx) == [(site.clone(), 1)]
+    });
+    let followed = Request::FollowWorktrees {
+        project: site.clone(),
+    };
+    assert_eq!(host.asked()[asked.len()..], [followed], "nothing asked again");
+}
+
+/// How the sidebar says a member stands beside its name, as its services' connections went.
+fn label(member: HostId, cx: &TestAppContext) -> Option<&'static str> {
+    cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::link).and_then(Link::label))
+}
+
+/// A member's link follows its workspace service as it follows its other services: one that
+/// can't be reached says Offline, one whose connection ended Reconnecting, and once reached
+/// again nothing.
+#[gpui_kit::test]
+fn a_members_link_follows_its_workspace_service(cx: &mut TestAppContext) {
+    let (terminals, _) = koyo_term_session::test_host::Host::new("");
+    let (host, connect) = StandIn::serve(keeping(&[]));
+    let open = Arc::new(AtomicBool::new(false));
+    let opening = Arc::clone(&open);
+    let refused = || io::Error::new(io::ErrorKind::ConnectionRefused, "nobody listens");
+    let key = DeviceId::from_bytes([8; 32]);
+    let member = HostId::Member(key);
+    let studio = Member {
+        terminals: Box::new(terminals.connector()),
+        workspace: Box::new(move || {
+            if opening.load(Ordering::SeqCst) { connect() } else { Err(refused()) }
+        }),
+        ..Member::unreachable(key, "Studio")
+    };
+    let (_, _shell) = shell_with(&[], cx);
+    cx.update(|cx| hosts::set_members(cx, vec![studio]));
+    until(cx, "an unreached service says so", |cx| label(member, cx) == Some("Offline"));
+
+    open.store(true, Ordering::SeqCst);
+    until(cx, "a reached service says nothing", |cx| label(member, cx).is_none());
+
+    host.hang_up();
+    until(cx, "an ended connection says so", |cx| label(member, cx) == Some("Reconnecting…"));
+    until(cx, "reached again, nothing", |cx| label(member, cx).is_none());
+}
+
+/// A listing the host sends again, the same as the one shown, draws nothing: the shell isn't
+/// built again, nor are the chats of its checkouts looked for again.
+#[gpui_kit::test]
+fn a_listing_the_same_as_the_one_shown_draws_nothing(cx: &mut TestAppContext) {
+    let (window, shell, root) = shell_on("projects-listed-again", cx);
+    let built = built_after(window, cx, |cx| {
+        shell.update(cx, |shell, cx| {
+            shell.show_worktrees(&root, read_worktrees(&root), cx);
+        });
+    });
+    ratchet(built, Built::default(), "the same listing again");
+}

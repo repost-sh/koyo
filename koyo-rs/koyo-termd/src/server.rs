@@ -2,19 +2,21 @@
 //! registry and the sessions. Its life, the accept loop and the signals, are `listen`'s.
 //! `docs/terminals.md` 5.1 and 5.4.
 
+mod reads;
+
 use std::collections::{BTreeSet, HashMap};
-use std::io::Write as _;
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use koyo_daemon::Stopper;
 use koyo_term_control::{
-    ErrorCode, Event, EventKind, Handle, Input, Message, ProtocolError, Request, RequestBody,
-    ResponseBody, Selector, Status, TermDir, TerminalSummary, Theme,
+    ErrorCode, Event, EventKind, Exit, Handle, Input, Message, Paste, ProtocolError, Request,
+    RequestBody, ResponseBody, Selector, Status, TermDir, TerminalRecord, TerminalSummary, now_ms,
 };
 use parking_lot::Mutex;
 
 use crate::connection::{Client, done};
+use crate::host::Host;
 use crate::registry::Registry;
 use crate::route::{Route, route};
 use crate::session::{Cmd, Ended, Reply, SessionHandle};
@@ -22,29 +24,32 @@ use crate::worktree;
 
 pub struct Daemon {
     pub dir: TermDir,
+    /// The machine it runs on, which it builds terminals from.
+    pub host: Host,
     pub registry: Mutex<Registry>,
     clients: Mutex<HashMap<u32, Arc<Client>>>,
     sessions: Mutex<HashMap<Handle, Arc<SessionHandle>>>,
-    /// The app's theme, once it's said, which every terminal tells its program.
-    theme: Mutex<Option<Theme>>,
     next_client: AtomicU32,
     stopping: AtomicBool,
-    /// Written to by `stop` and the signal handler; the accept loop polls its other end.
-    wake: UnixStream,
+    /// Stops the accept loop.
+    stopper: Stopper,
+    started_ms: u64,
 }
 
 impl Daemon {
-    /// A daemon over `dir` remembering `registry`, its accept loop woken through `wake`.
-    pub fn new(dir: TermDir, registry: Registry, wake: UnixStream) -> Daemon {
+    /// A daemon of `host` over `dir` remembering `registry`, its accept loop stopped through
+    /// `stopper`.
+    pub fn new(dir: TermDir, registry: Registry, stopper: Stopper, host: Host) -> Daemon {
         Daemon {
             dir,
+            host,
             registry: Mutex::new(registry),
             clients: Mutex::default(),
             sessions: Mutex::default(),
-            theme: Mutex::default(),
             next_client: AtomicU32::new(1),
             stopping: AtomicBool::new(false),
-            wake,
+            stopper,
+            started_ms: now_ms(),
         }
     }
 
@@ -84,17 +89,12 @@ impl Daemon {
         self.sessions.lock().get(handle).cloned()
     }
 
-    pub fn theme(&self) -> Option<Theme> {
-        *self.theme.lock()
-    }
-
-    /// Keeps `theme` for the terminals opened from now on and tells every running one. Under
-    /// the sessions' lock, as `add_session` is, so a terminal starting meanwhile misses none.
-    fn set_theme(&self, theme: Theme) {
-        let sessions = self.sessions.lock();
-        *self.theme.lock() = Some(theme);
-        for session in sessions.values() {
-            let _ = session.tx.send(Cmd::Theme(theme));
+    /// Keeps `client`'s theme, for the terminals it opens from now on, and has the running
+    /// ones it leads take it.
+    fn set_theme(&self, client: &Client, theme: koyo_term_control::Theme) {
+        client.set_theme(theme);
+        for session in self.sessions.lock().values() {
+            let _ = session.tx.send(Cmd::FollowTheme);
         }
     }
 
@@ -145,8 +145,20 @@ impl Daemon {
             } => self.rename(client, req, &handle, name, title, labels),
             RequestBody::Close { handle, force: _ } => self.close(client, req, &handle),
             RequestBody::Theme(theme) => {
-                self.set_theme(theme);
+                self.set_theme(client, theme);
                 client.respond(req, done());
+            }
+            RequestBody::ReadLog {
+                handle,
+                kind,
+                from,
+                max_bytes,
+            } => client.respond(req, self.read_log(&handle, kind, from, max_bytes)),
+            RequestBody::ReadScreenshot { handle, path } => {
+                client.respond(req, self.read_screenshot(&handle, &path));
+            }
+            RequestBody::Diagnostics { log_bytes } => {
+                client.respond(req, self.diagnostics(log_bytes));
             }
             RequestBody::Shutdown => {
                 log::info!("client {} asked the daemon to shut down", client.id);
@@ -238,7 +250,7 @@ impl Daemon {
     }
 
     /// The terminal's record as the session keeps it, else as the registry remembers it.
-    pub fn record(&self, handle: &Handle) -> Option<koyo_term_control::TerminalRecord> {
+    pub fn record(&self, handle: &Handle) -> Option<TerminalRecord> {
         if let Some(session) = self.session(handle)
             && let Some(record) = session.live.record.lock().clone()
         {
@@ -358,17 +370,14 @@ impl Daemon {
         }
     }
 
-    /// Starts sending `session` commands, the theme first: it may have changed since the
-    /// session read it as it started.
+    /// Starts sending `session` commands.
     pub fn add_session(&self, handle: Handle, session: SessionHandle) {
-        let mut sessions = self.sessions.lock();
-        if let Some(theme) = *self.theme.lock() {
-            let _ = session.tx.send(Cmd::Theme(theme));
-        }
-        sessions.insert(handle, Arc::new(session));
+        self.sessions.lock().insert(handle, Arc::new(session));
     }
 
-    /// Called by a session's thread as it ends.
+    /// Called by a session's thread as it ends. A program the daemon's stop ended is kept as
+    /// ended by it, and the daemon writes its registry out last, so the daemon started next
+    /// tells it from one whose daemon died under it, which records nothing (`Registry::load`).
     pub fn session_ended(&self, handle: &Handle, ended: &Ended) {
         self.sessions.lock().remove(handle);
         match ended {
@@ -381,43 +390,69 @@ impl Daemon {
                 log::info!("{handle} closed");
             }
             Ended::Crashed => {
-                let exit = koyo_term_control::Exit {
+                let exit = Exit {
                     code: None,
                     signal: None,
                     daemon_restart: false,
                 };
                 let mut registry = self.registry.lock();
-                if let Some(mut record) = registry.get(handle).cloned() {
-                    record.pid = None;
-                    record.exit = Some(exit);
-                    record.status = Status::Exited;
-                    "the daemon lost the terminal's thread".clone_into(&mut record.status_reason);
-                    registry.put(record);
+                if let Some(record) = registry.get(handle).cloned() {
+                    registry.put(ended_by_daemon(
+                        record,
+                        exit,
+                        "the daemon lost the terminal's thread",
+                    ));
                 }
                 drop(registry);
                 self.persist();
                 self.broadcast(handle, &EventKind::Exited { exit });
             }
-            Ended::Shutdown => {}
+            Ended::Shutdown => {
+                let exit = Exit {
+                    code: None,
+                    signal: None,
+                    daemon_restart: true,
+                };
+                let mut registry = self.registry.lock();
+                let running =
+                    (registry.get(handle).cloned()).filter(|record| record.exit.is_none());
+                if let Some(record) = running {
+                    registry.put(ended_by_daemon(record, exit, "the daemon was stopped"));
+                }
+            }
         }
     }
 
     /// Bytes for a terminal, on the connection's thread.
     pub fn input(&self, client: &Arc<Client>, input: Input) {
-        let Some(handle) = client.handle_at(input.index) else {
+        let bytes = input.bytes;
+        self.typed(client, input.index, |client_id| Cmd::Input {
+            client_id,
+            bytes,
+        });
+    }
+
+    /// Text pasted into a terminal, on the connection's thread.
+    pub fn paste(&self, client: &Arc<Client>, paste: Paste) {
+        let text = paste.text;
+        self.typed(client, paste.index, |client_id| Cmd::Paste {
+            client_id,
+            text,
+        });
+    }
+
+    /// Hands what the client typed into the terminal at its `index` to the terminal's session.
+    fn typed(&self, client: &Arc<Client>, index: u32, cmd: impl FnOnce(u32) -> Cmd) {
+        let Some(handle) = client.handle_at(index) else {
             log::debug!(
-                "client {} sent input for index {}, which it hasn't attached",
-                client.id,
-                input.index
+                "client {} typed into index {index}, which it hasn't attached",
+                client.id
             );
             return;
         };
         match self.session(&handle) {
             Some(session) => {
-                let _ = session.tx.send(Cmd::Input {
-                    client_id: client.id,
-                    bytes: input.bytes,
-                });
+                let _ = session.tx.send(cmd(client.id));
             }
             None => client.event(
                 &handle,
@@ -433,7 +468,7 @@ impl Daemon {
         if self.stopping.swap(true, Ordering::AcqRel) {
             return;
         }
-        let _ = (&self.wake).write_all(b"x");
+        self.stopper.stop();
     }
 
     pub fn is_stopping(&self) -> bool {
@@ -452,4 +487,13 @@ impl Daemon {
             }
         }
     }
+}
+
+/// `record`, whose program the daemon ended as `exit` says, for `reason`.
+fn ended_by_daemon(mut record: TerminalRecord, exit: Exit, reason: &str) -> TerminalRecord {
+    record.pid = None;
+    record.exit = Some(exit);
+    record.status = Status::Exited;
+    reason.clone_into(&mut record.status_reason);
+    record
 }

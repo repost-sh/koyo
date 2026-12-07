@@ -4,7 +4,7 @@
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary, Launch};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::CliChatId;
-use koyo_agent::protocol::methods::{Config, ProviderStatus};
+use koyo_agent::protocol::methods::{Machine, Preferences, ProviderStatus};
 use koyo_agent::protocol::model::Beside;
 use koyo_agent::protocol::wire::{self, Inbound};
 use serde_json::json;
@@ -23,11 +23,19 @@ fn a_refused_launch_reads_with_its_words() {
 }
 
 #[test]
-fn settings_that_say_nothing_of_instructions_or_clis_leave_both_as_they_come() {
-    let told = json!({ "claudePath": null, "defaultMode": null, "koyoTools": null });
-    let read: Config = serde_json::from_value(told).unwrap();
-    assert_eq!(read, Config::default());
+fn preferences_that_say_nothing_of_instructions_or_clis_leave_both_as_they_come() {
+    let told = json!({ "defaultMode": null, "koyoTools": false });
+    let read: Preferences = serde_json::from_value(told).unwrap();
+    assert_eq!(read, Preferences::default());
     assert!(read.instructions);
+    assert!(read.cli.is_empty());
+}
+
+#[test]
+fn a_machine_file_that_says_nothing_leaves_every_program_where_its_installer_put_it() {
+    let read: Machine = serde_json::from_value(json!({})).unwrap();
+    assert_eq!(read, Machine::default());
+    assert_eq!(read.claude_path, None);
     assert!(read.cli.is_empty());
 }
 
@@ -64,7 +72,10 @@ fn a_cli_chats_summary_is_an_event_of_its_own() {
             state: CliChatState::Working,
             title: None,
             said: None,
-            beside: Beside { subagents: 1, tasks: 2 },
+            beside: Beside {
+                subagents: 1,
+                tasks: 2
+            },
         }
     );
 }

@@ -11,6 +11,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, point, px,
 };
 
+use crate::place::WorktreeId;
 use crate::shell::spaces::{NextTab, PreviousTab};
 use crate::model::tests::chat;
 use crate::navigation::OpenSettings;
@@ -73,12 +74,13 @@ fn with_feat(
     let paths = shell.update(cx, |shell, cx| {
         shell.show_worktrees(&root, read_worktrees(&root), cx);
         let order = ["main", "feat"].map(|branch| checkout_of(shell, branch));
-        settings::update(cx, |settings| settings.set_worktree_order(&root, order.to_vec()));
+        let project = WorktreeId::here(&root);
+        settings::update(cx, |settings| settings.set_worktree_order(&project, order.to_vec()));
         shell.show_worktrees(&root, read_worktrees(&root), cx);
         shell.workspace.select_branch(0, 0);
         cx.notify();
         let [main, feat] = ["main", "feat"].map(|branch| checkout_of(shell, branch));
-        [shell.workspace.projects[0].path.clone(), main, feat]
+        [shell.workspace.projects[0].id.path.clone(), main, feat]
     });
     draw(window, cx);
     (window, shell, paths)
@@ -227,7 +229,8 @@ fn a_branchs_row_collapses_its_tabs_in_the_sidebar_and_selects_it_on_the_rail(
     let collapsed = |checkout: &PathBuf, cx: &TestAppContext| {
         cx.read(|cx| {
             let workspace = &shell.read(cx).workspace;
-            let (project, branch) = workspace.unit_at(checkout).expect("the checkout");
+            let checkout = WorktreeId::here(checkout);
+            let (project, branch) = workspace.unit_at(&checkout).expect("the checkout");
             workspace.projects[project].branches[branch].is_collapsed()
         })
     };
@@ -343,6 +346,7 @@ fn option_up_and_down_go_along_the_tabs_where_they_are(cx: &mut TestAppContext) 
     });
     draw(window, cx);
     assert_eq!(go(true, cx), "f1", "past the collapsed branch's");
+    let project = WorktreeId::here(project);
     cx.update(|cx| settings::update(cx, |settings| settings.toggle_folded(&project)));
     draw(window, cx);
     let folded = [false, true].map(|down| go(down, cx));

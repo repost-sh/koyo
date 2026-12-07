@@ -1,0 +1,119 @@
+#!/bin/sh
+# Runs a command from the checkout's root in Linux, glibc's, in a container on this machine:
+# what Koyo's Linux builds, lints and tests run on (docs/remote.md 7.3). It runs on this
+# machine's processor, or with --arch on the other, emulated.
+#
+#   script/linux script/cargo test -p koyo-daemon
+#   script/linux --arch x86_64 script/cargo build -p koyo-gateway
+#   script/linux script/bun test
+#
+# The image is built here once, from Rust's official one for Debian 12, pinned by digest (glibc
+# 2.36, a C compiler, git, curl, rustup and bash), with zsh added: the shells Koyo integrates
+# with, whose integration the terminal daemon's tests run, and the other processor's C compiler
+# and glibc, Debian's for building across, which Koyo's Linux artifact for that processor is
+# built with on this one (script/host-artifact), so no compiler ever runs emulated. It's named
+# after its recipe, so a changed recipe builds a new one and an unchanged one is never built
+# again. The rest comes as it does on the Mac: rustup installs the toolchain and the targets
+# koyo-rs/rust-toolchain.toml pins, and script/bun, script/cargo and script/zig fetch theirs.
+#
+# The checkout is mounted at its own path, so paths read the same inside and out, and so is
+# its git folder, which a worktree keeps elsewhere. The folders a build and its tests fill are
+# the container's own: .tools and .cargo-home, the TypeScript tests' scratch, .superpowers/t,
+# and what each workspace's .gitignore keeps out of git in it or in one of its packages
+# (koyo-rs/target, the node_modules, a package's dist). A volume lies over each, for this
+# checkout and processor, named koyo-linux-<processor>-<checkout>-<folder>. So nothing built
+# for Linux lands in the Mac's, each run starts where the last stopped, and what a test makes
+# is on a Linux file system: a Mac's folder shared into the container keeps neither a file's
+# permissions nor its locks as Linux does. rustup keeps the toolchain in that .tools.
+#
+# The command runs as the caller's user with a home of its own, as a daemon runs on a Linux
+# host, so what holds only for root (a file's permissions, binding to an interface) fails here
+# as it would there.
+set -eu
+cd "$(dirname "$0")/.."
+root=$(pwd -P)
+
+# Debian 12's glibc is the oldest a Linux build here runs on. Its packages come from Debian's
+# archive as it was the day the base was made (its own sources name that snapshot), each at the
+# version it had then, so the image is the same whenever it's built. The other processor's
+# compiler and glibc are the same release's, so a build for a processor links against the same
+# glibc on either.
+# shellcheck disable=SC2016 # the image's build expands it
+RECIPE='FROM rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e
+RUN echo "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://snapshot.debian.org/archive/debian/20260918T000000Z bookworm main" >/tmp/snapshot.list \
+ && case "$(dpkg --print-architecture)" in \
+      arm64) other="gcc-x86-64-linux-gnu=4:12.2.0-3 libc6-dev-amd64-cross=2.36-8cross1" ;; \
+      amd64) other="gcc-aarch64-linux-gnu=4:12.2.0-3 libc6-dev-arm64-cross=2.36-8cross1" ;; \
+    esac \
+ && apt-get -o Dir::Etc::SourceList=/tmp/snapshot.list -o Dir::Etc::SourceParts=- update \
+ && apt-get -o Dir::Etc::SourceList=/tmp/snapshot.list -o Dir::Etc::SourceParts=- install -y --no-install-recommends zsh=5.9-4+b15 $other \
+ && rm -rf /var/lib/apt/lists/* /tmp/snapshot.list'
+
+usage() {
+  echo "usage: script/linux [--arch aarch64 | x86_64] COMMAND [ARG...]" >&2
+  exit 2
+}
+
+arch=$(uname -m)
+if [ "${1:-}" = --arch ]; then
+  [ $# -ge 2 ] || usage
+  arch=$2
+  shift 2
+fi
+case $arch in
+  aarch64 | arm64) arch=aarch64 platform=linux/arm64 ;;
+  x86_64) platform=linux/amd64 ;;
+  *) usage ;;
+esac
+[ $# -gt 0 ] || usage
+
+image="koyo-linux-$arch:$(printf '%s' "$RECIPE" | shasum -a 256 | cut -c1-12)"
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  echo "Building $image" >&2
+  printf '%s\n' "$RECIPE" | docker build --quiet --platform "$platform" --tag "$image" - >&2
+fi
+
+# The folders the container keeps for itself, under the checkout: each workspace's .gitignore
+# names its own, whose names are looked for in the workspace and in each of its packages, and
+# kept where git ignores them.
+built=$(
+  for ignore in $(git ls-files -- ':(glob)*/.gitignore'); do
+    workspace=${ignore%/.gitignore}
+    packages=$(git ls-files -- ":(glob)$workspace/*/Cargo.toml" ":(glob)$workspace/*/package.json" |
+      sed 's|/[^/]*$||')
+    sed '/^#/d; /^$/d; s|/$||; s|.*/||' "$ignore" | while read -r name; do
+      for place in "$workspace" $packages; do
+        echo "$place/$name/"
+      done
+    done
+  done | git check-ignore --stdin | sed 's|/$||'
+)
+folders=".tools .cargo-home .superpowers/t $built"
+
+# As root, it gives the caller's user and group a name (unless the image has them), hands the
+# user its home and the container's folders, and runs the command as that user.
+# shellcheck disable=SC2016 # the container's sh expands it
+setup='
+uid=$1 gid=$2 folders=$3
+shift 3
+getent group "$gid" >/dev/null || echo "koyo:x:$gid:" >>/etc/group
+getent passwd "$uid" >/dev/null || echo "koyo:x:$uid:$gid::$HOME:/bin/bash" >>/etc/passwd
+mkdir -p "$HOME"
+chown "$uid:$gid" "$HOME" $folders
+exec setpriv --reuid="$uid" --regid="$gid" --init-groups -- "$@"
+'
+set -- "$image" sh -c "$setup" script/linux "$(id -u)" "$(id -g)" "$folders" "$@"
+
+checkout=$(printf '%s' "$root" | shasum -a 256 | cut -c1-12)
+for folder in $folders; do
+  name=$(printf '%s' "$folder" | sed 's|^\.||; s|/|-|g')
+  set -- -v "koyo-linux-$arch-$checkout-$name:$root/$folder" "$@"
+done
+git_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+set -- -v "$root:$root" -v "$git_dir:$git_dir" -w "$root" "$@"
+
+if [ -t 0 ] && [ -t 1 ]; then
+  set -- -t "$@"
+fi
+exec docker run --rm -i --init --platform "$platform" -e HOME=/home/koyo \
+  -e CARGO_HOME="$root/.cargo-home" -e RUSTUP_HOME="$root/.tools/rustup" "$@"

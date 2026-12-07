@@ -1,0 +1,108 @@
+//! What reaches the VT thread from the daemon: the snapshot it restores its engine from, and
+//! the output that follows, which carries on where the engine is across a connection lost
+//! and attached again.
+
+use koyo_term_wire::{EventKind, Output, SnapshotChunk};
+use koyo_term_engine::{Engine, Size};
+
+use super::{SCROLLBACK_BYTES, Thread, Update};
+use crate::client::Stream;
+
+impl Thread {
+    pub(super) fn stream(&mut self, message: Stream) {
+        match message {
+            Stream::Output(output) => self.output(&output),
+            Stream::Snapshot(chunk) => self.snapshot(&chunk),
+            Stream::Lagging => {
+                let _ = self.updates.unbounded_send(Update::Lagging);
+            }
+            Stream::Event(kind) => self.event(kind),
+            Stream::Disconnected => {
+                let _ = self.updates.unbounded_send(Update::Disconnected);
+            }
+        }
+    }
+
+    fn event(&mut self, kind: Box<EventKind>) {
+        let size = match &*kind {
+            EventKind::Size { size, .. } => Some(*size),
+            _ => None,
+        };
+        let _ = self.updates.unbounded_send(Update::Event(kind));
+        if let Some(size) = size
+            && let Some(engine) = &mut self.engine
+            && (engine.cols(), engine.rows()) != (size.cols, size.rows)
+        {
+            let resized = Size {
+                cols: size.cols,
+                rows: size.rows,
+                cell_width_px: size.cell_width_px,
+                cell_height_px: size.cell_height_px,
+            };
+            if let Err(error) = engine.resize(resized) {
+                log::warn!("couldn't resize the view's engine: {error}");
+            }
+            self.dirty = true;
+        }
+    }
+
+    fn output(&mut self, output: &Output) {
+        let end = output.offset + output.bytes.len() as u64;
+        if end <= self.offset {
+            return;
+        }
+        if self.engine.is_none() {
+            match Engine::new(Size::cells(80, 24), SCROLLBACK_BYTES) {
+                Ok(engine) => self.engine = Some(engine),
+                Err(error) => return log::error!("couldn't make an engine: {error}"),
+            }
+            self.apply_colors();
+        }
+        let skip = self.offset.saturating_sub(output.offset) as usize;
+        if let Some(engine) = &mut self.engine {
+            engine.write(&output.bytes[skip.min(output.bytes.len())..]);
+        }
+        self.reached(end);
+        self.effects();
+        self.dirty = true;
+    }
+
+    fn snapshot(&mut self, chunk: &SnapshotChunk) {
+        if chunk.chunk == 0 {
+            self.snapshot.clear();
+        }
+        self.snapshot.extend_from_slice(&chunk.bytes);
+        if chunk.chunk + 1 < chunk.of {
+            return;
+        }
+        let bytes = std::mem::take(&mut self.snapshot);
+        let restored = if bytes.is_empty() {
+            Engine::new(Size::cells(80, 24), SCROLLBACK_BYTES)
+        } else {
+            Engine::restore(&bytes)
+        };
+        match restored {
+            Ok(engine) => {
+                log::debug!(
+                    "attach {}: restored a snapshot at {}",
+                    self.index,
+                    chunk.offset
+                );
+                self.engine = Some(engine);
+                self.reached(chunk.offset);
+                self.apply_colors();
+                if let Some(engine) = &mut self.engine {
+                    engine.take_effects();
+                }
+                self.dirty = true;
+            }
+            Err(error) => log::error!("couldn't restore the terminal's snapshot: {error}"),
+        }
+    }
+
+    /// Where the engine is, for the view to attach again from.
+    fn reached(&mut self, offset: u64) {
+        self.offset = offset;
+        *self.slot.offset.lock() = Some(offset);
+    }
+}

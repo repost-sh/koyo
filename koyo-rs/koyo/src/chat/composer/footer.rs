@@ -145,7 +145,7 @@ impl ChatComposer {
             if let Err(why) = asked.await {
                 log::warn!("what was asked of a chat: {why}");
                 this.update(cx, |this, cx| {
-                    this.error = Some(why.to_string().into());
+                    this.error = Some(this.chats.read(cx).why(&why, cx));
                     cx.notify();
                 })
                 .ok();

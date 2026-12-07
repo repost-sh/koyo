@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Bounds, Entity, Pixels, TestAppContext, TouchPhase};
 
 use crate::model::tests::chat;
+use crate::place::WorktreeId;
 use crate::settings::{self, LoosePages};
 use crate::shell::Shell;
 use crate::test_support::{
@@ -38,7 +39,7 @@ pub(super) fn in_spaces<const N: usize>(
             }
             for (root, (_, space)) in roots.iter().zip(projects) {
                 if space > 0 {
-                    settings.move_project(root, space);
+                    settings.move_project(&WorktreeId::here(root), space);
                 }
             }
         });
@@ -68,7 +69,7 @@ fn offset(shell: &Entity<Shell>, cx: &TestAppContext) -> f32 {
 
 /// The project shown, none in a space with no project, and the space shown.
 pub(super) fn at(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<PathBuf>, usize) {
-    let project = cx.read(|cx| (shell.read(cx).workspace.project()).map(|it| it.path.clone()));
+    let project = cx.read(|cx| (shell.read(cx).workspace.project()).map(|it| it.id.path.clone()));
     (project, space(cx))
 }
 

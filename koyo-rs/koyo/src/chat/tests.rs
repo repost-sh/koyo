@@ -30,6 +30,7 @@ mod details;
 mod drawers;
 pub(super) mod drawing;
 mod floating;
+mod hosts;
 mod keys;
 mod marks;
 mod pointer;
@@ -40,6 +41,8 @@ mod rewind;
 mod said;
 mod seen;
 mod sight;
+pub(super) mod stand_in;
+mod tabs;
 mod turn;
 
 const AT: &str = "2026-11-03T10:00:00.000Z";
@@ -214,7 +217,7 @@ fn tabs(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
 }
 
 fn chats_of(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<Chats> {
-    shell.read_with(cx, |shell, _| shell.chat_tabs.chats.clone())
+    shell.read_with(cx, |shell, _| shell.chats().clone())
 }
 
 /// Chat `0001` in the checkout at `root` as the host lists it, at `status`.
@@ -336,8 +339,6 @@ fn the_first_list_brings_back_the_tabs_it_names_in_the_order_they_were_made(
     });
     draw(window, cx);
     assert_eq!(tabs(&shell, cx), ["First", "Second"]);
-    let waiting = chats.read_with(cx, |chats, _| chats.to_restore().to_vec());
-    assert_eq!(waiting, [ThreadId("0004".into())]);
     shell.update(cx, Shell::follow_chats);
     assert_eq!(tabs(&shell, cx), ["First", "Second"]);
 }
@@ -360,29 +361,6 @@ fn a_chat_made_while_the_first_list_was_on_its_way_is_not_brought_back_by_it(
     });
     draw(window, cx);
     assert_eq!(tabs(&shell, cx), ["Made first"]);
-    let waiting = chats.read_with(cx, |chats, _| chats.to_restore().to_vec());
-    assert!(waiting.is_empty());
-}
-
-#[gpui_kit::test]
-fn a_chat_made_here_is_not_brought_back_by_its_own_summary_or_a_later_list(
-    cx: &mut TestAppContext,
-) {
-    let root = repo("chat-no-double", &[("README.md", "hi\n")]);
-    let (window, shell) = shell_with(&[&root], cx);
-    select(&shell, &root, cx);
-    let chats = chats_of(&shell, cx);
-    chats.update(cx, |chats, cx| chats.listed(Ok(Vec::new()), cx));
-    let made = summary("0001", &root, "Made here", true);
-    chats.update(cx, |chats, cx| {
-        let event = Event::ThreadSummary(made.clone());
-        chats.take_in(vec![Notice::Event(Box::new(event))], cx);
-    });
-    draw(window, cx);
-    assert_eq!(tabs(&shell, cx), ["New Tab"]);
-    chats.update(cx, |chats, cx| chats.listed(Ok(vec![made.clone()]), cx));
-    draw(window, cx);
-    assert_eq!(tabs(&shell, cx), ["New Tab"]);
 }
 
 #[gpui_kit::test]
@@ -436,7 +414,7 @@ fn a_chat_pane_gets_its_view_only_once_it_is_shown_and_loses_it_with_the_pane(
     assert!(has_view(new, cx), "the new chat is the tab shown");
     assert!(!has_view(restored, cx), "a tab not looked at costs nothing");
     shell.update(cx, |shell, cx| {
-        shell.workspace.close_chat_panes(&ThreadId("0001".into()));
+        shell.workspace.close_chat_panes(crate::place::HostId::This, &ThreadId("0001".into()));
         let unit = shell.workspace.branch_mut().unwrap();
         unit.close_pane(new);
         cx.notify();

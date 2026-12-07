@@ -12,11 +12,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::{Context, Task};
+use koyo_host::fetch::{Counting, Fetch};
 
 use super::Updates;
 use super::attempt::{Attempt, STAGED, detach, run as run_tool};
 use super::feed::Release;
-use super::fetch::Fetch;
 use super::installed::Installed;
 use super::signature::{Requirement, Vouched};
 use super::stage::Failure;
@@ -192,7 +192,7 @@ fn copy_in(
 }
 
 /// Streams the release's image into the new file `to`, saying how much has come at most once
-/// per percent.
+/// per percent, and refusing what comes next once the job was asked to stop, which ends curl.
 fn download(
     work: &Work,
     to: &Path,
@@ -202,45 +202,29 @@ fn download(
 ) -> Result<(), Halt> {
     let into = File::create(to)
         .map_err(|error| Failure::Broken(format!("The download couldn't be kept: {error}")))?;
-    let mut counting = Counting {
-        into,
-        received: 0,
-        percent: 0,
-        of: work.release.bytes,
-        said,
-        stop,
+    let mut into = Stoppable { into, stop };
+    let mut came = |received| {
+        said(Progress::Received(received));
+        Ok(())
     };
+    let mut counting = Counting::new(&mut into, work.release.bytes, &mut came);
     let streamed = work.fetch.stream(&work.image, work.release.bytes, &mut counting, may);
     stopped(stop)?;
     streamed.map_err(|why| Halt::Failed(Failure::Download(why)))
 }
 
-/// The download on its way into its file: counts what's written, and refuses the next write
-/// once the job was asked to stop, which ends curl.
-struct Counting<'a, W> {
+/// The download's file, which refuses the next write once the job was asked to stop.
+struct Stoppable<'a, W> {
     into: W,
-    received: u64,
-    /// The last percent said.
-    percent: u64,
-    /// How much is to come.
-    of: u64,
-    said: &'a dyn Fn(Progress),
     stop: &'a Receiver<()>,
 }
 
-impl<W: Write> Write for Counting<'_, W> {
+impl<W: Write> Write for Stoppable<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if stopped(self.stop).is_err() {
             return Err(io::Error::other("the update was stopped"));
         }
-        self.into.write_all(bytes)?;
-        self.received += bytes.len() as u64;
-        let percent = (self.received * 100).checked_div(self.of).unwrap_or(100);
-        if percent > self.percent {
-            self.percent = percent;
-            (self.said)(Progress::Received(self.received));
-        }
-        Ok(bytes.len())
+        self.into.write(bytes)
     }
 
     fn flush(&mut self) -> io::Result<()> {

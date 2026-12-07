@@ -65,19 +65,16 @@ pub(crate) struct Rig {
 /// shortened, new worktrees named without a prefix in a scratch folder of `name`'s.
 pub(crate) fn controlled(name: &str, roots: &[&Path], cx: &mut TestAppContext) -> Rig {
     let requests = cx.update(super::start_for_test);
-    let (window, shell) = shell_with(roots, cx);
     let worktrees = scratch(&format!("{name}-worktrees"));
+    let (window, shell) = shell_with(roots, cx);
+    crate::workspace_service::stand_in::serve_here(name, roots, &worktrees, cx);
     cx.update(|cx| {
         Control::get_mut(cx).timeouts = Timeouts {
             approval: APPROVAL,
             denial_memory: DENIAL,
             confirm: CONFIRM,
         };
-        let folder = worktrees.clone();
-        crate::settings::update(cx, |settings| {
-            settings.worktrees_dir = Some(folder);
-            settings.branch_prefix = BranchPrefix::None;
-        });
+        crate::settings::update(cx, |settings| settings.branch_prefix = BranchPrefix::None);
     });
     cx.run_until_parked();
     Rig {

@@ -7,10 +7,12 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_term_control::{Actor, ActorKind, Exit, Handle};
 
 use super::{
-    at, checkout, file, launch, main_with, page, read_file, split, tabs_of, titles, written,
+    at, checkout, file, launch, main_with, page, read_file, selected, split, tabs_of, titles,
+    written,
 };
 use crate::model::{Content, Editor, EditorFile, SplitAxis, Tab};
-use crate::shell::kept::{Kept, KeptPane, KeptProject, KeptTree};
+use crate::place::WorktreeId;
+use crate::shell::kept::{Kept, KeptPane, KeptTree};
 use crate::test_support::{
     draw, git, open_page, repo, select, shell_with, terminal_listed, terminals_listed,
 };
@@ -25,10 +27,7 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     let feature = std::fs::canonicalize(&feature).unwrap();
     let readme = feature.join("README.md");
     let kept = Kept {
-        projects: vec![KeptProject {
-            project: root.clone(),
-            checkout: feature.clone(),
-        }],
+        projects: vec![selected(&root, &feature)],
         checkouts: vec![
             checkout(
                 &root,
@@ -79,7 +78,8 @@ fn the_window_comes_back_split_ordered_and_selected_as_it_was(cx: &mut TestAppCo
     );
     cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
-        let main = &workspace.projects[0].branches[workspace.unit_at(&root).unwrap().1];
+        let at = workspace.unit_at(&WorktreeId::here(&root)).unwrap();
+        let main = &workspace.projects[0].branches[at.1];
         let Tab::Split(split) = &main.tabs()[1] else {
             panic!("split as it was");
         };
@@ -281,7 +281,7 @@ fn a_window_closed_and_opened_again_comes_back_as_it_was(cx: &mut TestAppContext
         },
     );
     shell.update(cx, |shell, _| {
-        shell.workspace.add_project(root.clone());
+        shell.workspace.add_project(WorktreeId::here(&root));
     });
     launch(&shell, &path, &[&root], cx);
     assert_eq!(tabs_of(&shell, &root, cx), before);
@@ -334,7 +334,7 @@ fn a_window_opened_again_brings_back_what_its_file_holds(cx: &mut TestAppContext
     cx.run_until_parked();
     let shell = opened.take().expect("the window opened once its file was read");
     shell.update(cx, |shell, cx| {
-        shell.workspace.add_project(root.clone());
+        shell.workspace.add_project(WorktreeId::here(&root));
         shell.show_worktrees(&root, crate::projects::read_worktrees(&root), cx);
     });
     cx.run_until_parked();
@@ -437,7 +437,8 @@ fn a_shell_a_daemon_restart_ended_runs_again_in_the_pane_it_had(cx: &mut TestApp
             signal: None,
             daemon_restart: true,
         });
-        shell.take_terminals(std::slice::from_ref(&root), vec![ended], cx);
+        let host = crate::place::HostId::This;
+        shell.take_terminals(host, std::slice::from_ref(&root), vec![ended], cx);
     });
     cx.run_until_parked();
     assert_eq!(

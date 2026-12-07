@@ -18,6 +18,7 @@ use super::{
 use crate::control::exec::{DECLINED_FOR, OTHERS_WAIT};
 use crate::control::{ActivityKind, Caller};
 use crate::model::Pane;
+use crate::place::WorktreeId;
 use crate::test_support::{git, repo, select};
 
 /// What the person is told a caller may do with their page once they allow it.
@@ -55,7 +56,7 @@ fn two_projects(name: &str, cx: &mut TestAppContext) -> (Rig, [PathBuf; 2], u64)
 /// What prompts call the checkout at `root`: `project/branch`.
 fn label(rig: &Rig, root: &Path, branch: &str, cx: &TestAppContext) -> String {
     read_shell(rig, cx, |shell, _| {
-        let at = shell.workspace.project_index(root).unwrap();
+        let at = shell.workspace.project_index(&WorktreeId::here(root)).unwrap();
         format!("{}/{branch}", shell.workspace.projects[at].name)
     })
 }
@@ -66,14 +67,14 @@ fn where_it_is(rig: &Rig, pane: u64, cx: &TestAppContext) -> (PathBuf, String) {
         let workspace = &shell.workspace;
         let ((project, _, _), _) = workspace.find_pane(|found| found.id == pane).unwrap();
         let address = workspace.pane(pane).and_then(Pane::address);
-        (workspace.projects[project].path.clone(), address.unwrap().to_owned())
+        (workspace.projects[project].id.path.clone(), address.unwrap().to_owned())
     })
 }
 
 fn project_of(rig: &Rig, root: &Path, cx: &TestAppContext) -> PathBuf {
     read_shell(rig, cx, |shell, _| {
-        let at = shell.workspace.project_index(root).unwrap();
-        shell.workspace.projects[at].path.clone()
+        let at = shell.workspace.project_index(&WorktreeId::here(root)).unwrap();
+        shell.workspace.projects[at].id.path.clone()
     })
 }
 

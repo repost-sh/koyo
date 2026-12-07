@@ -1,0 +1,48 @@
+//! A host on this Mac's loopback for the iPhone app's tests (`script/phone test`), started as
+//! koyo-host's phone tests start one (`tests/phone`): the terminal daemon, the agent host on its
+//! fake provider, the workspace service, and the gateway on `--network loopback`, all in a
+//! scratch folder the caller names, never the person's own.
+//!
+//! - `phone_host serve <folder> <koyo-host> <agent-host>`: a host called koyo-macbook with a
+//!   project, for the app's UI tests to join and work, driven over a control line on loopback
+//!   whose address it prints first (`serve`); it runs until its standard input closes, and stops
+//!   its daemons.
+//! - `phone_host fixtures <folder> <koyo-host> <agent-host> <out>`: what the phone's core says,
+//!   captured in `<out>` from a phone of the core's own that joins such a host and works its
+//!   projects, chats and terminals: each request, answer, error and update as the C boundary
+//!   carries it, JSON as serde writes it, and each terminal screen packed, with the core's own
+//!   reading of it. The app's unit tests decode these, so they never decode JSON written by hand.
+
+mod fixtures;
+mod host;
+mod serve;
+
+use std::path::Path;
+
+use koyo_gateway_control::HEARTBEAT;
+
+use host::{Failed, Host};
+
+fn main() -> Result<(), Failed> {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    match words.as_slice() {
+        [command, folder, program, agent_host] if command == "serve" => {
+            serve::serve(Path::new(folder), Path::new(program), Path::new(agent_host))
+        }
+        [command, folder, program, agent_host, out] if command == "fixtures" => {
+            let host = Host::start(
+                Path::new(folder),
+                "koyo-macbook",
+                Path::new(program),
+                Path::new(agent_host),
+                HEARTBEAT,
+            )?;
+            fixtures::capture(&host, Path::new(out))
+        }
+        _ => Err(
+            "usage: phone_host serve <folder> <koyo-host> <agent-host>\n       \
+                  phone_host fixtures <folder> <koyo-host> <agent-host> <out>"
+                .into(),
+        ),
+    }
+}

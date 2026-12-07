@@ -1,0 +1,28 @@
+{
+  "request": {
+    "id": 3,
+    "method": "preferences.set",
+    "params": {
+      "defaultMode": "accept_edits",
+      "koyoTools": true,
+      "progress": true,
+      "instructions": true,
+      "cli": {
+        "claude": {
+          "model": "opus",
+          "effort": "high",
+          "mode": "accept_edits"
+        },
+        "antigravity": {
+          "model": null,
+          "effort": null,
+          "mode": null
+        }
+      }
+    }
+  },
+  "response": {
+    "id": 3,
+    "result": {}
+  }
+}

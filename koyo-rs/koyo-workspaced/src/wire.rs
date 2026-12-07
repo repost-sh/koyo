@@ -1,0 +1,111 @@
+//! Git's values in their wire form and back (`koyo_workspace_control::model`).
+
+use std::path::{Path, PathBuf};
+
+use koyo_workspace_control::{
+    Code, Failure, Head, Loss, Prefix, Project, Projects, Ref, Start, Worktree,
+};
+
+pub fn worktree(worktree: koyo_git::Worktree) -> Worktree {
+    Worktree {
+        path: worktree.path,
+        head: head(worktree.head),
+        main: worktree.is_main,
+    }
+}
+
+fn head(head: koyo_git::Head) -> Head {
+    match head {
+        koyo_git::Head::Branch(branch) => Head::Branch(branch),
+        koyo_git::Head::Detached(commit) => Head::Detached(commit),
+    }
+}
+
+pub fn loss(loss: koyo_git::Loss) -> Loss {
+    Loss {
+        head: head(loss.head),
+        tip: loss.tip,
+        changes: loss.changes,
+        ignored: loss.ignored,
+        unmerged: loss.unmerged,
+        made_here: loss.made_here,
+    }
+}
+
+/// The loss a caller was shown, as git compares it with what removing would lose now.
+pub fn shown(loss: Loss) -> koyo_git::Loss {
+    koyo_git::Loss {
+        head: match loss.head {
+            Head::Branch(branch) => koyo_git::Head::Branch(branch),
+            Head::Detached(commit) => koyo_git::Head::Detached(commit),
+        },
+        tip: loss.tip,
+        changes: loss.changes,
+        ignored: loss.ignored,
+        unmerged: loss.unmerged,
+        made_here: loss.made_here,
+    }
+}
+
+pub fn to_ref(branch: koyo_git::Ref) -> Ref {
+    match branch {
+        koyo_git::Ref::Local(branch) => Ref::Local { branch },
+        koyo_git::Ref::Remote { remote, branch } => Ref::Remote { remote, branch },
+    }
+}
+
+pub fn from_ref(branch: Ref) -> koyo_git::Ref {
+    match branch {
+        Ref::Local { branch } => koyo_git::Ref::Local(branch),
+        Ref::Remote { remote, branch } => koyo_git::Ref::Remote { remote, branch },
+    }
+}
+
+pub fn start(start: Start) -> koyo_git::Start {
+    match start {
+        Start::NewBranch { base, prefix } => koyo_git::Start::NewBranch {
+            base: from_ref(base),
+            prefix,
+        },
+        Start::Existing { branch } => koyo_git::Start::Existing(from_ref(branch)),
+    }
+}
+
+/// The prefix the person's own branches get, `user` answering for their GitHub user; none
+/// when it's empty.
+pub fn own_prefix(prefix: &Prefix, user: Option<&str>) -> Option<String> {
+    match prefix {
+        Prefix::GithubUser => user,
+        Prefix::Custom { prefix } => Some(prefix.trim()),
+        Prefix::None => None,
+    }
+    .filter(|prefix| !prefix.is_empty())
+    .map(str::to_owned)
+}
+
+/// The host's projects, by their main checkouts `paths`, in order.
+pub fn projects(paths: &[PathBuf]) -> Projects {
+    Projects {
+        projects: paths.iter().map(|path| project(path)).collect(),
+    }
+}
+
+/// The project whose main checkout is `path`, named after its folder.
+pub fn project(path: &Path) -> Project {
+    Project {
+        path: path.to_owned(),
+        name: name(path),
+    }
+}
+
+/// A project's name, which its worktrees' folder is named after: its folder's.
+pub fn name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+pub fn git(error: koyo_git::GitError) -> Failure {
+    Failure::new(Code::Git, error.message)
+}

@@ -23,7 +23,9 @@ use koyo_agent::timeline::{Row, RowId, WorkFold, changed, rows};
 
 pub(super) use self::derive::can_go_back;
 use self::derive::{prompts, running_item, said};
+use super::Chats;
 use super::catalog::capabilities_in;
+use super::host_files::HostFiles;
 use super::output::{PatchColours, patch_colours};
 use super::queued::QueuedEdit;
 use super::rows::Drawing;
@@ -40,13 +42,16 @@ const COPIED_FOR: Duration = Duration::from_millis(1500);
 
 /// Entities a [`Timeline`] reads from.
 pub(super) struct TimelineSource {
-    pub(super) providers: Entity<Vec<ProviderStatus>>,
+    pub(super) chats: Entity<Chats>,
     pub(super) thread: Entity<ChatThread>,
     pub(super) catalog: Entity<Catalog>,
 }
 
 pub(super) struct Timeline {
     providers: Entity<Vec<ProviderStatus>>,
+    /// Where the files the messages attach are read from: the chats' host's, which is theirs
+    /// for as long as they are.
+    files: Option<HostFiles>,
     pub(super) thread: Entity<ChatThread>,
     /// What the models are called.
     catalog: Entity<Catalog>,
@@ -140,10 +145,14 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) -> Self {
         let TimelineSource {
-            providers,
+            chats,
             thread,
             catalog,
         } = source;
+        let (providers, files) = {
+            let chats = chats.read(cx);
+            (chats.providers().clone(), chats.host_files())
+        };
         let following = cx.observe(&thread, |timeline, _, cx| timeline.follow(cx));
         let observing_providers =
             cx.observe(&providers, |timeline, _, cx| timeline.sync_can_rewind(cx));
@@ -153,6 +162,7 @@ impl Timeline {
         });
         let mut timeline = Timeline {
             providers,
+            files,
             thread,
             catalog,
             capabilities: ProviderCapabilities::all(),
@@ -470,6 +480,7 @@ impl Timeline {
             queued_edit: (self.queued_edit.as_ref())
                 .map(|edit| (edit.run.clone(), edit.text.clone())),
             composer: self.composer.clone(),
+            files: self.files.clone(),
             can_go_back: self.capabilities.rewind
                 && self.thread.read(cx).replica().is_some_and(can_go_back),
             inset: self.inset,

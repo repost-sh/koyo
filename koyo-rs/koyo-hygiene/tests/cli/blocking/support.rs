@@ -22,6 +22,11 @@ pub fn launches(run: &Run) -> Vec<String> {
     of_rule(run, "launch read")
 }
 
+/// Each `Blocking::lent` outside a crate's own `blocking.rs` the run reports, as [`calls`] are.
+pub fn forged(run: &Run) -> Vec<String> {
+    of_rule(run, "forged blocking")
+}
+
 fn of_rule(run: &Run, rule: &str) -> Vec<String> {
     let rule = format!(": {rule}: ");
     run.findings()

@@ -21,6 +21,7 @@ use super::states::{State, most_urgent, waits};
 use crate::theme::held::{self, Held, OnClick, Said};
 use crate::model::{Pane, Tab};
 use crate::pane;
+use crate::place::{HostId, WorktreeId};
 use crate::responsive::bar::toggle_button;
 use crate::shell::{Shell, ellipsized};
 use crate::theme::Palette;
@@ -33,10 +34,10 @@ impl Shell {
         Some((color(status, p), waits(status)))
     }
 
-    /// Whether the shell draws terminal `handle`, in a tab of the selected checkout: the tab shown
-    /// is one of those, or a pinned or a loose page's, which holds only pages.
-    pub(super) fn terminal_drawn(&self, handle: &Handle) -> bool {
-        let Some(id) = self.terminals.tab_of(handle) else {
+    /// Whether the shell draws `host`'s terminal `handle`, in a tab of the selected checkout: the
+    /// tab shown is one of those, or a pinned or a loose page's, which holds only pages.
+    pub(super) fn terminal_drawn(&self, host: HostId, handle: &Handle) -> bool {
+        let Some(id) = self.terminals.tab_of(host, handle) else {
             return false;
         };
         (self.workspace.branch())
@@ -65,23 +66,24 @@ impl Shell {
         (self.terminal_state(id)).is_some_and(|state| state.status != Status::Exited)
     }
 
-    /// How many terminals the daemon keeps for the checkout at `worktree`.
-    pub fn terminal_count(&self, worktree: &std::path::Path) -> usize {
-        self.terminals.states.count_in(worktree)
+    /// How many terminals the checkout `worktree`'s host keeps for it, its chats' aside.
+    pub fn terminal_count(&self, worktree: &WorktreeId) -> usize {
+        (self.terminals.states(&worktree.host)).map_or(0, |states| states.count_in(&worktree.path))
     }
 
-    /// How many terminals of the checkout at `worktree` wait for the person.
-    pub fn terminals_needing_input(&self, worktree: &std::path::Path) -> usize {
-        self.terminals.states.needing_input(worktree)
+    /// How many terminals of the checkout `worktree`, on its host, wait for the person.
+    pub fn terminals_needing_input(&self, worktree: &WorktreeId) -> usize {
+        (self.terminals.states(&worktree.host))
+            .map_or(0, |states| states.needing_input(&worktree.path))
     }
 
-    /// Whether the daemon keeps terminals for the checkout at `worktree`.
-    pub fn has_terminals(&self, worktree: &std::path::Path) -> bool {
+    /// Whether the checkout `worktree`'s host keeps terminals for it.
+    pub fn has_terminals(&self, worktree: &WorktreeId) -> bool {
         self.terminal_count(worktree) > 0
     }
 
     fn terminal_state(&self, id: u64) -> Option<&State> {
-        self.terminals.states.get(self.terminals.handle_of(id)?)
+        self.terminals.state_of(id)
     }
 
     /// What terminal pane `id`'s header shows of its terminal, once it's known.
@@ -91,14 +93,10 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let handle = self.terminals.handle_of(id)?;
+        let (host, handle) = self.terminals.terminal_of(id)?;
         let state = self.terminal_state(id)?;
         let key = usize::try_from(id).unwrap_or(usize::MAX);
-        let takeover = self
-            .terminals
-            .states
-            .takeover(handle)
-            .map(|t| t.from.clone());
+        let takeover = (self.terminals.states(&host)?.takeover(handle)).map(|t| t.from.clone());
         let observers = state.control.observers.len();
         Some(
             div()
@@ -155,9 +153,10 @@ impl Shell {
     /// holds its terminal; You're in control, with Stop, which opens it to agents again, once
     /// the person took it.
     pub(super) fn terminal_held(&self, id: u64) -> Option<AnyElement> {
-        let handle = self.terminals.handle_of(id)?.clone();
+        let (host, handle) = self.terminals.terminal_of(id)?;
+        let handle = handle.clone();
         let state = self.terminal_state(id)?;
-        let client = self.terminals.client.clone()?;
+        let client = self.terminals.client(&host)?;
         let (said, id, request) = if state.agent().is_some() {
             let claim = RequestBody::Claim {
                 handle,

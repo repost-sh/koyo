@@ -1,0 +1,281 @@
+//! A host's services as the phone reaches them (`docs/remote.md` 5.3, 11): for each host it
+//! asks something of, the workspace service's client and the agent host's, made on first use
+//! over service connections the phone opens itself, and how each service stands from here. A
+//! service of another protocol stands behind while the host's other services work (5.5).
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::io;
+use std::net::TcpStream;
+use std::sync::{Arc, Weak};
+
+use futures::executor::block_on_stream;
+use koyo_agent_wire::agent_client::AgentClient;
+use koyo_agent_wire::client::{self as agent, Client as AgentConnection};
+use koyo_agent_wire::protocol::methods::{ClientKind, HelloParams};
+use koyo_frame::Behind;
+use koyo_gateway_wire::{DeviceId, Intent, Service};
+use koyo_term_session::TermClient;
+use koyo_term_session::client::Notice as TermNotice;
+use koyo_term_wire as terminals;
+use koyo_workspace_wire as workspace;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+
+use crate::calls;
+use crate::chats;
+use crate::error::PhoneError;
+use crate::lists;
+use crate::shared::Shared;
+use crate::update::Update;
+
+/// How a host's service stands from this phone, once something was asked of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceState {
+    /// It answered the last time it was asked.
+    Online,
+    /// It couldn't be reached the last time it was asked.
+    Offline,
+    /// It speaks another protocol: the side behind, and the release it needs.
+    Behind(Behind),
+}
+
+/// A failure of a client of one of a host's services, as it tells how the service stands.
+pub trait Failed: fmt::Display {
+    /// The service whose client fails so.
+    const SERVICE: Service;
+
+    /// How the service stands after it.
+    fn stands(&self) -> ServiceState;
+}
+
+impl Failed for workspace::ClientError {
+    const SERVICE: Service = Service::Workspace;
+
+    fn stands(&self) -> ServiceState {
+        match self {
+            workspace::ClientError::Behind(behind) => ServiceState::Behind(behind.clone()),
+            workspace::ClientError::Offline(_)
+            | workspace::ClientError::Io(_)
+            | workspace::ClientError::Closed
+            | workspace::ClientError::Timeout => ServiceState::Offline,
+            workspace::ClientError::Failed(_) | workspace::ClientError::Frame(_) => {
+                ServiceState::Online
+            }
+        }
+    }
+}
+
+impl Failed for agent::ClientError {
+    const SERVICE: Service = Service::Chats;
+
+    fn stands(&self) -> ServiceState {
+        match self {
+            agent::ClientError::Mismatch(behind) => ServiceState::Behind(behind.clone()),
+            agent::ClientError::Io(_)
+            | agent::ClientError::Closed
+            | agent::ClientError::Timeout
+            | agent::ClientError::OtherBuild => ServiceState::Offline,
+            agent::ClientError::Host(_) | agent::ClientError::Json(_) => ServiceState::Online,
+        }
+    }
+}
+
+impl Failed for terminals::ClientError {
+    const SERVICE: Service = Service::Terminals;
+
+    fn stands(&self) -> ServiceState {
+        match self {
+            terminals::ClientError::Behind(behind) => ServiceState::Behind(behind.clone()),
+            terminals::ClientError::Io(_)
+            | terminals::ClientError::Offline(_)
+            | terminals::ClientError::Closed
+            | terminals::ClientError::Timeout
+            | terminals::ClientError::OtherBuild(_) => ServiceState::Offline,
+            terminals::ClientError::Protocol(_) | terminals::ClientError::Frame(_) => {
+                ServiceState::Online
+            }
+        }
+    }
+}
+
+/// One host's clients.
+pub struct Services {
+    pub workspace: workspace::Client,
+    pub chats: Arc<AgentClient>,
+    pub terminals: Arc<TermClient>,
+}
+
+/// The hosts' clients made so far, and how their services stand.
+#[derive(Default)]
+pub struct Hosts {
+    made: Mutex<HashMap<DeviceId, Arc<Services>>>,
+    stand: Mutex<HashMap<DeviceId, BTreeMap<Service, ServiceState>>>,
+}
+
+impl Hosts {
+    /// How `host`'s services stand, those asked something of.
+    pub fn stand(&self, host: &DeviceId) -> BTreeMap<Service, ServiceState> {
+        self.stand.lock().get(host).cloned().unwrap_or_default()
+    }
+
+    /// The hosts reached so far.
+    pub fn all(&self) -> Vec<DeviceId> {
+        self.made.lock().keys().copied().collect()
+    }
+
+    /// Forgets `host`'s clients and how its services stood: it was removed.
+    pub fn forget(&self, host: &DeviceId) {
+        self.made.lock().remove(host);
+        self.stand.lock().remove(host);
+    }
+}
+
+impl Shared {
+    /// `host`'s clients, made now if none were.
+    pub fn services(self: &Arc<Self>, host: DeviceId) -> Result<Arc<Services>, PhoneError> {
+        self.address_of(host)?;
+        if let Some(made) = self.reached.made.lock().get(&host) {
+            return Ok(Arc::clone(made));
+        }
+        let weak = Arc::downgrade(self);
+        let release = self.config.release.to_string();
+        let reaching = weak.clone();
+        let workspace = workspace::Client::over(
+            move || connect(&reaching, host, Service::Workspace),
+            release.clone(),
+        );
+        let reaching = weak.clone();
+        let hello = HelloParams::new(ClientKind::App, release);
+        let chats = AgentClient::over(move || {
+            let stream =
+                connect(&reaching, host, Service::Chats).map_err(agent::ClientError::Io)?;
+            AgentConnection::over(stream, &hello)?.agreed()
+        })
+        .map_err(|error| PhoneError::Failed(error.to_string()))?;
+        let reaching = weak.clone();
+        let terminals = TermClient::over_as(
+            terminals::ClientKind::Mobile,
+            move || connect(&reaching, host, Service::Terminals),
+            &self.config.release.to_string(),
+        );
+        let services = Arc::new(Services {
+            workspace,
+            chats,
+            terminals,
+        });
+        let mut made = self.reached.made.lock();
+        let kept = Arc::clone(made.entry(host).or_insert(services));
+        drop(made);
+        chats::follow(&weak, host, &kept)?;
+        follow_workspace(&weak, host, &kept)?;
+        follow_terminals(&weak, host, &kept)?;
+        Ok(kept)
+    }
+
+    /// What asking `host`'s `service` found of it.
+    pub fn stands(&self, host: DeviceId, service: Service, state: ServiceState) {
+        let changed = self
+            .reached
+            .stand
+            .lock()
+            .entry(host)
+            .or_default()
+            .insert(service, state.clone())
+            != Some(state);
+        if changed {
+            self.feed.changed();
+        }
+    }
+
+    /// Notes what a call to `host`'s service found of it, and gives its answer.
+    pub fn answer<T, E: Failed>(
+        &self,
+        host: DeviceId,
+        answer: Result<T, E>,
+    ) -> Result<T, PhoneError> {
+        let state = answer
+            .as_ref()
+            .err()
+            .map_or(ServiceState::Online, E::stands);
+        self.stands(host, E::SERVICE, state);
+        answer.map_err(|error| PhoneError::Service {
+            service: E::SERVICE,
+            detail: error.to_string(),
+        })
+    }
+}
+
+/// Hands on each change to what `host`'s workspace client follows, its projects and their
+/// worktrees, on a thread of its own, for as long as the phone lives; when its connection ends,
+/// all of it is followed again.
+fn follow_workspace(
+    shared: &Weak<Shared>,
+    host: DeviceId,
+    services: &Services,
+) -> Result<(), PhoneError> {
+    let notices = services.workspace.subscribe();
+    let following = shared.clone();
+    std::thread::Builder::new()
+        .name("phone-workspace".into())
+        .spawn(move || {
+            for notice in notices {
+                let Some(shared) = following.upgrade() else {
+                    return;
+                };
+                match notice {
+                    workspace::Notice::Projects(projects) => {
+                        shared.feed.update(Update::Projects { host, projects });
+                    }
+                    workspace::Notice::Worktrees(followed) => {
+                        shared.feed.update(Update::Worktrees { host, followed });
+                    }
+                    workspace::Notice::Disconnected => {
+                        lists::relist_projects(&shared, host);
+                        lists::refollow_projects(&shared, host);
+                    }
+                }
+            }
+        })
+        .map(drop)
+        .map_err(|error| PhoneError::Failed(error.to_string()))
+}
+
+/// Lists `host`'s terminals again whenever one opens, closes or is renamed there, or its daemon
+/// is reached again, on a thread of its own, for as long as the phone lives.
+fn follow_terminals(
+    shared: &Weak<Shared>,
+    host: DeviceId,
+    services: &Services,
+) -> Result<(), PhoneError> {
+    let notices = services.terminals.subscribe();
+    let following = shared.clone();
+    std::thread::Builder::new()
+        .name("phone-terminals".into())
+        .spawn(move || {
+            for notice in block_on_stream(notices) {
+                let Some(shared) = following.upgrade() else {
+                    return;
+                };
+                let relist = match &notice {
+                    TermNotice::Event(event) => lists::lists_change(&event.kind),
+                    TermNotice::Reachable => true,
+                    TermNotice::Disconnected => false,
+                };
+                if relist {
+                    lists::relist_terminals(&shared, host);
+                }
+            }
+        })
+        .map(drop)
+        .map_err(|error| PhoneError::Failed(error.to_string()))
+}
+
+/// A connection to `service` on `host`, admitted, for a client to speak its protocol over.
+fn connect(shared: &Weak<Shared>, host: DeviceId, service: Service) -> io::Result<TcpStream> {
+    let shared = shared
+        .upgrade()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "the phone stopped"))?;
+    calls::reach(&shared, host, Intent::Service(service)).map_err(io::Error::other)
+}

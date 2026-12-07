@@ -24,6 +24,8 @@ mod model_menu;
 mod notes;
 mod provider;
 mod question;
+#[cfg(feature = "visual-check")]
+mod seen;
 mod sending;
 mod suggest;
 mod turn;
@@ -53,7 +55,6 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities};
 #[cfg(test)]
 use koyo_agent::protocol::methods::UpdateParams;
-use koyo_agent::protocol::model::Prompt;
 #[cfg(test)]
 use koyo_agent::protocol::requests::Response;
 use koyo_agent::replica::Replica;
@@ -63,10 +64,11 @@ use self::asked::Asked;
 use self::attach::Attached;
 use self::footer::{COMPOSER, ROOM_FOR_LABELS, labels_fitting};
 use self::notes::SetupNote;
+use self::sending::Sending;
 use self::suggest::{SUGGESTING, Suggestions};
 use self::turn::{RECALLING, STOPPABLE, Turn};
 use super::chosen::Settings;
-use super::drafts::{self, DraftOf};
+use super::drafts::{self, Drafted};
 use super::thread::ChatThread;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
@@ -110,8 +112,9 @@ pub(super) struct ChatComposer {
     /// Where the chat is, as it says when it's empty: "koyo / main".
     place: SharedString,
     thread: Option<Entity<ChatThread>>,
-    /// Waiting for a new chat's thread, which a second send would make again.
-    creating: bool,
+    /// A message is on its way, its files going up or a new chat's thread being made, either of
+    /// which a second send would do again.
+    going: bool,
     pub(super) text: Entity<TextareaState>,
     /// The text's version its markdown was last laid over it for.
     styled: Option<u64>,
@@ -140,11 +143,11 @@ pub(super) struct ChatComposer {
     /// How many tiles there've been, which each goes by.
     tiles_made: usize,
     /// The message that last didn't go, whose id it keeps if it's sent again as it was.
-    unsent: Option<Prompt>,
+    unsent: Option<Sending>,
     /// Where what's attached is kept.
     attachments: Option<PathBuf>,
     /// The chat whose draft it writes to, unless another composer is.
-    draft: Option<DraftOf>,
+    draft: Option<Drafted>,
     /// The text's version and the caret, as last written to its draft.
     draft_written: Option<(u64, usize)>,
     /// Where the chat's turn is.
@@ -202,6 +205,7 @@ impl ChatComposer {
         let _catalog = Self::observe_catalog(&catalog, cx);
         let subscriptions = Self::subscriptions(&text, &chats, window, cx);
         let connection = chats.read(cx).connection().clone();
+        let attachments = drafts::attachments_folder(&chats.read(cx).host(), cx);
         let placement = Rc::new(Placement::default());
         let activity = cx.new(|cx| Activity::new(placement.clone(), cx));
         let mut composer = ChatComposer {
@@ -213,7 +217,7 @@ impl ChatComposer {
             cwd,
             place,
             thread: None,
-            creating: false,
+            going: false,
             text,
             styled: None,
             error: None,
@@ -230,7 +234,7 @@ impl ChatComposer {
             attached: Vec::new(),
             tiles_made: 0,
             unsent: None,
-            attachments: drafts::attachments_folder(cx),
+            attachments,
             draft: None,
             draft_written: None,
             turn: Turn::default(),
@@ -269,7 +273,7 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Subscription> {
-        let providers = chats.read(cx).providers_entity().clone();
+        let providers = chats.read(cx).providers().clone();
         vec![
             cx.subscribe_in(text, window, |this, _, event, window, cx| match event {
                 InputEvent::PressEnter {
@@ -374,7 +378,7 @@ impl ChatComposer {
 
     /// Whether nothing's been said here yet, nor is on its way.
     pub(super) fn is_new(&self) -> bool {
-        self.thread.is_none() && !self.creating
+        self.thread.is_none() && !self.going
     }
 }
 

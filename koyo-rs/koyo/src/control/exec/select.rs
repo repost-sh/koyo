@@ -1,7 +1,8 @@
 //! What a selector picks (`docs/app-control.md` 3): a project by its main checkout's path or
 //! its name when no other project has it; a worktree by its checkout's path, its branch when
 //! that's unique, or `current`, the caller's; left out, the caller's worktree, else the one
-//! selected in the window; and a pane by its id, a worktree's.
+//! selected in the window; and a pane by its id, a worktree's. A path names a folder on this
+//! machine, where the caller is.
 
 use std::path::{Path, PathBuf};
 
@@ -38,9 +39,11 @@ fn canonical(path: &Path) -> PathBuf {
 /// The project `selector` names.
 pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, ControlError> {
     let projects = &workspace.projects;
-    let folders = projects.iter().map(|project| project.path.as_path());
-    if let Some(at) = find_folder(folders, Path::new(selector)) {
-        return Ok(at);
+    let local: Vec<(usize, &Path)> = (projects.iter().enumerate())
+        .filter_map(|(at, project)| Some((at, project.id.local()?)))
+        .collect();
+    if let Some(found) = find_folder(local.iter().map(|(_, path)| *path), Path::new(selector)) {
+        return Ok(local[found].0);
     }
     let named: Vec<usize> = (0..projects.len())
         .filter(|&at| projects[at].name.as_ref() == selector)
@@ -54,7 +57,7 @@ pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, Co
         many => Err(ControlError::ambiguous(
             format!("More than one project is called “{selector}”; name it by its path."),
             &(many.iter())
-                .map(|&at| projects[at].path.display().to_string())
+                .map(|&at| projects[at].id.path.display().to_string())
                 .collect::<Vec<_>>(),
         )),
     }
@@ -62,7 +65,7 @@ pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, Co
 
 fn paths(workspace: &Workspace) -> Vec<String> {
     (workspace.projects.iter())
-        .map(|project| project.path.display().to_string())
+        .map(|project| project.id.path.display().to_string())
         .collect()
 }
 
@@ -105,11 +108,12 @@ fn by_selector(
     units: &[(usize, usize, &BranchUnit)],
     selector: &str,
 ) -> Result<(usize, usize), ControlError> {
-    let paths = units
-        .iter()
-        .map(|(_, _, unit)| unit.worktree.path.as_path());
+    let local: Vec<(usize, usize, &Path)> = (units.iter())
+        .filter_map(|(project, branch, unit)| Some((*project, *branch, unit.local()?)))
+        .collect();
+    let paths = local.iter().map(|(_, _, path)| *path);
     if let Some(at) = find_folder(paths, Path::new(selector)) {
-        let (project, branch, _) = units[at];
+        let (project, branch, _) = local[at];
         return Ok((project, branch));
     }
     let by_branch = |unit: &BranchUnit| matches!(&unit.worktree.head, Head::Branch(branch) if branch == selector);
@@ -168,7 +172,7 @@ pub(crate) fn containing(workspace: &Workspace, path: &Path) -> Option<(usize, u
     let units: Vec<(usize, usize, &Path)> = (workspace.projects.iter().enumerate())
         .flat_map(|(at, project)| {
             (project.branches.iter().enumerate())
-                .map(move |(branch, unit)| (at, branch, unit.worktree.path.as_path()))
+                .filter_map(move |(branch, unit)| Some((at, branch, unit.local()?)))
         })
         .collect();
     let checkouts: Vec<&Path> = units.iter().map(|(_, _, checkout)| *checkout).collect();

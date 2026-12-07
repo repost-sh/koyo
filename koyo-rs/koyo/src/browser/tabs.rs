@@ -52,7 +52,7 @@ impl Shell {
         }
         let workspace = &self.workspace;
         let apart = workspace.shown_apart_project().map(Path::to_owned);
-        let selected = || Some(workspace.project()?.path.clone());
+        let selected = || Some(workspace.project()?.id.path.clone());
         let Some(project) = apart.or_else(selected) else {
             return;
         };

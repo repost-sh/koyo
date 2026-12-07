@@ -1,16 +1,17 @@
 //! The MCP server (`docs/app-control.md` 2): one handler for the whole app, whatever
-//! transport carries it. Tools come from both catalogs. Terminal tools and resources are
-//! carried out through the executor on a daemon connection made when first needed; app tools
-//! and resources go to the session's [`Backend`](crate::Backend), and `app_launch` to the
-//! launcher. Both speak as the client that named itself in `initialize`, unless `--client`
-//! names it.
+//! transport carries it. Tools come from both catalogs, or the terminals' alone on a host with
+//! no app. Terminal tools and resources are carried out through the executor on a daemon
+//! connection made when first needed; app tools and resources go to the session's
+//! [`Backend`](crate::Backend), and `app_launch` to the launcher. Both speak as the client that
+//! named itself in `initialize`, unless `--client` names it.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::sync::Arc;
 
 use koyo_app_control::{APP_LAUNCH, ClientInfo, info};
 use koyo_term_control::exec::{Done, Executor};
-use koyo_term_control::{ClientKind, Connection, ErrorCode, Hello, ProtocolError};
+use koyo_term_control::{ClientKind, Connection, Hello, ProtocolError};
 use parking_lot::Mutex;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, GetPromptRequestParams,
@@ -27,7 +28,7 @@ use serde_json::Value;
 use crate::Config;
 use crate::app::App;
 use crate::backend::Connect;
-use crate::guide::{self, INSTRUCTIONS};
+use crate::guide;
 use crate::launch::Launcher;
 use crate::resources::{self, JSON, Uri};
 use crate::subscriptions::subscribable;
@@ -56,24 +57,32 @@ pub(crate) struct Inner {
     tools: Vec<Tool>,
     /// The executor on the daemon connection, made again when the daemon went away.
     executor: Mutex<Option<Arc<Executor>>>,
-    pub(crate) app: App,
+    /// The app, when the install has one.
+    pub(crate) app: Option<Arc<App>>,
     pub(crate) watch: Arc<Watch>,
-    /// The resources subscribed to with `resources/subscribe`.
-    pub(crate) subscribed: Mutex<BTreeSet<Uri>>,
+    /// The resources subscribed to with `resources/subscribe`, each with how many changes the
+    /// watch had said when it was: it hears those said after.
+    pub(crate) subscribed: Mutex<BTreeMap<Uri, u64>>,
     /// Whether updates are forwarded to those subscriptions yet.
     pub(crate) forwarding: Mutex<bool>,
 }
 
+/// How a server reaches the app: the backend `connect` makes for each session, and with a
+/// `launcher` (the stdio relay) `app_launch` is listed and starts the app; without one (the
+/// app's own HTTP server) it isn't.
+pub struct AppSide {
+    pub connect: Connect,
+    pub launcher: Option<Launcher>,
+}
+
 impl Server {
-    /// A session's server: the terminals `config` reaches, with its grants, and the app
-    /// through the backend `connect` makes for this session. With a `launcher` (the stdio
-    /// relay) `app_launch` is listed and starts the app; without one (the app's own HTTP
-    /// server) it isn't.
-    pub fn new(config: Config, connect: &Connect, launcher: Option<Launcher>) -> Server {
-        let app = App::new(connect, launcher);
+    /// A session's server: the terminals `config` reaches, with its grants, and the app as
+    /// `app` reaches it; with none, as on a host with no app, the terminals alone.
+    pub fn new(config: Config, app: Option<AppSide>) -> Server {
+        let app = app.map(|side| Arc::new(App::new(&side.connect, side.launcher)));
         Server {
             inner: Arc::new(Inner {
-                tools: tools::list(&config.grants, app.launches()),
+                tools: tools::list(&config.grants, app.as_deref().map(App::launches)),
                 config,
                 executor: Mutex::new(None),
                 app,
@@ -87,19 +96,21 @@ impl Server {
 
 /// Koyo's server for a client it has nothing for: no tools, prompts or resources. A CLI Koyo
 /// is installed in for its chats starts the server in every session, and one that isn't a
-/// chat's is served this (`koyo mcp --chat`).
-pub(crate) struct NoTools;
+/// chat's is served this (`koyo mcp --chat`), as Koyo's `release`.
+pub(crate) struct NoTools {
+    pub(crate) release: &'static str,
+}
 
 impl ServerHandler for NoTools {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(implementation())
+            .with_server_info(implementation(self.release))
     }
 }
 
-/// Who the server says it is.
-fn implementation() -> Implementation {
-    Implementation::new("koyo", env!("CARGO_PKG_VERSION")).with_title("Koyo")
+/// Who the server says it is: Koyo, the `release` it came with.
+fn implementation(release: &str) -> Implementation {
+    Implementation::new("koyo", release).with_title("Koyo")
 }
 
 /// Serves `server` on `transport` until the client goes.
@@ -127,22 +138,15 @@ impl Inner {
         }
         let mut hello = Hello {
             cwd: self.config.cwd.clone(),
-            ..Hello::new(ClientKind::Relay, client, env!("CARGO_PKG_VERSION"))
+            ..Hello::new(ClientKind::Relay, client, self.config.release)
         };
         hello.client.session.clone_from(&self.config.session);
         let (inbox, events) = koyo_term_control::client::inbox();
+        let stream = self.config.daemon.connect()?;
         let (connection, welcome) =
-            Connection::connect_or_start(&self.config.dir, &self.config.daemon, &hello, inbox)
-                .map_err(|error| {
-                    ProtocolError::new(
-                        ErrorCode::Internal,
-                        format!("the terminal daemon couldn't be reached: {error}"),
-                    )
-                    .retryable()
-                })?;
+            Connection::over(stream, &hello, inbox).map_err(|error| crate::unreachable(&error))?;
         let executor = Arc::new(Executor::new(
             connection,
-            self.config.dir.clone(),
             welcome.actor,
             &self.config.grants,
         ));
@@ -161,8 +165,11 @@ impl Inner {
     /// Carries out tool `name`: an app operation through the app, anything else through the
     /// terminals' executor, which refuses what it doesn't know.
     fn call(&self, client: &ClientInfo, name: &str, args: Value) -> CallToolResult {
-        if info(name).is_some() && !tools::is_terminal(name) {
-            return self.app.call(client, name, args);
+        if let Some(app) = &self.app
+            && info(name).is_some()
+            && !tools::is_terminal(name)
+        {
+            return app.call(client, name, args);
         }
         match self
             .executor(&client.name)
@@ -210,8 +217,8 @@ impl ServerHandler for Server {
             .enable_resources_list_changed()
             .build();
         ServerConfig::new(capabilities)
-            .with_server_info(implementation())
-            .with_instructions(INSTRUCTIONS)
+            .with_server_info(implementation(self.inner.config.release))
+            .with_instructions(guide::instructions(self.inner.app.is_some()))
     }
 
     fn list_tools(
@@ -239,7 +246,8 @@ impl ServerHandler for Server {
         let client = self.identity(&context);
         let name = request.name.into_owned();
         if name == APP_LAUNCH
-            && let Some(launched) = self.inner.app.launch().await
+            && let Some(app) = &self.inner.app
+            && let Some(launched) = app.launch().await
         {
             return Ok(launched.into());
         }
@@ -256,7 +264,8 @@ impl ServerHandler for Server {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListPromptsResult, ErrorData>> + Send + '_ {
-        std::future::ready(Ok(ListPromptsResult::with_all_items(guide::prompts())))
+        let prompts = guide::prompts(self.inner.app.is_some());
+        std::future::ready(Ok(ListPromptsResult::with_all_items(prompts)))
     }
 
     fn get_prompt(
@@ -264,7 +273,8 @@ impl ServerHandler for Server {
         request: GetPromptRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<GetPromptResponse, ErrorData>> + Send + '_ {
-        std::future::ready(guide::prompt(&request.name).map(Into::into))
+        let prompt = guide::prompt(&request.name, self.inner.app.is_some());
+        std::future::ready(prompt.map(Into::into))
     }
 
     async fn list_resources(
@@ -276,7 +286,10 @@ impl ServerHandler for Server {
         let terminals = tokio::task::spawn_blocking(move || resources::list(&executor))
             .await
             .map_err(joined)??;
-        let mut listed = resources::app_resources();
+        let mut listed = match self.inner.app {
+            Some(_) => resources::app_resources(),
+            None => Vec::new(),
+        };
         listed.extend(terminals);
         Ok(ListResourcesResult::with_all_items(listed))
     }
@@ -295,19 +308,25 @@ impl ServerHandler for Server {
         request: ReadResourceRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
-        let contents = if let Some(Uri::App(resource)) = Uri::parse(&request.uri) {
-            let client = self.identity(&context);
-            let inner = Arc::clone(&self.inner);
-            let output = tokio::task::spawn_blocking(move || inner.app.read(&client, resource))
-                .await
-                .map_err(joined)?
-                .map_err(|error| resources::app_error(&error))?;
-            ResourceContents::text(output.to_string(), request.uri).with_mime_type(JSON)
-        } else {
-            let executor = self.executor(&context).await?;
-            tokio::task::spawn_blocking(move || resources::read(&executor, &request.uri))
-                .await
-                .map_err(joined)??
+        let contents = match (Uri::parse(&request.uri), self.inner.app.clone()) {
+            (Some(Uri::App(resource)), Some(app)) => {
+                let client = self.identity(&context);
+                let output = tokio::task::spawn_blocking(move || app.read(&client, resource))
+                    .await
+                    .map_err(joined)?
+                    .map_err(|error| resources::app_error(&error))?;
+                ResourceContents::text(output.to_string(), request.uri).with_mime_type(JSON)
+            }
+            (Some(Uri::App(_)), None) => {
+                let message = format!("{} is the app's, and this host has none", request.uri);
+                return Err(ErrorData::resource_not_found(message, None));
+            }
+            _ => {
+                let executor = self.executor(&context).await?;
+                tokio::task::spawn_blocking(move || resources::read(&executor, &request.uri))
+                    .await
+                    .map_err(joined)??
+            }
         };
         Ok(ReadResourceResult::new(vec![contents]).into())
     }
@@ -319,9 +338,15 @@ impl ServerHandler for Server {
     ) -> Result<(), ErrorData> {
         let uri = subscribable(&request.uri)?;
         self.forward(context.peer.clone());
-        if self.inner.subscribed.lock().insert(uri.clone())
-            && let Err(error) = self.watch(vec![uri.clone()], false, &context).await
-        {
+        let since = self.inner.watch.said();
+        let added = match self.inner.subscribed.lock().entry(uri.clone()) {
+            Entry::Vacant(vacant) => {
+                vacant.insert(since);
+                true
+            }
+            Entry::Occupied(_) => false,
+        };
+        if added && let Err(error) = self.watch(vec![uri.clone()], false, &context).await {
             self.inner.subscribed.lock().remove(&uri);
             return Err(error);
         }
@@ -334,7 +359,7 @@ impl ServerHandler for Server {
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
         let uri = subscribable(&request.uri)?;
-        let removed = self.inner.subscribed.lock().remove(&uri);
+        let removed = self.inner.subscribed.lock().remove(&uri).is_some();
         if removed {
             self.unwatch(&[uri]).await;
         }

@@ -1,6 +1,7 @@
 //! Control end to end (`docs/terminals.md` 5.6, D11): agents write under leases they claim,
 //! another agent takes over only by asking to, a person's typing takes the terminal from any
-//! agent, and only their "Give back" opens it to agents again.
+//! agent, and only their "Give back" opens it to agents again. Pastes go as frames, in order
+//! with the typing around them, and the daemon says a refusal of one as of typing.
 
 use koyo_term_control::{
     ActorKind, ClientError, ClientKind, Control, ControlChange, Controller, ErrorCode,
@@ -23,14 +24,11 @@ impl Client {
         }
     }
 
-    fn paste(&self, handle: &Handle, text: &str) -> Result<(), ProtocolError> {
-        let request = RequestBody::Paste {
-            handle: handle.clone(),
-            text: text.into(),
-        };
-        match self.connection.request(request) {
-            Ok(ResponseBody::Done) => Ok(()),
-            Err(ClientError::Protocol(error)) => Err(error),
+    /// Pastes `text` into the terminal attached at `index`, and the daemon's refusal of it.
+    fn paste_refused(&self, (index, handle): (u32, &Handle), text: &str) -> ProtocolError {
+        self.connection.paste(index, text).unwrap();
+        match self.event_until(handle, |kind| matches!(kind, EventKind::Refused { .. })) {
+            EventKind::Refused { error } => error,
             other => panic!("{other:?}"),
         }
     }
@@ -63,13 +61,15 @@ fn agents_hold_by_lease_and_a_person_takes_over_until_giving_back() {
     let (terminal, _) = person.open("shared", &cwd, &ECHOER, false);
     let handle = terminal.handle;
     let index = person.attach_ready(&handle);
-    codex.attach(&handle, None);
-    claude.attach(&handle, None);
+    let (codex_index, _) = codex.attach(&handle, None);
+    let (claude_index, _) = claude.attach(&handle, None);
+    let at_codex = (codex_index, &handle);
+    let at_claude = (claude_index, &handle);
 
-    let early = codex.paste(&handle, "early\n").unwrap_err();
+    let early = codex.paste_refused(at_codex, "early\n");
     assert_eq!(early.code, ErrorCode::ControlRequired);
     codex.claim(&handle, false).unwrap();
-    codex.paste(&handle, "from codex\n").unwrap();
+    codex.connection.paste(codex_index, "from codex\n").unwrap();
     person.output_until(index, "got:from codex");
 
     let plain = claude.claim(&handle, false).unwrap_err();
@@ -93,11 +93,11 @@ fn agents_hold_by_lease_and_a_person_takes_over_until_giving_back() {
         panic!("{taken:?}")
     };
     assert_eq!(reason.as_deref(), Some("rerunning tests"));
-    let lost = codex.paste(&handle, "still me\n").unwrap_err();
+    let lost = codex.paste_refused(at_codex, "still me\n");
     assert_eq!(lost.code, ErrorCode::ControlTakenBy);
     person.connection.input(index, b"\x1b[I").unwrap();
     person.output_until(index, "^[[I");
-    claude.paste(&handle, "\u{15}from claude\n").unwrap();
+    (claude.connection.paste(claude_index, "\u{15}from claude\n")).unwrap();
     person.output_until(index, "got:from claude");
     assert!(matches!(
         person.holder(&handle),
@@ -119,11 +119,10 @@ fn agents_hold_by_lease_and_a_person_takes_over_until_giving_back() {
         person.holder(&handle),
         Some(Controller::Human { implicit: true, .. })
     ));
-    for refused in [
-        claude.paste(&handle, "mine again\n"),
-        claude.claim(&handle, true).map(drop),
+    for error in [
+        claude.paste_refused(at_claude, "mine again\n"),
+        claude.claim(&handle, true).unwrap_err(),
     ] {
-        let error = refused.unwrap_err();
         assert_eq!(error.code, ErrorCode::PersonHasControl);
         assert_eq!(holder_kind(&error), ActorKind::Human);
     }
@@ -133,7 +132,7 @@ fn agents_hold_by_lease_and_a_person_takes_over_until_giving_back() {
     });
     assert!(matches!(given, Ok(ResponseBody::Control { control }) if control.holder.is_none()));
     codex.claim(&handle, false).unwrap();
-    codex.paste(&handle, "back\n").unwrap();
+    codex.connection.paste(codex_index, "back\n").unwrap();
     person.output_until(index, "got:back");
 
     codex.connection.close();

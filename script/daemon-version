@@ -1,33 +1,41 @@
 #!/bin/sh
 # The daemons' versions: the terminal daemon's `DAEMON_VERSION` in
-# koyo-rs/koyo-term-control/src/protocol.rs, and the agent host's `HOST_VERSION`, the number
-# in koyo-js/koyo-agent-host/src/protocol/host-version.json, which the host and the app are
-# both built from (docs/chat.md C9). An app meeting a daemon of another version has it
-# restarted (docs/terminals.md 5.1), so a change to what a daemon runs bumps its version, and
-# an update then restarts it rather than leave the old one serving the new app.
+# koyo-rs/koyo-term-wire/src/protocol/hello.rs, the agent host's `HOST_VERSION`, the number in
+# koyo-js/koyo-agent-host/src/protocol/host-version.json, which the host and the app are both
+# built from (docs/chat.md C9), the gateway's `DAEMON_VERSION` in
+# koyo-rs/koyo-gateway-control/src/protocol.rs (docs/remote.md), and the workspace service's
+# `DAEMON_VERSION` in koyo-rs/koyo-workspace-wire/src/protocol.rs (docs/remote.md 7.2).
+# An app meeting a daemon of another version has it restarted (docs/terminals.md 5.1), so a
+# change to what a daemon runs bumps its version, and an update then restarts it rather than
+# leave the old one serving the new app.
 #
 # koyo-rs/daemon-version.txt holds each version beside a fingerprint of what that daemon is
-# built from. The terminal daemon's: the crates `cargo tree` resolves for it, with their
-# versions, the sources of those in this checkout (tests left out), and the toolchain and Zig
-# they're built with. The host's: its sources (tests left out), the package files and bun.lock
-# of the workspace it's built in, and the Bun that compiles it. script/lint fails once a
-# version and its fingerprint part, until one of these says which change it was:
+# built from. The terminal daemon's, the gateway's and the workspace service's: the crates
+# `cargo tree` resolves for it, with their versions, the sources of those in this checkout (tests left out), and the
+# toolchain and Zig they're built with. The host's: its sources (tests left out), the package
+# files and bun.lock of the workspace it's built in, and the Bun that compiles it. script/lint
+# fails once a version and its fingerprint part, until one of these says which change it was:
 #
 #   script/daemon-version               check (script/lint runs it)
 #   script/daemon-version bump [name]   the daemon changed: the next version, its sources noted
 #   script/daemon-version keep [name]   a change a running daemon doesn't need (comments,
 #                                       renames, code only clients run): its sources noted
 #
-# `name` is `termd` or `host`; without one, each daemon whose sources changed.
+# `name` is `termd`, `host`, `gateway` or `workspace`; without one, each daemon whose sources
+# changed.
 set -eu
 # It works in the Cargo workspace, by its physical path, which `cargo tree` prints too, so a
-# checkout reached through a symlink fingerprints the same as any other (see `fingerprint`).
+# checkout reached through a symlink fingerprints the same as any other (see
+# `crate_fingerprint`).
 cd -P "$(dirname "$0")/../koyo-rs"
 
 RECORD=daemon-version.txt
-DAEMONS="termd host"
-TERMD_SOURCE=koyo-term-control/src/protocol.rs
-TERMD_LINE='^pub const DAEMON_VERSION: u32 = \([0-9][0-9]*\);$'
+DAEMONS="termd host gateway workspace"
+# The Rust daemons, one a line: the name, the file its `DAEMON_VERSION` is in, and its crate.
+RUST_DAEMONS='termd koyo-term-wire/src/protocol/hello.rs koyo-termd
+gateway koyo-gateway-control/src/protocol.rs koyo-gateway
+workspace koyo-workspace-wire/src/protocol.rs koyo-workspaced'
+RUST_LINE='^pub const DAEMON_VERSION: u32 = \([0-9][0-9]*\);$'
 HOST_SOURCE=../koyo-js/koyo-agent-host/src/protocol/host-version.json
 HOST_LINE='^\([0-9][0-9]*\)$'
 
@@ -35,29 +43,56 @@ title() {
   case $1 in
     termd) echo "terminal daemon" ;;
     host) echo "agent host" ;;
+    gateway) echo "gateway" ;;
+    workspace) echo "workspace service" ;;
   esac
+}
+
+# Field $2 of the Rust daemon $1's line in RUST_DAEMONS: 2 for its version's file, 3 its crate.
+rust_daemon() {
+  printf '%s\n' "$RUST_DAEMONS" | awk -v name="$1" -v field="$2" '$1 == name { print $field }'
 }
 
 version() {
   case $1 in
-    termd) sed -n "s/$TERMD_LINE/\\1/p" "$TERMD_SOURCE" ;;
     host) sed -n "s/$HOST_LINE/\\1/p" "$HOST_SOURCE" ;;
+    *) sed -n "s/$RUST_LINE/\\1/p" "$(rust_daemon "$1" 2)" ;;
   esac
 }
 
 set_version() {
   case $1 in
-    termd) sed -i '' "s/$TERMD_LINE/pub const DAEMON_VERSION: u32 = $2;/" "$TERMD_SOURCE" ;;
-    host) sed -i '' "s/$HOST_LINE/$2/" "$HOST_SOURCE" ;;
+    host) rewrite "$HOST_SOURCE" "s/$HOST_LINE/$2/" ;;
+    *) rewrite "$(rust_daemon "$1" 2)" "s/$RUST_LINE/pub const DAEMON_VERSION: u32 = $2;/" ;;
   esac
 }
 
-# One hash of the daemon's crates as resolved, and every file it's built from, by path and
-# content. Tests are left out: `tests/` folders and `tests.rs` files only tests compile.
-# Paths are relative to the workspace, so every checkout of the same sources agrees.
-termd_fingerprint() {
+# Rewrites file $1 by the sed script $2, written beside it and moved over it, as GNU and BSD sed
+# take `-i` each their own way.
+rewrite() {
+  sed "$2" "$1" >"$1.part"
+  mv "$1.part" "$1"
+}
+
+# The fingerprint of daemon $1's sources.
+fingerprint() {
+  case $1 in
+    host) host_fingerprint ;;
+    *) crate_fingerprint "$(rust_daemon "$1" 3)" ;;
+  esac
+}
+
+# One hash of the crates the daemon crate $1 resolves, and every file it's built from, by path
+# and content. Tests are left out: `tests/` folders and `tests.rs` files only tests compile.
+# Paths are relative to the workspace, so every checkout of the same sources agrees. The crates
+# are those of every target, not only the machine's: a daemon runs on macOS and Linux, each
+# with crates of its own, and every machine resolves the same tree, so the fingerprint is the
+# same wherever it's taken. Cargo reads each crate's manifest for that, and a build fetches only
+# its own target's crates, so the first check in a cargo home fetches the others' once; it
+# never changes Cargo.lock.
+crate_fingerprint() {
   # Apart from the sort, so a cargo that fails stops the check rather than hash nothing.
-  tree=$(../script/cargo tree --quiet --offline -p koyo-termd -e normal,build --prefix none)
+  tree=$(../script/cargo tree --quiet --locked -p "$1" -e normal,build --prefix none --target all)
   crates=$(printf '%s\n' "$tree" | LC_ALL=C sort -u)
   # A crate met again in the tree is marked `(*)` after its folder.
   folders=$(printf '%s\n' "$crates" | sed -n "s|.*($PWD/\([^)]*\)).*|\1|p" | LC_ALL=C sort -u)
@@ -86,7 +121,7 @@ host_fingerprint() {
 
 # The daemon's line as its sources are now, and as the record has it.
 expected() {
-  fingerprint=$("$1"_fingerprint)
+  fingerprint=$(fingerprint "$1")
   echo "$1 $(version "$1") $fingerprint"
 }
 recorded() {
@@ -154,7 +189,7 @@ case $command in
     names=${*:-$(drifted)}
     # Each fingerprint first, so a cargo that fails stops this before a version changes.
     for name in $names; do
-      "$name"_fingerprint >/dev/null
+      fingerprint "$name" >/dev/null
     done
     for name in $names; do
       if [ "$command" = bump ]; then
@@ -168,7 +203,7 @@ case $command in
     record $names
     ;;
   *)
-    echo "usage: script/daemon-version [check | bump [termd|host] | keep [termd|host]]" >&2
+    echo "usage: script/daemon-version [check | bump [name] | keep [name]] ($DAEMONS)" >&2
     exit 2
     ;;
 esac

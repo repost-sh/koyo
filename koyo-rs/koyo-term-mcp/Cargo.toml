@@ -13,6 +13,8 @@ path = "src/lib.rs"
 # The app's operations, its control socket and the client the relay forwards app calls with.
 koyo-app-control = { path = "../koyo-app-control" }
 koyo-term-control = { path = "../koyo-term-control" }
+# Reaching a terminal daemon a service manager keeps, by its socket.
+koyo-daemon = { path = "../koyo-daemon" }
 # The daemon connection's inbox, which the watcher reads.
 crossbeam-channel = "0.5"
 log = "0.4"

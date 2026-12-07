@@ -86,10 +86,9 @@ fn what_a_chat_has_new_is_seen_at_once_with_its_tab_on_show_in_front(cx: &mut Te
 #[gpui_kit::test]
 fn what_a_chat_has_new_waits_for_its_tab(cx: &mut TestAppContext) {
     let chat = shown("chat-seen-tab", true, cx);
+    let another = summary("0002", &chat.root, "Another chat", true);
+    chat.chats.update(cx, |chats, cx| chats.hear_summaries(vec![another], cx));
     chat.shell.update(cx, |shell, cx| {
-        shell
-            .workspace
-            .add_chat_tab(&chat.root, ThreadId("0002".into()), "claude", false);
         shell.workspace.select_tab(0, 0, 1);
         cx.notify();
     });

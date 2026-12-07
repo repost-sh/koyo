@@ -57,14 +57,14 @@ fn behind(cx: &mut TestAppContext) -> AnyWindowHandle {
 fn float(
     kind: Kind,
     source: Option<Source>,
-    kept: bool,
+    stays: Stays,
     over: AnyWindowHandle,
     cx: &mut TestAppContext,
 ) -> AnyWindowHandle {
     let opening = Opening {
         kind,
         bounds: Bounds::new(point(px(100.), px(100.)), size(px(200.), px(100.))),
-        kept,
+        stays,
         shaped: false,
         source,
     };
@@ -90,8 +90,8 @@ fn a_press_in_the_window_puts_away_what_floats_over_it_but_on_a_menus_trigger(
     let trigger = Bounds::new(point(px(10.), px(10.)), size(px(20.), px(20.)));
     let source = Source::new("trigger");
     source.drawn.set(trigger);
-    let menu = float(Kind::Menu, Some(source), false, over, cx);
-    let dialog = float(Kind::Dialog, None, false, over, cx);
+    let menu = float(Kind::Menu, Some(source), Stays::Leaves, over, cx);
+    let dialog = float(Kind::Dialog, None, Stays::Leaves, over, cx);
     cx.update(|cx| pressed(over, point(px(15.), px(15.)), cx));
     assert!(up(menu, cx));
     assert!(!up(dialog, cx));
@@ -103,7 +103,7 @@ fn a_press_in_the_window_puts_away_what_floats_over_it_but_on_a_menus_trigger(
 fn the_listener_hears_a_press_on_what_keeps_the_pointer_to_itself(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
     let (over, _) = in_window(size(px(800.), px(600.)), cx, |_, cx| cx.new(|_| Occluded));
-    let menu = float(Kind::Menu, None, false, over, cx);
+    let menu = float(Kind::Menu, None, Stays::Leaves, over, cx);
     let page = &mut VisualTestContext::from_window(over, cx);
     page.simulate_click(point(px(400.), px(300.)), Modifiers::none());
     assert!(!up(menu, cx));
@@ -115,9 +115,9 @@ fn the_window_showing_something_else_puts_away_a_menu_and_a_card_but_not_a_dialo
 ) {
     let over = behind(cx);
     cx.update(|cx| showing(over, &"a page", cx));
-    let menu = float(Kind::Menu, None, false, over, cx);
-    let card = float(Kind::Card, None, false, over, cx);
-    let dialog = float(Kind::Dialog, None, false, over, cx);
+    let menu = float(Kind::Menu, None, Stays::Leaves, over, cx);
+    let card = float(Kind::Card, None, Stays::Leaves, over, cx);
+    let dialog = float(Kind::Dialog, None, Stays::Leaves, over, cx);
     cx.update(|cx| showing(over, &"a page", cx));
     assert!(up(menu, cx));
     cx.update(|cx| showing(over, &"another page", cx));
@@ -129,7 +129,7 @@ fn the_window_showing_something_else_puts_away_a_menu_and_a_card_but_not_a_dialo
 #[gpui_kit::test]
 fn the_window_moving_or_resized_puts_away_what_floats_over_it(cx: &mut TestAppContext) {
     let over = behind(cx);
-    let menu = float(Kind::Menu, None, false, over, cx);
+    let menu = float(Kind::Menu, None, Stays::Leaves, over, cx);
     cx.simulate_window_resize(over, size(px(900.), px(600.)));
     assert!(!up(menu, cx));
 }
@@ -137,8 +137,8 @@ fn the_window_moving_or_resized_puts_away_what_floats_over_it(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn one_of_a_kind_opening_puts_the_last_away(cx: &mut TestAppContext) {
     let over = behind(cx);
-    let first = float(Kind::Menu, None, false, over, cx);
-    let second = float(Kind::Menu, None, false, over, cx);
+    let first = float(Kind::Menu, None, Stays::Leaves, over, cx);
+    let second = float(Kind::Menu, None, Stays::Leaves, over, cx);
     assert!(!up(first, cx));
     assert!(up(second, cx));
     assert_eq!(cx.read(|cx| window(Kind::Menu, cx)), Some(second));
@@ -148,8 +148,8 @@ fn one_of_a_kind_opening_puts_the_last_away(cx: &mut TestAppContext) {
 fn leaving_puts_away_all_but_a_kept_dialog(cx: &mut TestAppContext) {
     let over = behind(cx);
     (cx.update_window(over, |_, window, _| window.activate_window())).unwrap();
-    let menu = float(Kind::Menu, None, false, over, cx);
-    let kept = float(Kind::Dialog, None, true, over, cx);
+    let menu = float(Kind::Menu, None, Stays::Leaves, over, cx);
+    let kept = float(Kind::Dialog, None, Stays::Kept, over, cx);
     let (elsewhere, _) = in_window(size(px(400.), px(300.)), cx, |_, cx| cx.new(|_| Blank));
     (cx.update_window(elsewhere, |_, window, _| window.activate_window())).unwrap();
     cx.executor()
@@ -162,7 +162,7 @@ fn leaving_puts_away_all_but_a_kept_dialog(cx: &mut TestAppContext) {
 fn the_person_moving_into_a_floating_window_keeps_it_up(cx: &mut TestAppContext) {
     let over = behind(cx);
     (cx.update_window(over, |_, window, _| window.activate_window())).unwrap();
-    let dialog = float(Kind::Dialog, None, false, over, cx);
+    let dialog = float(Kind::Dialog, None, Stays::Leaves, over, cx);
     (cx.update_window(dialog, |_, window, _| window.activate_window())).unwrap();
     cx.executor()
         .advance_clock(Duration::from_millis(2 * SETTLE));

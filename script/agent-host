@@ -2,18 +2,38 @@
 # Builds the agent host (docs/chat.md 4.1), koyo-js/koyo-agent-host, into one executable with
 # Bun inside it, so Koyo's users need neither Bun nor Node:
 #
-#   script/agent-host      koyo-js/koyo-agent-host/dist/koyo-agent-host
+#   script/agent-host                      koyo-js/koyo-agent-host/dist/koyo-agent-host
+#   script/agent-host --target linux-x64   koyo-js/koyo-agent-host/dist/linux-x64/koyo-agent-host
+#
+# The first for the machine it runs on, the second for the system and processor named as
+# script/bun names the builds of Bun it pins: made from that build of Bun, which script/bun
+# fetches and checks as it does this machine's, so a Linux host's agent host is built on either
+# processor (script/host-artifact).
 #
 # A debug app finds it there; a bundled app carries it in Contents/MacOS. It reads no .env or
 # bunfig.toml where it runs, so nothing beside it changes what it does. script/dev runs this
 # before the app, and it does nothing when the executable is newer than all it's built from:
-# the host's sources, the workspace's packages and the pinned Bun.
+# the host's sources, the workspace's packages, the pinned Bun, and the Rust workspace's
+# manifest, whose version is the release the host says it came with (`RELEASE`,
+# src/protocol/wire.ts).
 set -eu
 cd "$(dirname "$0")/.."
 
+usage() {
+  echo "usage: script/agent-host [--target darwin-aarch64 | darwin-x64 | linux-aarch64 | linux-x64]" >&2
+  exit 2
+}
+
 OUT=koyo-js/koyo-agent-host/dist/koyo-agent-host
+if [ "${1:-}" = --target ] && [ $# -eq 2 ]; then
+  bun=$(script/bun --executable "$2")
+  OUT=koyo-js/koyo-agent-host/dist/$2/koyo-agent-host
+  set -- --target "bun-$2" --compile-executable-path "$bun"
+elif [ $# -gt 0 ]; then
+  usage
+fi
 SOURCES="koyo-js/koyo-agent-host/src koyo-js/koyo-agent-host/package.json koyo-js/package.json
-  koyo-js/bun.lock script/bun"
+  koyo-js/bun.lock script/bun koyo-rs/Cargo.toml"
 
 # shellcheck disable=SC2086 # the sources are split into paths on purpose
 if [ -x "$OUT" ] && [ -z "$(find $SOURCES -newer "$OUT" -print -quit)" ]; then
@@ -21,5 +41,5 @@ if [ -x "$OUT" ] && [ -z "$(find $SOURCES -newer "$OUT" -print -quit)" ]; then
 fi
 script/bun install --frozen-lockfile --silent
 # script/bun runs in koyo-js/.
-script/bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-  --outfile koyo-agent-host/dist/koyo-agent-host koyo-agent-host/src/main.ts
+script/bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig "$@" \
+  --outfile "${OUT#koyo-js/}" koyo-agent-host/src/main.ts

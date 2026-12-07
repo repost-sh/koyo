@@ -94,18 +94,18 @@ describe("claude", () => {
     symlinkSync("/usr/bin/false", claude);
     expect(await versions.of(claude, { PATH: "/usr/bin:/bin" })).toBeNull();
     rmSync(claude);
-    symlinkSync("/bin/sh", claude);
+    program(claude, 'echo "2.1.0 (Claude Code)"\n');
     const version = await versions.of(claude, { PATH: "/usr/bin:/bin" });
-    expect(version).toMatch(/^\d+\.\d+\.\d+/u);
+    expect(version).toBe("2.1.0");
     rmSync(claude);
     symlinkSync("/usr/bin/false", claude);
     expect(await versions.of(claude, { PATH: "/usr/bin:/bin" })).toBe(version);
   });
 });
 
-/** A file `findClaude` takes for a program, which it never runs. */
-function program(path: string): string {
-  writeFileSync(path, "#!/bin/sh\n");
+/** A program at `path`: a shell script that runs `body`, nothing unless one is given. */
+function program(path: string, body = ""): string {
+  writeFileSync(path, `#!/bin/sh\n${body}`);
   chmodSync(path, 0o755);
   return path;
 }

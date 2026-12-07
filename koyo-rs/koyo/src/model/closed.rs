@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use gpui_kit::App;
 
 use super::{Spot, Tab, Workspace};
+use crate::place::WorktreeId;
 
 /// How many closed tabs are kept.
 pub const KEPT: usize = 25;
@@ -14,8 +15,8 @@ pub const KEPT: usize = 25;
 /// Where a closed tab was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClosedFrom {
-    /// A checkout, by its folder, which outlives the checkout's place in the list.
-    Checkout(PathBuf),
+    /// A checkout, by its host and folder, which outlive the checkout's place in the list.
+    Checkout(WorktreeId),
     /// The loose pages of the space known by `space`, its page of `project`'s profile.
     Loose { space: u64, project: PathBuf },
     /// The pinned pages: its tab stays there with no page, known by the page's pane.

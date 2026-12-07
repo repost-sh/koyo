@@ -2,29 +2,29 @@
 //! offset while the panel is open, in the tabs agent-terminal's dashboard has: Activity,
 //! Commands, Screenshots, Output and Info. Closed, it's dropped, so nothing reads and nothing
 //! listens. Out of sight, its Output tab reads nothing, and reads what came meanwhile once seen.
+//! Everything it shows it asks the daemon through the client, logs and screenshots too, as the
+//! daemon may run on another machine (`docs/remote.md` 6.6).
 
 mod log;
 mod rows;
 
-use std::collections::HashSet;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use gpui_kit::{AppContext as _, Context, ScrollHandle, Task};
+use gpui_kit::{AppContext as _, Context, Image, ImageFormat, ScrollHandle, Task};
 use koyo_term::{Notice, TermClient};
-use koyo_term_control::log::{read_since, tail_start};
 use koyo_term_control::{
-    ActivityEntry, CommandRecord, EventKind, Handle, LogKind, LogRead, RequestBody, ResponseBody,
-    ScreenshotEntry, TerminalRecord,
+    ActivityEntry, ClientError, CommandRecord, EventKind, Handle, LogFrom, LogKind, LogRead,
+    RequestBody, ResponseBody, ScreenshotEntry, TerminalRecord,
 };
 use log::{Log, ReadFrom};
 
 /// How much of a log the panel reads when it opens: its newest lines.
 const TAIL_BYTES: u64 = 2 << 20;
 /// How much it reads at a time after that.
-const READ_BYTES: usize = 1 << 20;
+const READ_BYTES: u32 = 1 << 20;
 /// How much of the output since the mark the Output tab shows, the newest.
 const OUTPUT_BYTES: usize = 256 * 1024;
 
@@ -86,6 +86,9 @@ pub struct ActivityPanel {
     activity: Log<ActivityEntry>,
     commands: Log<CommandRecord>,
     screenshots: Log<ScreenshotEntry>,
+    /// The screenshots asked of the daemon, by their path: `None` until one comes, or when it
+    /// couldn't be read.
+    images: HashMap<String, Option<Arc<Image>>>,
     /// The number of the first activity row Clear left shown, in this view only.
     cleared: usize,
     following: bool,
@@ -137,6 +140,7 @@ impl ActivityPanel {
             activity: Log::default(),
             commands: Log::default(),
             screenshots: Log::default(),
+            images: HashMap::new(),
             cleared: 0,
             following: true,
             expanded: HashSet::new(),
@@ -152,10 +156,6 @@ impl ActivityPanel {
         }
     }
 
-    fn path(&self, kind: LogKind) -> PathBuf {
-        self.client.dir().journal(&self.handle, kind)
-    }
-
     /// Reads what `kind`'s log gained since the panel last read it: its newest lines the
     /// first time.
     fn read(&mut self, kind: LogKind, cx: &mut Context<Self>) {
@@ -167,10 +167,10 @@ impl ActivityPanel {
         let Some(next) = start else {
             return;
         };
-        let path = self.path(kind);
+        let (client, handle) = (Arc::clone(&self.client), self.handle.clone());
         cx.spawn(async move |this, cx| {
             let read = cx
-                .background_spawn(async move { read_all(&path, next) })
+                .background_spawn(async move { read_all(&client, &handle, kind, next) })
                 .await;
             let read = (read.inspect_err(|error| {
                 ::log::warn!("couldn't read a terminal's {kind:?}: {error}");
@@ -185,6 +185,9 @@ impl ActivityPanel {
                 if again {
                     this.read(kind, cx);
                 }
+                if kind == LogKind::Screenshots {
+                    this.fetch_screenshots(cx);
+                }
                 if more {
                     if this.following {
                         this.scroll.scroll_to_bottom();
@@ -195,6 +198,34 @@ impl ActivityPanel {
             .ok();
         })
         .detach();
+    }
+
+    /// Asks the daemon for the screenshots the log names that the panel hasn't yet, each once.
+    fn fetch_screenshots(&mut self, cx: &mut Context<Self>) {
+        let wanted: Vec<String> = (self.screenshots.rows().iter())
+            .map(|shot| shot.path.clone())
+            .filter(|path| !self.images.contains_key(path))
+            .collect();
+        for path in wanted {
+            self.images.insert(path.clone(), None);
+            let (client, handle) = (Arc::clone(&self.client), self.handle.clone());
+            cx.spawn(async move |this, cx| {
+                let asked = path.clone();
+                let read = cx
+                    .background_spawn(async move { client.screenshot(&handle, &asked) })
+                    .await;
+                let image = read
+                    .inspect_err(|error| ::log::warn!("couldn't read screenshot {path}: {error}"))
+                    .ok()
+                    .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+                this.update(cx, |this, cx| {
+                    this.images.insert(path, image);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
     }
 
     /// The terminal's record, for the Info tab.
@@ -317,22 +348,29 @@ impl ActivityPanel {
     }
 }
 
-/// Every line `path` holds from `from` on.
-fn read_all(path: &std::path::Path, from: ReadFrom) -> std::io::Result<LogRead> {
-    let mut at = match from {
-        ReadFrom::Offset(offset) => offset,
-        ReadFrom::Tail => tail_start(path, TAIL_BYTES)?,
+/// Every line `kind`'s log of `handle` holds from `from` on, asked of the daemon a piece at a
+/// time until a read reaches the log's end.
+fn read_all(
+    client: &TermClient,
+    handle: &Handle,
+    kind: LogKind,
+    from: ReadFrom,
+) -> Result<LogRead, ClientError> {
+    let mut from = match from {
+        ReadFrom::Offset(offset) => LogFrom::Offset(offset),
+        ReadFrom::Tail => LogFrom::Tail(TAIL_BYTES),
     };
     let mut all = LogRead::default();
     loop {
-        let read = read_since(path, at, READ_BYTES)?;
+        let read = client.read_log(handle, kind, from, READ_BYTES)?;
         all.rotated |= read.rotated;
-        at = read.next;
-        if read.lines.is_empty() {
-            all.next = at;
+        all.lines.extend(read.lines);
+        all.next = read.next;
+        if read.end {
+            all.end = true;
             return Ok(all);
         }
-        all.lines.extend(read.lines);
+        from = LogFrom::Offset(read.next);
     }
 }
 

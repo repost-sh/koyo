@@ -1,9 +1,9 @@
 //! The New Worktree dialog: a name, the branch to start from, and whether to work on that
 //! branch itself rather than start a new one from it. Underneath the name it shows the branch
-//! and folder creating would make. Git lists the branches and creates the worktree off the main
-//! thread; the dialog stays open with git's message if creating fails.
+//! and the folder creating would make, in the host's worktrees folder. The project's host lists
+//! the branches and makes the worktree (`create`); the dialog stays open with what it said if
+//! making it fails.
 
-use std::path::PathBuf;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
@@ -13,7 +13,7 @@ use gpui_kit::{
 use koyo_git::{NewWorktree, Ref};
 
 use crate::modal;
-use crate::settings;
+use crate::place::WorktreeId;
 use crate::shell::Shell;
 
 mod create;
@@ -25,7 +25,7 @@ const WIDTH: f32 = 480.;
 const HEIGHT: f32 = 520.;
 
 /// Opens the dialog for a new worktree of the project whose main checkout is `project`.
-pub fn open(shell: WeakEntity<Shell>, project: PathBuf, window: &mut Window, cx: &mut App) {
+pub fn open(shell: WeakEntity<Shell>, project: WorktreeId, window: &mut Window, cx: &mut App) {
     open_named(shell, project, "", window, cx);
 }
 
@@ -33,7 +33,7 @@ pub fn open(shell: WeakEntity<Shell>, project: PathBuf, window: &mut Window, cx:
 /// as the launcher's Worktree kind hands it over (`docs/sidebar.md` 8).
 pub fn open_named(
     shell: WeakEntity<Shell>,
-    project: PathBuf,
+    project: WorktreeId,
     name: &str,
     window: &mut Window,
     cx: &mut App,
@@ -53,10 +53,9 @@ pub fn open_named(
 
 pub(crate) struct NewWorktreeDialog {
     shell: WeakEntity<Shell>,
-    project_path: PathBuf,
+    /// The project's main checkout, on the host whose service makes the worktree.
+    main: WorktreeId,
     project_name: SharedString,
-    /// The folder this project's worktrees go in.
-    parent: PathBuf,
     /// The window the dialog sits over, which hears if creating fails after the dialog was
     /// closed.
     behind: AnyWindowHandle,
@@ -67,7 +66,7 @@ pub(crate) struct NewWorktreeDialog {
     /// Work on the picked branch instead of starting a new one from it.
     existing: bool,
     branch_list: ScrollHandle,
-    /// What git said about the project when the dialog opened; unset until it has.
+    /// What the host said about the project when the dialog opened; unset until it has.
     project: Option<Bases>,
     creating: bool,
     error: Option<SharedString>,
@@ -81,14 +80,26 @@ impl NewWorktreeDialog {
         self.name.read(cx).value().to_string()
     }
 
+    /// Whether the host said the project's branches, so a name typed makes a worktree.
+    #[cfg(feature = "visual-check")]
+    pub(crate) fn branches_read(&self) -> bool {
+        self.project.is_some()
+    }
+
+    /// What the dialog says went wrong, if anything did.
+    #[cfg(feature = "visual-check")]
+    pub(crate) fn error(&self) -> Option<&SharedString> {
+        self.error.as_ref()
+    }
+
     fn new(
         shell: WeakEntity<Shell>,
-        project_path: PathBuf,
+        project: WorktreeId,
         behind: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let project_name: SharedString = project_path
+        let project_name: SharedString = (project.path)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
@@ -120,12 +131,7 @@ impl NewWorktreeDialog {
                 this.update(cx, |this, cx| this.step(step, cx)).ok();
             }),
         ];
-        let prefix = settings::get(cx).branch_prefix.clone();
-        let parent = settings::get(cx).worktrees_dir(&project_name);
-        let load = {
-            let project_path = project_path.clone();
-            cx.background_spawn(async move { read_branches(&project_path, &prefix) })
-        };
+        let load = read_branches(project.clone(), &project_name, cx);
         cx.spawn(async move |this, cx| {
             let loaded = load.await;
             this.update(cx, |this, cx| {
@@ -138,9 +144,7 @@ impl NewWorktreeDialog {
                         this.project = Some(project);
                         this.reveal_picked(cx);
                     }
-                    Err(error) => {
-                        modal::fail(&mut this.error, "read the branches", error.message);
-                    }
+                    Err(error) => modal::fail(&mut this.error, "read the branches", error),
                 }
                 cx.notify();
             })
@@ -149,9 +153,8 @@ impl NewWorktreeDialog {
         .detach();
         NewWorktreeDialog {
             shell,
-            project_path,
+            main: project,
             project_name,
-            parent,
             behind,
             name,
             filter,
@@ -241,7 +244,7 @@ impl NewWorktreeDialog {
             self.picked.clone()?,
             self.existing,
             project.prefix.clone(),
-            self.parent.clone(),
+            project.folder.clone(),
         ))
     }
 
@@ -252,16 +255,15 @@ impl NewWorktreeDialog {
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(request), Some(project)) = (self.ready(cx), self.project.as_ref()) else {
+        let Some(request) = self.ready(cx) else {
             return;
         };
-        let repo = project.repo.clone();
-        let project_path = self.project_path.clone();
+        let project = self.main.clone();
         let (shell, behind) = (self.shell.clone(), self.behind);
         self.creating = true;
         self.error = None;
         cx.notify();
-        let creating = create(shell, project_path, repo, request, true, cx);
+        let creating = create(shell, project, request, true, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Err(error) = creating.await else {
                 this.update_in(cx, |_, window, cx| modal::dismiss(window, cx))
@@ -270,17 +272,13 @@ impl NewWorktreeDialog {
             };
             let shown = this.update(cx, |this, cx| {
                 this.creating = false;
-                modal::fail(
-                    &mut this.error,
-                    "create the worktree",
-                    error.message.clone(),
-                );
+                modal::fail(&mut this.error, "create the worktree", error.clone());
                 cx.notify();
             });
             if shown.is_err() {
                 behind
                     .update(cx, |_, window, cx| {
-                        modal::alert("Couldn't create the worktree", error.message, window, cx);
+                        modal::alert("Couldn't create the worktree", error, window, cx);
                     })
                     .ok();
             }

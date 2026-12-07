@@ -1,0 +1,53 @@
+//! Where the workspace service keeps its files, which its clients need to find it: under the
+//! app's data folder, `~/Library/Application Support/codes.koyo.desktop/workspace/` on macOS, or
+//! wherever `KOYO_DATA_DIR` points, as the other daemons' are.
+
+use std::path::{Path, PathBuf};
+
+use koyo_daemon::DaemonDir;
+
+/// The service's folder and the files in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspaceDir {
+    root: PathBuf,
+}
+
+impl WorkspaceDir {
+    /// The folder the environment points to, or the platform's; `None` when the platform has
+    /// no data directory for this user.
+    pub fn from_env() -> Option<WorkspaceDir> {
+        Some(WorkspaceDir::at(koyo_daemon::data_dir()?.join("workspace")))
+    }
+
+    pub fn at(root: impl Into<PathBuf>) -> WorkspaceDir {
+        WorkspaceDir { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The files every daemon of the app's keeps: its socket, its locks and its log.
+    pub fn daemon(&self) -> DaemonDir {
+        DaemonDir::new(&self.root, "workspace")
+    }
+
+    /// The socket clients reach the service on, mode 0600.
+    pub fn socket(&self) -> PathBuf {
+        self.daemon().socket()
+    }
+
+    pub fn log(&self) -> PathBuf {
+        self.daemon().log()
+    }
+
+    /// The host's projects, by their main checkouts, in order: JSON.
+    pub fn projects(&self) -> PathBuf {
+        self.root.join("projects.json")
+    }
+
+    /// The host's own settings, the folder new worktrees go in: JSON.
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+}

@@ -17,16 +17,16 @@ mod host;
 mod tests;
 mod update;
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Action, AnyWindowHandle, App, AppContext as _, KeyBinding, actions};
-use koyo_term::TermClient;
+use koyo_term::OwnTerminals;
 use koyo_term_control::{Handle, RequestBody, ResponseBody};
 use serde::{Deserialize, Serialize};
 
+use crate::hosts::Hosts;
 use crate::settings::{self, checked_menu};
-use crate::terminals::{close_all, daemon_client};
+use crate::terminals::close_all;
 use crate::{modal, updates};
 use dialog::{HEIGHT, WIDTH};
 use host::at_work;
@@ -117,9 +117,11 @@ fn ask_all_then(then: fn(&mut App), cx: &mut App) {
     .ok();
 }
 
-/// What stopping everything ends, where it runs: the daemon's terminals, and the agent host.
+/// What stopping everything ends, where it runs: this machine's terminal daemon with its
+/// terminals, and the agent host. Only this machine's own types stop a daemon
+/// (`crate::hosts`): quitting lets go of other hosts, whose work runs on (`docs/remote.md` 6.3).
 pub(crate) struct Running {
-    pub(crate) terminals: Option<Arc<TermClient>>,
+    pub(crate) terminals: Option<OwnTerminals>,
     pub(crate) handles: Vec<Handle>,
     pub(crate) host: Option<AgentHost>,
 }
@@ -129,9 +131,7 @@ fn deal_with_what_runs(cx: &mut App) {
     if settings::get(cx).on_quit == OnQuit::Keep {
         return cx.quit();
     }
-    let terminals = crate::control::main_shell(cx)
-        .and_then(|(_, shell)| shell.update(cx, |shell, _| shell.terminals.client()))
-        .or_else(daemon_client);
+    let terminals = Hosts::global(cx).own_terminals().cloned();
     let host = AgentHost::find(cx);
     let asking = host.as_ref().map(|host| host.dir().clone());
     cx.spawn(async move |cx| {
@@ -160,12 +160,12 @@ fn deal_with_what_runs(cx: &mut App) {
     .detach();
 }
 
-fn listed(client: &TermClient) -> Listed {
+fn listed(own: &OwnTerminals) -> Listed {
     let list = RequestBody::ListTerminals {
         worktree: None,
         status: None,
     };
-    let records = match client.request_if_running(list) {
+    let records = match own.request_if_running(list) {
         Ok(Some(ResponseBody::Terminals { terminals })) => terminals,
         Ok(_) => return Listed::default(),
         Err(error) => {
@@ -197,15 +197,15 @@ pub(crate) fn stop_then_quit(running: Running, cx: &mut App) {
     } = running;
     let executor = cx.background_executor().clone();
     let ending = cx.background_spawn(async move {
-        let Some(client) = terminals else {
+        let Some(own) = terminals else {
             return;
         };
-        close_all(&client, handles);
+        close_all(&own.client, handles);
         let given_up = Instant::now() + ENDING;
-        while !listed(&client).handles.is_empty() && Instant::now() < given_up {
+        while !listed(&own).handles.is_empty() && Instant::now() < given_up {
             executor.timer(Duration::from_millis(50)).await;
         }
-        if let Err(error) = client.shutdown() {
+        if let Err(error) = own.shutdown() {
             log::warn!("couldn't stop the terminal daemon: {error}");
         }
     });

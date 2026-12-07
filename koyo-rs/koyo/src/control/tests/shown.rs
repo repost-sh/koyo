@@ -271,7 +271,7 @@ fn a_project_an_agent_adds_is_selected_only_as_the_person_or_the_call_says(
             shell
                 .workspace
                 .project()
-                .map(|project| project.path.clone())
+                .map(|project| project.id.path.clone())
         })
     };
     assert_eq!(add(&second, None, cx), json!(false));

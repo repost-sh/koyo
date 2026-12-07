@@ -67,7 +67,9 @@ pub fn spot(reference: Option<&str>, x: Option<f64>, y: Option<f64>) -> Result<S
     match (reference, x, y) {
         (Some(reference), None, None) => Ok(Spot::Ref(reference.to_owned())),
         (None, Some(x), Some(y)) if x.is_finite() && y.is_finite() => Ok(Spot::Point(x, y)),
-        (Some(_), _, _) => Err(ControlError::invalid_input("Give `ref` or `x` and `y`, not both.")),
+        (Some(_), _, _) => Err(ControlError::invalid_input(
+            "Give `ref` or `x` and `y`, not both.",
+        )),
         _ => Err(ControlError::invalid_input(
             "Give `ref` (from device_snapshot) or both `x` and `y` (points of the picture).",
         )),

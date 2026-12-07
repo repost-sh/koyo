@@ -5,14 +5,17 @@
 #
 # Either way the release is built from its tag and takes its version from it. It's built with
 # the CEF framework script/cef makes, the repository's checks run on it, the disk image is
-# signed and notarized, the image and then the feed every Koyo reads are published, and the
-# tag gets a GitHub release whose notes are its changelog, written from the commits since the
-# release before and whose files are the image and the feed (script/publish).
+# signed and notarized, the image, the Linux artifacts and then the feed every Koyo reads are
+# published, and the tag gets a GitHub release whose notes are its changelog, written from the
+# commits since the release before and whose files are the image, the Linux artifacts and the
+# feed (script/publish).
 #
 # It runs on a Mac of the project's own, registered as a runner with the labels below:
 # Chromium takes 90 GB and hours to build, which GitHub's own macOS runners haven't got.
 # That Mac keeps the Chromium sources and the build between runs (~/.cache/cef-build), and
-# stays signed in to its desktop, as the engine's tests start real pages.
+# stays signed in to its desktop, as the engine's tests start real pages. It runs Docker too:
+# script/release builds the headless host for Linux in a Linux container there, for both
+# processors (script/host-artifact), before the app, whose bundle seals the artifacts' hashes.
 #
 # What it reads (docs/updates.md 5.5):
 #
@@ -141,7 +144,8 @@ jobs:
       # With the profile Apple grants a browser, the app claims the passkey entitlement and
       # its pages use this Mac's passkeys (docs/browser.md 9). Until Apple has granted it
       # there is no profile, and the release is made without: pages then reach a security key
-      # or a phone, as they do today.
+      # or a phone, as they do today. The Linux artifacts are published beside the image, in
+      # the bucket's folder for this Mac's target, and the bundle names that folder as theirs.
       - name: Make the release
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -149,6 +153,7 @@ jobs:
         run: |
           set -eu
           set -- --feed "$KOYO_RELEASE_BASE/aarch64-apple-darwin/feed.json" \
+            --host-artifacts "$KOYO_RELEASE_BASE/aarch64-apple-darwin" \
             --sign "$APPLE_SIGNING_IDENTITY" --notary koyo-notary --keychain "$KEYCHAIN"
           if [ -n "$APPLE_PROVISIONING_PROFILE" ]; then
             printf '%s' "$APPLE_PROVISIONING_PROFILE" | base64 --decode > "$RUNNER_TEMP/Koyo.provisionprofile"
@@ -173,8 +178,8 @@ jobs:
         run: git push origin "$TAG"
 
       # The tag's release on GitHub: its notes the changelog since the release before, its
-      # files the image and the feed, which is what moves a Koyo that still reads its feed
-      # from GitHub on to the bucket (docs/updates.md 5.6).
+      # files the image, the Linux artifacts and the feed, which is what moves a Koyo that
+      # still reads its feed from GitHub on to the bucket (docs/updates.md 5.6).
       - name: Publish on GitHub
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -187,7 +192,7 @@ jobs:
         if: inputs.cef-from
         run: |
           set -eu
-          git checkout -- koyo-rs/koyo/Cargo.toml koyo-rs/Cargo.lock
+          git checkout -- koyo-rs/Cargo.toml koyo-rs/Cargo.lock
           git fetch origin main
           git checkout --quiet --detach origin/main
           moved=$(script/cef-update)

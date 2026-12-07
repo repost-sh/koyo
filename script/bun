@@ -16,28 +16,64 @@ cd "$(dirname "$0")/.."
 # Nothing builds until git runs this checkout's hooks (see script/hooks-path).
 script/hooks-path
 
+# One build of the pinned version for each system and processor Koyo builds on, named as Bun's
+# release names it, with the hash Bun publishes for it (SHASUMS256.txt of the release); Linux's
+# are glibc's.
 BUN_VERSION=1.4.4
-case "$(uname -m)" in
-  arm64)
-    BUN_TARGET=darwin-aarch64
-    BUN_SHA256=c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510
-    ;;
+bun_sha256() {
+  case $1 in
+    darwin-aarch64) echo c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510 ;;
+    darwin-x64) echo 50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e ;;
+    linux-aarch64) echo baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e ;;
+    linux-x64) echo bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c ;;
+    *) return 1 ;;
+  esac
+}
+case "$(uname -s) $(uname -m)" in
+  "Darwin arm64") BUN_TARGET=darwin-aarch64 ;;
+  "Darwin x86_64") BUN_TARGET=darwin-x64 ;;
+  "Linux aarch64") BUN_TARGET=linux-aarch64 ;;
+  "Linux x86_64") BUN_TARGET=linux-x64 ;;
   *)
-    BUN_TARGET=darwin-x64
-    BUN_SHA256=50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e
+    echo "script/bun: no Bun is pinned for $(uname -s) on $(uname -m)" >&2
+    exit 1
     ;;
 esac
 BUN_DIR=".tools/bun-$BUN_VERSION"
 BUN="$BUN_DIR/bun"
 
-if [ ! -x "$BUN" ]; then
-  echo "Installing bun $BUN_VERSION into $BUN_DIR" >&2
-  mkdir -p "$BUN_DIR"
-  curl -fsSL -o "$BUN_DIR/bun.zip" \
-    "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-$BUN_TARGET.zip"
-  echo "$BUN_SHA256  $BUN_DIR/bun.zip" | shasum -a 256 -c - >&2
-  unzip -q -j "$BUN_DIR/bun.zip" "bun-$BUN_TARGET/bun" -d "$BUN_DIR"
-  rm "$BUN_DIR/bun.zip"
+# Puts the pinned build for a system and processor in a folder, checked against its hash.
+fetch() { # target folder
+  sha256=$(bun_sha256 "$1")
+  echo "Installing bun $BUN_VERSION for $1 into $2" >&2
+  mkdir -p "$2"
+  curl -fsSL -o "$2/bun.zip" \
+    "https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-$1.zip"
+  echo "$sha256  $2/bun.zip" | shasum -a 256 -c - >&2
+  unzip -q -j "$2/bun.zip" "bun-$1/bun" -d "$2"
+  rm "$2/bun.zip"
+}
+
+[ -x "$BUN" ] || fetch "$BUN_TARGET" "$BUN_DIR"
+
+# With --executable and a system and processor named as above, it prints the path of the pinned
+# Bun for it instead of running Bun: what `bun build --compile` builds an executable for that
+# system and processor from (script/agent-host). Another machine's is fetched beside this one's
+# on first use, and checked the same way.
+#
+#   script/bun --executable linux-x64
+if [ "${1:-}" = --executable ]; then
+  if [ $# -ne 2 ] || ! bun_sha256 "$2" >/dev/null; then
+    echo "script/bun: --executable takes darwin-aarch64, darwin-x64, linux-aarch64 or linux-x64" >&2
+    exit 2
+  fi
+  if [ "$2" = "$BUN_TARGET" ]; then
+    echo "$PWD/$BUN"
+  else
+    [ -x "$BUN_DIR/$2/bun" ] || fetch "$2" "$BUN_DIR/$2"
+    echo "$PWD/$BUN_DIR/$2/bun"
+  fi
+  exit 0
 fi
 # The pinned Bun answers to `node` too, so a tool's `#!/usr/bin/env node` runs on it, and Bun
 # needn't link a `node` of its own into /private/tmp, as it does when the machine has none.

@@ -1,28 +1,40 @@
 //! What's being written in each chat and isn't sent yet (`docs/chat.md` 5.2): a draft for each
 //! thread, and one for the new chat of each folder, there again when the chat next opens, after a
-//! restart too. They're kept in a file in the host's folder, where it looks to see which
-//! attachments they name, written a moment after a change, with what's typed meanwhile, and on the
-//! way out (`kept_file`). A composer takes up its chat's draft to write to and is the only one that
-//! does: two couldn't both own the files it attaches, which the draft keeps until they're sent or
-//! taken away.
+//! restart too. They're kept on this client, in a folder of the app's data with the files they
+//! attach (`docs/remote.md` 6.4), written a moment after a change, with what's typed meanwhile,
+//! and on the way out (`kept_file`). A composer takes up its chat's draft to write to and is the
+//! only one that does: two couldn't both own the files it attaches, which the draft keeps until
+//! they're sent or taken away. A file no draft names as the app starts, one a message on its way
+//! took when the app ended, goes then. Each host's chats have their own (`docs/remote.md` 6.1):
+//! this machine's in the app's data, a member's under `hosts/<key>/` there, read as the member is
+//! first followed, what's written meanwhile winning.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui_kit::{App, Global};
-use koyo_agent::client;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::Attachment;
+use koyo_gateway_control::DeviceId;
 use serde::{Deserialize, Serialize};
 
 use super::attachments;
-use crate::blocking::Blocking;
+use crate::blocking::{self, Blocking};
 use crate::kept_file::{self, KeptFile};
+use crate::place::HostId;
 use crate::settings;
 
 const SAVE_DELAY: Duration = Duration::from_millis(300);
-const FILE: &str = "chat-drafts.json";
+/// The folder of the app's data they're kept in.
+const FOLDER: &str = "chat-drafts";
+/// The folder of the app's data each member's are kept in, by its key, in a `FOLDER` there.
+const HOSTS: &str = "hosts";
+/// The file of that folder they're written to.
+const FILE: &str = "drafts.json";
+/// The folder in that one the files they attach are kept in.
+const FILES: &str = "files";
 
 /// What's been written and attached, and where the caret is in it, in bytes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +44,7 @@ pub(super) struct Draft {
     pub(super) attachments: Vec<Attachment>,
 }
 
-/// The chat a draft is for.
+/// The chat a draft is for, of its host's.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum DraftOf {
@@ -41,7 +53,19 @@ pub(super) enum DraftOf {
     NewChat(PathBuf),
 }
 
+/// A host's chat a draft is for.
+pub(super) type Drafted = (HostId, DraftOf);
+
+/// Every host's drafts, and where a member's are kept.
 struct Drafts {
+    by_host: HashMap<HostId, Store>,
+    /// The app's data folder, if it has one.
+    data: Option<PathBuf>,
+}
+
+/// One host's drafts.
+#[derive(Default)]
+struct Store {
     /// None of them empty.
     kept: HashMap<DraftOf, Draft>,
     /// Where they're saved, if the app has a folder to save them in.
@@ -56,118 +80,209 @@ impl Global for Drafts {}
 
 pub(super) fn init(cx: &mut App, may: Blocking<'_>) {
     let data = settings::data_dir().filter(|_| !cfg!(test));
-    open(
-        data.map(|data| client::host_dir(&data).root().join(FILE)),
-        attachments::folder(),
-        may,
-        cx,
-    );
-    kept_file::write_on_quit(cx, due);
+    let folder = data.as_ref().map(|data| data.join(FOLDER));
+    cx.set_global(Drafts {
+        by_host: HashMap::new(),
+        data,
+    });
+    let store = open(folder.as_deref(), may);
+    keep(HostId::This, store, cx);
 }
 
-fn open(path: Option<PathBuf>, attachments: Option<PathBuf>, may: Blocking<'_>, cx: &mut App) {
+/// `host`'s drafts are `store` from now on, written as the app quits.
+fn keep(host: HostId, store: Store, cx: &mut App) {
+    cx.global_mut::<Drafts>().by_host.insert(host, store);
+    kept_file::write_on_quit(cx, move |cx| due(host, cx));
+}
+
+/// The drafts kept in `folder`, the files no draft attaches there gone.
+fn open(folder: Option<&Path>, may: Blocking<'_>) -> Store {
+    let path = folder.map(|folder| folder.join(FILE));
+    let attachments = folder.map(|folder| folder.join(FILES));
     let listed: Option<Vec<(DraftOf, Draft)>> =
         (path.as_deref()).and_then(|path| kept_file::read(path, may));
-    cx.set_global(Drafts {
-        kept: listed.unwrap_or_default().into_iter().collect(),
+    let kept: HashMap<DraftOf, Draft> = listed.unwrap_or_default().into_iter().collect();
+    if let Some(folder) = &attachments {
+        sweep(folder, &kept, may);
+    }
+    Store {
+        kept,
         file: KeptFile::new(path),
         attachments,
         held: HashSet::new(),
-    });
+    }
 }
 
-/// Where to write the drafts, and their JSON, if a write is due, which then no longer is.
-fn due(cx: &mut App) -> Option<(PathBuf, Vec<u8>)> {
-    let drafts = cx.global_mut::<Drafts>();
-    let path = drafts.file.take_due()?;
-    let listed: Vec<(&DraftOf, &Draft)> = drafts.kept.iter().collect();
+/// Keeps the drafts of the member `key`'s chats from now on: none until those it kept are read,
+/// which then join what's written meanwhile.
+pub(super) fn follow_member(key: DeviceId, cx: &mut App) {
+    let host = HostId::Member(key);
+    let drafts = cx.global::<Drafts>();
+    if drafts.by_host.contains_key(&host) {
+        return;
+    }
+    let folder = (drafts.data.as_ref())
+        .map(|data| data.join(HOSTS).join(key.to_string()).join(FOLDER));
+    let store = Store {
+        file: KeptFile::new(folder.as_ref().map(|folder| folder.join(FILE))),
+        attachments: folder.as_ref().map(|folder| folder.join(FILES)),
+        ..Store::default()
+    };
+    keep(host, store, cx);
+    let Some(folder) = folder else {
+        return;
+    };
+    let read = blocking::spawn(cx.background_executor(), move |may| open(Some(&folder), may));
+    cx.spawn(async move |cx| {
+        let read = read.await;
+        cx.update(|cx| {
+            if let Some(store) = cx.global_mut::<Drafts>().by_host.get_mut(&host) {
+                for (of, draft) in read.kept {
+                    store.kept.entry(of).or_insert(draft);
+                }
+            }
+        });
+    })
+    .detach();
+}
+
+/// Removes every file of `folder` that none of `kept` attaches.
+fn sweep(folder: &Path, kept: &HashMap<DraftOf, Draft>, _may: Blocking<'_>) {
+    let Ok(listed) = fs::read_dir(folder) else {
+        return;
+    };
+    let named: HashSet<&str> = (kept.values())
+        .flat_map(|draft| &draft.attachments)
+        .map(|attachment| attachment.file.as_str())
+        .collect();
+    for entry in listed.flatten() {
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|name| named.contains(name)) {
+            continue;
+        }
+        if let Err(error) = fs::remove_file(entry.path()) {
+            log::warn!("a file no draft attaches, {}: {error}", entry.path().display());
+        }
+    }
+}
+
+/// Where to write `host`'s drafts, and their JSON, if a write is due, which then no longer is.
+fn due(host: HostId, cx: &mut App) -> Option<(PathBuf, Vec<u8>)> {
+    let store = cx.global_mut::<Drafts>().by_host.get_mut(&host)?;
+    let path = store.file.take_due()?;
+    let listed: Vec<(&DraftOf, &Draft)> = store.kept.iter().collect();
     Some((path, kept_file::encode(&listed)?))
 }
 
-/// Where what's attached to a message being written is kept.
-pub(super) fn attachments_folder(cx: &App) -> Option<PathBuf> {
-    cx.global::<Drafts>().attachments.clone()
+fn store<'a>(host: &HostId, cx: &'a App) -> Option<&'a Store> {
+    cx.global::<Drafts>().by_host.get(host)
+}
+
+fn store_mut<'a>(host: &HostId, cx: &'a mut App) -> Option<&'a mut Store> {
+    cx.global_mut::<Drafts>().by_host.get_mut(host)
+}
+
+/// Where what's attached to a message being written to `host` is kept.
+pub(super) fn attachments_folder(host: &HostId, cx: &App) -> Option<PathBuf> {
+    store(host, cx)?.attachments.clone()
 }
 
 /// What `of`'s draft attaches.
-pub(super) fn attachments_of<'a>(of: &DraftOf, cx: &'a App) -> &'a [Attachment] {
-    cx.global::<Drafts>()
-        .kept
-        .get(of)
+pub(super) fn attachments_of<'a>((host, of): &Drafted, cx: &'a App) -> &'a [Attachment] {
+    (store(host, cx).and_then(|store| store.kept.get(of)))
         .map_or(&[], |draft| &draft.attachments)
 }
 
 /// Takes up `of`'s draft to write to, and says what's in it; `None` if another composer has it.
-pub(super) fn take_up(of: &DraftOf, cx: &mut App) -> Option<Draft> {
-    let drafts = cx.global_mut::<Drafts>();
-    drafts
-        .held
+pub(super) fn take_up((host, of): &Drafted, cx: &mut App) -> Option<Draft> {
+    let store = store_mut(host, cx)?;
+    (store.held)
         .insert(of.clone())
-        .then(|| drafts.kept.get(of).cloned().unwrap_or_default())
+        .then(|| store.kept.get(of).cloned().unwrap_or_default())
 }
 
 /// Stops writing to `of`'s draft, which stays as it is.
-pub(super) fn put_down(of: &DraftOf, cx: &mut App) {
-    cx.global_mut::<Drafts>().held.remove(of);
+pub(super) fn put_down((host, of): &Drafted, cx: &mut App) {
+    if let Some(store) = store_mut(host, cx) {
+        store.held.remove(of);
+    }
 }
 
 /// Stops writing to `of`'s draft, which is no more, what it attaches having gone elsewhere.
-pub(super) fn give_up(of: &DraftOf, cx: &mut App) {
+pub(super) fn give_up(of: &Drafted, cx: &mut App) {
     write(of, Draft::default(), cx);
     put_down(of, cx);
 }
 
 /// `of`'s draft is now `draft`, if it's still up.
-pub(super) fn write(of: &DraftOf, draft: Draft, cx: &mut App) {
-    let drafts = cx.global_mut::<Drafts>();
-    if !drafts.held.contains(of) {
+pub(super) fn write((host, of): &Drafted, draft: Draft, cx: &mut App) {
+    let Some(store) = store_mut(host, cx).filter(|store| store.held.contains(of)) else {
         return;
-    }
+    };
     let changed = if draft.text.is_empty() && draft.attachments.is_empty() {
-        drafts.kept.remove(of).is_some()
-    } else if drafts.kept.get(of) == Some(&draft) {
+        store.kept.remove(of).is_some()
+    } else if store.kept.get(of) == Some(&draft) {
         false
     } else {
-        drafts.kept.insert(of.clone(), draft);
+        store.kept.insert(of.clone(), draft);
         true
     };
     if changed {
-        save(cx);
+        save(*host, cx);
     }
 }
 
-/// A deleted thread takes its draft with it, and the files only that names.
-pub(super) fn thread_removed(id: &ThreadId, cx: &mut App) {
+/// `host`'s deleted thread takes its draft with it, and the files only that names.
+pub(super) fn thread_removed(host: HostId, id: &ThreadId, cx: &mut App) {
     let of = DraftOf::Thread(id.clone());
-    let drafts = cx.global_mut::<Drafts>();
-    drafts.held.remove(&of);
-    let Some(draft) = drafts.kept.remove(&of) else {
+    let Some(store) = store_mut(&host, cx) else {
         return;
     };
-    attachments::forget(drafts.attachments.clone(), draft.attachments, cx);
-    save(cx);
+    store.held.remove(&of);
+    let Some(draft) = store.kept.remove(&of) else {
+        return;
+    };
+    let folder = store.attachments.clone();
+    attachments::forget(folder, draft.attachments, cx);
+    save(host, cx);
 }
 
-fn save(cx: &mut App) {
-    if cx.global_mut::<Drafts>().file.changed() {
-        kept_file::write_later(cx, SAVE_DELAY, due);
+fn save(host: HostId, cx: &mut App) {
+    if store_mut(&host, cx).is_some_and(|store| store.file.changed()) {
+        kept_file::write_later(cx, SAVE_DELAY, move |cx| due(host, cx));
     }
 }
 
-/// What `of`'s draft holds now.
 #[cfg(test)]
-pub(super) fn kept(of: &DraftOf, cx: &App) -> Option<Draft> {
-    cx.global::<Drafts>().kept.get(of).cloned()
+pub(super) fn kept((host, of): &Drafted, cx: &App) -> Option<Draft> {
+    store(host, cx)?.kept.get(of).cloned()
 }
 
-/// From now on they're kept at `path`, as if the app had just started.
+/// From now on they're kept at `path`, as if the app had just started, with what they attach
+/// where it was.
 #[cfg(test)]
-pub(super) fn open_at(path: &std::path::Path, cx: &mut App) {
-    crate::blocking::in_test(|may| open(Some(path.to_owned()), None, may, cx));
+pub(super) fn open_at(path: &Path, cx: &mut App) {
+    let attachments = attachments_folder(&HostId::This, cx);
+    let opened = blocking::in_test(|may| {
+        let listed: Option<Vec<(DraftOf, Draft)>> = kept_file::read(path, may);
+        let kept: HashMap<DraftOf, Draft> = listed.unwrap_or_default().into_iter().collect();
+        if let Some(folder) = &attachments {
+            sweep(folder, &kept, may);
+        }
+        Store {
+            kept,
+            file: KeptFile::new(Some(path.to_owned())),
+            attachments,
+            held: HashSet::new(),
+        }
+    });
+    keep(HostId::This, opened, cx);
 }
 
 /// From now on what they attach is kept in `folder`.
 #[cfg(test)]
-pub(super) fn attach_into(folder: &std::path::Path, cx: &mut App) {
-    cx.global_mut::<Drafts>().attachments = Some(folder.to_owned());
+pub(super) fn attach_into(folder: &Path, cx: &mut App) {
+    if let Some(store) = store_mut(&HostId::This, cx) {
+        store.attachments = Some(folder.to_owned());
+    }
 }

@@ -7,7 +7,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 use super::{Kind, kind, launch, shell};
 use crate::launcher::chat_in::{ChatIn, places};
-use crate::providers::{self, KnownProvider};
+use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::test_support::{cli_said, drawn, init_settings, press, pressed, said, two_agents};
 
@@ -72,10 +72,10 @@ fn an_agent_without_a_chat_view_opens_its_chats_in_its_own_cli_alone(cx: &mut Te
     cx.update(|cx| {
         init_settings(cx);
         let opencode = said(KnownProvider::Opencode, Some(cli_said("/opt/homebrew/bin/opencode")));
-        providers::statuses_heard(vec![said(KnownProvider::Claude, None), opencode], cx);
+        let statuses = [said(KnownProvider::Claude, None), opencode];
         let claude = ChatIn { provider: KnownProvider::Claude, runs_in: Harness::Koyo };
         let opencode = ChatIn { provider: KnownProvider::Opencode, runs_in: Harness::Cli };
-        assert_eq!(places(cx), [claude, opencode]);
+        assert_eq!(places(&statuses, cx), [claude, opencode]);
         assert_eq!(opencode.label(), "OpenCode · CLI");
     });
 }

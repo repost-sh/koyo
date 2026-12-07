@@ -1,17 +1,20 @@
 //! The chats (`docs/chat.md` 5.2). The agent host keeps them; the app knows what it was told:
 //! every thread's summary, and the rows of the ones a tab shows. One loop takes in what the host
-//! says, once a frame however fast it comes, and connects again when the connection ends.
+//! says, once a frame however fast it comes, and connects again when the connection ends. The
+//! host is this machine's, which the app starts, replaces and stops, or another's, which it only
+//! connects to (`docs/remote.md` 6.8).
 
 mod activity;
 mod asks;
 mod attachments;
 mod catalog;
 pub(crate) mod chosen;
-mod cli;
 mod composer;
 mod connection;
 mod drafts;
 mod host;
+mod host_files;
+mod machine;
 mod marks;
 mod message;
 mod notify;
@@ -19,6 +22,7 @@ mod output;
 mod queued;
 mod rewind;
 mod rows;
+mod settle;
 mod sign;
 mod spinner;
 mod status;
@@ -35,27 +39,31 @@ mod work;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, SharedString, Subscription, Task,
     WeakEntity,
 };
 use koyo_agent::agent_client::{AgentClient, Notice};
-use koyo_agent::client::{self, ClientError};
+use koyo_agent::client::{ClientError, Mark};
 use koyo_agent::protocol::cli::{CliChatSummary, ForgetParams};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::{CliChatId, RequestId, RunId, ThreadId};
 use koyo_agent::protocol::methods::{
-    Catalog, CliForget, Delivery, Empty, HistoryParams, Method, OpenParams, ProviderStatus, RequestsRespond,
-    RespondParams, Rows, SendParams, Sent, StopParams, TabParams, ThreadParams, ThreadsClose,
-    ThreadsHistory, ThreadsOpen, ThreadsTab, ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
+    Catalog, CliForget, Delivery, Empty, HistoryParams, Machine, Method, OpenParams, Preferences,
+    ProviderStatus, RequestsRespond, RespondParams, Rows, SendParams, Sent, StopParams,
+    ThreadParams, ThreadsClose, ThreadsHistory, ThreadsOpen, ThreadsUpdate, TurnsSend, TurnsStop,
+    UpdateParams,
 };
 use koyo_agent::protocol::model::{Prompt, Status, Thread, ThreadSummary};
 use koyo_agent::protocol::requests::Response;
 
-use crate::settings;
-use host::{agent_client, follow};
+use settle::Settling;
+
+use koyo_gateway_control::Service;
+
+use crate::hosts::{self, Backoff, Heard};
+use crate::place::HostId;
 use status::Shown;
 use thread::{ChatThread, ThreadEvent};
 
@@ -64,17 +72,15 @@ pub use composer::{
     ImplementPlan, OpenModelMenu, RecallPrompt, SkipQuestion, StopTurn, TogglePlan,
 };
 pub use activity::Activity;
-pub use cli::main as cli_chat_main;
 #[cfg(test)]
 pub use activity::Attention;
 pub use sign::Sign;
 pub use spinner::spinner;
 pub use subagent_bar::OpenParent;
+pub(crate) use host::own_host;
 pub use tabs::{ChatTabs, heard_at_window};
 pub use view::details::ToggleDetails;
 
-/// How long after a connection ends it's made again, and the first wait after that fails.
-const FIRST_WAIT: Duration = Duration::from_secs(1);
 /// How many older runs come at a time.
 const HISTORY_PAGE: usize = 30;
 
@@ -112,6 +118,9 @@ pub enum ChatsEvent {
 }
 
 pub struct Chats {
+    /// The host they're of, as the hosts registry knows it (`crate::hosts`).
+    on: HostId,
+    /// The host's client; none where the app has none to reach, as the connection says why.
     client: Option<Arc<AgentClient>>,
     summaries: HashMap<ThreadId, ThreadSummary>,
     /// What each chat that runs in its provider's own CLI last said of itself, by the chat's
@@ -126,14 +135,19 @@ pub struct Chats {
     /// The latest status reported by the host for every registered provider.
     providers: Entity<Vec<ProviderStatus>>,
     connection: Connection,
-    /// The threads that had tabs when the app last ran and have none yet, from the host's first
-    /// list in this run: `None` until it comes. Later lists and summaries bring none back, so a
-    /// chat just made, whose summary may come before the answer that names it, isn't one.
-    to_restore: Option<Vec<ThreadId>>,
+    /// The requests of this client that change which chats have tabs, by their marks, until
+    /// each settles (`settle.rs`).
+    settling: HashMap<Mark, Settling>,
     /// The attempt to reach the host under way, if any.
     connecting: Option<Task<()>>,
-    /// Koyo's settings as the client last kept them, which every connection tells the host first.
-    told_config: Option<koyo_agent::protocol::methods::Config>,
+    /// The person's preferences as the client last kept them, which every connection tells the
+    /// host first.
+    told_preferences: Option<Preferences>,
+    /// This machine's settings as last written for its own host (`machine.rs`).
+    written_machine: Option<Machine>,
+    /// Where what the host's messages attach is read into, to be drawn and opened
+    /// (`host_files.rs`); none in tests, which read none of a person's.
+    read_files_into: Option<PathBuf>,
     _settings: Subscription,
     _accounts: Option<Subscription>,
     /// The loop over what the host says.
@@ -147,6 +161,7 @@ pub fn init(cx: &mut App, may: crate::blocking::Blocking<'_>) {
     asks::bind_keys(cx);
     composer::bind_keys(cx);
     drafts::init(cx, may);
+    host::init(cx, may);
     queued::bind_keys(cx);
     subagent_bar::bind_keys(cx);
     view::details::bind_keys(cx);
@@ -154,54 +169,6 @@ pub fn init(cx: &mut App, may: crate::blocking::Blocking<'_>) {
 }
 
 impl Chats {
-    /// The chats of the host in the app's data folder. A person who has chats has their host
-    /// started now, to bring their tabs back; anyone else's starts with their first chat tab.
-    pub fn new(cx: &mut Context<Self>) -> Self {
-        let client = agent_client();
-        let connection = match client {
-            Some(_) => Connection::Idle,
-            None => Connection::Failed("Koyo's agent host isn't installed.".into()),
-        };
-        let _following = client.as_ref().map(|client| follow(client, cx));
-        let _accounts = crate::accounts::try_accounts(cx).map(|entity| {
-            cx.subscribe(
-                &entity,
-                |this, _, _: &crate::accounts::AntigravityProfileChanged, cx| this.tell_config(cx),
-            )
-        });
-        let mut chats = Chats {
-            client,
-            summaries: HashMap::new(),
-            cli: HashMap::new(),
-            checkouts: HashMap::new(),
-            threads: HashMap::new(),
-            catalogs: HashMap::new(),
-            providers: cx.new(|_| Vec::new()),
-            connection,
-            to_restore: None,
-            connecting: None,
-            told_config: None,
-            _settings: settings::on_change(cx, Self::tell_config),
-            _accounts,
-            _following,
-        };
-        chats.tell_config(cx);
-        if settings::data_dir().is_some_and(|data| client::has_store(&client::host_dir(&data))) {
-            chats.connect(cx);
-        }
-        chats
-    }
-
-    /// Talks to `client`'s host from now on: tests have a stand-in host answer.
-    #[cfg(test)]
-    pub(crate) fn use_client(&mut self, client: Arc<AgentClient>, cx: &mut Context<Self>) {
-        self._following = Some(follow(&client, cx));
-        self.client = Some(client);
-        self.connection = Connection::Idle;
-        self.told_config = None;
-        self.tell_config(cx);
-    }
-
     /// Whether the host is being reached: it has the app's settings once it is, and not yet.
     pub(crate) fn reaching(&self) -> bool {
         self.connection == Connection::Connecting
@@ -209,6 +176,11 @@ impl Chats {
 
     pub fn connection(&self) -> &Connection {
         &self.connection
+    }
+
+    /// The host they're of.
+    pub fn host(&self) -> HostId {
+        self.on
     }
 
     /// The app's client of the agent host, when it has one.
@@ -249,18 +221,6 @@ impl Chats {
         (known || self.connection == Connection::Connected).then_some(known)
     }
 
-    /// The threads to bring back as tabs, once the host has listed them.
-    pub fn to_restore(&self) -> &[ThreadId] {
-        self.to_restore.as_deref().unwrap_or_default()
-    }
-
-    /// Thread `id` has its tab back.
-    pub fn restored(&mut self, id: &ThreadId) {
-        if let Some(waiting) = &mut self.to_restore {
-            waiting.retain(|other| other != id);
-        }
-    }
-
     /// The open thread `id`, opened now if it isn't. It stays open as long as it's held.
     pub fn thread(&mut self, id: &ThreadId, cx: &mut Context<Self>) -> Entity<ChatThread> {
         if let Some(thread) = self.threads.get(id).and_then(WeakEntity::upgrade) {
@@ -293,7 +253,7 @@ impl Chats {
 
     /// Asks the host to open `thread`, from what it holds, its snapshot taken in once it comes.
     fn open(&self, thread: Entity<ChatThread>, cx: &mut Context<Self>) {
-        let Some(client) = &self.client else {
+        let Some(client) = self.client() else {
             return;
         };
         let opened = thread.update(cx, |thread, _| {
@@ -314,19 +274,6 @@ impl Chats {
         if self.threads.contains_key(id) || self.summaries.contains_key(id) {
             self.set_tab_open(id, false, cx);
         }
-    }
-
-    /// Tells the host whether a tab shows thread `id` (`threads.tab`).
-    fn set_tab_open(&self, id: &ThreadId, open: bool, cx: &mut Context<Self>) {
-        let params = TabParams {
-            thread_id: id.clone(),
-            open,
-        };
-        logged(
-            self.ordered::<ThreadsTab>(params),
-            "noting a chat's tab",
-            cx,
-        );
     }
 
     /// Sends `prompt` to thread `id`, to go as `delivery` says.
@@ -387,7 +334,7 @@ impl Chats {
         runs: u32,
         cx: &App,
     ) -> Task<Result<Rows, ClientError>> {
-        let Some(client) = self.client.clone() else {
+        let Some(client) = self.client() else {
             return Task::ready(Err(ClientError::Closed));
         };
         let params = HistoryParams {
@@ -419,10 +366,18 @@ impl Chats {
         let mut touched: HashMap<ThreadId, Vec<ThreadEvent>> = HashMap::new();
         let mut ended = false;
         let mut shown = false;
+        let mut settled = Vec::new();
         for notice in notices {
-            let Notice::Event(event) = notice else {
-                ended = true;
-                continue;
+            let event = match notice {
+                Notice::Event(event) => event,
+                Notice::Answered(mark) => {
+                    settled.push(mark);
+                    continue;
+                }
+                Notice::Disconnected => {
+                    ended = true;
+                    continue;
+                }
             };
             match *event {
                 Event::ThreadChanged(changed) => {
@@ -453,7 +408,7 @@ impl Chats {
                     self.summaries.remove(&removed.thread_id);
                     shown = true;
                     self.threads.remove(&removed.thread_id);
-                    drafts::thread_removed(&removed.thread_id, cx);
+                    drafts::thread_removed(self.on, &removed.thread_id, cx);
                     cx.emit(ChatsEvent::Removed(removed.thread_id));
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
@@ -473,9 +428,12 @@ impl Chats {
         if shown {
             self.summaries_changed(cx);
         }
+        self.heard_settled(settled, cx);
         if ended {
             self.cli.clear();
-            self.reach(FIRST_WAIT, cx);
+            self.settling.clear();
+            hosts::heard(cx, &self.on, Service::Chats, Heard::Ended);
+            self.reach(Backoff::FIRST, cx);
         }
     }
 }

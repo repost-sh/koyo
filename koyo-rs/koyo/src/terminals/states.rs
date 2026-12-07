@@ -1,6 +1,8 @@
 //! What the daemon says of every terminal, kept from its list and its events: the status
 //! the tabs' dots and the sidebar's counts show, and who holds each terminal, which the
-//! terminal tab's controller chip shows (`docs/terminals.md` 7.4, 9).
+//! terminal tab's controller chip shows (`docs/terminals.md` 7.4, 9). Whether it's caught up:
+//! a list the daemon gave on the connection that's open now, with every event since, from which
+//! alone the window may decide a terminal is gone (`docs/remote.md` 6.3).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -81,6 +83,8 @@ pub enum Change {
 pub struct States {
     by_handle: HashMap<Handle, State>,
     pub takeover: Option<Takeover>,
+    /// Started over from a list on the connection open now, which hasn't ended since.
+    caught_up: bool,
 }
 
 impl States {
@@ -94,11 +98,25 @@ impl States {
             .insert(record.handle.clone(), State::of(record));
     }
 
-    /// Starts over from the daemon's list.
+    /// Starts over from the daemon's list, given on the connection open now: caught up.
     pub fn reset(&mut self, records: impl IntoIterator<Item = TerminalRecord>) {
         self.by_handle = (records.into_iter())
             .map(|record| (record.handle.clone(), State::of(&record)))
             .collect();
+        self.caught_up = true;
+    }
+
+    /// The connection the list was given on ended: what's kept may have missed events until
+    /// the next list.
+    pub fn fell_behind(&mut self) {
+        self.caught_up = false;
+    }
+
+    /// Whether these are the daemon's terminals as they are now: a list given on the open
+    /// connection, and every event since. Only then may a terminal not among them be taken
+    /// as gone.
+    pub fn caught_up(&self) -> bool {
+        self.caught_up
     }
 
     /// Takes in what the daemon said: what it changed of what the window shows.
@@ -161,6 +179,11 @@ impl States {
         }
     }
 
+    /// Whether any of the terminals runs, or ran, the chat `chat` in its provider's own CLI.
+    pub fn has_chat(&self, chat: &str) -> bool {
+        (self.by_handle.values()).any(|state| state.chat.as_ref().is_some_and(|it| it.id == chat))
+    }
+
     /// The takeover notice for `handle`, while it's up.
     pub fn takeover(&self, handle: &Handle) -> Option<&Takeover> {
         (self.takeover.as_ref())
@@ -218,7 +241,7 @@ pub fn most_urgent(statuses: impl IntoIterator<Item = Status>) -> Option<Status>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::status_event;
+    use crate::test_support::{status_event, terminal_record};
 
     #[test]
     fn a_tab_shows_what_needs_the_person_before_what_runs() {
@@ -227,6 +250,22 @@ mod tests {
         assert_eq!(most_urgent([Exited, Idle]), Some(Idle));
         assert_eq!(most_urgent([Exited, Running]), Some(Running));
         assert_eq!(most_urgent([]), None);
+    }
+
+    #[test]
+    fn the_states_are_caught_up_from_a_list_until_its_connection_ends() {
+        let mut states = States::default();
+        assert!(!states.caught_up(), "nothing listed yet");
+        let record = terminal_record("zsh", "/w", Status::Idle, "prompt");
+        states.upsert(&record);
+        assert!(!states.caught_up(), "a view's word isn't the list");
+        states.reset([record.clone()]);
+        assert!(states.caught_up());
+        states.fell_behind();
+        assert!(!states.caught_up(), "the connection ended");
+        assert!(states.get(&record.handle).is_some(), "what was heard is kept");
+        states.reset(Vec::new());
+        assert!(states.caught_up());
     }
 
     #[test]
@@ -242,7 +281,7 @@ mod tests {
     #[test]
     fn a_status_said_again_changes_nothing_and_waiting_changes_the_counts() {
         let mut states = States::default();
-        states.reset([crate::test_support::terminal_record(
+        states.reset([terminal_record(
             "zsh",
             "/w/feat",
             Status::Idle,

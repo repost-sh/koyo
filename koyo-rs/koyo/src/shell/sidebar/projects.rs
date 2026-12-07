@@ -1,7 +1,8 @@
 //! The sidebar, on a card of its own (`docs/layout.md`): the projects of the space shown as rows,
 //! each with its branches' rows under it, scrolling between the sidebar's top and its foot, which
 //! stays: the Claude accounts' button, the spaces' marks and the + (`foot.rs`). A space with no
-//! project shows the row that adds one. Two fingers across the sidebar swipe between the spaces,
+//! project shows the row that adds one, and so does each host's section with none of the space's,
+//! for that host. Two fingers across the sidebar swipe between the spaces,
 //! the rows going with the space (`spaces::Swipe`). A project's row folds its branches away under
 //! it and brings them back, and a project or a branch dragged by its row goes to another place
 //! among its own (`shell/reorder.rs`), the order kept for the next launch. With **Tabs** in the
@@ -11,7 +12,6 @@
 //! Sidebar). Right-clicked where nothing in it has a menu of its own, it opens the sidebar's
 //! (`layout_menus::sidebar_menu`).
 
-use std::path::Path;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -24,14 +24,18 @@ use gpui_kit::{
 
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
-use super::{Look, ROUNDED, noted, pill, shown_on_hover, tab_rows};
+use super::{Look, ROUNDED, pill, shown_on_hover, tab_rows};
+use crate::shell::noted;
 use crate::model::{BranchUnit, Front, Project};
+use crate::place::{HostId, WorktreeId};
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
+use crate::shell::spaces::HostSection;
 use crate::shell::update_prompt;
+use crate::theme::Palette;
 use crate::shell::{
     List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
-    on_move, project_error, row_shape, sidebar_menu, with_menu,
+    on_move, project_error, row_shape, section_label, sidebar_menu, with_menu,
 };
 
 /// What every project's rows are drawn by, read once for them all as the sidebar is: its shades,
@@ -54,12 +58,10 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         tabs,
         shown: front.and_then(Front::checkout),
     };
-    let projects = shell.space_projects(cx);
-    let rows = if projects.is_empty() {
-        add_project_row("sidebar-add-project", look.p).into_any_element()
-    } else {
-        project_list(shell, projects, shared, window, cx).into_any_element()
-    };
+    let sections = (shell.host_sections(cx).into_iter().enumerate())
+        .map(|section| host_section(shell, section, shared, window, cx))
+        .collect::<Vec<_>>();
+    let rows = div().flex().flex_col().children(sections);
     let rows = (shell.carry(div(), cx))
         .flex_shrink_0()
         .flex()
@@ -98,11 +100,50 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         .child(super::foot::bar(shell, window, cx))
 }
 
-/// The space's `projects`, by their place in the workspace, each a row and its branches', dragged
-/// by its row to another place among them: the order's saved.
+/// A host's part of the sidebar, the `place`th: its heading, once the sidebar heads them, with how
+/// it stands beside its name (`docs/remote.md` 10.5), and the space's projects on it, or with none
+/// the row that adds one there, as a space with none shows it (`docs/sidebar.md` 3).
+fn host_section(
+    shell: &Shell,
+    (place, section): (usize, HostSection),
+    shared: Shared,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> AnyElement {
+    let p = shared.look.p;
+    let adding = adding_row(place, &section, p);
+    let heading = section.heading.map(|(name, state)| {
+        let selector = format!("sidebar-host-{name}");
+        (section_label(p).debug_selector(move || selector))
+            .child(div().text_color(p.text).child(name))
+            .children(state.map(|state| div().child(state)))
+    });
+    let rows = if section.projects.is_empty() {
+        adding.into_any_element()
+    } else {
+        let list = project_list(shell, (section.host, section.projects), shared, window, cx);
+        list.into_any_element()
+    };
+    div().flex().flex_col().children(heading).child(rows).into_any_element()
+}
+
+/// The row that adds a project on `section`'s host, the `place`th section: named for the checks
+/// after the host on a member, and as the sidebar's one row was on this machine.
+fn adding_row(place: usize, section: &HostSection, p: Palette) -> impl IntoElement + use<> {
+    let selector = match (&section.host, &section.heading) {
+        (HostId::Member(_), Some((name, _))) => format!("sidebar-add-project-{name}"),
+        _ => "sidebar-add-project".to_owned(),
+    };
+    let row = add_project_row(("sidebar-add-project", place), section.host, section.adding, p);
+    let named = selector.clone();
+    noted(row.debug_selector(move || selector), move || named)
+}
+
+/// The space's `projects` on `host`, by their place in the workspace, each a row and its
+/// branches', dragged by its row to another place among them, its host's: the order's saved.
 fn project_list(
     shell: &Shell,
-    projects: Vec<usize>,
+    (host, projects): (HostId, Vec<usize>),
     shared: Shared,
     window: &mut Window,
     cx: &mut Context<Shell>,
@@ -110,7 +151,7 @@ fn project_list(
     let groups = (projects.iter().enumerate())
         .map(|(place, &project_index)| {
             let project = &shell.workspace.projects[project_index];
-            let key = key_of(&project.path);
+            let key = key_of(&project.id);
             let at = (place, key, project_index);
             (key, project_group(shell, at, project, shared, window, cx).into_any_element())
         })
@@ -118,7 +159,7 @@ fn project_list(
     let on_drop = on_move(cx, move |this, from, to, cx| {
         this.move_project_among(&projects, from, to, cx);
     });
-    let list = (List::Projects, Axis::Vertical, false);
+    let list = (List::Projects(host), Axis::Vertical, false);
     Reorder::rows(list, groups, shell.row_hand.clone(), px(tab_rows::GAP), on_drop)
 }
 
@@ -134,8 +175,8 @@ fn project_group(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let folded = settings::get(cx).is_folded(&project.path);
-    let path = Rc::<Path>::from(project.path.as_path());
+    let folded = settings::get(cx).is_folded(&project.id);
+    let id = Rc::new(project.id.clone());
     let selected = (shell.workspace.active_project() == Some(project_index))
         .then_some(project.active_branch);
     let prefix = shell.own_prefix(project_index, cx).map(str::to_owned);
@@ -156,7 +197,7 @@ fn project_group(
         .flex()
         .flex_col()
         .gap_px()
-        .child(project_row(shell, at, (project, &path, folded), shared.look, cx))
+        .child(project_row(shell, at, (project, &id, folded), shared.look, cx))
         .when_some(project.error.clone(), |group, error| {
             group.child(project_error(error, shared.look.p))
         })
@@ -166,40 +207,41 @@ fn project_group(
         })
 }
 
-/// A project's row: its name, and under the pointer its New worktree button, its branches under
-/// it unless they're `folded` away. Clicked, it folds them
+/// A project's row: its name, and under the pointer its New worktree button, on this machine,
+/// where its git is, its branches under it unless they're `folded` away. Clicked, it folds them
 /// away or brings them back, kept for the next launch. Folded, it says at its end what goes on in
 /// the project, as a branch's row does (`docs/activity.md`); the New worktree button takes that
-/// place under the pointer. It's the `place`th listed, known by `key`, its folder `path`.
+/// place under the pointer. It's the `place`th listed, known by `key`, its main checkout `id`.
 fn project_row(
     shell: &Shell,
     (place, key, project_index): (usize, u64, usize),
-    (project, path, folded): (&Project, &Rc<Path>, bool),
+    (project, id, folded): (&Project, &Rc<WorktreeId>, bool),
     look: Look,
     cx: &mut Context<Shell>,
 ) -> impl IntoElement + use<> {
     let mark = folded.then(|| {
-        let place = || format!("sidebar-project-{}", project.path.display());
+        let place = || format!("sidebar-project-{}", project.id.path.display());
         sign(shell.project_activity(project, cx), place, look, cx)
     });
     let mark = (mark.flatten()).map(|mark| {
         let name = move || format!("sidebar-project-mark-{project_index}");
         at_end(mark.in_column().debug_selector(name), "sidebar-project")
     });
-    let new = Rc::clone(path);
-    let new_worktree = icon_button(
-        ("sidebar-new-worktree", project_index),
-        IconName::GitBranchPlus,
-        "New worktree",
-        cx,
-    )
-    .small()
-    .debug_selector(move || format!("sidebar-new-worktree-{project_index}"))
-    .on_click(move |_, window, cx| {
-        cx.stop_propagation();
-        window.dispatch_action(Box::new(NewWorktreeIn(new.to_path_buf())), cx);
+    let new_worktree = Some(project.id.clone()).map(|new| {
+        icon_button(
+            ("sidebar-new-worktree", project_index),
+            IconName::GitBranchPlus,
+            "New worktree",
+            cx,
+        )
+        .small()
+        .debug_selector(move || format!("sidebar-new-worktree-{project_index}"))
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(NewWorktreeIn(new.clone())), cx);
+        })
     });
-    let (toggled, menu) = (Rc::clone(path), Rc::clone(path));
+    let (toggled, menu) = (Rc::clone(id), Rc::clone(id));
     let row = (look.lit(sidebar_row(("sidebar-project", project_index)), false))
         .debug_selector(move || format!("sidebar-project-{project_index}"))
         .group("sidebar-project")
@@ -215,10 +257,11 @@ fn project_row(
         .pr(px(ROW_END))
         .child(
             end_place()
-                .child(shown_on_hover(div(), "sidebar-project").child(new_worktree))
+                .child(shown_on_hover(div(), "sidebar-project").children(new_worktree))
                 .children(mark),
         );
-    let row = shell.row_hand.lift(row, (List::Projects, key, place), Axis::Vertical);
+    let list = List::Projects(project.id.host);
+    let row = shell.row_hand.lift(row, (list, key, place), Axis::Vertical);
     let row = with_menu(row, move |_, cx| project_menu(&menu, cx));
     noted(row, move || format!("sidebar-project-{project_index}"))
 }
@@ -266,30 +309,34 @@ fn branch_row(
     let (look, tabs) = (shared.look, shared.tabs);
     let p = look.p;
     let root = branch.worktree.path.as_path();
-    let (activity, waiting) = shell.checkout_status(root, listed, cx);
+    let (activity, waiting) = shell.checkout_status(&branch.id(), listed, cx);
     let place = || format!("sidebar-branch-{}", root.display());
     let mark = sign(activity, place, look, cx).map(|mark| {
         let name = move || format!("sidebar-branch-mark-{project_index}-{branch_index}");
         mark.in_column().debug_selector(name)
     });
-    let (menu, is_main) = (Rc::<Path>::from(root), branch.is_main());
-    let weak = cx.weak_entity();
     let id = ("sidebar-branch", project_index * 100 + branch_index);
     let shape = row_shape(id).rounded(px(ROUNDED)).pr(px(ROW_END));
-    let row = with_menu(look.lit(shape, selected && !listed), move |_, cx| {
-        let terminals = weak.read_with(cx, |shell, _| shell.has_terminals(&menu));
-        worktree_menu(&menu, is_main, terminals.unwrap_or(false))
-    })
-    .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
-    .when(!selected, |row| row.text_color(p.muted))
-    .on_click(cx.listener(move |this, _, _, cx| {
-        let unit = this.workspace.unit_mut(project_index, branch_index);
-        let folded = tabs && unit.is_some_and(BranchUnit::toggle_collapsed);
-        if !folded {
-            this.workspace.select_branch(project_index, branch_index);
-        }
-        cx.notify();
-    }));
+    let row = look.lit(shape, selected && !listed);
+    let row = {
+        let (weak, is_main, at) = (cx.weak_entity(), branch.is_main(), branch.id());
+        with_menu(row, move |_, cx| {
+            let terminals = weak.read_with(cx, |shell, _| shell.has_terminals(&at));
+            worktree_menu(&at, is_main, terminals.unwrap_or(false))
+        })
+    };
+    let is_main = branch.is_main();
+    let row = row
+        .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
+        .when(!selected, |row| row.text_color(p.muted))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let unit = this.workspace.unit_mut(project_index, branch_index);
+            let folded = tabs && unit.is_some_and(BranchUnit::toggle_collapsed);
+            if !folded {
+                this.workspace.select_branch(project_index, branch_index);
+            }
+            cx.notify();
+        }));
     let list = (List::Worktrees(project_index), key, branch_index);
     let row = shell.row_hand.lift(row, list, Axis::Vertical);
     row.child(

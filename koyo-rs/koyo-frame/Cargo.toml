@@ -6,5 +6,10 @@ license.workspace = true
 publish.workspace = true
 description = "The frames of Koyo's links to its hosts: a 4-byte little-endian length, then a body each link encodes its own way."
 
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# A JSON value a line, as the control socket and the workspace service carry them (`lines`).
+serde_json = "1"
+
 [lints]
 workspace = true

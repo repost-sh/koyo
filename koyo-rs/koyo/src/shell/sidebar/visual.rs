@@ -27,6 +27,7 @@ use gpui_kit::{Action, point, px};
 
 use crate::browser::profiles::By;
 use crate::model::{Browser, Content, Pane, PaneKind, Tab, Unloaded};
+use crate::place::WorktreeId;
 use crate::settings::{self, Tabs};
 use crate::shell::Shell;
 use crate::shell::ToggleRightPanel;
@@ -148,7 +149,7 @@ fn draw() -> Result<Vec<String>> {
             settings.spaces[0].name = "Work".into();
             let second_space = settings.add_space();
             settings.spaces[second_space].name = "Side projects".into();
-            settings.move_project(&site, second_space);
+            settings.move_project(&WorktreeId::here(&site), second_space);
             settings.add_space();
             settings.space = 0;
         });

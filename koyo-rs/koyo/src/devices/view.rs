@@ -202,6 +202,7 @@ impl DeviceView {
                 super::running_already(&others)
             ),
             yes: "Start Anyway",
+            no: "Cancel",
             tone: crate::modal::Tone::Primary,
         };
         crate::modal::confirm(question, move |cx| link.update(cx, Link::start), window, cx);

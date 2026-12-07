@@ -1,30 +1,15 @@
-//! A connection to the agent host (`docs/chat.md` 4.1, 5.1): one reader thread reads the host's
-//! lines, a reply goes back to the request waiting for it, and events land in a channel whose
-//! end says the connection ended. The host is started on demand when none listens, as the
-//! terminal daemon is (`koyo_daemon`).
+//! This machine's agent host, as its clients reach it (`docs/chat.md` 4.1): its folder and the
+//! files there, the command that starts it, and connecting to it, starting it on demand when
+//! none listens, as the terminal daemon is (`koyo_daemon`), or only when it runs; on top of the
+//! client every device speaks (`koyo_agent_wire::client`), re-exported here whole.
 
-use std::collections::HashMap;
-use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
-use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use koyo_daemon::DaemonDir;
-use parking_lot::Mutex;
-use serde_json::value::RawValue;
+pub use koyo_agent_wire::client::*;
 
-use crate::protocol::events::Event;
-use crate::protocol::methods::{
-    ClientInfo, ClientKind, Empty, Hello, HelloParams, HelloResult, Method, Shutdown,
-};
-use crate::protocol::wire::{self, HOST_VERSION, Inbound, MAX_LINE_BYTES, WireError};
-
-/// How long a request may take before the caller gives up on it.
-pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+use crate::protocol::methods::{Empty, HelloParams, Method, Shutdown};
 
 /// The host's folder, `settings::data_dir()/agents/`, and its files there.
 pub fn host_dir(data_dir: &Path) -> DaemonDir {
@@ -34,6 +19,12 @@ pub fn host_dir(data_dir: &Path) -> DaemonDir {
 /// Whether the host in `dir` has its store, which it makes with the first chat.
 pub fn has_store(dir: &DaemonDir) -> bool {
     dir.root().join("chats.sqlite").is_file()
+}
+
+/// What the machine runs, which the host in `dir` reads as it starts and as it's asked to
+/// (`machine.reload`): only someone on the machine writes it (`docs/remote.md` 6.5).
+pub fn machine_file(dir: &DaemonDir) -> PathBuf {
+    dir.root().join("machine.json")
 }
 
 /// What the host keeps of the environment it's started from (`docs/chat.md` 4.1): nothing of
@@ -51,9 +42,11 @@ const KEPT_ENVIRONMENT: &[&str] = &[
 ];
 
 /// The command that starts the host executable `program` in `dir`, with only the environment
-/// it needs. Starting it adds `--dir` (`koyo_daemon::start`).
-pub fn host_command(program: &Path, dir: &DaemonDir) -> Command {
+/// it needs, for the Koyo whose program is `koyo`: what a chat runs for Koyo's tools and a
+/// chat's CLI runs to report. Starting it adds `--dir` (`koyo_daemon::start`).
+pub fn host_command(program: &Path, koyo: &Path, dir: &DaemonDir) -> Command {
     let mut command = Command::new(program);
+    command.arg("--koyo").arg(koyo);
     command.env_clear().current_dir(dir.root());
     for name in KEPT_ENVIRONMENT {
         if let Some(value) = std::env::var_os(name) {
@@ -63,239 +56,47 @@ pub fn host_command(program: &Path, dir: &DaemonDir) -> Command {
     command
 }
 
-#[derive(Debug)]
-pub enum ClientError {
-    Io(io::Error),
-    /// A request that can't be written, or a result that isn't its method's.
-    Json(serde_json::Error),
-    /// The host refused the request.
-    Host(WireError),
-    /// The connection ended before the answer came.
-    Closed,
-    Timeout,
-    /// A host of another build is in use; only the person can choose to stop it
-    /// (`docs/chat.md` C9).
-    OtherBuild,
+/// Connects to the host in `dir`, starting it with `command` when none listens, and says
+/// `hello`.
+pub fn connect_or_start(
+    dir: &DaemonDir,
+    command: impl FnOnce() -> Command,
+    hello: &HelloParams,
+) -> Result<Connected, ClientError> {
+    Client::over(koyo_daemon::connect_or_start(dir, command)?, hello)
 }
 
-impl std::fmt::Display for ClientError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ClientError::Io(error) => write!(f, "{error}"),
-            ClientError::Json(error) => write!(f, "{error}"),
-            ClientError::Host(error) => f.write_str(&error.message),
-            ClientError::Closed => f.write_str("the agent host closed the connection"),
-            ClientError::Timeout => f.write_str("the agent host didn't answer in time"),
-            ClientError::OtherBuild => f.write_str("the agent host is another build's, in use"),
-        }
-    }
-}
-
-impl std::error::Error for ClientError {}
-
-impl From<io::Error> for ClientError {
-    fn from(error: io::Error) -> Self {
-        ClientError::Io(error)
-    }
-}
-
-impl From<serde_json::Error> for ClientError {
-    fn from(error: serde_json::Error) -> Self {
-        ClientError::Json(error)
-    }
-}
-
-/// A connection that said hello: what the host answered, and the events it sends.
-pub struct Connected {
-    pub client: Client,
-    /// Whom the hello met: a host of another version answers only `shutdown`.
-    pub hello: HelloResult,
-    /// The host's events, in order; disconnected once the connection ends.
-    pub events: Receiver<Event>,
-}
-
-type Reply = Result<Box<RawValue>, WireError>;
-
-/// What the reader thread shares with the client: the requests waiting for their replies.
-#[derive(Default)]
-struct Waiting {
-    replies: Mutex<HashMap<u64, Sender<Reply>>>,
-    closed: AtomicBool,
-}
-
-/// A live connection, usable from any thread. Dropping it ends the connection.
-pub struct Client {
-    writer: Mutex<UnixStream>,
-    next_id: AtomicU64,
-    waiting: Arc<Waiting>,
-}
-
-impl Client {
-    /// Connects to the host in `dir`, starting it with `command` when none listens, and says
-    /// hello as `kind`.
-    pub fn connect_or_start(
-        dir: &DaemonDir,
-        command: impl FnOnce() -> Command,
-        kind: ClientKind,
-    ) -> Result<Connected, ClientError> {
-        Client::over(koyo_daemon::connect_or_start(dir, command)?, kind)
-    }
-
-    /// Says hello as `kind` over `stream`, connected to the host, with the reader thread
-    /// started first, which sends every event to the connection's channel.
-    pub fn over(stream: UnixStream, kind: ClientKind) -> Result<Connected, ClientError> {
-        let reader = stream.try_clone()?;
-        let waiting = Arc::new(Waiting::default());
-        let (tx, events) = crossbeam_channel::unbounded();
-        let for_reader = Arc::clone(&waiting);
-        std::thread::Builder::new()
-            .name("agent-client-read".into())
-            .spawn(move || read_loop(reader, &for_reader, &tx))?;
-        let client = Client {
-            writer: Mutex::new(stream),
-            next_id: AtomicU64::new(1),
-            waiting,
-        };
-        let hello = client.request::<Hello>(&HelloParams {
-            client: ClientInfo { kind },
-            version: HOST_VERSION,
-        })?;
-        Ok(Connected {
-            client,
-            hello,
-            events,
-        })
-    }
-
-    /// Asks the host for `M` and waits for the answer.
-    pub fn request<M: Method>(&self, params: &M::Params) -> Result<M::Result, ClientError> {
-        self.request_within::<M>(params, REQUEST_TIMEOUT)
-    }
-
-    /// Asks the host for `M` and waits `timeout` at most for the answer.
-    pub fn request_within<M: Method>(
-        &self,
-        params: &M::Params,
-        timeout: Duration,
-    ) -> Result<M::Result, ClientError> {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let line = wire::request_line::<M>(id, params)?;
-        if line.len() > MAX_LINE_BYTES {
-            return Err(ClientError::Io(io::Error::other(format!(
-                "a {} request is longer than a line may be",
-                M::NAME
-            ))));
-        }
-        let (tx, rx) = bounded(1);
-        self.waiting.replies.lock().insert(id, tx);
-        let written = self.writer.lock().write_all(line.as_bytes());
-        if let Err(error) = written {
-            self.waiting.replies.lock().remove(&id);
-            self.close();
-            return Err(error.into());
-        }
-        match rx.recv_timeout(timeout) {
-            Ok(Ok(result)) => Ok(serde_json::from_str(result.get())?),
-            Ok(Err(error)) => Err(ClientError::Host(error)),
-            Err(RecvTimeoutError::Timeout) => {
-                self.waiting.replies.lock().remove(&id);
-                Err(ClientError::Timeout)
-            }
-            Err(RecvTimeoutError::Disconnected) => Err(ClientError::Closed),
-        }
-    }
-
-    pub fn close(&self) {
-        self.waiting.closed.store(true, Ordering::Release);
-        let _ = self.writer.lock().shutdown(std::net::Shutdown::Both);
-    }
-
-    /// Whether the connection ended, closed here or by the host.
-    pub fn is_closed(&self) -> bool {
-        self.waiting.closed.load(Ordering::Acquire)
-    }
-}
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-/// Reads the host's lines until the connection ends, then tells whoever waits that no answer
-/// comes; the events channel disconnects as the thread ends with its sender.
-fn read_loop(stream: UnixStream, waiting: &Waiting, events: &Sender<Event>) {
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    let limit = u64::try_from(MAX_LINE_BYTES).map_or(u64::MAX, |limit| limit + 1);
-    loop {
-        line.clear();
-        match (&mut reader).take(limit).read_line(&mut line) {
-            Ok(0) => break,
-            Ok(_) if !line.ends_with('\n') => {
-                if line.len() > MAX_LINE_BYTES {
-                    log::error!("the agent host sent a line longer than the limit");
-                }
-                break;
-            }
-            Ok(_) => {}
-            Err(error) => {
-                log::error!("the agent host's stream is out of step: {error}");
-                break;
-            }
-        }
-        match wire::read(&line) {
-            Ok(Inbound::Reply {
-                id: Some(id),
-                outcome,
-            }) => {
-                if let Some(tx) = waiting.replies.lock().remove(&id) {
-                    let _ = tx.send(outcome);
-                }
-            }
-            Ok(Inbound::Reply { id: None, outcome }) => {
-                log::warn!("the agent host couldn't read a request: {outcome:?}");
-            }
-            Ok(Inbound::Event(event)) => {
-                let _ = events.send(event);
-            }
-            Err(error) => log::warn!("dropping a line the client can't read: {error}"),
-        }
-    }
-    waiting.closed.store(true, Ordering::Release);
-    waiting.replies.lock().clear();
-}
-
-/// Says hello as `kind` to the host in `dir` if one listens there, starting none: `None` when
-/// none does. The hello says whom it met, of whatever version. Blocks like `Client::request`.
+/// Says `hello` to the host in `dir` if one listens there, starting none: `None` when none
+/// does. The hello says whom it met, of whatever protocol. Blocks like `Client::request`.
 pub fn connect_if_running(
     dir: &DaemonDir,
-    kind: ClientKind,
+    hello: &HelloParams,
 ) -> Result<Option<Connected>, ClientError> {
     let Ok(stream) = koyo_daemon::connect(&dir.socket()) else {
         return Ok(None);
     };
-    Client::over(stream, kind).map(Some)
+    Client::over(stream, hello).map(Some)
 }
 
-/// Asks the host in `dir` for `M` if one listens there, starting none: `None` when none does,
-/// as there's then nothing of it to ask about. Blocks like `Client::request`.
+/// Asks the host in `dir`, after `hello`, for `M` if one listens there, starting none: `None`
+/// when none does, as there's then nothing of it to ask about. Blocks like `Client::request`.
 pub fn request_if_running<M: Method>(
     dir: &DaemonDir,
+    hello: &HelloParams,
     params: &M::Params,
 ) -> Result<Option<M::Result>, ClientError> {
-    let Some(connected) = connect_if_running(dir, ClientKind::App)? else {
+    let Some(connected) = connect_if_running(dir, hello)? else {
         return Ok(None);
     };
-    connected.client.request::<M>(params).map(Some)
+    connected.agreed()?.client.request::<M>(params).map(Some)
 }
 
-/// Stops the host in `dir` so another build's can start in its place: asked to shut down,
-/// which a host of any version answers, else signalled, then killed if it doesn't stop
-/// (`koyo_daemon::stop`). Returns once nothing listens in `dir`.
-pub fn stop_host(dir: &DaemonDir) -> Result<(), ClientError> {
+/// Stops the host in `dir` so another build's can start in its place: after `hello`, asked to
+/// shut down, which a host of any protocol answers, else signalled, then killed if it doesn't
+/// stop (`koyo_daemon::stop`). Returns once nothing listens in `dir`.
+pub fn stop_host(dir: &DaemonDir, hello: &HelloParams) -> Result<(), ClientError> {
     let ask = |stream| {
-        Client::over(stream, ClientKind::App).is_ok_and(|connected| {
+        Client::over(stream, hello).is_ok_and(|connected| {
             matches!(
                 connected.client.request::<Shutdown>(&Empty {}),
                 Ok(_) | Err(ClientError::Closed)

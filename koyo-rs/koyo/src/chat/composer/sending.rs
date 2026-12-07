@@ -1,29 +1,28 @@
-//! Sending what's typed and what's attached: the composer clears at once, and the message shows when
-//! the host says so. If it doesn't go it all comes back, with why.
+//! Sending what's typed and what's attached: the composer clears at once, the files go up to the
+//! host (`docs/remote.md` 6.4), and the message shows when the host says so. If it doesn't go it
+//! all comes back, with why; once it has, the draft's copies of its files go.
+
+use std::path::PathBuf;
 
 use gpui_kit::{Context, Window};
 use koyo_agent::client::ClientError;
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
-use koyo_agent::protocol::methods::{CreateParams, Delivery, ThreadsCreate};
-use koyo_agent::protocol::model::{Prompt, Thread};
+use koyo_agent::protocol::methods::Delivery;
+use koyo_agent::protocol::model::{Attachment, Prompt};
 use koyo_agent::protocol::requests::{Decision, Response};
 
 use super::asked::Asked;
 use super::{ChatComposer, ComposerEvent};
-use crate::chat::Chats;
+use crate::blocking;
+use crate::chat::{attachments, host_files};
 use crate::history;
+use crate::place::WorktreeId;
 
-impl Chats {
-    /// Makes a chat as `params` say, reaching the host first so it hears Koyo's settings before
-    /// it opens the chat's session.
-    pub(crate) fn create(
-        &mut self,
-        params: CreateParams,
-        cx: &mut Context<Self>,
-    ) -> impl Future<Output = Result<Thread, ClientError>> + use<> {
-        self.connect(cx);
-        self.ordered::<ThreadsCreate>(params)
-    }
+/// A message on its way: as the host is told it, and the draft's files it attaches, which the
+/// prompt names as the host has them once they've gone up.
+pub(super) struct Sending {
+    pub(super) prompt: Prompt,
+    pub(super) attached: Vec<Attachment>,
 }
 
 /// What's sent of what's typed: all of it, as markdown, but the blank lines and spaces round it.
@@ -50,7 +49,7 @@ impl ChatComposer {
     /// Whether there's something to send, `typed` being what's typed.
     pub(super) fn can_send(&self, typed: &str) -> bool {
         let words = !typed.trim().is_empty();
-        if self.creating {
+        if self.going {
             false
         } else if self.typed_answers() {
             words
@@ -104,44 +103,109 @@ impl ChatComposer {
             }
             _ => {}
         }
-        let attachments = self.take_attached();
-        let message_id = (self.unsent.take())
-            .filter(|failed| failed.text == text && failed.attachments == attachments)
-            .map_or_else(MessageId::fresh, |failed| failed.message_id);
+        let attached = self.take_attached();
         if !text.is_empty() {
-            let place = history::place_of(&self.cwd, cx);
+            let place = history::place_of(&WorktreeId::here(&self.cwd), cx);
             history::used(history::Kind::Prompt, &text, &place, cx);
         }
+        self.settle_effort(cx);
+        let message_id = (self.unsent.take())
+            .filter(|unsent| unsent.prompt.text == text && unsent.attached == attached)
+            .map_or_else(MessageId::fresh, |unsent| unsent.prompt.message_id);
         let prompt = Prompt {
             message_id,
             text,
-            attachments,
+            attachments: Vec::new(),
         };
-        self.settle_effort(cx);
+        if let Some(folder) = self.attachments.clone().filter(|_| !attached.is_empty()) {
+            self.upload(prompt, attached, folder, delivery, window, cx);
+        } else {
+            let sending = Sending {
+                prompt,
+                attached: Vec::new(),
+            };
+            self.deliver(sending, delivery, window, cx);
+        }
+    }
+
+    /// Sends the files of `attached`, kept in the draft's `folder`, up to the host, then `prompt`
+    /// naming them there. The next message waits meanwhile. They go up with every try, as a host
+    /// that started again since the last has let go of what came then.
+    fn upload(
+        &mut self,
+        prompt: Prompt,
+        attached: Vec<Attachment>,
+        folder: PathBuf,
+        delivery: Delivery,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.going = true;
+        let (client, files) = (self.chats.read(cx).client(), attached.clone());
+        let uploaded = blocking::spawn(cx.background_executor(), move |may| {
+            let client = client.ok_or(ClientError::Closed)?;
+            host_files::upload(&client, &folder, &files, may)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let uploaded = uploaded.await;
+            this.update_in(cx, |this, window, cx| {
+                this.going = false;
+                match uploaded {
+                    Ok(attachments) => {
+                        let prompt = Prompt {
+                            attachments,
+                            ..prompt
+                        };
+                        this.deliver(Sending { prompt, attached }, delivery, window, cx);
+                    }
+                    Err(error) => {
+                        this.prompt_not_sent(Sending { prompt, attached }, &error, window, cx);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Tells the chat `sending`, or makes the new chat it's the first message of.
+    fn deliver(
+        &mut self,
+        sending: Sending,
+        delivery: Delivery,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match &self.thread {
             Some(thread) => {
                 let id = thread.read(cx).id().clone();
-                self.send_to(&id, prompt, delivery, window, cx);
+                self.send_to(&id, sending, delivery, window, cx);
             }
-            None => self.create_and_send(prompt, window, cx),
+            None => self.create_and_send(sending, window, cx),
         }
     }
 
     fn send_to(
         &mut self,
         id: &ThreadId,
-        prompt: Prompt,
+        sending: Sending,
         delivery: Delivery,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         #[cfg(test)]
         self.sent_as.push(delivery);
-        let sent = self.chats.read(cx).send(id, prompt.clone(), delivery);
-        cx.spawn_in(window, async move |this, cx| {
-            if let Err(error) = sent.await {
+        let sent = (self.chats.read(cx)).send(id, sending.prompt.clone(), delivery);
+        let folder = self.attachments.clone();
+        cx.spawn_in(window, async move |this, cx| match sent.await {
+            Ok(_) => {
+                cx.update(|_, cx| attachments::forget(folder, sending.attached, cx))
+                    .ok();
+            }
+            Err(error) => {
                 this.update_in(cx, |this, window, cx| {
-                    this.prompt_not_sent(prompt, &error, window, cx);
+                    this.prompt_not_sent(sending, &error, window, cx);
                 })
                 .ok();
             }
@@ -150,15 +214,15 @@ impl ChatComposer {
     }
 
     /// A new chat's first send: its thread is made, then opened, then told the message.
-    fn create_and_send(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        self.creating = true;
+    fn create_and_send(&mut self, sending: Sending, window: &mut Window, cx: &mut Context<Self>) {
+        self.going = true;
         let made = (self.chats).update(cx, |chats, cx| {
             chats.create(self.settings.to_create(&self.cwd), cx)
         });
         cx.spawn_in(window, async move |this, cx| {
             let made = made.await;
             this.update_in(cx, |this, window, cx| {
-                this.creating = false;
+                this.going = false;
                 match made {
                     Ok(thread) => {
                         let id = thread.id;
@@ -166,9 +230,9 @@ impl ChatComposer {
                         this.send_to_thread(opened.clone(), window, cx);
                         this.draft_goes_to(&id, cx);
                         cx.emit(ComposerEvent::Created(opened, id.clone()));
-                        this.send_to(&id, prompt, Delivery::Auto, window, cx);
+                        this.send_to(&id, sending, Delivery::Auto, window, cx);
                     }
-                    Err(error) => this.prompt_not_sent(prompt, &error, window, cx),
+                    Err(error) => this.prompt_not_sent(sending, &error, window, cx),
                 }
                 cx.notify();
             })
@@ -179,14 +243,14 @@ impl ChatComposer {
 
     fn prompt_not_sent(
         &mut self,
-        prompt: Prompt,
+        sending: Sending,
         why: &ClientError,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.give_back_attached(prompt.attachments.clone());
-        self.not_sent(&prompt.text, why, window, cx);
-        self.unsent = Some(prompt);
+        self.give_back_attached(sending.attached.clone());
+        self.not_sent(&sending.prompt.text, why, window, cx);
+        self.unsent = Some(sending);
     }
 
     pub(super) fn not_sent(
@@ -197,7 +261,7 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) {
         log::warn!("a message didn't go: {why}");
-        self.error = Some(why.to_string().into());
+        self.error = Some(self.chats.read(cx).why(why, cx));
         self.give_back(text, window, cx);
         cx.notify();
     }

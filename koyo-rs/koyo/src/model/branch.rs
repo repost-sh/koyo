@@ -2,26 +2,50 @@
 //! whether they're collapsed in the sidebar are one thing, its tab group (`group.rs`), there
 //! while it has a tab: with none, no tab is shown on it and none is collapsed.
 
+use std::path::Path;
+
 use koyo_git::Worktree;
 
 use super::group::TabGroup;
 use super::{Content, Edge, Pane, Tab};
+use crate::place::{HostId, WorktreeId};
 
 /// A checkout or worktree of a project, as git last reported it; tabs belong to it.
 #[derive(Clone, Debug)]
 pub struct BranchUnit {
+    /// The host it's on, its project's.
+    pub(super) host: HostId,
     pub worktree: Worktree,
     /// Its tabs, while it has any.
     group: Option<TabGroup>,
 }
 
 impl BranchUnit {
-    /// The checkout at `worktree`, with no tab yet.
-    pub(crate) fn new(worktree: Worktree) -> Self {
+    /// The checkout at `worktree` on `host`, with no tab yet.
+    pub(crate) fn new(host: HostId, worktree: Worktree) -> Self {
         BranchUnit {
+            host,
             worktree,
             group: None,
         }
+    }
+
+    /// The worktree it is, on its host.
+    pub fn id(&self) -> WorktreeId {
+        WorktreeId {
+            host: self.host,
+            path: self.worktree.path.clone(),
+        }
+    }
+
+    /// Whether it's the worktree `id`.
+    pub fn is_at(&self, id: &WorktreeId) -> bool {
+        self.host == id.host && self.worktree.path == id.path
+    }
+
+    /// Its folder, if it's on this machine: what needs its files, git or a language server here.
+    pub fn local(&self) -> Option<&Path> {
+        self.host.is_this().then_some(self.worktree.path.as_path())
     }
 
     /// As it is, git reporting it now as `worktree`.
@@ -242,7 +266,7 @@ mod tests {
             head: koyo_git::Head::Detached("abc".into()),
             is_main: true,
         };
-        let mut unit = BranchUnit::new(worktree);
+        let mut unit = BranchUnit::new(crate::place::HostId::This, worktree);
         let panes: Vec<Pane> = (0..count).map(|_| Pane::new(PaneKind::Chat)).collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         for pane in panes {

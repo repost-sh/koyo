@@ -31,7 +31,8 @@ async function firstLine(stdout: ReadableStream<Uint8Array>): Promise<string | u
 
 test("starts in its folder, answers a message and exits once asked to stop", async () => {
   const root = scratch();
-  const host = Bun.spawn([process.execPath, MAIN, "--dir", root, "--foreground"], {
+  const koyo = "/Applications/Koyo.app/Contents/MacOS/koyo";
+  const host = Bun.spawn([process.execPath, MAIN, "--dir", root, "--koyo", koyo, "--foreground"], {
     cwd: root,
     env: { ...process.env, KOYO_AGENT_PROVIDER: "fake" },
     stdout: "pipe",
@@ -66,8 +67,12 @@ test("starts in its folder, answers a message and exits once asked to stop", asy
   expect(await host.exited).toBe(0);
 });
 
-test("refuses a command line without its folder", async () => {
-  const host = Bun.spawn([process.execPath, MAIN], { stdout: "ignore", stderr: "pipe" });
-  expect(await host.exited).toBe(2);
-  expect(await new Response(host.stderr).text()).toContain("usage: koyo-agent-host --dir");
+test("refuses a command line without its folder or its Koyo", async () => {
+  for (const given of [[], ["--dir", scratch()]]) {
+    const command = [process.execPath, MAIN, ...given];
+    const host = Bun.spawn(command, { stdout: "ignore", stderr: "pipe" });
+    expect(await host.exited).toBe(2);
+    expect(await new Response(host.stderr).text())
+      .toContain("usage: koyo-agent-host --dir <folder> --koyo <program>");
+  }
 });

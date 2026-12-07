@@ -33,7 +33,7 @@ impl Shell {
     /// shell changes and as it's drawn, and where a pane must have it at once, asked for or
     /// back with ⌘⇧T.
     pub(crate) fn make_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.launcher_on_empty_branch();
+        self.launcher_on_empty_branch(cx);
         let unmade = self.unmade();
         self.make_launchers(unmade.launchers, window, cx);
         for id in unmade.terminals {

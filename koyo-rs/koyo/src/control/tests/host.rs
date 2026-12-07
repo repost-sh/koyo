@@ -1,6 +1,7 @@
 //! A stand-in agent host, for what a chat's operations ask of one: it answers each request line
-//! by its method as the host does, keeps the chat it was asked to make, and remembers every
-//! request, so a test reads what a chat was made with. It runs no agent.
+//! by its method as the host does, keeps the chat it was asked to make, tells of a kept chat's
+//! tab as it changes, and remembers every request, so a test reads what a chat was made with.
+//! It runs no agent.
 
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -11,11 +12,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::TestAppContext;
-use koyo_agent::agent_client::AgentClient;
+use koyo_agent::own::OwnHost;
 use koyo_agent::protocol::ids::{ThreadId, Time};
-use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams, UpdateParams};
+use koyo_agent::protocol::methods::{
+    Catalog, ClientKind, CreateParams, HelloParams, Model, TabParams, UpdateParams,
+};
 use koyo_agent::protocol::model::{Effort, Mode, Thread, ThreadSummary, TitleSource};
-use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_agent::protocol::wire::{HOST_VERSION, PROTOCOL};
 use koyo_app_control::ControlError;
 use koyo_daemon::DaemonDir;
 use serde_json::{Value, json};
@@ -28,17 +31,20 @@ use crate::chat::chosen::Settings;
 pub(super) const MADE: &str = "0193a2f0-6c1e-7b3a-9f21-000000000001";
 const AT: &str = "2026-11-11T10:00:00.000Z";
 
-/// What the host was asked, request by request, as the stand-in heard it, and the chats it keeps.
+/// What the host was asked, request by request, as the stand-in heard it, and the chats it keeps,
+/// with what it lists of each.
 #[derive(Clone, Default)]
 pub(super) struct Heard {
     asked: Arc<Mutex<Vec<Value>>>,
     chats: Arc<Mutex<Chats>>,
+    summaries: Arc<Mutex<HashMap<ThreadId, ThreadSummary>>>,
 }
 
 impl Heard {
     /// Has the stand-in keep the chat `summary` lists, set as it says, as the host keeps the
     /// chats it lists.
     pub(super) fn keep(&self, summary: &ThreadSummary) {
+        (self.summaries.lock().unwrap()).insert(summary.id.clone(), summary.clone());
         let thread = Thread {
             id: summary.id.clone(),
             cwd: summary.cwd.clone(),
@@ -122,10 +128,12 @@ pub(super) fn stand_in(rig: &Rig, cx: &mut TestAppContext) -> Heard {
             std::thread::spawn(move || serve(stream, &hearing, &catalog));
         }
     });
-    let client = AgentClient::new(dir, || Command::new("/nonexistent/koyo-agent-host")).unwrap();
+    let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
+    let never = || Command::new("/nonexistent/koyo-agent-host");
+    let own = OwnHost::new(dir, hello, never).unwrap();
     let chats = read_shell(rig, cx, |shell, _| shell.chats().clone());
     chats.update(cx, |chats, cx| {
-        chats.use_client(client, cx);
+        chats.use_own(own, cx);
         chats.connect(cx);
     });
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -150,6 +158,11 @@ fn serve(stream: UnixStream, heard: &Heard, catalog: &Catalog) {
         let Ok(line) = line else { return };
         let request: Value = serde_json::from_str(&line).unwrap();
         heard.asked.lock().unwrap().push(request.clone());
+        if let Some(event) = told(&request, &heard.summaries)
+            && writeln!(writer, "{event}").is_err()
+        {
+            return;
+        }
         let result = answer(&request, catalog, &heard.chats);
         let reply = json!({ "id": request["id"], "result": result });
         if writeln!(writer, "{reply}").is_err() {
@@ -158,11 +171,27 @@ fn serve(stream: UnixStream, heard: &Heard, catalog: &Catalog) {
     }
 }
 
+/// What the host tells of a kept chat as `request` changes it, before it answers: its tab, as
+/// `threads.tab` opens or closes it.
+fn told(request: &Value, summaries: &Mutex<HashMap<ThreadId, ThreadSummary>>) -> Option<Value> {
+    if request["method"] != "threads.tab" {
+        return None;
+    }
+    let tab: TabParams = serde_json::from_value(request["params"].clone()).unwrap();
+    let mut summaries = summaries.lock().unwrap();
+    let summary = summaries.get_mut(&tab.thread_id)?;
+    summary.tab_open = tab.open;
+    Some(json!({ "event": "thread.summary", "params": summary }))
+}
+
 fn answer(request: &Value, catalog: &Catalog, made: &Mutex<Chats>) -> Value {
     let params = request["params"].clone();
     let mut made = made.lock().unwrap();
     match request["method"].as_str().unwrap_or_default() {
-        "hello" => json!({ "version": HOST_VERSION, "pid": 4242, "busy": false }),
+        "hello" => json!({
+            "protocol": PROTOCOL, "release": env!("CARGO_PKG_VERSION"), "version": HOST_VERSION,
+            "pid": 4242, "busy": false,
+        }),
         "threads.watch" => json!([]),
         "providers.status" => json!([{
             "provider": "claude", "state": "ready", "executable": null, "version": null,

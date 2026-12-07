@@ -36,7 +36,8 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
 /// agents' pages are signed in as, and the Agents profile they use kept apart. Default and
 /// Agents can't be renamed or deleted.
 fn profiles(cx: &App) -> SettingsSection {
-    let (settings, kept) = (settings::get(cx), profiles::get(cx));
+    let kept = profiles::get(cx);
+    let projects = crate::workspace_service::projects_here(cx);
     let new = SettingRow::new("New profile")
         .description(
             "A profile keeps its own cookies, sign-ins and site data. A project's pages, in all \
@@ -49,7 +50,7 @@ fn profiles(cx: &App) -> SettingsSection {
             }),
         );
     let listed = kept.all().enumerate().map(|(index, (id, name))| {
-        let names: Vec<String> = (kept.on(id, &settings.projects))
+        let names: Vec<String> = (kept.on(id, &projects))
             .map(|project| project_name(project).to_string())
             .collect();
         let used = match names.as_slice() {
@@ -103,15 +104,14 @@ fn profiles(cx: &App) -> SettingsSection {
 
 /// The profile each project's pages use, picked as from its Set Profile menu.
 fn project_profiles(cx: &App) -> SettingsSection {
-    let (settings, kept) = (settings::get(cx), profiles::get(cx));
-    let rows = settings
-        .projects
-        .iter()
+    let kept = profiles::get(cx);
+    let rows = crate::workspace_service::projects_here(cx)
+        .into_iter()
         .enumerate()
         .map(|(index, project)| {
-            let on = kept.name(kept.of(project)).to_owned();
+            let on = kept.name(kept.of(&project)).to_owned();
             let path = project.clone();
-            SettingRow::new(project_name(project))
+            SettingRow::new(project_name(&project))
                 .description(project.display().to_string())
                 .control(MenuButton::new(("project-profile", index), on, move |cx| {
                     profiles::menu(&path, cx)

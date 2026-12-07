@@ -19,8 +19,9 @@ pub struct Ledger {
     pub source: &'static str,
 }
 
-/// The lists: the app's, and the browser host's, which runs on the app's main thread.
-pub const LEDGERS: [Ledger; 2] = [
+/// The lists: the app's, the browser host's, which runs on the app's main thread, and
+/// koyo-host's, whose code runs on it as the app calls it.
+pub const LEDGERS: [Ledger; 3] = [
     Ledger {
         list: FILE,
         source: "koyo-rs/koyo/",
@@ -28,6 +29,10 @@ pub const LEDGERS: [Ledger; 2] = [
     Ledger {
         list: "koyo-rs/blocking-debt-browser-host.txt",
         source: "koyo-rs/koyo-browser-host/",
+    },
+    Ledger {
+        list: "koyo-rs/blocking-debt-host.txt",
+        source: "koyo-rs/koyo-host/",
     },
 ];
 

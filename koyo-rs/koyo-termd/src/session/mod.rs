@@ -9,8 +9,9 @@ mod control;
 mod due;
 mod effects;
 mod handoff;
-mod integration;
+pub mod integration;
 mod keys;
+mod lead;
 mod persist;
 mod pin;
 mod pty;
@@ -93,6 +94,10 @@ pub struct Session {
     /// When the preview is read again, after output came: a moment on, once for a burst.
     preview_due: Option<Instant>,
     kept: persist::Kept,
+    /// The theme the engine answers the program with: its opener's, then its lead's.
+    theme: Option<Theme>,
+    /// Counts attaches and keystrokes, which order who leads (`lead.rs`).
+    stamps: u64,
 }
 
 /// What ends the session's loop.
@@ -103,8 +108,13 @@ pub enum Ended {
     Crashed,
 }
 
-/// Starts a terminal's program and the thread that owns it; `record` says what to run.
-pub fn start(daemon: &Arc<Daemon>, record: TerminalRecord) -> Result<SessionHandle, ProtocolError> {
+/// Starts a terminal's program and the thread that owns it; `record` says what to run, and
+/// `theme` is the theme of the client that opened it, which it has until a client leads it.
+pub fn start(
+    daemon: &Arc<Daemon>,
+    record: TerminalRecord,
+    theme: Option<Theme>,
+) -> Result<SessionHandle, ProtocolError> {
     let (cmd_tx, cmd_rx) = unbounded();
     let (ready_tx, ready_rx) = bounded(1);
     let live = Arc::new(Live::default());
@@ -115,7 +125,7 @@ pub fn start(daemon: &Arc<Daemon>, record: TerminalRecord) -> Result<SessionHand
         std::thread::Builder::new()
             .name(format!("term-{}", record.name))
             .spawn(move || {
-                let session = match Session::new(daemon, record, live) {
+                let session = match Session::new(daemon, record, live, theme) {
                     Ok(session) => {
                         let _ = ready_tx.send(Ok(()));
                         session
@@ -162,6 +172,7 @@ impl Session {
         daemon: Arc<Daemon>,
         record: TerminalRecord,
         live: Arc<Live>,
+        theme: Option<Theme>,
     ) -> Result<Session, ProtocolError> {
         let dir = daemon.dir.terminal(&record.handle);
         let engine = persist::engine(&dir, engine_size(record.size), SCROLLBACK_BYTES)?;
@@ -193,8 +204,10 @@ impl Session {
             closing: None,
             preview_due: None,
             kept: persist::Kept::default(),
+            theme: None,
+            stamps: 0,
         };
-        if let Some(theme) = session.daemon.theme() {
+        if let Some(theme) = theme {
             session.set_theme(theme);
         }
         session.spawn()?;
@@ -203,16 +216,16 @@ impl Session {
 
     /// Starts the program, replacing the PTY and the reader and waiter threads.
     pub(super) fn spawn(&mut self) -> Result<(), ProtocolError> {
-        let spawned = pty::spawn(
-            &self.record.handle,
-            self.record.worktree.as_ref(),
-            &self.record.command,
-            &self.record.cwd,
-            &self.record.env,
-            self.record.size,
-            self.daemon.theme().map(|theme| theme.dark),
-        )
-        .map_err(|error| {
+        let start = pty::Start {
+            handle: &self.record.handle,
+            worktree: self.record.worktree.as_ref(),
+            command: &self.record.command,
+            cwd: &self.record.cwd,
+            env: &self.record.env,
+            size: self.record.size,
+            dark: self.theme.map(|theme| theme.dark),
+        };
+        let spawned = pty::spawn(&start, &self.daemon.host).map_err(|error| {
             ProtocolError::new(
                 ErrorCode::Internal,
                 format!("couldn't start the program: {error}"),
@@ -334,7 +347,8 @@ impl Session {
         self.status.output(Instant::now(), &marks);
         self.effects();
         self.follow_status();
-        self.preview_due.get_or_insert_with(|| Instant::now() + due::SOON);
+        self.preview_due
+            .get_or_insert_with(|| Instant::now() + due::SOON);
         self.kept.changed = true;
         self.fan_out(start, chunk);
     }
@@ -342,6 +356,7 @@ impl Session {
     /// Has the engine answer the program with `theme`, and tells a program that asked to hear
     /// of it that it turned light or dark.
     pub(super) fn set_theme(&mut self, theme: Theme) {
+        self.theme = Some(theme);
         let report = (self.engine)
             .set_default_colors(theme.foreground.into(), theme.background.into())
             .and_then(|()| self.engine.set_color_scheme(theme.dark));

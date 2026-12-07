@@ -9,15 +9,14 @@ use std::sync::{Arc, Mutex};
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::App;
 use koyo_app_control::{ClientInfo, Command, ControlError, Notice, Topic};
-use koyo_term_control::TermDir;
 use koyo_term_control::catalog::Scope as TerminalScope;
 use koyo_term_mcp::http::HttpServer;
-use koyo_term_mcp::{Backend, Config, Connect, NoticeSink};
+use koyo_term_mcp::{Backend, Config, Connect, NoticeSink, Reach};
 use serde_json::Value;
 
 use super::in_process::InProcess;
 use super::{Control, Request, policy};
-use crate::terminals;
+use crate::{settings, terminals};
 
 /// The running server, and the port it was started on.
 pub(crate) struct Serving {
@@ -67,7 +66,8 @@ pub(crate) fn apply(cx: &mut App) {
     }
     let requests = control.requests.clone();
     Control::get_mut(cx).http = None;
-    let started = HttpServer::start(policy.port, terminals_config(), connect(requests));
+    let started = terminals_config()
+        .and_then(|config| HttpServer::start(policy.port, config, connect(requests)));
     let control = Control::get_mut(cx);
     match started {
         Ok(server) => {
@@ -99,18 +99,23 @@ fn bind_error(port: u16, error: &std::io::Error) -> String {
     }
 }
 
-/// How an HTTP session reaches the terminals: the daemon of this data folder, started from
-/// this executable when none runs, with what an agent may do there by default.
-fn terminals_config() -> Config {
-    Config {
-        dir: terminals::term_dir()
-            .unwrap_or_else(|| TermDir::at(std::env::temp_dir().join("koyo-term"))),
-        daemon: terminals::daemon_command(),
+/// How an HTTP session reaches the terminals: the daemon of this data folder, started as this
+/// install runs it when none runs, with what an agent may do there by default.
+fn terminals_config() -> std::io::Result<Config> {
+    let data = settings::data_dir().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "there's no data folder to find the terminal daemon in",
+        )
+    })?;
+    Ok(Config {
+        daemon: Reach::Own(terminals::own_daemon(&data)?),
+        release: env!("CARGO_PKG_VERSION"),
         grants: TerminalScope::AGENT.to_vec(),
         cwd: None,
         session: None,
         client: None,
-    }
+    })
 }
 
 /// Makes each MCP session's backend: an in-process client of app control.

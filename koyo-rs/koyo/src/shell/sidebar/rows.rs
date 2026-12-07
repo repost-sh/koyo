@@ -10,7 +10,8 @@ use gpui_kit::{
 };
 
 use super::pinned::takes_pins;
-use super::{Look, noted, shown_on_hover};
+use super::{Look, shown_on_hover};
+use crate::shell::noted;
 use crate::chat::{Activity, Sign};
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};

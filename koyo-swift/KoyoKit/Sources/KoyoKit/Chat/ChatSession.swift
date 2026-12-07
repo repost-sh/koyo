@@ -1,0 +1,76 @@
+import Foundation
+import Observation
+
+/// A chat open on a host, for as long as its screen shows it: opened as it is now, then shown
+/// again each time the core says it changed, until the screen closes it.
+@MainActor
+@Observable
+public final class ChatSession {
+    public let key: ChatKey
+    /// The chat as the core last said; nil until it opens.
+    public private(set) var view: ThreadView?
+    /// What went wrong the last time something was asked of the chat.
+    public var failure: PhoneFailure?
+
+    @ObservationIgnored private let phone: Phone
+
+    public init(phone: Phone, host: DeviceKey, thread: String) {
+        self.phone = phone
+        key = ChatKey(host: host, thread: thread)
+    }
+
+    func show(_ view: ThreadView) {
+        self.view = view
+    }
+
+    /// Opens the chat: as it is now, and from then on as it changes. Its changes come here from
+    /// now on: SwiftUI may make a screen's session more than once and keep only the first,
+    /// which is the one that opens.
+    public func open() async {
+        phone.register(self)
+        await ask(.openThread(host: key.host, thread: key.thread)) { answer in
+            if case .opened(let view) = answer { self.view = view }
+        }
+    }
+
+    /// Stops following it here: it changes no more on this phone, and stays as it is
+    /// everywhere else.
+    public func leave() async {
+        await ask(.leaveThread(host: key.host, thread: key.thread))
+    }
+
+    /// Closes it on every device, which stops it (D13); true once the host has.
+    public func close() async -> Bool {
+        await ask(.closeThread(host: key.host, thread: key.thread))
+    }
+
+    /// Sends `text`, with `files` the app keeps; true once the host has it.
+    public func send(_ text: String, files: [FileToSend]) async -> Bool {
+        await ask(.send(host: key.host, thread: key.thread, text: text, files: files))
+    }
+
+    /// Stops the turn working now.
+    public func stop() async {
+        await ask(.stop(host: key.host, thread: key.thread))
+    }
+
+    /// Answers `request`, what the agent asks.
+    public func respond(to request: String, with response: AgentResponse) async {
+        await ask(.respond(host: key.host, respond: .init(threadId: key.thread, requestId: request, response: response)))
+    }
+
+    @discardableResult
+    private func ask(_ request: PhoneRequest, then use: (Answer) -> Void = { _ in }) async -> Bool {
+        switch await phone.ask(request) {
+        case .success(let answer):
+            use(answer)
+            failure = nil
+            return true
+        case .failure(let failed):
+            failure = failed
+            return false
+        case nil:
+            return false
+        }
+    }
+}

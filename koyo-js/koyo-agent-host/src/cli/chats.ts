@@ -5,22 +5,22 @@ import type { CliChatId } from "../protocol/ids";
 import type { Params, Result } from "../protocol/methods";
 import { type Mode, NOTHING_BESIDE, type ProviderId } from "../protocol/model";
 import { eventLine, HostError } from "../protocol/wire";
-import { type CliReport, refused } from "../providers/cli";
+import { type CliReport, type Koyo, refused } from "../providers/cli";
 import type { Provider } from "../providers/provider";
 import type { CliChatRow, Store } from "../store/store";
 import type { Threads } from "../threads/threads";
 
-const NEVER_TOLD = "Koyo hasn't told its agent host its settings yet. Open Koyo, then open the "
-  + "chat again.";
 const NO_CLI = "This agent has no CLI Koyo runs a chat in: its chats run in Koyo's chat view.";
 const NO_SETUP = "This agent's CLI takes no setup of Koyo's.";
 
 export interface Options {
   readonly store: Store;
-  /** The host's providers and settings, and the clients that watch. */
-  readonly threads: Pick<Threads, "provider" | "configured" | "tell">;
+  /** The host's providers, and the clients that watch. */
+  readonly threads: Pick<Threads, "provider" | "tell">;
   /** The folder of the files the providers' CLIs are started with, one folder each. */
   readonly files: string;
+  /** The host's own Koyo, which a chat's CLI runs for Koyo's tools and to report. */
+  readonly koyo: Koyo;
 }
 
 /**
@@ -54,14 +54,11 @@ export class CliChats {
 
   /**
    * What starts chat `chat`, in the conversation its CLI last said it's in, with what it was
-   * asked as it was opened, which is said once. A host no app told its settings refuses: it
-   * doesn't know how the person wants the CLI started.
+   * asked as it was opened, which is said once: as the person's preferences and the machine's
+   * settings have it, which are the defaults on a host nobody has spoken to.
    */
   async launch(params: Params<"cli.launch">): Promise<Launch> {
-    const { store, threads } = this.#options;
-    if (!threads.configured) {
-      return refused(NEVER_TOLD);
-    }
+    const { store, threads, koyo } = this.#options;
     const provider = threads.provider(params.provider);
     if (provider.cli === undefined) {
       return refused(NO_CLI);
@@ -70,7 +67,7 @@ export class CliChats {
       cwd: params.cwd,
       conversation: store.cliChat(params.chat)?.conversation ?? null,
       ask: this.#asked.get(params.chat) ?? null,
-      koyo: { program: params.koyo, dataDir: params.dataDir },
+      koyo,
       files: this.#files(provider.id),
     });
     if (launch.state === "ready") {
@@ -104,8 +101,7 @@ export class CliChats {
     if (provider.cli?.setup === undefined) {
       throw new HostError("bad_request", NO_SETUP);
     }
-    const koyo = { program: params.koyo, dataDir: params.dataDir };
-    await provider.cli.setup(params.on, koyo, this.#files(provider.id));
+    await provider.cli.setup(params.on, this.#options.koyo, this.#files(provider.id));
   }
 
   /** Chat `chat` can't come back. */

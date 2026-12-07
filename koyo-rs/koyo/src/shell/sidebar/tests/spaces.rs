@@ -7,6 +7,7 @@ use koyo_agent::protocol::requests::RequestKind;
 
 use super::{act, going_on, hear, sidebar_shell};
 use crate::chat::{Activity, Attention};
+use crate::place::WorktreeId;
 use crate::projects::MoveProjectToNewSpace;
 use crate::test_support::draw;
 
@@ -14,7 +15,7 @@ use crate::test_support::draw;
 fn a_space_not_shown_says_what_its_projects_would(cx: &mut TestAppContext) {
     let (window, shell, roots) = sidebar_shell(&["sidebar-pill-app", "sidebar-pill-site"], cx);
     let site = roots[1].clone();
-    act(window, MoveProjectToNewSpace(site.clone()), cx);
+    act(window, MoveProjectToNewSpace(WorktreeId::here(&site)), cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     draw(window, cx);
 
@@ -25,7 +26,7 @@ fn a_space_not_shown_says_what_its_projects_would(cx: &mut TestAppContext) {
     let told = |cx: &mut TestAppContext| {
         let says = cx.read(|cx| {
             let shell = shell.read(cx);
-            let project = shell.workspace.project_of(&site).expect("the project");
+            let project = shell.workspace.project_of(&WorktreeId::here(&site)).expect("the project");
             assert_eq!(
                 shell.space_activity(1, cx),
                 shell.project_activity(project, cx),

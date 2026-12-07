@@ -1,20 +1,21 @@
 //! Reaching the agent host: the first time a chat needs it, again after a connection ended, each
-//! wait longer while it can't be reached, and in place of another build's host once the person
-//! chose that. Once it answers, the threads it lists are what the chats hold.
+//! wait longer while it can't be reached (`hosts::Backoff`), and, for this machine's, in place of
+//! another build's once the person chose that. Once it answers, the threads it lists are what the
+//! chats hold. How each attempt went is told to the hosts registry, which says how the host's
+//! link stands (`docs/remote.md` 10.5), and a member's that can't be reached is spoken of in its
+//! words, as its terminals are (`Chats::why`).
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::{AppContext as _, Context, WeakEntity};
+use gpui_kit::{App, AppContext as _, Context, SharedString, WeakEntity};
 use koyo_agent::client::ClientError;
-use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{Empty, ThreadsWatch};
 use koyo_agent::protocol::model::ThreadSummary;
+use koyo_gateway_control::Service;
 
-use super::{Chats, ChatsEvent, Connection, FIRST_WAIT};
-
-/// The longest wait between attempts to reach the host.
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
+use super::{Chats, ChatsEvent, Connection};
+use crate::hosts::{self, Backoff, Heard, Host, Hosts};
 
 impl Chats {
     /// Reaches the host unless it's reached, or being reached.
@@ -24,15 +25,16 @@ impl Chats {
         }
     }
 
-    /// Stops a host of another build and starts this one's, as the person chose: its running
-    /// turns stop.
+    /// Stops this machine's host of another build and starts this one's, as the person chose:
+    /// its running turns stop. Only this machine's host meets another build, which another
+    /// machine's is to its Koyo.
     pub fn replace_host(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else {
+        let Some(own) = self.own_host(cx).cloned() else {
             return;
         };
         self.connection = Connection::Connecting;
         cx.notify();
-        let stopping = cx.background_spawn(async move { client.replace_host() });
+        let stopping = cx.background_spawn(async move { own.replace() });
         self.connecting = Some(cx.spawn(async move |this, cx| {
             let stopped = stopping.await;
             this.update(cx, |this, cx| match stopped {
@@ -46,14 +48,14 @@ impl Chats {
     /// Asks the host for its threads after `wait`, over and over until it answers, then opens
     /// what was open before: the way back from any connection that ended.
     pub(super) fn reach(&mut self, wait: Duration, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else {
+        let Some(client) = self.client() else {
             return;
         };
         self.connection = Connection::Connecting;
         cx.notify();
         self.connecting = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let mut wait = FIRST_WAIT;
+            let mut backoff = Backoff::default();
             loop {
                 let asking = Arc::clone(&client);
                 let listed = cx
@@ -63,8 +65,7 @@ impl Chats {
                 if !again.unwrap_or(false) {
                     return;
                 }
-                cx.background_executor().timer(wait).await;
-                wait = (wait * 2).min(LONGEST_WAIT);
+                cx.background_executor().timer(backoff.next()).await;
             }
         }));
     }
@@ -75,6 +76,8 @@ impl Chats {
         listed: Result<Vec<ThreadSummary>, ClientError>,
         cx: &mut Context<Self>,
     ) -> bool {
+        let word = if listed.is_ok() { Heard::Up } else { Heard::Failed };
+        hosts::heard(cx, &self.on, Service::Chats, word);
         let summaries = match listed {
             Ok(summaries) => summaries,
             Err(ClientError::OtherBuild) => {
@@ -83,19 +86,15 @@ impl Chats {
                 cx.notify();
                 return false;
             }
+            Err(error @ ClientError::Mismatch(_)) => {
+                self.failed(&error, cx);
+                return false;
+            }
             Err(error) => {
                 self.failed(&error, cx);
                 return true;
             }
         };
-        self.to_restore.get_or_insert_with(|| {
-            let mut tabs: Vec<ThreadId> = (summaries.iter())
-                .filter(|summary| summary.tab_open)
-                .map(|summary| summary.id.clone())
-                .collect();
-            tabs.sort();
-            tabs
-        });
         self.summaries = (summaries.into_iter())
             .map(|summary| (summary.id.clone(), summary))
             .collect();
@@ -111,8 +110,20 @@ impl Chats {
 
     fn failed(&mut self, error: &ClientError, cx: &mut Context<Self>) {
         log::warn!("can't reach the agent host: {error}");
-        self.connection = Connection::Failed(error.to_string().into());
+        self.connection = Connection::Failed(self.why(error, cx));
         cx.emit(ChatsEvent::Unreached);
         cx.notify();
+    }
+
+    /// What a person reads of `error`, which asking the host came to: a connection to a member's
+    /// host lost or never made is `Host::unreached`, "Can't reach {host}.", as its terminals say
+    /// it, the sockets and addresses being the log's; anything else, and all of this machine's
+    /// host, in the error's own words.
+    pub(super) fn why(&self, error: &ClientError, cx: &App) -> SharedString {
+        let lost = matches!(error, ClientError::Closed | ClientError::Io(_));
+        let unreached = (Hosts::global(cx).get(&self.on))
+            .filter(|_| lost)
+            .and_then(Host::unreached);
+        unreached.unwrap_or_else(|| error.to_string().into())
     }
 }

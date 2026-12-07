@@ -1,6 +1,7 @@
-//! The app's client: against a stand-in host for what a real one can't be made to do on cue
-//! (another version, an answer held back), and against the compiled host on the fake provider
-//! for the whole of a turn, a killed host included.
+//! The app's client, of this machine's host or of one it only connects to: against a stand-in
+//! host for what a real one can't be made to do on cue (another version, an answer held back),
+//! and against the compiled host on the fake provider for the whole of a turn, a killed host
+//! included.
 
 #![expect(
     clippy::unwrap_used,
@@ -8,58 +9,32 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
+#[path = "support/clients.rs"]
+mod clients;
 mod support;
 
-use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clients::{connecting, never_starting, real};
 use futures::StreamExt as _;
 use futures::channel::mpsc::{TryRecvError, UnboundedReceiver};
 use futures::executor::block_on;
-use koyo_agent::agent_client::{AgentClient, Notice};
+use koyo_agent::agent_client::Notice;
 use koyo_agent::client::{self, Client, ClientError};
 use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::{
-    ClientKind, Config, CreateParams, Delivery, Empty, OpenParams, SendParams, ThreadParams,
+    ClientKind, CreateParams, Delivery, Empty, OpenParams, Preferences, SendParams, ThreadParams,
     ThreadsCreate, ThreadsOpen, ThreadsRead, ThreadsWatch, TurnsSend,
 };
 use koyo_agent::protocol::model::{ItemBody, Prompt, RunStatus};
-use koyo_agent::protocol::wire::HOST_VERSION;
+use koyo_agent::protocol::wire::{HOST_VERSION, PROTOCOL};
 use koyo_agent::replica::Replica;
 use koyo_daemon::DaemonDir;
+use koyo_frame::{Behind, Side};
 use serde_json::json;
-use support::{Host, scratch, stand_in, stand_in_for};
-
-/// The executable `script/agent-host` builds, which `script/check` runs before these tests.
-fn compiled_host() -> PathBuf {
-    let host =
-        PathBuf::from(env!("KOYO_CHECKOUT")).join("koyo-js/koyo-agent-host/dist/koyo-agent-host");
-    assert!(
-        host.is_file(),
-        "{} isn't there: run script/agent-host first",
-        host.display()
-    );
-    host
-}
-
-/// A client of a real host in `dir`, on the fake provider.
-fn real(dir: &DaemonDir) -> Arc<AgentClient> {
-    let (program, folder) = (compiled_host(), dir.clone());
-    AgentClient::new(dir.clone(), move || {
-        let mut command = client::host_command(&program, &folder);
-        command.env("KOYO_AGENT_PROVIDER", "fake");
-        command
-    })
-    .unwrap()
-}
-
-/// A client that fails loudly should it have to start a host.
-fn never_starting(dir: &DaemonDir) -> Arc<AgentClient> {
-    AgentClient::new(dir.clone(), || Command::new("/nonexistent/koyo-agent-host")).unwrap()
-}
+use support::{HOST_RELEASE, Host, hello, scratch, stand_in, stand_in_for};
 
 fn read_params() -> ThreadParams {
     ThreadParams {
@@ -107,6 +82,7 @@ fn follow(
                 Event::ItemAppended(appended) => assert!(replica.append(&appended)),
                 _ => {}
             },
+            Ok(Notice::Answered(_)) => {}
             Ok(Notice::Disconnected) => panic!("disconnected while following a turn"),
             Err(TryRecvError::Closed) => panic!("the notices ended"),
             Err(TryRecvError::Empty) => std::thread::park_timeout(Duration::from_millis(1)),
@@ -131,7 +107,10 @@ fn settled(replica: &Replica) -> bool {
 /// Sends the host in `dir` a signal.
 fn signal_host(dir: &DaemonDir, signal: &str) {
     let stream = koyo_daemon::connect(&dir.socket()).unwrap();
-    let pid = Client::over(stream, ClientKind::Test).unwrap().hello.pid;
+    let pid = Client::over(stream, &hello(ClientKind::Test))
+        .unwrap()
+        .hello
+        .pid;
     (Command::new("kill")
         .args([signal, &pid.to_string()])
         .status())
@@ -153,7 +132,8 @@ fn disconnected(inbox: &mut UnboundedReceiver<Notice>) {
 #[test]
 fn a_turn_runs_end_to_end_and_a_killed_host_comes_back_with_what_it_kept() {
     let dir = scratch();
-    let client = real(&dir);
+    let own = real(&dir);
+    let client = own.client();
     let mut inbox = client.subscribe();
 
     let thread = block_on(client.ordered::<ThreadsCreate>(create("/work/koyo"))).unwrap();
@@ -187,7 +167,7 @@ fn a_turn_runs_end_to_end_and_a_killed_host_comes_back_with_what_it_kept() {
     };
     follow(&mut inbox, &mut replica, said);
 
-    client.replace_host().unwrap();
+    own.stop_for_good().unwrap();
 }
 
 /// Blocks every signal on this thread, as on the app's background threads, which are GCD's.
@@ -203,9 +183,9 @@ fn block_signals() {
 #[test]
 fn a_host_started_from_a_thread_with_signals_blocked_still_stops_on_a_signal() {
     let dir = scratch();
-    let client = real(&dir);
+    let own = real(&dir);
     block_signals();
-    client.request::<ThreadsWatch>(&Empty {}).unwrap();
+    own.client().request::<ThreadsWatch>(&Empty {}).unwrap();
     signal_host(&dir, "-TERM");
     let limit = Instant::now() + Duration::from_secs(5);
     while koyo_daemon::connect(&dir.socket()).is_ok() {
@@ -226,7 +206,7 @@ fn what_is_asked_in_order_reaches_the_host_in_order_though_nobody_awaits_it() {
             host.send(&json!({ "id": read["id"], "result": {} }));
         }
     });
-    let client = never_starting(&dir);
+    let client = connecting(&dir);
     let answers: Vec<_> = (0..8)
         .map(|index| {
             client.ordered::<ThreadsRead>(ThreadParams {
@@ -240,33 +220,132 @@ fn what_is_asked_in_order_reaches_the_host_in_order_though_nobody_awaits_it() {
     }
 }
 
-#[test]
-fn a_connection_tells_the_host_koyos_settings_before_what_made_it() {
-    let dir = scratch();
-    let config = Config {
-        claude_path: None,
-        default_mode: None,
-        koyo_tools: Some("/Applications/Koyo.app/Contents/MacOS/koyo".into()),
+/// The person's preferences as a client keeps them, and as the host is told them.
+fn preferences() -> (Preferences, serde_json::Value) {
+    let preferences = Preferences {
+        koyo_tools: true,
         progress: true,
-        ..Config::default()
+        ..Preferences::default()
     };
-    let told = serde_json::to_value(&config).unwrap();
+    let told = serde_json::to_value(&preferences).unwrap();
+    (preferences, told)
+}
+
+/// Answers the request the stand-in reads next, which must be for `method`, and gives its
+/// params.
+fn answer_to(host: &mut Host, method: &str) -> serde_json::Value {
+    let request = host.request();
+    assert_eq!(request["method"], method, "{request}");
+    host.send(&json!({ "id": request["id"], "result": {} }));
+    request["params"].clone()
+}
+
+#[test]
+fn a_connection_tells_the_host_the_persons_preferences_before_what_made_it() {
+    let dir = scratch();
+    let (preferences, told) = preferences();
     let host = stand_in(&dir, move |mut host: Host| {
         host.greet("app", HOST_VERSION);
-        let set = host.request();
-        assert_eq!(
-            (&set["method"], &set["params"]),
-            (&json!("config.set"), &told)
-        );
-        host.send(&json!({ "id": set["id"], "result": {} }));
-        let read = host.request();
-        assert_eq!(read["method"], "threads.read");
-        host.send(&json!({ "id": read["id"], "result": {} }));
+        assert_eq!(answer_to(&mut host, "preferences.set"), told);
+        answer_to(&mut host, "threads.read");
     });
-    let client = never_starting(&dir);
-    assert!(client.set_config(config).is_none());
+    let client = connecting(&dir);
+    assert!(client.set_preferences(preferences).is_none());
     client.request::<ThreadsRead>(&read_params()).unwrap();
     host.join().unwrap();
+}
+
+#[test]
+fn preferences_changed_on_an_open_connection_are_told_after_what_was_asked_before() {
+    let dir = scratch();
+    let (preferences, told) = preferences();
+    let host = stand_in(&dir, move |mut host: Host| {
+        host.greet("app", HOST_VERSION);
+        answer_to(&mut host, "threads.read");
+        answer_to(&mut host, "threads.read");
+        assert_eq!(answer_to(&mut host, "preferences.set"), told);
+    });
+    let client = connecting(&dir);
+    client.request::<ThreadsRead>(&read_params()).unwrap();
+    let read = client.ordered::<ThreadsRead>(read_params());
+    let told = client.set_preferences(preferences).unwrap();
+    block_on(read).unwrap();
+    block_on(told).unwrap();
+    host.join().unwrap();
+}
+
+#[test]
+fn this_machines_host_reads_the_machines_settings_on_every_connection_before_the_preferences() {
+    let dir = scratch();
+    let (preferences, told) = preferences();
+    let host = stand_in(&dir, move |mut host: Host| {
+        host.greet("app", HOST_VERSION);
+        answer_to(&mut host, "machine.reload");
+        assert_eq!(answer_to(&mut host, "preferences.set"), told);
+        answer_to(&mut host, "threads.read");
+        answer_to(&mut host, "machine.reload");
+    });
+    let own = never_starting(&dir);
+    assert!(own.reload_machine().is_none());
+    assert!(own.client().set_preferences(preferences).is_none());
+    own.client().request::<ThreadsRead>(&read_params()).unwrap();
+    block_on(own.reload_machine().unwrap()).unwrap();
+    host.join().unwrap();
+}
+
+#[test]
+fn this_machines_host_stopped_for_good_is_started_and_reached_no_more() {
+    let dir = scratch();
+    let host = stand_in_for(
+        &dir,
+        vec![
+            Box::new(|mut host: Host| {
+                host.greet("app", HOST_VERSION);
+                answer_to(&mut host, "machine.reload");
+                answer_to(&mut host, "threads.read");
+            }),
+            Box::new(|mut host: Host| {
+                host.greet("app", HOST_VERSION);
+                host.answer_shutdown();
+            }),
+        ],
+    );
+    let own = never_starting(&dir);
+    own.client().request::<ThreadsRead>(&read_params()).unwrap();
+
+    own.stop_for_good().unwrap();
+    host.join().unwrap();
+
+    let after = own.client().request::<ThreadsRead>(&read_params());
+    assert!(matches!(after, Err(ClientError::Closed)), "{after:?}");
+}
+
+#[test]
+fn a_marked_answer_is_heard_behind_the_events_the_host_sent_before_it() {
+    let dir = scratch();
+    let host = stand_in(&dir, |mut host: Host| {
+        host.greet("app", HOST_VERSION);
+        let read = host.request();
+        let notice = json!({ "level": "info", "message": "before the answer" });
+        host.send(&json!({ "event": "host.notice", "params": notice }));
+        host.send(&json!({ "id": read["id"], "result": {} }));
+    });
+    let client = connecting(&dir);
+    let mut inbox = client.subscribe();
+
+    let (mark, answer) = client.ordered_marked::<ThreadsRead>(read_params());
+    block_on(answer).unwrap();
+    host.join().unwrap();
+
+    block_on(async {
+        assert!(matches!(inbox.next().await, Some(Notice::Event(_))));
+        let answered = inbox.next().await;
+        assert!(
+            matches!(answered, Some(Notice::Answered(heard)) if heard == mark),
+            "{answered:?}"
+        );
+        assert!(matches!(inbox.next().await, Some(Notice::Disconnected)));
+    });
 }
 
 #[test]
@@ -282,11 +361,11 @@ fn a_host_of_another_build_that_is_idle_is_replaced_without_asking() {
             }),
         ],
     );
-    let client = real(&dir);
-    let listed = client.request::<ThreadsWatch>(&Empty {}).unwrap();
+    let own = real(&dir);
+    let listed = own.client().request::<ThreadsWatch>(&Empty {}).unwrap();
     assert!(listed.is_empty());
     old.join().unwrap();
-    client.replace_host().unwrap();
+    own.stop_for_good().unwrap();
 }
 
 #[test]
@@ -302,16 +381,35 @@ fn a_host_of_another_build_that_is_busy_waits_for_the_person() {
             }),
         ],
     );
-    let client = never_starting(&dir);
-    let refused = client.request::<ThreadsRead>(&read_params());
+    let own = never_starting(&dir);
+    let refused = own.client().request::<ThreadsRead>(&read_params());
     assert!(
         matches!(refused, Err(ClientError::OtherBuild)),
         "{refused:?}"
     );
 
-    client.replace_host().unwrap();
+    own.replace().unwrap();
     host.join().unwrap();
     assert!(koyo_daemon::connect(&dir.socket()).is_err());
+}
+
+#[test]
+fn a_host_of_this_build_that_speaks_another_protocol_is_a_mismatch_and_left_alone() {
+    let dir = scratch();
+    let host = stand_in(&dir, |mut host: Host| {
+        host.greet_speaking("app", PROTOCOL + 1, HOST_VERSION, false);
+    });
+    let own = never_starting(&dir);
+    let refused = own.client().request::<ThreadsRead>(&read_params());
+    host.join().unwrap();
+    let behind = Behind {
+        side: Side::Client,
+        needs: HOST_RELEASE.to_owned(),
+    };
+    assert!(
+        matches!(&refused, Err(ClientError::Mismatch(mismatch)) if *mismatch == behind),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -330,7 +428,7 @@ fn word_of_a_connection_ending_comes_before_anything_from_the_next() {
             }),
         ],
     );
-    let client = never_starting(&dir);
+    let client = connecting(&dir);
     let mut inbox = client.subscribe();
     let first = client.request::<ThreadsRead>(&read_params());
     assert!(

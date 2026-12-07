@@ -1,0 +1,24 @@
+{
+  "claudePath": "/Users/ana/.local/bin/claude",
+  "antigravityPath": "/opt/homebrew/bin/agy",
+  "antigravityProfile": {
+    "id": "work",
+    "dir": "/Users/ana/Library/Application Support/Koyo/agents/antigravity/profiles/work",
+    "authMethod": "oauth_personal",
+    "gcpProject": null,
+    "gcpLocation": null
+  },
+  "geminiPath": null,
+  "opencodePath": null,
+  "cli": {
+    "claude": {
+      "arguments": [
+        "--append-system-prompt",
+        "Answer in Portuguese."
+      ],
+      "environment": {
+        "ANTHROPIC_BASE_URL": "https://gateway.example.com"
+      }
+    }
+  }
+}

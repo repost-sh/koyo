@@ -2,9 +2,9 @@
 //! bundle's feed is, the feed's three fields, and the image beside it. The whole published
 //! layout is known here and nowhere else in the app.
 
+use koyo_host::fetch::Fetch;
 use serde::Deserialize;
 
-use super::fetch::Fetch;
 use super::version::Version;
 use crate::blocking::Blocking;
 

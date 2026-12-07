@@ -2,13 +2,17 @@
 //! does with portable-pty, with the environment `docs/terminals.md` 5.3 lists.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use koyo_term_control::{Handle, Size, WorktreeRef};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+use super::integration::{self, Injection};
+use crate::host::Host;
 
 /// The program's terminal as the session holds it. Its reads and writes are non-blocking
 /// (the reader spins on an empty queue, `docs/terminals.md` 5.3), so it's written to only
@@ -91,49 +95,64 @@ pub struct Spawned {
     pub child: Box<dyn Child + Send + Sync>,
 }
 
-/// Starts `command` (or the login shell when it's empty) in `cwd` at `size`.
-pub fn spawn(
-    handle: &Handle,
-    worktree: Option<&WorktreeRef>,
-    command: &[String],
-    cwd: &Path,
-    extra_env: &BTreeMap<String, String>,
-    size: Size,
-    dark: Option<bool>,
-) -> io::Result<Spawned> {
-    if !cwd.is_dir() {
+/// What a terminal's program is started as.
+pub struct Start<'a> {
+    pub handle: &'a Handle,
+    pub worktree: Option<&'a WorktreeRef>,
+    /// The program and its arguments; empty for the user's login shell.
+    pub command: &'a [String],
+    pub cwd: &'a Path,
+    /// What the terminal was opened with, over the rest of its environment.
+    pub env: &'a BTreeMap<String, String>,
+    pub size: Size,
+    /// Whether the theme the terminal follows is dark, once one was said.
+    pub dark: Option<bool>,
+}
+
+/// Starts `start`'s program (or `host`'s login shell when it names none) in its folder at its
+/// size, in the environment it gets on `host`.
+pub fn spawn(start: &Start<'_>, host: &Host) -> io::Result<Spawned> {
+    if !start.cwd.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            format!("the working directory {} doesn't exist", cwd.display()),
+            format!(
+                "the working directory {} doesn't exist",
+                start.cwd.display()
+            ),
         ));
     }
     let pair = native_pty_system()
-        .openpty(pty_size(size))
+        .openpty(pty_size(start.size))
         .map_err(io::Error::other)?;
-    let mut builder = match command {
-        [] => CommandBuilder::new_default_prog(),
-        [program, args @ ..] => {
+    let shell = (start.env.get("SHELL")).map_or_else(|| host.shell.clone(), PathBuf::from);
+    let asked = match start.command {
+        [] => vec![shell.to_string_lossy().into_owned(), "--login".to_owned()],
+        command => command.to_vec(),
+    };
+    let base: Vec<(OsString, OsString)> = (host.base_environment().into_iter())
+        .filter(|(key, _)| key.to_str().is_some_and(inherits))
+        .collect();
+    let (env, injection) = environment(start, &asked, &base, host);
+    let mut builder = match (injection.argv, start.command) {
+        (Some(injected), _) => {
+            CommandBuilder::from_argv(injected.into_iter().map(OsString::from).collect())
+        }
+        (None, []) => CommandBuilder::new_default_prog(),
+        (None, [program, args @ ..]) => {
             let mut builder = CommandBuilder::new(program);
             builder.args(args);
             builder
         }
     };
     builder.env_clear();
-    for (key, value) in std::env::vars_os() {
-        if key.to_str().is_some_and(inherits) {
-            builder.env(key, value);
-        }
+    for (key, value) in base {
+        builder.env(key, value);
     }
-    builder.cwd(cwd);
-    let program = match command {
-        [] => {
-            let shell = extra_env.get("SHELL").cloned().unwrap_or_else(login_shell);
-            builder.env("SHELL", &shell);
-            shell
-        }
-        [program, ..] => program.clone(),
-    };
-    for (key, value) in environment(handle, worktree, &program, extra_env, dark) {
+    builder.cwd(start.cwd);
+    if start.command.is_empty() {
+        builder.env("SHELL", &shell);
+    }
+    for (key, value) in env {
         builder.env(key, value);
     }
     let child = pair
@@ -174,17 +193,11 @@ pub fn pty_size(size: Size) -> PtySize {
     }
 }
 
-fn login_shell() -> String {
-    std::env::var("SHELL")
-        .ok()
-        .filter(|shell| !shell.is_empty())
-        .unwrap_or_else(|| "/bin/zsh".to_owned())
-}
-
-/// Whether a program gets `key` of the daemon's environment: what macOS gives an app started
-/// from the Dock or the Finder, and the locale, and none of the rest. The daemon runs with the
-/// environment of whatever started it, an app run from a shell or an agent's `koyo mcp`, and
-/// what they set (an agent's session markers, a build's variables) isn't the terminal's.
+/// Whether a program gets `key` of the login shell's environment, or of the daemon's when that
+/// couldn't be read: what macOS gives an app started from the Dock or the Finder, and the
+/// locale, and none of the rest. The daemon runs with the environment of whatever started it,
+/// an app run from a shell or an agent's `koyo mcp`, and what they set (an agent's session
+/// markers, a build's variables) isn't the terminal's.
 fn inherits(key: &str) -> bool {
     const KEPT: [&str; 10] = [
         "HOME",
@@ -201,9 +214,9 @@ fn inherits(key: &str) -> bool {
     KEPT.contains(&key) || key.starts_with("LC_")
 }
 
-/// What the program gets of the daemon's environment ([`inherits`]) plus what identifies
-/// the terminal, and the shell integration for
-/// `program`; `TERM` is Ghostty's own when its terminfo could be written, `xterm-256color`
+/// What the program gets over `base`, what it inherits ([`inherits`]): what identifies the
+/// terminal, and the shell integration for `argv`, with the argv it needs when it needs
+/// another; `TERM` is Ghostty's own when its terminfo could be written, `xterm-256color`
 /// otherwise. `COLORFGBG` says whether the app's theme is `dark`, once it's known.
 /// `FORCE_HYPERLINK` says the terminal opens the links a program makes of its text (OSC 8),
 /// which programs that don't know `TERM_PROGRAM=Koyo` otherwise print as plain text: Claude
@@ -211,12 +224,11 @@ fn inherits(key: &str) -> bool {
 /// Node's `supports-hyperlinks` takes it before asking whether its output is a terminal, so
 /// such a program writes links into a pipe or a file too: the price until they know Koyo.
 fn environment(
-    handle: &Handle,
-    worktree: Option<&WorktreeRef>,
-    program: &str,
-    extra: &BTreeMap<String, String>,
-    dark: Option<bool>,
-) -> Vec<(String, String)> {
+    start: &Start<'_>,
+    argv: &[String],
+    base: &[(OsString, OsString)],
+    host: &Host,
+) -> (Vec<(String, String)>, Injection) {
     let mut env: Vec<(String, String)> = Vec::new();
     match koyo_term_engine::terminfo_dir() {
         Ok(dir) => {
@@ -240,7 +252,7 @@ fn environment(
     }
     env.push(("COLORTERM".into(), "truecolor".into()));
     env.push(("FORCE_HYPERLINK".into(), "1".into()));
-    if let Some(dark) = dark {
+    if let Some(dark) = start.dark {
         let colors = if dark { "15;0" } else { "0;15" };
         env.push(("COLORFGBG".into(), colors.into()));
     }
@@ -249,21 +261,29 @@ fn environment(
         "TERM_PROGRAM_VERSION".into(),
         env!("CARGO_PKG_VERSION").into(),
     ));
-    env.push(("KOYO_TERMINAL".into(), handle.as_str().to_owned()));
-    if let Some(worktree) = worktree {
+    env.push(("KOYO_TERMINAL".into(), start.handle.as_str().to_owned()));
+    if let Some(worktree) = start.worktree {
         env.push((
             "KOYO_WORKTREE".into(),
             worktree.path.to_string_lossy().into_owned(),
         ));
     }
-    for (key, value) in extra {
+    for (key, value) in start.env {
         env.push((key.clone(), value.clone()));
     }
-    if let Some(dir) = &resources {
-        let get = |key: &str| extra.get(key).cloned();
-        env.extend(super::integration::variables(program, dir, get));
-    }
-    env
+    let Some(dir) = &resources else {
+        return (env, Injection::default());
+    };
+    let get = |key: &str| {
+        (start.env.get(key).cloned()).or_else(|| {
+            let (_, value) = base.iter().find(|(name, _)| name == key)?;
+            value.to_str().map(str::to_owned)
+        })
+    };
+    let bash_version = |path: &str| host.bash_version(Path::new(path));
+    let mut injection = integration::inject(argv, dir, get, bash_version);
+    env.append(&mut injection.env);
+    (env, injection)
 }
 
 /// Sends `signal` to the child's whole process group, so a shell's foreground job gets it too.
@@ -324,32 +344,62 @@ mod tests {
         true
     }
 
+    /// A host whose login shell exports a `PATH` of its own, and what isn't a terminal's.
+    fn host() -> Host {
+        let login = "printf 'PATH=/usr/bin:/bin:/login/bin\\0HOME=/home/me\\0CARGO_PKG_NAME=x\\0'";
+        let shell = crate::host::tests::stub_shell("login", login);
+        Host::new("0", "/koyo".into(), "/data".into(), shell)
+    }
+
+    fn start<'a>(
+        command: &'a [String],
+        env: &'a BTreeMap<String, String>,
+        cwd: &'a Path,
+    ) -> Start<'a> {
+        Start {
+            handle: &HANDLE,
+            worktree: None,
+            command,
+            cwd,
+            env,
+            size: Size::cells(200, 100),
+            dark: None,
+        }
+    }
+
+    static HANDLE: std::sync::LazyLock<Handle> =
+        std::sync::LazyLock::new(|| Handle("term_test".into()));
+
     #[test]
-    fn a_program_gets_only_the_apps_environment_of_the_daemons() {
-        let handle = Handle("term_test".into());
+    fn a_program_gets_the_login_shells_environment_as_the_app_would() {
         let env = BTreeMap::from([("ASKED_FOR".to_owned(), "yes".to_owned())]);
         let cwd = std::env::current_dir().unwrap();
-        let command = ["/usr/bin/env".to_owned()];
-        let size = Size::cells(200, 100);
-        let mut spawned = spawn(&handle, None, &command, &cwd, &env, size, None).unwrap();
+        let command = ["/bin/sh", "-c", "/usr/bin/env; echo end-of-environment"].map(str::to_owned);
+        let mut spawned = spawn(&start(&command, &env, &cwd), &host()).unwrap();
         let printed = printed(&mut spawned);
         let mut seen = Vec::new();
-        let done = read_until(&printed, &mut seen, |text| text.contains("KOYO_TERMINAL="));
+        let done = read_until(&printed, &mut seen, |text| {
+            text.contains("end-of-environment")
+        });
         let _ = spawned.child.wait();
         let seen = String::from_utf8_lossy(&seen);
         assert!(done, "{seen}");
         assert!(seen.contains("ASKED_FOR=yes"), "{seen}");
-        assert!(seen.contains("HOME="), "{seen}");
+        assert!(seen.contains("PATH=/usr/bin:/bin:/login/bin"), "{seen}");
+        assert!(seen.contains("HOME=/home/me"), "{seen}");
         assert!(!seen.contains("CARGO_PKG_NAME="), "{seen}");
         assert!(seen.contains("FORCE_HYPERLINK=1"), "{seen}");
     }
 
     #[test]
     fn an_empty_command_is_the_login_shell() {
-        let handle = Handle("term_test".into());
         let env = BTreeMap::from([("SHELL".to_owned(), "/bin/sh".to_owned())]);
         let cwd = std::env::current_dir().unwrap();
-        let mut spawned = spawn(&handle, None, &[], &cwd, &env, Size::cells(80, 24), None).unwrap();
+        let start = Start {
+            size: Size::cells(80, 24),
+            ..start(&[], &env, &cwd)
+        };
+        let mut spawned = spawn(&start, &host()).unwrap();
         let printed = printed(&mut spawned);
         let mut seen = Vec::new();
         let ready = read_until(&printed, &mut seen, |text| text.trim_end().ends_with('$'));

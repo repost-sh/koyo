@@ -183,7 +183,10 @@ mod tests {
             .unwrap();
         let mut buf = vec![0u8; 1 << 16];
         while read.len() < 3 + HIGH_WATER {
-            let n = theirs.read(&mut buf).unwrap();
+            let n = match theirs.read(&mut buf) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                read => read.unwrap(),
+            };
             assert!(n > 0);
             read.extend_from_slice(&buf[..n]);
         }

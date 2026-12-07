@@ -30,16 +30,29 @@ export CARGO_HOME="${CARGO_HOME:-$PWD/.cargo-home}"
 # them, a developer included: cc finds the SDK Xcode selects, as in a plain shell.
 unset SDKROOT CPATH
 
-# cargo-gc, pinned into .tools as script/bun pins Bun.
+# cargo-gc, pinned into .tools as script/bun pins Bun: one build for each system and processor
+# Koyo builds on, with the hash the release publishes for it (SHA256SUMS); Linux's are glibc's.
 GC_VERSION=0.2
-case "$(uname -m)" in
-  arm64)
+case "$(uname -s) $(uname -m)" in
+  "Darwin arm64")
     GC_TARGET=aarch64-apple-darwin
     GC_SHA256=1dd6e44687254c6e2d8581faaf655de76583465ad520135109809e73be99a846
     ;;
-  *)
+  "Darwin x86_64")
     GC_TARGET=x86_64-apple-darwin
     GC_SHA256=c37b356b112004f19a7702e4db724e8a37aa9698d78987f9dfffd330d807efac
+    ;;
+  "Linux aarch64")
+    GC_TARGET=aarch64-unknown-linux-gnu
+    GC_SHA256=4b7e766d5e603efb5bfa274ba4c5f67b3b9b531c48930899b173930fe349178c
+    ;;
+  "Linux x86_64")
+    GC_TARGET=x86_64-unknown-linux-gnu
+    GC_SHA256=d9c54f01095e39195173db70d97e792545a8d4745d30e80aabde33f2aa486601
+    ;;
+  *)
+    echo "script/cargo: no cargo-gc is pinned for $(uname -s) on $(uname -m)" >&2
+    exit 1
     ;;
 esac
 GC_DIR=".tools/cargo-gc-$GC_VERSION"

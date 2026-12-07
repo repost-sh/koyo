@@ -20,27 +20,97 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
     Action, AnyElement, App, Axis, Bounds, Context, Div, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
+    Menu, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
 };
 
 use super::hover::Hovered;
 use crate::chat::{Activity, spinner};
+use crate::hosts::{Hosts, Link};
 use crate::pane::dot;
 use crate::projects::{AddProject, NewWorktree};
 use crate::settings;
-use crate::shell::spaces::{NewSpace, space_menu};
+use crate::shell::spaces::{Adding, NewSpace, space_menu};
 use crate::shell::{List, Shell, icon_button};
 use crate::theme;
 
-/// What the + makes, and the menu bar's File menu with it (`crate::bar`): a worktree, a
-/// project, a space, each as its command is named.
-pub fn new_commands() -> [(&'static str, Box<dyn Action>); 3] {
-    [
-        ("New Worktree…", Box::new(NewWorktree)),
-        ("New Project…", Box::new(AddProject)),
-        ("New Space…", Box::new(NewSpace)),
-    ]
+/// A command the + and the File menu offer: what it's named, what it does, and whether it's
+/// greyed.
+pub struct NewCommand {
+    pub name: String,
+    pub action: Box<dyn Action>,
+    pub disabled: bool,
+}
+
+impl NewCommand {
+    fn of(name: impl Into<String>, action: impl Action) -> NewCommand {
+        NewCommand {
+            name: name.into(),
+            action: Box::new(action),
+            disabled: false,
+        }
+    }
+}
+
+/// What the + makes, and the menu bar's File menu with it (`crate::bar`), each as its command is
+/// named: a worktree, a project on each host (`new_projects`), a space.
+pub struct NewCommands {
+    pub worktree: NewCommand,
+    pub projects: Vec<NewCommand>,
+    pub space: NewCommand,
+}
+
+pub fn new_commands(cx: &App) -> NewCommands {
+    NewCommands {
+        worktree: NewCommand::of("New Worktree…", NewWorktree),
+        projects: new_projects(cx),
+        space: NewCommand::of("New Space…", NewSpace),
+    }
+}
+
+/// Sets the menu bar `bar` makes, and sets it again whenever the hosts change what New Project…
+/// offers: a member joining or going, or going offline and coming back.
+pub fn follow_hosts_in_bar(bar: fn(&App) -> Vec<Menu>, cx: &mut App) {
+    let offered = |cx: &App| -> Vec<(String, bool)> {
+        (new_commands(cx).projects.into_iter())
+            .map(|project| (project.name, project.disabled))
+            .collect()
+    };
+    cx.set_menus(bar(cx));
+    let mut shown = offered(cx);
+    cx.observe_global::<Hosts>(move |cx| {
+        let now = offered(cx);
+        if now != shown {
+            shown = now;
+            cx.set_menus(bar(cx));
+        }
+    })
+    .detach();
+}
+
+/// New Project…, which adds one on this machine, while it's the only host; once the pool has
+/// another, one for each host, this machine's first and still called New Project…, then each
+/// member's, greyed while it's offline, saying so, as its section heading does
+/// (`docs/remote.md` 10.5).
+fn new_projects(cx: &App) -> Vec<NewCommand> {
+    (Hosts::global(cx).all())
+        .map(|host| {
+            let id = host.id();
+            let mut command = NewCommand::of("New Project…", AddProject(id));
+            if id.is_this() {
+                return command;
+            }
+            command.name = match Adding::of(host) {
+                Adding::Open => format!("New Project on {}…", host.name()),
+                Adding::Offline => {
+                    command.disabled = true;
+                    let state = host.link().and_then(Link::label).unwrap_or_default();
+                    format!("New Project on {} ({state})", host.name())
+                }
+            };
+            command
+        })
+        .collect()
 }
 
 /// The + button's width, which the accounts' button at the left of the foot keeps too, so the
@@ -98,11 +168,21 @@ pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl 
             MouseButton::Left,
             move |event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                let [worktree, project, space] = new_commands();
-                NativeMenu::new()
-                    .menu_with_disabled(worktree.0, no_project, worktree.1)
-                    .menu(project.0, project.1)
-                    .menu(space.0, space.1)
+                let NewCommands {
+                    worktree,
+                    projects,
+                    space,
+                } = new_commands(cx);
+                let menu = NativeMenu::new().menu_with_disabled(
+                    worktree.name,
+                    no_project,
+                    worktree.action,
+                );
+                (projects.into_iter())
+                    .fold(menu, |menu, project| {
+                        menu.menu_with_disabled(project.name, project.disabled, project.action)
+                    })
+                    .menu(space.name, space.action)
                     .show(event.position, window, cx);
             },
         )

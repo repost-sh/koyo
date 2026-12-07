@@ -50,6 +50,11 @@ impl Requirement {
         Ok(Requirement(text.to_string()))
     }
 
+    /// The requirement as text, as `codesign -d -r-` writes it.
+    pub(super) fn text_of(&self) -> &str {
+        &self.0
+    }
+
     /// A requirement from its text, for tests that sign ad hoc: `identifier "codes.koyo.desktop"`.
     #[cfg(test)]
     pub(super) fn text(text: &str) -> Requirement {

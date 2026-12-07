@@ -1,14 +1,19 @@
 //! What a person said, in the timeline: markdown drawn as an answer's is, a long message cut to a
-//! few lines until it's opened, and a picture it attached opening in Koyo's viewer over the chat.
+//! few lines until it's opened, and a picture it attached, read from the host, opening in Koyo's
+//! viewer over the chat.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use gpui_kit::{AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext};
 use koyo_agent::protocol::ids::ItemId;
 use koyo_agent::protocol::model::{Attachment, ItemBody};
+use serde_json::json;
 
 use super::super::thread::ChatThread;
 use super::super::timeline::OpenPicture;
 use super::super::view::ChatView;
 use super::drawing::{settled_with, shell_with_chat};
+use super::stand_in::{Reply, StandIn, until};
 use crate::test_support::{draw, scratch};
 
 /// What the view of item `id`'s text renders, once it has drawn one.
@@ -156,4 +161,38 @@ fn a_picture_clicked_opens_in_the_viewer_over_the_chat_until_escape(cx: &mut Tes
         })
         .unwrap();
     assert!(composer, "the keys are back with the composer");
+}
+
+#[gpui_kit::test]
+fn a_picture_a_message_attached_is_read_from_the_host_once_and_opens(cx: &mut TestAppContext) {
+    let (window, view, _) = saying("chat-said-host-picture", "Look", cx);
+    let mut png = Vec::new();
+    let picture = image::DynamicImage::ImageRgb8(image::RgbImage::new(8, 8));
+    picture.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let data = STANDARD.encode(&png);
+    let host = StandIn::start("chat-said-host-picture-host", move |request| {
+        match request["method"].as_str().unwrap_or_default() {
+            "attachments.read" => Reply::of(json!({ "data": data, "end": true })),
+            _ => Reply::of(json!({})),
+        }
+    });
+    let chats = view.read_with(cx, |view, _| view.chats.clone());
+    let read_into = scratch("chat-said-host-picture-read");
+    chats.update(cx, |chats, cx| {
+        chats.use_over(host.connecting(), cx);
+        chats.read_files_into(&read_into);
+    });
+    let file = chats.read_with(cx, |chats, _| chats.host_files().unwrap().file("0042.png"));
+    let timeline = view.read_with(cx, |view, _| view.showing().unwrap().timeline.clone());
+
+    timeline.update(cx, |timeline, cx| timeline.open_attached(file.clone(), true, cx));
+    until(cx, "the picture opens", |cx| view.read_with(cx, |view, _| view.picture.is_some()));
+    draw(window, cx);
+
+    let viewer = view.read_with(cx, |view, _| view.picture.clone()).unwrap();
+    let path = viewer.read_with(cx, |viewer, _| viewer.path().to_owned());
+    assert_eq!(path, read_into.join("0042.png"));
+    assert_eq!(std::fs::read(&path).unwrap(), png);
+    assert_eq!(crate::blocking::in_test(|may| file.here(may)).unwrap(), path);
+    assert_eq!(host.of("attachments.read").len(), 1, "what's read is kept");
 }

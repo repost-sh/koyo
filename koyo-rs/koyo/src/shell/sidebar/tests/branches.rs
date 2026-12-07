@@ -12,6 +12,7 @@ use koyo_git::{Head, Worktree};
 use super::{chat, drag, drawn, sidebar_shell};
 use crate::files::tests::tabs;
 use crate::model::{BranchUnit, PaneKind};
+use crate::place::{HostId, WorktreeId};
 use crate::projects::read_worktrees;
 use crate::right_panel::View;
 use crate::settings::{self, BranchPrefix, Tabs};
@@ -32,12 +33,16 @@ pub(super) fn with_worktrees(
         let folder = folder.to_str().unwrap();
         git(&root, &["worktree", "add", "-q", "-b", branch, folder]);
     }
-    shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
-        let order = ["main", "feat", "fix"].map(|branch| folder_of(shell, branch));
+    let order = [root.clone()]
+        .into_iter()
+        .chain(["feat", "fix"].map(|branch| root.with_file_name(format!("{name}-{branch}"))))
+        .collect();
+    cx.update(|cx| {
         settings::update(cx, |settings| {
-            settings.set_worktree_order(&root, order.to_vec());
+            settings.set_worktree_order(&WorktreeId::here(&root), order);
         });
+    });
+    shell.update(cx, |shell, cx| {
         shell.show_worktrees(&root, read_worktrees(&root), cx);
         cx.notify();
     });
@@ -72,6 +77,11 @@ fn relaunch(
     (cx.update_window(window, |_, window, _| window.remove_window())).unwrap();
     cx.run_until_parked();
     let (window, shell) = shell_window(cx);
+    shell.update(cx, |shell, cx| {
+        for project in shell.workspace.local_paths() {
+            shell.show_worktrees(&project, read_worktrees(&project), cx);
+        }
+    });
     draw(window, cx);
     (window, shell)
 }
@@ -109,7 +119,8 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again(cx: &mut TestAppContext
     click(window, "sidebar-branch-0-0", cx);
     assert!(!collapsed(&shell, cx));
     assert!(shows(window, cx), "open again");
-    let kept = cx.read(|cx| settings::get(cx).project_looks.contains_key(&root));
+    let project = WorktreeId::here(&root);
+    let kept = cx.read(|cx| (settings::get(cx).project_looks.iter()).any(|look| look.project == project));
     assert!(!kept, "the settings keep nothing of it");
 }
 
@@ -256,7 +267,8 @@ fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(cx: &mut Tes
     assert_eq!(listed(&shell, cx), ["feat", "fix", "main"]);
     let selected = cx.read(|cx| shell.read(cx).workspace.branch().map(BranchUnit::name));
     assert_eq!(selected.as_deref(), Some("main"), "still selected");
-    let kept = cx.read(|cx| settings::get(cx).worktree_order(&root).to_vec());
+    let project = WorktreeId::here(&root);
+    let kept = cx.read(|cx| settings::get(cx).worktree_order(&project).to_vec());
     let order = shell.read_with(cx, |shell, _| shell.workspace.projects[0].worktree_paths());
     assert_eq!(kept, order, "kept as listed");
 
@@ -272,7 +284,7 @@ fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(cx: &mut Tes
 
 /// A worktree of `tabs` tabs at `path`.
 fn unit(path: &str, is_main: bool, tabs: usize) -> BranchUnit {
-    let mut unit = BranchUnit::new(Worktree {
+    let mut unit = BranchUnit::new(HostId::This, Worktree {
         path: path.into(),
         head: Head::Branch("feat".into()),
         is_main,

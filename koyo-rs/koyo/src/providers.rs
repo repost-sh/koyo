@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use gpui_kit::{App, Global, Image, ImageFormat, Img, Styled as _, img, px};
+use gpui_kit::{Image, ImageFormat, Img, Styled as _, img, px};
 use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
 
 pub const CLAUDE: &str = "claude";
@@ -117,24 +117,6 @@ pub fn offered(status: &ProviderStatus, gemini_enabled: bool) -> bool {
 /// Whether `provider` should appear in menus given `gemini_enabled`.
 pub fn is_enabled(provider: &str, gemini_enabled: bool) -> bool {
     provider != GEMINI || gemini_enabled
-}
-
-/// What the agent host last said of every provider (`providers.status`), kept here for the
-/// settings pages: a page is built from the app alone and reaches no chat.
-struct Statuses(Vec<ProviderStatus>);
-
-impl Global for Statuses {}
-
-/// Keeps what the host said of the providers.
-pub fn statuses_heard(statuses: Vec<ProviderStatus>, cx: &mut App) {
-    cx.set_global(Statuses(statuses));
-}
-
-/// What the host last said of the provider it knows as `id`, under Koyo's settings as it
-/// last had them: none before it said anything.
-pub fn status<'a>(id: &str, cx: &'a App) -> Option<&'a ProviderStatus> {
-    let statuses = &cx.try_global::<Statuses>()?.0;
-    statuses.iter().find(|status| status.provider == id)
 }
 
 /// Sort rank for `provider`: built-ins follow [`ORDER`], unknown/test providers keep host order.

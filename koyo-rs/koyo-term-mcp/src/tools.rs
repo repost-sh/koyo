@@ -1,6 +1,7 @@
 //! The tools the server lists, from both catalogs with no per-tool code: the terminals'
 //! (`docs/terminals.md` 8.5) filtered by the client's grants, and the app's
-//! (`docs/app-control.md` 5) always, the app refusing by scope; and how results look.
+//! (`docs/app-control.md` 5) whenever the install has the app, the app refusing by scope; and
+//! how results look.
 
 use std::sync::Arc;
 
@@ -12,13 +13,16 @@ use serde_json::Value;
 
 use crate::launch;
 
-/// The terminal tools `grants` allow, then every app tool, then `app_launch` when the
-/// server can start the app.
-pub fn list(grants: &[Scope], launches: bool) -> Vec<Tool> {
+/// The terminal tools `grants` allow, then, when the install has the app, every app tool, and
+/// `app_launch` when `with_app` says the server can start the app.
+pub fn list(grants: &[Scope], with_app: Option<bool>) -> Vec<Tool> {
     let mut tools: Vec<Tool> = (CATALOG.iter())
         .filter(|operation| grants.contains(&operation.scope))
         .map(terminal)
         .collect();
+    let Some(launches) = with_app else {
+        return tools;
+    };
     for descriptor in catalog() {
         if is_terminal(descriptor.name) || descriptor.name == APP_LAUNCH {
             log::warn!(
@@ -137,7 +141,7 @@ mod tests {
 
     #[test]
     fn no_app_tool_is_lost_to_a_terminal_name() {
-        let listed = list(&ALL, true);
+        let listed = list(&ALL, Some(true));
         assert_eq!(listed.len(), CATALOG.len() + catalog().len() + 1);
         let mut names: Vec<_> = listed.iter().map(|tool| tool.name.clone()).collect();
         names.sort();
@@ -161,7 +165,7 @@ mod tests {
             .filter(|name| !name.is_empty())
             .collect();
         allowed.sort_unstable();
-        let mut reads: Vec<String> = (list(&ALL, true).into_iter())
+        let mut reads: Vec<String> = (list(&ALL, Some(true)).into_iter())
             .filter(|tool| tool.annotations.as_ref().and_then(|a| a.read_only_hint) == Some(true))
             .map(|tool| tool.name.to_string())
             .collect();

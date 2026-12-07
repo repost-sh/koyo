@@ -29,7 +29,7 @@ pub struct Loss {
 
 impl Loss {
     /// Whether removing now would lose something `shown` didn't say.
-    fn exceeds(&self, shown: &Loss) -> bool {
+    pub fn exceeds(&self, shown: &Loss) -> bool {
         let shown_changes: HashSet<&String> = shown.changes.iter().collect();
         self.head != shown.head
             || self.tip != shown.tip

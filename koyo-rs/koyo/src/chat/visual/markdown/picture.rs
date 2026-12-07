@@ -7,7 +7,6 @@ use gpui_kit::{Modifiers, Pixels, Point, point, px};
 use koyo_agent::protocol::model::Prompt;
 
 use super::{Check, PARSED_IN, PATIENCE};
-use crate::chat::attachments::{self, Source};
 use crate::visual::{Result, prompt};
 
 /// The picture's colour, which finds it on screen.
@@ -17,7 +16,6 @@ impl Check {
     /// A message with a picture, the picture clicked where it shows, the viewer over the chat, then
     /// Esc.
     pub(super) fn picture(&mut self) -> Result<()> {
-        let folder = attachments::folder().ok_or("there's no attachments folder")?;
         let picture = image::RgbImage::from_pixel(320, 200, image::Rgb(MAGENTA));
         let mut bytes = Vec::new();
         image::DynamicImage::ImageRgb8(picture)
@@ -26,7 +24,12 @@ impl Check {
                 image::ImageFormat::Png,
             )
             .map_err(|error| error.to_string())?;
-        let kept = attachments::keep(Source::Picture(bytes), &folder)?;
+        let shell = self.drawn.shell.clone();
+        let client = (self.drawn.cx)
+            .read(|cx| shell.read(cx).chats().read(cx).client())
+            .ok_or("there's no agent host")?;
+        let kept = (client.upload("Magenta.png", "image/png", &mut bytes.as_slice()))
+            .map_err(|error| format!("the picture didn't go up to the host: {error}"))?;
         let id = self.chat(Prompt {
             attachments: vec![kept],
             ..prompt("Here's the picture.")

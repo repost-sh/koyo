@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { CliConfig, cliMethods, CliStatus } from "./cli";
+import { cliMethods, CliPreferences, CliStatus } from "./cli";
 import { RequestId, RunId, ThreadId } from "./ids";
 import {
   Attachment,
@@ -8,6 +8,7 @@ import {
   Effort,
   Item,
   Mode,
+  Piece,
   Prompt,
   ProviderId,
   Request,
@@ -18,8 +19,12 @@ import {
 } from "./model";
 
 const Empty = z.object({});
-/** The host's version (C9): a client meeting another restarts the host, or asks to. */
+/** The host's version (C9), its build's: an app meeting another restarts it, or asks to. */
 const Version = z.int().positive();
+/** The protocol's number (docs/remote.md 5.5): a client and a host work together if it's one. */
+const Protocol = z.int().nonnegative();
+/** A release of Koyo, as `0.2.0`. */
+const Release = z.string().min(1);
 const ThreadParams = z.object({ threadId: ThreadId });
 const RunParams = z.object({ threadId: ThreadId, runId: RunId });
 /**
@@ -33,6 +38,24 @@ export const FilesBack = z.object({
   blocked: z.string().nullable(),
 });
 export type FilesBack = z.infer<typeof FilesBack>;
+
+/** The person's preferences for the agents (`preferences.set`). */
+export const Preferences = z.object({
+  /** The mode a chat that names none runs in; `null` leaves it to the provider's settings. */
+  defaultMode: Mode.nullable().default(null),
+  /** Whether a chat's session has Koyo's tools: the host's own `koyo mcp` as an MCP server. */
+  koyoTools: z.boolean().default(false),
+  /** Whether a chat's agent keeps a plan with Koyo's progress tool (docs/chat.md 5.5). */
+  progress: z.boolean().default(false),
+  /**
+   * Whether Koyo adds its own instructions to a chat's, in Koyo's chat view and in a provider's
+   * own CLI alike; off, a chat has only its agent's and the person's.
+   */
+  instructions: z.boolean().default(true),
+  /** What the person chose for each provider's own CLI; one not named starts as it comes. */
+  cli: z.record(ProviderId, CliPreferences).default({}),
+});
+export type Preferences = z.infer<typeof Preferences>;
 
 /** What a provider's conversations support, used by the app to enable or hide matching controls. */
 export const ProviderCapabilities = z.object({
@@ -147,43 +170,42 @@ export const Delivered = z.enum(["started", "queued", "steered"]);
 export type Delivered = z.infer<typeof Delivered>;
 
 export const methods = {
+  /**
+   * Always answered. A client whose protocol differs may then only call `shutdown`, and is told
+   * which side is behind and the release it needs: the release of the side that's ahead.
+   */
   "hello": {
     params: z.object({
       client: z.object({ kind: z.enum(["app", "cli", "test"]) }),
-      version: Version,
+      protocol: Protocol,
+      /** The release the client came with. */
+      release: Release,
     }),
     /**
-     * `busy` while a run is live, a task runs in the background, a request waits or another
-     * client is here (another build's app uses it), so another build waits to replace it.
+     * The host's protocol, release and version. `busy` while a run is live, a task runs in the
+     * background, a request waits or another client is here (another build's app uses it), so
+     * another build waits to replace it.
      */
-    result: z.object({ version: Version, pid: z.int().positive(), busy: z.boolean() }),
+    result: z.object({
+      protocol: Protocol,
+      release: Release,
+      version: Version,
+      pid: z.int().positive(),
+      busy: z.boolean(),
+    }),
   },
   "shutdown": { params: Empty, result: Empty },
-  "config.set": {
-    params: z.object({
-      claudePath: z.string().min(1).nullable(),
-      antigravityPath: z.string().min(1).nullable().default(null),
-      antigravityProfile: AntigravityProfileConfig.nullable().default(null),
-      geminiPath: z.string().min(1).nullable().default(null),
-      opencodePath: z.string().min(1).nullable().default(null),
-      defaultMode: Mode.nullable(),
-      /**
-       * The app's own `koyo`, which a chat's session starts as its `koyo` MCP server
-       * (`koyo mcp`), so the chat drives Koyo; `null` while Koyo tools are off.
-       */
-      koyoTools: z.string().min(1).nullable(),
-      /** Whether a chat's agent keeps a plan with Koyo's progress tool (docs/chat.md 5.5). */
-      progress: z.boolean().default(false),
-      /**
-       * Whether Koyo adds its own instructions to a chat's, in Koyo's chat view and in a
-       * provider's own CLI alike; off, a chat has only its agent's and the person's.
-       */
-      instructions: z.boolean().default(true),
-      /** How each provider's own CLI starts, by provider; one not named starts as it comes. */
-      cli: z.record(ProviderId, CliConfig).default({}),
-    }),
-    result: Empty,
-  },
+  /**
+   * The person's preferences for the agents, which any client of theirs may set, the last one
+   * winning. The host keeps them, so one nobody has spoken to since starts with the last; before
+   * any, it has the defaults. What the machine runs is the machine's own (`machine.reload`).
+   */
+  "preferences.set": { params: Preferences, result: Empty },
+  /**
+   * Has the host read its `machine.json` again: the agents' programs, the Antigravity profile and
+   * how each CLI starts, which only someone on the machine writes (docs/remote.md 6.5).
+   */
+  "machine.reload": { params: Empty, result: Empty },
   "providers.status": {
     params: z.object({ refresh: z.boolean() }),
     result: z.array(ProviderStatus),
@@ -278,6 +300,25 @@ export const methods = {
   "requests.respond": {
     params: z.object({ threadId: ThreadId, requestId: RequestId, response: Response }),
     result: Empty,
+  },
+  /**
+   * A piece of a file the client attaches (docs/remote.md 6.4), in order, all on one
+   * connection: each upload is the client's, by the id it gave it. The last piece says what the
+   * file is called and its type, and only then is it named in the attachments folder, which the
+   * answer gives. A client that goes takes its unfinished uploads with it.
+   */
+  "attachments.write": {
+    params: z.object({
+      uploadId: z.uuid(),
+      data: Piece,
+      end: z.object({ name: z.string(), mime: z.string() }).nullable(),
+    }),
+    result: z.object({ attachment: Attachment.nullable() }),
+  },
+  /** A piece of an attachment from `offset`, and whether it reaches the file's end. */
+  "attachments.read": {
+    params: z.object({ file: z.string().min(1), offset: z.int().nonnegative() }),
+    result: z.object({ data: Piece, end: z.boolean() }),
   },
   ...cliMethods,
 } satisfies Record<string, { params: z.ZodType; result: z.ZodType }>;

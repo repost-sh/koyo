@@ -30,9 +30,16 @@ pub(super) fn capabilities_in(statuses: &[ProviderStatus], provider: &str) -> Pr
 }
 
 impl Chats {
-    /// The observed entity holding the host's latest `providers.status` list.
-    pub(super) fn providers_entity(&self) -> &Entity<Vec<ProviderStatus>> {
+    /// What the host last said of every provider (`providers.status`), which the views that
+    /// show it observe: nothing before it said anything.
+    pub fn providers(&self) -> &Entity<Vec<ProviderStatus>> {
         &self.providers
+    }
+
+    /// What the host last said of the provider it knows as `id`, under the settings it had
+    /// then: none before it said anything.
+    pub fn provider_status<'a>(&self, id: &str, cx: &'a App) -> Option<&'a ProviderStatus> {
+        (self.providers.read(cx).iter()).find(|status| status.provider == id)
     }
 
     /// Returns the first registered provider when `provider` isn't registered by the host
@@ -64,11 +71,10 @@ impl Chats {
         };
         if needs_fetch
             && let Some(client) = self
-                .client
-                .as_ref()
+                .client()
                 .filter(|_| self.connection == Connection::Connected)
         {
-            ask_for_catalog(client, provider, cwd, held.clone(), cx);
+            ask_for_catalog(&client, provider, cwd, held.clone(), cx);
         }
         held
     }
@@ -108,13 +114,13 @@ impl Chats {
 
     /// Refreshes every live catalog held by an open tab without re-querying `providers.status`.
     pub(super) fn refresh_open_catalogs(&mut self, cx: &mut Context<Self>) {
-        let Some(client) = &self.client else {
+        let Some(client) = self.client() else {
             return;
         };
         self.catalogs.retain(|(provider, cwd), held| {
             let held = held.upgrade();
             if let Some(held) = &held {
-                ask_for_catalog(client, provider, cwd, held.clone(), cx);
+                ask_for_catalog(&client, provider, cwd, held.clone(), cx);
             }
             held.is_some()
         });
@@ -136,7 +142,7 @@ impl Chats {
                 return Task::ready(Ok(catalog.clone()));
             }
         }
-        let Some(client) = self.client.clone() else {
+        let Some(client) = self.client() else {
             return Task::ready(Err(ClientError::Closed));
         };
         self.connect(cx);
@@ -151,7 +157,7 @@ impl Chats {
     /// Asks the host for every provider's status (`providers.status`). Refreshes open catalogs
     /// when a previously non-ready provider becomes ready, without re-entering `providers.status`.
     pub(super) fn ask_for_provider(&self, refresh: bool, cx: &mut Context<Self>) {
-        let Some(client) = self.client.clone() else {
+        let Some(client) = self.client() else {
             return;
         };
         let held = self.providers.clone();
@@ -179,7 +185,6 @@ impl Chats {
                 if changed {
                     cx.update(|cx| {
                         crate::accounts::providers_status_heard(&statuses, cx);
-                        providers::statuses_heard(statuses, cx);
                     });
                     chats.update(cx, |_, cx| cx.emit(ChatsEvent::Providers)).ok();
                 }

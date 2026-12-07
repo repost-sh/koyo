@@ -30,8 +30,14 @@ fn reads_need_read_and_acts_need_devices() {
 
 #[test]
 fn an_act_lands_on_a_ref_or_a_point_never_both() {
-    assert_eq!(spot(Some("e3"), None, None).unwrap(), Spot::Ref("e3".into()));
-    assert_eq!(spot(None, Some(10.), Some(20.)).unwrap(), Spot::Point(10., 20.));
+    assert_eq!(
+        spot(Some("e3"), None, None).unwrap(),
+        Spot::Ref("e3".into())
+    );
+    assert_eq!(
+        spot(None, Some(10.), Some(20.)).unwrap(),
+        Spot::Point(10., 20.)
+    );
     for (reference, x, y) in [
         (Some("e3"), Some(1.), Some(2.)),
         (None, Some(1.), None),
@@ -39,13 +45,23 @@ fn an_act_lands_on_a_ref_or_a_point_never_both() {
         (None, Some(f64::NAN), Some(1.)),
     ] {
         let error = spot(reference, x, y).unwrap_err();
-        assert_eq!(error.code, ErrorCode::InvalidInput, "{reference:?} {x:?} {y:?}");
+        assert_eq!(
+            error.code,
+            ErrorCode::InvalidInput,
+            "{reference:?} {x:?} {y:?}"
+        );
     }
 }
 
 #[test]
 fn a_screenshot_is_one_to_three_pixels_a_point_and_a_wait_is_bounded() {
-    for (scale, ok) in [(None, true), (Some(1), true), (Some(3), true), (Some(0), false), (Some(4), false)] {
+    for (scale, ok) in [
+        (None, true),
+        (Some(1), true),
+        (Some(3), true),
+        (Some(0), false),
+        (Some(4), false),
+    ] {
         let shot = DeviceScreenshotInput {
             scale,
             ..DeviceScreenshotInput::default()
@@ -66,8 +82,14 @@ fn a_screenshot_is_one_to_three_pixels_a_point_and_a_wait_is_bounded() {
 fn inputs_refuse_fields_they_dont_have() {
     for (name, input) in [
         ("device_tap", json!({ "x": 1, "y": 2, "button": "left" })),
-        ("device_open", json!({ "model": "iPhone 17 Pro", "colour": "blue" })),
-        ("device_launch", json!({ "bundle": "com.apple.Preferences", "args": [] })),
+        (
+            "device_open",
+            json!({ "model": "iPhone 17 Pro", "colour": "blue" }),
+        ),
+        (
+            "device_launch",
+            json!({ "bundle": "com.apple.Preferences", "args": [] }),
+        ),
     ] {
         let error = Command::parse(name, input).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidInput, "{name}");

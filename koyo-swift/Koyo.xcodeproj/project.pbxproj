@@ -1,0 +1,331 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		6B0E00000000000000000101 /* KoyoKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6B0E00000000000000000901 /* KoyoKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		6B0E00000000000000000201 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6B0E00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6B0E00000000000000000501;
+			remoteInfo = Koyo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		6B0E00000000000000000301 /* Koyo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Koyo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6B0E00000000000000000302 /* KoyoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KoyoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		6B0E00000000000000000303 /* Koyo.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Koyo.xcconfig; sourceTree = "<group>"; };
+		6B0E00000000000000000304 /* KoyoKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = KoyoKit; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		6B0E00000000000000000401 /* Koyo */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Koyo; sourceTree = "<group>"; };
+		6B0E00000000000000000402 /* KoyoUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = KoyoUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6B0E00000000000000000601 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6B0E00000000000000000101 /* KoyoKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B0E00000000000000000602 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		6B0E00000000000000000701 = {
+			isa = PBXGroup;
+			children = (
+				6B0E00000000000000000303 /* Koyo.xcconfig */,
+				6B0E00000000000000000304 /* KoyoKit */,
+				6B0E00000000000000000401 /* Koyo */,
+				6B0E00000000000000000402 /* KoyoUITests */,
+				6B0E00000000000000000702 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6B0E00000000000000000702 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6B0E00000000000000000301 /* Koyo.app */,
+				6B0E00000000000000000302 /* KoyoUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6B0E00000000000000000501 /* Koyo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6B0E00000000000000000B02 /* Build configuration list for PBXNativeTarget "Koyo" */;
+			buildPhases = (
+				6B0E00000000000000000801 /* Sources */,
+				6B0E00000000000000000601 /* Frameworks */,
+				6B0E00000000000000000A01 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				6B0E00000000000000000401 /* Koyo */,
+			);
+			name = Koyo;
+			packageProductDependencies = (
+				6B0E00000000000000000901 /* KoyoKit */,
+			);
+			productName = Koyo;
+			productReference = 6B0E00000000000000000301 /* Koyo.app */;
+			productType = "com.apple.product-type.application";
+		};
+		6B0E00000000000000000502 /* KoyoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6B0E00000000000000000B03 /* Build configuration list for PBXNativeTarget "KoyoUITests" */;
+			buildPhases = (
+				6B0E00000000000000000802 /* Sources */,
+				6B0E00000000000000000602 /* Frameworks */,
+				6B0E00000000000000000A02 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6B0E00000000000000000C01 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				6B0E00000000000000000402 /* KoyoUITests */,
+			);
+			name = KoyoUITests;
+			packageProductDependencies = (
+			);
+			productName = KoyoUITests;
+			productReference = 6B0E00000000000000000302 /* KoyoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6B0E00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					6B0E00000000000000000501 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					6B0E00000000000000000502 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 6B0E00000000000000000501;
+					};
+				};
+			};
+			buildConfigurationList = 6B0E00000000000000000B01 /* Build configuration list for PBXProject "Koyo" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 6B0E00000000000000000701;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				6B0E00000000000000000E01 /* XCLocalSwiftPackageReference "KoyoKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6B0E00000000000000000702 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6B0E00000000000000000501 /* Koyo */,
+				6B0E00000000000000000502 /* KoyoUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		6B0E00000000000000000A01 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B0E00000000000000000A02 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6B0E00000000000000000801 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6B0E00000000000000000802 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		6B0E00000000000000000C01 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6B0E00000000000000000501 /* Koyo */;
+			targetProxy = 6B0E00000000000000000201 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		6B0E00000000000000000D01 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B0E00000000000000000303 /* Koyo.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		6B0E00000000000000000D02 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 6B0E00000000000000000303 /* Koyo.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		6B0E00000000000000000D03 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_KEY_CFBundleDisplayName = Koyo;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Koyo scans the code your computer shows, to join your devices.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone;
+				PRODUCT_NAME = Koyo;
+			};
+			name = Debug;
+		};
+		6B0E00000000000000000D04 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_KEY_CFBundleDisplayName = Koyo;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Koyo scans the code your computer shows, to join your devices.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone;
+				PRODUCT_NAME = Koyo;
+			};
+			name = Release;
+		};
+		6B0E00000000000000000D05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone.uitests;
+				PRODUCT_NAME = KoyoUITests;
+				TEST_TARGET_NAME = Koyo;
+			};
+			name = Debug;
+		};
+		6B0E00000000000000000D06 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = codes.koyo.phone.uitests;
+				PRODUCT_NAME = KoyoUITests;
+				TEST_TARGET_NAME = Koyo;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6B0E00000000000000000B01 /* Build configuration list for PBXProject "Koyo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6B0E00000000000000000D01 /* Debug */,
+				6B0E00000000000000000D02 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6B0E00000000000000000B02 /* Build configuration list for PBXNativeTarget "Koyo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6B0E00000000000000000D03 /* Debug */,
+				6B0E00000000000000000D04 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6B0E00000000000000000B03 /* Build configuration list for PBXNativeTarget "KoyoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6B0E00000000000000000D05 /* Debug */,
+				6B0E00000000000000000D06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		6B0E00000000000000000E01 /* XCLocalSwiftPackageReference "KoyoKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = KoyoKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		6B0E00000000000000000901 /* KoyoKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KoyoKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 6B0E00000000000000000001 /* Project object */;
+}

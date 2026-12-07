@@ -1,0 +1,254 @@
+//! The core's values no live run gives, made here and serialized as the C boundary carries
+//! them: one of each request the app sends, with values its tests make again; one of each error
+//! a host or the network would have to fail for; and a pool with a device in each state.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use koyo_agent::protocol::ids::{RequestId, ThreadId};
+use koyo_agent::protocol::methods::RespondParams;
+use koyo_agent::protocol::requests::{Decision, PlanDecision, Response};
+use koyo_gateway_control::{AskRefused, Behind, DeviceId, Refusal, Service};
+use koyo_phone::{
+    Act, Device, DeviceState, FileToSend, PhoneError, Request, ServiceState, State, Update,
+};
+use koyo_term_control::{Handle, Size};
+
+use crate::host::Failed;
+
+/// The host the requests name: 32 bytes of 7.
+fn host() -> DeviceId {
+    DeviceId::from_bytes([7; 32])
+}
+
+/// One of each request, and of each act on a terminal, with the values the app's test makes.
+pub fn requests() -> Vec<Request> {
+    let host = host();
+    let project = PathBuf::from("/Users/me/koyo");
+    let thread = ThreadId("thread-1".to_owned());
+    let mut requests = vec![
+        Request::Join {
+            code: "KOYO:100.101.102.103:6278/48219937".to_owned(),
+        },
+        Request::Remove {
+            device: DeviceId::from_bytes([8; 32]),
+        },
+        Request::Projects { host },
+        Request::Follow {
+            host,
+            project: project.clone(),
+        },
+        Request::Threads { host },
+        Request::CreateThread {
+            host,
+            cwd: "/Users/me/koyo".to_owned(),
+        },
+        Request::OpenThread {
+            host,
+            thread: thread.clone(),
+        },
+        Request::LeaveThread {
+            host,
+            thread: thread.clone(),
+        },
+        Request::CloseThread {
+            host,
+            thread: thread.clone(),
+        },
+        Request::Send {
+            host,
+            thread: thread.clone(),
+            text: "Look at this".to_owned(),
+            files: vec![FileToSend {
+                path: PathBuf::from("/tmp/photo.jpg"),
+                name: "photo.jpg".to_owned(),
+                mime: "image/jpeg".to_owned(),
+            }],
+        },
+        Request::Stop {
+            host,
+            thread: thread.clone(),
+        },
+    ];
+    requests.extend(responses(&thread));
+    requests.extend([
+        Request::Terminals {
+            host,
+            worktree: Some(project.clone()),
+        },
+        Request::Terminals {
+            host,
+            worktree: None,
+        },
+        Request::OpenTerminal {
+            host,
+            worktree: project,
+        },
+    ]);
+    requests.extend(acts());
+    requests
+}
+
+/// One of each kind of answer to what an agent asks in `thread`.
+fn responses(thread: &ThreadId) -> Vec<Request> {
+    let responses = [
+        Response::Approval {
+            decision: Decision::AllowSession,
+            message: None,
+        },
+        Response::Approval {
+            decision: Decision::Deny,
+            message: Some("Not that one".to_owned()),
+        },
+        Response::Question {
+            answers: BTreeMap::from([("q1".to_owned(), vec!["Yes".to_owned()])]),
+        },
+        Response::Plan {
+            decision: PlanDecision::Implement,
+        },
+    ];
+    (responses.into_iter())
+        .map(|response| Request::Respond {
+            host: host(),
+            respond: RespondParams {
+                thread_id: thread.clone(),
+                request_id: RequestId("request-1".to_owned()),
+                response,
+            },
+        })
+        .collect()
+}
+
+/// One of each act on a terminal.
+fn acts() -> Vec<Request> {
+    let grid = Size {
+        cols: 80,
+        rows: 24,
+        cell_width_px: 9,
+        cell_height_px: 18,
+    };
+    let acts = [
+        Act::Attach { grid },
+        Act::Type {
+            text: "ls\n".to_owned(),
+        },
+        Act::Key {
+            key: "ctrl+c".to_owned(),
+        },
+        Act::Paste {
+            text: "pasted".to_owned(),
+        },
+        Act::Resize { grid },
+        Act::Detach,
+        Act::Close { force: true },
+    ];
+    (acts.into_iter())
+        .map(|act| Request::Terminal {
+            host: host(),
+            terminal: Handle("term_1".to_owned()),
+            act,
+        })
+        .collect()
+}
+
+/// One of each error no live run of the fixtures meets.
+pub fn errors() -> Result<Vec<PhoneError>, Failed> {
+    let needs = "1.9.0".parse()?;
+    Ok(vec![
+        PhoneError::Wire(Behind::ThatDevice { needs }),
+        PhoneError::WrongKey {
+            expected: host(),
+            found: DeviceId::from_bytes([8; 32]),
+        },
+        PhoneError::BadProof,
+        PhoneError::Refused(Refusal::Removed),
+        PhoneError::Refused(Refusal::ServiceDown(
+            Service::Chats,
+            "the agent host isn't running".to_owned(),
+        )),
+        PhoneError::Asked(AskRefused::UnknownDevice(host())),
+        PhoneError::Asked(AskRefused::Unchanged("full".to_owned())),
+        PhoneError::UnknownDevice(host()),
+        PhoneError::NotAHost(host()),
+        PhoneError::NoHost,
+        PhoneError::NoAnswer,
+        PhoneError::Service {
+            service: Service::Terminals,
+            detail: "offline".to_owned(),
+        },
+        PhoneError::File("/tmp/photo.jpg: no such file".to_owned()),
+        PhoneError::Request("expected value".to_owned()),
+        PhoneError::Failed("couldn't start a thread".to_owned()),
+    ])
+}
+
+/// A pool with a device in each state, and a host's services in each of theirs, as a phone that
+/// joined it once lists it.
+pub fn every_state() -> Result<Update, Failed> {
+    let device = |at: u8, name: &str, address: Option<&str>, state| -> Result<Device, Failed> {
+        Ok(Device {
+            key: DeviceId::from_bytes([at; 32]),
+            name: name.parse()?,
+            address: address.map(str::parse).transpose()?,
+            state,
+            services: BTreeMap::new(),
+        })
+    };
+    let mut connected = device(
+        2,
+        "koyo-macbook",
+        Some("100.101.102.103:6278"),
+        DeviceState::Connected,
+    )?;
+    connected.services = BTreeMap::from([
+        (Service::Terminals, ServiceState::Online),
+        (Service::Chats, ServiceState::Offline),
+        (
+            Service::Workspace,
+            ServiceState::Behind(koyo_frame::Behind {
+                side: koyo_frame::Side::Host,
+                needs: "1.9.0".to_owned(),
+            }),
+        ),
+    ]);
+    let devices = vec![
+        device(1, "iPhone", None, DeviceState::ThisDevice)?,
+        connected,
+        device(
+            3,
+            "koyo-studio",
+            Some("[fd7a:115c:a1e0::3]:6278"),
+            DeviceState::Offline,
+        )?,
+        device(
+            4,
+            "buildbox",
+            Some("100.64.0.4:6278"),
+            DeviceState::Behind(Behind::ThatDevice {
+                needs: "1.9.0".parse()?,
+            }),
+        )?,
+        device(
+            5,
+            "koyo-mini",
+            Some("100.64.0.5:6278"),
+            DeviceState::Behind(Behind::ThisDevice {
+                needs: "2.0.0".parse()?,
+            }),
+        )?,
+        device(6, "iPad", None, DeviceState::NotAHost)?,
+        device(
+            7,
+            "buildbox-2",
+            Some("100.64.0.7:6278"),
+            DeviceState::Reconnecting,
+        )?,
+        device(
+            8,
+            "koyo-air",
+            Some("100.64.0.8:6278"),
+            DeviceState::SetUpAgain,
+        )?,
+    ];
+    Ok(Update::State(State::Member { devices, joins: 1 }))
+}

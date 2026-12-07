@@ -8,7 +8,7 @@ use std::time::Instant;
 use bytes::Bytes;
 use koyo_term_control::{
     Actor, ActorKind, AttachMode, ErrorCode, EventKind, ProtocolError, ResponseBody, SendRequest,
-    Signal, Size, Theme,
+    Signal, Size,
 };
 
 use super::{CLOSE_GRACE, Ended, Session, pty};
@@ -76,8 +76,9 @@ pub enum Cmd {
         client_id: u32,
         bytes: Bytes,
     },
+    /// Text pasted, which the daemon brackets as the program asked.
     Paste {
-        reply: Reply,
+        client_id: u32,
         text: String,
     },
     Resize {
@@ -129,8 +130,8 @@ pub enum Cmd {
     Close {
         reply: Option<Reply>,
     },
-    /// The app's theme, which the engine answers the program with.
-    Theme(Theme),
+    /// A client's theme changed: the terminal takes it if that client leads.
+    FollowTheme,
     /// The daemon is going down: end the program and the thread.
     Shutdown,
 }
@@ -144,6 +145,9 @@ pub struct Attached {
     pub size: Option<Size>,
     /// Behind by more than the queue allows; waiting to be resumed with a snapshot.
     pub lagging: bool,
+    /// When it attached, and when it last typed, by the session's stamps (`lead.rs`).
+    pub since: u64,
+    pub typed: Option<u64>,
 }
 
 impl Session {
@@ -194,8 +198,8 @@ impl Session {
                 }
             }
             Cmd::Input { client_id, bytes } => self.input(client_id, &bytes),
-            Cmd::Theme(theme) => self.set_theme(theme),
-            Cmd::Paste { reply, text } => self.paste(&reply, &text),
+            Cmd::FollowTheme => self.follow_theme(),
+            Cmd::Paste { client_id, text } => self.paste(client_id, &text),
             Cmd::Resize { reply, size } => self.resize(&reply, size),
             Cmd::Pin { reply, cells } => self.pin(&reply, cells),
             Cmd::Rename {
@@ -245,8 +249,8 @@ impl Session {
 }
 
 impl Session {
-    /// Sizes the terminal for a client that writes to it; a person's resize takes nothing
-    /// from an agent.
+    /// Keeps the size of a client that writes to it, which sizes the terminal while it leads;
+    /// a person's resize takes nothing from an agent.
     fn resize(&mut self, reply: &Reply, size: Size) {
         let actor = reply.client.actor.clone();
         if let Err(error) = self.may_resize(&actor, Some((size.cols, size.rows))) {

@@ -1,0 +1,191 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::*;
+
+#[path = "../../tests/support/program.rs"]
+mod program;
+#[path = "../../tests/support/scratch.rs"]
+mod scratch;
+
+use scratch::scratch;
+
+/// Unpacks `version` into `root` as an update does: its two programs, each a script that says
+/// `koyo`'s usage, or `agent_says` for the agent host's, written as `program::write` writes one.
+fn unpack(root: &Root, version: &str, agent_says: &str) -> PathBuf {
+    let folder = root.partial(version);
+    for (name, says) in [
+        ("koyo", "usage: koyo <termd | remote> [ARG...]"),
+        ("koyo-agent-host", agent_says),
+    ] {
+        program::write(
+            &folder.join(name),
+            &format!("#!/bin/sh\necho '{says}' >&2\nexit 2\n"),
+        );
+    }
+    folder
+}
+
+const AGENT_USAGE: &str = "2026-12-06T20:01:03Z ERROR usage: koyo-agent-host --dir <folder>";
+
+#[test]
+fn a_version_runs_through_current() {
+    let path = scratch("install-current");
+    let root = Root::at(&path);
+    let version = root.version("0.2.0");
+    fs::create_dir_all(&version).unwrap();
+    fs::write(version.join("koyo"), "").unwrap();
+    std::os::unix::fs::symlink(Path::new(VERSIONS).join("0.2.0"), root.current()).unwrap();
+    let running = fs::canonicalize(root.current().join("koyo")).unwrap();
+    assert_eq!(
+        running,
+        version.join("koyo"),
+        "the link resolves to the version"
+    );
+    assert_eq!(linked(running), path.join("current/koyo"));
+    assert_eq!(
+        linked(version.join("koyo-agent-host")),
+        path.join("current/koyo-agent-host"),
+        "one rule for both programs"
+    );
+    assert_eq!(
+        root.running(Blocking::lent()).unwrap().as_deref(),
+        Some("0.2.0")
+    );
+    fs::remove_dir_all(&path).unwrap();
+}
+
+#[test]
+fn a_program_outside_the_versions_keeps_its_own_path() {
+    for path in [
+        "/home/ana/koyo/target/debug/koyo-host",
+        "/home/ana/.local/share/koyo/current/koyo",
+        "/opt/0.2.0/koyo",
+        "/koyo",
+    ] {
+        assert_eq!(linked(PathBuf::from(path)), PathBuf::from(path), "{path}");
+    }
+}
+
+#[test]
+fn an_install_marks_the_version_complete_and_flips_current_and_again_does_nothing_more() {
+    let path = scratch("install-flip");
+    let root = Root::at(&path);
+    let may = Blocking::lent();
+    assert_eq!(root.running(may).unwrap(), None);
+    unpack(&root, "0.2.0", AGENT_USAGE);
+
+    assert_eq!(install(&root, "0.2.0", may), Ok(()));
+    assert!(
+        !root.partial("0.2.0").exists(),
+        "the partial folder is renamed"
+    );
+    assert!(root.version("0.2.0").join("koyo").is_file());
+    assert_eq!(
+        fs::read_link(root.current()).unwrap(),
+        Path::new("versions/0.2.0")
+    );
+
+    assert_eq!(
+        install(&root, "0.2.0", may),
+        Ok(()),
+        "run again from the complete folder"
+    );
+    unpack(&root, "0.2.0", AGENT_USAGE);
+    assert_eq!(
+        install(&root, "0.2.0", may),
+        Ok(()),
+        "a second unpack of a complete one"
+    );
+    assert!(
+        !root.partial("0.2.0").exists(),
+        "the complete one stays, the unpack goes"
+    );
+
+    unpack(&root, "0.3.0", AGENT_USAGE);
+    assert_eq!(install(&root, "0.3.0", may), Ok(()));
+    assert_eq!(root.running(may).unwrap().as_deref(), Some("0.3.0"));
+    assert!(root.version("0.2.0").is_dir(), "the version before stays");
+    let names: Vec<String> = (fs::read_dir(&path).unwrap())
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names.len(),
+        2,
+        "nothing left beside the link and the versions: {names:?}"
+    );
+    fs::remove_dir_all(&path).unwrap();
+}
+
+#[test]
+fn a_version_whose_agent_host_doesnt_run_here_isnt_put_in_place() {
+    let path = scratch("install-broken");
+    let root = Root::at(&path);
+    let may = Blocking::lent();
+    unpack(&root, "0.2.0", AGENT_USAGE);
+    install(&root, "0.2.0", may).unwrap();
+    unpack(
+        &root,
+        "0.3.0",
+        "cannot execute binary file: Exec format error",
+    );
+
+    let refused = install(&root, "0.3.0", may).unwrap_err();
+    assert_eq!(
+        refused,
+        "Koyo 0.3.0 doesn't run here: koyo-agent-host answered \"cannot execute binary file: \
+         Exec format error\", not its usage."
+    );
+    assert!(root.partial("0.3.0").is_dir(), "not marked complete");
+    assert!(!root.version("0.3.0").exists());
+    assert_eq!(root.running(may).unwrap().as_deref(), Some("0.2.0"));
+
+    root.remove_partials(may).unwrap();
+    assert!(!root.partial("0.3.0").exists());
+    assert!(
+        root.version("0.2.0").is_dir(),
+        "a complete version isn't a partial one"
+    );
+    assert_eq!(
+        install(&root, "0.4.0", may).unwrap_err(),
+        format!(
+            "Koyo 0.4.0 isn't unpacked in {}.",
+            root.versions().display()
+        )
+    );
+    fs::remove_dir_all(&path).unwrap();
+}
+
+#[test]
+fn current_names_a_whole_version_at_every_instant_of_a_flip() {
+    let path = scratch("install-atomic");
+    let root = Root::at(&path);
+    let may = Blocking::lent();
+    for version in ["1.0.0", "2.0.0"] {
+        unpack(&root, version, AGENT_USAGE);
+        install(&root, version, may).unwrap();
+    }
+    let done = Arc::new(AtomicBool::new(false));
+    let reading = {
+        let (done, program) = (Arc::clone(&done), root.current().join("koyo"));
+        std::thread::spawn(move || {
+            let mut reads = 0_u32;
+            while !done.load(Ordering::Relaxed) || reads == 0 {
+                assert!(
+                    program.is_file(),
+                    "current named no version on read {reads}"
+                );
+                reads += 1;
+            }
+            reads
+        })
+    };
+    for flip in 0..400 {
+        let version = if flip % 2 == 0 { "1.0.0" } else { "2.0.0" };
+        assert_eq!(install(&root, version, may), Ok(()));
+    }
+    done.store(true, Ordering::Relaxed);
+    assert!(reading.join().unwrap() > 0);
+    fs::remove_dir_all(&path).unwrap();
+}

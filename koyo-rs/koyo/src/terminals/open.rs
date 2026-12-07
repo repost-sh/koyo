@@ -1,30 +1,26 @@
-//! Terminals opened in tabs: a shell named after itself and the next free number, or a
-//! program under a name of the caller's choosing; and a terminal the daemon runs already,
-//! shown where its tab is or in a new tab of its checkout.
+//! Terminals opened in tabs: a shell, named after the host's shell and the next free number,
+//! or a program under a name of the caller's choosing, by the daemon of the checkout's host; and
+//! a terminal this machine's daemon runs already, shown where its tab is or in a new tab of its
+//! checkout. The request says what is wanted, and the host names the terminal and builds what it
+//! runs (`docs/remote.md` 6.5).
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use gpui_kit::{AppContext as _, Context, Entity, Task};
+use gpui_kit::{Context, Entity};
 use koyo_term::{Source, TerminalView};
-use koyo_term_control::{Handle, OpenRequest, RequestBody, ResponseBody, Selector, terminal};
+use koyo_term_control::{Handle, Naming, OpenRequest, Place, Program, Selector, terminal};
 
-use super::{Terminals, free_name, open_request, shell_name};
+use super::Terminals;
+use crate::model::BranchUnit;
+use crate::place::{HostId, WorktreeId};
 use crate::settings::ProjectScript;
 use crate::shell::Shell;
 
-/// What a new terminal is called.
-pub(crate) enum Naming {
-    /// This: a terminal the checkout has by this name is shown instead.
-    Exactly(String),
-    /// This, with the next free number after it if it's taken.
-    After(String),
-}
-
-impl From<Option<String>> for Naming {
-    /// The name asked for, or the shell's.
-    fn from(name: Option<String>) -> Self {
-        name.map_or_else(|| Naming::After(shell_name()), Naming::Exactly)
+/// What a tab opening a terminal is called until the daemon names the terminal.
+fn tab_title(name: &Naming) -> String {
+    match name {
+        Naming::Exactly(name) | Naming::After(name) => name.clone(),
+        Naming::Shell => "Terminal".to_owned(),
     }
 }
 
@@ -39,167 +35,118 @@ impl Terminals {
         self.handle_of(id)
     }
 
-    /// How many terminals the daemon has said run in the checkout at `worktree`, its chats'
-    /// aside.
+    /// How many terminals this machine's daemon has said run in its checkout at `worktree`, its
+    /// chats' aside.
     pub fn running_in(&self, worktree: &Path) -> usize {
-        self.states.count_in(worktree)
+        (self.states(&HostId::This)).map_or(0, |states| states.count_in(worktree))
     }
 }
 
 impl Shell {
-    /// Opens a shell in the selected checkout, in a new tab, named after the shell and the
-    /// next free number.
+    /// Opens a shell in the selected checkout, on its host, in a new tab, named after the host's
+    /// shell and the next free number.
     pub fn new_terminal(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self
-            .workspace
-            .branch()
-            .map(|unit| unit.worktree.path.clone())
-        else {
+        let Some(worktree) = self.workspace.branch().map(BranchUnit::id) else {
             return;
         };
-        self.open_terminal(worktree, None.into(), Vec::new(), None, true, cx)
-            .detach();
+        self.open_terminal(&worktree, Naming::Shell, Program::Shell, None, true, cx);
     }
 
-    /// Runs `script` through the login shell in the checkout at `worktree`, in a new tab called
-    /// after it: it runs again each time a person asks.
+    /// Runs `script` through this machine's login shell in its checkout at `worktree`, in a new
+    /// tab called after it: it runs again each time a person asks.
     pub fn run_script(
         &mut self,
-        worktree: PathBuf,
+        worktree: impl AsRef<Path>,
         script: &ProjectScript,
         cx: &mut Context<Self>,
     ) {
         let name = terminal::name_after(&script.name).unwrap_or_else(|| "script".to_owned());
-        let command = terminal::login_shell_line(script.command.clone());
-        self.open_terminal(worktree, Naming::After(name), command, None, true, cx)
-            .detach();
+        let program = Program::Line(script.command.clone());
+        let worktree = WorktreeId::here(worktree.as_ref());
+        self.open_terminal(&worktree, Naming::After(name), program, None, true, cx);
     }
 
-    /// Opens a terminal in the checkout at `worktree`, in a new tab that's shown and takes the
-    /// keyboard when `shown`, else only joins the checkout's tabs, called as `name` says and
-    /// running `command`, or the login shell when it's empty, `typed` typed into it once it's at
-    /// its prompt. Done with the tab's pane once it's added; with `None` when the daemon can't
-    /// be reached or the checkout isn't listed.
+    /// Opens a terminal in the checkout `worktree`, by its host's daemon, in a new tab that's
+    /// shown and takes the keyboard when `shown`, else only joins the checkout's tabs, called as
+    /// `name` says and running `program`, `typed` typed into it once it's at its prompt. The
+    /// tab's pane once it's added; `None` when the host has no daemon to ask or the checkout
+    /// isn't listed.
     pub(crate) fn open_terminal(
         &mut self,
-        worktree: PathBuf,
+        worktree: &WorktreeId,
         name: Naming,
-        command: Vec<String>,
+        program: Program,
         typed: Option<String>,
         shown: bool,
         cx: &mut Context<Self>,
-    ) -> Task<Option<u64>> {
-        let Some(client) = self.terminals.client() else {
-            return Task::ready(None);
+    ) -> Option<u64> {
+        let host = worktree.host;
+        self.terminals.client(&host)?;
+        self.watch_terminals(host, cx);
+        let title = tab_title(&name);
+        let selector = Selector::Path(worktree.path.clone());
+        let request = OpenRequest {
+            respawn: true,
+            ..OpenRequest::new(Place::worktree(selector), name, program)
         };
-        self.watch_terminals(cx);
-        cx.spawn(async move |this, cx| {
-            let listed = match &name {
-                Naming::Exactly(_) => None,
-                Naming::After(_) => Some(
-                    cx.background_spawn({
-                        let worktree = worktree.clone();
-                        async move {
-                            client.request(RequestBody::ListTerminals {
-                                worktree: Some(Selector::Path(worktree)),
-                                status: None,
-                            })
-                        }
-                    })
-                    .await,
-                ),
-            };
-            let taken: BTreeSet<String> = match listed {
-                Some(Ok(ResponseBody::Terminals { terminals })) => terminals
-                    .into_iter()
-                    .map(|summary| summary.record.name)
-                    .collect(),
-                None | Some(Ok(_)) => BTreeSet::new(),
-                Some(Err(error)) => {
-                    log::warn!(
-                        "couldn't list the terminals of {}: {error}",
-                        worktree.display()
-                    );
-                    BTreeSet::new()
-                }
-            };
-            this.update(cx, |this, cx| {
-                let name = match name {
-                    Naming::Exactly(name) => name,
-                    Naming::After(base) => {
-                        let mut taken = taken;
-                        taken.extend(
-                            this.terminals
-                                .views
-                                .values()
-                                .map(|made| made.view.read(cx).name().to_owned()),
-                        );
-                        free_name(&base, &taken)
-                    }
-                };
-                let request = OpenRequest {
-                    command,
-                    ..open_request(&worktree, name.clone())
-                };
-                let id = this.terminals.add(Source::Open(Box::new(request)));
-                if let Some(typed) = typed {
-                    this.terminals.typing.insert(id, typed);
-                }
-                let pane = this
-                    .workspace
-                    .add_terminal_tab(&worktree, id, name.into(), shown);
-                if shown && pane.is_some() {
-                    this.keys_to_shown_tab(cx);
-                }
-                cx.notify();
-                pane
-            })
-            .ok()
-            .flatten()
-        })
+        let id = self.terminals.add(host, Source::Open(Box::new(request)));
+        if let Some(typed) = typed {
+            self.terminals.typing.insert(id, typed);
+        }
+        let pane = (self.workspace).add_terminal_tab(worktree, id, title.into(), shown);
+        if shown && pane.is_some() {
+            self.keys_to_shown_tab(cx);
+        }
+        cx.notify();
+        pane
     }
 
-    /// Shows terminal `handle`: the tab showing it already, or a new tab on its checkout.
-    /// The pane showing it; `None` when the daemon hasn't said it runs such a terminal.
+    /// Shows this machine's terminal `handle`: the tab showing it already, or a new tab on its
+    /// checkout. The pane showing it; `None` when the daemon hasn't said it runs such a
+    /// terminal.
     pub(crate) fn reveal_terminal(
         &mut self,
         handle: &Handle,
         cx: &mut Context<Self>,
     ) -> Option<u64> {
-        if let Some(id) = self.terminals.tab_of(handle) {
+        if let Some(id) = self.terminals.tab_of(HostId::This, handle) {
             let (at, pane) = self.workspace.find_pane(|pane| pane.terminal() == Some(id))?;
             self.workspace.select_tab(at.0, at.1, at.2);
             cx.notify();
             return Some(pane);
         }
-        let state = self.terminals.states.get(handle)?;
+        let state = self.terminals.state(&HostId::This, handle)?;
         let (worktree, name) = (state.worktree.clone()?, state.name.clone());
-        let id = self.terminals.add(Source::Existing {
+        let source = Source::Existing {
             handle: handle.clone(),
             name: name.clone(),
-        });
+        };
+        let id = self.terminals.add(HostId::This, source);
         let pane = self
             .workspace
-            .add_terminal_tab(&worktree, id, name.into(), true);
+            .add_terminal_tab(&WorktreeId::here(worktree), id, name.into(), true);
         cx.notify();
         pane
     }
 
-    /// Where the tab showing terminal `handle` is, as `(project, branch, tab)`, if one does.
+    /// Where the tab showing this machine's terminal `handle` is, as `(project, branch, tab)`,
+    /// if one does.
     pub(crate) fn terminal_tab(&self, handle: &Handle) -> Option<(usize, usize, usize)> {
-        let id = self.terminals.tab_of(handle)?;
+        let id = self.terminals.tab_of(HostId::This, handle)?;
         let shown = self.workspace.find_pane(|pane| pane.terminal() == Some(id));
         shown.map(|(at, _)| at)
     }
 
-    /// Whether terminal `handle` draws a chat's CLI, once the daemon has said it runs it.
+    /// Whether this machine's terminal `handle` draws a chat's CLI, once its daemon has said it
+    /// runs it.
     pub(crate) fn terminal_draws_chat(&self, handle: &Handle) -> Option<bool> {
-        Some(self.terminals.states.get(handle)?.chat.is_some())
+        Some(self.terminals.state(&HostId::This, handle)?.chat.is_some())
     }
 
-    /// What the daemon says terminal `handle` is called, and the checkout it runs in.
+    /// What this machine's daemon says its terminal `handle` is called, and the checkout it runs
+    /// in.
     pub(crate) fn terminal_named(&self, handle: &Handle) -> Option<(&str, Option<&Path>)> {
-        let state = self.terminals.states.get(handle)?;
+        let state = self.terminals.state(&HostId::This, handle)?;
         Some((&state.name, state.worktree.as_deref()))
     }
 }

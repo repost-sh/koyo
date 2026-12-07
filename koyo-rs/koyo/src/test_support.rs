@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, CursorStyle, Entity, Modifiers, Pixels, Point,
     Render, Size, TestAppContext, VisualTestContext, Window, WindowBounds, WindowOptions,
-    WindowVisibility, point, px, size,
+    WindowVisibility, point, px,
 };
 #[cfg(test)]
 use koyo_term_control::{
@@ -20,13 +20,9 @@ use koyo_term_control::{
 #[cfg(test)]
 use crate::browser::BrowserView;
 #[cfg(test)]
-use crate::model::PaneKind;
-#[cfg(test)]
-use crate::projects::read_worktrees;
-#[cfg(test)]
 use crate::right_panel::{ToggleChanges, View};
 #[cfg(test)]
-use crate::shell::{KeptWindow, Shell};
+use crate::shell::Shell;
 
 #[cfg(test)]
 mod keys;
@@ -36,6 +32,8 @@ mod panes;
 mod pinned;
 #[cfg(test)]
 mod pointer;
+#[cfg(test)]
+mod shells;
 mod providers;
 mod started;
 #[cfg(test)]
@@ -49,10 +47,12 @@ pub use pointer::{
     GRAB, carry, drag, fingers, hold, hover, let_go, let_go_on, move_held, take_up, wheel,
 };
 #[cfg(test)]
+pub use shells::{select, shell_on, shell_on_chat, shell_window, shell_with};
+#[cfg(test)]
 pub use started::init_settings;
 #[cfg(feature = "visual-check")]
 pub use providers::agents;
-pub use providers::{cli_said, said};
+pub use providers::{agents_said, cli_said, said};
 #[cfg(test)]
 pub use providers::two_agents;
 pub use started::init;
@@ -186,66 +186,6 @@ pub fn in_window<V: Render>(
         };
         gpui_kit::open_window(options, cx, build).unwrap()
     })
-}
-
-/// The shell in a laptop-sized window, each of `roots` a project in its sidebar.
-#[cfg(test)]
-pub fn shell_with(roots: &[&Path], cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
-    cx.executor().allow_parking();
-    cx.update(init);
-    let (window, shell) = shell_window(cx);
-    shell.update(cx, |shell, cx| {
-        for root in roots {
-            shell.workspace.add_project(root.to_path_buf());
-            shell.show_worktrees(root, read_worktrees(root), cx);
-        }
-        shell.save_projects(cx);
-    });
-    (window, shell)
-}
-
-/// The shell over a checkout of its own with a README, selected and drawn: the window, the shell
-/// and the checkout.
-#[cfg(test)]
-pub fn shell_on(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>, PathBuf) {
-    let root = repo(name, &[("README.md", "hi\n")]);
-    let (window, shell) = shell_with(&[&root], cx);
-    select(&shell, &root, cx);
-    draw(window, cx);
-    (window, shell, root)
-}
-
-/// The shell over a checkout of its own whose one tab, a chat, is shown, motion reduced so what
-/// moves is where it goes at once: the window and the shell.
-#[cfg(test)]
-pub fn shell_on_chat(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
-    let (window, shell, _) = shell_on(name, cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
-    shell.update(cx, |shell, cx| {
-        shell.workspace.new_tab(PaneKind::Chat);
-        cx.notify();
-    });
-    draw(window, cx);
-    (window, shell)
-}
-
-/// The shell in a laptop-sized window of its own, as the app opens it.
-#[cfg(test)]
-pub fn shell_window(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
-    in_window(size(px(1400.), px(900.)), cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, KeptWindow::default(), cx))
-    })
-}
-
-/// Selects the checkout at `root` in the sidebar.
-#[cfg(test)]
-pub fn select(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) {
-    shell.update(cx, |shell, cx| {
-        let project = shell.workspace.project_index(root).unwrap();
-        assert!(shell.workspace.select_worktree(project, root));
-        cx.notify();
-    });
-    cx.run_until_parked();
 }
 
 /// Closes the tab shown, as the close button does, and lets what it starts run.

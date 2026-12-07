@@ -4,26 +4,22 @@
 //! done. Typed before the prompt, the terminal would echo it above the prompt.
 
 use gpui_kit::{AppContext as _, Context};
-use koyo_term_control::{Handle, RequestBody, SendRequest, Status, terminal};
+use koyo_term_control::{Handle, Naming, Program, RequestBody, SendRequest, Status, terminal};
 
-use super::open::Naming;
-use super::shell_name;
+use crate::model::BranchUnit;
+use crate::place::HostId;
 use crate::shell::Shell;
 
 impl Shell {
-    /// Opens a shell in the selected checkout, in a new tab named after `line`, and types `line`
-    /// into it once it's at its prompt.
+    /// Opens a shell in the selected checkout, on its host, in a new tab named after `line`, or
+    /// after the shell when `line` gives no name, and types `line` into it once it's at its
+    /// prompt.
     pub(crate) fn run_in_new_terminal(&mut self, line: String, cx: &mut Context<Self>) {
-        let Some(worktree) = self
-            .workspace
-            .branch()
-            .map(|unit| unit.worktree.path.clone())
-        else {
+        let Some(worktree) = self.workspace.branch().map(BranchUnit::id) else {
             return;
         };
-        let name = Naming::After(terminal::name_after(&line).unwrap_or_else(shell_name));
-        self.open_terminal(worktree, name, Vec::new(), Some(line), true, cx)
-            .detach();
+        let name = terminal::name_after(&line).map_or(Naming::Shell, Naming::After);
+        self.open_terminal(&worktree, name, Program::Shell, Some(line), true, cx);
     }
 
     /// What waits to be typed goes into each terminal the daemon now says is idle: at its prompt,
@@ -34,25 +30,25 @@ impl Shell {
             return;
         }
         let terminals = &self.terminals;
-        let ready: Vec<(u64, Handle)> = (terminals.typing.keys())
-            .filter_map(|id| Some((*id, terminals.handle_of(*id)?.clone())))
-            .filter(|(_, handle)| {
-                terminals
-                    .states
-                    .get(handle)
-                    .is_some_and(|state| state.status == Status::Idle)
+        let ready: Vec<(u64, HostId, Handle)> = (terminals.typing.keys())
+            .filter(|id| {
+                (terminals.state_of(**id)).is_some_and(|state| state.status == Status::Idle)
+            })
+            .filter_map(|id| {
+                let (host, handle) = terminals.terminal_of(*id)?;
+                Some((*id, host, handle.clone()))
             })
             .collect();
-        for (id, handle) in ready {
+        for (id, host, handle) in ready {
             if let Some(line) = self.terminals.typing.remove(&id) {
-                self.type_line(handle, line, cx);
+                self.type_line(host, handle, line, cx);
             }
         }
     }
 
-    /// Types `line` into terminal `handle`, then Enter.
-    fn type_line(&mut self, handle: Handle, line: String, cx: &mut Context<Self>) {
-        let Some(client) = self.terminals.client() else {
+    /// Types `line` into `host`'s terminal `handle`, then Enter.
+    fn type_line(&mut self, host: HostId, handle: Handle, line: String, cx: &mut Context<Self>) {
+        let Some(client) = self.terminals.client(&host) else {
             return;
         };
         let send = SendRequest {
@@ -120,31 +116,27 @@ mod tests {
         let (_, shell) = shell_with(&[&root], cx);
         shell.update(cx, |shell, cx| {
             let handle = Handle::generate();
-            let id = shell.terminals.add(Source::Existing {
+            let source = Source::Existing {
                 handle: handle.clone(),
                 name: "zsh".into(),
-            });
+            };
+            let id = shell.terminals.add(HostId::This, source);
             shell.terminals.typing.insert(id, "echo hi".into());
-            shell
-                .terminals
-                .states
-                .upsert(&record(&handle, Status::Running));
+            shell.terminals.heard_of(&record(&handle, Status::Running));
             shell.type_waiting(cx);
             assert!(
                 shell.terminals.typing.contains_key(&id),
                 "still starting up"
             );
             let now = |status, reason| status_event(&handle.0, status, reason);
-            shell
-                .terminals
-                .states
-                .apply(&now(Status::NeedsInput, "bell"));
+            let here = HostId::This;
+            (shell.terminals.of_mut(here).states).apply(&now(Status::NeedsInput, "bell"));
             shell.type_waiting(cx);
             assert!(
                 shell.terminals.typing.contains_key(&id),
                 "a bell isn't a prompt"
             );
-            shell.terminals.states.apply(&now(Status::Idle, "prompt"));
+            (shell.terminals.of_mut(here).states).apply(&now(Status::Idle, "prompt"));
             shell.type_waiting(cx);
             assert!(shell.terminals.typing.is_empty(), "typed at the prompt");
         });

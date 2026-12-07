@@ -1,8 +1,8 @@
-//! What a message attaches (`docs/chat.md` 4.3.4): the app keeps each in the host's attachments
-//! folder, under a name of its own, and the message names it there. A picture goes to the model as
-//! an image, so it's made to fit what the model takes; any other file is only copied, and the agent
-//! is told its path. Keeping one reads and writes, so it's for off the main thread. The tiles that
-//! show them are made here too, each picture drawn from a small copy of it.
+//! What a message attaches (`docs/chat.md` 4.3.4): the app keeps each with the draft, under a
+//! name of its own, until the message goes and the host keeps it (`host_files.rs`). A picture goes
+//! to the model as an image, so it's made to fit what the model takes; any other file is only
+//! copied, and the agent is told its path. Keeping one reads and writes, so it's for off the main
+//! thread. The tiles that show them are made here too, each picture drawn from a small copy of it.
 
 use std::error::Error;
 use std::ffi::OsStr;
@@ -23,12 +23,12 @@ use gpui_kit::{
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, Frame, ImageFormat, ImageReader, RgbaImage};
-use koyo_agent::client;
 use koyo_agent::protocol::ids::MessageId;
 use koyo_agent::protocol::model::Attachment;
 
+use super::host_files::HostFile;
+use crate::blocking::{self, Blocking};
 use crate::files::{file_icon, file_name};
-use crate::settings;
 use crate::shell::icon;
 use crate::theme::Palette;
 
@@ -49,12 +49,6 @@ const FILE_TILE: f32 = 180.;
 
 /// Why something can't be attached, in words that follow "Can't attach this:".
 type Failed = Box<dyn Error + Send + Sync>;
-
-/// Where they're kept: the host's folder. Tests read and write none of a person's.
-pub(super) fn folder() -> Option<PathBuf> {
-    let data = settings::data_dir().filter(|_| !cfg!(test))?;
-    Some(client::host_dir(&data).root().join("attachments"))
-}
 
 /// Takes the files of `kept` out of `folder`, as no message will name them.
 pub(super) fn forget(folder: Option<PathBuf>, kept: Vec<Attachment>, cx: &App) {
@@ -202,28 +196,28 @@ fn model_takes(format: ImageFormat) -> bool {
     )
 }
 
-fn fresh_name(extension: &str) -> String {
+/// A name for a file kept here no other has, ending in `extension`.
+pub(super) fn fresh_name(extension: &str) -> String {
     format!("{}.{extension}", MessageId::fresh().0)
 }
 
 /// The tile of what's kept: a picture filling a square `side` wide, and any other file by its name.
-/// `folder` is where it's kept; without one there's no picture to read.
+/// `read` is where its picture is read from; without it there's none to read.
 pub(super) fn tile(
     id: impl Into<ElementId>,
     attachment: &Attachment,
-    folder: Option<&Path>,
+    read: Option<Picture>,
     side: f32,
     p: Palette,
 ) -> Tile {
     let tile = bare_tile(id, p);
-    let picture = folder.filter(|_| shows_picture(attachment));
-    match picture.map(|folder| folder.join(&attachment.file)) {
-        Some(path) => tile
+    match read.filter(|_| shows_picture(attachment)) {
+        Some(picture) => tile
             .axis(Axis::Vertical)
             .size(px(side))
             .media(
                 AttachmentMedia::new().src(move |window: &mut Window, cx: &mut App| {
-                    window.use_asset::<Thumbnail>(&path, cx)
+                    window.use_asset::<Thumbnail>(&picture, cx)
                 }),
             ),
         None => tile
@@ -246,23 +240,36 @@ pub(super) fn bare_tile(id: impl Into<ElementId>, p: Palette) -> Tile {
         .border_color(p.hairline)
 }
 
+/// Where a tile's picture is read from: a draft's file on this client, or a message's on the host.
+#[derive(Clone, Hash)]
+pub(super) enum Picture {
+    Here(PathBuf),
+    OnHost(HostFile),
+}
+
+impl Picture {
+    fn bytes(&self, may: Blocking<'_>) -> Result<Vec<u8>, ImageCacheError> {
+        let path = match self {
+            Picture::Here(path) => path.clone(),
+            Picture::OnHost(file) => (file.here(may))
+                .map_err(|error| ImageCacheError::Asset(error.to_string().into()))?,
+        };
+        fs::read(path).map_err(|error: io::Error| ImageCacheError::Io(Arc::new(error)))
+    }
+}
+
 /// A picture as a tile draws it. The size a tile can show, as the picture itself could be 2048 px
 /// a side, and what's drawn stays in memory as long as the app runs.
 enum Thumbnail {}
 
 impl Asset for Thumbnail {
-    type Source = PathBuf;
+    type Source = Picture;
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 
-    #[expect(
-        clippy::manual_async_fn,
-        reason = "an async fn would hold on to the App it's given"
-    )]
-    fn load(path: PathBuf, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+    fn load(picture: Picture, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        let read = blocking::spawn(cx.background_executor(), move |may| picture.bytes(may));
         async move {
-            let bytes =
-                fs::read(path).map_err(|error: io::Error| ImageCacheError::Io(Arc::new(error)))?;
-            let picture = image::load_from_memory(&bytes)
+            let picture = image::load_from_memory(&read.await?)
                 .map_err(|error| ImageCacheError::Image(Arc::new(error)))?;
             Ok(Arc::new(RenderImage::new(vec![Frame::new(thumbnail(
                 &picture,

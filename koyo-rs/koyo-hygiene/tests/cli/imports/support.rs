@@ -5,18 +5,22 @@ pub const DEBT: &str = "koyo-rs/blocking-debt.txt";
 pub const HOST_DEBT: &str = "koyo-rs/blocking-debt-browser-host.txt";
 pub const SOURCE: &str = "koyo-rs/koyo/src/";
 pub const HOST: &str = "koyo-rs/koyo-browser-host/src/";
+pub const KOYO_HOST_DEBT: &str = "koyo-rs/blocking-debt-host.txt";
+pub const KOYO_HOST: &str = "koyo-rs/koyo-host/src/";
 
 /// A git checkout with no commit yet, these files under `koyo-rs/koyo/src/`, a browser host
-/// with an empty crate root, and an empty edge list and debt list.
+/// and a koyo-host with empty crate roots, and an empty edge list and debt lists.
 pub fn checkout(name: &str, files: &[(&str, &str)]) -> Scratch {
     let scratch = Scratch::new(&format!("imports-{name}"));
     for (path, text) in files {
         scratch.write(&format!("{SOURCE}{path}"), text);
     }
     scratch.write(&format!("{HOST}lib.rs"), "");
+    scratch.write(&format!("{KOYO_HOST}lib.rs"), "");
     scratch.write(LIST, "");
     scratch.write(DEBT, "");
     scratch.write(HOST_DEBT, "");
+    scratch.write(KOYO_HOST_DEBT, "");
     scratch.git(&["init", "-q"]);
     scratch
 }

@@ -6,3 +6,6 @@
 /target
 /.artifacts
 /distribution/.terraform
+/koyo-swift/Signing.local.xcconfig
+/koyo-swift/KoyoKit/.swiftpm
+xcuserdata/

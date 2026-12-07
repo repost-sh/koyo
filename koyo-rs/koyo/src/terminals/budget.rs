@@ -3,10 +3,12 @@
 use std::path::Path;
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
-use koyo_term::{TermClient, TerminalView};
-use koyo_term_control::{Status, TermDir};
+use koyo_term::{OwnTerminals, TerminalView};
+use koyo_term_control::Status;
 
 use crate::budget::{Built, built_after, built_again, frame_of, ratchet, within};
+use crate::hosts::Hosts;
+use crate::place::HostId;
 use crate::shell::Shell;
 use crate::test_support::{
     draw, open_changes, repo, scratch, select, shell_on, shell_with, status_event, terminal_record,
@@ -29,15 +31,16 @@ pub(crate) fn terminal_shown(
     shell.read_with(cx, |shell, _| shell.terminals.view(id).unwrap())
 }
 
-/// The shell's terminals have a client of a daemon that never starts, so their views are made
-/// and never attached.
+/// This machine's terminals have a client of a daemon that never starts, so their views are
+/// made and never attached.
 pub(crate) fn no_daemon(shell: &Entity<Shell>, cx: &mut TestAppContext) {
-    let client = TermClient::new(
-        TermDir::at(scratch("budget-no-daemon")),
-        super::daemon_command(),
-    );
-    client.shutdown().unwrap();
-    shell.update(cx, |shell, _| shell.terminals.client = Some(client));
+    let daemon = super::own_daemon(&scratch("budget-no-daemon")).unwrap();
+    let own = OwnTerminals::new(daemon, env!("CARGO_PKG_VERSION"));
+    own.shutdown().unwrap();
+    cx.update(|cx| cx.global_mut::<Hosts>().use_own_terminals(own));
+    cx.run_until_parked();
+    let followed = shell.read_with(cx, |shell, _| shell.terminals.client(&HostId::This));
+    assert!(followed.is_some(), "the window follows the hosts registry");
 }
 
 /// A frame of a terminal's output leaves the shell alone, beside the open right panel too: the
@@ -86,7 +89,7 @@ fn a_terminals_status_renders_the_shell_only_while_the_shell_shows_it(cx: &mut T
         let shell = shell.clone();
         move |cx: &mut TestAppContext| {
             let event = status_event("zsh", status, &format!("{status:?}"));
-            shell.update(cx, |shell, cx| shell.terminal_notice(&event, cx));
+            shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &event, cx));
         }
     };
 

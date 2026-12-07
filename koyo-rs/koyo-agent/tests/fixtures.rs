@@ -14,7 +14,9 @@ use koyo_agent::protocol::events::Event;
 use koyo_agent::protocol::methods::{self, METHODS, Method, ThreadSnapshot};
 use koyo_agent::protocol::model::ItemBody;
 use koyo_agent::protocol::requests::{Answer, RequestPayload};
-use koyo_agent::protocol::wire::{self, ErrorCode, Inbound, MAX_LINE_BYTES};
+use koyo_agent::protocol::wire::{
+    self, ATTACHMENT_PIECE_BYTES, ErrorCode, Inbound, MAX_LINE_BYTES, PROTOCOL,
+};
 use serde_json::{Value, json};
 
 fn fixtures() -> PathBuf {
@@ -78,12 +80,20 @@ fn method<M: Method>(tested: &mut BTreeSet<String>) {
 }
 
 #[test]
+fn the_machines_settings_are_written_as_the_host_reads_them() {
+    let fixture = json_at(&fixtures().parent().unwrap().join("machine.json"));
+    let read: methods::Machine = serde_json::from_value(fixture.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), fixture);
+}
+
+#[test]
 fn every_method_writes_its_request_and_reads_its_result_as_the_fixture_has_them() {
     let mut tested = BTreeSet::new();
     let tested = &mut tested;
     method::<methods::Hello>(tested);
     method::<methods::Shutdown>(tested);
-    method::<methods::ConfigSet>(tested);
+    method::<methods::PreferencesSet>(tested);
+    method::<methods::MachineReload>(tested);
     method::<methods::ProvidersStatus>(tested);
     method::<methods::GetCatalog>(tested);
     method::<methods::ThreadsWatch>(tested);
@@ -105,6 +115,8 @@ fn every_method_writes_its_request_and_reads_its_result_as_the_fixture_has_them(
     method::<methods::QueueSendNow>(tested);
     method::<methods::QueueResume>(tested);
     method::<methods::RequestsRespond>(tested);
+    method::<methods::AttachmentsWrite>(tested);
+    method::<methods::AttachmentsRead>(tested);
     method::<methods::CliLaunch>(tested);
     method::<methods::CliReport>(tested);
     method::<methods::CliAsk>(tested);
@@ -192,25 +204,33 @@ fn a_line_that_is_neither_a_reply_nor_an_event_is_refused() {
     }
 }
 
-/// The host's line limit, read from its source, which says what it is. Its version needs no
-/// such test: the client is compiled from the file the host takes it from.
-#[test]
-fn the_line_limit_is_the_hosts() {
-    let path =
-        Path::new(env!("KOYO_CHECKOUT")).join("koyo-js/koyo-agent-host/src/protocol/wire.ts");
+/// The number `name` is in the host's protocol source `file`, which says what it is.
+fn hosts(file: &str, name: &str) -> u64 {
+    let path = Path::new(env!("KOYO_CHECKOUT"))
+        .join("koyo-js/koyo-agent-host/src/protocol")
+        .join(file);
     let source = std::fs::read_to_string(path).unwrap();
-    let constant = |name: &str| -> u64 {
-        let prefix = format!("export const {name} = ");
-        let line = (source.lines().find_map(|line| line.strip_prefix(&prefix)))
-            .unwrap_or_else(|| panic!("wire.ts has no {name}"));
-        let product = line.strip_suffix(';').unwrap();
-        product
-            .split('*')
-            .map(|factor| factor.trim().parse::<u64>().unwrap())
-            .product()
-    };
+    let prefix = format!("export const {name} = ");
+    let line = (source.lines().find_map(|line| line.strip_prefix(&prefix)))
+        .unwrap_or_else(|| panic!("{file} has no {name}"));
+    let product = line.strip_suffix(';').unwrap();
+    product
+        .split('*')
+        .map(|factor| factor.trim().parse::<u64>().unwrap())
+        .product()
+}
+
+/// The host's line limit, protocol and attachment piece, read from its source. Its version
+/// needs no such test: the client is compiled from the file the host takes it from.
+#[test]
+fn the_line_limit_the_protocol_and_the_piece_are_the_hosts() {
     assert_eq!(
-        constant("MAX_LINE_BYTES"),
+        hosts("wire.ts", "MAX_LINE_BYTES"),
         u64::try_from(MAX_LINE_BYTES).unwrap()
+    );
+    assert_eq!(hosts("wire.ts", "PROTOCOL"), u64::from(PROTOCOL));
+    assert_eq!(
+        hosts("model.ts", "ATTACHMENT_PIECE_BYTES"),
+        u64::try_from(ATTACHMENT_PIECE_BYTES).unwrap()
     );
 }

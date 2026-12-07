@@ -1,0 +1,16 @@
+[package]
+name = "koyo-workspace-control"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The workspace service's local half: its folder and the app's own service, on top of koyo-workspace-wire, re-exported whole."
+
+[dependencies]
+# The service's folder and starting and stopping the app's own, as the other daemons'.
+koyo-daemon = { path = "../koyo-daemon" }
+# What every client speaks to the service, re-exported whole.
+koyo-workspace-wire = { path = "../koyo-workspace-wire" }
+
+[lints]
+workspace = true

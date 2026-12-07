@@ -91,17 +91,7 @@ pub(super) fn shown(stage: &Stage, now: SystemTime, macos: Version) -> Shown {
 
 /// What a build that doesn't update itself says of that.
 pub(super) fn unreleased(why: &Unreleased) -> Shown {
-    Shown::Quiet(SharedString::from(match why {
-        Unreleased::NoFeed => {
-            "This build doesn't update itself: it was built here, not released.".to_owned()
-        }
-        Unreleased::NotBundled => {
-            "This build doesn't update itself: it doesn't run from an app bundle.".to_owned()
-        }
-        Unreleased::Unsigned(why) => sentence(&format!(
-            "This build doesn't update itself: its own signature can't be read ({why})"
-        )),
-    }))
+    Shown::Quiet(format!("This build doesn't update itself: {}", why.why()).into())
 }
 
 fn current(checked: &Checked, now: SystemTime) -> SharedString {
@@ -143,7 +133,7 @@ fn working(release: &Release, step: Step) -> Shown {
 }
 
 /// Why an install failed, in what the person can do about it.
-fn why(failure: &Failure) -> String {
+pub(super) fn why(failure: &Failure) -> String {
     match failure {
         Failure::ReadOnly { folder } => format!(
             "Koyo can't replace itself in {}. Quit Koyo, move it to Applications and open it \
@@ -170,7 +160,7 @@ fn why(failure: &Failure) -> String {
 }
 
 /// `said` as a sentence: a tool's words often end without a full stop.
-fn sentence(said: &str) -> String {
+pub(super) fn sentence(said: &str) -> String {
     let said = said.trim();
     if said.ends_with(['.', '!', '?', '…']) {
         said.to_owned()

@@ -13,6 +13,7 @@ use gpui_kit::{
     percentage, px,
 };
 
+use crate::shell::noted;
 use crate::{beat, theme};
 
 /// How long a spinner's turn takes.
@@ -80,7 +81,8 @@ impl RenderOnce for Button {
             Tone::Primary => (p.text, p.on_text),
             Tone::Danger => (p.danger, gpui_kit::white()),
         };
-        div()
+        let named = format!("button-{}", self.id);
+        let button = div()
             .id(self.id)
             .h(px(30.))
             .px(px(14.))
@@ -108,7 +110,8 @@ impl RenderOnce for Button {
             )
             .relative()
             .child(div().when(self.busy, Styled::invisible).child(self.label))
-            .when(self.busy, |button| button.child(spinner(text)))
+            .when(self.busy, |button| button.child(spinner(text)));
+        noted(button, || named)
     }
 }
 

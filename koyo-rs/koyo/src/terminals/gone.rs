@@ -8,14 +8,15 @@ use koyo_term_control::Handle;
 
 use super::Terminals;
 use crate::model::Workspace;
+use crate::place::HostId;
 use crate::shell::Shell;
 
 /// What `Terminals::retain` let go of.
 pub(super) struct LetGo {
     /// How many things it let go of.
     pub(super) count: usize,
-    /// The terminals of the chats whose tabs closed, to close in the daemon.
-    pub(super) ended: Vec<Handle>,
+    /// The terminals of the chats whose tabs closed, by their hosts, to close in their daemons.
+    pub(super) ended: Vec<(HostId, Handle)>,
 }
 
 impl Terminals {
@@ -60,7 +61,8 @@ impl Shell {
     /// among them, and says how many things it let go of.
     pub(crate) fn let_go_of_terminals_gone(&mut self, cx: &mut Context<Self>) -> usize {
         let LetGo { count, ended } = self.terminals.retain(&self.workspace);
-        self.close_terminals(ended, cx);
+        self.close_on_hosts(ended, cx);
+        self.forget_cli_chats_gone(cx);
         count
     }
 }

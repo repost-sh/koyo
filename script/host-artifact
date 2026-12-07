@@ -1,0 +1,89 @@
+#!/bin/sh
+# Builds the headless host's Linux artifact (docs/remote.md 7.3, 7.5, 7.6), what a Linux host is
+# enrolled with and updated to, for each processor, into the folder a release's files are kept
+# in by target, as script/release keeps the Mac's:
+#
+#   script/host-artifact                   aarch64 and x86_64
+#   script/host-artifact --arch x86_64     one of them
+#
+#   koyo-rs/target/release-out/<target>/
+#     koyo-<version>-<target>.tar.gz       koyo, the koyo-host program, and koyo-agent-host
+#     artifact.json                        its target, file name, sha256, bytes and glibc floor
+#
+# where <target> is aarch64-unknown-linux-gnu or x86_64-unknown-linux-gnu. The version is the
+# workspace's, read as script/bundle reads it. Both are built in script/linux's container for
+# this machine's processor, the other processor's across, with that processor's Rust target
+# (koyo-rs/rust-toolchain.toml), C compiler and glibc from the same Debian release
+# (script/linux, koyo-rs/.cargo/config.toml) and build of Bun (script/bun): no compiler runs
+# emulated, and both link against the same glibc. The program is a release build, as
+# script/bundle builds the app, and the agent host script/agent-host's for that target. The
+# builds stay in the container's own folders (script/linux) and the archive comes out on its
+# output, so of them only the release's files land in the Mac's koyo-rs/target.
+#
+# The archive holds the two executables at its top, mode 0755, owned by uid and gid 0 with no
+# names, dated 1970 and gzipped with no name or date, so the same two executables archive to
+# the same bytes. Its facts are JSON, as the feed is, which plutil reads (script/publish).
+# The glibc floor is read off the executables: the newest GLIBC_ version either of them imports
+# a symbol at, which an older glibc's loader refuses to start.
+set -eu
+cd "$(dirname "$0")/.."
+
+usage() {
+  echo "usage: script/host-artifact [--arch aarch64 | x86_64]" >&2
+  exit 2
+}
+
+arches="aarch64 x86_64"
+if [ "${1:-}" = --arch ]; then
+  [ $# -eq 2 ] || usage
+  case $2 in
+    aarch64 | x86_64) arches=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+fi
+[ $# -eq 0 ] || usage
+
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' koyo-rs/Cargo.toml | head -n 1)
+[ -n "$version" ] || { echo "script/host-artifact: koyo-rs/Cargo.toml has no version" >&2; exit 1; }
+
+for arch in $arches; do
+  target=$arch-unknown-linux-gnu
+  case $arch in
+    aarch64) bun=linux-aarch64 ;;
+    x86_64) bun=linux-x64 ;;
+  esac
+  out=koyo-rs/target/release-out/$target
+  file=koyo-$version-$target.tar.gz
+
+  # In the container: the two builds, whose output is the log's, then the executables under the
+  # names the artifact gives them, in the container's koyo-rs/target, and their glibc floor
+  # printed.
+  stage=koyo-rs/target/host-artifact/$target
+  build="set -eu
+script/cargo build --release -p koyo-host --target $target >&2
+script/agent-host --target $bun >&2
+rm -rf $stage
+mkdir -p $stage
+cp koyo-rs/target/$target/release/koyo-host $stage/koyo
+cp koyo-js/koyo-agent-host/dist/$bun/koyo-agent-host $stage/koyo-agent-host
+readelf --dyn-syms --wide $stage/koyo $stage/koyo-agent-host |
+  sed -n 's/.* UND .*@GLIBC_\([0-9][0-9.]*\).*/\1/p' | sort -u -V | tail -n 1"
+  pack="tar -C $stage --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 \
+  --mode=0755 -cf - koyo koyo-agent-host | gzip -9 -n"
+
+  glibc=$(script/linux sh -c "$build")
+  case "$glibc" in
+    "" | *[!0-9.]*) echo "script/host-artifact: no glibc version read off the executables: $glibc" >&2; exit 1 ;;
+  esac
+
+  rm -rf "$out"
+  mkdir -p "$out"
+  script/linux sh -c "$pack" > "$out/$file"
+  sha256=$(shasum -a 256 "$out/$file" | cut -d' ' -f1)
+  bytes=$(wc -c < "$out/$file" | tr -d ' ')
+  printf '{\n  "target": "%s",\n  "file": "%s",\n  "sha256": "%s",\n  "bytes": %s,\n  "glibc": "%s"\n}\n' \
+    "$target" "$file" "$sha256" "$bytes" "$glibc" > "$out/artifact.json"
+
+  echo "Koyo $version for $target, for glibc $glibc and later: $out/$file ($bytes bytes)"
+done

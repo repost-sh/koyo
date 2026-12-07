@@ -3,6 +3,7 @@ use koyo_term::Source;
 use koyo_term_control::{Control, Handle, Status, TerminalRecord};
 
 use super::busy;
+use crate::place::{HostId, WorktreeId};
 use crate::shell::Shell;
 use crate::terminals::budget::terminal_shown;
 use crate::terminals::states::State;
@@ -13,12 +14,13 @@ use crate::test_support::{
 /// A terminal tab showing `record`, the daemon having said so; its id.
 pub(in crate::terminals) fn tab(shell: &Entity<Shell>, record: &TerminalRecord, cx: &mut TestAppContext) -> u64 {
     shell.update(cx, |shell, cx| {
-        shell.terminals.states.upsert(record);
-        let id = shell.terminals.add(Source::Existing {
+        shell.terminals.heard_of(record);
+        let source = Source::Existing {
             handle: record.handle.clone(),
             name: record.name.clone(),
-        });
-        let worktree = record.worktree.as_ref().unwrap().path.clone();
+        };
+        let id = shell.terminals.add(HostId::This, source);
+        let worktree = WorktreeId::here(&record.worktree.as_ref().unwrap().path);
         shell
             .workspace
             .add_terminal_tab(&worktree, id, record.name.clone().into(), true);
@@ -67,10 +69,13 @@ fn closing_an_idle_terminal_asks_nothing_and_it_opens_again_as_a_new_shell(
     assert!(!open(&shell, id, cx));
     shell.read_with(cx, |shell, _| {
         assert!(
-            matches!(shell.terminals.sources.get(&id), Some(Source::Open(_))),
+            matches!(
+                shell.terminals.sources.get(&id).map(|shown| &shown.source),
+                Some(Source::Open(_))
+            ),
             "⌘⇧T has no terminal to attach to, so it starts a shell"
         );
-        assert_eq!(shell.terminals.tab_of(&Handle("zsh".into())), None);
+        assert_eq!(shell.terminals.tab_of(HostId::This, &Handle("zsh".into())), None);
     });
 }
 
@@ -91,7 +96,7 @@ fn closing_a_busy_terminal_asks_and_cancelling_keeps_it(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(open(&shell, id, cx), "cancelling keeps the tab");
     shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminals.tab_of(&record.handle), Some(id));
+        assert_eq!(shell.terminals.tab_of(HostId::This, &record.handle), Some(id));
     });
 
     close_shown(window, &shell, cx);
@@ -100,7 +105,7 @@ fn closing_a_busy_terminal_asks_and_cancelling_keeps_it(cx: &mut TestAppContext)
     cx.run_until_parked();
     assert!(!open(&shell, id, cx), "agreeing closes it");
     shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminals.tab_of(&record.handle), None);
+        assert_eq!(shell.terminals.tab_of(HostId::This, &record.handle), None);
     });
 }
 

@@ -57,7 +57,7 @@ impl Workspace {
         if !self.is_page_tab(at) {
             return None;
         }
-        let project = self.projects.get(at.0)?.path.clone();
+        let project = self.projects.get(at.0)?.id.path.clone();
         Some((self.unit_mut(at.0, at.1)?.close(at.2)?, project))
     }
 }
@@ -72,7 +72,7 @@ impl Workspace {
         if from == to || from >= group.len() || to >= group.len() || !known {
             return false;
         }
-        let selected = self.project().map(|project| project.path.clone());
+        let selected = self.project().map(|project| project.id.clone());
         let mut order = group.to_vec();
         let moved = order.remove(from);
         order.insert(to, moved);
@@ -89,7 +89,7 @@ impl Workspace {
             projects[place] = project;
         }
         self.projects = projects.into_iter().flatten().collect();
-        let reselected = selected.and_then(|path| self.project_index(&path));
+        let reselected = selected.and_then(|id| self.project_index(&id));
         self.select_project(reselected);
         true
     }
@@ -137,13 +137,14 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use crate::model::Workspace;
+    use crate::place::WorktreeId;
 
     #[test]
     fn a_project_moves_among_its_spaces_and_the_others_keep_their_places() {
         let paths: Vec<std::path::PathBuf> = (["a", "x", "b", "c", "y"].iter())
             .map(|name| format!("/src/{name}").into())
             .collect();
-        let mut workspace = Workspace::new(&paths);
+        let mut workspace = Workspace::new(paths.into_iter().map(WorktreeId::here));
         workspace.select_project(Some(2));
         let names = |workspace: &Workspace| -> Vec<String> {
             (workspace.projects.iter())

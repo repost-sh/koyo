@@ -1,7 +1,7 @@
 //! Every terminal the daemon has, and the file that remembers them across a restart so the
 //! app and agents can offer to run them again. `docs/terminals.md` 5.2 and 5.9.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -22,16 +22,22 @@ pub struct Registry {
     path: PathBuf,
     terminals: BTreeMap<Handle, TerminalRecord>,
     dirty: bool,
+    /// The names, by worktree, given to terminals still starting, which no other terminal
+    /// may be given meanwhile.
+    opening: BTreeSet<(Option<PathBuf>, String)>,
 }
 
 impl Registry {
-    /// Reads the file, marking every terminal in it as ended by the restart; a missing file
-    /// is an empty registry, an unreadable one is set aside and logged.
+    /// Reads the file, marking every terminal in it as ended by the restart: one whose program
+    /// the daemon's stop ended says so already, and one with no end recorded ran when its
+    /// daemon died, so the daemon restarted under it. A missing file is an empty registry, an
+    /// unreadable one is set aside and logged.
     pub fn load(path: PathBuf) -> Registry {
         let mut registry = Registry {
             path,
             terminals: BTreeMap::new(),
             dirty: false,
+            opening: BTreeSet::new(),
         };
         let text = match std::fs::read_to_string(&registry.path) {
             Ok(text) => text,
@@ -96,6 +102,31 @@ impl Registry {
                     .map(|worktree| worktree.path.as_path())
                     == worktree
         })
+    }
+
+    /// The first of `base`, `base-2`, `base-3` and on that no terminal of `worktree` has or
+    /// is being given, held for the terminal being opened until it's `put` or let go.
+    pub fn hold_free_name(&mut self, worktree: Option<&Path>, base: &str) -> String {
+        let place = worktree.map(Path::to_path_buf);
+        let taken: BTreeSet<String> = (self.terminals.values())
+            .filter(|record| {
+                record.worktree.as_ref().map(|worktree| &worktree.path) == place.as_ref()
+            })
+            .map(|record| record.name.clone())
+            .chain(
+                (self.opening.iter())
+                    .filter(|(held, _)| *held == place)
+                    .map(|(_, name)| name.clone()),
+            )
+            .collect();
+        let name = crate::host::free_name(base, &taken);
+        self.opening.insert((place, name.clone()));
+        name
+    }
+
+    /// Lets go of a name held for a terminal, once it's stored or didn't start.
+    pub fn let_go(&mut self, worktree: Option<&Path>, name: &str) {
+        (self.opening).remove(&(worktree.map(Path::to_path_buf), name.to_owned()));
     }
 
     /// Stores a record, new or changed, to be written out at the next `persist`.

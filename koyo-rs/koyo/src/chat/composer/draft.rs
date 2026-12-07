@@ -7,13 +7,14 @@ use koyo_agent::protocol::model::{Attachment, Prompt};
 
 use super::ChatComposer;
 use crate::chat::drafts::{self, Draft, DraftOf};
+use crate::place::HostId;
 
 impl ChatComposer {
     /// Takes up its chat's draft, and shows what's in it.
     pub(super) fn bring_back_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let of = self
-            .thread_id(cx)
+        let chat = (self.thread_id(cx))
             .map_or_else(|| DraftOf::NewChat(self.cwd.clone()), DraftOf::Thread);
+        let of = (self.host(cx), chat);
         let Some(draft) = drafts::take_up(&of, cx) else {
             return;
         };
@@ -32,8 +33,9 @@ impl ChatComposer {
         self.give_back_those_there(attachments);
     }
 
-    /// Takes back what a message said, to say again: its words after what's typed, its files with
-    /// what's attached. The caret goes to its end, for a person to change it.
+    /// Takes back what a message said, to say again: its words after what's typed, its files,
+    /// read back from the host, with what's attached. The caret goes to its end, for a person to
+    /// change it.
     pub(in crate::chat) fn take_back(
         &mut self,
         prompt: Prompt,
@@ -41,7 +43,7 @@ impl ChatComposer {
         cx: &mut Context<Self>,
     ) {
         self.after_typed(&prompt.text, window, cx);
-        self.give_back_those_there(prompt.attachments);
+        self.attach_from_host(prompt.attachments, cx);
         window.focus(&self.focus_handle(cx), cx);
         cx.notify();
     }
@@ -60,7 +62,7 @@ impl ChatComposer {
         });
     }
 
-    /// A file that's gone would only stop the message going.
+    /// A file of the draft's that's gone would only stop the message going.
     fn give_back_those_there(&mut self, attachments: Vec<Attachment>) {
         let folder = self.attachments.as_deref();
         let there = |kept: &Attachment| folder.is_some_and(|in_it| in_it.join(&kept.file).exists());
@@ -94,10 +96,15 @@ impl ChatComposer {
         if let Some(new_chat) = self.draft.take() {
             drafts::give_up(&new_chat, cx);
         }
-        let of = DraftOf::Thread(id.clone());
+        let of = (self.host(cx), DraftOf::Thread(id.clone()));
         self.draft = drafts::take_up(&of, cx).map(|_| of);
         self.draft_written = None;
         self.keep_draft(cx);
+    }
+
+    /// The host its chat is of, whose drafts its draft is among.
+    fn host(&self, cx: &App) -> HostId {
+        self.chats.read(cx).host()
     }
 
     /// It's closing. Its draft names what's attached, for when the chat next opens; without one,

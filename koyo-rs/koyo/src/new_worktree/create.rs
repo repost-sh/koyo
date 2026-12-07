@@ -1,51 +1,85 @@
-//! Making a worktree, as the New Worktree dialog and app control both make one: what git says
-//! new worktrees of a project start from, read off the main thread; the request a name and a
-//! branch make, named under the branch prefix in the project's worktrees folder; then
-//! `git worktree add` off the main thread, and the new checkout shown in the window.
+//! Making a worktree, as the New Worktree dialog and app control both make one, through the
+//! project's host (`docs/remote.md` 7.2): what new worktrees of a project start from, and the
+//! folder the host puts them in, asked of its workspace service off the main thread; the request
+//! a name and a branch make, named under the branch prefix; then the host makes it in that
+//! folder, and the new checkout is shown in the window.
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, AppContext as _, Task, WeakEntity};
-use koyo_git::{NewWorktree, Ref, Repo, Start, Worktree};
+use gpui_kit::{App, Task, WeakEntity};
+use koyo_git::{NewWorktree, Ref, Start, Worktree};
+use koyo_workspace_control::{ClientError, Prefix};
 
-use crate::projects::{read_worktrees, user_prefix};
-use crate::settings::BranchPrefix;
+use crate::blocking;
+use crate::hosts::{Host, Hosts};
+use crate::place::WorktreeId;
+use crate::projects::WorktreeRead;
+use crate::settings::{self, BranchPrefix};
 use crate::shell::Shell;
+use crate::workspace_service::{self, wire};
 
-/// What git says new worktrees of a project start from.
+/// What the host says new worktrees of a project start from, and where it puts them.
 pub(crate) struct Bases {
-    pub repo: Repo,
     /// What new branches go under, if anything.
     pub prefix: Option<String>,
     /// Newest first.
     pub branches: Vec<Ref>,
     /// The branch new work starts from unless another is picked.
     pub default: Option<Ref>,
+    /// The folder the host makes this project's worktrees in.
+    pub folder: PathBuf,
 }
 
-/// Reads what new worktrees of the project whose main checkout is `project` start from, the
-/// prefix taken as `prefix` names it. Call it off the main thread.
-pub(crate) fn read_branches(project: &Path, prefix: &BranchPrefix) -> koyo_git::Result<Bases> {
-    let repo = Repo::open(project)?;
-    let branches = repo.branches()?;
-    let default = repo.default_base(&branches);
-    let prefix = prefix.own(user_prefix(&repo).as_deref()).map(str::to_owned);
-    Ok(Bases {
-        repo,
-        prefix,
-        branches,
-        default,
+/// Asks the host of the project whose main checkout is `project` what new worktrees of it,
+/// called `name`, start from, the prefix taken as the person set it, and the folder it puts
+/// them in. Done with what it said, or with why it couldn't.
+pub(crate) fn read_branches(
+    project: WorktreeId,
+    name: &str,
+    cx: &mut App,
+) -> Task<Result<Bases, String>> {
+    let host = project.host;
+    let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    let prefix = prefix(&settings::get(cx).branch_prefix);
+    let asking = blocking::spawn(cx.background_executor(), move |_| {
+        let bases = client.branches(&project.path, prefix)?;
+        Ok::<_, ClientError>((bases, client.facts()?))
+    });
+    let name = name.to_owned();
+    cx.spawn(async move |cx| {
+        let (bases, facts) = asking.await.map_err(|error| error.to_string())?;
+        let folder = facts.worktrees_dir.join(&name);
+        cx.update(|cx| workspace_service::told_facts(host, facts, cx));
+        Ok(Bases {
+            prefix: bases.prefix,
+            branches: bases.branches.into_iter().map(wire::git_ref).collect(),
+            default: bases.default.map(wire::git_ref),
+            folder,
+        })
     })
 }
 
-/// The request for a worktree called `name` in the folder `parent`: a new branch from `branch`
-/// under `prefix`, or `branch` itself when `existing`.
+/// The prefix the person set, as the host takes it.
+fn prefix(prefix: &BranchPrefix) -> Prefix {
+    match prefix {
+        BranchPrefix::GitHubUser => Prefix::GithubUser,
+        BranchPrefix::Custom(prefix) => Prefix::Custom {
+            prefix: prefix.clone(),
+        },
+        BranchPrefix::None => Prefix::None,
+    }
+}
+
+/// The request for a worktree called `name`, which the host makes in the folder `folder`: a new
+/// branch from `branch` under `prefix`, or `branch` itself when `existing`.
 pub(crate) fn request(
     name: String,
     branch: Ref,
     existing: bool,
     prefix: Option<String>,
-    parent: PathBuf,
+    folder: PathBuf,
 ) -> NewWorktree {
     let start = if existing {
         Start::Existing(branch)
@@ -58,37 +92,55 @@ pub(crate) fn request(
     NewWorktree {
         name,
         start,
-        parent,
+        parent: folder,
     }
 }
 
-/// Creates the worktree `request` asks for of `repo`, whose main checkout is `project`, off the
-/// main thread, then shows it in `shell`: selected with a chat open on it when `select`, else
-/// only listed. Done with the new checkout, or with git's refusal.
+/// Has this machine's host make the worktree `request` asks for of the project whose main
+/// checkout is `project`, then shows it in `shell`: selected with a chat open on it when
+/// `select`, else only listed. Done with the new checkout, or with why it wasn't made.
 pub(crate) fn create(
     shell: WeakEntity<Shell>,
-    project: PathBuf,
-    repo: Repo,
+    project: WorktreeId,
     request: NewWorktree,
     select: bool,
     cx: &mut App,
-) -> Task<koyo_git::Result<Worktree>> {
+) -> Task<Result<Worktree, String>> {
+    let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
+    let Some(client) = workspace.cloned() else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    let creating = {
+        let project = project.clone();
+        blocking::spawn(cx.background_executor(), move |_| {
+            let start = wire::start(request.start);
+            let worktree = client.create_worktree(&project.path, &request.name, start)?;
+            let number = WorktreeRead::number();
+            let listed = client.worktrees(&project.path);
+            Ok::<_, ClientError>((worktree, WorktreeRead::of(number, listed)))
+        })
+    };
     cx.spawn(async move |cx| {
-        let (worktree, read) = cx
-            .background_spawn(async move {
-                let worktree = repo.create_worktree(&request)?;
-                Ok::<_, koyo_git::GitError>((worktree, read_worktrees(repo.path())))
-            })
-            .await?;
+        let (worktree, read) = creating.await.map_err(|error| error.to_string())?;
+        let worktree = wire::worktree(worktree);
         shell
-            .update(cx, |shell, cx| {
-                if select {
-                    shell.show_new_worktree(&project, &worktree.path, read, cx);
-                } else {
-                    shell.show_worktrees(&project, read, cx);
-                }
-            })
+            .update(cx, |shell, cx| show(shell, &project, &worktree.path, read, select, cx))
             .ok();
         Ok(worktree)
     })
+}
+
+fn show(
+    shell: &mut Shell,
+    project: &WorktreeId,
+    made: &Path,
+    read: WorktreeRead,
+    select: bool,
+    cx: &mut gpui_kit::Context<Shell>,
+) {
+    if select {
+        shell.show_new_worktree(project, made, read, cx);
+    } else {
+        shell.show_worktrees_on(project, read, cx);
+    }
 }

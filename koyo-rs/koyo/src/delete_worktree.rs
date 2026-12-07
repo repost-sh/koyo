@@ -1,9 +1,9 @@
-//! Deleting a worktree. Git first says what deleting would lose: uncommitted changes, ignored
-//! files, and commits that no branch, remote branch or tag holds. The dialog says so before
-//! anything is deleted, and only offers to take the branch along by default when nothing goes
-//! with it. Git checks again just before deleting, and refuses if more would go by then. The
-//! worktree's terminals are named too, and stopped first, so no program is left in a folder
-//! that's gone.
+//! Deleting a worktree. Its host first says what deleting would lose: uncommitted changes,
+//! ignored files, and commits that no branch, remote branch or tag holds. The dialog says so
+//! before anything is deleted, and only offers to take the branch along by default when nothing
+//! goes with it. The host checks again just before deleting, and refuses if more would go by
+//! then. The terminals that run in the worktree are named too, and the host stops them first,
+//! so no program is left in a folder that's gone.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -14,15 +14,18 @@ use gpui_kit::{
     AnyWindowHandle, App, Context, IntoElement, ParentElement as _, Render, SharedString,
     Styled as _, WeakEntity, Window, div, px,
 };
-use koyo_git::{Head, Loss};
+use koyo_workspace_control::{Head, Inspected, Loss, Removed, Terminal};
 
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
-use crate::projects::display_path;
+use crate::place::WorktreeId;
 use crate::shell::{Shell, ellipsized, icon};
+use crate::workspace_service::display_on;
 use crate::theme;
 use crate::toggle::Toggle;
 
 mod removal;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use removal::{delete, inspect};
 
@@ -33,11 +36,11 @@ const LISTED_CHANGES: usize = 6;
 const LISTED_IGNORED: usize = 3;
 const GAP: f32 = 16.;
 
-/// Asks git what deleting the worktree at `path`, of the project at `project`, would lose,
-/// then asks the user over `window`.
+/// Asks the host what deleting the worktree at `path`, of the project at `project`, would lose
+/// and what runs in it, then asks the user over `over`.
 pub fn open(
     shell: WeakEntity<Shell>,
-    project: PathBuf,
+    project: WorktreeId,
     path: PathBuf,
     over: AnyWindowHandle,
     cx: &mut App,
@@ -48,7 +51,7 @@ pub fn open(
 /// Inspects the worktree and opens the dialog over `parent`, saying `notice` if set.
 fn ask(
     shell: WeakEntity<Shell>,
-    project: PathBuf,
+    project: WorktreeId,
     path: PathBuf,
     notice: Option<SharedString>,
     parent: AnyWindowHandle,
@@ -59,10 +62,8 @@ fn ask(
         let inspected = inspecting.await;
         parent
             .update(cx, |_, window, cx| match inspected {
-                Ok(loss) => {
-                    let terminals = (shell.upgrade())
-                        .map(|shell| shell.read(cx).terminals_listed(&path))
-                        .unwrap_or_default();
+                Ok(Inspected { loss, terminals }) => {
+                    let terminals = terminals.iter().map(named).collect();
                     let dialog = DeleteWorktreeDialog {
                         delete_branch: loss.made_here && loss.unmerged == 0,
                         shell,
@@ -77,7 +78,7 @@ fn ask(
                     let height = dialog.height(window);
                     modal::open(WIDTH, height, window, cx, |_, _| dialog);
                 }
-                Err(error) => modal::alert("Couldn't read the worktree", error.message, window, cx),
+                Err(error) => modal::alert("Couldn't read the worktree", error, window, cx),
             })
             .ok();
     })
@@ -86,11 +87,11 @@ fn ask(
 
 pub(crate) struct DeleteWorktreeDialog {
     shell: WeakEntity<Shell>,
-    project: PathBuf,
+    project: WorktreeId,
     path: PathBuf,
-    /// What git said deleting loses, which is what deleting is held to.
+    /// What the host said deleting loses, which is what deleting is held to.
     loss: Loss,
-    /// The worktree's terminals, which deleting stops.
+    /// The terminals that run in the worktree, which deleting stops, as the host named them.
     terminals: Vec<SharedString>,
     /// The window the dialog sits over, which hears how deleting went even if the dialog was
     /// closed meanwhile.
@@ -192,24 +193,18 @@ impl DeleteWorktreeDialog {
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
-            let (deleted, still_there) = deleting.await;
+            let deleted = deleting.await;
             this.update_in(cx, |_, window, cx| modal::dismiss(window, cx))
                 .ok();
-            let Err(error) = deleted else {
-                return;
-            };
             parent
-                .update(cx, |_, window, cx| {
-                    if still_there {
-                        log::warn!("couldn't delete the worktree: {}", error.message);
-                        ask(shell, project, path, Some(error.message.into()), parent, cx);
-                    } else {
-                        modal::alert(
-                            "The worktree is gone, its branch isn't",
-                            error.message,
-                            window,
-                            cx,
-                        );
+                .update(cx, |_, window, cx| match deleted {
+                    Ok(Removed { branch_kept: None }) => {}
+                    Ok(Removed {
+                        branch_kept: Some(why),
+                    }) => modal::alert("The worktree is gone, its branch isn't", why, window, cx),
+                    Err(error) => {
+                        log::warn!("couldn't delete the worktree: {error}");
+                        ask(shell, project, path, Some(error.into()), parent, cx);
                     }
                 })
                 .ok();
@@ -367,6 +362,21 @@ fn warning(p: theme::Palette) -> gpui_kit::Div {
         .child(icon(IconName::TriangleAlert, 14.))
 }
 
+/// A terminal that deleting stops, as the dialog names it: by its name, or the provider whose CLI
+/// it runs as a chat, and what it's doing.
+fn named(terminal: &Terminal) -> SharedString {
+    let name = match &terminal.chat {
+        Some(provider) => crate::providers::display_name(provider),
+        None => terminal.name.as_str(),
+    };
+    let status = terminal.status.words();
+    if terminal.reason.is_empty() {
+        format!("{name} ({status})").into()
+    } else {
+        format!("{name} ({status}, {})", terminal.reason).into()
+    }
+}
+
 /// The folder's name, for the title.
 fn folder_name(path: &Path) -> String {
     path.file_name()
@@ -394,7 +404,7 @@ impl Render for DeleteWorktreeDialog {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis_start()
-                    .child(display_path(&self.path)),
+                    .child(display_on(&self.project.host, &self.path, cx)),
             )
             .child(div().mt(px(GAP)).child(self.changes(p)))
             .when(lost_commits > 0, |dialog| {

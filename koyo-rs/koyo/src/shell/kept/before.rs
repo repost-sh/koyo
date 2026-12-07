@@ -9,6 +9,7 @@ use serde::Deserialize;
 use super::{KeptCheckout, KeptPane, KeptTree};
 use crate::blocking::Blocking;
 use crate::kept_file;
+use crate::place::HostId;
 
 /// What that file is called.
 const FILE: &str = "browser-tabs.json";
@@ -40,6 +41,7 @@ pub(super) fn tabs_kept_before(window: &Path, may: Blocking<'_>) -> Vec<KeptChec
     let checkouts = before.map(|before| before.checkouts).unwrap_or_default();
     (checkouts.into_iter())
         .map(|kept| KeptCheckout {
+            host: HostId::This,
             project: kept.project,
             checkout: kept.checkout,
             shown: 0,

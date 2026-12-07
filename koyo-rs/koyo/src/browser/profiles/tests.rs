@@ -153,11 +153,9 @@ fn agents_pages_are_the_projects_or_the_agents_profiles_as_the_person_has_them()
 fn the_profiles_come_back_from_their_file_and_are_brought_over_once(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init_settings);
     let colosso = PathBuf::from("/work/colosso");
-    cx.update(|cx| {
-        settings::update(cx, |settings| settings.projects = vec![colosso.clone()]);
-    });
+    let carried = [colosso.clone()];
     let file = scratch("browser-profiles").join(FILE);
-    cx.update(|cx| in_test(|may| open(Some(file.clone()), |_| true, may, cx)));
+    cx.update(|cx| in_test(|may| open(Some(file.clone()), &carried, |_| true, may, cx)));
     cx.run_until_parked();
     let brought = cx.read(|cx| get(cx).clone());
     assert_eq!(brought.of(&colosso), own(&colosso));
@@ -172,7 +170,7 @@ fn the_profiles_come_back_from_their_file_and_are_brought_over_once(cx: &mut Tes
     let changed = cx.read(|cx| get(cx).clone());
     cx.update(|cx| kept_file::write_due(due(cx), cx));
     cx.run_until_parked();
-    cx.update(|cx| in_test(|may| open(Some(file.clone()), |_| true, may, cx)));
+    cx.update(|cx| in_test(|may| open(Some(file.clone()), &carried, |_| true, may, cx)));
     assert_eq!(cx.read(|cx| get(cx).clone()), changed);
     assert_eq!(cx.read(|cx| get(cx).of(&colosso).to_owned()), DEFAULT);
 }

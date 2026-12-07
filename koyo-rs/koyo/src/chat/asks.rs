@@ -18,7 +18,7 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::{ItemId, RequestId};
 use koyo_agent::protocol::requests::{Approval, Questions, Request, RequestPayload, RequestStatus};
 use koyo_agent::timeline::RowId;
-use koyo_agent::words::{approval_line, plan_outcome, plan_parts, question_lines};
+use koyo_agent::words::{UNKNOWN_REQUEST, approval_line, plan_outcome, plan_parts, question_lines};
 
 use super::marks::marked;
 use super::output::{block, change};
@@ -81,7 +81,7 @@ pub(super) fn request(
         RequestPayload::Unknown(_) => div()
             .text_sm()
             .text_color(p.muted)
-            .child("Something this version of Koyo can't show")
+            .child(UNKNOWN_REQUEST)
             .into_any_element(),
     };
     Some(drawn)

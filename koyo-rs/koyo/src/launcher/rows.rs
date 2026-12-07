@@ -22,6 +22,7 @@ use crate::browser::{Address, address_to_url, read_address};
 use crate::devices::Chosen;
 use crate::history::{self, Found};
 use crate::model::PaneKind;
+use crate::place::HostId;
 
 /// The most rows the launcher lists.
 pub const MOST: usize = 10;
@@ -44,7 +45,8 @@ pub enum Act {
     /// Shows the tab holding this pane.
     Switch(u64),
     /// Shows this chat, which no tab shows.
-    Resume(ThreadId),
+    /// A host's chat no tab shows.
+    Resume(HostId, ThreadId),
     /// Says this to a new chat.
     Ask(String),
     /// Runs this in a new terminal.
@@ -104,7 +106,7 @@ impl Row {
             Act::Visit(text) | Act::Search(text) | Act::Ask(text) | Act::Run(text) => Some(text),
             Act::Empty(_)
             | Act::Switch(_)
-            | Act::Resume(_)
+            | Act::Resume(..)
             | Act::StartWorktree(_)
             | Act::Device(_) => None,
         }
@@ -355,7 +357,7 @@ fn tabs_matching(here: &Here, kind: PaneKind, typed: &str) -> Vec<Row> {
 fn chat_empty(here: &Here, cx: &App) -> Vec<Row> {
     let mut rows: Vec<Row> = (here.chats.iter())
         .take(MOST_EMPTY_TABS)
-        .map(|(id, title)| resume(id, title.clone(), Vec::new()))
+        .map(|(id, title)| resume(here, id, title.clone(), Vec::new()))
         .collect();
     let room = MOST_EMPTY.saturating_sub(rows.len());
     rows.extend(words(history::Kind::Prompt, "", here, room, cx));
@@ -374,7 +376,7 @@ fn chat(here: &Here, typed: &str, cx: &App) -> Vec<Row> {
     rows.extend(tabs_matching(here, PaneKind::Chat, typed));
     for (id, title) in &here.chats {
         if let Some(marks) = match_one(title, typed) {
-            rows.push(resume(id, title.clone(), marks));
+            rows.push(resume(here, id, title.clone(), marks));
         }
     }
     let room = MOST.saturating_sub(rows.len());
@@ -382,14 +384,14 @@ fn chat(here: &Here, typed: &str, cx: &App) -> Vec<Row> {
     rows
 }
 
-/// A chat no tab shows, which picking brings back.
-fn resume(id: &ThreadId, title: SharedString, title_matched: Vec<Range<usize>>) -> Row {
+/// A chat of `here`'s host no tab shows, which picking brings back.
+fn resume(here: &Here, id: &ThreadId, title: SharedString, matched: Vec<Range<usize>>) -> Row {
     let mut row = Row::new(
         Glyph::Icon(IconName::MessagesSquare),
         title,
-        Act::Resume(id.clone()),
+        Act::Resume(here.place.worktree.host, id.clone()),
     );
-    row.title_matched = title_matched;
+    row.title_matched = matched;
     row.hint("Open Chat")
 }
 

@@ -4,12 +4,13 @@
 use std::path::Path;
 
 use gpui_kit::{App, Styled as _, px};
+use koyo_host::logs;
 
 use super::components::{PillButton, SettingRow, SettingsSection};
 use crate::projects::display_path;
 use crate::ring::ring;
 use crate::updates::{self, Shown};
-use crate::{logs, settings, theme};
+use crate::{settings, theme};
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
     vec![
@@ -36,11 +37,16 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
 fn version_row(cx: &App) -> SettingRow {
     let shown = updates::shown(cx);
     let said = format!("{} · {}", env!("CARGO_PKG_VERSION"), shown.said());
-    let row = SettingRow::new("Version").description(said);
+    updating(SettingRow::new("Version").description(said), &shown, cx)
+}
+
+/// `row` with the one click the top bar's pill offers for where the update stands, `shown`, or
+/// how far a download has come: the app's own update, wherever a row offers it.
+pub(super) fn updating(row: SettingRow, shown: &Shown, cx: &App) -> SettingRow {
     match shown {
         Shown::Quiet(_) => row,
         Shown::Offer { act, .. } => {
-            row.control(PillButton::new("update-act", act).on_click(|_, _, cx| updates::act(cx)))
+            row.control(PillButton::new("update-act", *act).on_click(|_, _, cx| updates::act(cx)))
         }
         Shown::Working { percent, .. } => {
             let accent = theme::palette(cx).accent;

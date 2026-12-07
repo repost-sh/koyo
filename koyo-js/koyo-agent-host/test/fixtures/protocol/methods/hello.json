@@ -6,12 +6,15 @@
       "client": {
         "kind": "app"
       },
-      "version": 1
+      "protocol": 1,
+      "release": "0.9.0"
     }
   },
   "response": {
     "id": 1,
     "result": {
+      "protocol": 1,
+      "release": "0.9.0",
       "version": 1,
       "pid": 48213,
       "busy": true

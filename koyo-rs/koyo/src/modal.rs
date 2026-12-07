@@ -1,7 +1,7 @@
 //! Dialogs. A dialog sits in a window of its own over the window that opened it, like the menus
 //! and the theme picker, filled in the palette so it follows light and dark; it floats as the
 //! app's floating windows do (`popup.rs`). One is open at a time; Escape closes it, and so do a press in the window behind
-//! it and focus leaving them both. Also the pieces dialogs are made of, and the dialog that asks
+//! it and focus leaving them both; but a held one, whose view closes it itself ([`open_held`]). Also the pieces dialogs are made of, and the dialog that asks
 //! for a name (`rename`).
 
 use gpui_kit::assets::IconName;
@@ -13,7 +13,7 @@ use gpui_kit::{
     Subscription, TextStyle, Window, div, point, px, size,
 };
 
-use crate::popup::{self, Kind};
+use crate::popup::{self, Kind, Stays};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 use crate::wrapped::wrapped_lines;
@@ -25,6 +25,8 @@ mod step;
 
 pub use button::{Button, Tone, spinner, wheel};
 pub use confirm::{Confirm, confirm};
+#[cfg(feature = "visual-check")]
+pub use confirm::asked;
 pub use step::{Mark, STEP, step};
 
 /// How far below the top of the window behind it a dialog sits.
@@ -109,7 +111,7 @@ fn open_padded<V: Render>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) {
-    open_at(TOP, width, height, padding, false, parent, cx, build);
+    open_at(TOP, width, height, padding, Stays::Leaves, parent, cx, build);
 }
 
 /// [`open`], for a dialog the person leaves Koyo for and comes back to, as one that sends them
@@ -122,7 +124,21 @@ pub fn open_kept<V: Render>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) {
-    open_at(TOP, width, height, PADDING, true, parent, cx, build);
+    open_at(TOP, width, height, PADDING, Stays::Kept, parent, cx, build);
+}
+
+/// [`open`], for a dialog whose view holds what the person would lose, as a terminal at work:
+/// it stays while the person is away, as a kept one does, and neither Escape nor a press in the
+/// window behind closes it. The view hears Escape itself, and closes the dialog with [`dismiss`]
+/// once what it holds may go.
+pub fn open_held<V: Render>(
+    width: f32,
+    height: f32,
+    parent: &mut Window,
+    cx: &mut App,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+) {
+    open_at(TOP, width, height, PADDING, Stays::Held, parent, cx, build);
 }
 
 /// Opens the view `build` makes as a floating bar over `parent`, high in it and edge to edge
@@ -136,11 +152,10 @@ pub fn open_floating<V: Render>(
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) {
     let top = (parent.bounds().size.height.as_f32() * FLOATING_TOP).max(TOP);
-    open_at(top, width, height, 0., false, parent, cx, build);
+    open_at(top, width, height, 0., Stays::Leaves, parent, cx, build);
 }
 
-/// [`open_padded`], `top` below the top of `parent`; `kept` while the person is away from
-/// Koyo ([`open_kept`]).
+/// [`open_padded`], `top` below the top of `parent`, staying as `stays` says.
 #[expect(
     clippy::too_many_arguments,
     reason = "the dialog's place, size and kind, and what opens it"
@@ -150,7 +165,7 @@ fn open_at<V: Render>(
     width: f32,
     height: f32,
     padding: f32,
-    kept: bool,
+    stays: Stays,
     parent: &mut Window,
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
@@ -165,16 +180,18 @@ fn open_at<V: Render>(
     let opening = popup::Opening {
         kind: Kind::Dialog,
         bounds,
-        kept,
+        stays,
         shaped: false,
         source: None,
     };
     popup::open(opening, parent, cx, |window, cx| {
         let content = cx.new(|cx| build(window, cx));
-        let escape = cx.intercept_keystrokes(|event, _, cx| {
-            if event.keystroke.key == "escape" {
-                close(cx);
-            }
+        let escape = (stays != Stays::Held).then(|| {
+            cx.intercept_keystrokes(|event, _, cx| {
+                if event.keystroke.key == "escape" {
+                    close(cx);
+                }
+            })
         });
         Surface {
             content: content.into(),
@@ -182,6 +199,12 @@ fn open_at<V: Render>(
             _escape: escape,
         }
     });
+}
+
+/// Makes the dialog in `window` `height` high, its top where it is, as one does that grows as
+/// it goes from one step to the next.
+pub fn fit_height(height: f32, window: &mut Window, cx: &mut App) {
+    popup::fit_height(height, window, cx);
 }
 
 /// Closes the dialog, from outside it.
@@ -211,7 +234,8 @@ struct Surface {
     content: AnyView,
     /// The room round the view.
     padding: f32,
-    _escape: Subscription,
+    /// Escape closing it, but for a held one.
+    _escape: Option<Subscription>,
 }
 
 impl Render for Surface {
