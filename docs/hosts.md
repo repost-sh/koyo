@@ -527,7 +527,12 @@ host bundles (0.3.317). Evidence: `.artifacts/hosts/m0/`.
   `git status` as they were, on both systems, and leaves ignored files out. No hook runs only
   when hooks are pointed at an empty folder (`core.hooksPath`) for every git command of a move:
   `update-ref` runs the person's `reference-transaction` hook otherwise, as a push runs
-  `pre-push` and the receiving side `pre-receive`, `update` and `post-receive`.
+  `pre-push` and the receiving side `pre-receive`, `update` and `post-receive`. A hook defined in
+  git's config (`hook.<name>.command`, git 2.54) runs wherever hooks are looked for, so each
+  one the config names is turned off too (`hook.<name>.enabled`), for that command alone.
+- **`ext::` hands its program no `GIT_PROTOCOL`** (git 2.54): the fetching side sets the
+  protocol it asks for in the pipe program's environment, which passes it on to the source's
+  `upload-pack`.
 
 ---
 

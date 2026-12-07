@@ -1,0 +1,71 @@
+//! A snapshot sent through the pipe, arriving for the first time.
+
+use super::*;
+
+#[test]
+fn a_snapshot_arrives_with_the_same_status_and_without_its_ignored_files() {
+    let hosts = Hosts::new();
+    let mini = seen(&hosts.mini);
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap();
+    let mut kept = seen(&hosts.mini);
+    kept.refs = mini.refs.clone();
+    assert!(kept == mini, "the snapshot changed more than refs at mini");
+
+    let buildbox = hosts.buildbox();
+    assert_eq!(buildbox.remote_url().as_deref(), Some(ORIGIN));
+    hosts.send(&hosts.mini, &buildbox, "m1");
+    let arrival = buildbox
+        .arrive(&snapshot, BRANCH, &hosts.arriving(), BUILDBOX, MINI)
+        .unwrap();
+
+    assert_eq!(status(&arrival.path), WORK);
+    let head = git(&arrival.path, &["symbolic-ref", "HEAD"]);
+    assert_eq!(head.trim(), format!("refs/heads/{BRANCH}"));
+    assert_eq!(commit(&arrival.path, "HEAD"), snapshot.tip);
+    let (ignored, rest) = ignored_and_not(files(&hosts.worktree));
+    assert_eq!(ignored.len(), IGNORED.len());
+    assert_eq!(files(&arrival.path), rest);
+}
+
+#[test]
+fn a_send_carries_only_the_objects_the_destination_lacks() {
+    let hosts = Hosts::new();
+    let folder = hosts.root.0.join("buildbox/repos/app.git");
+    let (app, folder) = (
+        hosts.mini.path().to_str().unwrap(),
+        folder.to_str().unwrap(),
+    );
+    let single = ["--single-branch", "--branch", "main"];
+    git(
+        &hosts.root.0,
+        &[&["clone", "--quiet", "--bare"][..], &single, &[app, folder]].concat(),
+    );
+    let buildbox = Repo::open(Path::new(folder)).unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap();
+
+    let sent = hosts.send(&hosts.mini, &buildbox, "m1");
+
+    assert!(
+        sent.starts_with(b"000eversion 2\n"),
+        "mini didn't speak protocol 2"
+    );
+    let staged = snapshot.staged.as_deref().unwrap();
+    let wanted = [&snapshot.work, staged, "--not", "main"];
+    let lacked = git(
+        hosts.mini.path(),
+        &[&["rev-list", "--objects"][..], &wanted].concat(),
+    );
+    assert_eq!(
+        usize::try_from(objects_sent(&sent)).unwrap(),
+        lacked.lines().count()
+    );
+    let arrived = git(
+        buildbox.path(),
+        &["for-each-ref", "--format=%(objectname) %(refname)"],
+    );
+    let moved = format!(
+        "{staged} refs/koyo/moves/m1/staged\n{} refs/koyo/moves/m1/work\n",
+        snapshot.work
+    );
+    assert!(arrived.ends_with(&moved), "{arrived}");
+}

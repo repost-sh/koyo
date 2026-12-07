@@ -156,7 +156,7 @@ fn status(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
 
 /// Reads `status --porcelain -z`: `XY path` entries, a rename or copy followed by the
 /// path it came from, ignored entries marked `!!`.
-fn parse_status(output: &str) -> (Vec<String>, Vec<String>) {
+pub(crate) fn parse_status(output: &str) -> (Vec<String>, Vec<String>) {
     let (mut changes, mut ignored) = (Vec::new(), Vec::new());
     let mut fields = nul_fields(output).filter(|field| !field.is_empty());
     while let Some(entry) = fields.next() {
@@ -174,7 +174,7 @@ fn parse_status(output: &str) -> (Vec<String>, Vec<String>) {
     (changes, ignored)
 }
 
-fn parse_count(output: &str) -> Result<usize> {
+pub(crate) fn parse_count(output: &str) -> Result<usize> {
     output.trim().parse().map_err(|error| {
         GitError::refused(format!("git counted “{}” commits: {error}.", output.trim()))
     })

@@ -9,17 +9,23 @@
     clippy::cast_sign_loss
 )]
 
+mod arrive;
 mod changes;
 mod command;
 mod create;
 mod key;
+mod offered;
+mod parked;
+mod pipe;
 mod publish;
 mod refs;
 mod remove;
+mod snapshot;
 mod worktree;
 
 use std::path::{Path, PathBuf};
 
+pub use arrive::Arrival;
 pub use changes::{
     Change, ChangedWords, Checkout, Content, Discarding, FileDiff, Hunk, Lines, Status,
     changed_words,
@@ -28,9 +34,11 @@ use command::Git;
 pub use command::{GitError, Result};
 pub use create::{NewWorktree, Start, slugify};
 pub use key::remote_key;
+pub use offered::{OfferedFile, offered_files};
 pub use publish::{Published, PullRequest, PullRequestState};
 pub use refs::Ref;
 pub use remove::Loss;
+pub use snapshot::Snapshot;
 pub use worktree::{Head, Worktree};
 
 /// The remote the repository at `dir` goes by: `origin`, or the first there is; `None` with no

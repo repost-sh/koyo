@@ -1,0 +1,124 @@
+//! No hook of the person's runs in a move (`docs/hosts.md` 12): neither one in a hooks folder nor
+//! one their config defines.
+
+use std::os::unix::fs::PermissionsExt as _;
+
+use super::*;
+
+/// Every hook git runs in a repository of its own, by the name it looks for.
+const HOOKS: [&str; 21] = [
+    "applypatch-msg",
+    "pre-applypatch",
+    "post-applypatch",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "pre-rebase",
+    "post-checkout",
+    "post-merge",
+    "pre-push",
+    "pre-receive",
+    "update",
+    "post-receive",
+    "post-update",
+    "reference-transaction",
+    "push-to-checkout",
+    "pre-auto-gc",
+    "post-rewrite",
+    "post-index-change",
+];
+
+/// Hooks that note each time they run: every hook in each repository's hooks folder, and one its
+/// config defines for every hook.
+struct Marks {
+    ran: PathBuf,
+}
+
+impl Marks {
+    fn install(root: &Path, repos: &[&Repo]) -> Marks {
+        let ran = root.join("ran");
+        let mark = root.join("mark");
+        let script = format!(
+            "#!/bin/sh\nbasename \"$0\" >> '{}'\ncat > /dev/null\n",
+            ran.display()
+        );
+        std::fs::write(&mark, script).unwrap();
+        std::fs::set_permissions(&mark, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for repo in repos {
+            let common = git(
+                repo.path(),
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            );
+            let hooks = Path::new(common.trim()).join("hooks");
+            std::fs::create_dir_all(&hooks).unwrap();
+            for hook in HOOKS {
+                std::fs::copy(&mark, hooks.join(hook)).unwrap();
+            }
+            git(
+                repo.path(),
+                &["config", "hook.mark.command", mark.to_str().unwrap()],
+            );
+            for hook in HOOKS {
+                git(repo.path(), &["config", "--add", "hook.mark.event", hook]);
+            }
+        }
+        Marks { ran }
+    }
+
+    /// Checks that a ref updated in `repo` as the person would update it runs both kinds of
+    /// hook, so that none running in a move says something.
+    fn run_for_the_person(&self, repo: &Repo) {
+        std::fs::remove_file(&self.ran).ok();
+        assert!(git_as_the_person(
+            repo.path(),
+            &["update-ref", "refs/koyo/control", "HEAD"]
+        ));
+        let ran = std::fs::read_to_string(&self.ran).unwrap_or_default();
+        assert!(
+            ran.contains("reference-transaction\n") && ran.contains("mark\n"),
+            "{ran}"
+        );
+        git(repo.path(), &["update-ref", "-d", "refs/koyo/control"]);
+    }
+
+    /// Runs `step` and checks that no hook ran in it.
+    fn none_run<T>(&self, step: impl FnOnce() -> T) -> T {
+        std::fs::remove_file(&self.ran).ok();
+        let done = step();
+        let ran = std::fs::read_to_string(&self.ran).unwrap_or_default();
+        assert!(ran.is_empty(), "hooks ran: {ran}");
+        done
+    }
+}
+
+#[test]
+fn no_hook_runs_in_a_snapshot_a_send_an_arrival_or_a_bring_forward() {
+    let hosts = Hosts::new();
+    let buildbox = hosts.buildbox();
+    let marks = Marks::install(&hosts.root.0, &[&hosts.mini, &buildbox]);
+    marks.run_for_the_person(&hosts.mini);
+
+    let sent = marks.none_run(|| hosts.mini.snapshot(&hosts.worktree, BRANCH, "m1").unwrap());
+    marks.none_run(|| hosts.send(&hosts.mini, &buildbox, "m1"));
+    let arrival = marks.none_run(|| {
+        buildbox
+            .arrive(&sent, BRANCH, &hosts.arriving(), BUILDBOX, MINI)
+            .unwrap()
+    });
+    marks.none_run(|| {
+        hosts.mini.park("w1", &sent).unwrap();
+        hosts.mini.forget_move("m1").unwrap();
+        buildbox.forget_move("m1").unwrap();
+    });
+    work_on_buildbox(&arrival.path);
+    let back = marks.none_run(|| buildbox.snapshot(&arrival.path, BRANCH, "m2").unwrap());
+    marks.none_run(|| hosts.send(&buildbox, &hosts.mini, "m2"));
+    marks.none_run(|| {
+        hosts
+            .mini
+            .bring_forward(&hosts.worktree, "w1", BRANCH, &back, MINI)
+            .unwrap();
+    });
+}
