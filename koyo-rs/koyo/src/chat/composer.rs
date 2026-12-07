@@ -72,6 +72,7 @@ use super::drafts::{self, Drafted};
 use super::thread::ChatThread;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
+use crate::place::WorktreeId;
 use crate::theme::fonts::at_chat_size;
 use crate::theme;
 
@@ -108,6 +109,9 @@ pub(super) struct ChatComposer {
     capabilities: ProviderCapabilities,
     /// Cached setup banner for the active provider so `render()` reads no host entity.
     setup_note: Option<SetupNote>,
+    /// The worktree it's in, which what's said in it is remembered by (`history`), and a new
+    /// chat's draft kept by.
+    worktree: WorktreeId,
     cwd: PathBuf,
     /// Where the chat is, as it says when it's empty: "koyo / main".
     place: SharedString,
@@ -187,7 +191,7 @@ impl EventEmitter<ComposerEvent> for ChatComposer {}
 impl ChatComposer {
     pub(super) fn new(
         chats: Entity<Chats>,
-        cwd: PathBuf,
+        (worktree, cwd): (WorktreeId, PathBuf),
         place: SharedString,
         provider: String,
         thread: Option<Entity<ChatThread>>,
@@ -214,6 +218,7 @@ impl ChatComposer {
             ready_catalogs: Vec::new(),
             capabilities: ProviderCapabilities::all(),
             setup_note: None,
+            worktree,
             cwd,
             place,
             thread: None,
@@ -308,22 +313,6 @@ impl ChatComposer {
             cx.observe_self(|this, cx| this.keep_draft(cx)),
             cx.on_release(|this: &mut Self, cx| this.let_go(cx)),
         ]
-    }
-
-    /// From now on what's sent goes to `thread`.
-    fn send_to_thread(
-        &mut self,
-        thread: Entity<ChatThread>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.ready_catalogs.clear();
-        self._subscriptions
-            .push(cx.observe_in(&thread, window, |this, _, window, cx| {
-                this.thread_changed(window, cx);
-            }));
-        self.thread = Some(thread);
-        self.thread_changed(window, cx);
     }
 
     /// Takes what it shows of its thread, and is drawn only if that's new.

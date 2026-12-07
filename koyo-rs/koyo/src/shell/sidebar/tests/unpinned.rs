@@ -34,7 +34,7 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     assert!(drawn(window, "sidebar-project-0", cx).is_some(), "the project's row");
     act(window, NewSpace, cx);
     let project = |cx: &TestAppContext| {
-        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.id.path.clone()))
+        cx.read(|cx| (shell.read(cx).workspace.project()).map(|project| project.first_part().seat.path.clone()))
     };
     assert_eq!(project(cx), None);
     assert!(drawn(window, "sidebar-project-0", cx).is_none(), "no project in the new space");
@@ -53,7 +53,7 @@ fn a_page_opened_where_no_project_is_shown_is_a_loose_page_of_that_space(cx: &mu
     assert!(drawn(window, "sidebar-unpinned-0", cx).is_some(), "its row");
     assert_eq!(super::said(&shell, cx), "example.org");
     let profile = cx.read(|cx| shell.read(cx).workspace.loose()[0].project.clone());
-    assert_eq!(profile, std::path::Path::new(crate::browser::NO_PROJECT));
+    assert_eq!(profile, None, "of no project");
     open_page(window, &shell, Some("https://example.org/next"), cx);
     assert_eq!(
         loose(&shell, cx),

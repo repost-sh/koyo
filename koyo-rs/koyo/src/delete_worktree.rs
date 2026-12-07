@@ -17,7 +17,7 @@ use gpui_kit::{
 use koyo_workspace_control::{Head, Inspected, Loss, Removed, Terminal};
 
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
-use crate::place::WorktreeId;
+use crate::place::{Seat, WorktreeId};
 use crate::shell::{Shell, ellipsized, icon};
 use crate::workspace_service::display_on;
 use crate::theme;
@@ -36,33 +36,34 @@ const LISTED_CHANGES: usize = 6;
 const LISTED_IGNORED: usize = 3;
 const GAP: f32 = 16.;
 
-/// Asks the host what deleting the worktree at `path`, of the project at `project`, would lose
-/// and what runs in it, then asks the user over `over`.
+/// Asks the host what deleting the worktree `worktree`, checked out at `path`, of the project
+/// its host knows by its main checkout at `project`, would lose and what runs in it, then asks
+/// the user over `over`.
 pub fn open(
     shell: WeakEntity<Shell>,
-    project: WorktreeId,
-    path: PathBuf,
+    project: Seat,
+    (worktree, path): (WorktreeId, PathBuf),
     over: AnyWindowHandle,
     cx: &mut App,
 ) {
-    ask(shell, project, path, None, over, cx);
+    ask(shell, project, (worktree, path), None, over, cx);
 }
 
 /// Inspects the worktree and opens the dialog over `parent`, saying `notice` if set.
 fn ask(
     shell: WeakEntity<Shell>,
-    project: WorktreeId,
-    path: PathBuf,
+    project: Seat,
+    (worktree, path): (WorktreeId, PathBuf),
     notice: Option<SharedString>,
     parent: AnyWindowHandle,
     cx: &mut App,
 ) {
-    let inspecting = inspect(project.clone(), path.clone(), cx);
+    let inspecting = inspect(project.clone(), worktree.clone(), cx);
     cx.spawn(async move |cx| {
         let inspected = inspecting.await;
         parent
             .update(cx, |_, window, cx| match inspected {
-                Ok((worktree, Inspected { loss, terminals })) => {
+                Ok(Inspected { loss, terminals }) => {
                     let terminals = terminals.iter().map(named).collect();
                     let dialog = DeleteWorktreeDialog {
                         delete_branch: loss.made_here && loss.unmerged == 0,
@@ -88,10 +89,10 @@ fn ask(
 
 pub(crate) struct DeleteWorktreeDialog {
     shell: WeakEntity<Shell>,
-    project: WorktreeId,
+    project: Seat,
     path: PathBuf,
-    /// The id the host lists the worktree with, which deleting it names.
-    worktree: koyo_workspace_control::WorktreeId,
+    /// The worktree, which deleting names.
+    worktree: WorktreeId,
     /// What the host said deleting loses, which is what deleting is held to.
     loss: Loss,
     /// The terminals that run in the worktree, which deleting stops, as the host named them.
@@ -185,7 +186,8 @@ impl DeleteWorktreeDialog {
         self.deleting = true;
         self.error = None;
         cx.notify();
-        let (project, path, loss) = (self.project.clone(), self.path.clone(), self.loss.clone());
+        let (project, loss) = (self.project.clone(), self.loss.clone());
+        let doomed = (self.worktree.clone(), self.path.clone());
         let (shell, parent, delete_branch) = (self.shell.clone(), self.parent, self.delete_branch);
         let deleting = delete(
             shell.clone(),
@@ -207,7 +209,7 @@ impl DeleteWorktreeDialog {
                     }) => modal::alert("The worktree is gone, its branch isn't", why, window, cx),
                     Err(error) => {
                         log::warn!("couldn't delete the worktree: {error}");
-                        ask(shell, project, path, Some(error.into()), parent, cx);
+                        ask(shell, project, doomed, Some(error.into()), parent, cx);
                     }
                 })
                 .ok();

@@ -23,7 +23,7 @@ use crate::changes::ChangesPanel;
 use crate::checkout::{Checkout, Seen, TotalsChanged};
 use crate::files::{FilesPanel, Place};
 use crate::language;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::settings;
 use crate::shell::{Shell, ToggleRightPanel};
 use crate::theme::{self, Palette, header};
@@ -297,7 +297,7 @@ impl Shell {
     /// Says how many. They're all of this machine's checkouts.
     pub(crate) fn let_go_of_checkouts_gone(&mut self, cx: &mut Context<Self>) -> usize {
         let (panel, workspace) = (&mut self.right_panel, &self.workspace);
-        let listed = |path: &Path| workspace.project_of(&WorktreeId::here(path)).is_some();
+        let listed = |path: &Path| workspace.unit_at(&Seat::here(path)).is_some();
         let mut gone = Vec::new();
         panel.checkouts.retain(|path, _| {
             let kept = listed(path);
@@ -320,7 +320,7 @@ impl Shell {
     pub fn follow_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (panel, workspace) = (&mut self.right_panel, &self.workspace);
         let selected = workspace.branch().and_then(|branch| branch.local());
-        let project = workspace.project().and_then(|project| project.id.local());
+        let project = (workspace.project()).and_then(|project| Some(project.here()?.path.as_path()));
         let located = selected.zip(project);
         self.status_bar.follow(located, cx);
         let reselected = panel.selected.as_deref() != selected;

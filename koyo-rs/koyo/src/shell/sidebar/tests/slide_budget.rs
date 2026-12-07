@@ -7,7 +7,7 @@ use gpui_kit::TestAppContext;
 
 use super::{act, sidebar_shell};
 use crate::budget::{Built, built_after, ratchet};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::test_support::open_page;
 
@@ -15,7 +15,7 @@ use crate::test_support::open_page;
 fn each_frame_of_a_space_slide_renders_the_shell_once(cx: &mut TestAppContext) {
     let (window, shell, roots) = sidebar_shell(&["sidebar-budget-app", "sidebar-budget-site"], cx);
     open_page(window, &shell, Some("https://one.example/"), cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     open_page(window, &shell, Some("https://two.example/"), cx);
     cx.update(|cx| cx.set_reduce_motion(false));
 

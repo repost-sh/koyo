@@ -10,7 +10,7 @@ use koyo_agent::protocol::model::Prompt;
 use super::{Drawn, HOST_PATIENCE, Result, prompt};
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 
 impl Drawn {
     /// Starts a chat in `root` on the fake provider, says `said` in it and shows its tab: its id,
@@ -21,11 +21,11 @@ impl Drawn {
 
     /// [`Self::chat_saying`], with `prompt` what's sent, attachments and all.
     pub fn chat_sending(&mut self, root: &Path, prompt: Prompt) -> Result<ThreadId> {
-        self.chat_sending_on(&WorktreeId::here(root), prompt)
+        self.chat_sending_on(&Seat::here(root), prompt)
     }
 
     /// [`Self::chat_sending`] in the checkout `at`, on its host.
-    pub fn chat_sending_on(&mut self, at: &WorktreeId, prompt: Prompt) -> Result<ThreadId> {
+    pub fn chat_sending_on(&mut self, at: &Seat, prompt: Prompt) -> Result<ThreadId> {
         if std::env::var_os("KOYO_AGENT_PROVIDER").is_none_or(|provider| provider != "fake") {
             return Err("set KOYO_AGENT_PROVIDER=fake, so the chat doesn't go to Claude".into());
         }

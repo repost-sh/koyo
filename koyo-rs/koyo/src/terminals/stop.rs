@@ -14,7 +14,7 @@ use koyo_term_control::{Handle, Naming, RequestBody, Status};
 
 use super::states::State;
 use super::{Shown, open_request};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::{Shell, confirm};
 
 impl Shell {
@@ -87,9 +87,9 @@ impl Shell {
     /// Closes the terminals of panes `ids` in the daemon as their tab or pane closes, so they
     /// don't come back. The tab, should ⌘⇧T open it again, starts a new shell of the name.
     pub(crate) fn end_terminals(&mut self, ids: &[u64], cx: &mut Context<Self>) {
-        let panes: Vec<(WorktreeId, u64)> = (self.workspace.terminal_tabs())
+        let panes: Vec<(Seat, u64)> = (self.workspace.terminal_tabs())
             .filter(|(_, id)| ids.contains(id))
-            .map(|(unit, id)| (unit.id(), id))
+            .map(|(unit, id)| (unit.seat(), id))
             .collect();
         let mut handles = Vec::new();
         for (worktree, id) in panes {
@@ -115,13 +115,17 @@ impl Shell {
         self.close_on_hosts(handles, cx);
     }
 
-    /// Stops every terminal of the checkout `worktree`, on its host, once the person says so.
+    /// Stops every terminal of the worktree `id`, on its host, once the person says so.
     pub fn stop_terminals_of(
         &mut self,
-        worktree: &WorktreeId,
+        id: &WorktreeId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some((project, branch)) = self.workspace.unit_of(id) else {
+            return;
+        };
+        let worktree = self.workspace.projects[project].branches[branch].seat();
         let Some(states) = self.terminals.states(&worktree.host) else {
             return;
         };

@@ -2,6 +2,7 @@
 //! closing, unpinning and removing.
 
 use crate::model::tests::{shown, with_pages};
+use crate::place::Seat;
 use crate::model::{Edge, PaneKind, Unloaded, Workspace};
 
 /// Pins the first of the main checkout's pages, the tab after its chat, where it is.
@@ -51,10 +52,7 @@ fn a_page_pinned_leaves_its_checkout_and_goes_on_showing_if_it_was_shown() {
     let mut workspace = with_pages(&["a", "b"]);
     assert_eq!(workspace.pin_tab((0, 0, 1), "a".into(), usize::MAX), Some(0));
     assert_eq!(pinned(&workspace), ["a"]);
-    assert_eq!(
-        workspace.pinned()[0].project,
-        std::path::Path::new("/src/app")
-    );
+    assert_eq!(workspace.pinned()[0].project, Some(Seat::here("/src/app").stand_in_key()));
     assert_eq!(workspace.pinned_shown(), None);
     assert_eq!(shown(&workspace), "b");
     assert_eq!(workspace.pin_tab((0, 0, 1), "b".into(), usize::MAX), Some(1));
@@ -207,7 +205,8 @@ fn a_pane_is_found_among_the_pinned_as_on_a_checkout() {
     let page = workspace.branch().expect("a checkout").tabs()[1].first().id;
     pin_first_page(&mut workspace);
     let apart = |id| workspace.find_apart(|pane| pane.id == id);
-    assert_eq!(apart(page), Some((page, std::path::Path::new("/src/app"))));
+    let app = Seat::here("/src/app").stand_in_key();
+    assert_eq!(apart(page), Some((page, Some(&app))));
     assert_eq!(apart(chat), None);
     assert_eq!(workspace.pinned_at(page), Some(0));
     assert!(

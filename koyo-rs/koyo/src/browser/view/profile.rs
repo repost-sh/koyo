@@ -2,12 +2,28 @@
 //! it's open in a profile its pages no longer use, so it closes and opens again in the right
 //! one (`Browsers::profiles_changed`).
 
-use gpui_kit::App;
+use gpui_kit::{App, Context, Window};
 
 use super::{BrowserView, Kind};
 use crate::browser::profiles::By;
+use crate::place::Key;
 
 impl BrowserView {
+    /// A page of `project`'s profile, or of none's, at `url` (empty for the start page).
+    pub fn new(
+        url: String,
+        project: Option<&Key>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let kind = Kind::Page {
+            profile: crate::browser::profile(project, By::Person, cx).to_owned(),
+            project: project.cloned(),
+            by: By::Person,
+        };
+        Self::with_kind(None, url, kind, window, cx)
+    }
+
     /// Who opened the page, the person unless it's an agent's (`made_by`).
     pub fn by(&self) -> By {
         match self.kind {
@@ -36,6 +52,6 @@ impl BrowserView {
         else {
             return false;
         };
-        self.opened == Some(epoch) && *profile != crate::browser::profile(project, *by, cx)
+        self.opened == Some(epoch) && *profile != crate::browser::profile(project.as_ref(), *by, cx)
     }
 }

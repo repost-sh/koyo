@@ -3,29 +3,43 @@ use std::path::PathBuf;
 use koyo_gateway_control::DeviceId;
 
 use super::*;
-use crate::place::HostId;
+use crate::place::{HostId, Seat};
 use crate::workspace_service::Heard;
 
 fn folder(name: &str) -> PathBuf {
     PathBuf::from(format!("/src/{name}"))
 }
 
-/// The project named, on this machine.
-fn path(name: &str) -> WorktreeId {
-    WorktreeId::here(folder(name))
+/// The project named, held on this machine, by its key.
+fn path(name: &str) -> Key {
+    Seat::here(folder(name)).stand_in_key()
 }
 
-/// The project named, on another host.
-fn elsewhere(name: &str) -> WorktreeId {
-    WorktreeId {
+/// The worktree named, on this machine, by its id.
+fn worktree(name: &str) -> WorktreeId {
+    Seat::here(folder(name)).stand_in_id()
+}
+
+/// The project named, held on another host only, by its key.
+fn elsewhere(name: &str) -> Key {
+    let seat = Seat {
         host: HostId::Member(DeviceId::from_bytes([1; 32])),
         path: folder(name),
-    }
+    };
+    seat.stand_in_key()
 }
 
 /// The projects named, on this machine, as the window lists them.
-fn listed(names: &[&str]) -> Vec<WorktreeId> {
+fn listed(names: &[&str]) -> Vec<Key> {
     names.iter().map(|name| path(name)).collect()
+}
+
+/// The projects named as this machine's service lists them.
+fn on_this(names: &[&str]) -> Heard {
+    let projects: Vec<_> = (names.iter())
+        .map(|name| Seat::here(folder(name)).stand_in_project())
+        .collect();
+    Heard::listing(HostId::This, &projects)
 }
 
 /// Settings whose spaces take the projects named, as the window lists them, their host not heard
@@ -34,6 +48,17 @@ fn settings(names: &[&str]) -> Settings {
     let mut settings = Settings::default();
     settings.reconcile_spaces(&listed(names), &Heard::default());
     settings
+}
+
+/// What the app knows as it starts, before any host is heard: the window kept the projects
+/// named, on this machine, and `api` on another host.
+fn kept() -> Heard {
+    let mut heard = Heard::default();
+    for name in ["app", "site", "docs"] {
+        heard.kept((&path(name), name), [HostId::This]);
+    }
+    heard.kept((&elsewhere("api"), "api"), [HostId::Member(DeviceId::from_bytes([1; 32]))]);
+    heard
 }
 
 /// The id of the space at `at`.
@@ -69,7 +94,7 @@ fn a_project_moved_to_a_space_goes_last_and_the_windows_order_orders_every_space
         vec![path("app"), path("docs"), elsewhere("api")],
         "as the window lists them, one it doesn't after"
     );
-    settings.reconcile_spaces(&listed(&["docs", "site", "app"]), &Heard::default());
+    settings.reconcile_spaces(&listed(&["docs", "site", "app"]), &kept());
     assert_eq!(
         settings.spaces[second].projects,
         vec![path("app"), path("docs"), elsewhere("api")],
@@ -92,8 +117,7 @@ fn a_project_its_host_was_heard_without_leaves_its_space_and_its_look() {
     let mut settings = settings(&["app", "site"]);
     settings.toggle_folded(&path("site"));
     settings.spaces[0].selected = Some(path("site"));
-    let app = listed(&["app"]);
-    settings.reconcile_spaces(&app, &Heard::listing(HostId::This, app.clone()));
+    settings.reconcile_spaces(&listed(&["app"]), &on_this(&["app"]));
     assert_eq!(settings.spaces[0].projects, vec![path("app")]);
     assert_eq!(settings.spaces[0].selected, Some(path("app")));
     assert!(settings.project_looks.is_empty());
@@ -105,13 +129,14 @@ fn a_host_not_heard_from_yet_keeps_its_projects_in_their_spaces_and_their_looks(
     let second = settings.add_space();
     settings.move_project(&elsewhere("api"), second);
     settings.toggle_folded(&path("site"));
-    settings.reconcile_spaces(&[], &Heard::default());
+    let mut heard = kept();
+    settings.reconcile_spaces(&[], &heard);
     assert_eq!(settings.spaces[0].projects, vec![path("app"), path("site")]);
     assert_eq!(settings.spaces[second].projects, vec![elsewhere("api")]);
     assert!(settings.is_folded(&path("site")), "its look kept");
 
-    let app = listed(&["app"]);
-    settings.reconcile_spaces(&app, &Heard::listing(HostId::This, app.clone()));
+    heard.hear(HostId::This, &[Seat::here(folder("app")).stand_in_project()]);
+    settings.reconcile_spaces(&listed(&["app"]), &heard);
     assert_eq!(settings.spaces[0].projects, vec![path("app")], "this host heard");
     assert_eq!(
         settings.spaces[second].projects,
@@ -242,10 +267,10 @@ fn the_last_space_is_never_deleted() {
 fn a_projects_worktrees_keep_their_order_until_git_no_longer_lists_them() {
     let mut settings = settings(&["app"]);
     let project = path("app");
-    let (app, feat, fix) = (folder("app"), folder("app-feat"), folder("app-fix"));
+    let (app, feat, fix) = (worktree("app"), worktree("app-feat"), worktree("app-fix"));
     assert!(settings.worktree_order(&project).is_empty(), "git's order");
     settings.set_worktree_order(&project, vec![fix.clone(), app.clone(), feat.clone()]);
-    settings.reconcile_spaces(&listed(&["app"]), &Heard::listing(HostId::This, listed(&["app"])));
+    settings.reconcile_spaces(&listed(&["app"]), &on_this(&["app"]));
     assert_eq!(
         settings.worktree_order(&project),
         [fix.clone(), app.clone(), feat]
@@ -259,17 +284,19 @@ fn a_projects_worktrees_keep_their_order_until_git_no_longer_lists_them() {
 #[test]
 fn spaces_survive_a_round_trip() {
     let mut settings = settings(&["app"]);
-    settings.set_worktree_order(&path("app"), vec![folder("app-feat"), folder("app")]);
+    settings.set_worktree_order(&path("app"), vec![worktree("app-feat"), worktree("app")]);
     settings.toggle_folded(&path("app"));
     let json = serde_json::to_value(&settings).unwrap();
-    assert_eq!(json["spaces"][0]["projects"][0], "/src/app", "this machine's, by its path");
-    assert_eq!(json["project_looks"][0]["project"], "/src/app");
+    let key = serde_json::json!({ "kind": "minted", "id": "/src/app" });
+    assert_eq!(json["spaces"][0]["projects"][0], key, "by its key");
+    assert_eq!(json["project_looks"][0]["project"], key);
+    assert_eq!(json["project_looks"][0]["worktrees"], serde_json::json!(["/src/app-feat", "/src/app"]));
     let read: Settings = serde_json::from_value(json).unwrap();
     assert_eq!(read, settings);
     let older: Settings =
         serde_json::from_str(r#"{ "spaces": [{ "name": "Work", "icon": "rocket" }] }"#).unwrap();
     assert_eq!(older.spaces[0].name, "Work");
-    let looked = r#"{ "project_looks": [{ "project": "/src/app", "name": "App" }] }"#;
+    let looked = r#"{ "project_looks": [{ "project": { "kind": "minted", "id": "/src/app" } }] }"#;
     let older: Settings = serde_json::from_str(looked).unwrap();
     assert!(older.worktree_order(&path("app")).is_empty());
     assert!(!older.is_folded(&path("app")));
@@ -288,20 +315,20 @@ fn a_project_folds_and_opens_again_and_forgets_it_once_open() {
 }
 
 #[test]
-fn the_same_folder_on_another_host_is_another_project_in_its_own_space_with_its_own_look() {
+fn a_project_held_by_another_host_only_has_a_space_and_a_look_of_its_own_by_its_key() {
     let mut settings = settings(&["app"]);
     let (here, there) = (path("app"), elsewhere("app"));
     let second = settings.add_space();
     settings.move_project(&there, second);
     assert_eq!((settings.space_of(&here), settings.space_of(&there)), (Some(0), Some(second)));
     settings.toggle_folded(&there);
-    settings.set_worktree_order(&there, vec![folder("app-feat")]);
+    settings.set_worktree_order(&there, vec![worktree("app-feat")]);
     assert!(settings.is_folded(&there) && !settings.is_folded(&here));
     assert!(settings.worktree_order(&here).is_empty());
     let json = serde_json::to_value(&settings).unwrap();
-    let member = serde_json::json!({ "host": "01".repeat(32), "path": "/src/app" });
-    assert_eq!(json["spaces"][second]["projects"][0], member);
-    assert_eq!(json["project_looks"][0]["project"], member);
+    let key = serde_json::to_value(&there).unwrap();
+    assert_eq!(json["spaces"][second]["projects"][0], key);
+    assert_eq!(json["project_looks"][0]["project"], key);
     let read: Settings = serde_json::from_value(json).unwrap();
     assert_eq!(read, settings);
 }

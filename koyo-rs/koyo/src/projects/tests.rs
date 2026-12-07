@@ -16,7 +16,7 @@ use koyo_workspace_control::{Client, Followed, Head, Request};
 use super::read_worktrees;
 use crate::budget::{Built, built_after, ratchet};
 use crate::hosts::{self, Host, Hosts, Link, Member};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Key, Seat};
 use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{repo, shell_on, shell_with};
@@ -43,13 +43,18 @@ fn shell_over(client: Client, cx: &mut TestAppContext) -> Entity<Shell> {
 fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
     cx.read(|cx| {
         (shell.read(cx).workspace.projects.iter())
-            .map(|project| (project.id.path.clone(), project.branches.len()))
+            .map(|project| (project.first_part().seat.path.clone(), project.branches.len()))
             .collect()
     })
 }
 
+/// The project the host lists for its folder `root`, by its key.
+fn key(root: &Path) -> Key {
+    Seat::here(root).stand_in_key()
+}
+
 /// The projects of the space shown.
-fn in_space(cx: &TestAppContext) -> Vec<WorktreeId> {
+fn in_space(cx: &TestAppContext) -> Vec<Key> {
     cx.read(|cx| {
         (settings::get(cx).shown_space()).map_or_else(Vec::new, |space| space.projects.clone())
     })
@@ -81,9 +86,9 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
     assert!(asked.contains(&Request::FollowWorktrees {
         project: app.clone()
     }));
-    assert_eq!(in_space(cx), [WorktreeId::here(&app)], "it joined the space shown");
-    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.id.clone()));
-    assert_eq!(selected, Some(WorktreeId::here(&app)));
+    assert_eq!(in_space(cx), [key(&app)], "it joined the space shown");
+    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.key.clone()));
+    assert_eq!(selected, Some(key(&app)));
 
     let side = app.with_file_name("projects-heard-side");
     let added = checkout(&side, Head::Branch("side".into()), false);
@@ -95,7 +100,9 @@ fn the_window_lists_the_hosts_projects_and_follows_each_ones_worktrees(cx: &mut 
     until(cx, "the host's new worktree followed", |cx| {
         listed(&shell, cx) == [(app.clone(), 2)]
     });
-    let user = cx.read(|cx| shell.read(cx).workspace.projects[0].user.clone());
+    let user = cx.read(|cx| {
+        (shell.read(cx).workspace.projects[0].user(&HostId::This)).map(str::to_owned)
+    });
     assert_eq!(user.as_deref(), Some("me"));
 }
 
@@ -105,11 +112,11 @@ fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
     let (host, client) = host_of(&[]);
     let shell = shell_over(client, cx);
     let adding = shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, app.clone(), true, cx));
-    assert_eq!(finished(adding, "the project added", cx), Ok(app.clone()));
-    let here = WorktreeId::here(&app);
+    let here = key(&app);
+    assert_eq!(finished(adding, "the project added", cx), Ok(here.clone()));
     assert_eq!(listed(&shell, cx), [(app.clone(), 1)]);
     assert_eq!(in_space(cx), std::slice::from_ref(&here));
-    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.id.clone()));
+    let selected = cx.read(|cx| shell.read(cx).workspace.project().map(|p| p.key.clone()));
     assert_eq!(selected, Some(here.clone()), "selected, as asked");
     let added = Request::AddProject { path: app.clone() };
     assert_eq!(host.asked().first(), Some(&added));
@@ -131,30 +138,30 @@ fn with_no_service_to_reach_nothing_is_added_or_taken_out(cx: &mut TestAppContex
     let (_, shell) = shell_with(&[&app], cx);
     let adding = shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, app.clone(), true, cx));
     assert!(finished(adding, "refused", cx).is_err());
-    let here = WorktreeId::here(&app);
+    let here = key(&app);
     let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));
     assert!(finished(removing, "refused", cx).is_err());
     assert_eq!(listed(&shell, cx), [(app.clone(), 1)], "kept as it was");
     let heard = cx.read(crate::workspace_service::heard);
-    assert_eq!(heard.of(&HostId::This), Some(&[here][..]), "as the host last listed them");
+    assert_eq!(heard.projects(), [here], "as the host last listed them");
 }
 
-/// The main checkouts the sidebar lists under `host`'s section, each with how many checkouts it
-/// shows.
-fn under(shell: &Entity<Shell>, host: HostId, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
+/// The main checkouts the window lists on `host`, each with how many checkouts it shows there.
+fn on(shell: &Entity<Shell>, host: HostId, cx: &TestAppContext) -> Vec<(PathBuf, usize)> {
     cx.read(|cx| {
-        let shell = shell.read(cx);
-        let section = (shell.host_sections(cx).into_iter()).find(|section| section.host == host);
-        (section.map(|section| section.projects).unwrap_or_default().into_iter())
-            .map(|at| &shell.workspace.projects[at])
-            .map(|project| (project.id.path.clone(), project.branches.len()))
+        (shell.read(cx).workspace.projects.iter())
+            .filter_map(|project| {
+                let part = project.part(&host)?;
+                let units = project.branches.iter().filter(|unit| unit.host == host);
+                Some((part.seat.path.clone(), units.count()))
+            })
             .collect()
     })
 }
 
-/// A member's projects follow its service: one another device adds there comes under its
-/// section by itself, its worktrees followed, and one removed there goes, with nothing else
-/// asked of the member again.
+/// A member's projects follow its service: one another device adds there comes in the window by
+/// itself, its worktrees followed, and one removed there goes, with nothing else asked of the
+/// member again.
 #[gpui_kit::test]
 fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
     cx: &mut TestAppContext,
@@ -171,18 +178,18 @@ fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
     };
     cx.update(|cx| hosts::set_members(cx, vec![reached]));
     until(cx, "the member's project listed", |cx| {
-        under(&shell, member, cx) == [(app.clone(), 1)]
+        on(&shell, member, cx) == [(app.clone(), 1)]
     });
     let asked = host.asked();
     assert_eq!(asked[..2], [Request::FollowProjects, Request::HostFacts]);
 
     host.tell_projects(&[&app, &site]);
-    until(cx, "the project added elsewhere listed under the member", |cx| {
-        under(&shell, member, cx) == [(app.clone(), 1), (site.clone(), 1)]
+    until(cx, "the project added elsewhere listed on the member", |cx| {
+        on(&shell, member, cx) == [(app.clone(), 1), (site.clone(), 1)]
     });
     host.tell_projects(&[&site]);
     until(cx, "the project removed elsewhere gone", |cx| {
-        under(&shell, member, cx) == [(site.clone(), 1)]
+        on(&shell, member, cx) == [(site.clone(), 1)]
     });
     let followed = Request::FollowWorktrees {
         project: site.clone(),
@@ -190,7 +197,7 @@ fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
     assert_eq!(host.asked()[asked.len()..], [followed], "nothing asked again");
 }
 
-/// How the sidebar says a member stands beside its name, as its services' connections went.
+/// How the member stands, as its services' connections went.
 fn label(member: HostId, cx: &TestAppContext) -> Option<&'static str> {
     cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::link).and_then(Link::label))
 }

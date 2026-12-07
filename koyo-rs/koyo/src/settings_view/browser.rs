@@ -11,7 +11,7 @@ use crate::browser::profiles::{
     self, AgentPages, DeleteProfile, NewProfile, RenameProfile, SetAgentPages,
 };
 use crate::files::open_linked_page;
-use crate::model::project_name;
+use crate::place::Key;
 use crate::projects::{display_path, pick_folder};
 use crate::settings::checked_menu;
 use crate::{browser, settings};
@@ -37,7 +37,7 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
 /// Agents can't be renamed or deleted.
 fn profiles(cx: &App) -> SettingsSection {
     let kept = profiles::get(cx);
-    let projects = crate::workspace_service::projects_here(cx);
+    let projects = crate::workspace_service::known_projects(cx);
     let new = SettingRow::new("New profile")
         .description(
             "A profile keeps its own cookies, sign-ins and site data. A project's pages, in all \
@@ -51,7 +51,7 @@ fn profiles(cx: &App) -> SettingsSection {
         );
     let listed = kept.all().enumerate().map(|(index, (id, name))| {
         let names: Vec<String> = (kept.on(id, &projects))
-            .map(|project| project_name(project).to_string())
+            .map(|(_, name)| name.clone())
             .collect();
         let used = match names.as_slice() {
             [] => "No project uses it.".to_owned(),
@@ -105,19 +105,26 @@ fn profiles(cx: &App) -> SettingsSection {
 /// The profile each project's pages use, picked as from its Set Profile menu.
 fn project_profiles(cx: &App) -> SettingsSection {
     let kept = profiles::get(cx);
-    let rows = crate::workspace_service::projects_here(cx)
+    let rows = crate::workspace_service::known_projects(cx)
         .into_iter()
         .enumerate()
-        .map(|(index, project)| {
+        .map(|(index, (project, name))| {
             let on = kept.name(kept.of(&project)).to_owned();
-            let path = project.clone();
-            SettingRow::new(project_name(&project))
-                .description(project.display().to_string())
+            SettingRow::new(name)
+                .description(key_text(&project))
                 .control(MenuButton::new(("project-profile", index), on, move |cx| {
-                    profiles::menu(&path, cx)
+                    profiles::menu(&project, cx)
                 }))
         });
     SettingsSection::new("Project profiles").rows(rows)
+}
+
+/// What `key` reads as under its project's name: its remote, or that it has none.
+fn key_text(key: &Key) -> String {
+    match key {
+        Key::Remote { remote } => remote.clone(),
+        Key::Minted { .. } => "No remote".to_owned(),
+    }
 }
 
 fn devtools(cx: &App) -> SettingsSection {

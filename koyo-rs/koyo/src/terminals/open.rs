@@ -12,7 +12,7 @@ use koyo_term_control::{Handle, Naming, OpenRequest, Place, Program, Selector, t
 
 use super::Terminals;
 use crate::model::BranchUnit;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::settings::ProjectScript;
 use crate::shell::Shell;
 
@@ -46,7 +46,7 @@ impl Shell {
     /// Opens a shell in the selected checkout, on its host, in a new tab, named after the host's
     /// shell and the next free number.
     pub fn new_terminal(&mut self, cx: &mut Context<Self>) {
-        let Some(worktree) = self.workspace.branch().map(BranchUnit::id) else {
+        let Some(worktree) = self.workspace.branch().map(BranchUnit::seat) else {
             return;
         };
         self.open_terminal(&worktree, Naming::Shell, Program::Shell, None, true, cx);
@@ -62,7 +62,7 @@ impl Shell {
     ) {
         let name = terminal::name_after(&script.name).unwrap_or_else(|| "script".to_owned());
         let program = Program::Line(script.command.clone());
-        let worktree = WorktreeId::here(worktree.as_ref());
+        let worktree = Seat::here(worktree.as_ref());
         self.open_terminal(&worktree, Naming::After(name), program, None, true, cx);
     }
 
@@ -73,7 +73,7 @@ impl Shell {
     /// isn't listed.
     pub(crate) fn open_terminal(
         &mut self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         name: Naming,
         program: Program,
         typed: Option<String>,
@@ -124,7 +124,7 @@ impl Shell {
         let id = self.terminals.add(HostId::This, source);
         let pane = self
             .workspace
-            .add_terminal_tab(&WorktreeId::here(worktree), id, name.into(), true);
+            .add_terminal_tab(&Seat::here(worktree), id, name.into(), true);
         cx.notify();
         pane
     }

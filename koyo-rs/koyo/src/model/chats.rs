@@ -7,7 +7,7 @@ use koyo_agent::protocol::model::ThreadSummary;
 use koyo_term_control::CliChat;
 
 use super::{BranchUnit, ChatPane, Content, Pane, PaneKind, Tab, Workspace};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 
 /// The title of chat `summary` as its tab shows it: its own, or a new chat's while it has none.
 pub(crate) fn chat_title(summary: &ThreadSummary) -> &str {
@@ -44,7 +44,7 @@ impl Workspace {
     /// `select`: its pane, unless no such checkout is listed. Its title comes from `sync_chats`.
     pub fn add_chat_tab(
         &mut self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         id: ThreadId,
         provider: &str,
         select: bool,
@@ -61,7 +61,7 @@ impl Workspace {
     /// checkout is listed.
     pub fn add_cli_chat_tab(
         &mut self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         chat: CliChat,
         terminal: u64,
         select: bool,
@@ -75,7 +75,7 @@ impl Workspace {
         (self.projects.iter())
             .flat_map(|project| &project.branches)
             .flat_map(|unit| {
-                let host = unit.id().host;
+                let host = unit.host;
                 (unit.tabs().iter().flat_map(Tab::chat_panes))
                     .map(move |(pane, thread)| (pane, host, thread))
             })
@@ -86,7 +86,7 @@ impl Workspace {
         (self.projects.iter())
             .flat_map(|project| &project.branches)
             .find(|unit| unit.tabs().iter().any(|tab| tab.panes().iter().any(|p| p.id == pane)))
-            .map(|unit| unit.id().host)
+            .map(|unit| unit.host)
     }
 
     /// The pane that shows `host`'s thread `id`, and where it is, as `(project, branch, tab)`.
@@ -98,7 +98,7 @@ impl Workspace {
         let units = (self.projects.iter().enumerate()).flat_map(|(at, project)| {
             (project.branches.iter().enumerate()).map(move |(branch, unit)| (at, branch, unit))
         });
-        (units.filter(|(_, _, unit)| unit.id().host == host)).find_map(|(at, branch, unit)| {
+        (units.filter(|(_, _, unit)| unit.host == host)).find_map(|(at, branch, unit)| {
             unit.tabs().iter().enumerate().find_map(|(tab, shown)| {
                 let pane = shown.panes().into_iter().find(|pane| pane.chat() == Some(id))?;
                 Some(((at, branch, tab), pane.id))
@@ -132,7 +132,7 @@ impl Workspace {
         summary_of: impl Fn(&ThreadId) -> Option<(&'a str, &'a str)>,
     ) {
         let panes = (self.units_mut())
-            .filter(|unit| unit.id().host == host)
+            .filter(|unit| unit.host == host)
             .flat_map(|unit| unit.tabs_mut().iter_mut().flat_map(Tab::panes_mut));
         for pane in panes {
             let Content::Chat(chat) = &mut pane.content else {
@@ -152,7 +152,7 @@ impl Workspace {
 
     /// Takes away the panes showing `host`'s thread `id`, out of their splits or with their tabs.
     pub fn close_chat_panes(&mut self, host: HostId, id: &ThreadId) {
-        for unit in self.units_mut().filter(|unit| unit.id().host == host) {
+        for unit in self.units_mut().filter(|unit| unit.host == host) {
             let panes: Vec<u64> = (unit.tabs().iter().flat_map(Tab::panes))
                 .filter(|pane| pane.chat() == Some(id))
                 .map(|pane| pane.id)
@@ -198,22 +198,12 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use koyo_agent::protocol::ids::ThreadId;
-    use koyo_git::{Head, Worktree};
-
     use crate::model::{Pane, PaneKind, Tab, Workspace};
-    use crate::place::WorktreeId;
+    use crate::place::Seat;
 
     /// One project with its main checkout, shown, with no tabs.
     fn workspace() -> Workspace {
-        let mut workspace = Workspace::new([WorktreeId::here("/src/app")]);
-        let main = Worktree {
-            path: "/src/app".into(),
-            head: Head::Branch("main".into()),
-            is_main: true,
-        };
-        workspace.set_worktrees(0, vec![main], &[]);
-        workspace.select_worktree(0, "/src/app".as_ref());
-        workspace
+        crate::model::tests::workspace(&[])
     }
 
     fn thread(id: &str) -> ThreadId {
@@ -230,7 +220,7 @@ mod tests {
         workspace.new_tab(PaneKind::Chat);
         assert!(
             workspace
-                .add_chat_tab(&WorktreeId::here("/src/app"), thread("t"), "claude", false)
+                .add_chat_tab(&Seat::here("/src/app"), thread("t"), "claude", false)
                 .is_some()
         );
         let unit = workspace.branch().unwrap();
@@ -239,7 +229,7 @@ mod tests {
         assert_eq!(unit.tabs()[1].first().chat(), Some(&thread("t")));
         assert!(
             workspace
-                .add_chat_tab(&WorktreeId::here("/src/gone"), thread("u"), "claude", false)
+                .add_chat_tab(&Seat::here("/src/gone"), thread("u"), "claude", false)
                 .is_none()
         );
     }
@@ -257,7 +247,7 @@ mod tests {
     #[test]
     fn a_chat_is_found_in_a_split_and_its_panes_go_with_it() {
         let mut workspace = workspace();
-        workspace.add_chat_tab(&WorktreeId::here("/src/app"), thread("t"), "claude", false);
+        workspace.add_chat_tab(&Seat::here("/src/app"), thread("t"), "claude", false);
         let terminal = Pane::new(PaneKind::Terminal);
         let unit = workspace.branch_mut().unwrap();
         let Some(Tab::Single(chat)) = unit.close(0) else {

@@ -5,8 +5,6 @@
 //! (`Workspace::locate`), with only what's a pinned or a loose page's rule apart. Closing them
 //! is `closing.rs`'s.
 
-use std::path::{Path, PathBuf};
-
 use gpui_kit::{AppContext as _, Context, Entity, WeakEntity, Window};
 
 use super::Shell;
@@ -15,7 +13,7 @@ use crate::browser::{self, BrowserEvent, BrowserView, Responsive};
 use crate::history::Place;
 use crate::keyboard::Intent;
 use crate::model::{Edge, Located, Loose, Pane, Spot, Tab};
-use crate::place::WorktreeId;
+use crate::place::Key;
 
 impl Shell {
     /// Opens a browser tab at `url` or on the start page with the address ready to type in,
@@ -49,16 +47,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<u64> {
         let project = if loose {
-            PathBuf::from(browser::NO_PROJECT)
+            None
         } else if let Some(project) = self.workspace.project() {
-            project.id.path.clone()
+            Some(project.key.clone())
         } else {
             log::warn!("no checkout is selected to open a browser tab on");
             return None;
         };
         let url = url.unwrap_or_default();
         let start = url.is_empty();
-        let view = self.browser_view(url, &project, window, cx);
+        let view = self.browser_view(url, project.as_ref(), window, cx);
         if let Some(mode) = mode {
             view.update(cx, |view, _| view.start_in(mode));
         }
@@ -102,11 +100,11 @@ impl Shell {
         self.open_page(Some(address.to_owned()), (false, false), None, window, cx);
     }
 
-    /// A page of `project`'s profile at `url`, the shell hearing what it says.
+    /// A page of `project`'s profile, or of none's, at `url`, the shell hearing what it says.
     pub(crate) fn browser_view(
         &mut self,
         url: String,
-        project: &Path,
+        project: Option<&Key>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<BrowserView> {
@@ -179,7 +177,7 @@ impl Shell {
         &mut self,
         adopted: Option<(koyo_browser_ipc::PaneId, WeakEntity<BrowserView>)>,
         url: String,
-        (project, by): (&Path, By),
+        (project, by): (Option<&Key>, By),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<BrowserView> {
@@ -253,10 +251,10 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<Entity<BrowserView>> {
         let located = self.locate_view(view)?;
-        let project = self.profile_place(located)?.project.path;
+        let project = self.profile_place(located)?.project;
         let by = view.read(cx).inspected().unwrap_or(view).read(cx).by();
         let adopted = adopted.map(|pane| (pane, view.downgrade()));
-        let opened = self.page_view(adopted, url, (&project, by), window, cx);
+        let opened = self.page_view(adopted, url, (project.as_ref(), by), window, cx);
         let tab = Tab::Single(Pane::browser(opened.clone(), cx));
         match located.spot {
             Spot::Checkout(project_at, branch, at) => {
@@ -273,24 +271,22 @@ impl Shell {
     }
 
     /// Where the history keeps the visits of the page `located` finds, and the project whose
-    /// profile it keeps: its checkout, or a pinned or a loose page's project, whose profile is
-    /// kept by its path.
+    /// profile it keeps: its worktree and project, or a pinned or a loose page's project.
     pub(super) fn profile_place(&self, located: Located) -> Option<Place> {
         match located.spot {
             Spot::Checkout(project, branch, _) => {
                 let project = self.workspace.projects.get(project)?;
                 let unit = project.branches.get(branch)?;
                 Some(Place {
-                    worktree: unit.id(),
-                    project: project.id.clone(),
+                    worktree: Some(unit.id.clone()),
+                    project: Some(project.key.clone()),
                 })
             }
             Spot::Pinned | Spot::Loose(_) => {
                 let (_, project) = self.workspace.find_apart(|pane| pane.id == located.pane)?;
-                let profile = WorktreeId::here(project);
                 Some(Place {
-                    worktree: profile.clone(),
-                    project: profile,
+                    worktree: None,
+                    project: project.cloned(),
                 })
             }
         }

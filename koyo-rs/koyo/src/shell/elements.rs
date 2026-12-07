@@ -12,7 +12,6 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::spaces::Adding;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::{sized_close_button, tab_button, unsaved_dot};
 use crate::place::HostId;
@@ -209,22 +208,15 @@ pub fn section_label(p: Palette) -> Div {
         .text_color(p.muted)
 }
 
-/// The row that adds a first project on `host`, where a sidebar would list them; while the host is
-/// offline it says so, and opens nothing (`Adding`).
-pub fn add_project_row(
-    id: impl Into<ElementId>,
-    host: HostId,
-    adding: Adding,
-    p: Palette,
-) -> Stateful<Div> {
-    let row = match adding {
-        Adding::Open => row(id, false, p)
-            .on_click(move |_, window, cx| window.dispatch_action(Box::new(AddProject(host)), cx)),
-        Adding::Offline => row_shape(id),
-    };
-    row.text_color(p.muted)
+/// The row that adds a first project, where a sidebar would list them.
+pub fn add_project_row(id: &'static str, p: Palette) -> Stateful<Div> {
+    row(id, false, p)
+        .text_color(p.muted)
+        .on_click(|_, window, cx| {
+            window.dispatch_action(Box::new(AddProject(HostId::This)), cx);
+        })
         .child(icon(IconName::FolderPlus, 14.))
-        .child(adding.label())
+        .child("Add project")
 }
 
 /// `element`, noting where it's drawn as `name` says, for a visual check to find it and press it

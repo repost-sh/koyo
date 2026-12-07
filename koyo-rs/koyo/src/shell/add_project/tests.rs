@@ -12,7 +12,7 @@ use koyo_workspace_control::Request;
 use super::AddProjectDialog;
 use crate::hosts::{self, Member};
 use crate::modal;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 use crate::test_support::{click, repo, shell_with};
 use crate::workspace_service::stand_in::{StandIn, keeping, reach_here, served_member, until};
@@ -47,9 +47,9 @@ fn add(dialog: &Entity<AddProjectDialog>, path: &str, cx: &mut TestAppContext) {
     .unwrap();
 }
 
-/// The project selected.
-fn selected(shell: &Entity<Shell>, cx: &TestAppContext) -> Option<WorktreeId> {
-    cx.read(|cx| shell.read(cx).workspace.project().map(|project| project.id.clone()))
+/// The main checkout of the project selected on the host that acts for it.
+fn selected(shell: &Entity<Shell>, cx: &TestAppContext) -> Option<Seat> {
+    cx.read(|cx| shell.read(cx).workspace.project().map(|project| project.first_part().seat.clone()))
 }
 
 #[gpui_kit::test]
@@ -72,16 +72,16 @@ fn a_members_dialog_says_what_the_host_refused_and_lists_and_selects_what_it_add
 
     add(&dialog, &format!(" {} ", there.display()), cx);
     until(cx, "the dialog gone", |cx| cx.read(modal::current::<AddProjectDialog>).is_none());
-    let added = WorktreeId {
+    let added = Seat {
         host: member,
         path: there,
     };
     assert_eq!(selected(&shell, cx), Some(added.clone()), "selected");
-    let sections = cx.read(|cx| shell.read(cx).host_sections(cx));
-    let under = sections[1].projects.iter().map(|&at| {
-        shell.read_with(cx, |shell, _| shell.workspace.projects[at].id.clone())
+    let listed = cx.read(|cx| {
+        let workspace = &shell.read(cx).workspace;
+        (workspace.projects.iter()).map(|project| project.first_part().seat.clone()).collect::<Vec<_>>()
     });
-    assert_eq!(under.collect::<Vec<_>>(), [added], "listed under the host");
+    assert_eq!(listed, [added], "listed, held by the host");
 }
 
 #[gpui_kit::test]
@@ -102,7 +102,7 @@ fn a_path_from_home_is_the_hosts_home_never_this_macs(cx: &mut TestAppContext) {
     let facts = asked.iter().position(|request| *request == Request::HostFacts);
     let added = (asked.iter()).position(|request| *request == Request::AddProject { path: path.clone() });
     assert!(facts.is_some() && facts < added, "the host's home, asked of it: {asked:?}");
-    assert_eq!(selected(&shell, cx), Some(WorktreeId { host: on, path }));
+    assert_eq!(selected(&shell, cx), Some(Seat { host: on, path }));
 }
 
 #[gpui_kit::test]
@@ -116,6 +116,6 @@ fn this_macs_row_picks_a_folder_and_adds_it_on_this_mac(cx: &mut TestAppContext)
     assert!(cx.read(modal::current::<AddProjectDialog>).is_none(), "no path typed");
     cx.simulate_path_prompt_response(|_| Some(vec![app.clone()]));
     until(cx, "the project added", |cx| selected(&shell, cx).is_some());
-    assert_eq!(selected(&shell, cx), Some(WorktreeId::here(&app)));
+    assert_eq!(selected(&shell, cx), Some(Seat::here(&app)));
     assert_eq!(host.asked().first(), Some(&Request::AddProject { path: app }));
 }

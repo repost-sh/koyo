@@ -199,13 +199,10 @@ fn page_profile<'a>(shell: &Shell, pane: u64, cx: &'a App) -> Option<&'a str> {
     let workspace = &shell.workspace;
     let by = workspace.pane(pane)?.by();
     let project = match workspace.spot_of(pane)? {
-        Spot::Checkout(project, ..) => workspace.projects.get(project)?.id.path.clone(),
-        Spot::Pinned | Spot::Loose(_) => {
-            let (_, project) = workspace.find_apart(|found| found.id == pane)?;
-            project.to_owned()
-        }
+        Spot::Checkout(project, ..) => Some(&workspace.projects.get(project)?.key),
+        Spot::Pinned | Spot::Loose(_) => workspace.find_apart(|found| found.id == pane)?.1,
     };
-    Some(browser::profile(&project, by, cx))
+    Some(browser::profile(project, by, cx))
 }
 
 fn no_worktree() -> ControlError {
@@ -316,7 +313,7 @@ fn to_copy(
     let asker = asker::named(caller, shell, cx);
     let (title, site) = shown_as(persons);
     let worktree = asker::label(shell, at);
-    let copy_profile = browser::profile(&shell.workspace.projects[at.0].id.path, By::Agent, cx);
+    let copy_profile = browser::profile(Some(&shell.workspace.projects[at.0].key), By::Agent, cx);
     let signed_in = if copy_profile == profiles::AGENTS {
         "with the agents' own sign-ins, not yours"
     } else if page_profile(shell, persons.pane, cx) == Some(copy_profile) {

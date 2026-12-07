@@ -185,7 +185,7 @@ impl Shell {
             return None;
         }
         let (unit, pane) = (self.workspace.cli_chats()).find(|(_, chat)| chat.terminal == id)?;
-        let (host, worktree, chat) = (unit.id().host, unit.local()?, &pane.chat);
+        let (host, worktree, chat) = (unit.host, unit.local()?, &pane.chat);
         if (self.terminals).still_ending(host, &cli_chat::terminal_name(chat), worktree) {
             return None;
         }

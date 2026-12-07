@@ -4,6 +4,7 @@
 
 use crate::model::tests::{loose, page, with_pages};
 use crate::model::{Pinned, Spot, Unloaded, Workspace};
+use crate::place::Seat;
 
 /// The titles of the `most` tabs to switch among, pinned and loose pages too.
 fn latest(workspace: &Workspace, most: usize) -> Vec<String> {
@@ -30,7 +31,7 @@ fn pinned(address: &str) -> Pinned {
     Pinned {
         tab: page(address),
         home: address.into(),
-        project: "/src/app".into(),
+        project: Some(Seat::here("/src/app").stand_in_key()),
         more: serde_json::Map::new(),
     }
 }

@@ -23,8 +23,10 @@ use serde::{Deserialize, Serialize};
 use super::attachments;
 use crate::blocking::{self, Blocking};
 use crate::kept_file::{self, KeptFile};
-use crate::place::HostId;
+use crate::place::{HostId, WorktreeId};
 use crate::settings;
+
+pub mod carry;
 
 const SAVE_DELAY: Duration = Duration::from_millis(300);
 /// The folder of the app's data they're kept in.
@@ -49,8 +51,8 @@ pub(super) struct Draft {
 #[serde(rename_all = "camelCase")]
 pub(super) enum DraftOf {
     Thread(ThreadId),
-    /// A chat with no thread yet, in this folder.
-    NewChat(PathBuf),
+    /// A chat with no thread yet, of this worktree.
+    NewChatOf(WorktreeId),
 }
 
 /// A host's chat a draft is for.

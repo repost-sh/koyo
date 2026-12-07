@@ -212,7 +212,6 @@ impl BrowserView {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::path::Path;
     use std::rc::Rc;
 
     use gpui_kit::{AppContext as _, TestAppContext, px, size};
@@ -230,7 +229,7 @@ mod tests {
     ) {
         cx.update(crate::test_support::init);
         let (_, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-            cx.new(|cx| BrowserView::new(String::new(), Path::new("/work/app"), window, cx))
+            cx.new(|cx| BrowserView::new(String::new(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
         });
         let told: Rc<RefCell<Told>> = Rc::default();
         let heard = Rc::clone(&told);

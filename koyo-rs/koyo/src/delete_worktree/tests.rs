@@ -50,8 +50,8 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     });
     cx.update(|cx| reach_here(client, cx));
     let weak = shell.downgrade();
-    let (project, path) = (crate::place::WorktreeId::here(&root), side);
-    cx.update(|cx| open(weak, project, path, window, cx));
+    let (project, doomed) = (crate::place::Seat::here(&root), (worktree.clone(), side));
+    cx.update(|cx| open(weak, project, doomed, window, cx));
     until(cx, "the dialog", |cx| cx.read(modal::current::<DeleteWorktreeDialog>).is_some());
     let dialog = cx.read(modal::current::<DeleteWorktreeDialog>).unwrap();
     let said = cx.read(|cx| {
@@ -60,12 +60,11 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     });
     assert_eq!(said.0, ["server (running, command running)"], "what runs in it, as the host said");
     assert!(said.1, "its branch goes along, as nothing goes with it");
-    let listing = Request::ListWorktrees { project: root.clone() };
     let asked = Request::InspectWorktree {
         project: root.clone(),
         worktree: worktree.clone(),
     };
-    assert_eq!(host.asked(), [listing, asked], "the worktree named by the id the host lists");
+    assert_eq!(host.asked(), [asked], "the worktree named by its id");
 
     let over = cx.read(modal::window).unwrap();
     (cx.update_window(over, |_, window, cx| {

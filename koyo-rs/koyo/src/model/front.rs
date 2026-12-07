@@ -5,9 +5,8 @@
 //! `shown_checkout_tab` say where the person is under the Settings tab as over it, and what's
 //! drawn and lit asks [`Workspace::front`].
 
-use std::path::Path;
-
 use super::{SettingsTab, Tab, Workspace};
+use crate::place::Key;
 
 /// What the window shows where a tab goes.
 #[derive(Clone, Copy, Debug)]
@@ -76,12 +75,13 @@ impl Workspace {
         }
     }
 
-    /// The project whose profile the pinned or the loose page shown keeps, if one is shown.
-    pub fn shown_apart_project(&self) -> Option<&Path> {
-        match self.front()? {
-            Front::Pinned(at) => Some(&self.apart.pins.tabs.get(at)?.project),
-            Front::Loose(at) => Some(&self.apart.listed_page(at)?.project),
-            Front::Settings(_) | Front::Checkout(_) => None,
+    /// The project whose profile the pages of the tab shown keep: the pinned or the loose
+    /// page's own, none for one outside any project, and else the project selected.
+    pub fn shown_pages_project(&self) -> Option<&Key> {
+        match self.front() {
+            Some(Front::Pinned(at)) => self.apart.pins.tabs.get(at)?.project.as_ref(),
+            Some(Front::Loose(at)) => self.apart.listed_page(at)?.project.as_ref(),
+            Some(Front::Settings(_) | Front::Checkout(_)) | None => Some(&self.project()?.key),
         }
     }
 }

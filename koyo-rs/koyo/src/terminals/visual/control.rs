@@ -109,7 +109,7 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     let counted = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let branch = shell.workspace.branch().map(crate::model::BranchUnit::id);
+        let branch = shell.workspace.branch().map(crate::model::BranchUnit::seat);
         branch.map_or(0, |at| shell.terminals_needing_input(&at))
     });
     if counted != 1 {

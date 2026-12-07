@@ -211,8 +211,8 @@ fn a_page_whose_question_is_withdrawn_is_not_being_closed_any_more(cx: &mut Test
 fn two_pages(window: AnyWindowHandle, shell: &Entity<Shell>, (a, b): (&str, &str), cx: &mut TestAppContext) -> [Entity<BrowserView>; 2] {
     let pages = cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| {
-            let project = shell.workspace.project().expect("a project").id.path.clone();
-            let pages = [a, b].map(|url| shell.browser_view(url.into(), &project, window, cx));
+            let project = shell.workspace.project().expect("a project").key.clone();
+            let pages = [a, b].map(|url| shell.browser_view(url.into(), Some(&project), window, cx));
             let [first, second] = pages.clone().map(|page| Tab::Single(Pane::browser(page, cx)));
             shell.workspace.push_tab(Tab::beside(first, second));
             cx.notify();
@@ -311,11 +311,11 @@ fn a_tab_of_two_pages_asks_each_before_it_closes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn removing_a_project_asks_each_of_its_pages_first(cx: &mut TestAppContext) {
     let remove = |shell: &Entity<Shell>, window: AnyWindowHandle, cx: &mut TestAppContext| {
-        let project = cx.read(|cx| shell.read(cx).workspace.project().expect("a project").id.clone());
+        let project = cx.read(|cx| shell.read(cx).workspace.project().expect("a project").clone());
         let worktrees = crate::test_support::scratch("leave-project-worktrees");
-        let listed = [project.path.as_path()];
+        let listed = [project.first_part().seat.path.as_path()];
         crate::workspace_service::stand_in::serve_here("leave-project", &listed, &worktrees, cx);
-        act(window, RemoveProject(project), cx);
+        act(window, RemoveProject(project.key.clone()), cx);
     };
     let gone = |shell: &Entity<Shell>, cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspace.projects.is_empty());
     asks_each("leave-project", remove, gone, cx);

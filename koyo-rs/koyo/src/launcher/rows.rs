@@ -389,7 +389,7 @@ fn resume(here: &Here, id: &ThreadId, title: SharedString, matched: Vec<Range<us
     let mut row = Row::new(
         Glyph::Icon(IconName::MessagesSquare),
         title,
-        Act::Resume(here.place.worktree.host, id.clone()),
+        Act::Resume(here.host, id.clone()),
     );
     row.title_matched = matched;
     row.hint("Open Chat")

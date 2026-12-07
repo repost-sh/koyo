@@ -11,7 +11,7 @@ mod catalog;
 pub(crate) mod chosen;
 mod composer;
 mod connection;
-mod drafts;
+pub mod drafts;
 mod host;
 mod host_files;
 mod machine;

@@ -17,7 +17,7 @@ use super::{act, sidebar_shell};
 use crate::shell::spaces::SPACES;
 use crate::files::tests::{editing, listed, new_chat, typed, with_shell};
 use crate::files::{At, Place};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::right_panel::ShowFiles;
 use crate::settings;
@@ -32,7 +32,7 @@ use crate::test_support::{
 fn two_spaces(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>, PathBuf) {
     let (window, shell, roots) =
         sidebar_shell(&[&format!("{name}-app"), &format!("{name}-site")], cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     back_to_first(window, &shell, &roots[0], cx);
     (window, shell, roots[0].clone())
 }

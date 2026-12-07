@@ -4,7 +4,7 @@
 //! a name and a branch make, named under the branch prefix; then the host makes it in that
 //! folder, and the new checkout is shown in the window.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui_kit::{App, Task, WeakEntity};
 use koyo_git::{NewWorktree, Ref, Start, Worktree};
@@ -12,7 +12,7 @@ use koyo_workspace_control::{ClientError, Prefix};
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
-use crate::place::WorktreeId;
+use crate::place::{Seat, WorktreeId};
 use crate::projects::WorktreeRead;
 use crate::settings::{self, BranchPrefix};
 use crate::shell::Shell;
@@ -34,7 +34,7 @@ pub(crate) struct Bases {
 /// called `name`, start from, the prefix taken as the person set it, and the folder it puts
 /// them in. Done with what it said, or with why it couldn't.
 pub(crate) fn read_branches(
-    project: WorktreeId,
+    project: Seat,
     name: &str,
     cx: &mut App,
 ) -> Task<Result<Bases, String>> {
@@ -96,12 +96,12 @@ pub(crate) fn request(
     }
 }
 
-/// Has this machine's host make the worktree `request` asks for of the project whose main
-/// checkout is `project`, then shows it in `shell`: selected with a chat open on it when
+/// Has the host of `project`, the project's main checkout there, make the worktree `request`
+/// asks for, then shows it in `shell`: selected with a chat open on it when
 /// `select`, else only listed. Done with the new checkout, or with why it wasn't made.
 pub(crate) fn create(
     shell: WeakEntity<Shell>,
-    project: WorktreeId,
+    project: Seat,
     request: NewWorktree,
     select: bool,
     cx: &mut App,
@@ -122,9 +122,9 @@ pub(crate) fn create(
     };
     cx.spawn(async move |cx| {
         let (worktree, read) = creating.await.map_err(|error| error.to_string())?;
-        let worktree = wire::worktree(worktree);
+        let (made, worktree) = wire::worktree(worktree);
         shell
-            .update(cx, |shell, cx| show(shell, &project, &worktree.path, read, select, cx))
+            .update(cx, |shell, cx| show(shell, &project, &made, read, select, cx))
             .ok();
         Ok(worktree)
     })
@@ -132,8 +132,8 @@ pub(crate) fn create(
 
 fn show(
     shell: &mut Shell,
-    project: &WorktreeId,
-    made: &Path,
+    project: &Seat,
+    made: &WorktreeId,
     read: WorktreeRead,
     select: bool,
     cx: &mut gpui_kit::Context<Shell>,

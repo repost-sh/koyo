@@ -4,7 +4,6 @@
 //! changes leave alone and an agent's need. What a page an agent opens starts in is in
 //! `opening`.
 
-use std::path::Path;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, bounds, point, px, size};
 use serde_json::{Value, json};
@@ -291,7 +290,7 @@ fn page(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BrowserView>) {
     cx.update(crate::test_support::init);
     let (window, view) = in_window(size(px(1000.), px(800.)), cx, |window, cx| {
         let url = "https://example.com/".to_owned();
-        cx.new(|cx| BrowserView::new(url, Path::new("/work/app"), window, cx))
+        cx.new(|cx| BrowserView::new(url, Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
     });
     draw(window, cx);
     (window, view)

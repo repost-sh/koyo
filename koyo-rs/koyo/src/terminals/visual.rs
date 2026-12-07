@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use koyo_term::{OwnTerminals, ScrollPageUp, ScrollToBottom};
 use koyo_term_control::{ClientKind, DaemonCommand, Hello, OwnDaemon, TermDir};
 
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::read_worktrees;
 use crate::settings;
 use crate::shell::{NewTerminal, Shell, ToggleRightPanel};
@@ -109,10 +109,9 @@ fn select_repository(drawn: &mut Drawn, repo: &std::path::Path) -> Result<()> {
     let shell = drawn.shell.clone();
     let selected = drawn.cx.update(|cx| {
         shell.update(cx, |shell, cx| {
-            let project = shell.workspace.add_project(WorktreeId::here(repo));
             shell.show_worktrees(repo, read_worktrees(repo), cx);
             shell.save_projects(cx);
-            shell.workspace.select_worktree(project, repo)
+            shell.workspace.select_at(&Seat::here(repo))
         })
     });
     if selected { Ok(()) } else { Err("the scratch repository wasn't listed".into()) }

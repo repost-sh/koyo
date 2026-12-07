@@ -5,16 +5,28 @@ use koyo_gateway_control::DeviceId;
 
 use super::address::{display_url, host};
 use super::{History, How, Kind, Place, Use};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Key, Seat, WorktreeId};
+
+mod icons;
 
 const DAY: i64 = 24 * 60 * 60;
 /// A fixed now, so ages are exact.
 const NOW: i64 = 1_800_000_000;
 
-fn place(worktree: &str, project: &str) -> Place {
+/// The worktree at `path` on this machine, by its id.
+fn worktree(path: &str) -> WorktreeId {
+    Seat::here(path).stand_in_id()
+}
+
+/// The project whose main checkout on this machine is `path`, by its key.
+fn project(path: &str) -> Key {
+    Seat::here(path).stand_in_key()
+}
+
+fn place(worktree_at: &str, project_at: &str) -> Place {
     Place {
-        worktree: WorktreeId::here(worktree),
-        project: WorktreeId::here(project),
+        worktree: Some(worktree(worktree_at)),
+        project: Some(project(project_at)),
     }
 }
 
@@ -312,23 +324,29 @@ fn addresses_show_as_firefox_shows_them() {
 }
 
 #[test]
-fn what_was_done_in_the_same_folders_on_another_host_was_done_elsewhere() {
+fn what_was_done_in_the_same_folders_on_another_host_was_done_in_another_worktree() {
     let mut history = History::default();
-    let on = |path: &str| WorktreeId {
+    let on = Seat {
         host: HostId::Member(DeviceId::from_bytes([1; 32])),
-        path: path.into(),
+        path: "/work/app-feature".into(),
     };
     let there = Place {
-        worktree: on("/work/app-feature"),
-        project: on("/work/app"),
+        worktree: Some(on.stand_in_id()),
+        project: Some(project("/work/app")),
     };
     use_(&mut history, Kind::Command, "make", 0, How::Typed, &there);
-    use_(&mut history, Kind::Command, "ls", 1, How::Typed, &here());
-    let found = history.find(Kind::Command, "", &here(), 10, NOW);
-    assert_eq!(texts(&found), ["ls", "make"], "this machine's checkout's first");
+    use_(&mut history, Kind::Command, "man", 1, How::Typed, &here());
+    use_(&mut history, Kind::Command, "mail", 0, How::Typed, &place("/else", "/else"));
+    let found = history.find(Kind::Command, "ma", &here(), 10, NOW);
+    assert_eq!(
+        texts(&found),
+        ["man", "make", "mail"],
+        "this worktree's first, then its project's on the other host, then the rest"
+    );
     let written = serde_json::to_value(&history.entries).unwrap();
-    assert_eq!(written[0]["worktrees"][0]["host"], "01".repeat(32));
-    assert_eq!(written[1]["projects"][0], "/work/app", "this machine's by its path");
+    assert_eq!(written[0]["worktrees"][0], format!("{}:/work/app-feature", "01".repeat(32)));
+    let key = serde_json::json!({ "kind": "minted", "id": "/work/app" });
+    assert_eq!(written[1]["projects"][0], key, "by its key");
 }
 
 #[test]
@@ -348,8 +366,8 @@ fn entries_remember_where_they_were_used_and_what_is_kept_is_bounded() {
     let entry = history.of(Kind::Prompt).next().unwrap();
     assert_eq!(entry.count, 6);
     assert_eq!(entry.worktrees.len(), 4, "the latest four");
-    assert_eq!(entry.worktrees[0], WorktreeId::here("/work/5"));
-    assert_eq!(entry.projects, [WorktreeId::here("/work")]);
+    assert_eq!(entry.worktrees[0], worktree("/work/5"));
+    assert_eq!(entry.projects, [project("/work")]);
     for _ in 0..12 {
         use_(&mut history, Kind::Prompt, "hello", 0, How::Typed, &here());
     }
@@ -413,81 +431,4 @@ fn changes_are_written_a_moment_after_the_first_however_steady_they_come(cx: &mu
         written().contains("\"three\""),
         "and the next change, a moment after it"
     );
-}
-
-/// What the icon of the host of the page at `url` is now: the bytes of its PNG, or `None`,
-/// which a launcher row shows as a globe.
-fn icon_of(url: &str, cx: &mut TestAppContext) -> Option<Vec<u8>> {
-    cx.read(|cx| super::icon(url, cx)).map(|icon| icon.bytes.clone())
-}
-
-/// A site's icon is read off the main thread the first time its host is asked for: a globe
-/// until the read lands, then the site's own, read once; a host with none stays a globe.
-#[gpui_kit::test]
-fn a_sites_icon_is_read_off_the_main_thread_the_first_time_its_host_is_asked_for(
-    cx: &mut TestAppContext,
-) {
-    let folder = crate::test_support::scratch("history-icons");
-    std::fs::write(folder.join("example.com.png"), b"a png").unwrap();
-    cx.update(|cx| super::keep_icons_in(&folder, cx));
-    assert_eq!(icon_of("https://example.com/a", cx), None, "a globe while it's read");
-    cx.run_until_parked();
-    assert_eq!(icon_of("https://www.example.com/b", cx), Some(b"a png".to_vec()));
-    std::fs::remove_file(folder.join("example.com.png")).unwrap();
-    assert_eq!(icon_of("https://example.com/c", cx), Some(b"a png".to_vec()), "read once");
-    assert_eq!(icon_of("https://elsewhere.example/", cx), None);
-    cx.run_until_parked();
-    assert_eq!(icon_of("https://elsewhere.example/", cx), None, "it has none");
-}
-
-/// The icons of the pages a window brings back are read with its file, so a tab brought back
-/// asks for its site's icon and has it at once.
-#[gpui_kit::test]
-fn the_icons_of_the_pages_a_window_brings_back_are_there_as_it_asks(cx: &mut TestAppContext) {
-    let folder = crate::test_support::scratch("history-icons-kept");
-    std::fs::write(folder.join("example.com.png"), b"a png").unwrap();
-    cx.update(|cx| {
-        super::keep_icons_in(&folder, cx);
-        let pages = ["https://example.com/kept", "", "https://elsewhere.example/"];
-        crate::blocking::in_test(|may| super::read_icons(&pages, may, cx));
-    });
-    assert_eq!(icon_of("https://example.com/kept", cx), Some(b"a png".to_vec()));
-    assert_eq!(icon_of("https://elsewhere.example/", cx), None);
-}
-
-/// What observes the icons hears one land, and one kept that's new, but not a host found to
-/// have none, nor an icon kept again as it was: neither changes what a row shows.
-#[gpui_kit::test]
-fn what_observes_the_icons_hears_what_changes_a_row_and_nothing_else(cx: &mut TestAppContext) {
-    use gpui_kit::{AppContext as _, Image, ImageFormat, Subscription};
-    use std::cell::Cell;
-    use std::rc::Rc;
-    use std::sync::Arc;
-
-    struct Listening {
-        _subscription: Subscription,
-    }
-    let folder = crate::test_support::scratch("history-icons-heard");
-    std::fs::write(folder.join("example.com.png"), b"a png").unwrap();
-    cx.update(|cx| super::keep_icons_in(&folder, cx));
-    let heard = Rc::new(Cell::new(0));
-    let counting = heard.clone();
-    let _listening = cx.new(|cx| {
-        let _subscription = super::observe_icons(cx, move |_, _| counting.set(counting.get() + 1));
-        Listening { _subscription }
-    });
-    let png = |bytes: &[u8]| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()));
-
-    assert_eq!(icon_of("https://elsewhere.example/", cx), None);
-    cx.run_until_parked();
-    assert_eq!(heard.get(), 0, "a host found to have none");
-    assert_eq!(icon_of("https://example.com/", cx), None);
-    cx.run_until_parked();
-    assert_eq!(heard.get(), 1, "an icon landing");
-    cx.update(|cx| super::keep_icon("https://example.com/b", &png(b"a png"), cx));
-    cx.run_until_parked();
-    assert_eq!(heard.get(), 1, "an icon kept again as it was");
-    cx.update(|cx| super::keep_icon("https://example.com/b", &png(b"a new png"), cx));
-    cx.run_until_parked();
-    assert_eq!(heard.get(), 2, "an icon kept that's new");
 }

@@ -8,8 +8,14 @@ use koyo_app_control::ops::shared::{
 use koyo_git::Head;
 
 use super::select::{self, TabAt};
-use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, SplitAxis, Tab};
+use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, Project, SplitAxis, Tab};
 use crate::shell::Shell;
+
+/// The path `project` is named by: its main checkout's, on this machine when it holds it, else
+/// on the first host that does.
+pub(crate) fn project_path(project: &Project) -> String {
+    project.first_part().seat.path.display().to_string()
+}
 
 /// Project `at` as `project_list` lists it.
 pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
@@ -17,10 +23,10 @@ pub(crate) fn project(shell: &Shell, at: usize) -> Option<ProjectInfo> {
     let project = workspace.projects.get(at)?;
     let selected = Some(at) == workspace.active_project();
     Some(ProjectInfo {
-        path: project.id.path.display().to_string(),
+        path: project_path(project),
         name: project.name.to_string(),
         selected,
-        error: project.error.as_ref().map(ToString::to_string),
+        error: project.error().map(ToString::to_string),
         worktrees: (project.branches.iter().enumerate())
             .map(|(branch, unit)| {
                 worktree(shell, unit, selected && branch == project.active_branch)

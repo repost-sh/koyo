@@ -9,7 +9,7 @@ use koyo_agent::protocol::requests::RequestKind;
 use super::{drawn, hear, sidebar_shell, unseen_chat};
 use crate::model::Edge;
 use crate::model::tests::chat;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::test_support::{click, draw, hover};
 
 #[gpui_kit::test]
@@ -247,7 +247,7 @@ fn subagents_and_what_runs_in_the_background_are_said_past_the_turn(cx: &mut Tes
     assert!(count.right() <= row.right(), "{count:?} in {row:?}");
 
     runs("0002", 2, 0, cx);
-    let first = WorktreeId::here(&roots[0]);
+    let first = Seat::here(&roots[0]);
     let (all, waiting) = cx.read(|cx| shell.read(cx).checkout_status(&first, false, cx));
     assert_eq!((all.work.beside.subagents, all.work.beside.tasks, waiting), (6, 1, 0));
     let (unlisted, _) = cx.read(|cx| shell.read(cx).checkout_status(&first, true, cx));

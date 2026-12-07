@@ -2,7 +2,6 @@
 //! and for a few seconds after, then rests; a tab the person leaves or comes to tells the host
 //! nothing, which knows itself that a pane stopped or started drawing the page.
 
-use std::path::Path;
 use std::time::Duration;
 
 use gpui_kit::{
@@ -29,7 +28,7 @@ fn out_of_sight(name: &str, cx: &mut TestAppContext) -> (FakeHost, AnyWindowHand
     cx.update(crate::test_support::init);
     let host = FakeHost::serve(name, cx);
     let (window, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-        cx.new(|cx| BrowserView::new("https://a.example/".into(), Path::new("/work/app"), window, cx))
+        cx.new(|cx| BrowserView::new("https://a.example/".into(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
     });
     draw(window, cx);
     on_screen(window, false, cx);
@@ -227,7 +226,7 @@ fn a_page_opened_out_of_sight_rests_and_its_tab_shown_tells_the_host_nothing(cx:
     cx.update(crate::test_support::init);
     let host = FakeHost::serve("sight-unseen", cx);
     let (window, tab) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-        let page = cx.new(|cx| BrowserView::new("https://a.example/".into(), Path::new("/work/app"), window, cx));
+        let page = cx.new(|cx| BrowserView::new("https://a.example/".into(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx));
         cx.new(|_| Tab { page, shown: false })
     });
     draw(window, cx);

@@ -17,7 +17,7 @@ use super::super::Chats;
 use super::{ChatTabs, Made, RECENT_CHATS};
 use crate::files::Place;
 use crate::model::{ChatPane, chat_title};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
 
 impl Shell {
@@ -33,7 +33,7 @@ impl Shell {
         let Some(unit) = self.workspace.branch() else {
             return;
         };
-        let at = unit.id();
+        let at = (unit.seat(), unit.id.clone());
         if !missing.is_empty() {
             let project = self.workspace.project().map(|project| project.name.clone());
             let place: SharedString = match project {
@@ -64,7 +64,7 @@ impl Shell {
         let place = Workplace {
             branch: unit.name(),
             folder: folder.to_owned(),
-            project: project.id.clone(),
+            project: project.key.clone(),
             is_main: unit.is_main(),
             checkout: checkout.clone(),
         };
@@ -84,17 +84,17 @@ impl Shell {
         &mut self,
         pane: u64,
         chat: ChatPane,
-        at: &WorktreeId,
+        (seat, worktree): &(Seat, WorktreeId),
         place: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(chats) = self.chat_tabs.of(&at.host).cloned() else {
+        let Some(chats) = self.chat_tabs.of(&seat.host).cloned() else {
             return;
         };
-        let cwd = at.path.clone();
+        let at = (worktree.clone(), seat.path.clone());
         let (thread, provider) = (chat.thread, chat.provider);
-        let view = cx.new(|cx| ChatView::new(chats, cwd, place, thread, provider, window, cx));
+        let view = cx.new(|cx| ChatView::new(chats, at, place, thread, provider, window, cx));
         let events = cx.subscribe_in(
             &view,
             window,
@@ -179,7 +179,7 @@ impl Shell {
             let summary = chats.summary(id)?;
             (PathBuf::from(&summary.cwd), summary.provider.clone())
         };
-        let at = WorktreeId { host, path: cwd };
+        let at = Seat { host, path: cwd };
         self.add_chat(&at, id.clone(), &provider, true, cx)
     }
 
@@ -187,7 +187,7 @@ impl Shell {
     /// the keyboard if `select`. The pane that shows it; `None` if its checkout isn't listed.
     pub(crate) fn add_chat(
         &mut self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         id: ThreadId,
         provider: &str,
         select: bool,
@@ -201,6 +201,11 @@ impl Shell {
     /// This machine's chats, as app control asks after them and the Settings pages set up.
     pub(crate) fn chats(&self) -> &Entity<Chats> {
         &self.chat_tabs.by_host[&HostId::This].chats
+    }
+
+    /// `host`'s chats, while the window follows them, as app control asks after a worktree's.
+    pub(crate) fn chats_on(&self, host: &HostId) -> Option<&Entity<Chats>> {
+        self.chat_tabs.of(host)
     }
 
     /// What this machine's agent host last said of the provider it knows as `id`, as the
@@ -227,7 +232,7 @@ impl Shell {
     /// titles.
     pub(crate) fn chats_without_tabs(
         &self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         cx: &App,
     ) -> Vec<(ThreadId, SharedString)> {
         let tabs = &self.chat_tabs;
@@ -313,7 +318,7 @@ impl Shell {
             self.chat_tabs.shown.remove(&(host, id));
         }
         for (id, cwd, provider) in opened {
-            let at = WorktreeId { host, path: cwd };
+            let at = Seat { host, path: cwd };
             if (self.workspace).add_chat_tab(&at, id.clone(), &provider, false).is_some() {
                 self.chat_tabs.shown.insert((host, id));
             }

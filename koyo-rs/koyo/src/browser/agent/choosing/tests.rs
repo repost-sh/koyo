@@ -2,7 +2,6 @@
 //! screen, until the agent answers it or loses the page; the person's own goes to the
 //! system's panel.
 
-use std::path::Path;
 
 use gpui_kit::{AppContext as _, Entity, TestAppContext, px, size};
 use koyo_app_control::ops::browser::{DialogAction, DialogKind};
@@ -33,7 +32,7 @@ fn page(
         cx.new(|cx| {
             BrowserView::new(
                 "https://a.example/".into(),
-                Path::new("/work/app"),
+                Some(&crate::place::Seat::here("/work/app").stand_in_key()),
                 window,
                 cx,
             )

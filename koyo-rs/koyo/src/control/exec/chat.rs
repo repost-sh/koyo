@@ -4,7 +4,7 @@
 mod choices;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use futures::future::{OptionFuture, join_all};
 use gpui_kit::{App, AppContext as _, AsyncApp, Entity};
@@ -27,7 +27,7 @@ use super::{Exec, info, main_shell, output, select, try_update_shell, window_clo
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::settings;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
 /// How many turns of a chat are read when the input doesn't say.
@@ -44,15 +44,13 @@ pub(crate) fn list(
     cx: &mut App,
 ) -> Result<Exec, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let within = match input.all {
-        Some(true) => None,
-        _ => Some(worktree_path(
-            caller,
-            shell.read(cx),
-            input.worktree.as_deref(),
-        )?),
+    let shell = shell.read(cx);
+    let (chats, within) = if input.all == Some(true) {
+        (shell.chats().clone(), None)
+    } else {
+        let seat = worktree_seat(caller, shell, input.worktree.as_deref())?;
+        (chats_on(shell, &seat.host)?, Some(seat.path))
     };
-    let chats = shell.read(cx).chats().clone();
     let summaries: Vec<ThreadSummary> = (chats.read(cx).latest_first(within.as_deref()))
         .into_iter()
         .cloned()
@@ -90,10 +88,10 @@ pub(crate) fn choices(
     cx: &mut App,
 ) -> Result<Exec, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
-    let cwd = worktree_path(caller, shell.read(cx), input.worktree.as_deref())?;
+    let seat = worktree_seat(caller, shell.read(cx), input.worktree.as_deref())?;
     let provider = resolve_provider(input.provider.as_deref(), cx);
-    let chats = shell.read(cx).chats().clone();
-    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
+    let chats = chats_on(shell.read(cx), &seat.host)?;
+    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &seat.path, cx));
     let chat_effort = settings::get(cx).chat_effort;
     Ok(Exec::Later(cx.background_spawn(async move {
         let catalog = asking.await.map_err(|error| refused(ASK_CHOICES, &error))?;
@@ -105,16 +103,16 @@ pub(crate) fn choices(
 const ASK_CHOICES: &str = "ask the agent what this worktree's chats can run with";
 
 /// The checkout of the worktree `selector` names.
-fn worktree_path(
-    caller: &Caller,
-    shell: &Shell,
-    selector: Option<&str>,
-) -> Result<PathBuf, ControlError> {
+/// The worktree `selector` names, as `select::worktree` picks it: its host, and its folder there.
+fn worktree_seat(caller: &Caller, shell: &Shell, selector: Option<&str>) -> Result<Seat, ControlError> {
     let (project, branch) = select::worktree(caller, &shell.workspace, selector, None)?;
-    Ok(shell.workspace.projects[project].branches[branch]
-        .worktree
-        .path
-        .clone())
+    Ok(shell.workspace.projects[project].branches[branch].seat())
+}
+
+/// `host`'s chats, which a worktree there has.
+fn chats_on(shell: &Shell, host: &HostId) -> Result<Entity<Chats>, ControlError> {
+    (shell.chats_on(host).cloned())
+        .ok_or_else(|| ControlError::not_found("Koyo doesn't reach that worktree's host's chats."))
 }
 
 fn chat_info(summary: &ThreadSummary, catalog: &Catalog, chat_effort: Effort) -> ChatInfo {
@@ -192,9 +190,9 @@ pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<Value, ControlErro
     })
 }
 
-/// Starts a chat in the worktree `input` names, on what it asks for as the catalog of that
-/// checkout offers it, in a tab of its own, and says its text to it: the tab shown when `select`
-/// says, or as the person set what agents open to show.
+/// Starts a chat in the worktree `input` names, on its host, on what it asks for as the catalog
+/// of that checkout offers it, in a tab of its own, and says its text to it: the tab shown when
+/// `select` says, or as the person set what agents open to show.
 pub(crate) fn create(
     caller: &Caller,
     input: ChatCreateInput,
@@ -203,11 +201,13 @@ pub(crate) fn create(
     let prompt = prompt(input.text.clone())?;
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let cwd = worktree_path(caller, shell, input.worktree.as_deref())?;
+    let worktree = worktree_seat(caller, shell, input.worktree.as_deref())?;
+    let cwd = worktree.path.clone();
     let provider = resolve_provider(input.provider.as_deref(), cx);
-    let chats = shell.chats().clone();
+    let chats = chats_on(shell, &worktree.host)?;
+    let callers = shell.chats().clone();
     let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
-    let own = OptionFuture::from(caller_mode(caller, &chats, cx));
+    let own = OptionFuture::from(caller_mode(caller, &callers, cx));
     let chat_effort = settings::get(cx).chat_effort;
     let select = policy::shows(input.select, cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
@@ -228,7 +228,7 @@ pub(crate) fn create(
         cx.update(|cx| {
             try_update_shell(cx, |shell, window, cx| {
                 let pane = shell
-                    .add_chat(&WorktreeId::here(&cwd), id.clone(), &thread_provider, select, cx)
+                    .add_chat(&worktree, id.clone(), &thread_provider, select, cx)
                     .ok_or_else(|| {
                         ControlError::not_found("The worktree went before its chat could show.")
                     })?;

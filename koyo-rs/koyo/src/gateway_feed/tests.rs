@@ -1,6 +1,6 @@
 use std::sync::mpsc::sync_channel;
 
-use koyo_gateway_control::{Behind, DeviceId, GatewayDir, Listening, Member, Snapshot, Status};
+use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, Status};
 
 use super::{members_of, wait};
 use crate::blocking::in_test;
@@ -56,16 +56,9 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     );
     assert_eq!(hosts.this().name(), "Studio", "as the gateway calls this device");
 
-    let behind = Behind::ThatDevice {
-        needs: "1.9".parse().unwrap(),
-    };
-    let mut laptop = member(4, "Laptop", true, false);
-    laptop.behind = Some(behind.clone());
-    let removed = snapshot(vec![member(1, "Studio", true, true), laptop]);
+    let removed = snapshot(vec![member(1, "Studio", true, true), member(4, "Laptop", true, false)]);
     hosts.set_members(members_of(&removed, &dir));
     assert_eq!(ids(&hosts), [HostId::This, HostId::Member(device(4))]);
-    let state = hosts.get(&HostId::Member(device(4))).and_then(crate::hosts::Host::behind);
-    assert_eq!(state, Some(&behind), "how it stands is the host's, beside its link");
 
     hosts.name_this(None);
     hosts.set_members(Vec::new());

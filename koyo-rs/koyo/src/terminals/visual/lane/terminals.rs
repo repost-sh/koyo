@@ -10,7 +10,7 @@ use super::{
     shown, start_long, terminal_of_project,
 };
 use crate::model::Pane;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::visual::lane::{Lane, Ran, Step};
 use crate::visual::{Drawn, Result};
 
@@ -213,15 +213,14 @@ fn kept_in_order(before: &str, after: &str) -> std::result::Result<(), String> {
 
 /// The titles of the tabs of the checkout `at`: the rows the sidebar lists under it, with the
 /// tabs in the sidebar, as the tab bar does with them on top.
-fn tab_titles(lane: &Lane, at: &WorktreeId) -> Vec<String> {
+fn tab_titles(lane: &Lane, at: &Seat) -> Vec<String> {
     let shell = lane.drawn.shell.clone();
     lane.drawn.cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
-        let Some(project) = workspace.project_index(at) else {
+        let Some((project, branch)) = workspace.unit_at(at) else {
             return Vec::new();
         };
-        (workspace.projects[project].branches.iter())
-            .filter(|unit| unit.id() == *at)
+        (workspace.projects[project].branches.get(branch).into_iter())
             .flat_map(|unit| unit.tabs().iter().map(|tab| tab.first().title.to_string()))
             .collect()
     })

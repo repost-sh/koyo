@@ -22,7 +22,6 @@ use hand::{Holds, Laid};
 pub use hand::{Drop, TabHand};
 
 use super::Shell;
-use crate::place::HostId;
 
 /// A row or a tile in hand. Nothing's drawn for it under the pointer: its list or grid draws it
 /// there.
@@ -72,8 +71,8 @@ pub enum List {
     Checkout(usize, usize),
     /// The worktrees of the project at `project`.
     Worktrees(usize),
-    /// The space's projects on a host: a project moves among its host's alone.
-    Projects(HostId),
+    /// The space's projects.
+    Projects,
     /// The space's loose pages, down the sidebar or along the top rail.
     Loose,
     /// The spaces' marks, along the sidebar's foot.
@@ -86,7 +85,7 @@ impl List {
         match self {
             List::Checkout(project, branch) => format!("tab-list-{project}-{branch}").into(),
             List::Worktrees(project) => ("worktree-list", project).into(),
-            List::Projects(host) => ("project-list", key_of(&host) as usize).into(),
+            List::Projects => "project-list".into(),
             List::Loose => "loose-list".into(),
             List::Spaces => "space-marks".into(),
         }

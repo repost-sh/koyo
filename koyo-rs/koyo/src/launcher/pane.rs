@@ -57,7 +57,7 @@ impl Shell {
     ) {
         for id in made {
             let here = Here::of(self, Opens::Tab, cx);
-            let host = here.place.worktree.host;
+            let host = here.host;
             let shell = cx.weak_entity();
             let view = cx.new(|cx| view::in_pane((shell, id), here, window, cx));
             if view.read(cx).kind == super::Kind::Chat {

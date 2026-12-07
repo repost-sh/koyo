@@ -17,7 +17,7 @@ use super::drive::{act, wait_until};
 use crate::delete_worktree::DeleteWorktreeDialog;
 use crate::hosts::Hosts;
 use crate::modal;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::projects::{DeleteWorktree, read_worktrees};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
@@ -45,7 +45,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let repo = (drawn
         .cx
-        .read(|cx| shell.read(cx).workspace.project().map(|p| p.id.path.clone())))
+        .read(|cx| shell.read(cx).workspace.project().map(|p| p.first_part().seat.path.clone())))
     .ok_or("no project is selected")?;
     let made = repo.with_file_name("feat-gone");
     let _ = std::fs::remove_dir_all(&made);
@@ -75,7 +75,12 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     wait_until(drawn, "the worktree's terminal known to the app", |drawn| {
         Ok(has_terminals(drawn, &gone))
     })?;
-    act(drawn, Box::new(DeleteWorktree(WorktreeId::here(&gone))))?;
+    let id = drawn.cx.read(|cx| {
+        let workspace = &shell.read(cx).workspace;
+        let (project, branch) = workspace.unit_at(&Seat::here(&gone))?;
+        Some(workspace.projects[project].branches[branch].id.clone())
+    });
+    act(drawn, Box::new(DeleteWorktree(id.ok_or("the worktree isn't listed")?)))?;
     wait_until(drawn, "the delete dialog", |drawn| {
         Ok(drawn
             .cx
@@ -129,5 +134,5 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
 fn has_terminals(drawn: &mut Drawn, worktree: &Path) -> bool {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).has_terminals(&WorktreeId::here(worktree)))
+    drawn.cx.read(|cx| shell.read(cx).has_terminals(&Seat::here(worktree)))
 }

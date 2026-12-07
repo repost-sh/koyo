@@ -264,7 +264,7 @@ fn its_row_says_how_its_cli_is_doing_while_its_terminal_runs(cx: &mut TestAppCon
     assert_eq!(row(cx).attention, Some(Attention::NeedsYou));
 
     let worktree = shell.read_with(cx, |shell, _| {
-        assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().id()), 0);
+        assert_eq!(shell.terminal_count(&shell.workspace.branch().unwrap().seat()), 0);
         shell.workspace.branch().unwrap().worktree.path.clone()
     });
     let mut ended = record(&shell, "term_chat", &chat, cx);

@@ -14,7 +14,7 @@ use super::super::{ChatView, ChatViewEvent};
 use super::{clickable, row};
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, Tone};
 use crate::pane::close_button;
-use crate::place::WorktreeId;
+use crate::place::Key;
 use crate::settings::{self, ProjectScript};
 use crate::shell::ellipsized;
 use crate::theme::{self, Palette};
@@ -48,7 +48,7 @@ pub(super) fn section(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Op
 }
 
 fn line(
-    project: &WorktreeId,
+    project: &Key,
     folder: &Path,
     at: usize,
     script: ProjectScript,
@@ -77,7 +77,7 @@ fn line(
     ))
 }
 
-fn open_adding(project: WorktreeId, window: &mut Window, cx: &mut App) {
+fn open_adding(project: Key, window: &mut Window, cx: &mut App) {
     modal::open(WIDTH, HEIGHT, window, cx, |window, cx| {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name, like Dev server"));
         let command =
@@ -115,7 +115,7 @@ fn open_adding(project: WorktreeId, window: &mut Window, cx: &mut App) {
 }
 
 struct AddScript {
-    project: WorktreeId,
+    project: Key,
     name: Entity<InputState>,
     command: Entity<InputState>,
     _typing: [Subscription; 2],

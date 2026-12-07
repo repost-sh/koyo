@@ -15,12 +15,12 @@ use futures::StreamExt as _;
 use gpui_kit::{AsyncApp, Context, SharedString, WeakEntity};
 use koyo_gateway_control::Service;
 use koyo_git::Worktree;
-use koyo_workspace_control::{Client, ClientError, Facts, Listing, Notice, OwnWorkspace};
+use koyo_workspace_control::{Client, ClientError, Facts, Listing, Notice, OwnWorkspace, Project};
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{self, Backoff, Host, Hosts, Retry};
-use crate::model::Project;
-use crate::place::{HostId, WorktreeId};
+use crate::model;
+use crate::place::{HostId, Key, Seat, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
 use crate::workspace_service::{self, wire};
@@ -29,7 +29,7 @@ use crate::workspace_service::{self, wire};
 /// for or heard, so an older one arriving late is ignored.
 pub struct WorktreeRead {
     number: u64,
-    worktrees: Result<Vec<Worktree>, String>,
+    worktrees: Result<Vec<(WorktreeId, Worktree)>, String>,
     /// The GitHub user the person's own branches are prefixed with there, if one's known.
     user: Option<String>,
 }
@@ -59,16 +59,19 @@ impl WorktreeRead {
 }
 
 /// Lists the worktrees of the project whose main checkout is at `path` through git, as its host
-/// would: what a test or a visual check feeds the window, which reaches no service.
+/// would, each named by its folder (`Seat::stand_in_id`): what a test or a visual check feeds the
+/// window, which reaches no service.
 #[cfg(any(test, feature = "visual-check"))]
 pub fn read_worktrees(path: &Path) -> WorktreeRead {
     let number = WorktreeRead::number();
     let repo = koyo_git::Repo::open(path);
+    let named = |worktree: Worktree| (Seat::here(&worktree.path).stand_in_id(), worktree);
     WorktreeRead {
         number,
         user: repo.as_ref().ok().and_then(koyo_git::Repo::user_branch_prefix),
         worktrees: repo
             .and_then(|repo| repo.worktrees())
+            .map(|worktrees| worktrees.into_iter().map(named).collect())
             .map_err(|error| error.message),
     }
 }
@@ -76,7 +79,7 @@ pub fn read_worktrees(path: &Path) -> WorktreeRead {
 /// What the host said as the window first asked: its projects, by their main checkouts in its
 /// order, and its facts.
 struct Heard {
-    projects: Vec<koyo_workspace_control::Project>,
+    projects: Vec<Project>,
     facts: Facts,
 }
 
@@ -121,7 +124,6 @@ impl Shell {
                 loop {
                     let taken = match notices.next().await {
                         Some(Notice::Projects(projects)) => {
-                            let projects = super::listed_on(host, projects);
                             this.update(cx, |this, cx| this.hear_projects(host, projects, cx))
                         }
                         Some(Notice::Worktrees(followed)) => {
@@ -132,11 +134,11 @@ impl Shell {
                                     user: followed.user,
                                 }),
                             );
-                            let id = WorktreeId {
+                            let seat = Seat {
                                 host,
                                 path: followed.project,
                             };
-                            this.update(cx, |this, cx| this.show_worktrees_on(&id, read, cx))
+                            this.update(cx, |this, cx| this.show_worktrees_on(&seat, read, cx))
                         }
                         Some(Notice::Disconnected) => {
                             cx.update(|cx| {
@@ -169,138 +171,172 @@ impl Shell {
 
     /// Takes `projects` as what `host` lists now, as its service said when a project was added
     /// or removed there, by any device: as a relist takes them (`take_projects`), and one new to
-    /// the window has its worktrees followed.
-    fn hear_projects(&mut self, host: HostId, projects: Vec<WorktreeId>, cx: &mut Context<Self>) {
-        let new: Vec<WorktreeId> = (projects.iter())
-            .filter(|project| self.workspace.project_index(project).is_none())
-            .cloned()
+    /// the window on that host has its worktrees there followed.
+    fn hear_projects(&mut self, host: HostId, projects: Vec<Project>, cx: &mut Context<Self>) {
+        let new: Vec<Seat> = (projects.iter())
+            .filter(|project| {
+                let held = self.workspace.project_index(&project.key);
+                held.and_then(|at| self.workspace.projects[at].part(&host)).is_none()
+            })
+            .map(|project| Seat { host, path: project.path.clone() })
             .collect();
         self.take_projects(host, projects, cx);
-        for project in &new {
-            self.follow_worktrees(project, cx);
+        for seat in &new {
+            self.follow_worktrees(seat, cx);
         }
     }
 
-    /// Takes `projects` as what `host` lists now, in its order: the window lists them, a project
-    /// of `host`'s it no longer lists leaves the window and its space, a new one joins the space
-    /// shown, and the window orders them as their spaces do. The project selected stays selected;
-    /// with none, the space shown has its own selected.
-    pub fn take_projects(&mut self, host: HostId, projects: Vec<WorktreeId>, cx: &mut Context<Self>) {
-        workspace_service::hear(host, projects.clone(), cx);
-        let selected = self.workspace.project().map(|project| project.id.clone());
+    /// Takes `projects` as what `host` lists now, in its order: the window lists them, each one
+    /// project with the other hosts' of the same key, and `host` lets go of those it no longer
+    /// lists, which leave the window and their space once no host holds them. A new one joins
+    /// the space shown, and the window orders them as their spaces do. The project selected
+    /// stays selected; with none, the space shown has its own selected.
+    pub fn take_projects(&mut self, host: HostId, projects: Vec<Project>, cx: &mut Context<Self>) {
+        workspace_service::hear(host, &projects, cx);
+        let heard = workspace_service::heard(cx);
+        let selected = self.workspace.project().map(|project| project.key.clone());
+        for at in (0..self.workspace.projects.len()).rev() {
+            let key = &self.workspace.projects[at].key;
+            if !projects.iter().any(|listed| listed.key == *key) {
+                self.workspace.let_go(at, &host);
+            }
+        }
         let gone: Vec<usize> = (self.workspace.projects.iter().enumerate())
-            .filter(|(_, project)| project.id.host == host && !projects.contains(&project.id))
+            .filter(|(_, project)| !heard.keeps(&project.key))
             .map(|(at, _)| at)
             .collect();
         for at in gone.into_iter().rev() {
             self.workspace.remove_project(at);
         }
-        for project in projects {
-            if self.workspace.project_index(&project).is_none() {
-                self.workspace.add_project(project);
-            }
+        for listed in projects {
+            let seat = Seat { host, path: listed.path };
+            self.workspace.hold_project(&listed.key, listed.name.into(), seat);
         }
+        self.order_projects(selected.as_ref(), cx);
+    }
+
+    /// Puts the spaces right after the window's projects changed, and orders the window's as
+    /// their spaces do. The project `selected` stays selected; with none, the space shown has its
+    /// own selected.
+    pub(crate) fn order_projects(&mut self, selected: Option<&Key>, cx: &mut Context<Self>) {
         let listed = self.workspace_projects();
         let heard = workspace_service::heard(cx);
         settings::update(cx, |settings| settings.reconcile_spaces(&listed, &heard));
         let settings = settings::get(cx);
-        let place = |id: &WorktreeId| {
+        let place = |key: &Key| {
             (settings.spaces.iter().flat_map(|space| &space.projects))
-                .position(|held| held == id)
+                .position(|held| held == key)
                 .unwrap_or(usize::MAX)
         };
-        (self.workspace.projects).sort_by_cached_key(|project| place(&project.id));
+        (self.workspace.projects).sort_by_cached_key(|project| place(&project.key));
         let shown = settings.shown_project();
-        let selected = selected.as_ref().or(shown);
-        let selected = selected.and_then(|id| self.workspace.project_index(id));
+        let selected = selected.or(shown);
+        let selected = selected.and_then(|key| self.workspace.project_index(key));
         self.workspace.select_project(selected);
         cx.notify();
     }
 
-    /// Follows the worktrees of the project whose main checkout is `project`: its list shown
-    /// once the host answers, and every change after.
-    pub(crate) fn follow_worktrees(&mut self, project: &WorktreeId, cx: &mut Context<Self>) {
+    /// Follows the worktrees of the project whose main checkout is `project`, on its host: its
+    /// list shown once the host answers, and every change after.
+    pub(crate) fn follow_worktrees(&mut self, project: &Seat, cx: &mut Context<Self>) {
         let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
         let Some(client) = workspace.cloned() else {
             return;
         };
         let number = WorktreeRead::number();
-        let id = project.clone();
+        let seat = project.clone();
         let asking = {
             let path = project.path.clone();
             blocking::spawn(cx.background_executor(), move |_| client.follow(&path))
         };
         cx.spawn(async move |this, cx| {
             let read = WorktreeRead::of(number, asking.await);
-            this.update(cx, |this, cx| this.show_worktrees_on(&id, read, cx))
+            this.update(cx, |this, cx| this.show_worktrees_on(&seat, read, cx))
                 .ok();
         })
         .detach();
     }
 
-    /// The main checkouts of the window's projects, in its order.
-    pub(crate) fn workspace_projects(&self) -> Vec<WorktreeId> {
+    /// The window's projects, by key, in its order.
+    pub(crate) fn workspace_projects(&self) -> Vec<Key> {
         (self.workspace.projects.iter())
-            .map(|project| project.id.clone())
+            .map(|project| project.key.clone())
             .collect()
     }
 
-    /// [`Self::show_worktrees_on`] the project at `path` on this machine.
+    /// [`Self::show_worktrees_on`] the project at `path` on this machine, added first as a
+    /// stand-in for one its host lists, unless it's there.
     #[cfg(any(test, feature = "visual-check"))]
     pub fn show_worktrees(&mut self, path: &Path, read: WorktreeRead, cx: &mut Context<Self>) {
-        self.show_worktrees_on(&WorktreeId::here(path), read, cx);
+        let seat = Seat::here(path);
+        if self.workspace.project_at(&seat).is_none() {
+            let selected = self.workspace.active_project();
+            self.workspace.add_stand_in(seat.clone());
+            self.workspace.select_project(selected);
+        }
+        self.show_worktrees_on(&seat, read, cx);
     }
 
-    /// Puts what the host reported for the project whose main checkout is `id` in the sidebar,
-    /// unless the project was removed meanwhile, a listing numbered later is already shown, or
-    /// the sidebar shows what it lists already: a listing the host sends again changes nothing,
-    /// and draws nothing.
-    pub fn show_worktrees_on(&mut self, id: &WorktreeId, read: WorktreeRead, cx: &mut Context<Self>) {
-        let Some(project) = self.workspace.project_index(id) else {
+    /// Puts what the host reported for the project whose main checkout is `seat` in the
+    /// sidebar, unless the host no longer lists the project, a listing numbered later is already
+    /// shown, or the sidebar shows what it lists already: a listing the host sends again changes
+    /// nothing, and draws nothing.
+    pub fn show_worktrees_on(&mut self, seat: &Seat, read: WorktreeRead, cx: &mut Context<Self>) {
+        let Some(project) = self.workspace.project_at(seat) else {
             return;
         };
+        let host = seat.host;
         let held = &mut self.workspace.projects[project];
-        if read.number <= held.read {
+        let Some(part) = held.part_mut(&host) else {
+            return;
+        };
+        if read.number <= part.read {
             return;
         }
-        let first = held.read == 0;
-        held.read = read.number;
-        if !first && shows(held, &read) {
+        let first = part.read == 0;
+        part.read = read.number;
+        if !first && shows(held, host, &read) {
             return;
         }
         match read.worktrees {
             Ok(worktrees) => {
-                self.workspace.projects[project].user = read.user.map(SharedString::from);
-                self.set_worktrees(project, worktrees, cx);
-                let checkouts: Vec<(WorktreeId, WorktreeId)> = (self.workspace.projects.iter())
+                if let Some(part) = held.part_mut(&host) {
+                    part.user = read.user.map(SharedString::from);
+                }
+                self.set_worktrees((project, host), worktrees, cx);
+                let checkouts: Vec<(WorktreeId, Key)> = (self.workspace.projects.iter())
                     .flat_map(|project| {
-                        let main = &project.id;
-                        (project.branches.iter()).map(|unit| (unit.id(), main.clone()))
+                        let key = &project.key;
+                        (project.branches.iter()).map(|unit| (unit.id.clone(), key.clone()))
                     })
                     .collect();
                 crate::history::know_checkouts(checkouts, cx);
-                self.restore_window(cx);
                 self.restore_terminals(cx);
                 self.follow_chats(cx);
             }
-            Err(error) => self.workspace.set_error(project, error),
+            Err(error) => self.workspace.set_error((project, host), error),
         }
         cx.notify();
     }
 }
 
-/// Whether `project` shows what `read` lists already: the same checkouts, each on what it had,
-/// under the same user, and no error; or the same error.
-fn shows(project: &Project, read: &WorktreeRead) -> bool {
+/// Whether `project` shows what `read` lists of its worktrees on `host` already: the same
+/// checkouts, each on what it had, under the same user, and no error; or the same error.
+fn shows(project: &model::Project, host: HostId, read: &WorktreeRead) -> bool {
+    let Some(part) = project.part(&host) else {
+        return false;
+    };
+    let units: Vec<_> = project.branches.iter().filter(|unit| unit.host == host).collect();
     match &read.worktrees {
         Ok(worktrees) => {
-            project.error.is_none()
-                && project.user.as_deref() == read.user.as_deref()
-                && project.branches.len() == worktrees.len()
-                && (worktrees.iter())
-                    .all(|worktree| project.branches.iter().any(|unit| unit.worktree == *worktree))
+            part.error.is_none()
+                && part.user.as_deref() == read.user.as_deref()
+                && units.len() == worktrees.len()
+                && (worktrees.iter()).all(|(id, worktree)| {
+                    units.iter().any(|unit| unit.id == *id && unit.worktree == *worktree)
+                })
         }
-        Err(error) => project.error.as_deref() == Some(error.as_str()),
+        Err(error) => part.error.as_deref() == Some(error.as_str()),
     }
 }
 
@@ -331,10 +367,12 @@ async fn ask(
     let taken = this.update(cx, |this, cx| {
         hosts::heard(cx, &host, Service::Workspace, hosts::Heard::Up);
         workspace_service::told_facts(host, heard.facts, cx);
-        let projects = super::listed_on(host, heard.projects);
-        this.take_projects(host, projects.clone(), cx);
-        for project in &projects {
-            this.follow_worktrees(project, cx);
+        let seats: Vec<Seat> = (heard.projects.iter())
+            .map(|project| Seat { host, path: project.path.clone() })
+            .collect();
+        this.take_projects(host, heard.projects, cx);
+        for seat in &seats {
+            this.follow_worktrees(seat, cx);
         }
     });
     if taken.is_ok() {

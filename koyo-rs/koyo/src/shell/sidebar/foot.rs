@@ -90,8 +90,7 @@ pub fn follow_hosts_in_bar(bar: fn(&App) -> Vec<Menu>, cx: &mut App) {
 
 /// New Project…, which adds one on this machine, while it's the only host; once the pool has
 /// another, one for each host, this machine's first and still called New Project…, then each
-/// member's, greyed while it's offline, saying so, as its section heading does
-/// (`docs/remote.md` 10.5).
+/// member's, greyed while it's offline, saying so (`docs/remote.md` 10.5).
 fn new_projects(cx: &App) -> Vec<NewCommand> {
     (Hosts::global(cx).all())
         .map(|host| {

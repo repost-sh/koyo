@@ -2,7 +2,6 @@
 //! toolbar its pane's header shows.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -21,6 +20,7 @@ use super::find::{ACTUAL_SIZE, FindBar};
 use super::host::Browsers;
 use super::profiles::By;
 use crate::history::How;
+use crate::place::Key;
 use crate::keyboard::{Cause, Intent, Part, Surface};
 
 mod about;
@@ -81,7 +81,7 @@ enum Kind {
     /// (`browser::profile`).
     Page {
         profile: String,
-        project: PathBuf,
+        project: Option<Key>,
         by: By,
     },
     /// The `DevTools` of another pane's page. They open once the page is open, and the
@@ -223,16 +223,6 @@ impl Focusable for BrowserView {
 }
 
 impl BrowserView {
-    /// A page of `project`'s profile, at `url` (empty for the start page).
-    pub fn new(url: String, project: &Path, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let kind = Kind::Page {
-            profile: super::profile(project, By::Person, cx).to_owned(),
-            project: project.to_owned(),
-            by: By::Person,
-        };
-        Self::with_kind(None, url, kind, window, cx)
-    }
-
     /// The `DevTools` of `inspected`'s page, as a pane of their own.
     pub fn inspector(
         inspected: Entity<BrowserView>,

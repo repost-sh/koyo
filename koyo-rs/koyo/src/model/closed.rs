@@ -2,12 +2,10 @@
 //! checkout at its place, among its space's loose pages at theirs, or the pinned page it stays, its
 //! panes split as they were, each holding what it showed (`Content::let_go`).
 
-use std::path::PathBuf;
-
 use gpui_kit::App;
 
 use super::{Spot, Tab, Workspace};
-use crate::place::WorktreeId;
+use crate::place::{Key, WorktreeId};
 
 /// How many closed tabs are kept.
 pub const KEPT: usize = 25;
@@ -15,10 +13,11 @@ pub const KEPT: usize = 25;
 /// Where a closed tab was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClosedFrom {
-    /// A checkout, by its host and folder, which outlive the checkout's place in the list.
+    /// A worktree, by its id, which outlives its place in the list.
     Checkout(WorktreeId),
-    /// The loose pages of the space known by `space`, its page of `project`'s profile.
-    Loose { space: u64, project: PathBuf },
+    /// The loose pages of the space known by `space`, its page of `project`'s profile, or of
+    /// none's.
+    Loose { space: u64, project: Option<Key> },
     /// The pinned pages: its tab stays there with no page, known by the page's pane.
     Pinned,
 }
@@ -54,7 +53,7 @@ impl Workspace {
         while let Some(newest) = self.closed.iter().rposition(|closed| which(&closed.from)) {
             let closed = self.closed.remove(newest);
             let back = match &closed.from {
-                ClosedFrom::Checkout(checkout) => self.unit_at(checkout).map(|(project, branch)| {
+                ClosedFrom::Checkout(checkout) => self.unit_of(checkout).map(|(project, branch)| {
                     let tabs = self.projects[project].branches[branch].tabs().len();
                     Spot::Checkout(project, branch, closed.at.min(tabs))
                 }),

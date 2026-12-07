@@ -6,7 +6,7 @@ use koyo_term_control::Status;
 use super::control::state;
 use super::drive::{act, focused, text, type_line};
 use crate::model::Pane;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::NewTerminal;
 use crate::visual::{Drawn, Result};
 use crate::visual::lane::{Lane, Ran, Step};
@@ -19,7 +19,7 @@ mod worktrees;
 /// The step `id` takes, if it's one of the sidebar's or the terminals'.
 pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
     Some(match id {
-        "RA-E-01" => projects::sections,
+        "RA-E-01" => projects::joined,
         "RA-E-02" => projects::alone,
         "RA-E-03" => projects::added,
         "RA-E-04" => projects::refused,
@@ -79,7 +79,7 @@ fn show_terminal(drawn: &mut Drawn, id: u64) -> Result<()> {
 
 /// A terminal of the checkout `at` at its prompt, shown: the one shown if it's that, else the
 /// first of its others that is, else one opened now, as one still running a command is left to it.
-fn terminal_in(lane: &mut Lane, at: &WorktreeId) -> Result<u64> {
+fn terminal_in(lane: &mut Lane, at: &Seat) -> Result<u64> {
     let shell = lane.drawn.shell.clone();
     let idle = |lane: &Lane, id: u64| {
         lane.drawn.cx.read(|cx| {
@@ -101,7 +101,7 @@ fn terminal_in(lane: &mut Lane, at: &WorktreeId) -> Result<u64> {
 }
 
 /// The other host's project, its main checkout selected, and a terminal of it shown.
-fn terminal_of_project(lane: &mut Lane) -> Result<(WorktreeId, u64)> {
+fn terminal_of_project(lane: &mut Lane) -> Result<(Seat, u64)> {
     let (_, project) = lane.on_project()?;
     let id = terminal_in(lane, &project)?;
     Ok((project, id))

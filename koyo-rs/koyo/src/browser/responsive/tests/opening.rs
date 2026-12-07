@@ -2,7 +2,6 @@
 //! call asks for another, a side it leaves out the default's, and the page opening at it out
 //! of sight, before any pane has drawn it.
 
-use std::path::Path;
 
 use gpui_kit::{AppContext as _, TestAppContext, px, size};
 use koyo_browser_ipc::Viewport;
@@ -102,7 +101,7 @@ fn made_in(
     let make = move |window: &mut gpui_kit::Window, cx: &mut gpui_kit::App| {
         cx.new(|cx| {
             let url = "https://example.com/".to_owned();
-            let mut view = BrowserView::new(url, Path::new("/work/app"), window, cx);
+            let mut view = BrowserView::new(url, Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx);
             view.start_in(mode);
             view
         })
@@ -111,7 +110,7 @@ fn made_in(
         return in_window(size(px(1000.), px(800.)), cx, make);
     }
     let (window, _) = in_window(size(px(1000.), px(800.)), cx, |window, cx| {
-        cx.new(|cx| BrowserView::new(String::new(), Path::new("/work/app"), window, cx))
+        cx.new(|cx| BrowserView::new(String::new(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
     });
     let view = (cx.update_window(window, |_, window, cx| make(window, cx))).unwrap();
     (window, view)

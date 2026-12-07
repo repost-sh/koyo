@@ -199,8 +199,13 @@ repairs it, as it repairs anything else.
 - A main checkout is a worktree like any other, with an id of its own on its host, and is
   never parked.
 - What the window keeps per worktree (its tabs, its drafts, its place in a space) is kept by
-  id. What it keeps today by host and path is carried over once, when the app first runs
-  with this.
+  id. What it kept before by host and path is carried over once, as the app launches: when a
+  kept file still names a project or a worktree by a folder, this Mac's own workspace service
+  is asked for its projects' keys and its worktrees' ids, every entry naming this Mac is named
+  by them, and every entry naming another host is dropped. Each such file is written again in
+  the new form, so it's never carried over twice. Another host can't be asked as the app
+  launches, and only development builds wrote entries naming one: released Koyo wrote this
+  Mac's folders alone.
 
 ### 3.3 A repository Koyo puts on a host
 

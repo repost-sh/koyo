@@ -1,11 +1,18 @@
-//! Where a worktree is: on which host, and in which folder there (`docs/remote.md` 6.1). The same
-//! folder on two hosts is two worktrees, and a project is its main checkout's. A leaf: it imports
-//! no module of the app, so any of them may name a place.
+//! What names a project and a worktree, and where a worktree is (`docs/hosts.md` H10). A project
+//! is named by its key and a worktree by its id, both as their hosts' workspace services give
+//! them, whatever host holds them; what the window keeps of either is kept by them. Where a
+//! worktree is, on which host and in which folder there, is its seat: what runs somewhere goes
+//! by it, which host's service, terminal daemon or agent host to reach, the folder a terminal or
+//! a chat runs in, and git and the files on this machine. A leaf: it imports no module of the
+//! app, so any of them may name a place.
 
 use std::path::{Path, PathBuf};
 
 use koyo_gateway_control::DeviceId;
+pub use koyo_workspace_control::{Key, WorktreeId};
 use serde::{Deserialize, Serialize};
+
+pub mod before;
 
 /// A host: this machine, or another member of the pool by its key. This machine is never named by
 /// its own key, which exists only while remote access is on and is a new one each time it's
@@ -42,19 +49,18 @@ impl From<HostId> for Option<DeviceId> {
     }
 }
 
-/// A worktree, by its host and its folder there. Written as its folder alone on this machine, and
-/// as `{"host", "path"}` on another, so what was written before hosts reads as this machine's.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(from = "Written", into = "Written")]
-pub struct WorktreeId {
+/// Where a worktree is: its host, and its folder there. The same folder on two hosts is two
+/// seats. A worktree is never named by it, only found by it (`WorktreeId`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Seat {
     pub host: HostId,
     pub path: PathBuf,
 }
 
-impl WorktreeId {
-    /// The worktree at `path` on this machine.
+impl Seat {
+    /// The folder `path` on this machine.
     pub fn here(path: impl Into<PathBuf>) -> Self {
-        WorktreeId {
+        Seat {
             host: HostId::This,
             path: path.into(),
         }
@@ -67,59 +73,44 @@ impl WorktreeId {
     }
 }
 
-/// How a [`WorktreeId`] is written.
-#[derive(Serialize, Deserialize)]
-#[serde(untagged)]
-enum Written {
-    Here(PathBuf),
-    On { host: DeviceId, path: PathBuf },
-}
-
-impl From<Written> for WorktreeId {
-    fn from(written: Written) -> Self {
-        match written {
-            Written::Here(path) => WorktreeId::here(path),
-            Written::On { host, path } => WorktreeId {
-                host: HostId::Member(host),
-                path,
-            },
+/// What a test or a visual check, which reach no host's workspace service, name a project and a
+/// worktree by, as a host would: by the seat, so the same one is always named the same.
+#[cfg(any(test, feature = "visual-check"))]
+impl Seat {
+    /// The key of the project whose main checkout this is.
+    pub fn stand_in_key(&self) -> Key {
+        Key::Minted {
+            id: self.stand_in_name(),
         }
     }
-}
 
-impl From<WorktreeId> for Written {
-    fn from(id: WorktreeId) -> Self {
-        match id.host {
-            HostId::This => Written::Here(id.path),
-            HostId::Member(host) => Written::On {
-                host,
-                path: id.path,
-            },
+    /// The id of the worktree here.
+    pub fn stand_in_id(&self) -> WorktreeId {
+        WorktreeId(self.stand_in_name())
+    }
+
+    /// The project whose main checkout this is, as its host would list it.
+    #[cfg(test)]
+    pub fn stand_in_project(&self) -> koyo_workspace_control::Project {
+        koyo_workspace_control::Project {
+            path: self.path.clone(),
+            key: self.stand_in_key(),
+            name: self.stand_in_project_name(),
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    /// What its host would call the project whose main checkout this is: its folder's name.
+    pub fn stand_in_project_name(&self) -> String {
+        self.path.file_name().map_or_else(
+            || self.path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
 
-    #[test]
-    fn a_worktree_here_is_written_as_its_folder_and_one_on_a_member_with_its_host() {
-        let member = DeviceId::from_bytes([7; 32]);
-        let here = WorktreeId::here("/src/app");
-        let there = WorktreeId {
-            host: HostId::Member(member),
-            path: "/src/app".into(),
-        };
-        let written = serde_json::to_value([&here, &there]).unwrap();
-        let expected = serde_json::json!([
-            "/src/app",
-            { "host": member.to_string(), "path": "/src/app" },
-        ]);
-        assert_eq!(written, expected);
-        let read: Vec<WorktreeId> = serde_json::from_value(written).unwrap();
-        assert_eq!(read, [here.clone(), there.clone()]);
-        assert_eq!(here.local(), Some(Path::new("/src/app")));
-        assert_eq!(there.local(), None);
+    fn stand_in_name(&self) -> String {
+        match self.host {
+            HostId::This => self.path.display().to_string(),
+            HostId::Member(member) => format!("{member}:{}", self.path.display()),
+        }
     }
 }

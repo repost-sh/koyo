@@ -6,6 +6,7 @@
 //! app's data folder, written a moment after a change (`kept_file`).
 
 mod address;
+pub mod carry;
 mod icons;
 mod rank;
 #[cfg(test)]
@@ -26,7 +27,7 @@ pub use rank::{Found, Origins, match_words};
 
 use crate::blocking::Blocking;
 use crate::kept_file::{self, KeptFile};
-use crate::place::WorktreeId;
+use crate::place::{Key, WorktreeId};
 use crate::settings;
 
 /// What the file is called, in the app's data folder.
@@ -90,12 +91,12 @@ pub struct Entry {
     pub uses: Vec<Use>,
     /// How many times it was used in all.
     pub count: u32,
-    /// The checkouts it was used in lately, and their projects' main checkouts, each on its
-    /// host, the latest first.
+    /// The worktrees it was used in lately, by their ids, and their projects, by their keys, the
+    /// latest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub worktrees: Vec<WorktreeId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub projects: Vec<WorktreeId>,
+    pub projects: Vec<Key>,
 }
 
 impl Entry {
@@ -120,11 +121,12 @@ pub struct Learned {
     pub at: i64,
 }
 
-/// Where something was done: the checkout, and its project's main checkout.
+/// Where something was done: the worktree, and its project; neither for a page outside any
+/// worktree, a pinned or a loose one, which has its project only when it keeps one's profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
-    pub worktree: WorktreeId,
-    pub project: WorktreeId,
+    pub worktree: Option<WorktreeId>,
+    pub project: Option<Key>,
 }
 
 /// The history, written as its entries and what was learned, and where it's kept.
@@ -134,9 +136,9 @@ pub struct History {
     entries: Vec<Entry>,
     #[serde(default)]
     learned: Vec<Learned>,
-    /// The project each checkout listed belongs to, by its main checkout.
+    /// The project each worktree listed belongs to, by its key.
     #[serde(skip)]
-    projects: HashMap<WorktreeId, WorktreeId>,
+    projects: HashMap<WorktreeId, Key>,
     /// Where it's kept, if the app has a folder to keep it in.
     #[serde(skip)]
     file: KeptFile,
@@ -222,28 +224,25 @@ pub fn retitled(url: &str, title: &str, cx: &mut App) {
     }
 }
 
-/// Tells the history the checkouts listed, each with its project's main checkout, so what's done
-/// in a checkout is known to its project too.
-pub fn know_checkouts(
-    checkouts: impl IntoIterator<Item = (WorktreeId, WorktreeId)>,
-    cx: &mut App,
-) {
+/// Tells the history the worktrees listed, each with its project's key, so what's done in a
+/// worktree is known to its project too.
+pub fn know_checkouts(checkouts: impl IntoIterator<Item = (WorktreeId, Key)>, cx: &mut App) {
     if let Some(history) = cx.try_global::<History>() {
-        let projects: HashMap<WorktreeId, WorktreeId> = checkouts.into_iter().collect();
+        let projects: HashMap<WorktreeId, Key> = checkouts.into_iter().collect();
         if history.projects != projects {
             cx.global_mut::<History>().projects = projects;
         }
     }
 }
 
-/// Where something done in the checkout `worktree` was done.
+/// Where something done in the worktree `worktree` was done.
 pub fn place_of(worktree: &WorktreeId, cx: &App) -> Place {
     let project = cx
         .try_global::<History>()
         .and_then(|history| history.projects.get(worktree));
     Place {
-        worktree: worktree.clone(),
-        project: project.cloned().unwrap_or_else(|| worktree.clone()),
+        worktree: Some(worktree.clone()),
+        project: project.cloned(),
     }
 }
 
@@ -340,8 +339,8 @@ impl History {
         if entry.uses.len() > SAMPLED {
             entry.uses.remove(0);
         }
-        latest_first(&mut entry.worktrees, &place.worktree);
-        latest_first(&mut entry.projects, &place.project);
+        latest_first(&mut entry.worktrees, place.worktree.as_ref());
+        latest_first(&mut entry.projects, place.project.as_ref());
         entry
     }
 
@@ -394,11 +393,11 @@ impl History {
     }
 }
 
-/// Puts `place` first in `list`, keeping at most [`PLACES`].
-fn latest_first(list: &mut Vec<WorktreeId>, place: &WorktreeId) {
-    if place.path.as_os_str().is_empty() {
+/// Puts `place`, if there's one, first in `list`, keeping at most [`PLACES`].
+fn latest_first<T: Clone + PartialEq>(list: &mut Vec<T>, place: Option<&T>) {
+    let Some(place) = place else {
         return;
-    }
+    };
     list.retain(|kept| kept != place);
     list.insert(0, place.clone());
     list.truncate(PLACES);

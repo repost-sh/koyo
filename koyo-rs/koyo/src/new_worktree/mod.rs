@@ -13,7 +13,7 @@ use gpui_kit::{
 use koyo_git::{NewWorktree, Ref};
 
 use crate::modal;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::Shell;
 
 mod create;
@@ -25,7 +25,7 @@ const WIDTH: f32 = 480.;
 const HEIGHT: f32 = 520.;
 
 /// Opens the dialog for a new worktree of the project whose main checkout is `project`.
-pub fn open(shell: WeakEntity<Shell>, project: WorktreeId, window: &mut Window, cx: &mut App) {
+pub fn open(shell: WeakEntity<Shell>, project: Seat, window: &mut Window, cx: &mut App) {
     open_named(shell, project, "", window, cx);
 }
 
@@ -33,7 +33,7 @@ pub fn open(shell: WeakEntity<Shell>, project: WorktreeId, window: &mut Window, 
 /// as the launcher's Worktree kind hands it over (`docs/sidebar.md` 8).
 pub fn open_named(
     shell: WeakEntity<Shell>,
-    project: WorktreeId,
+    project: Seat,
     name: &str,
     window: &mut Window,
     cx: &mut App,
@@ -54,7 +54,7 @@ pub fn open_named(
 pub(crate) struct NewWorktreeDialog {
     shell: WeakEntity<Shell>,
     /// The project's main checkout, on the host whose service makes the worktree.
-    main: WorktreeId,
+    main: Seat,
     project_name: SharedString,
     /// The window the dialog sits over, which hears if creating fails after the dialog was
     /// closed.
@@ -94,7 +94,7 @@ impl NewWorktreeDialog {
 
     fn new(
         shell: WeakEntity<Shell>,
-        project: WorktreeId,
+        project: Seat,
         behind: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<Self>,

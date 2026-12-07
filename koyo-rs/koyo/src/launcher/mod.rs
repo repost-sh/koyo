@@ -266,7 +266,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let here = here::Here::of(self, asked, cx);
-        let host = here.place.worktree.host;
+        let host = here.host;
         if view::open(cx.entity().downgrade(), here, page, window, cx) == Kind::Chat {
             self.reach_chats(&host, cx);
         }

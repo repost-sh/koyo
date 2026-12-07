@@ -15,7 +15,7 @@ use koyo_agent::protocol::model::{Beside, Status, ThreadSummary};
 
 use crate::model::Edge;
 use crate::model::tests::chat;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::settings;
 use crate::shell::Shell;
@@ -253,7 +253,7 @@ fn the_checkouts_tabs_slide_within_their_own_place_never_over_the_pinned_zone(
         shell.workspace.push_tab(chat("A chat"));
         cx.notify();
     });
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     draw(window, cx);
     let zone = drawn(window, "rail-pinned-zone", cx).expect("the zone where a pinned page goes");

@@ -13,7 +13,7 @@ impl ChatComposer {
     /// Takes up its chat's draft, and shows what's in it.
     pub(super) fn bring_back_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let chat = (self.thread_id(cx))
-            .map_or_else(|| DraftOf::NewChat(self.cwd.clone()), DraftOf::Thread);
+            .map_or_else(|| DraftOf::NewChatOf(self.worktree.clone()), DraftOf::Thread);
         let of = (self.host(cx), chat);
         let Some(draft) = drafts::take_up(&of, cx) else {
             return;

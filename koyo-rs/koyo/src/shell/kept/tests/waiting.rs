@@ -1,106 +1,76 @@
-//! What waits in the file for a checkout the window doesn't list yet: for its project's
-//! listing, and for its host's answer, which nothing of a host not heard from goes before.
+//! What the file keeps of a project and its worktrees before their hosts list them: shown as
+//! kept, a worktree its host no longer lists going with its tabs, and a project of a host not
+//! heard from yet keeping its space and its tabs until the host lists its projects without it.
 
 use gpui_kit::TestAppContext;
 
-use super::{Kept, checkout, file, launch, page, selected, tabs_of, titles, written};
-use crate::place::{HostId, WorktreeId};
+use super::{Kept, file, launched, main_with, page, project, worktree, written};
+use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
-use crate::test_support::{open_page, repo, select, shell_with};
+use crate::test_support::{kept_window, open_page, repo, select};
 
 #[gpui_kit::test]
-fn tabs_wait_for_their_checkout_and_go_with_it_or_its_project(cx: &mut TestAppContext) {
+fn a_worktree_its_host_no_longer_lists_goes_with_its_tabs(cx: &mut TestAppContext) {
     let root = repo("kept-window-wait", &[("README.md", "hi\n")]);
-    let later = repo("kept-window-wait-later", &[("README.md", "hi\n")]);
     let gone = root.with_file_name("kept-window-wait-gone");
     let example = page("https://example.com/", "Example");
-    let waiting = checkout(&later, &later, 0, &[page("https://example.net/", "Later")]);
+    let worktrees = vec![
+        worktree(&root, true, 0, std::slice::from_ref(&example)),
+        worktree(&gone, false, 0, &[page("https://example.org/", "Gone")]),
+    ];
     let kept = Kept {
-        projects: vec![selected(&later, &later)],
-        checkouts: vec![
-            checkout(&root, &root, 0, std::slice::from_ref(&example)),
-            checkout(&root, &gone, 0, &[page("https://example.org/", "Gone")]),
-            waiting.clone(),
-        ],
+        projects: vec![project(&root, &gone, worktrees)],
         ..Kept::default()
     };
     let path = file("kept-window-wait-file", &kept);
-    let (window, shell) = shell_with(&[&root], cx);
-    shell.update(cx, |shell, _| {
-        shell.workspace.add_project(WorktreeId::here(&later));
-    });
-    select(&shell, &root, cx);
-    launch(&shell, &path, &[&root], cx);
-    let now = written(&path, cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     assert_eq!(
-        now.checkouts,
-        [checkout(&root, &root, 0, &[example]), waiting.clone()],
-        "a checkout its project lists no more goes; one not listed yet waits"
+        written(&path, cx),
+        main_with(&root, 0, std::slice::from_ref(&example)),
+        "the worktree gone goes, its tabs too, and its project selects its main checkout"
     );
-    assert!(
-        now.projects.contains(&kept.projects[0]),
-        "and so does what its project had selected"
-    );
-
+    select(&shell, &root, cx);
     open_page(window, &shell, Some("https://example.edu/"), cx);
-    let carried = written(&path, cx);
-    assert_eq!(carried.checkouts.last(), Some(&waiting));
-    assert_eq!(carried.checkouts[0].tabs.len(), 2);
-
-    shell.update(cx, |shell, cx| {
-        shell.show_worktrees(&later, read_worktrees(&later), cx);
-    });
-    cx.run_until_parked();
-    assert_eq!(tabs_of(&shell, &later, cx), (titles(&[&["Later"]]), 0));
-    let listed = vec![WorktreeId::here(&root)];
-    shell.update(cx, |shell, cx| shell.take_projects(HostId::This, listed, cx));
-    let left = written(&path, cx);
-    assert_eq!(left.checkouts.len(), 1);
-    assert_eq!(left.checkouts[0].checkout, root);
-    assert_eq!(left.projects.len(), 1);
+    let now = written(&path, cx);
+    assert_eq!(now.projects[0].worktrees[0].tabs.len(), 2);
 }
 
-/// Until this machine's host answers, a project the window doesn't list yet keeps its space,
-/// and its tabs and its selected checkout wait in the file: nothing of a host not heard from goes.
-/// Once the host lists its projects without it, they go.
+/// Until this machine's host answers, a project the window kept keeps its space, its worktrees,
+/// their tabs and the one selected: nothing of a host not heard from goes. Once the host lists
+/// its projects without it, it goes.
 #[gpui_kit::test]
 fn a_host_not_heard_from_yet_keeps_its_projects_space_and_tabs(cx: &mut TestAppContext) {
     let root = repo("kept-unheard", &[("README.md", "hi\n")]);
     let other = repo("kept-unheard-other", &[("README.md", "hi\n")]);
-    let waiting = checkout(&other, &other, 0, &[page("https://example.net/", "Other")]);
+    let tabs = [page("https://example.net/", "Other")];
+    let waiting = project(&other, &other, vec![worktree(&other, true, 0, &tabs)]);
     let kept = Kept {
-        projects: vec![selected(&other, &other)],
-        checkouts: vec![waiting.clone()],
+        projects: vec![waiting.clone()],
         ..Kept::default()
     };
     let path = file("kept-unheard-file", &kept);
     cx.executor().allow_parking();
     cx.update(crate::test_support::init);
-    let (_, shell) = crate::test_support::shell_window(cx);
-    shell.update(cx, |shell, cx| {
-        shell.workspace.add_project(WorktreeId::here(&root));
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
-    });
-    let unheard = WorktreeId::here(&other);
+    let unheard = Seat::here(&other).stand_in_key();
     cx.update(|cx| {
         crate::settings::update(cx, |settings| {
             let space = settings.add_space();
             settings.spaces[space].projects.push(unheard.clone());
         });
     });
-    launch(&shell, &path, &[&root], cx);
+    let (_, shell) = kept_window(&path, cx);
+    shell.update(cx, |shell, cx| shell.show_worktrees(&root, read_worktrees(&root), cx));
     shell.update(cx, Shell::save_projects);
     let now = written(&path, cx);
-    assert!(now.checkouts.contains(&waiting), "its tabs wait");
-    assert!(now.projects.contains(&kept.projects[0]), "and its selected checkout");
+    assert!(now.projects.contains(&waiting), "it waits, with its worktree, tabs and selection");
     let space_of = |cx: &mut TestAppContext| cx.read(|cx| crate::settings::get(cx).space_of(&unheard));
     assert_eq!(space_of(cx), Some(1), "it keeps its space");
 
-    let listed = vec![WorktreeId::here(&root)];
+    let listed = vec![Seat::here(&root).stand_in_project()];
     shell.update(cx, |shell, cx| shell.take_projects(HostId::This, listed, cx));
     let heard = written(&path, cx);
-    assert!(!heard.checkouts.contains(&waiting), "heard without it, its tabs go");
-    assert!(!heard.projects.contains(&kept.projects[0]));
+    assert!(!heard.projects.contains(&waiting), "heard without it, it goes");
+    assert_eq!(heard.projects.len(), 1);
     assert_eq!(space_of(cx), None, "and it leaves its space");
 }

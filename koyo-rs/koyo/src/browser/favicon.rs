@@ -75,7 +75,6 @@ impl BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
 
     use gpui_kit::{AppContext as _, TestAppContext, px, size};
     use koyo_browser_ipc::PageState;
@@ -87,7 +86,7 @@ mod tests {
     fn a_page_shows_the_icon_it_names_once_fetched_until_it_names_none(cx: &mut TestAppContext) {
         cx.update(crate::test_support::init);
         let (_, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-            cx.new(|cx| BrowserView::new(String::new(), Path::new("/work/app"), window, cx))
+            cx.new(|cx| BrowserView::new(String::new(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
         });
         let naming = |favicon: &str| PageState {
             url: "https://example.com/".into(),
@@ -127,7 +126,7 @@ mod tests {
         let kept = Arc::new(Image::from_bytes(ImageFormat::Png, vec![7]));
         let (_, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
             let url = "https://example.com/start".to_owned();
-            cx.new(|cx| BrowserView::new(url, Path::new("/work/app"), window, cx))
+            cx.new(|cx| BrowserView::new(url, Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
         });
         let shows = |cx: &mut TestAppContext| {
             view.read_with(cx, |view, cx| view.favicon(cx).map(|icon| icon.bytes.clone()))

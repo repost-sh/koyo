@@ -6,14 +6,14 @@ use gpui_kit::SharedString;
 use koyo_term_control::CliChat;
 
 use super::{BranchUnit, CliChatPane, Content, Pane, Tab, Workspace};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 
 impl Workspace {
     /// Adds a tab for terminal `id` on the checkout `worktree`, shown when `select`: its
     /// pane, unless no such checkout is listed.
     pub fn add_terminal_tab(
         &mut self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         id: u64,
         title: SharedString,
         select: bool,
@@ -29,7 +29,7 @@ impl Workspace {
     /// no such checkout is listed.
     pub(super) fn add_pane_tab(
         &mut self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         pane: Pane,
         select: bool,
     ) -> Option<u64> {
@@ -62,7 +62,7 @@ impl Workspace {
     }
 
     /// The chats that run in their provider's own CLI in the panes of the checkout `worktree`.
-    pub fn cli_chats_on(&self, worktree: &WorktreeId) -> impl Iterator<Item = &CliChatPane> {
+    pub fn cli_chats_on(&self, worktree: &Seat) -> impl Iterator<Item = &CliChatPane> {
         let unit = (self.unit_at(worktree))
             .map(|(project, branch)| &self.projects[project].branches[branch]);
         (unit.into_iter())
@@ -139,21 +139,12 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use koyo_git::{Head, Worktree};
-
     use crate::model::{Content, Edge, Pane, PaneKind, Tab, Workspace};
-    use crate::place::WorktreeId;
+    use crate::place::Seat;
 
     /// One project with its main checkout, which has one chat tab, shown.
     fn workspace() -> Workspace {
-        let mut workspace = Workspace::new([WorktreeId::here("/src/app")]);
-        let main = Worktree {
-            path: "/src/app".into(),
-            head: Head::Branch("main".into()),
-            is_main: true,
-        };
-        workspace.set_worktrees(0, vec![main], &[]);
-        workspace.select_worktree(0, "/src/app".as_ref());
+        let mut workspace = crate::model::tests::workspace(&[]);
         workspace.new_tab(PaneKind::Chat);
         workspace
     }
@@ -161,7 +152,7 @@ mod tests {
     #[test]
     fn a_terminal_split_beside_a_chat_is_listed_renamed_and_closed_alone() {
         let mut workspace = workspace();
-        workspace.add_terminal_tab(&WorktreeId::here("/src/app"), 7, "zsh".into(), false);
+        workspace.add_terminal_tab(&Seat::here("/src/app"), 7, "zsh".into(), false);
         let unit = workspace.branch_mut().unwrap();
         let chat = unit.tabs()[0].panes()[0].id;
         assert!(
@@ -193,9 +184,9 @@ mod tests {
     #[test]
     fn a_terminal_tab_goes_to_its_own_checkout_and_shows_when_asked() {
         let mut workspace = workspace();
-        workspace.add_terminal_tab(&WorktreeId::here("/elsewhere"), 1, "zsh".into(), true);
+        workspace.add_terminal_tab(&Seat::here("/elsewhere"), 1, "zsh".into(), true);
         assert_eq!(workspace.terminal_tabs().count(), 0, "no such checkout");
-        workspace.add_terminal_tab(&WorktreeId::here("/src/app"), 2, "zsh".into(), true);
+        workspace.add_terminal_tab(&Seat::here("/src/app"), 2, "zsh".into(), true);
         let unit = workspace.branch().unwrap();
         assert_eq!(unit.shown(), Some(1));
         assert_eq!(unit.tabs()[1].panes()[0].terminal(), Some(2));

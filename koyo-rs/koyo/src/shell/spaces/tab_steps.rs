@@ -59,7 +59,7 @@ impl Shell {
     /// they're listed: none while it's folded, and a collapsed branch's passed over.
     fn project_tabs(&self, project: usize, cx: &App) -> Vec<Row> {
         let held = &self.workspace.projects[project];
-        if settings::get(cx).is_folded(&held.id) {
+        if settings::get(cx).is_folded(&held.key) {
             return Vec::new();
         }
         (held.branches.iter().enumerate())

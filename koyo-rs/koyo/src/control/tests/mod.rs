@@ -40,6 +40,7 @@ use koyo_app_control::{ClientInfo, Command, ControlError, Hello, PROTOCOL_VERSIO
 use serde_json::Value;
 
 use super::{Answer, ApprovedClient, Caller, Control, Request, Timeouts, Welcome, handle};
+use crate::place::Seat;
 use crate::settings::BranchPrefix;
 use crate::shell::Shell;
 use crate::test_support::{scratch, shell_with};
@@ -61,13 +62,19 @@ pub(crate) struct Rig {
     worktrees: PathBuf,
 }
 
-/// The shell over `roots` under app control, without its socket: the prompts' times
+/// The shell over `roots`, as this machine's service lists them, under app control, without its
+/// socket: the prompts' times
 /// shortened, new worktrees named without a prefix in a scratch folder of `name`'s.
 pub(crate) fn controlled(name: &str, roots: &[&Path], cx: &mut TestAppContext) -> Rig {
     let requests = cx.update(super::start_for_test);
     let worktrees = scratch(&format!("{name}-worktrees"));
-    let (window, shell) = shell_with(roots, cx);
+    let (window, shell) = shell_with(&[], cx);
     crate::workspace_service::stand_in::serve_here(name, roots, &worktrees, cx);
+    crate::workspace_service::stand_in::listed_by_service(&shell, cx);
+    shell.update(cx, |shell, _| {
+        let last = roots.last().and_then(|root| shell.workspace.project_at(&Seat::here(*root)));
+        shell.workspace.select_project(last);
+    });
     cx.update(|cx| {
         Control::get_mut(cx).timeouts = Timeouts {
             approval: APPROVAL,

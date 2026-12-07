@@ -10,7 +10,7 @@ use koyo_app_control::ops::app::{
 };
 use serde_json::Value;
 
-use super::{Exec, main_shell, output, try_update_shell, update_shell};
+use super::{Exec, info, main_shell, output, try_update_shell, update_shell};
 use crate::model::SettingsTab;
 use crate::navigation::SettingsPage as Page;
 use crate::right_panel::View;
@@ -55,9 +55,7 @@ pub(crate) fn status(cx: &mut App) -> AppStatusOutput {
             right_panel: right_panel(shell),
             bottom_panel_open: shell.bottom_panel_open(),
             selected: Selected {
-                project: workspace
-                    .project()
-                    .map(|project| project.id.path.display().to_string()),
+                project: workspace.project().map(info::project_path),
                 worktree: (workspace.branch()).map(|unit| unit.worktree.path.display().to_string()),
                 pane: shell.focused_pane(window, cx),
             },

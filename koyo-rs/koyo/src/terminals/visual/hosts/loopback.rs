@@ -117,13 +117,18 @@ pub(crate) fn stop_daemons(data: &Path, said: &mut Vec<String>) {
         }
         Err(error) => said.push(format!("no terminal daemon of {}: {error}", data.display())),
     }
-    if let Err(error) = workspace(data).and_then(|own| own.stop().map_err(|error| error.to_string())) {
-        said.push(format!("couldn't stop the workspace service of {}: {error}", data.display()));
-    }
+    stop_workspace(data, said);
     let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     let dir = koyo_agent::client::host_dir(data);
     if let Err(error) = koyo_agent::client::stop_host(&dir, &hello) {
         said.push(format!("couldn't stop the agent host of {}: {error}", data.display()));
+    }
+}
+
+/// Stops the data folder `data`'s workspace service, saying in `said` if it couldn't be.
+pub(crate) fn stop_workspace(data: &Path, said: &mut Vec<String>) {
+    if let Err(error) = workspace(data).and_then(|own| own.stop().map_err(|error| error.to_string())) {
+        said.push(format!("couldn't stop the workspace service of {}: {error}", data.display()));
     }
 }
 

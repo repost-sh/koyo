@@ -1,19 +1,21 @@
 //! The window kept for the next one: the file, what it holds as tabs open, split, move and
-//! close, what waits for a checkout not listed yet, and the browser tabs an earlier build kept.
-//! `back.rs` has the window coming back.
+//! close, and what waits for a checkout not listed yet. `back.rs` has the window coming back.
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
 
-use super::{Kept, KeptCheckout, KeptPane, KeptProject, KeptTree, SAVE_DELAY};
+use koyo_workspace_control::Head;
+
+use super::{Kept, KeptHost, KeptPane, KeptProject, KeptTree, KeptWorktree, SAVE_DELAY};
 use crate::blocking::in_test;
 use crate::model::{Edge, PaneKind, SplitAxis};
-use crate::place::{HostId, WorktreeId};
-use crate::projects::read_worktrees;
+use crate::place::{HostId, Key, Seat};
 use crate::shell::Shell;
-use crate::test_support::{draw, iphone, open_page, repo, scratch, select, shell_with};
+use crate::test_support::{
+    draw, init, iphone, kept_window, list_here, open_page, repo, scratch, select,
+};
 
 mod back;
 mod collapsed;
@@ -25,7 +27,7 @@ mod waiting;
 
 /// What the window's file at `path` holds, as a launch reads it.
 pub(super) fn read_file(path: &Path) -> Kept {
-    in_test(|may| super::read_file(path, may))
+    in_test(|may| crate::kept_file::read(path, may)).unwrap_or_default()
 }
 
 fn page(url: &str, title: &str) -> KeptTree {
@@ -46,31 +48,41 @@ fn split(axis: SplitAxis, ratio: f32, first: KeptTree, second: KeptTree) -> Kept
     }
 }
 
-fn checkout(project: &Path, checkout: &Path, shown: usize, tabs: &[KeptTree]) -> KeptCheckout {
-    KeptCheckout {
+/// The worktree at `path` on this machine, on `main`, by the id a stand-in gives it, with
+/// `tabs`, the one at `shown` shown; its project's main checkout when `main`.
+fn worktree(path: &Path, main: bool, shown: usize, tabs: &[KeptTree]) -> KeptWorktree {
+    KeptWorktree {
+        id: Seat::here(path).stand_in_id(),
         host: HostId::This,
-        project: project.to_owned(),
-        checkout: checkout.to_owned(),
+        path: path.to_owned(),
+        head: Head::Branch("main".into()),
+        main,
         shown,
         collapsed: false,
         tabs: tabs.to_vec(),
     }
 }
 
-/// The checkout at `checkout` selected in the project at `project`, both on this machine.
-fn selected(project: &Path, checkout: &Path) -> KeptProject {
+/// The project whose main checkout on this machine is `root`, as a stand-in names it, the
+/// worktree at `selected` selected, with `worktrees`.
+fn project(root: &Path, selected: &Path, worktrees: Vec<KeptWorktree>) -> KeptProject {
+    let seat = Seat::here(root);
     KeptProject {
-        host: HostId::This,
-        project: project.to_owned(),
-        checkout: checkout.to_owned(),
+        key: seat.stand_in_key(),
+        name: seat.stand_in_project_name(),
+        hosts: vec![KeptHost {
+            host: HostId::This,
+            path: root.to_owned(),
+        }],
+        selected: Some(Seat::here(selected).stand_in_id()),
+        worktrees,
     }
 }
 
 /// The main checkout at `root`, selected in its project, with `tabs`, the one at `shown` shown.
 fn main_with(root: &Path, shown: usize, tabs: &[KeptTree]) -> Kept {
     Kept {
-        projects: vec![selected(root, root)],
-        checkouts: vec![checkout(root, root, shown, tabs)],
+        projects: vec![project(root, root, vec![worktree(root, true, shown, tabs)])],
         ..Kept::default()
     }
 }
@@ -91,20 +103,34 @@ fn file(name: &str, kept: &Kept) -> PathBuf {
     path
 }
 
-/// The shell keeps its window at `path`, read as at launch, and git lists `roots`' worktrees
-/// again, as it does once the app has started.
-fn launch(shell: &Entity<Shell>, path: &Path, roots: &[&Path], cx: &mut TestAppContext) {
+/// The app launched with its window kept at `path`: the window opened as that file has it,
+/// then `roots` listed as this machine's host lists them and git their worktrees, as they are
+/// once the app has started. The window and its shell.
+fn launched(
+    path: &Path,
+    roots: &[&Path],
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<Shell>) {
+    cx.executor().allow_parking();
+    cx.update(init);
+    opened(path, roots, cx)
+}
+
+/// [`launched`] once the app runs: a window opened again, as the Dock opens one.
+fn opened(
+    path: &Path,
+    roots: &[&Path],
+    cx: &mut TestAppContext,
+) -> (AnyWindowHandle, Entity<Shell>) {
+    let (window, shell) = kept_window(path, cx);
+    list_here(&shell, roots, cx);
     shell.update(cx, |shell, cx| {
-        shell.keep_window_at(path);
-        for root in roots {
-            shell.show_worktrees(root, read_worktrees(root), cx);
-        }
-        shell.restore_window(cx);
         shell.restore_terminals(cx);
         shell.follow_chats(cx);
         cx.notify();
     });
     cx.run_until_parked();
+    (window, shell)
 }
 
 /// What the file holds once the write coming is done.
@@ -126,7 +152,7 @@ fn at(shell: &Entity<Shell>, pane: u64, cx: &TestAppContext) -> (usize, usize, u
 fn tabs_of(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<Vec<String>>, usize) {
     cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
-        let checkout = WorktreeId::here(root);
+        let checkout = Seat::here(root);
         let (project, branch) = workspace.unit_at(&checkout).expect("the checkout is listed");
         let unit = &workspace.projects[project].branches[branch];
         let titles = |tab: &crate::model::Tab| {
@@ -179,32 +205,28 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
         title: "Plan".into(),
         provider: None,
     });
-    let kept = Kept {
-        projects: vec![
-            KeptProject {
-                host: HostId::This,
-                project: app.to_owned(),
-                checkout: feature.to_owned(),
-            },
-            KeptProject {
-                host: there,
-                project: app.to_owned(),
-                checkout: app.to_owned(),
-            },
-        ],
-        checkouts: vec![
-            checkout(
+    let theirs = KeptWorktree {
+        id: crate::place::WorktreeId("w-there".into()),
+        host: there,
+        head: Head::Detached("0123456".into()),
+        ..worktree(app, true, 0, &[KeptTree::Pane(KeptPane::NewChat)])
+    };
+    let mut held = project(
+        app,
+        feature,
+        vec![
+            worktree(
                 app,
-                app,
+                true,
                 1,
                 &[
                     page("https://example.com/", "Example"),
                     split(SplitAxis::Row, 0.3, terminal, chat),
                 ],
             ),
-            checkout(
-                app,
+            worktree(
                 feature,
+                false,
                 0,
                 &[
                     KeptTree::Pane(KeptPane::NewChat),
@@ -214,36 +236,55 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
                     KeptTree::Pane(KeptPane::Changes),
                 ],
             ),
-            KeptCheckout {
-                host: there,
-                ..checkout(app, app, 0, &[KeptTree::Pane(KeptPane::NewChat)])
-            },
+            theirs,
         ],
+    );
+    held.key = Key::Remote {
+        remote: "github.com/owner/app".into(),
+    };
+    held.hosts.push(KeptHost {
+        host: there,
+        path: app.to_owned(),
+    });
+    let kept = Kept {
+        projects: vec![held],
         ..Kept::default()
     };
     let path = file("kept-window-file", &kept);
     assert_eq!(read_file(&path), kept);
     let json: serde_json::Value = in_test(|may| crate::kept_file::read(&path, may)).unwrap();
-    assert_eq!(json["projects"][0]["checkout"], "/src/app-feature");
-    assert!(json["projects"][0].get("host").is_none(), "this machine's names no host");
+    let project = &json["projects"][0];
+    assert_eq!(project["key"], serde_json::json!({"kind": "remote", "remote": "github.com/owner/app"}));
+    assert_eq!(project["name"], "app");
+    assert_eq!(project["selected"], "/src/app-feature");
+    assert!(project["hosts"][0].get("host").is_none(), "this machine's names no host");
     let member = serde_json::Value::from(member.to_string());
-    assert_eq!(json["projects"][1]["host"], member);
-    assert_eq!(json["checkouts"][2]["host"], member, "another's names its host");
-    let tabs = &json["checkouts"][0]["tabs"];
+    assert_eq!(project["hosts"][1]["host"], member);
+    let worktrees = &project["worktrees"];
+    assert_eq!(worktrees[0]["id"], "/src/app");
+    assert_eq!(worktrees[0]["main"], true);
+    assert!(worktrees[1].get("main").is_none(), "left out for one that isn't");
+    assert_eq!(worktrees[2]["host"], member, "another's names its host");
+    assert_eq!(worktrees[2]["path"], "/src/app", "with its folder there");
+    let tabs = &worktrees[0]["tabs"];
     assert_eq!(tabs[0]["kind"], "page");
     assert_eq!(tabs[0]["url"], "https://example.com/");
     assert_eq!(tabs[1]["axis"], "row");
     assert_eq!(tabs[1]["first"]["handle"], "term_01");
     assert_eq!(tabs[1]["second"]["thread"], "0001");
-    assert_eq!(json["checkouts"][1]["tabs"][0]["kind"], "newChat");
+    assert_eq!(worktrees[1]["tabs"][0]["kind"], "newChat");
 
-    let later =
-        r#"{"checkouts":[{"project":"/a","checkout":"/a","tabs":[{"kind":"canvas","board":7}]}]}"#;
-    std::fs::write(&path, later).unwrap();
+    let later = serde_json::json!({"projects": [{
+        "key": {"kind": "minted", "id": "k"}, "name": "a", "hosts": [{"path": "/a"}],
+        "worktrees": [{"id": "w", "path": "/a", "head": {"branch": "main"},
+            "tabs": [{"kind": "canvas", "board": 7}]}],
+    }]});
+    std::fs::write(&path, later.to_string()).unwrap();
     let read = read_file(&path);
-    assert_eq!(read.checkouts[0].tabs, [KeptTree::Pane(KeptPane::Unknown)]);
-    assert_eq!(read.checkouts[0].shown, 0);
-    assert_eq!(read.checkouts[0].host, HostId::This, "one naming no host is this machine's");
+    let worktree = &read.projects[0].worktrees[0];
+    assert_eq!(worktree.tabs, [KeptTree::Pane(KeptPane::Unknown)]);
+    assert_eq!(worktree.shown, 0);
+    assert_eq!(worktree.host, HostId::This, "one naming no host is this machine's");
 
     std::fs::write(&path, "{ not json").unwrap();
     assert_eq!(read_file(&path), Kept::default());
@@ -257,8 +298,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
 fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut TestAppContext) {
     let root = repo("kept-window-follow", &[("README.md", "hi\n")]);
     let path = file("kept-window-follow-file", &Kept::default());
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
 
     let example = open_page(window, &shell, Some("https://example.com/"), cx);
@@ -300,54 +340,15 @@ fn the_file_follows_the_window_as_tabs_open_split_resize_and_close(cx: &mut Test
     let alone = main_with(&root, 0, &[KeptTree::Pane(KeptPane::NewChat)]);
     assert_eq!(written(&path, cx), alone);
     shell.update(cx, |shell, cx| shell.close_tab_now((0, 0, 0), cx));
-    let none = written(&path, cx);
-    assert!(none.checkouts.is_empty(), "closed, it's gone");
-    assert_eq!(none.projects.len(), 1, "its project's checkout still noted");
+    assert_eq!(written(&path, cx), main_with(&root, 0, &[]), "closed, it's gone, the worktree kept");
     draw(window, cx);
-}
-
-#[gpui_kit::test]
-fn the_browser_tabs_an_earlier_build_kept_come_back_the_first_time(cx: &mut TestAppContext) {
-    let root = repo("kept-window-before", &[("README.md", "hi\n")]);
-    let path = scratch("kept-window-before-file").join("window.json");
-    let before = path.with_file_name("browser-tabs.json");
-    let tabs = serde_json::json!({ "checkouts": [{
-        "project": root, "checkout": root,
-        "tabs": [
-            { "url": "https://example.com/", "title": "Example" },
-            { "url": "http://localhost:3000/" },
-        ],
-    }] });
-    std::fs::write(&before, tabs.to_string()).unwrap();
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
-    assert_eq!(
-        tabs_of(&shell, &root, cx),
-        (titles(&[&["Example"], &["localhost:3000"]]), 0),
-        "each a tab of its own, as they came back then"
-    );
-    select(&shell, &root, cx);
-    open_page(window, &shell, Some("https://example.org/"), cx);
-    let now = written(&path, cx);
-    assert_eq!(now.checkouts[0].tabs.len(), 3);
-    assert!(before.exists());
-    shell.update(cx, |shell, cx| {
-        shell.keep_window_at(&path);
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
-    });
-    assert_eq!(
-        read_file(&path),
-        now,
-        "read from its own file, not the old one"
-    );
 }
 
 #[gpui_kit::test]
 fn a_device_s_tab_is_kept_by_its_device_and_the_picker_s_isnt(cx: &mut TestAppContext) {
     let root = repo("kept-window-device", &[("README.md", "hi\n")]);
     let path = file("kept-window-device-file", &Kept::default());
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| {
         shell.device_pane(Some(iphone("UDID-K")), true, cx);
@@ -375,8 +376,7 @@ fn a_device_s_tab_brought_back_starts_nothing_until_asked(cx: &mut TestAppContex
         phone: false,
     });
     let path = file("kept-window-device-back-file", &main_with(&root, 0, &[device]));
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     assert_eq!(tabs_of(&shell, &root, cx), (titles(&[&["iPhone 17 Pro"]]), 0));
     let view = cx.read(|cx| shell.read(cx).shown_device_view(cx)).expect("the device's tab");
@@ -406,7 +406,7 @@ fn the_pages_a_window_brings_back_are_each_checkouts_each_spaces_and_the_pinned_
         tabs: vec![super::loose::KeptLoose {
             url: "https://c.example/".into(),
             title: "C".into(),
-            project: root.to_owned(),
+            project: Some(Seat::here(root).stand_in_key()),
             session: koyo_browser_ipc::Session::default(),
             shown_in: Vec::new(),
         }],

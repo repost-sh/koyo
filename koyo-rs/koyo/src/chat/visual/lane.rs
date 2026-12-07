@@ -11,7 +11,7 @@ use koyo_agent::protocol::model::{Item, ItemBody};
 use crate::chat::Connection;
 use crate::chat::view::ChatView;
 use crate::model::PaneKind;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::NewChat;
 use crate::visual::lane::{Lane, Ran, Step};
 use crate::visual::{Drawn, Result};
@@ -45,7 +45,7 @@ fn shown_chat(drawn: &Drawn) -> Option<Entity<ChatView>> {
 }
 
 /// The chat panes of the checkout `at`, by their ids.
-fn chats_in(drawn: &Drawn, at: &WorktreeId) -> Vec<u64> {
+fn chats_in(drawn: &Drawn, at: &Seat) -> Vec<u64> {
     drawn.panes_in(at, |pane| (pane.kind() == PaneKind::Chat).then_some(pane.id))
 }
 
@@ -69,7 +69,7 @@ fn new_chat(lane: &mut Lane) -> Result<Entity<ChatView>> {
 
 /// The other host's project, its main checkout selected, and a chat of it shown: the one shown
 /// if it's there, else its first, else a new one.
-fn chat_of_project(lane: &mut Lane) -> Result<(WorktreeId, Entity<ChatView>)> {
+fn chat_of_project(lane: &mut Lane) -> Result<(Seat, Entity<ChatView>)> {
     let (_, project) = lane.on_project()?;
     let theirs = chats_in(&lane.drawn, &project);
     let shown = shown_chat(&lane.drawn);

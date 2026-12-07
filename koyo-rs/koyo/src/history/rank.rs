@@ -70,11 +70,16 @@ pub(crate) fn faded(learned: &Learned, now: i64) -> f32 {
     learned.uses * LEARNED_FADE.powi(days)
 }
 
+/// Whether `kept` holds `place`, if there's one.
+fn used_in<T: PartialEq>(kept: &[T], place: Option<&T>) -> bool {
+    place.is_some_and(|place| kept.contains(place))
+}
+
 /// How much more `entry` ranks for being used in `place`.
 fn nearness(entry: &Entry, place: &Place) -> f64 {
-    if entry.worktrees.contains(&place.worktree) {
+    if used_in(&entry.worktrees, place.worktree.as_ref()) {
         SAME_WORKTREE
-    } else if entry.projects.contains(&place.project) {
+    } else if used_in(&entry.projects, place.project.as_ref()) {
         SAME_PROJECT
     } else {
         1.

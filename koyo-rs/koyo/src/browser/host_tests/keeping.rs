@@ -3,7 +3,7 @@
 //! picked again among it, takes the app's window, which no test here has: the host's
 //! `tests/embedded`.)
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use futures::FutureExt as _;
@@ -34,7 +34,7 @@ fn unseen<'a>(
     };
     assert!(wait_until(cx, running), "the engine never started");
     let view = cx.update(|window, cx| {
-        cx.new(|cx| BrowserView::new(DRIVEN.into(), Path::new("/work/browser-test"), window, cx))
+        cx.new(|cx| BrowserView::new(DRIVEN.into(), Some(&crate::place::Seat::here("/work/browser-test").stand_in_key()), window, cx))
     });
     view.update(cx, BrowserView::open_out_of_sight);
     wait_for_title(cx, &view, "ready");

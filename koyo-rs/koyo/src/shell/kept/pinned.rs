@@ -4,9 +4,9 @@
 //! beside the window's, so a window file that can't be read never takes them with it.
 //!
 //! It's read by hand rather than by a shape: a field this build doesn't know is carried through
-//! to the next write, a field left out has its default, an entry it can't read as a page stays in
-//! the file as it was, and whatever version wrote it, it's read. A file that isn't this at all is
-//! set aside rather than written over.
+//! to the next write, a field left out or of another type than this build writes has its
+//! default, an entry it can't read as a page stays in the file as it was, and whatever version
+//! wrote it, it's read. A file that isn't this at all is set aside rather than written over.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,7 @@ use crate::browser;
 use crate::browser::profiles::By;
 use crate::kept_file::{self, KeptFile};
 use crate::model::{Pinned, Tab};
+use crate::place::Key;
 use crate::shell::Shell;
 
 /// What the file is called, in the app's data folder.
@@ -38,8 +39,8 @@ pub struct KeptPinned {
     /// The address it's pinned at, where it goes back once closed; the one it showed, in a file
     /// that doesn't say.
     pub pinned_url: String,
-    /// The project whose profile its page keeps, by its main checkout.
-    pub project: PathBuf,
+    /// The project whose profile its page keeps, by its key; none for no project's.
+    pub project: Option<Key>,
     /// Whatever else its entry held, written back as it was.
     pub more: Map<String, Value>,
 }
@@ -71,7 +72,8 @@ impl KeptPinned {
             Some(Value::String(text)) => text,
             _ => String::new(),
         };
-        let (title, project) = (text("title"), text("project"));
+        let title = text("title");
+        let project = (more.remove("project")).and_then(|key| serde_json::from_value(key).ok());
         let pinned_url = match more.remove("pinnedUrl") {
             Some(Value::String(pinned)) => pinned,
             _ => url.clone(),
@@ -80,7 +82,7 @@ impl KeptPinned {
             url,
             title,
             pinned_url,
-            project: project.into(),
+            project,
             more,
         })
     }
@@ -90,7 +92,9 @@ impl KeptPinned {
         entry.insert("url".into(), json!(self.url));
         entry.insert("title".into(), json!(self.title));
         entry.insert("pinnedUrl".into(), json!(self.pinned_url));
-        entry.insert("project".into(), json!(self.project));
+        if let Some(project) = &self.project {
+            entry.insert("project".into(), json!(project));
+        }
         Value::Object(entry)
     }
 }

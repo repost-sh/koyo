@@ -22,7 +22,6 @@ impl BrowserView {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
     use std::time::Duration;
 
     use gpui_kit::{AppContext as _, Hsla, TestAppContext, px, rgb, size};
@@ -75,7 +74,7 @@ mod tests {
         cx.update(crate::test_support::init);
         let host = FakeHost::serve("canvas-asked-once", cx);
         let (window, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-            cx.new(|cx| BrowserView::new("https://a.example/".into(), Path::new("/work/app"), window, cx))
+            cx.new(|cx| BrowserView::new("https://a.example/".into(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
         });
         draw(window, cx);
         assert!(view.read_with(cx, |view, _| view.drawn()), "the page is drawn");

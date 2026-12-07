@@ -15,7 +15,7 @@ use super::stand_in::{Reply, StandIn, told, until};
 use super::{chats_of, snapshot, summary, tabs, tell};
 use crate::chat::chosen::Settings;
 use crate::model::PaneKind;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::test_support::{draw, repo, select, shell_with};
 
 #[gpui_kit::test]
@@ -78,7 +78,7 @@ fn a_tab_closed_then_opened_again_is_not_undone_by_word_of_its_closing(cx: &mut 
     shell.update(cx, |shell, cx| {
         shell.workspace.close_chat_panes(HostId::This, &id);
         shell.chat_tabs.retain(&shell.workspace, cx);
-        shell.add_chat(&WorktreeId::here(&root), id.clone(), "claude", true, cx);
+        shell.add_chat(&Seat::here(&root), id.clone(), "claude", true, cx);
         shell.chat_tabs.retain(&shell.workspace, cx);
     });
     let says_closed = |cx: &mut TestAppContext| {

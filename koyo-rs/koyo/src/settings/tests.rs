@@ -181,10 +181,14 @@ fn a_file_with_retired_keys_reads_without_them() {
     let old = r#"{
         "layout": "Arc",
         "tabs": "Sidebar",
-        "project_looks": {
-            "/src/app": { "name": "App", "icon": "/app.png", "collapsed": ["/src/app"], "folded": true }
-        },
-        "project_scripts": { "/src/app": [{ "name": "Dev", "command": "npm run dev" }] },
+        "project_looks": [{
+            "project": { "kind": "minted", "id": "/src/app" },
+            "name": "App", "icon": "/app.png", "collapsed": ["/src/app"], "folded": true
+        }],
+        "project_scripts": [{
+            "project": { "kind": "minted", "id": "/src/app" },
+            "scripts": [{ "name": "Dev", "command": "npm run dev" }]
+        }],
         "projects": ["/src/app"],
         "worktrees_dir": "/work",
         "files_width": 280,
@@ -205,8 +209,9 @@ fn a_file_with_retired_keys_reads_without_them() {
     let mut value = serde_json::from_str(old).unwrap();
     migrate(&mut value);
     assert!(value.get("layout").is_none(), "one layout now");
-    let look = serde_json::json!([{ "project": "/src/app", "folded": true }]);
-    assert_eq!(value["project_looks"], look, "a list, with no name, picture or collapsed tabs");
+    let key = serde_json::json!({ "kind": "minted", "id": "/src/app" });
+    let look = serde_json::json!([{ "project": key, "folded": true }]);
+    assert_eq!(value["project_looks"], look, "with no name, picture or collapsed tabs");
     assert!(value.get("files_width").is_none());
     assert!(value.get("native_pages").is_none());
     assert!(value.get("projects").is_none(), "the host's, carried into its store at launch");
@@ -214,8 +219,8 @@ fn a_file_with_retired_keys_reads_without_them() {
     assert_eq!(value["key_repeat"], serde_json::json!({ "delay_ms": 200 }));
     let settings = read(&path).unwrap();
     assert_eq!(settings.tabs, Tabs::Sidebar);
-    let app = crate::place::WorktreeId::here("/src/app");
-    assert!(settings.is_folded(&app), "this machine's project, by its path");
+    let app = crate::place::Seat::here("/src/app").stand_in_key();
+    assert!(settings.is_folded(&app), "by its project's key");
     assert_eq!(settings.project_scripts.of(&app)[0].command, "npm run dev");
     let repeat = KeyRepeat {
         delay_ms: 200,

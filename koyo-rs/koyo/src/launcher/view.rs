@@ -219,7 +219,7 @@ impl Launcher {
         if self.kind != Kind::Chat {
             return;
         }
-        let host = self.here.place.worktree.host;
+        let host = self.here.host;
         self.shell.update(cx, |shell, cx| shell.reach_chats(&host, cx)).ok();
     }
 

@@ -23,7 +23,7 @@ use koyo_agent::protocol::ids::MessageId;
 use koyo_agent::protocol::model::Prompt;
 use koyo_project::Feed;
 
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::read_worktrees;
 use crate::shell::Shell;
 use crate::theme::UseLightTheme;
@@ -77,6 +77,14 @@ fn shell_window(
         .map_err(|error| error.to_string())?;
     let shell = made.ok_or("the window opened without the shell")?;
     Ok((window.into(), shell))
+}
+
+/// Sets the app up as `Drawn::launched` opens it: as the app sets itself up, in the light theme,
+/// with the window the data folder keeps.
+fn launch(cx: &mut App) -> crate::shell::KeptWindow {
+    crate::test_support::init(cx);
+    cx.dispatch_action(&UseLightTheme);
+    crate::blocking::in_test(crate::shell::KeptWindow::read)
 }
 
 /// Runs a check: says each line `draw` returns, the pictures it saved and what it measured,
@@ -134,21 +142,11 @@ impl Drawn {
     /// The shell in a laptop-sized window off screen, in the light theme, reaching no host's
     /// workspace service: a check feeds it its projects.
     pub fn open(out: PathBuf) -> Result<Drawn> {
-        let platform = gpui_kit::platform::current_platform(false);
-        let assets = Arc::new(gpui_kit::assets::AllAssets);
-        let mut cx = VisualTestAppContext::with_asset_source(platform, assets);
-        cx.executor().allow_parking();
-        cx.update(|cx| {
+        Drawn::set_up(out, |cx| {
             crate::test_support::init(cx);
             cx.global_mut::<crate::hosts::Hosts>().use_own_workspace(None);
             cx.dispatch_action(&UseLightTheme);
-        });
-        let (window, shell) = shell_window(&mut cx, crate::shell::KeptWindow::default())?;
-        Ok(Drawn {
-            cx,
-            window,
-            shell,
-            out,
+            crate::shell::KeptWindow::default()
         })
     }
 
@@ -157,15 +155,33 @@ impl Drawn {
     /// every member's workspace service reached, and the window the data folder keeps brought
     /// back, so what a run leaves the next finds, as quitting the app and opening it again does.
     pub fn open_as_app(out: PathBuf) -> Result<Drawn> {
+        Drawn::set_up(out, |cx| {
+            crate::test_support::init(cx);
+            crate::settings_view::remote_access::follow(cx);
+            crate::blocking::in_test(crate::shell::KeptWindow::read)
+        })
+    }
+
+    /// The shell off screen as the app opens its window, in the light theme, its pictures going
+    /// to `out` under the checkout: set up as the app sets itself up, this machine's and every
+    /// member's workspace service reached, and the window the data folder keeps brought back, as
+    /// opening the app again after it quit does (`Drawn::quit`). Remote access is left as the
+    /// check has it.
+    pub fn launched(out: &str) -> Result<Drawn> {
+        Drawn::set_up(out_dir(out)?, launch)
+    }
+
+    /// A laptop-sized window off screen, its pictures going to `out`, on an app `set_up` sets
+    /// up, with the window it hands back in it.
+    fn set_up(
+        out: PathBuf,
+        set_up: impl FnOnce(&mut App) -> crate::shell::KeptWindow,
+    ) -> Result<Drawn> {
         let platform = gpui_kit::platform::current_platform(false);
         let assets = Arc::new(gpui_kit::assets::AllAssets);
         let mut cx = VisualTestAppContext::with_asset_source(platform, assets);
         cx.executor().allow_parking();
-        let kept = cx.update(|cx| {
-            crate::test_support::init(cx);
-            crate::settings_view::remote_access::follow(cx);
-            crate::blocking::in_test(crate::shell::KeptWindow::read)
-        });
+        let kept = cx.update(set_up);
         let (window, shell) = shell_window(&mut cx, kept)?;
         Ok(Drawn {
             cx,
@@ -173,6 +189,16 @@ impl Drawn {
             shell,
             out,
         })
+    }
+
+    /// Quits as the app quits, then opens it again as `launched` does, on the same data and
+    /// config folders: what's due to be kept is written as the app is at the quit, the window
+    /// closes, and the app comes back with nothing of the one that quit but what it kept. Its
+    /// daemons and every host's stay, as they do when the app quits.
+    pub fn quit_and_launch(&mut self) -> Result<()> {
+        self.cx.update(App::shutdown);
+        *self = Drawn::set_up(self.out.clone(), launch)?;
+        Ok(())
     }
 
     /// Where its pictures go.
@@ -199,13 +225,11 @@ impl Drawn {
             .collect();
         let selected = drawn.cx.update(|cx| {
             shell.update(cx, |shell, cx| {
-                let project = shell.workspace.add_project(WorktreeId::here(&root));
                 for (root, worktrees) in read {
-                    shell.workspace.add_project(WorktreeId::here(&root));
                     shell.show_worktrees(&root, worktrees, cx);
                 }
                 shell.save_projects(cx);
-                shell.workspace.select_worktree(project, &root)
+                shell.workspace.select_at(&Seat::here(&root))
             })
         });
         if !selected {

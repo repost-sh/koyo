@@ -3,7 +3,7 @@ use koyo_term::Source;
 use koyo_term_control::{Control, Handle, Status, TerminalRecord};
 
 use super::busy;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 use crate::terminals::budget::terminal_shown;
 use crate::terminals::states::State;
@@ -20,7 +20,7 @@ pub(in crate::terminals) fn tab(shell: &Entity<Shell>, record: &TerminalRecord, 
             name: record.name.clone(),
         };
         let id = shell.terminals.add(HostId::This, source);
-        let worktree = WorktreeId::here(&record.worktree.as_ref().unwrap().path);
+        let worktree = Seat::here(&record.worktree.as_ref().unwrap().path);
         shell
             .workspace
             .add_terminal_tab(&worktree, id, record.name.clone().into(), true);

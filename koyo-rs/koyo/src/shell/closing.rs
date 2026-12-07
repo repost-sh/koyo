@@ -258,7 +258,7 @@ impl Shell {
             self.let_devtools_go(view, cx);
         }
         let unit = &self.workspace.projects[project].branches[branch];
-        let from = ClosedFrom::Checkout(unit.id());
+        let from = ClosedFrom::Checkout(unit.id.clone());
         if let Some(now) = panes.iter().find_map(|(id, _)| unit.tab_with(*id))
             && let Some(tab) = self.workspace.close_tab(project, branch, now)
         {

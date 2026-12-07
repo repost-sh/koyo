@@ -5,7 +5,6 @@
 //! read.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use gpui_kit::{App, Context};
 use koyo_browser_ipc::Session;
@@ -14,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::browser;
 use crate::browser::profiles::By;
 use crate::model::{Loose, Tab};
+use crate::place::Key;
 use crate::settings;
 use crate::shell::Shell;
 
@@ -25,9 +25,9 @@ pub struct KeptLoose {
     /// Its title, until its page says otherwise.
     #[serde(default)]
     pub title: String,
-    /// The project whose profile its page keeps, or what stands for none.
-    #[serde(default)]
-    pub project: PathBuf,
+    /// The project whose profile its page keeps; left out for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<Key>,
     /// The pages back and forward of it, and where it was scrolled (`docs/browser.md` 7).
     #[serde(default, skip_serializing_if = "Session::is_empty")]
     pub session: Session,

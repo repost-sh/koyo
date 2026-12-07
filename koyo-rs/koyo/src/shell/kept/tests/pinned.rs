@@ -10,20 +10,29 @@ use serde_json::{Value, json};
 use super::super::SAVE_DELAY;
 use super::super::pinned::{FILE, KeptPinned, KeptPins};
 use crate::blocking::in_test;
+use crate::place::{Key, Seat};
 use crate::shell::Shell;
-use crate::test_support::{draw, open_page, repo, scratch, select, shell_window, shell_with};
+use super::launched;
+use crate::test_support::{
+    draw, kept_window, list_here, open_page, repo, scratch, select, shell_with,
+};
 
 /// What the pinned pages' file at `path` holds, as a launch reads it.
 fn read_file(path: &Path) -> KeptPins {
     in_test(|may| super::super::pinned::read_file(path, may))
 }
 
-fn kept(url: &str, title: &str, pinned_url: &str, project: &str) -> KeptPinned {
+/// The key a stand-in gives the project whose main checkout is `root`.
+fn key(root: &str) -> Key {
+    Seat::here(root).stand_in_key()
+}
+
+fn kept(url: &str, title: &str, pinned_url: &str, project: Option<Key>) -> KeptPinned {
     KeptPinned {
         url: url.into(),
         title: title.into(),
         pinned_url: pinned_url.into(),
-        project: project.into(),
+        project,
         more: serde_json::Map::new(),
     }
 }
@@ -45,9 +54,9 @@ fn the_pinned_pages_file_reads_back_what_was_written() {
                 "https://mail.example.com/inbox",
                 "Inbox",
                 "https://mail.example.com/",
-                "/src/app",
+                Some(key("/src/app")),
             ),
-            kept("", "New tab", "", "/src/site"),
+            kept("", "New tab", "", None),
         ],
         shown: Some(1),
         version: 1,
@@ -60,7 +69,8 @@ fn the_pinned_pages_file_reads_back_what_was_written() {
     assert_eq!(json["tabs"][0]["url"], "https://mail.example.com/inbox");
     assert_eq!(json["tabs"][0]["title"], "Inbox");
     assert_eq!(json["tabs"][0]["pinnedUrl"], "https://mail.example.com/");
-    assert_eq!(json["tabs"][0]["project"], "/src/app");
+    assert_eq!(json["tabs"][0]["project"], json!({"kind": "minted", "id": "/src/app"}));
+    assert!(json["tabs"][1].get("project").is_none(), "left out for none");
     let none = KeptPins::default();
     assert_eq!(as_json(&none), json!({ "version": 1, "tabs": [] }));
     assert_eq!(round_trip(&none).tabs, []);
@@ -68,20 +78,21 @@ fn the_pinned_pages_file_reads_back_what_was_written() {
 
 /// The file exactly as this build writes it. A build after this one has to read it still: if
 /// this test needs its JSON changed, files in people's data folders need the same care.
-const TODAY: &str = r#"{"version":1,"shown":0,"tabs":[{"url":"https://mail.example.com/inbox","title":"Inbox (3)","pinnedUrl":"https://mail.example.com/","project":"/Users/me/src/app"},{"url":"http://localhost:3000/","title":"App","pinnedUrl":"http://localhost:3000/","project":"/Users/me/src/site"}]}"#;
+const TODAY: &str = r#"{"version":1,"shown":0,"tabs":[{"url":"https://mail.example.com/inbox","title":"Inbox (3)","pinnedUrl":"https://mail.example.com/","project":{"kind":"remote","remote":"github.com/me/app"}},{"url":"http://localhost:3000/","title":"App","pinnedUrl":"http://localhost:3000/","project":{"kind":"minted","id":"0197c7a2-0000-7000-8000-000000000001"}}]}"#;
 
 #[test]
 fn a_file_as_this_build_writes_it_still_loads() {
     let pins = KeptPins::read(TODAY.as_bytes()).expect("today's file");
     let mail = "https://mail.example.com/";
-    let inbox = kept(
-        "https://mail.example.com/inbox",
-        "Inbox (3)",
-        mail,
-        "/Users/me/src/app",
-    );
+    let remote = Key::Remote {
+        remote: "github.com/me/app".into(),
+    };
+    let inbox = kept("https://mail.example.com/inbox", "Inbox (3)", mail, Some(remote));
     let app = "http://localhost:3000/";
-    let site = kept(app, "App", app, "/Users/me/src/site");
+    let minted = Key::Minted {
+        id: "0197c7a2-0000-7000-8000-000000000001".into(),
+    };
+    let site = kept(app, "App", app, Some(minted));
     assert_eq!(pins.tabs, [inbox, site]);
     assert_eq!((pins.shown, pins.version), (Some(0), 1));
     assert!(pins.unread.is_empty() && pins.more.is_empty());
@@ -97,9 +108,9 @@ fn a_file_another_build_wrote_loses_nothing_read_and_written_again() {
         "groups": [{ "name": "Work", "tabs": [0] }],
         "tabs": [
             { "url": "https://a.example/", "title": "A", "pinnedUrl": "https://a.example/home",
-              "project": "/src/app", "muted": true, "zoom": 1.25 },
+              "project": { "kind": "minted", "id": "/src/app" }, "muted": true, "zoom": 1.25 },
             { "kind": "folder", "name": "Later", "tabs": [] },
-            { "url": "https://b.example/", "title": "B", "project": "/src/app" },
+            { "url": "https://b.example/", "title": "B", "project": { "kind": "minted", "id": "/src/app" } },
         ],
     });
     let pins = KeptPins::read(later.to_string().as_bytes()).expect("a later build's file");
@@ -132,8 +143,8 @@ fn a_file_another_build_wrote_loses_nothing_read_and_written_again() {
 
     let earlier = r#"{"tabs":[{"url":"https://a.example/"},{"url":"https://b.example/","title":7,"project":null},{"title":"no address"}],"shown":9}"#;
     let pins = KeptPins::read(earlier.as_bytes()).expect("an earlier build's file");
-    let a = kept("https://a.example/", "", "https://a.example/", "");
-    let b = kept("https://b.example/", "", "https://b.example/", "");
+    let a = kept("https://a.example/", "", "https://a.example/", None);
+    let b = kept("https://b.example/", "", "https://b.example/", None);
     assert_eq!(pins.tabs, [a, b]);
     assert_eq!(pins.shown, None, "no such page");
     assert_eq!(pins.unread, [json!({ "title": "no address" })]);
@@ -192,18 +203,11 @@ fn pins_of(shell: &Entity<Shell>, cx: &TestAppContext) -> Pins {
     })
 }
 
-/// A window opened again on the file at `window`, as the next launch opens one, its projects'
-/// worktrees as their host lists them: its shell.
-pub(super) fn relaunched(window: &Path, cx: &mut TestAppContext) -> Entity<Shell> {
-    let (_, shell) = shell_window(cx);
-    shell.update(cx, |shell, cx| {
-        for project in shell.workspace.local_paths() {
-            shell.show_worktrees(&project, crate::projects::read_worktrees(&project), cx);
-        }
-        shell.keep_window_at(window);
-        shell.restore_pages(cx);
-        shell.follow_space_pages(cx);
-    });
+/// A window opened again on the file at `window`, as the next launch opens one, `roots` listed
+/// as their host lists them: its shell.
+pub(super) fn relaunched(window: &Path, roots: &[&Path], cx: &mut TestAppContext) -> Entity<Shell> {
+    let (_, shell) = kept_window(window, cx);
+    list_here(&shell, roots, cx);
     cx.run_until_parked();
     shell
 }
@@ -212,8 +216,7 @@ pub(super) fn relaunched(window: &Path, cx: &mut TestAppContext) -> Entity<Shell
 fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut TestAppContext) {
     let root = repo("kept-pinned-back", &[("README.md", "hi\n")]);
     let window_file: PathBuf = scratch("kept-pinned-back-file").join("window.json");
-    let (window, shell) = shell_with(&[&root], cx);
-    shell.update(cx, |shell, _| shell.keep_window_at(&window_file));
+    let (window, shell) = launched(&window_file, &[&root], cx);
     select(&shell, &root, cx);
     let pages = [
         "https://a.example/",
@@ -245,7 +248,8 @@ fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut T
         file.tabs[2].pinned_url, pages[1],
         "where it's pinned, not where it went"
     );
-    assert_eq!(file.tabs[0].project, root);
+    let project = Some(Seat::here(&root).stand_in_key());
+    assert_eq!(file.tabs[0].project, project);
     assert_eq!(
         file.shown,
         Some(0),
@@ -253,7 +257,7 @@ fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut T
     );
 
     let (before, _) = pins_of(&shell, cx);
-    let back = relaunched(&window_file, cx);
+    let back = relaunched(&window_file, &[&root], cx);
     let (pins, shown) = pins_of(&back, cx);
     assert_eq!(shown, Some(0));
     let back_as = |(place, page): (usize, &(String, String, String, bool))| {
@@ -264,7 +268,7 @@ fn pinned_pages_come_back_in_order_where_they_were_with_the_one_shown(cx: &mut T
     assert_eq!(pins, expected, "only the one shown has its page made");
     let profile = cx.read(|cx| back.read(cx).workspace.pinned()[1].project.clone());
     assert_eq!(
-        profile, root,
+        profile, project,
         "of the project it was pinned from, for its sign-ins"
     );
     assert_eq!(written(&window_file, cx), file);
@@ -298,13 +302,13 @@ fn a_window_file_that_cant_be_read_doesnt_take_the_pinned_pages_with_it(cx: &mut
         "version": 3,
         "theme": "glass",
         "tabs": [
-            { "url": "https://a.example/", "title": "A", "project": root, "muted": true },
+            { "url": "https://a.example/", "title": "A", "project": Seat::here(&root).stand_in_key(), "muted": true },
             { "kind": "folder", "name": "Later" },
         ],
     });
     std::fs::write(folder.join(FILE), later.to_string()).unwrap();
     let (_, _before) = shell_with(&[&root], cx);
-    let shell = relaunched(&window_file, cx);
+    let shell = relaunched(&window_file, &[&root], cx);
     let (pins, shown) = pins_of(&shell, cx);
     let home = "https://a.example/".to_owned();
     let a = (home.clone(), "A".to_owned(), home, false);

@@ -47,7 +47,9 @@ pub use pointer::{
     GRAB, carry, drag, fingers, hold, hover, let_go, let_go_on, move_held, take_up, wheel,
 };
 #[cfg(test)]
-pub use shells::{select, shell_on, shell_on_chat, shell_window, shell_with};
+pub use shells::{
+    kept_window, list_here, reopened, select, shell_on, shell_on_chat, shell_window, shell_with,
+};
 #[cfg(test)]
 pub use started::init_settings;
 #[cfg(feature = "visual-check")]

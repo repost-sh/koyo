@@ -10,11 +10,11 @@
 //! loose pages and the pinned ones.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use super::pinned::Pins;
 use super::settings_tab::Settings;
 use super::{BranchUnit, Pane, Pinned, Tab, Workspace};
+use crate::place::Key;
 
 /// A loose page.
 #[derive(Clone, Debug)]
@@ -22,9 +22,8 @@ pub struct Loose {
     /// Its page's pane, first, and its `DevTools`' beside it while they're detached.
     pub tab: Tab,
     /// The project whose profile its page keeps, its cookies and sign-ins: the one it was
-    /// dragged out of, or what stands for none (`browser::NO_PROJECT`) for a page opened outside
-    /// any project.
-    pub project: PathBuf,
+    /// dragged out of; none for a page opened outside any project.
+    pub project: Option<Key>,
 }
 
 impl Loose {
@@ -140,10 +139,10 @@ impl Apart {
 
     /// Every page that's no checkout's, with the project whose profile it keeps: the pinned,
     /// then the loose ones.
-    fn pages(&self) -> impl Iterator<Item = (&Tab, &Path)> {
-        let pinned = (self.pins.tabs.iter()).map(|pinned| (&pinned.tab, pinned.project.as_path()));
+    fn pages(&self) -> impl Iterator<Item = (&Tab, Option<&Key>)> {
+        let pinned = (self.pins.tabs.iter()).map(|pinned| (&pinned.tab, pinned.project.as_ref()));
         let loose = self.loose.iter().map(|filed| &filed.page);
-        pinned.chain(loose.map(|page| (&page.tab, page.project.as_path())))
+        pinned.chain(loose.map(|page| (&page.tab, page.project.as_ref())))
     }
 
     fn tabs_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
@@ -358,7 +357,7 @@ impl Workspace {
 
     /// The first pane that's no checkout's, pinned or loose in any space, that is `found`: its
     /// id, and the project whose profile its page keeps.
-    pub fn find_apart(&self, found: impl Fn(&Pane) -> bool) -> Option<(u64, &Path)> {
+    pub fn find_apart(&self, found: impl Fn(&Pane) -> bool) -> Option<(u64, Option<&Key>)> {
         self.apart.pages().find_map(|(tab, project)| {
             let pane = tab.panes().into_iter().find(|pane| found(pane))?;
             Some((pane.id, project))

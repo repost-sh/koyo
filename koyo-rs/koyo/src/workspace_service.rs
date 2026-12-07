@@ -10,7 +10,7 @@
 //! and read none, as the person's projects aren't theirs: a test that needs one has a stand-in
 //! answer (`crate::hosts::Hosts::use_own_workspace`), and one that only feeds lists does without.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -19,11 +19,12 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui_kit::{App, Global};
 use koyo_host::daemons::Daemon;
 use koyo_workspace_control::{
-    Client, ClientError, DAEMON_VERSION, Facts, Notice, OwnWorkspace, WorkspaceDir,
+    Client, ClientError, DAEMON_VERSION, Facts, Notice, OwnWorkspace, Project, WorkspaceDir,
 };
 
 use crate::blocking::{self, Blocking};
-use crate::place::{HostId, WorktreeId};
+use crate::place::before::Names;
+use crate::place::{HostId, Key};
 
 mod carry;
 #[cfg(test)]
@@ -44,41 +45,95 @@ struct Services {
 
 impl Global for Services {}
 
-/// The hosts whose lists of projects the app heard, each with its list, in the host's order. A
-/// host not heard from yet, as each is until its service first answers, has its projects kept
-/// wherever the window keeps them: in their spaces, with their tabs.
+/// The projects the app knows, by key, each with its name and the hosts that hold it as far as
+/// it knows: those that listed it when last heard, and those the window kept it on
+/// (`shell::KeptWindow`) that weren't heard yet. A project stays, in its space and with its tabs,
+/// while a host holds it: it goes once every host that held it was heard without it
+/// (`docs/hosts.md` 6.1).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Heard {
-    lists: HashMap<HostId, Vec<WorktreeId>>,
+    /// The hosts whose lists of projects the app heard.
+    hosts: BTreeSet<HostId>,
+    /// Each project known, in the order it was first known; held by none once it's gone.
+    projects: Vec<Known>,
+}
+
+/// A project the app knows.
+#[derive(Clone, Debug, PartialEq)]
+struct Known {
+    key: Key,
+    name: String,
+    holders: BTreeSet<HostId>,
 }
 
 impl Heard {
-    /// The projects `host` listed when last heard, if it was.
-    pub(crate) fn of(&self, host: &HostId) -> Option<&[WorktreeId]> {
-        self.lists.get(host).map(Vec::as_slice)
+    /// Notes that `host` lists `projects`, in its order: it holds them, and no other.
+    pub(crate) fn hear(&mut self, host: HostId, projects: &[Project]) {
+        self.hosts.insert(host);
+        for known in &mut self.projects {
+            match projects.iter().find(|listed| listed.key == known.key) {
+                Some(listed) => {
+                    known.holders.insert(host);
+                    known.name.clone_from(&listed.name);
+                }
+                None => {
+                    known.holders.remove(&host);
+                }
+            }
+        }
+        for listed in projects {
+            if !self.projects.iter().any(|known| known.key == listed.key) {
+                self.projects.push(Known {
+                    key: listed.key.clone(),
+                    name: listed.name.clone(),
+                    holders: BTreeSet::from([host]),
+                });
+            }
+        }
     }
 
-    /// The projects of every host heard from, each host's in its order.
-    pub(crate) fn projects(&self) -> Vec<WorktreeId> {
-        let mut lists: Vec<(&HostId, &Vec<WorktreeId>)> = self.lists.iter().collect();
-        lists.sort_by_key(|(host, _)| **host);
-        (lists.into_iter())
-            .flat_map(|(_, projects)| projects.iter().cloned())
-            .collect()
+    /// Notes that the window kept the project `key`, called `name`, with worktrees on `hosts`:
+    /// those not heard from yet hold it until they are.
+    pub(crate) fn kept(
+        &mut self,
+        (key, name): (&Key, &str),
+        hosts: impl IntoIterator<Item = HostId>,
+    ) {
+        let unheard: BTreeSet<HostId> = (hosts.into_iter())
+            .filter(|host| !self.hosts.contains(host))
+            .collect();
+        if unheard.is_empty() {
+            return;
+        }
+        match self.projects.iter_mut().find(|known| known.key == *key) {
+            Some(known) => known.holders.extend(unheard),
+            None => self.projects.push(Known {
+                key: key.clone(),
+                name: name.to_owned(),
+                holders: unheard,
+            }),
+        }
     }
 
-    /// Whether `project` stays where the window keeps it: its host lists it, or wasn't heard
-    /// from yet.
-    pub(crate) fn keeps(&self, project: &WorktreeId) -> bool {
-        self.of(&project.host)
-            .is_none_or(|listed| listed.contains(project))
+    fn held(&self) -> impl Iterator<Item = &Known> {
+        self.projects.iter().filter(|known| !known.holders.is_empty())
+    }
+
+    /// The projects some host holds, in the order they were first known.
+    pub(crate) fn projects(&self) -> Vec<Key> {
+        self.held().map(|known| known.key.clone()).collect()
+    }
+
+    /// Whether `project` stays where the window keeps it: a host holds it.
+    pub(crate) fn keeps(&self, project: &Key) -> bool {
+        self.held().any(|known| known.key == *project)
     }
 
     #[cfg(test)]
-    pub(crate) fn listing(host: HostId, projects: Vec<WorktreeId>) -> Heard {
-        Heard {
-            lists: HashMap::from([(host, projects)]),
-        }
+    pub(crate) fn listing(host: HostId, projects: &[Project]) -> Heard {
+        let mut heard = Heard::default();
+        heard.hear(host, projects);
+        heard
     }
 }
 
@@ -135,12 +190,14 @@ pub(crate) fn carried(cx: &App) -> &[PathBuf] {
         .map_or(&[], |services| services.carried.as_slice())
 }
 
-/// This machine's projects, by their main checkouts, as its service listed them last: none
-/// before it answered.
-pub(crate) fn projects_here(cx: &App) -> Vec<PathBuf> {
-    let heard = cx.try_global::<Services>().and_then(|services| services.heard.of(&HostId::This));
-    (heard.unwrap_or_default().iter())
-        .map(|project| project.path.clone())
+/// The projects some host holds, by key, each with its name, in the order they were first
+/// known.
+pub(crate) fn known_projects(cx: &App) -> Vec<(Key, String)> {
+    let Some(services) = cx.try_global::<Services>() else {
+        return Vec::new();
+    };
+    (services.heard.held())
+        .map(|known| (known.key.clone(), known.name.clone()))
         .collect()
 }
 
@@ -161,6 +218,26 @@ pub(crate) fn make_current(
     );
     client.disconnect();
     own.stop().map_err(ClientError::Io)
+}
+
+/// What this machine's service, `own`, which `client` reaches, calls its projects and their
+/// worktrees, as the kept files are carried over (`crate::shell::carry_over`): as much as it says, none
+/// where it can't be reached.
+pub(crate) fn names(own: &OwnWorkspace, client: &Client, may: Blocking<'_>) -> Names {
+    let projects = make_current(client, own, may).and_then(|()| client.projects());
+    let projects = projects
+        .inspect_err(|error| log::warn!("the workspace service didn't name its projects: {error}"))
+        .unwrap_or_default();
+    let listed = (projects.into_iter()).map(|project| {
+        let worktrees = (client.worktrees(&project.path)).map(|listing| listing.worktrees);
+        let worktrees = worktrees
+            .inspect_err(|error| {
+                log::warn!("the workspace service didn't name the worktrees of {}: {error}", project.path.display());
+            })
+            .unwrap_or_default();
+        (project, worktrees)
+    });
+    Names::new(listed.collect())
 }
 
 /// What `client` tells besides answers, as it comes, for the main thread to take in: the host's
@@ -190,11 +267,18 @@ pub(crate) fn heard(cx: &App) -> Heard {
 }
 
 /// Notes that `host` lists `projects`, in its order.
-pub(crate) fn hear(host: HostId, projects: Vec<WorktreeId>, cx: &mut App) {
-    cx.default_global::<Services>()
-        .heard
-        .lists
-        .insert(host, projects);
+pub(crate) fn hear(host: HostId, projects: &[Project], cx: &mut App) {
+    cx.default_global::<Services>().heard.hear(host, projects);
+}
+
+/// Notes that the window kept the project `key`, called `name`, with worktrees on `hosts`: it's
+/// kept while one of those hasn't been heard from.
+pub(crate) fn kept(
+    project: (&Key, &str),
+    hosts: impl IntoIterator<Item = HostId>,
+    cx: &mut App,
+) {
+    cx.default_global::<Services>().heard.kept(project, hosts);
 }
 
 /// What `host` said of itself last, if it did.

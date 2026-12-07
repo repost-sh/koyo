@@ -90,7 +90,7 @@ impl BrowserView {
                 project,
                 by,
             } => {
-                crate::browser::profile(project, *by, cx).clone_into(profile);
+                crate::browser::profile(project.as_ref(), *by, cx).clone_into(profile);
                 AppRequest::Open {
                     pane: self.pane,
                     url: self.target.clone(),

@@ -12,6 +12,7 @@ use crate::blocking::Blocking;
 use koyo_git::Head;
 
 use super::super::Caller;
+use super::info;
 use crate::model::{BranchUnit, Spot, Workspace};
 
 /// Where a tab is, as `(project, branch, tab)`.
@@ -40,7 +41,7 @@ fn canonical(path: &Path) -> PathBuf {
 pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, ControlError> {
     let projects = &workspace.projects;
     let local: Vec<(usize, &Path)> = (projects.iter().enumerate())
-        .filter_map(|(at, project)| Some((at, project.id.local()?)))
+        .filter_map(|(at, project)| Some((at, project.here()?.path.as_path())))
         .collect();
     if let Some(found) = find_folder(local.iter().map(|(_, path)| *path), Path::new(selector)) {
         return Ok(local[found].0);
@@ -57,16 +58,14 @@ pub(crate) fn project(workspace: &Workspace, selector: &str) -> Result<usize, Co
         many => Err(ControlError::ambiguous(
             format!("More than one project is called “{selector}”; name it by its path."),
             &(many.iter())
-                .map(|&at| projects[at].id.path.display().to_string())
+                .map(|&at| info::project_path(&projects[at]))
                 .collect::<Vec<_>>(),
         )),
     }
 }
 
 fn paths(workspace: &Workspace) -> Vec<String> {
-    (workspace.projects.iter())
-        .map(|project| project.id.path.display().to_string())
-        .collect()
+    workspace.projects.iter().map(info::project_path).collect()
 }
 
 /// The worktree `selector` names, among `project`'s when that's given, as `(project, branch)`.
@@ -151,7 +150,7 @@ fn by_selector(
 /// a project's worktrees, as just after launch: every repository has its main checkout.
 fn still_reading(workspace: &Workspace, error: ControlError) -> ControlError {
     let reading = (workspace.projects.iter())
-        .any(|project| project.branches.is_empty() && project.error.is_none());
+        .any(|project| project.branches.is_empty() && project.error().is_none());
     if reading && error.code == ErrorCode::NotFound {
         return ControlError::not_found(
             "Koyo is still reading its projects' worktrees; try again in a moment.",

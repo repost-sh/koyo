@@ -2,7 +2,7 @@
 //! does, selecting one, and deleting one as the Delete Worktree dialog does, refusing what
 //! would lose work unless forced. Each goes through the project's host, off the UI thread.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use gpui_kit::{App, AsyncApp, Task, WeakEntity};
 use koyo_app_control::ControlError;
@@ -20,17 +20,18 @@ use super::super::{Caller, policy};
 use super::{
     Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
 };
-use crate::place::WorktreeId;
+use crate::place::{Seat, WorktreeId};
 use crate::shell::Shell;
 use crate::{delete_worktree, new_worktree};
 
 /// A project, as its host's work on it needs it.
 struct Project {
     shell: WeakEntity<Shell>,
-    path: PathBuf,
+    /// Its main checkout on this machine, where its host works on it.
+    seat: Seat,
     /// Its main checkout's folder name, which names its folder of worktrees.
     folder: String,
-    /// The branch its main checkout has checked out, as the window lists it.
+    /// The branch its main checkout on this machine has checked out, as the window lists it.
     current: Option<String>,
 }
 
@@ -43,22 +44,22 @@ fn project(caller: &Caller, selector: Option<&str>, cx: &App) -> Result<Project,
         None => select::worktree(caller, workspace, None, None)?.0,
     };
     let project = &workspace.projects[at];
-    let path = on_this_machine(project.id.local())?;
+    let seat = on_this_machine(project.here())?.clone();
     let current = (project.branches.iter())
-        .find(|unit| unit.is_main())
+        .find(|unit| unit.is_main() && unit.host.is_this())
         .and_then(|unit| unit.worktree.head.branch())
         .map(str::to_owned);
     Ok(Project {
         shell: shell.downgrade(),
-        path,
+        seat,
         folder: project.name.to_string(),
         current,
     })
 }
 
-/// The folder of a project or a worktree, which this machine's host works on.
-fn on_this_machine(folder: Option<&Path>) -> Result<PathBuf, ControlError> {
-    folder.map(Path::to_path_buf).ok_or_else(|| {
+/// The place of a project or a worktree, which this machine's host works on.
+fn on_this_machine<T>(place: Option<T>) -> Result<T, ControlError> {
+    place.ok_or_else(|| {
         ControlError::not_found("That's on another host: Koyo works with git on this machine's.")
     })
 }
@@ -70,7 +71,7 @@ pub(crate) fn branches(
     cx: &mut App,
 ) -> Result<Exec, ControlError> {
     let project = project(caller, selector, cx)?;
-    let reading = new_worktree::read_branches(WorktreeId::here(&project.path), &project.folder, cx);
+    let reading = new_worktree::read_branches(project.seat.clone(), &project.folder, cx);
     let current = project.current;
     Ok(Exec::Later(cx.spawn(async move |_: &mut AsyncApp| {
         let branches = reading.await.map_err(ControlError::git_failed)?;
@@ -109,7 +110,7 @@ pub(crate) fn create(
         ));
     }
     let select = policy::shows(input.select, cx);
-    let reading = new_worktree::read_branches(WorktreeId::here(&project.path), &project.folder, cx);
+    let reading = new_worktree::read_branches(project.seat.clone(), &project.folder, cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let branches = reading.await.map_err(ControlError::git_failed)?;
         let base = match &input.base {
@@ -127,8 +128,8 @@ pub(crate) fn create(
         };
         let request =
             new_worktree::request(input.name, base, existing, branches.prefix, branches.folder);
-        let Project { shell, path, .. } = project;
-        let creating = cx.update(|cx| new_worktree::create(shell, WorktreeId::here(path), request, select, cx));
+        let Project { shell, seat, .. } = project;
+        let creating = cx.update(|cx| new_worktree::create(shell, seat, request, select, cx));
         let worktree = creating.await.map_err(ControlError::git_failed)?;
         let branch = match worktree.head {
             koyo_git::Head::Branch(branch) | koyo_git::Head::Detached(branch) => branch,
@@ -162,16 +163,18 @@ pub(crate) fn select(
         let worktree = info::worktree_at(shell, (project, branch))
             .ok_or_else(|| ControlError::not_found("The worktree went away."))?;
         Ok(WorktreeSelectOutput {
-            project: shell.workspace.projects[project].id.path.display().to_string(),
+            project: info::project_path(&shell.workspace.projects[project]),
             worktree,
         })
     })?;
     output(&selected)
 }
 
-/// The worktree to delete: its project's main checkout, its checkout, and what it's called.
+/// The worktree to delete: its project's main checkout on its host, the worktree, its checkout,
+/// and what it's called.
 struct Doomed {
-    project: PathBuf,
+    project: Seat,
+    id: WorktreeId,
     path: PathBuf,
     name: String,
 }
@@ -188,10 +191,13 @@ fn doomed(caller: &Caller, input: &WorktreeDeleteInput, cx: &App) -> Result<Doom
             "That's the project's main checkout, which git can't delete; project_remove takes the project out of the sidebar.",
         ));
     }
+    let path = on_this_machine(unit.local())?.to_path_buf();
+    let project = on_this_machine(project.here())?.clone();
     Ok(Doomed {
-        project: project.id.path.clone(),
+        project,
+        id: unit.id.clone(),
         name: unit.name().to_string(),
-        path: on_this_machine(unit.local())?,
+        path,
     })
 }
 
@@ -243,11 +249,10 @@ pub(crate) fn question(
         Err(error) => return Task::ready(Err(error)),
     };
     let force = input.force.unwrap_or(false);
-    let inspecting = delete_worktree::inspect(WorktreeId::here(&doomed.project), doomed.path.clone(), cx);
+    let inspecting = delete_worktree::inspect(doomed.project.clone(), doomed.id.clone(), cx);
     let who = who.to_owned();
     cx.spawn(async move |_: &mut AsyncApp| {
-        let (_, Inspected { loss, terminals }) =
-            inspecting.await.map_err(ControlError::git_failed)?;
+        let Inspected { loss, terminals } = inspecting.await.map_err(ControlError::git_failed)?;
         refuse_loss(&loss, force)?;
         Ok(Question {
             message: format!("“{who}” wants to delete the worktree “{}”", doomed.name),
@@ -271,18 +276,17 @@ pub(crate) fn delete(
     let doomed = doomed(caller, input, cx)?;
     let shell = update_shell(cx, |_, _, cx| cx.entity().downgrade())?;
     let force = input.force.unwrap_or(false);
-    let inspecting = delete_worktree::inspect(WorktreeId::here(&doomed.project), doomed.path.clone(), cx);
+    let inspecting = delete_worktree::inspect(doomed.project.clone(), doomed.id.clone(), cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
-        let (worktree, Inspected { loss, .. }) =
-            inspecting.await.map_err(ControlError::git_failed)?;
+        let Inspected { loss, .. } = inspecting.await.map_err(ControlError::git_failed)?;
         refuse_loss(&loss, force)?;
         let branch = match (&loss.head, loss.made_here) {
             (Head::Branch(branch), true) => Some(branch.clone()),
             _ => None,
         };
-        let Doomed { project, path, .. } = doomed;
+        let Doomed { project, id, path, .. } = doomed;
         let deleting = cx.update(|cx| {
-            delete_worktree::delete(shell, WorktreeId::here(project), worktree, loss, branch.is_some(), cx)
+            delete_worktree::delete(shell, project, id, loss, branch.is_some(), cx)
         });
         let removed = deleting.await.map_err(ControlError::git_failed)?;
         if let Some(why) = removed.branch_kept {

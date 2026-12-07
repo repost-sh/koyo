@@ -22,7 +22,7 @@ use crate::browser::agent::{self, SetBy};
 use crate::browser::profiles::By;
 use crate::files::{At, Place};
 use crate::model::{self, Content, Pane, Tab};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::Shell;
 
 /// Selects the checkout at `(project, branch)` in the window and shows it: its folder.
@@ -229,7 +229,7 @@ fn open(
             }
             let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
             let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
-            let at = WorktreeId::here(root);
+            let at = Seat::here(root);
             let opened = shell.open_terminal(&at, name, program, None, shown, cx);
             let pane = opened.ok_or_else(|| {
                 ControlError::new(

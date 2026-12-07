@@ -1,7 +1,7 @@
 //! The loose pages on the workspace: each space's own, the one a space shows, and a page's tab
 //! moving between a checkout's tabs, the loose pages and the pinned ones.
 
-use std::path::Path;
+use crate::place::Seat;
 
 use crate::model::Workspace;
 use crate::model::tests::{loose, shown};
@@ -107,11 +107,12 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
         (listed(&workspace), shown(&workspace)),
         (vec!["a".to_owned()], "a".to_owned())
     );
-    assert_eq!(workspace.loose()[0].project, Path::new("/src/app"));
+    let app = Seat::here("/src/app").stand_in_key();
+    assert_eq!(workspace.loose()[0].project, Some(app.clone()));
     assert_eq!(workspace.branch().expect("a checkout").tabs().len(), 2);
     assert!(workspace.loosen_tab((0, 0, 1), 0), "before the first");
     assert_eq!(listed(&workspace), ["b", "a"]);
-    assert_eq!(workspace.shown_apart_project(), Some(Path::new("/src/app")));
+    assert_eq!(workspace.shown_pages_project(), Some(&app));
 
     assert_eq!(workspace.pin_loose(0, "b".into(), usize::MAX), Some(0));
     assert_eq!(
@@ -146,7 +147,7 @@ fn a_pages_tab_moves_between_a_checkout_the_loose_pages_and_the_pinned() {
         Some("b")
     );
     let apart = workspace.find_apart(|pane| pane.id == key);
-    assert_eq!(apart, Some((key, Path::new("/src/app"))));
+    assert_eq!(apart, Some((key, Some(&app))));
     assert!(workspace.pane_mut(key).is_some() && workspace.tab_holding_mut(key).is_some());
 }
 

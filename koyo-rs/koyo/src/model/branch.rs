@@ -8,39 +8,42 @@ use koyo_git::Worktree;
 
 use super::group::TabGroup;
 use super::{Content, Edge, Pane, Tab};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat, WorktreeId};
 
-/// A checkout or worktree of a project, as git last reported it; tabs belong to it.
+/// A checkout or worktree of a project, as its host last reported it; tabs belong to it.
 #[derive(Clone, Debug)]
 pub struct BranchUnit {
-    /// The host it's on, its project's.
-    pub(super) host: HostId,
+    /// What it's known by, whatever host it's on.
+    pub id: WorktreeId,
+    /// The host it's on.
+    pub host: HostId,
     pub worktree: Worktree,
     /// Its tabs, while it has any.
     group: Option<TabGroup>,
 }
 
 impl BranchUnit {
-    /// The checkout at `worktree` on `host`, with no tab yet.
-    pub(crate) fn new(host: HostId, worktree: Worktree) -> Self {
+    /// The worktree `id`, checked out at `worktree` on `host`, with no tab yet.
+    pub(crate) fn new(id: WorktreeId, host: HostId, worktree: Worktree) -> Self {
         BranchUnit {
+            id,
             host,
             worktree,
             group: None,
         }
     }
 
-    /// The worktree it is, on its host.
-    pub fn id(&self) -> WorktreeId {
-        WorktreeId {
+    /// Where it is: its host, and its folder there.
+    pub fn seat(&self) -> Seat {
+        Seat {
             host: self.host,
             path: self.worktree.path.clone(),
         }
     }
 
-    /// Whether it's the worktree `id`.
-    pub fn is_at(&self, id: &WorktreeId) -> bool {
-        self.host == id.host && self.worktree.path == id.path
+    /// Whether its checkout is at `seat`.
+    pub fn is_at(&self, seat: &Seat) -> bool {
+        self.host == seat.host && self.worktree.path == seat.path
     }
 
     /// Its folder, if it's on this machine: what needs its files, git or a language server here.
@@ -266,7 +269,8 @@ mod tests {
             head: koyo_git::Head::Detached("abc".into()),
             is_main: true,
         };
-        let mut unit = BranchUnit::new(crate::place::HostId::This, worktree);
+        let seat = crate::place::Seat::here("/work/moves");
+        let mut unit = BranchUnit::new(seat.stand_in_id(), seat.host, worktree);
         let panes: Vec<Pane> = (0..count).map(|_| Pane::new(PaneKind::Chat)).collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         for pane in panes {

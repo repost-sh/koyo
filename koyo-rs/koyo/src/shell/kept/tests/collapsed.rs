@@ -4,22 +4,21 @@
 
 use gpui_kit::{AppContext as _, TestAppContext};
 
-use super::{file, launch, main_with, written};
+use super::{file, launched, main_with, opened, written};
 use crate::model::PaneKind;
 use crate::settings::{self, Tabs};
 use crate::shell::kept::{Kept, KeptPane, KeptTree};
-use crate::test_support::{click, draw, drawn, repo, select, shell_window, shell_with};
+use crate::test_support::{click, draw, drawn, repo, select};
 
 #[gpui_kit::test]
 fn tabs_collapsed_in_the_sidebar_come_back_collapsed_at_the_next_launch(cx: &mut TestAppContext) {
     let root = repo("kept-collapsed", &[("README.md", "hi\n")]);
     let path = file("kept-collapsed-file", &Kept::default());
-    let (window, shell) = shell_with(&[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     cx.update(|cx| {
         settings::update(cx, |settings| settings.tabs = Tabs::Sidebar);
         cx.set_reduce_motion(true);
     });
-    launch(&shell, &path, &[&root], cx);
     select(&shell, &root, cx);
     shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));
     draw(window, cx);
@@ -36,14 +35,13 @@ fn tabs_collapsed_in_the_sidebar_come_back_collapsed_at_the_next_launch(cx: &mut
     click(window, "sidebar-branch-0-0", cx);
     assert!(!listed(window, cx), "collapsed");
     let mut collapsed = open.clone();
-    collapsed.checkouts[0].collapsed = true;
+    collapsed.projects[0].worktrees[0].collapsed = true;
     assert_eq!(written(&path, cx), collapsed, "kept with its tabs");
 
     drop(shell);
     (cx.update_window(window, |_, window, _| window.remove_window())).unwrap();
     cx.run_until_parked();
-    let (window, shell) = shell_window(cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = opened(&path, &[&root], cx);
     select(&shell, &root, cx);
     assert!(!listed(window, cx), "collapsed as it was left");
 

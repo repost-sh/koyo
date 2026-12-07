@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::space_keys::space;
 use super::space_menu::id;
 use super::space_switch::{at, in_spaces};
-use crate::test_support::{click, draw, hold, let_go, move_held, shell_window};
+use crate::test_support::{click, draw, hold, let_go, move_held, reopened};
 
 /// The marks of the three spaces, by where they're listed.
 const MARKS: [&str; 3] = ["space-mark-0", "space-mark-1", "space-mark-2"];
@@ -74,7 +74,7 @@ fn a_mark_dragged_along_the_foot_takes_its_space_there_and_the_space_shown_stays
     drop(shell);
     (cx.update_window(window, |_, window, _| window.remove_window())).unwrap();
     cx.run_until_parked();
-    let (window, shell) = shell_window(cx);
+    let (window, shell) = reopened(&[&root], cx);
     draw(window, cx);
     assert_eq!(spaces(cx), (moved, 2), "the next launch keeps the order");
     assert_eq!(at(&shell, cx), (Some(root), 2), "and shows the space it showed");

@@ -15,7 +15,7 @@ use crate::launcher::Launcher;
 use crate::model::{Browser, Content, Edge, Pane, PaneKind, Tab, Unloaded};
 use crate::settings::{self, Tabs};
 use crate::navigation::SettingsPage;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::shell::spaces::NewSpace;
 use crate::shell::spaces::delete::DeleteSpace;
@@ -92,7 +92,7 @@ fn sidebar_shell(
 /// The selected project's folder, and the space shown.
 fn shown(shell: &Entity<Shell>, cx: &TestAppContext) -> (std::path::PathBuf, usize) {
     cx.read(|cx| {
-        let project = shell.read(cx).workspace.project().unwrap().id.path.clone();
+        let project = shell.read(cx).workspace.project().unwrap().first_part().seat.path.clone();
         (project, settings::get(cx).space)
     })
 }
@@ -107,7 +107,7 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
     let (app, site) = (roots[0].clone(), roots[1].clone());
     assert_eq!(shown(&shell, cx), (app.clone(), 0));
 
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&site)), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&site).stand_in_key()), cx);
     assert_eq!(
         shown(&shell, cx),
         (site.clone(), 1),
@@ -115,8 +115,8 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
     );
     cx.read(|cx| {
         let spaces = &settings::get(cx).spaces;
-        assert_eq!(spaces[0].projects, vec![WorktreeId::here(&app)]);
-        assert_eq!(spaces[1].projects, vec![WorktreeId::here(&site)]);
+        assert_eq!(spaces[0].projects, vec![Seat::here(&app).stand_in_key()]);
+        assert_eq!(spaces[1].projects, vec![Seat::here(&site).stand_in_key()]);
     });
 
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
@@ -149,7 +149,7 @@ fn a_space_shows_the_project_it_showed_last_and_an_empty_one_hides_the_others(
     );
 
     shell.update(cx, |shell, cx| {
-        let site = shell.workspace.project_index(&WorktreeId::here(&site)).unwrap();
+        let site = shell.workspace.project_at(&Seat::here(&site)).unwrap();
         shell.workspace.select_project(Some(site));
         cx.notify();
     });
@@ -163,7 +163,15 @@ fn deleting_a_space_can_take_its_projects_out_of_koyo(cx: &mut TestAppContext) {
     let listed: Vec<&Path> = roots.iter().map(std::path::PathBuf::as_path).collect();
     let worktrees = crate::test_support::scratch("sidebar-delete-worktrees");
     crate::workspace_service::stand_in::serve_here("sidebar-delete", &listed, &worktrees, cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    crate::workspace_service::stand_in::listed_by_service(&shell, cx);
+    let [app, site] = [&roots[0], &roots[1]].map(|root| {
+        cx.read(|cx| {
+            let workspace = &shell.read(cx).workspace;
+            let at = workspace.project_at(&Seat::here(root)).expect("listed by the service");
+            workspace.projects[at].key.clone()
+        })
+    });
+    act(window, MoveProjectToNewSpace(site), cx);
     let made = cx.read(|cx| settings::get(cx).shown_space_id());
     act(window, crate::shell::spaces::DeleteSpace(made), cx);
     let (dialog_window, asked) = dialog::<DeleteSpace>(cx).expect("it asks first");
@@ -181,10 +189,10 @@ fn deleting_a_space_can_take_its_projects_out_of_koyo(cx: &mut TestAppContext) {
     cx.read(|cx| {
         let settings = settings::get(cx);
         assert_eq!(settings.spaces.len(), 1);
-        assert_eq!(settings.spaces[0].projects, [WorktreeId::here(&roots[0])]);
+        assert_eq!(settings.spaces[0].projects, std::slice::from_ref(&app));
         let workspace = &shell.read(cx).workspace;
         assert_eq!(workspace.projects.len(), 1);
-        assert_eq!(workspace.projects[0].id, WorktreeId::here(&roots[0]));
+        assert_eq!(workspace.projects[0].key, app);
     });
     assert_eq!(shown(&shell, cx), (roots[0].clone(), 0));
 }
@@ -401,7 +409,7 @@ fn a_tab_and_its_checkout_say_a_chat_works_and_that_it_wants_the_person(cx: &mut
             let shell = shell.read(cx);
             let tab = &shell.workspace.branch().unwrap().tabs()[0];
             let activity = shell.tab_activity(tab, cx);
-            assert_eq!(shell.checkout_activity(&WorktreeId::here(&worktree), cx), activity);
+            assert_eq!(shell.checkout_activity(&Seat::here(&worktree), cx), activity);
             activity
         })
     };
@@ -451,7 +459,7 @@ fn drag_onto(
 #[gpui_kit::test]
 fn a_space_slides_out_the_next_slides_in_and_both_come_to_rest(cx: &mut TestAppContext) {
     let (window, shell, roots) = sidebar_shell(&["sidebar-slide-app", "sidebar-slide-site"], cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     assert_eq!(shown(&shell, cx).1, 1);
     cx.update(|cx| cx.set_reduce_motion(false));
     shell.update(cx, |shell, cx| shell.slide_to_space(0, cx));

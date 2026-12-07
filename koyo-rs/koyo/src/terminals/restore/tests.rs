@@ -7,7 +7,7 @@ use koyo_gateway_control::DeviceId;
 use koyo_term_control::{ClientError, Handle, Status, TerminalRecord, TerminalSummary};
 
 use crate::hosts::{self, Hosts, Link, Member};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::remote_access::enrolment;
 use crate::shell::Shell;
 use crate::terminals::watch::Listed;
@@ -26,12 +26,12 @@ fn on_a_member(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) -> H
     cx.update(|cx| hosts::set_members(cx, vec![studio]));
     let host = HostId::Member(key);
     shell.update(cx, |shell, _| {
-        let project = shell.workspace.add_project(WorktreeId {
+        let worktrees = koyo_git::Repo::open(root).unwrap().worktrees().unwrap();
+        let seat = Seat {
             host,
             path: root.to_owned(),
-        });
-        let worktrees = koyo_git::Repo::open(root).unwrap().worktrees().unwrap();
-        shell.workspace.set_worktrees(project, worktrees, &[]);
+        };
+        shell.workspace.list_stand_in(seat, worktrees);
     });
     cx.run_until_parked();
     host
@@ -42,7 +42,7 @@ fn tabs_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContext
     cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
         let mut titles: Vec<String> = (workspace.terminal_tabs())
-            .filter(|(unit, _)| unit.is_at(&WorktreeId { host, path: root.to_owned() }))
+            .filter(|(unit, _)| unit.is_at(&Seat { host, path: root.to_owned() }))
             .filter_map(|(_, id)| {
                 let (at, _) = workspace.find_pane(|pane| pane.terminal() == Some(id))?;
                 let unit = &workspace.projects[at.0].branches[at.1];
@@ -93,7 +93,7 @@ fn a_list_that_fails_closes_no_pane_and_one_that_lands_later_restores_and_reconc
     let member = on_a_member(&shell, &root, cx);
     assert_eq!(link(member, cx), Some(Link::Offline), "its watch couldn't list it");
     shell.update(cx, |shell, _| {
-        let at = WorktreeId {
+        let at = Seat {
             host: member,
             path: root.clone(),
         };

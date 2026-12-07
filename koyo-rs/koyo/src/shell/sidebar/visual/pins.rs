@@ -17,7 +17,7 @@ use image::{ImageBuffer, Rgba};
 
 use super::acts::{Part, away, drag, save_with, settle};
 use super::web_page;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::sidebar::hover::Hovered;
 use crate::browser::profiles::By;
 use crate::model::{Browser, Content, Pane, Pinned, Tab, Unloaded};
@@ -167,9 +167,9 @@ fn start(drawn: &mut Drawn) -> Result<()> {
         settings::update(cx, |settings| settings.pinned_zone_dismissed = false);
         shell.update(cx, |shell, cx| {
             shell.show_space(0, cx);
-            if let Some(project) = shell.workspace.project_index(&WorktreeId::here(&root)) {
+            if let Some(project) = shell.workspace.project_at(&Seat::here(&root)) {
                 shell.select_project(project, cx);
-                shell.workspace.select_worktree(project, &root);
+                shell.workspace.select_at(&Seat::here(&root));
             }
             if let Some(unit) = shell.workspace.branch_mut() {
                 unit.insert(0, web_page("https://docs.example.com/guide", "Guide"));

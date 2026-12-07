@@ -1,29 +1,27 @@
 //! What the person does with the profiles: putting a project on one from its Set Profile menu
 //! or Settings → Browser, and making, renaming and deleting one, which ask first.
 
-use std::path::{Path, PathBuf};
-
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, Div, InteractiveElement as _, Window};
 
 use crate::modal::{self, Confirm, Tone, rename};
+use crate::place::Key;
 use crate::settings::checked_menu;
 
-/// Puts the project whose main checkout is at the path on the profile of this id.
+/// Puts the project with this key on the profile of this id.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = browser, no_json)]
-pub struct SetProjectProfile(pub PathBuf, pub String);
+pub struct SetProjectProfile(pub Key, pub String);
 
 /// Has agents' pages signed in as this says.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = browser, no_json)]
 pub struct SetAgentPages(pub super::AgentPages);
 
-/// Asks what to call a new profile, and puts the project whose main checkout is at the path
-/// on it, when one's given.
+/// Asks what to call a new profile, and puts the project with this key on it, when one's given.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = browser, no_json)]
-pub struct NewProfile(pub Option<PathBuf>);
+pub struct NewProfile(pub Option<Key>);
 
 /// Asks for the profile of this id's new name.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -35,11 +33,11 @@ pub struct RenameProfile(pub String);
 #[action(namespace = browser, no_json)]
 pub struct DeleteProfile(pub String);
 
-/// The profiles to put the project at `project` on, the one it's on checked, then New
-/// Profile…: a project row's, and the pick of the project in Settings → Browser.
-pub fn menu(project: &Path, cx: &App) -> NativeMenu {
+/// The profiles to put `project` on, the one it's on checked, then New Profile…: a project row's,
+/// and the pick of the project in Settings → Browser.
+pub fn menu(project: &Key, cx: &App) -> NativeMenu {
     let profiles = super::get(cx);
-    let owned = || project.to_owned();
+    let owned = || project.clone();
     let ids = profiles.all().map(|(id, _)| id);
     let name = |id| profiles.name(id).to_owned();
     let pick = |id: &str| -> Box<dyn Action> { Box::new(SetProjectProfile(owned(), id.into())) };
@@ -77,7 +75,7 @@ pub fn handle_actions(root: Div) -> Div {
 }
 
 /// Asks what to call a new profile; given a name, makes it and puts `project` on it.
-fn ask_new(project: Option<PathBuf>, window: &mut Window, cx: &mut App) {
+fn ask_new(project: Option<Key>, window: &mut Window, cx: &mut App) {
     let done = move |name: String, cx: &mut App| {
         if name.is_empty() {
             return;
@@ -101,7 +99,8 @@ fn ask_delete(id: String, window: &mut Window, cx: &mut App) {
     if id == super::DEFAULT || !profiles.has(&id) {
         return;
     }
-    let projects = match profiles.on(&id, &crate::workspace_service::projects_here(cx)).count() {
+    let known = crate::workspace_service::known_projects(cx);
+    let projects = match profiles.on(&id, &known).count() {
         0 => String::new(),
         1 => " The project on it uses Default from now on.".to_owned(),
         on => format!(" The {on} projects on it use Default from now on."),

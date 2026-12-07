@@ -5,30 +5,52 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 
 use super::{draw, in_window, init, repo};
+use crate::blocking::in_test;
 use crate::model::PaneKind;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
 use crate::shell::{KeptWindow, Shell};
 
 /// The shell in a laptop-sized window, each of `roots` a project in its sidebar, as this
-/// machine's host lists them and git their worktrees, the last selected. A window opened after
-/// lists them too, as one the app opens again does.
+/// machine's host lists them and git their worktrees, the last selected.
 pub fn shell_with(roots: &[&Path], cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
     cx.executor().allow_parking();
     cx.update(init);
+    reopened(roots, cx)
+}
+
+/// A window opened again, as the app opens one once another closed, each of `roots` listed in it
+/// as this machine's host lists them again once it's open, the last selected.
+pub fn reopened(roots: &[&Path], cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
     let (window, shell) = shell_window(cx);
-    shell.update(cx, |shell, cx| {
-        let listed: Vec<_> = roots.iter().copied().map(WorktreeId::here).collect();
-        shell.take_projects(HostId::This, listed.clone(), cx);
-        for root in roots {
-            shell.show_worktrees(root, read_worktrees(root), cx);
-        }
-        let last = listed.last().and_then(|id| shell.workspace.project_index(id));
+    list_here(&shell, roots, cx);
+    shell.update(cx, |shell, _| {
+        let last = roots.last().and_then(|root| shell.workspace.project_at(&Seat::here(*root)));
         if last.is_some() {
             shell.workspace.select_project(last);
         }
     });
     (window, shell)
+}
+
+/// A window opened as the app opens one, kept at `path` and brought back as that file has it,
+/// before any host lists its projects.
+pub fn kept_window(path: &Path, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
+    let kept = in_test(|may| KeptWindow::at(Some(path.to_owned()), may));
+    window_with(kept, cx)
+}
+
+/// Has `shell` take `roots` as this machine's host lists them, and git their worktrees.
+pub fn list_here(shell: &Entity<Shell>, roots: &[&Path], cx: &mut TestAppContext) {
+    shell.update(cx, |shell, cx| {
+        let listed: Vec<_> = (roots.iter().copied())
+            .map(|root| Seat::here(root).stand_in_project())
+            .collect();
+        shell.take_projects(HostId::This, listed, cx);
+        for root in roots {
+            shell.show_worktrees(root, read_worktrees(root), cx);
+        }
+    });
 }
 
 /// The shell over a checkout of its own with a README, selected and drawn: the window, the shell
@@ -56,16 +78,20 @@ pub fn shell_on_chat(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, E
 
 /// The shell in a laptop-sized window of its own, as the app opens it.
 pub fn shell_window(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
+    window_with(KeptWindow::default(), cx)
+}
+
+/// The shell in a laptop-sized window that keeps its window as `kept` has it.
+fn window_with(kept: KeptWindow, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Shell>) {
     in_window(size(px(1400.), px(900.)), cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, KeptWindow::default(), cx))
+        cx.new(|cx| Shell::new(window, kept, cx))
     })
 }
 
 /// Selects the checkout at `root` in the sidebar.
 pub fn select(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
-        let project = shell.workspace.project_index(&WorktreeId::here(root)).unwrap();
-        assert!(shell.workspace.select_worktree(project, root));
+        assert!(shell.workspace.select_at(&Seat::here(root)));
         cx.notify();
     });
     cx.run_until_parked();

@@ -1,38 +1,35 @@
-//! Projects added on the second host as a person adds them: the first from the Add project row of
-//! its section, the dialog refusing a folder in no repository first in the host's words; the
-//! second from New Project on the host, the entry the + and the File menu offer for it.
+//! Projects added on the second host as a person adds them, from New Project on the host, the
+//! entry the + and the File menu offer for it: the first through the dialog refusing a folder in
+//! no repository first, in the host's words; the second at once.
 
 use std::path::Path;
 
-use gpui_kit::{Entity, Pixels, Point};
+use gpui_kit::Entity;
 
-use super::super::drive::{act, click, wait_until};
+use super::super::drive::{act, wait_until};
 use super::{PATIENCE, host_named};
 use crate::modal;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
+use crate::projects::AddProject;
 use crate::shell::add_project::AddProjectDialog;
 use crate::shell::sidebar::foot::new_commands;
-use crate::shell::spaces::Adding;
-use crate::visual::{Drawn, Result, noted};
+use crate::visual::{Drawn, Result};
 
 /// A folder on the second host that's in no repository, which it refuses as a project.
 const NO_REPOSITORY: &str = "/usr";
 
-/// `host`'s project at `root`, a path on that host, added from the row of the host's section: the
-/// dialog refuses a folder in no repository first, in the host's own words, then lists `root` and
-/// its checkouts, selected under its heading: the checkout. Pictures of the row, the dialog, the
+/// `host`'s project at `root`, a path on that host, added from New Project on the host: the
+/// dialog refuses a folder in no repository first, in the host's own words, then lists `root`'s
+/// project and its checkouts there, its main checkout there selected. Pictures of the dialog, the
 /// refusal and the project listed.
 pub(super) fn add_on(
     drawn: &mut Drawn,
     host: HostId,
     root: &Path,
     said: &mut Vec<String>,
-) -> Result<WorktreeId> {
+) -> Result<Seat> {
     let name = drawn.cx.read(|cx| host_named(host, cx));
-    let row = offered(drawn, host, &format!("sidebar-add-project-{name}"))?;
-    said.push(format!("{}", drawn.save("add-project-row.png")?.display()));
-    click(drawn, row, 1)?;
-    let dialog = opened(drawn)?;
+    let (dialog, entry) = new_project_on(drawn, host)?;
     said.push(format!("{}", drawn.save_dialog("add-project.png")?.display()));
 
     type_path(drawn, &dialog, NO_REPOSITORY)?;
@@ -44,34 +41,40 @@ pub(super) fn add_on(
 
     let at = typed_in(drawn, (host, &name), &dialog, root)?;
     said.push(format!("{}", drawn.save("added-project.png")?.display()));
-    said.push(format!("a project added on {name} from its section, through its workspace service"));
+    said.push(format!("a project added on {name} from \"{entry}\", through its workspace service"));
     Ok(at)
 }
 
-/// `host`'s second project at `root`, added from New Project on the host, as the + and the File
-/// menu offer it once its section lists a project: listed under its heading and selected. A
+/// `host`'s second project at `root`, added from New Project on the host: listed and selected. A
 /// picture of the two listed.
 pub(super) fn add_another_on(
     drawn: &mut Drawn,
     host: HostId,
     root: &Path,
     said: &mut Vec<String>,
-) -> Result<WorktreeId> {
+) -> Result<Seat> {
     let name = drawn.cx.read(|cx| host_named(host, cx));
+    let (dialog, entry) = new_project_on(drawn, host)?;
+    let at = typed_in(drawn, (host, &name), &dialog, root)?;
+    said.push(format!("{}", drawn.save("second-project.png")?.display()));
+    said.push(format!("a second project added on {name} from \"{entry}\""));
+    Ok(at)
+}
+
+/// Chooses New Project on `host`, as the + and the File menu offer it: the Add Project dialog it
+/// opens, and what the entry is called.
+fn new_project_on(drawn: &mut Drawn, host: HostId) -> Result<(Entity<AddProjectDialog>, String)> {
     let entry = drawn.cx.read(|cx| {
-        (new_commands(cx).projects.into_iter())
-            .find(|entry| entry.action.partial_eq(&crate::projects::AddProject(host)))
+        (new_commands(cx).projects.into_iter()).find(|entry| entry.action.partial_eq(&AddProject(host)))
     });
+    let name = drawn.cx.read(|cx| host_named(host, cx));
     let entry = entry.ok_or_else(|| format!("the menus offer no New Project on {name}"))?;
     if entry.disabled {
         return Err(format!("\"{}\" is greyed", entry.name));
     }
+    let called = entry.name.clone();
     act(drawn, entry.action)?;
-    let dialog = opened(drawn)?;
-    let at = typed_in(drawn, (host, &name), &dialog, root)?;
-    said.push(format!("{}", drawn.save("second-project.png")?.display()));
-    said.push(format!("a second project added on {name} from \"{}\"", entry.name));
-    Ok(at)
+    Ok((opened(drawn)?, called))
 }
 
 /// The Add Project dialog, once it's open.
@@ -80,21 +83,21 @@ fn opened(drawn: &mut Drawn) -> Result<Entity<AddProjectDialog>> {
     (drawn.cx.read(modal::current::<AddProjectDialog>)).ok_or_else(|| "Add Project didn't open".into())
 }
 
-/// Types `root` in `dialog` and adds it on `host`, called `name`: once the dialog closed, the
-/// project the host listed for it, selected, with its main checkout.
+/// Types `root` in `dialog` and adds it on `host`, called `name`: once the dialog closed and the
+/// project the host listed for it is selected, its main checkout there, selected too.
 fn typed_in(
     drawn: &mut Drawn,
     (host, name): (HostId, &str),
     dialog: &Entity<AddProjectDialog>,
     root: &Path,
-) -> Result<WorktreeId> {
+) -> Result<Seat> {
     type_path(drawn, dialog, &root.display().to_string())?;
     let shell = drawn.shell.clone();
     let selected = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
             let open = modal::current::<AddProjectDialog>(cx).is_some();
-            let project = shell.read(cx).workspace.project().map(|project| project.id.clone());
-            project.filter(|project| !open && project.host == host && project.path == root)
+            let part = shell.read(cx).workspace.project().and_then(|project| project.part(&host));
+            part.map(|part| part.seat.clone()).filter(|seat| !open && seat.path == root)
         })
     };
     (drawn.until(PATIENCE, |drawn| Ok(selected(drawn).is_some())))
@@ -102,22 +105,6 @@ fn typed_in(
     let at = selected(drawn).ok_or_else(|| format!("{} isn't selected", root.display()))?;
     wait_until(drawn, "the second host's checkouts listed", |drawn| Ok(drawn.select(&at, root)))?;
     Ok(at)
-}
-
-/// Draws until `host`'s section lists no project and offers adding one, as the row `row`, which it
-/// says the middle of.
-fn offered(drawn: &mut Drawn, host: HostId, row: &str) -> Result<Point<Pixels>> {
-    let shell = drawn.shell.clone();
-    (drawn.until(PATIENCE, |drawn| {
-        let open = drawn.cx.read(|cx| {
-            (shell.read(cx).host_sections(cx).into_iter()).any(|section| {
-                section.host == host && section.projects.is_empty() && section.adding == Adding::Open
-            })
-        });
-        Ok(open && noted(row).is_some())
-    }))
-    .map_err(|error| format!("the second host's section didn't offer adding a project: {error}"))?;
-    noted(row).map(|bounds| bounds.center()).ok_or_else(|| format!("{row} wasn't drawn"))
 }
 
 /// Types `path` in the Add Project dialog `dialog`, and presses Enter there.

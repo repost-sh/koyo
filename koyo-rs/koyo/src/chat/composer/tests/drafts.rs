@@ -20,7 +20,7 @@ use super::super::ChatComposer;
 use super::attach::kept_files;
 use crate::chat::Chats;
 use crate::chat::drafts::{self, DraftOf, Drafted};
-use crate::place::HostId;
+use crate::place::{HostId, Seat, WorktreeId};
 use crate::chat::tests::stand_in::{Reply, StandIn};
 use crate::test_support::{in_window, scratch, write};
 
@@ -53,8 +53,13 @@ impl Place {
         (HostId::This, DraftOf::Thread(self.id.clone()))
     }
 
+    /// The worktree it's in, by its id.
+    fn worktree(&self) -> WorktreeId {
+        Seat::here(&self.cwd).stand_in_id()
+    }
+
     fn new_chat(&self) -> Drafted {
-        (HostId::This, DraftOf::NewChat(self.cwd.clone()))
+        (HostId::This, DraftOf::NewChatOf(self.worktree()))
     }
 }
 
@@ -76,7 +81,7 @@ impl Open {
         let (window, composer) = in_window(size(px(800.), px(400.)), cx, |window, cx| {
             let chats = place.chats.clone();
             let opened = thread.map(|id| chats.update(cx, |chats, cx| chats.thread(id, cx)));
-            let cwd = place.cwd.clone();
+            let cwd = (place.worktree(), place.cwd.clone());
             cx.new(|cx| {
                 ChatComposer::new(
                     chats,

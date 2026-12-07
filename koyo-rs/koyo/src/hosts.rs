@@ -15,7 +15,7 @@ use gpui_kit::{App, Global, SharedString};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::{ClientError, Connected};
 use koyo_agent::own::OwnHost;
-use koyo_gateway_control::{Behind, DeviceId, Service};
+use koyo_gateway_control::{DeviceId, Service};
 use koyo_term::{OwnTerminals, TermClient};
 use koyo_workspace_control::OwnWorkspace;
 
@@ -41,8 +41,6 @@ pub type ChatConnector = Box<dyn Fn() -> Result<Connected, ClientError> + Send +
 pub struct Member {
     pub key: DeviceId,
     pub name: String,
-    /// Which of this device and it is behind, when a call found their protocols differ.
-    pub behind: Option<Behind>,
     /// Whether this device's gateway has a connection to its gateway.
     pub connected: bool,
     pub terminals: koyo_term::Connector,
@@ -59,7 +57,6 @@ impl Member {
         Member {
             key,
             name: name.to_owned(),
-            behind: None,
             connected: false,
             terminals: Box::new(move || Err(refused())),
             chats: Box::new(move || Err(ClientError::Io(refused()))),
@@ -116,7 +113,6 @@ pub struct Through {
     terminals: Arc<TermClient>,
     chats: Arc<AgentClient>,
     workspace: Arc<koyo_workspace_control::Client>,
-    behind: Option<Behind>,
     /// Whether the gateway last listed it connected, and its word to those who wait to reach it
     /// that it is again.
     connected: bool,
@@ -134,7 +130,6 @@ impl Through {
                 member.workspace,
                 env!("CARGO_PKG_VERSION"),
             )),
-            behind: member.behind,
             connected: member.connected,
             wake: Wake::default(),
             heard: BTreeMap::new(),
@@ -206,15 +201,6 @@ impl Host {
         match &self.reach {
             Reach::Own(own) => own.workspace.as_ref().map(|(_, client)| client),
             Reach::Through(through) => Some(&through.workspace),
-        }
-    }
-
-    /// Which of this device and it is behind, as the gateway last found: what's said beside its
-    /// name (`docs/remote.md` 10.5), "Needs Koyo 1.9 or later."; none on this machine.
-    pub fn behind(&self) -> Option<&Behind> {
-        match &self.reach {
-            Reach::Own(_) => None,
-            Reach::Through(through) => through.behind.as_ref(),
         }
     }
 
@@ -329,7 +315,6 @@ impl Hosts {
             let key = member.key;
             let host = if let Some(mut host) = were.remove(&key) {
                 if let Reach::Through(through) = &mut host.reach {
-                    through.behind = member.behind;
                     let was = std::mem::replace(&mut through.connected, member.connected);
                     if member.connected && !was {
                         through.wake.came_back();

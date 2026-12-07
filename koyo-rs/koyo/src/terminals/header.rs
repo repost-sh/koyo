@@ -21,7 +21,7 @@ use super::states::{State, most_urgent, waits};
 use crate::theme::held::{self, Held, OnClick, Said};
 use crate::model::{Pane, Tab};
 use crate::pane;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::responsive::bar::toggle_button;
 use crate::shell::{Shell, ellipsized};
 use crate::theme::Palette;
@@ -67,18 +67,18 @@ impl Shell {
     }
 
     /// How many terminals the checkout `worktree`'s host keeps for it, its chats' aside.
-    pub fn terminal_count(&self, worktree: &WorktreeId) -> usize {
+    pub fn terminal_count(&self, worktree: &Seat) -> usize {
         (self.terminals.states(&worktree.host)).map_or(0, |states| states.count_in(&worktree.path))
     }
 
     /// How many terminals of the checkout `worktree`, on its host, wait for the person.
-    pub fn terminals_needing_input(&self, worktree: &WorktreeId) -> usize {
+    pub fn terminals_needing_input(&self, worktree: &Seat) -> usize {
         (self.terminals.states(&worktree.host))
             .map_or(0, |states| states.needing_input(&worktree.path))
     }
 
     /// Whether the checkout `worktree`'s host keeps terminals for it.
-    pub fn has_terminals(&self, worktree: &WorktreeId) -> bool {
+    pub fn has_terminals(&self, worktree: &Seat) -> bool {
         self.terminal_count(worktree) > 0
     }
 

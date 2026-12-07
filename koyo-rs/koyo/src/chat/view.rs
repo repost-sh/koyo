@@ -1,7 +1,7 @@
 //! A chat tab: the timeline, and what floats over it (`docs/chat.md` 5.3). The two are views of
 //! their own, each drawn only for its own changes; this is what's left: where they go, left of the
 //! details card while it's up beside them, the pill back to the end, and the older runs as the top
-//! gets near. What floats is among the window's overlays, drawn over the timeline. That draws
+//! gets near (`scrolling.rs`). What floats is among the window's overlays, drawn over the timeline. That draws
 //! this view again for any change under it (a deferred element's reads aren't told apart), so
 //! it's kept to very little.
 
@@ -9,11 +9,11 @@ mod context_menu;
 pub(super) mod details;
 pub(super) mod floating;
 pub(super) mod picture;
+mod scrolling;
 
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui_kit::component::message_scroller::MessageScrollerState;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -30,17 +30,13 @@ use super::rewind;
 use super::subagent_bar::{KEYS, OpenParent, SubagentBar, WentToParent};
 use super::thread::ChatThread;
 use super::timeline::{GoBackTo, OpenSubagent, Timeline, TimelineSource};
+use crate::place::WorktreeId;
 use crate::settings::{self, ProjectScript};
 use crate::shell::with_menu;
 use crate::theme;
 use crate::viewer::Viewer;
 use details::{Details, OpenIn, ToggleDetails, Workplace};
 use floating::{CARD_GUESS, Floating};
-
-/// How long after leaving the end the pill back to it shows, so a nudge doesn't flash it.
-const PILL_DELAY: Duration = Duration::from_millis(150);
-/// How many rows from the top the next older runs are asked for, so they're there when reached.
-const NEAR_TOP: usize = 10;
 
 /// What the shell hears from a chat tab.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,9 +101,11 @@ pub struct ChatView {
 impl EventEmitter<ChatViewEvent> for ChatView {}
 
 impl ChatView {
+    /// The chat `thread`, or a new one on `provider`, of `chats`' host, in the worktree `at`, by
+    /// its id and its folder there, which says where it is as `place`.
     pub fn new(
         chats: Entity<Chats>,
-        cwd: PathBuf,
+        at: (WorktreeId, PathBuf),
         place: SharedString,
         thread: Option<ThreadId>,
         provider: String,
@@ -119,9 +117,10 @@ impl ChatView {
             .and_then(|id| chats.read(cx).summary(id).map(|s| s.provider.clone()))
             .unwrap_or(provider);
         let opened = thread.map(|id| chats.update(cx, |chats, cx| chats.thread(&id, cx)));
-        let (c_chats, c_cwd, c_opened) = (chats.clone(), cwd.clone(), opened.clone());
+        let cwd = at.1.clone();
+        let (c_chats, c_opened) = (chats.clone(), opened.clone());
         let composer = cx.new(|cx| {
-            ChatComposer::new(c_chats, c_cwd, place, provider, c_opened, window, cx)
+            ChatComposer::new(c_chats, at, place, provider, c_opened, window, cx)
         });
         let this = cx.weak_entity();
         let header = cx.new(|_| details::Controls::new(this));
@@ -370,77 +369,6 @@ impl ChatView {
     /// The composer, unless a bar takes its place.
     pub(super) fn composer_on_show(&self) -> Option<&Entity<ChatComposer>> {
         self.bar().is_none().then_some(&self.composer)
-    }
-
-    /// A person scrolled: the pill follows, and older runs come as the top gets near.
-    fn scrolled(&mut self, cx: &mut Context<Self>) {
-        let Some(shown) = self.showing() else {
-            return;
-        };
-        let scroller = shown.scroller.read(cx);
-        let up = scroller.is_scrolled_up();
-        let near_top = scroller.logical_scroll_top().item_ix < NEAR_TOP;
-        if !up {
-            self.showing_pill = None;
-            if self.pill {
-                self.pill = false;
-                cx.notify();
-            }
-        } else if self.showing_pill.is_none() {
-            self.showing_pill = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(PILL_DELAY).await;
-                this.update(cx, |this, cx| {
-                    this.pill = true;
-                    cx.notify();
-                })
-                .ok();
-            }));
-        }
-        if up && near_top {
-            self.fetch_older(cx);
-        }
-        self.reveal(cx);
-        self.float(cx);
-    }
-
-    /// Asks for the runs before the oldest held, once at a time.
-    fn fetch_older(&mut self, cx: &mut Context<Self>) {
-        let Some(shown) = self.shown.last_mut().filter(|shown| shown.can_fetch_older) else {
-            return;
-        };
-        let thread = shown.thread.clone();
-        let opened = thread.read(cx);
-        let Some(oldest) = opened.replica().and_then(|replica| replica.runs.first()) else {
-            return;
-        };
-        let page = (self.chats.read(cx)).history(
-            opened.id(),
-            Some(oldest.id.clone()),
-            super::HISTORY_PAGE as u32,
-            cx,
-        );
-        shown.can_fetch_older = false;
-        cx.spawn(async move |this, cx| {
-            let page = page.await;
-            this.update(cx, |this, cx| {
-                let more = match page {
-                    Ok(page) => {
-                        let more = page.runs.len() == super::HISTORY_PAGE;
-                        thread.update(cx, |thread, cx| thread.prepend(page, cx));
-                        more
-                    }
-                    Err(error) => {
-                        log::warn!("older runs of a chat: {error}");
-                        true
-                    }
-                };
-                if let Some(shown) = this.shown.iter_mut().find(|shown| shown.thread == thread) {
-                    shown.can_fetch_older = more;
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 }
 

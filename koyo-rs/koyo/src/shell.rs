@@ -33,6 +33,7 @@ pub(crate) mod add_project;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
+pub(crate) mod carry_over;
 mod closing;
 mod device_tabs;
 mod edges;
@@ -40,7 +41,7 @@ mod elements;
 mod entering;
 mod gone;
 mod into_focus;
-mod kept;
+pub(crate) mod kept;
 mod keys;
 mod layout_menus;
 mod leaving;
@@ -220,7 +221,7 @@ impl Shell {
         ];
         Self::guard_closing(window, cx);
         let mut shell = Shell {
-            workspace: Workspace::new(crate::workspace_service::heard(cx).projects()),
+            workspace: Workspace::default(),
             settings_pages,
             sidebar_open: settings::get(cx).sidebar_open_on_launch,
             sidebar_dragged: None,
@@ -250,6 +251,7 @@ impl Shell {
             projects_followed: HashMap::new(),
             _subscriptions,
         };
+        shell.restore_window(cx);
         shell.follow_hosts(cx);
         shell.restore_pages(cx);
         shell.show_space(settings::get(cx).space, cx);

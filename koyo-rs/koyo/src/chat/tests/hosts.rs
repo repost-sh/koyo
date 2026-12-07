@@ -22,7 +22,7 @@ use super::{snapshot, summary};
 use crate::chat::view::ChatView;
 use crate::chat::{Chats, Connection};
 use crate::hosts;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 use crate::test_support::{draw, repo, shell_with};
 
@@ -46,12 +46,12 @@ fn on_a_member(
     cx.update(|cx| hosts::set_members(cx, vec![member]));
     let member = HostId::Member(key);
     shell.update(cx, |shell, _| {
-        let project = shell.workspace.add_project(WorktreeId {
+        let worktrees = koyo_git::Repo::open(root).unwrap().worktrees().unwrap();
+        let seat = Seat {
             host: member,
             path: root.to_owned(),
-        });
-        let worktrees = koyo_git::Repo::open(root).unwrap().worktrees().unwrap();
-        shell.workspace.set_worktrees(project, worktrees, &[]);
+        };
+        shell.workspace.list_stand_in(seat, worktrees);
     });
     cx.run_until_parked();
     member
@@ -64,7 +64,7 @@ fn chats_on(shell: &Entity<Shell>, host: HostId, cx: &TestAppContext) -> Entity<
 /// The titles of the chat panes on `host`'s checkout at `root`.
 fn titles_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContext) -> Vec<String> {
     shell.read_with(cx, |shell, _| {
-        let at = WorktreeId {
+        let at = Seat {
             host,
             path: root.to_owned(),
         };
@@ -127,14 +127,14 @@ fn a_host_that_cant_be_reached_keeps_its_chats_panes(cx: &mut TestAppContext) {
     let member = HostId::Member(key);
     let id = ThreadId("0001".into());
     let pane = shell.update(cx, |shell, _| {
-        let project = shell.workspace.add_project(WorktreeId {
+        let worktrees = koyo_git::Repo::open(&root).unwrap().worktrees().unwrap();
+        let seat = Seat {
             host: member,
             path: root.clone(),
-        });
-        let worktrees = koyo_git::Repo::open(&root).unwrap().worktrees().unwrap();
-        shell.workspace.set_worktrees(project, worktrees, &[]);
+        };
+        shell.workspace.list_stand_in(seat, worktrees);
         shell.chat_tabs.bring_back(member, &id);
-        let at = WorktreeId {
+        let at = Seat {
             host: member,
             path: root.clone(),
         };

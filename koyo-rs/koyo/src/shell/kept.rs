@@ -1,32 +1,40 @@
-//! The window as it was, kept for the next one (`docs/browser.md`): each checkout's tabs in
-//! their order, split as they were, with the tab shown and whether they're collapsed in the
-//! sidebar, and the checkout selected in each project, in a file in the app's data folder.
-//! What's kept follows from what the panes show: any change to the shell, whichever way a tab
-//! came, moved or went, has it written a moment later, and on the way out, as the panes show it
-//! then. A window closed and opened again from the Dock reads it as a launch does. Each space's
-//! loose pages, which are no checkout's, are in it too (`loose.rs`); the pinned pages are kept
-//! beside it in a file of their own (`pinned.rs`).
+//! The window as it was, kept for the next one (`docs/browser.md`): each project as the window
+//! last knew it, by its key, with the hosts that held it and its worktrees, by their ids, each
+//! with its host, folder and head, its tabs in their order, split as they were, the tab shown and
+//! whether they're collapsed in the sidebar, and the worktree selected in each project, in a
+//! file in the app's data folder (`docs/hosts.md` 3.2). What's kept follows from what the panes
+//! show: any change to the shell, whichever way a tab came, moved or went, has it written a
+//! moment later, and on the way out, as the panes show it then. A window closed and opened again
+//! from the Dock reads it as a launch does. Each space's loose pages, which are no checkout's,
+//! are in it too (`loose.rs`); the pinned pages are kept beside it in a file of their own
+//! (`pinned.rs`). What the builds before kept by host and path is carried over once, as the app
+//! launches (`carry.rs`).
 //!
-//! A checkout's tabs come back once git lists it, before the terminals the daemon keeps and the
-//! chats the host does are looked for: those find their panes where they were, and bring back
-//! in a tab of its own only what the window didn't know of (`terminals/restore.rs`,
-//! `chat/tabs.rs`). Nothing of a tab is made until it's shown.
+//! The window comes back as the file has it before any host is heard from, so a project whose
+//! hosts can't be reached shows its worktrees and their tabs as the window last knew them
+//! (`docs/hosts.md` 6.1). The hosts' lists take it from there: a worktree its host no longer
+//! lists goes, with its tabs, and so does a project once every host that held it was heard
+//! without it (`workspace_service::Heard`). The terminals the daemon keeps and the chats the host
+//! does find their panes where they were, and come back in a tab of their own only where the
+//! window didn't know of them (`terminals/restore.rs`, `chat/tabs.rs`). Nothing of a tab is made
+//! until it's shown.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::{App, Context, Global, WeakEntity};
+use koyo_workspace_control::Head;
 use serde::{Deserialize, Serialize};
 
 use super::Shell;
 use crate::blocking::{self, Blocking};
 use crate::kept_file::{self, KeptFile};
-use crate::model::{Tab, Workspace};
-use crate::place::{HostId, WorktreeId};
+use crate::model::{BranchUnit, Project, Tab};
+use crate::place::{HostId, Key, Seat, WorktreeId};
 use crate::settings;
-use crate::workspace_service::{self, Heard};
+use crate::workspace_service::{self, wire};
 
-mod before;
+pub mod carry;
 mod loose;
 mod pinned;
 mod shape;
@@ -41,15 +49,43 @@ const FILE: &str = "window.json";
 /// How long after a change it's written, with whatever else changed meanwhile.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
-/// A checkout's tabs.
+/// A project as the window last knew it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct KeptCheckout {
-    /// The host its project is on; left out for this machine, as a file from before hosts has it.
+pub struct KeptProject {
+    pub key: Key,
+    pub name: String,
+    /// The hosts that held it, each with its folder there.
+    pub hosts: Vec<KeptHost>,
+    /// The worktree selected, by its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<WorktreeId>,
+    /// Its worktrees, in the order the sidebar listed them.
+    #[serde(default)]
+    pub worktrees: Vec<KeptWorktree>,
+}
+
+/// A host that held a project, and its folder there: its main checkout, or its repository
+/// when that's bare.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptHost {
+    /// Left out for this machine.
     #[serde(default, skip_serializing_if = "HostId::is_this")]
     pub host: HostId,
-    /// The main checkout of the project it's in, so its tabs go when the project does.
-    pub project: PathBuf,
-    pub checkout: PathBuf,
+    pub path: PathBuf,
+}
+
+/// A worktree as the window last knew it, and its tabs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeptWorktree {
+    pub id: WorktreeId,
+    /// Left out for this machine.
+    #[serde(default, skip_serializing_if = "HostId::is_this")]
+    pub host: HostId,
+    pub path: PathBuf,
+    pub head: Head,
+    /// Whether it's its project's main checkout there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub main: bool,
     /// The tab shown, by its place among `tabs`.
     #[serde(default)]
     pub shown: usize,
@@ -57,42 +93,8 @@ pub struct KeptCheckout {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
     /// In the order the tabs had, each a pane or a split of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<KeptTree>,
-}
-
-impl KeptCheckout {
-    fn project_id(&self) -> WorktreeId {
-        WorktreeId {
-            host: self.host,
-            path: self.project.clone(),
-        }
-    }
-
-    fn checkout_id(&self) -> WorktreeId {
-        WorktreeId {
-            host: self.host,
-            path: self.checkout.clone(),
-        }
-    }
-}
-
-/// The checkout selected in a project, by its main checkout.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KeptProject {
-    /// The host the project is on; left out for this machine, as a file from before hosts has it.
-    #[serde(default, skip_serializing_if = "HostId::is_this")]
-    pub host: HostId,
-    pub project: PathBuf,
-    pub checkout: PathBuf,
-}
-
-impl KeptProject {
-    fn project_id(&self) -> WorktreeId {
-        WorktreeId {
-            host: self.host,
-            path: self.project.clone(),
-        }
-    }
 }
 
 /// What the file holds.
@@ -100,8 +102,6 @@ impl KeptProject {
 pub struct Kept {
     #[serde(default)]
     pub projects: Vec<KeptProject>,
-    #[serde(default)]
-    pub checkouts: Vec<KeptCheckout>,
     /// Each space's loose pages, which are no checkout's (`loose.rs`); left out with none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spaces: Vec<KeptSpace>,
@@ -111,12 +111,6 @@ pub struct Kept {
 pub struct KeptWindow {
     /// Where it's kept, if the app has a folder to keep it in.
     file: KeptFile,
-    /// The checkouts read from the file whose tabs aren't back yet: carried through every
-    /// write until their checkout is listed, or their project is gone or listed without it.
-    waiting: Vec<KeptCheckout>,
-    /// The projects read from the file whose checkout isn't selected again yet: until git
-    /// lists their worktrees.
-    selecting: Vec<KeptProject>,
     /// What the file holds, or will once the write due is done.
     kept: Kept,
     /// The pinned pages' file, beside the window's (`pinned.rs`).
@@ -137,23 +131,20 @@ impl KeptWindow {
         Self::at(Self::path(), may)
     }
 
-    /// What the file at `path` holds. With no such file yet, the browser tabs the build before
-    /// kept beside it (`browser-tabs.json`) come back, each a tab of its own as they did then.
-    pub(super) fn at(path: Option<PathBuf>, may: Blocking<'_>) -> Self {
+    /// What the file at `path` holds.
+    pub(crate) fn at(path: Option<PathBuf>, may: Blocking<'_>) -> Self {
         let kept = (path.as_deref())
-            .map(|path| read_file(path, may))
+            .and_then(|path| kept_file::read(path, may))
             .unwrap_or_default();
         let pins = (path.as_deref()).map(|path| path.with_file_name(pinned::FILE));
         KeptWindow {
             file: KeptFile::new(path),
-            waiting: kept.checkouts.clone(),
-            selecting: kept.projects.clone(),
             kept,
             pins: pinned::PinsFile::at(pins, may),
         }
     }
 
-    /// The addresses of the pages it brings back: each checkout's, each space's loose ones, and
+    /// The addresses of the pages it brings back: each worktree's, each space's loose ones, and
     /// the pinned ones.
     pub fn addresses(&self) -> Vec<&str> {
         fn of_tree<'a>(tree: &'a KeptTree, addresses: &mut Vec<&'a str>) {
@@ -167,7 +158,8 @@ impl KeptWindow {
             }
         }
         let mut addresses = Vec::new();
-        for tab in self.kept.checkouts.iter().flat_map(|checkout| &checkout.tabs) {
+        let worktrees = self.kept.projects.iter().flat_map(|project| &project.worktrees);
+        for tab in worktrees.flat_map(|worktree| &worktree.tabs) {
             of_tree(tab, &mut addresses);
         }
         let loose = self.kept.spaces.iter().flat_map(|space| &space.tabs);
@@ -175,23 +167,39 @@ impl KeptWindow {
         addresses.extend(self.pins.addresses());
         addresses
     }
+}
 
-    /// Drops what waits for a checkout that won't come: its project's host was heard without
-    /// it, or its project listed without the checkout. What waits for a host not heard from yet
-    /// stays (`workspace_service::Heard`).
-    fn retain_waiting(&mut self, workspace: &Workspace, heard: &Heard) {
-        let project = |id: &WorktreeId| workspace.projects.iter().find(|held| held.id == *id);
-        self.waiting.retain(|waiting| match project(&waiting.project_id()) {
-            Some(project) => {
-                project.branches.is_empty()
-                    || (project.branches.iter()).any(|unit| unit.worktree.path == waiting.checkout)
-            }
-            None => heard.keeps(&waiting.project_id()),
-        });
-        (self.selecting).retain(|selecting| {
-            let id = selecting.project_id();
-            project(&id).is_some() || heard.keeps(&id)
-        });
+impl KeptHost {
+    fn seat(&self) -> Seat {
+        Seat {
+            host: self.host,
+            path: self.path.clone(),
+        }
+    }
+}
+
+impl KeptWorktree {
+    /// The worktree `unit` as it's kept, with `tabs`, the one at `shown` shown.
+    fn of(unit: &BranchUnit, (tabs, shown): (Vec<KeptTree>, usize)) -> Self {
+        KeptWorktree {
+            id: unit.id.clone(),
+            host: unit.host,
+            path: unit.worktree.path.clone(),
+            head: wire::wire_head(unit.worktree.head.clone()),
+            main: unit.is_main(),
+            shown,
+            collapsed: unit.is_collapsed(),
+            tabs,
+        }
+    }
+
+    /// Its checkout, as git lists it.
+    fn checkout(&self) -> koyo_git::Worktree {
+        koyo_git::Worktree {
+            path: self.path.clone(),
+            head: wire::git_head(self.head.clone()),
+            is_main: self.main,
+        }
     }
 }
 
@@ -245,18 +253,6 @@ pub fn reopen(
         });
     })
     .detach();
-}
-
-/// What's in the file, or nothing if it can't be read: tabs aren't worth stopping for. The
-/// first time there's none, what the browser tabs' own file held.
-fn read_file(path: &Path, may: Blocking<'_>) -> Kept {
-    if !path.exists() {
-        return Kept {
-            checkouts: before::tabs_kept_before(path, may),
-            ..Kept::default()
-        };
-    }
-    kept_file::read(path, may).unwrap_or_default()
 }
 
 /// Of `items`, what `keep` keeps of each, in order; and among those the place of the one at
@@ -326,7 +322,6 @@ impl Shell {
     /// longer is, and the window isn't what the file holds already.
     fn window_due(&mut self, cx: &App) -> Option<(PathBuf, Vec<u8>)> {
         let path = self.kept.file.take_due()?;
-        self.kept.retain_waiting(&self.workspace, &workspace_service::heard(cx));
         let now = self.window_now(cx);
         if now == self.kept.kept {
             return None;
@@ -335,91 +330,69 @@ impl Shell {
         Some((path, kept_file::encode(&self.kept.kept)?))
     }
 
-    /// What's kept: each listed project's selected checkout and each listed checkout's tabs,
-    /// as the panes show them, then what still waits for its checkout or its project's list.
+    /// What's kept: each project as the window knows it, with each worktree's tabs as the panes
+    /// show them, and each space's loose pages.
     fn window_now(&self, cx: &App) -> Kept {
-        let mut now = Kept::default();
-        for project in &self.workspace.projects {
-            if let Some(unit) = project.branch() {
-                now.projects.push(KeptProject {
-                    host: project.id.host,
-                    project: project.id.path.clone(),
-                    checkout: unit.worktree.path.clone(),
-                });
-            } else {
-                let waiting = self.kept.selecting.iter();
-                now.projects
-                    .extend(waiting.filter(|kept| kept.project_id() == project.id).cloned());
-            }
-            for unit in &project.branches {
-                let Some(shown) = unit.shown() else {
-                    continue;
-                };
-                let kept = |tab: &Tab| self.kept_tree(tab, cx);
-                let (tabs, shown) = kept_and_shown(unit.tabs(), shown, kept);
-                if !tabs.is_empty() {
-                    now.checkouts.push(KeptCheckout {
-                        host: project.id.host,
-                        project: project.id.path.clone(),
-                        checkout: unit.worktree.path.clone(),
-                        shown,
-                        collapsed: unit.is_collapsed(),
-                        tabs,
-                    });
-                }
-            }
+        let projects = (self.workspace.projects.iter())
+            .map(|project| KeptProject {
+                key: project.key.clone(),
+                name: project.name.to_string(),
+                hosts: (project.parts())
+                    .map(|part| KeptHost {
+                        host: part.seat.host,
+                        path: part.seat.path.clone(),
+                    })
+                    .collect(),
+                selected: project.branch().map(|unit| unit.id.clone()),
+                worktrees: (project.branches.iter())
+                    .map(|unit| {
+                        let kept = |tab: &Tab| self.kept_tree(tab, cx);
+                        let tabs = (unit.shown())
+                            .map(|shown| kept_and_shown(unit.tabs(), shown, kept))
+                            .unwrap_or_default();
+                        KeptWorktree::of(unit, tabs)
+                    })
+                    .collect(),
+            })
+            .collect();
+        Kept {
+            projects,
+            spaces: self.kept_spaces(cx),
         }
-        now.checkouts.extend(self.kept.waiting.iter().cloned());
-        let unlisted = |kept: &&KeptProject| self.workspace.project_index(&kept.project_id()).is_none();
-        now.projects.extend(self.kept.selecting.iter().filter(unlisted).cloned());
-        now.spaces = self.kept_spaces(cx);
-        now
     }
 
-    /// Brings the window back as the file has it, for the projects and checkouts git lists
-    /// now, once a window: each project on the checkout it had selected, and each checkout's
-    /// tabs in the order they had, split as they were, the one shown shown, collapsed in the
-    /// sidebar if they were. Tabs opened on a checkout meanwhile come after them and stay
-    /// shown, collapsed or not as they are. No pane's content is made until its
-    /// tab is shown; a pane whose content is gone isn't brought back, and its split keeps the
-    /// other side.
+    /// Brings the window back as the file has it, once, as it opens: each project on the hosts
+    /// that held it, with its worktrees, each with its tabs in the order they had, split as they
+    /// were, the one shown shown, collapsed in the sidebar if they were, and the worktree it had
+    /// selected selected. A project the window has already stays as it is. Each is kept while a
+    /// host it was on isn't heard from yet (`workspace_service::Heard`). No pane's content is
+    /// made until its tab is shown; a pane whose content is gone isn't brought back, and its
+    /// split keeps the other side.
     pub(crate) fn restore_window(&mut self, cx: &mut Context<Self>) {
-        let selecting = std::mem::take(&mut self.kept.selecting);
-        for kept in selecting {
-            let Some(at) = self.workspace.project_index(&kept.project_id()) else {
-                self.kept.selecting.push(kept);
-                continue;
-            };
-            let project = &mut self.workspace.projects[at];
-            if project.branches.is_empty() {
-                self.kept.selecting.push(kept);
+        for kept in self.kept.kept.projects.clone() {
+            if self.workspace.project_index(&kept.key).is_some() {
                 continue;
             }
-            let selected =
-                (project.branches.iter()).position(|unit| unit.worktree.path == kept.checkout);
-            if let Some(branch) = selected {
-                project.active_branch = branch;
-            }
-        }
-        let waiting = std::mem::take(&mut self.kept.waiting);
-        let (listed, waiting): (Vec<_>, Vec<_>) = (waiting.into_iter())
-            .partition(|kept| self.workspace.unit_at(&kept.checkout_id()).is_some());
-        self.kept.waiting = waiting;
-        for kept in listed {
-            let host = kept.checkout_id().host;
-            let back = |tree: &KeptTree| self.tab_of_kept(tree, host, cx);
-            let (tabs, shown) = kept_and_shown(&kept.tabs, kept.shown, back);
-            let Some((project, branch)) = self.workspace.unit_at(&kept.checkout_id()) else {
+            let mut hosts = kept.hosts.iter().map(KeptHost::seat);
+            let Some(first) = hosts.next() else {
                 continue;
             };
-            let unit = &mut self.workspace.projects[project].branches[branch];
-            unit.restore(tabs, shown, kept.collapsed);
+            let mut project = Project::new(kept.key.clone(), kept.name.clone(), first);
+            for seat in hosts {
+                project.hold(seat);
+            }
+            for worktree in &kept.worktrees {
+                let back = |tree: &KeptTree| self.tab_of_kept(tree, worktree.host, cx);
+                let (tabs, shown) = kept_and_shown(&worktree.tabs, worktree.shown, back);
+                let mut unit = BranchUnit::new(worktree.id.clone(), worktree.host, worktree.checkout());
+                unit.restore(tabs, shown, worktree.collapsed);
+                project.branches.push(unit);
+            }
+            project.reselect(kept.selected.clone());
+            let holders = (kept.hosts.iter().map(|held| held.host))
+                .chain(kept.worktrees.iter().map(|worktree| worktree.host));
+            workspace_service::kept((&kept.key, &kept.name), holders, cx);
+            self.workspace.projects.push(project);
         }
-    }
-
-    /// From now on the window is kept at `path`, as if the app had just started.
-    #[cfg(test)]
-    pub(crate) fn keep_window_at(&mut self, path: &Path) {
-        self.kept = blocking::in_test(|may| KeptWindow::at(Some(path.to_owned()), may));
     }
 }

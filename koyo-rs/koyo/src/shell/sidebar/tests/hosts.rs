@@ -1,24 +1,20 @@
-//! The sidebar's sections of hosts (`docs/remote.md` 10.5): none with no other host in the pool,
-//! one a host once there is, headed by its name and how it stands; a host's projects under its
-//! own, moving among its own alone; an offline host's projects kept in their space; and adding
-//! and removing a project on each host through its own workspace service.
+//! The sidebar's projects with other hosts in the pool (`docs/hosts.md` 6.1): every host's in one
+//! list, under no heading; an offline host's projects kept in their space; New Project for each
+//! host; and adding and removing a project on each host through its own workspace service.
 
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
 use gpui_kit::{Entity, MenuItem, TestAppContext};
-use koyo_gateway_control::{Behind, DeviceId};
+use koyo_gateway_control::DeviceId;
 
 use crate::hosts::{self, Member};
-use crate::modal;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Key, Seat};
 use crate::projects::AddProject;
 use crate::settings;
 use crate::shell::Shell;
-use crate::shell::add_project::AddProjectDialog;
-use crate::shell::spaces::{Adding, HostSection};
-use crate::test_support::{click, drawn, repo, scratch, shell_with};
+use crate::test_support::{draw, drawn, repo, scratch, shell_with};
 use crate::workspace_service::stand_in::{serve_here, served_member, until};
 
 /// What `task` ends with, run as what it waits on comes from threads of its own.
@@ -37,85 +33,49 @@ fn key(byte: u8) -> DeviceId {
     DeviceId::from_bytes([byte; 32])
 }
 
-fn sections(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<HostSection> {
-    cx.read(|cx| shell.read(cx).host_sections(cx))
-}
-
-fn heading(section: &HostSection) -> Option<(&str, Option<&str>)> {
-    (section.heading.as_ref()).map(|(name, state)| (name.as_str(), state.as_deref()))
-}
-
 /// `host`'s project at `root`, added to the window as its host listed it, in the space shown.
-fn listed_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &mut TestAppContext) -> WorktreeId {
-    let id = WorktreeId {
+fn listed_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &mut TestAppContext) -> Key {
+    let listed = Seat {
         host,
         path: root.to_owned(),
     };
-    shell.update(cx, |shell, cx| shell.take_projects(host, vec![id.clone()], cx));
-    id
+    let project = listed.stand_in_project();
+    let key = project.key.clone();
+    shell.update(cx, |shell, cx| shell.take_projects(host, vec![project], cx));
+    key
 }
 
-#[gpui_kit::test]
-fn the_sidebar_heads_a_section_a_host_once_the_pool_has_another_and_says_how_each_stands(
-    cx: &mut TestAppContext,
-) {
-    let root = repo("sidebar-hosts", &[("README.md", "hi\n")]);
-    let (_, shell) = shell_with(&[&root], cx);
-    let alone = sections(&shell, cx);
-    assert_eq!(alone.len(), 1);
-    assert_eq!(heading(&alone[0]), None, "with no other host, no heading");
-
-    cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(1), "Studio")]));
-    cx.run_until_parked();
-    let both = sections(&shell, cx);
-    let headings: Vec<_> = both.iter().map(heading).collect();
-    assert_eq!(headings, [Some(("This Mac", None)), Some(("Studio", Some("Offline")))]);
-    assert_eq!(both[0].projects.len(), 1, "this machine's project under its own");
-    assert!(both[1].projects.is_empty());
-
-
-    let mut behind = Member::unreachable(key(1), "Studio");
-    behind.behind = Some(Behind::ThisDevice {
-        needs: "1.9".parse().unwrap(),
-    });
-    cx.update(|cx| hosts::set_members(cx, vec![behind]));
-    let state = sections(&shell, cx).into_iter().nth(1).and_then(|section| section.heading);
-    assert_eq!(state.and_then(|(_, state)| state).as_deref(), Some("Needs Koyo 1.9 or later"));
+/// The hosts of the projects the sidebar lists in the space shown, in its order.
+fn hosts_listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<Vec<HostId>> {
+    cx.read(|cx| {
+        let shell = shell.read(cx);
+        (shell.space_projects(cx).into_iter())
+            .map(|at| shell.workspace.projects[at].parts().map(|part| part.seat.host).collect())
+            .collect()
+    })
 }
 
+/// The sidebar lists every host's projects in one list, under no heading, dragged among them all.
 #[gpui_kit::test]
-fn a_hosts_projects_sit_under_its_section_and_move_among_its_own_alone(cx: &mut TestAppContext) {
+fn the_sidebar_lists_every_hosts_projects_in_one_list_under_no_heading(cx: &mut TestAppContext) {
     let (here, there) = (
         repo("sidebar-hosts-here", &[("README.md", "hi\n")]),
         repo("sidebar-hosts-there", &[("README.md", "hi\n")]),
     );
-    let (_, shell) = shell_with(&[&here], cx);
+    let (window, shell) = shell_with(&[&here], cx);
     cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(2), "Studio")]));
     let member = HostId::Member(key(2));
-    let theirs = listed_on(&shell, member, &there, cx);
-    let both = sections(&shell, cx);
-    let hosts_of = |section: &HostSection| {
-        shell.read_with(cx, |shell, _| {
-            (section.projects.iter())
-                .map(|&at| shell.workspace.projects[at].id.host)
-                .collect::<Vec<_>>()
-        })
-    };
-    assert_eq!(hosts_of(&both[0]), [HostId::This]);
-    assert_eq!(hosts_of(&both[1]), [member]);
-    let theirs_at = shell.read_with(cx, |shell, _| shell.workspace.project_index(&theirs));
-    assert_eq!(both[1].projects, [theirs_at.unwrap()], "dragged, it moves among these alone");
-    assert_ne!(
-        crate::shell::List::Projects(HostId::This),
-        crate::shell::List::Projects(member),
-        "each host's projects are a list of their own to drag along"
-    );
+    listed_on(&shell, member, &there, cx);
+    draw(window, cx);
+    assert_eq!(hosts_listed(&shell, cx), [[HostId::This], [member]]);
+    assert!(drawn(window, "sidebar-project-1", cx).is_some(), "the member's, in the same list");
+    for heading in ["sidebar-host-This Mac", "sidebar-host-Studio"] {
+        assert!(drawn(window, heading, cx).is_none(), "no {heading}");
+    }
 }
 
 #[gpui_kit::test]
-fn an_offline_hosts_projects_stay_in_their_space_under_its_section_saying_offline(
-    cx: &mut TestAppContext,
-) {
+fn an_offline_hosts_projects_stay_in_their_space(cx: &mut TestAppContext) {
     let (here, there) = (
         repo("sidebar-offline-here", &[("README.md", "hi\n")]),
         repo("sidebar-offline-there", &[("README.md", "hi\n")]),
@@ -126,42 +86,26 @@ fn an_offline_hosts_projects_stay_in_their_space_under_its_section_saying_offlin
     let theirs = listed_on(&shell, member, &there, cx);
     cx.run_until_parked();
     shell.update(cx, |shell, cx| {
-        let here = WorktreeId::here(&here);
-        shell.take_projects(HostId::This, vec![here], cx);
+        shell.take_projects(HostId::This, vec![Seat::here(&here).stand_in_project()], cx);
     });
     let kept = cx.read(|cx| {
         (settings::get(cx).spaces.iter()).any(|space| space.projects.contains(&theirs))
     });
     assert!(kept, "a host that didn't answer keeps its projects in their space");
-    let away = sections(&shell, cx).into_iter().nth(1).unwrap();
-    assert_eq!(heading(&away), Some(("Away", Some("Offline"))));
-    assert_eq!(away.projects.len(), 1, "its project still listed under it");
+    assert_eq!(hosts_listed(&shell, cx), [[HostId::This], [member]], "still listed");
 }
 
-/// Where a host's section lists no project it offers adding one on the host, this machine's as
-/// the sidebar always did; while the host is offline that row says so, and opens nothing.
+/// A space with no project shows the one row that adds one, on this machine, whatever other host
+/// the pool has.
 #[gpui_kit::test]
-fn a_section_with_no_project_offers_adding_one_unless_its_host_is_offline(
-    cx: &mut TestAppContext,
-) {
+fn a_space_with_no_project_shows_one_row_that_adds_one(cx: &mut TestAppContext) {
     let (window, shell) = shell_with(&[], cx);
     cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(5), "Away")]));
-    let rows = |cx: &TestAppContext| {
-        (sections(&shell, cx).iter())
-            .map(|section| (section.projects.len(), section.adding.label()))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(rows(cx), [(0, "Add project"), (0, "Add project")]);
-    assert!(drawn(window, "sidebar-add-project", cx).is_some(), "this machine's, as it was");
-
     cx.run_until_parked();
-    let away = sections(&shell, cx).into_iter().nth(1).unwrap();
-    assert_eq!(heading(&away), Some(("Away", Some("Offline"))));
-    assert_eq!(away.adding, Adding::Offline);
-    assert_eq!(rows(cx)[1], (0, "Can't add while offline"));
-    click(window, "sidebar-add-project-Away", cx);
-    let opened = cx.read(modal::current::<AddProjectDialog>);
-    assert!(opened.is_none(), "an offline host's row opens no dialog");
+    draw(window, cx);
+    assert!(hosts_listed(&shell, cx).is_empty());
+    assert!(drawn(window, "sidebar-add-project", cx).is_some());
+    assert!(drawn(window, "sidebar-add-project-Away", cx).is_none(), "none for the member");
 }
 
 /// The File menu's New Project entries, as the bar sets them: name, greyed, and the host each
@@ -219,18 +163,18 @@ fn a_project_is_added_and_removed_on_each_host_through_its_own_service(cx: &mut 
     let member = HostId::Member(key(4));
     for (host, root) in [(HostId::This, &here), (member, &there)] {
         let adding = shell.update(cx, |shell, cx| shell.add_project_at(host, root.clone(), true, cx));
-        let added = finished(adding, "added", cx);
-        assert_eq!(added.as_deref(), Ok(root.as_path()), "added on {host:?}");
-        let id = WorktreeId {
+        let added = finished(adding, "added", cx).expect("added");
+        let seat = Seat {
             host,
             path: root.clone(),
         };
-        let on = shell.read_with(cx, |shell, _| shell.workspace.project_index(&id).is_some());
-        assert!(on, "the window lists it on {host:?}");
-        let removing = shell.update(cx, |shell, cx| shell.remove_project(&id, cx));
+        let on = shell.read_with(cx, |shell, _| shell.workspace.project_at(&seat));
+        let listed = shell.read_with(cx, |shell, _| shell.workspace.project_index(&added));
+        assert!(on.is_some() && on == listed, "the window lists it on {host:?}");
+        let removing = shell.update(cx, |shell, cx| shell.remove_project(&added, cx));
         let removed = finished(removing, "removed", cx);
         assert_eq!(removed, Ok(()));
-        let gone = shell.read_with(cx, |shell, _| shell.workspace.project_index(&id).is_none());
+        let gone = shell.read_with(cx, |shell, _| shell.workspace.project_index(&added).is_none());
         assert!(gone, "and no longer on {host:?}");
     }
 }

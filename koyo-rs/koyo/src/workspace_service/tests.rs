@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::blocking::in_test;
+use crate::place::{HostId, Seat};
 use crate::test_support::scratch;
 
 /// What the app kept of the host's settings is in the service's store before the service first
@@ -42,11 +43,13 @@ fn what_the_app_kept_is_in_the_store_before_the_service_first_starts() {
 /// those it lists.
 #[test]
 fn a_host_not_heard_from_keeps_its_projects() {
-    let (app, site) = (WorktreeId::here("/src/app"), WorktreeId::here("/src/site"));
-    let none = Heard::default();
-    assert!(none.keeps(&app) && none.keeps(&site));
-    let heard = Heard::listing(HostId::This, vec![app.clone()]);
-    assert!(heard.keeps(&app));
-    assert!(!heard.keeps(&site));
-    assert_eq!(heard.projects(), [app]);
+    let (app, site) = (Seat::here("/src/app"), Seat::here("/src/site"));
+    let mut heard = Heard::default();
+    heard.kept((&app.stand_in_key(), "app"), [HostId::This]);
+    heard.kept((&site.stand_in_key(), "site"), [HostId::This]);
+    assert!(heard.keeps(&app.stand_in_key()) && heard.keeps(&site.stand_in_key()));
+    heard.hear(HostId::This, &[app.stand_in_project()]);
+    assert!(heard.keeps(&app.stand_in_key()));
+    assert!(!heard.keeps(&site.stand_in_key()));
+    assert_eq!(heard.projects(), [app.stand_in_key()]);
 }

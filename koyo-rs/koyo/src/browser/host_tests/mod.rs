@@ -15,7 +15,7 @@
 
 use std::io::{Read as _, Write as _};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
@@ -62,7 +62,7 @@ fn open_with<'a>(
     cx.update(setup);
     let url = url.to_owned();
     let (view, cx) = cx.add_window_view(|window, cx| {
-        BrowserView::new(url, Path::new("/work/browser-test"), window, cx)
+        BrowserView::new(url, Some(&crate::place::Seat::here("/work/browser-test").stand_in_key()), window, cx)
     });
     (view, cx, scratch)
 }

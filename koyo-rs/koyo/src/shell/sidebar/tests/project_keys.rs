@@ -11,7 +11,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use super::space_keys::{PROJECTS_MOVE, SPACES_MOVE, space};
 use super::{act, sidebar_shell};
 use crate::shell::spaces::NewSpace;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;
 use crate::shell::Shell;
@@ -19,7 +19,7 @@ use crate::test_support::{draw, frames, open_page, pressed};
 
 /// The project shown, none in a space with no project, and the space shown.
 fn at(shell: &Entity<Shell>, cx: &TestAppContext) -> (Option<PathBuf>, usize) {
-    let project = cx.read(|cx| (shell.read(cx).workspace.project()).map(|it| it.id.path.clone()));
+    let project = cx.read(|cx| (shell.read(cx).workspace.project()).map(|it| it.first_part().seat.path.clone()));
     (project, space(cx))
 }
 
@@ -51,12 +51,12 @@ fn four_spaces(
 ) -> (AnyWindowHandle, Entity<Shell>, [PathBuf; 4]) {
     let names = ["app", "site", "docs", "blog"].map(|project| format!("{name}-{project}"));
     let (window, shell, roots) = sidebar_shell(&names.each_ref().map(String::as_str), cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[2])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[2]).stand_in_key()), cx);
     act(window, NewSpace, cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[3])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[3]).stand_in_key()), cx);
     shell.update(cx, |shell, cx| {
         shell.show_space(0, cx);
-        let app = shell.workspace.project_index(&WorktreeId::here(&roots[0])).unwrap();
+        let app = shell.workspace.project_at(&Seat::here(&roots[0])).unwrap();
         shell.select_project(app, cx);
     });
     draw(window, cx);
@@ -153,9 +153,9 @@ fn pressed_again_while_the_space_slides_they_go_on_from_the_project_coming_in(
     ];
     let (window, shell, roots) = sidebar_shell(&names, cx);
     let [app, docs, blog]: [PathBuf; 3] = roots.try_into().unwrap();
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&docs)), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&docs).stand_in_key()), cx);
     let made = cx.read(|cx| settings::get(cx).shown_space_id());
-    act(window, MoveProject(WorktreeId::here(&blog), made), cx);
+    act(window, MoveProject(Seat::here(&blog).stand_in_key(), made), cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     draw(window, cx);
     assert_eq!(at(&shell, cx), (Some(app.clone()), 0));

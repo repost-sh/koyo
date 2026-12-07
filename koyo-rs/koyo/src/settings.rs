@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod accounts;
 mod actions;
+pub mod carry;
 mod chat_activity;
 mod chat_backdrop;
 mod chat_cli;
@@ -70,7 +71,6 @@ use crate::blocking::{self, Blocking};
 use crate::gradient::GradientTheme;
 use crate::key_repeat::KeyRepeat;
 use crate::theme::{self, ThemePreference};
-use crate::workspace_service::Heard;
 
 const FILE: &str = "settings.json";
 /// How long changes must settle before they are written, so a drag saves once.
@@ -358,18 +358,24 @@ struct OnDisk {
 
 impl Global for Store {}
 
-/// Loads the settings, falling back to the defaults for a missing or unreadable file, and
-/// watches the file for an edit made outside the app.
-pub fn init(cx: &mut App, may: Blocking<'_>) {
-    let path = std::env::var_os("KOYO_CONFIG_DIR")
+/// Where the settings file is: in `KOYO_CONFIG_DIR` when it's set, else in the app's folder; a
+/// test keeps none.
+pub fn file_path() -> Option<PathBuf> {
+    std::env::var_os("KOYO_CONFIG_DIR")
         .map(PathBuf::from)
         .or_else(|| dirs::data_dir().map(|dir| koyo_daemon::app_folder(&dir)))
         .map(|dir| dir.join(FILE))
-        .filter(|_| !cfg!(test));
+        .filter(|_| !cfg!(test))
+}
+
+/// Loads the settings, falling back to the defaults for a missing or unreadable file, and
+/// watches the file for an edit made outside the app.
+pub fn init(cx: &mut App, may: Blocking<'_>) {
+    let path = file_path();
     let mut settings: Settings = (path.as_deref())
         .map(|path| file::load(path, may))
         .unwrap_or_default();
-    settings.reconcile_spaces(&[], &Heard::default());
+    settings.put_spaces_right();
     let seen = path.as_deref().and_then(|path| file::modified(path, may));
     let file = RefCell::new(OnDisk {
         seen,

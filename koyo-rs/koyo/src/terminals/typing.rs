@@ -15,7 +15,7 @@ impl Shell {
     /// after the shell when `line` gives no name, and types `line` into it once it's at its
     /// prompt.
     pub(crate) fn run_in_new_terminal(&mut self, line: String, cx: &mut Context<Self>) {
-        let Some(worktree) = self.workspace.branch().map(BranchUnit::id) else {
+        let Some(worktree) = self.workspace.branch().map(BranchUnit::seat) else {
             return;
         };
         let name = terminal::name_after(&line).map_or(Naming::Shell, Naming::After);

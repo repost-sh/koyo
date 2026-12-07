@@ -29,7 +29,7 @@ use koyo_term_control::{
 
 use super::states::{Change, NOTICE_SECS};
 use crate::hosts::{self, Backoff, Heard, Hosts, Retry};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
 /// What asking a host's daemon for its terminals came to.
@@ -253,7 +253,7 @@ impl Shell {
         };
         let id = self.terminals.add(host, source);
         let title = record.name.clone().into();
-        (self.workspace).add_terminal_tab(&WorktreeId { host, path }, id, title, false);
+        (self.workspace).add_terminal_tab(&Seat { host, path }, id, title, false);
         cx.notify();
     }
 }

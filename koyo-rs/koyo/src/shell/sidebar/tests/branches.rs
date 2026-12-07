@@ -4,7 +4,7 @@
 //! panel. A branch is called by its branch in words. Its tabs coming back collapsed with the
 //! window are in `shell/kept/tests/collapsed.rs`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_git::{Head, Worktree};
@@ -12,12 +12,12 @@ use koyo_git::{Head, Worktree};
 use super::{chat, drag, drawn, sidebar_shell};
 use crate::files::tests::tabs;
 use crate::model::{BranchUnit, PaneKind};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::projects::read_worktrees;
 use crate::right_panel::View;
 use crate::settings::{self, BranchPrefix, Tabs};
 use crate::shell::Shell;
-use crate::test_support::{center_of, click, close_shown, draw, git, hover, press, shell_window};
+use crate::test_support::{center_of, click, close_shown, draw, git, hover, press, reopened};
 
 /// The sidebar with the tabs in it on a project `name` with worktrees `feat` and `fix` beside its
 /// main checkout, listed in that order: the window, the shell and the main checkout.
@@ -36,10 +36,11 @@ pub(super) fn with_worktrees(
     let order = [root.clone()]
         .into_iter()
         .chain(["feat", "fix"].map(|branch| root.with_file_name(format!("{name}-{branch}"))))
+        .map(|folder| Seat::here(folder).stand_in_id())
         .collect();
     cx.update(|cx| {
         settings::update(cx, |settings| {
-            settings.set_worktree_order(&WorktreeId::here(&root), order);
+            settings.set_worktree_order(&Seat::here(&root).stand_in_key(), order);
         });
     });
     shell.update(cx, |shell, cx| {
@@ -69,19 +70,14 @@ fn listed(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<String> {
 /// Closes the window of `shell`, as quitting does, and opens the app's window again, as the
 /// next launch does: what it shows then.
 fn relaunch(
-    window: AnyWindowHandle,
-    shell: Entity<Shell>,
+    (window, shell): (AnyWindowHandle, Entity<Shell>),
+    root: &Path,
     cx: &mut TestAppContext,
 ) -> (AnyWindowHandle, Entity<Shell>) {
     drop(shell);
     (cx.update_window(window, |_, window, _| window.remove_window())).unwrap();
     cx.run_until_parked();
-    let (window, shell) = shell_window(cx);
-    shell.update(cx, |shell, cx| {
-        for project in shell.workspace.local_paths() {
-            shell.show_worktrees(&project, read_worktrees(&project), cx);
-        }
-    });
+    let (window, shell) = reopened(&[root], cx);
     draw(window, cx);
     (window, shell)
 }
@@ -119,7 +115,7 @@ fn a_branchs_row_collapses_its_tabs_and_opens_them_again(cx: &mut TestAppContext
     click(window, "sidebar-branch-0-0", cx);
     assert!(!collapsed(&shell, cx));
     assert!(shows(window, cx), "open again");
-    let project = WorktreeId::here(&root);
+    let project = Seat::here(&root).stand_in_key();
     let kept = cx.read(|cx| (settings::get(cx).project_looks.iter()).any(|look| look.project == project));
     assert!(!kept, "the settings keep nothing of it");
 }
@@ -267,12 +263,12 @@ fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(cx: &mut Tes
     assert_eq!(listed(&shell, cx), ["feat", "fix", "main"]);
     let selected = cx.read(|cx| shell.read(cx).workspace.branch().map(BranchUnit::name));
     assert_eq!(selected.as_deref(), Some("main"), "still selected");
-    let project = WorktreeId::here(&root);
+    let project = Seat::here(&root).stand_in_key();
     let kept = cx.read(|cx| settings::get(cx).worktree_order(&project).to_vec());
-    let order = shell.read_with(cx, |shell, _| shell.workspace.projects[0].worktree_paths());
+    let order = shell.read_with(cx, |shell, _| shell.workspace.projects[0].worktree_ids());
     assert_eq!(kept, order, "kept as listed");
 
-    let (window, shell) = relaunch(window, shell, cx);
+    let (window, shell) = relaunch((window, shell), &root, cx);
     assert_eq!(
         listed(&shell, cx),
         ["feat", "fix", "main"],
@@ -284,7 +280,7 @@ fn a_worktree_dragged_by_its_row_moves_and_the_next_launch_keeps_it(cx: &mut Tes
 
 /// A worktree of `tabs` tabs at `path`.
 fn unit(path: &str, is_main: bool, tabs: usize) -> BranchUnit {
-    let mut unit = BranchUnit::new(HostId::This, Worktree {
+    let mut unit = BranchUnit::new(Seat::here(path).stand_in_id(), HostId::This, Worktree {
         path: path.into(),
         head: Head::Branch("feat".into()),
         is_main,

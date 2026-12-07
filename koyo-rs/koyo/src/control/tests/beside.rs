@@ -13,7 +13,7 @@ use serde_json::json;
 use super::shown::{show_what_agents_open, shown};
 use super::{Caller, Rig, allow, call, chat, controlled, external, read_shell, terminal};
 use crate::model::PaneKind;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::test_support::{repo, select, terminals_listed};
 
 /// The person's project and the agents', each with its main checkout; the window shows the
@@ -30,7 +30,7 @@ fn rig(name: &str, cx: &mut TestAppContext) -> (Rig, PathBuf, PathBuf) {
 /// A tab of chat `id` on the checkout at `root`, after its others and not shown.
 fn chat_tab(rig: &Rig, root: &Path, id: &str, cx: &mut TestAppContext) {
     rig.shell.update(cx, |shell, cx| {
-        let at = WorktreeId::here(root);
+        let at = Seat::here(root);
         let pane = (shell.workspace).add_chat_tab(&at, ThreadId(id.into()), "claude", false);
         assert!(pane.is_some(), "a tab for {id}");
         cx.notify();
@@ -41,7 +41,7 @@ fn chat_tab(rig: &Rig, root: &Path, id: &str, cx: &mut TestAppContext) {
 /// checkout shows in brackets.
 fn tabs(rig: &Rig, root: &Path, cx: &TestAppContext) -> Vec<String> {
     read_shell(rig, cx, |shell, _| {
-        let (project, branch) = shell.workspace.unit_at(&WorktreeId::here(root)).expect("the checkout");
+        let (project, branch) = shell.workspace.unit_at(&Seat::here(root)).expect("the checkout");
         let unit = &shell.workspace.projects[project].branches[branch];
         (unit.tabs().iter().enumerate())
             .map(|(at, tab)| {
@@ -160,7 +160,7 @@ fn a_caller_with_no_tab_gets_it_on_its_worktree_and_one_outside_every_checkout_o
 
     close_desktop(&rig, cx);
     rig.shell.update(cx, |shell, cx| {
-        let (project, branch) = shell.workspace.unit_at(&WorktreeId::here(&theirs)).expect("the checkout");
+        let (project, branch) = shell.workspace.unit_at(&Seat::here(&theirs)).expect("the checkout");
         while shell.workspace.close_tab(project, branch, 0).is_some() {}
         cx.notify();
     });

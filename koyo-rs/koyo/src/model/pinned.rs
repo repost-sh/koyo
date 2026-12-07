@@ -8,11 +8,10 @@
 //! onto a checkout's tabs or among the space's loose pages (`loose.rs`); removing it, out
 //! altogether.
 
-use std::path::PathBuf;
-
 use gpui_kit::SharedString;
 
 use super::{Content, Pane, Tab, Unloaded, Workspace};
+use crate::place::Key;
 
 /// A pinned page.
 #[derive(Clone, Debug)]
@@ -22,8 +21,9 @@ pub struct Pinned {
     /// The address it's pinned at: where its page was when it was pinned, or the one set for it
     /// since. Closed, it goes back there.
     pub home: String,
-    /// The project it was pinned from, whose profile its page keeps: its cookies and sign-ins.
-    pub project: PathBuf,
+    /// The project it was pinned from, whose profile its page keeps: its cookies and sign-ins;
+    /// none for a page pinned from outside any project.
+    pub project: Option<Key>,
     /// What its entry in the pinned pages' file held that this build doesn't read, kept with it
     /// for the next write (`shell/kept/pinned.rs`).
     pub more: serde_json::Map<String, serde_json::Value>,

@@ -5,18 +5,16 @@ use std::time::Instant;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 
-use super::{file, launch, main_with, page, read_file};
+use super::{file, launched, main_with, opened, page, read_file};
 use crate::kept_file::{Stuck, WAITS};
-use crate::place::WorktreeId;
 use crate::shell::kept::Kept;
-use crate::test_support::{open_page, repo, select, shell_window, shell_with};
+use crate::test_support::{open_page, repo, select, shell_with};
 
 #[gpui_kit::test]
 fn a_change_still_settling_is_written_when_the_app_quits(cx: &mut TestAppContext) {
     let root = repo("kept-window-quit", &[("README.md", "hi\n")]);
     let path = file("kept-window-quit-file", &Kept::default());
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     open_page(window, &shell, Some("https://example.com/"), cx);
     cx.run_until_parked();
@@ -34,8 +32,7 @@ fn a_change_still_settling_is_written_when_the_app_quits(cx: &mut TestAppContext
 fn a_window_closed_then_the_app_quit_keeps_what_was_due_as_it_closed(cx: &mut TestAppContext) {
     let root = repo("kept-window-close-quit", &[("README.md", "hi\n")]);
     let path = file("kept-window-close-quit-file", &Kept::default());
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     open_page(window, &shell, Some("https://example.com/"), cx);
     cx.run_until_parked();
@@ -66,9 +63,7 @@ fn quitting_after_the_window_opened_again_waits_once_on_a_stuck_write(cx: &mut T
     cx.update_window(window, |_, window, _| window.remove_window())
         .unwrap();
     cx.run_until_parked();
-    let (window, shell) = shell_window(cx);
-    shell.update(cx, |shell, _| shell.workspace.add_project(WorktreeId::here(&root)));
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = opened(&path, &[&root], cx);
     select(&shell, &root, cx);
     open_page(window, &shell, Some("https://example.com/"), cx);
     cx.run_until_parked();

@@ -91,8 +91,11 @@ fn act_on(
             }
         }
         Act::StartWorktree(name) => {
-            let project = place.project.clone();
-            new_worktree::open_named(cx.weak_entity(), project, &name, window, cx);
+            let held = (place.project.as_ref()).and_then(|key| shell.workspace.project_index(key));
+            if let Some(at) = held {
+                let project = shell.workspace.projects[at].first_part().seat.clone();
+                new_worktree::open_named(cx.weak_entity(), project, &name, window, cx);
+            }
         }
         Act::Visit(url) => {
             if let Some(pane) = shell.open_browser_tab(Some(url), opening, None, window, cx) {

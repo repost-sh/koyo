@@ -40,7 +40,7 @@ pub fn profiles() -> Option<PathBuf> {
 }
 
 /// The engine's root in the data folder `data`.
-fn profiles_in(data: &Path) -> PathBuf {
+pub(super) fn profiles_in(data: &Path) -> PathBuf {
     data.join("browser").join("profiles")
 }
 

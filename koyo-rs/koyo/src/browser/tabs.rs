@@ -3,8 +3,6 @@
 //! comes back as a pane with no page, and its page is made, at that address, only once its tab
 //! is shown.
 
-use std::path::Path;
-
 use gpui_kit::{App, Context, Window};
 use koyo_browser_ipc::Session;
 
@@ -50,14 +48,9 @@ impl Shell {
         if missing.is_empty() {
             return;
         }
-        let workspace = &self.workspace;
-        let apart = workspace.shown_apart_project().map(Path::to_owned);
-        let selected = || Some(workspace.project()?.id.path.clone());
-        let Some(project) = apart.or_else(selected) else {
-            return;
-        };
+        let project = self.workspace.shown_pages_project().cloned();
         for (id, page, by) in missing {
-            let view = self.browser_view(page.address, &project, window, cx);
+            let view = self.browser_view(page.address, project.as_ref(), window, cx);
             view.update(cx, |view, _| {
                 if page.restored {
                     view.mark_restored();

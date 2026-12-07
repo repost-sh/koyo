@@ -4,9 +4,8 @@
 //! into (`docs/sidebar.md` 5). Tabs and panes moving on one checkout are its tab group's
 //! (`group.rs`).
 
-use std::path::PathBuf;
-
 use super::{BranchUnit, Project, Tab, Workspace};
+use crate::place::{Key, WorktreeId};
 
 impl Workspace {
     /// Moves the tab at `from`, as `(project, branch, tab)`, to the checkout `to`, as
@@ -51,13 +50,13 @@ impl Workspace {
     }
 
     /// Takes the tab at `at`, as `(project, branch, tab)`, off its checkout, if its single pane
-    /// is a page: the tab, and its project's main checkout, whose profile its page keeps. What
-    /// the pinned and the loose pages take.
-    pub(super) fn take_page_tab(&mut self, at: (usize, usize, usize)) -> Option<(Tab, PathBuf)> {
+    /// is a page: the tab, and its project's key, whose profile its page keeps. What the pinned
+    /// and the loose pages take.
+    pub(super) fn take_page_tab(&mut self, at: (usize, usize, usize)) -> Option<(Tab, Option<Key>)> {
         if !self.is_page_tab(at) {
             return None;
         }
-        let project = self.projects.get(at.0)?.id.path.clone();
+        let project = Some(self.projects.get(at.0)?.key.clone());
         Some((self.unit_mut(at.0, at.1)?.close(at.2)?, project))
     }
 }
@@ -72,7 +71,7 @@ impl Workspace {
         if from == to || from >= group.len() || to >= group.len() || !known {
             return false;
         }
-        let selected = self.project().map(|project| project.id.clone());
+        let selected = self.project().map(|project| project.key.clone());
         let mut order = group.to_vec();
         let moved = order.remove(from);
         order.insert(to, moved);
@@ -107,7 +106,7 @@ impl Workspace {
         if from == to || from >= count || to >= count {
             return false;
         }
-        let selected = project.branch().map(|unit| unit.worktree.path.clone());
+        let selected = project.branch().map(|unit| unit.id.clone());
         let moved = project.branches.remove(from);
         project.branches.insert(to, moved);
         project.reselect(selected);
@@ -116,20 +115,19 @@ impl Workspace {
 }
 
 impl Project {
-    /// Selects the worktree at `selected` again, wherever it's listed now; the main checkout
-    /// once it's gone.
-    pub(super) fn reselect(&mut self, selected: Option<PathBuf>) {
+    /// Selects the worktree `selected` again, wherever it's listed now; a main checkout once
+    /// it's gone.
+    pub(crate) fn reselect(&mut self, selected: Option<WorktreeId>) {
         let units = &self.branches;
-        let found =
-            selected.and_then(|path| units.iter().position(|unit| unit.worktree.path == path));
+        let found = selected.and_then(|id| units.iter().position(|unit| unit.id == id));
         self.active_branch =
             (found.or_else(|| units.iter().position(BranchUnit::is_main))).unwrap_or(0);
     }
 
-    /// Its worktrees' folders, in the order they're listed.
-    pub fn worktree_paths(&self) -> Vec<PathBuf> {
+    /// Its worktrees, by their ids, in the order they're listed.
+    pub fn worktree_ids(&self) -> Vec<WorktreeId> {
         (self.branches.iter())
-            .map(|unit| unit.worktree.path.clone())
+            .map(|unit| unit.id.clone())
             .collect()
     }
 }
@@ -137,14 +135,14 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use crate::model::Workspace;
-    use crate::place::WorktreeId;
+    use crate::place::Seat;
 
     #[test]
     fn a_project_moves_among_its_spaces_and_the_others_keep_their_places() {
         let paths: Vec<std::path::PathBuf> = (["a", "x", "b", "c", "y"].iter())
             .map(|name| format!("/src/{name}").into())
             .collect();
-        let mut workspace = Workspace::new(paths.into_iter().map(WorktreeId::here));
+        let mut workspace = Workspace::of_stand_ins(paths.into_iter().map(Seat::here));
         workspace.select_project(Some(2));
         let names = |workspace: &Workspace| -> Vec<String> {
             (workspace.projects.iter())

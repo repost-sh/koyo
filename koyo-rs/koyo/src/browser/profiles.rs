@@ -15,7 +15,6 @@
 //! with it, and an agent's `settings_set` can't change what agents' pages are signed in as.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,14 +23,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::blocking::Blocking;
 use crate::kept_file::{self, KeptFile};
+use crate::place::Key;
 use crate::settings;
 
 mod actions;
+pub mod carry;
 
 pub use actions::{DeleteProfile, NewProfile, RenameProfile, SetAgentPages, handle_actions, menu};
 
 /// Default's id: the folder the pages opened outside any project kept before profiles had
-/// names (`own(Path::new(NO_PROJECT))`), so what they're signed in to stays.
+/// names, as `own` named it after what stood for no project then, so what they're signed in to
+/// stays.
 pub const DEFAULT: &str = "no-project-5131f9da27ba906e";
 
 /// What Default is called. It can't be renamed or deleted.
@@ -93,16 +95,24 @@ pub struct Profile {
 pub struct Profiles {
     /// In the order they're listed.
     pub made: Vec<Profile>,
-    /// By the project's main checkout; a project not here is on Default.
-    pub projects: BTreeMap<PathBuf, String>,
+    /// The profile each project's pages use, by the project's key: a list, since a key is no
+    /// name a map could be keyed by. A project not here is on Default.
+    pub projects: Vec<OnProfile>,
     /// What agents' pages are signed in as; as the person's when the file says nothing.
     pub agents: AgentPages,
+}
+
+/// The profile a project's pages use.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnProfile {
+    pub project: Key,
+    pub profile: String,
 }
 
 /// What a test that sets none up reads: no profile but Default.
 static NONE: Profiles = Profiles {
     made: Vec::new(),
-    projects: BTreeMap::new(),
+    projects: Vec::new(),
     agents: AgentPages::Shared,
 };
 
@@ -132,21 +142,24 @@ fn slug(name: &str) -> String {
 }
 
 impl Profiles {
-    /// The profile the pages of `project`, a main checkout, use: the one it's on, Default when
-    /// it's on none or on one that's gone. A page opened outside any project is Default's.
-    pub fn of(&self, project: &Path) -> &str {
-        (self.projects.get(project).map(String::as_str))
+    /// The profile the pages of `project` use: the one it's on, Default when it's on none or on
+    /// one that's gone.
+    pub fn of(&self, project: &Key) -> &str {
+        (self.projects.iter())
+            .find(|on| on.project == *project)
+            .map(|on| on.profile.as_str())
             .filter(|id| self.has(id))
             .unwrap_or(DEFAULT)
     }
 
     /// The profile a page opened for `project`, by `by`, uses: an agent's, while agents' pages
-    /// are separate, the Agents profile; any other its project's (`of`).
-    pub fn page(&self, project: &Path, by: By) -> &str {
+    /// are separate, the Agents profile; any other its project's (`of`), and one opened outside
+    /// any project Default.
+    pub fn page(&self, project: Option<&Key>, by: By) -> &str {
         if by == By::Agent && self.separate() {
             AGENTS
         } else {
-            self.of(project)
+            project.map_or(DEFAULT, |project| self.of(project))
         }
     }
 
@@ -176,23 +189,23 @@ impl Profiles {
         (self.all().find(|(of, _)| *of == id)).map_or(DEFAULT_NAME, |(_, name)| name)
     }
 
-    /// Those of `projects`, main checkouts in the sidebar's order, on the profile of this id.
+    /// Those of `projects`, by key and name in the sidebar's order, on the profile of this id.
     pub fn on<'a>(
         &'a self,
         id: &'a str,
-        projects: &'a [PathBuf],
-    ) -> impl Iterator<Item = &'a Path> + 'a {
-        (projects.iter())
-            .filter(move |project| self.of(project) == id)
-            .map(PathBuf::as_path)
+        projects: &'a [(Key, String)],
+    ) -> impl Iterator<Item = &'a (Key, String)> + 'a {
+        (projects.iter()).filter(move |(project, _)| self.of(project) == id)
     }
 
     /// Puts `project`'s pages on the profile of this id: Default's keeps nothing for it.
-    pub fn set(&mut self, project: &Path, id: &str) {
-        if id == DEFAULT {
-            self.projects.remove(project);
-        } else {
-            self.projects.insert(project.to_owned(), id.to_owned());
+    pub fn set(&mut self, project: &Key, id: &str) {
+        self.projects.retain(|on| on.project != *project);
+        if id != DEFAULT {
+            self.projects.push(OnProfile {
+                project: project.clone(),
+                profile: id.to_owned(),
+            });
         }
     }
 
@@ -238,28 +251,28 @@ impl Profiles {
     /// can't go: it's none of those made.
     pub fn delete(&mut self, id: &str) {
         self.made.retain(|made| made.id != id);
-        self.projects.retain(|_, on| on != id);
+        self.projects.retain(|on| on.profile != id);
     }
 
-    /// Lists the profile each of `projects` kept of its own before profiles had names, called
-    /// as the project is, with the project on it: what a project's pages are signed
-    /// in to stays. Only a profile that `kept` says has a folder is, so a project whose pages
-    /// kept nothing starts on Default, as a new one does; a project on a profile already is
-    /// left be.
+    /// Lists the profile each of `projects`, by its main checkout's folder, its key and its
+    /// name, kept of its own before profiles had names, called as the project is, with the
+    /// project on it: what a project's pages are signed in to stays. Only a profile that `kept`
+    /// says has a folder is, so a project whose pages kept nothing starts on Default, as a new
+    /// one does; a project on a profile already is left be.
     pub fn bring_over(
         &mut self,
-        projects: &[PathBuf],
+        projects: &[(PathBuf, Key, String)],
         kept: impl Fn(&str) -> bool,
     ) {
-        for project in projects {
-            let id = own(project);
-            if self.projects.contains_key(project) || self.has(&id) || !kept(&id) {
+        for (folder, project, name) in projects {
+            let id = own(folder);
+            let on = self.projects.iter().any(|on| on.project == *project);
+            if on || self.has(&id) || !kept(&id) {
                 continue;
             }
-            let name = crate::model::project_name(project).to_string();
             self.made.push(Profile {
                 id: id.clone(),
-                name,
+                name: name.clone(),
             });
             self.set(project, &id);
         }
@@ -317,33 +330,15 @@ pub(super) fn init(cx: &mut App, may: Blocking<'_>) {
     let path = settings::data_dir()
         .filter(|_| !cfg!(test))
         .map(|data| data.join(FILE));
-    let root = super::engine::profiles();
-    let kept =
-        |id: &str| (root.as_deref()).is_some_and(|root| koyo_browser_host::keeps_profile(root, id));
-    let carried = crate::workspace_service::carried(cx).to_vec();
-    open(path, &carried, kept, may, cx);
+    open(path, may, cx);
     kept_file::write_on_quit(cx, due);
     actions::init(cx);
 }
 
-/// Takes up the profiles kept at `path`. With none kept there yet, as the first time a build
-/// with profiles starts, the own profile of each of `projects`, those the app kept before its
-/// host did, is brought over, which `kept` says has a folder (`Profiles::bring_over`), and the
-/// file's written at once, so that's done once.
-fn open(
-    path: Option<PathBuf>,
-    projects: &[PathBuf],
-    kept: impl Fn(&str) -> bool,
-    may: Blocking<'_>,
-    cx: &mut App,
-) {
+/// Takes up the profiles kept at `path`.
+fn open(path: Option<PathBuf>, may: Blocking<'_>, cx: &mut App) {
     let read: Option<Profiles> = (path.as_deref()).and_then(|path| kept_file::read(path, may));
-    let bring_over = read.is_none() && path.is_some();
-    let mut profiles = read.unwrap_or_default();
-    if bring_over {
-        profiles.bring_over(projects, kept);
-        kept_file::write_due(path.clone().zip(kept_file::encode(&profiles)), cx);
-    }
+    let profiles = read.unwrap_or_default();
     let file = RefCell::new(KeptFile::new(path));
     cx.set_global(Store { profiles, file });
 }

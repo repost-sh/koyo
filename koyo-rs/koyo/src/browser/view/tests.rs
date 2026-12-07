@@ -16,7 +16,7 @@ mod keys;
 fn start_page(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<BrowserView>) {
     cx.update(crate::test_support::init);
     let (window, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
-        cx.new(|cx| BrowserView::new(String::new(), Path::new("/work/app"), window, cx))
+        cx.new(|cx| BrowserView::new(String::new(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
     });
     draw(window, cx);
     (window, view)
@@ -69,7 +69,7 @@ fn reload_after_a_crash_reloads_the_page_the_host_still_has(cx: &mut TestAppCont
     let host = FakeHost::serve("crash-reload", cx);
     let (window, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
         let url = "https://example.com/".to_owned();
-        cx.new(|cx| BrowserView::new(url, Path::new("/work/app"), window, cx))
+        cx.new(|cx| BrowserView::new(url, Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
     });
     draw(window, cx);
     let pane = view.read_with(cx, |view, _| view.pane);
@@ -159,7 +159,7 @@ fn the_agents_pointer_travels_only_where_the_person_can_see_it(cx: &mut TestAppC
     let (window, drawn) = start_page(cx);
     let unseen = window
         .update(cx, |_, window, cx| {
-            cx.new(|cx| BrowserView::new(String::new(), Path::new("/work/app"), window, cx))
+            cx.new(|cx| BrowserView::new(String::new(), Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx))
         })
         .unwrap();
     let travel = |view: &Entity<BrowserView>, cx: &mut TestAppContext| {
@@ -332,7 +332,7 @@ fn page_with_fake_host(
     let url = url.to_owned();
     let (window, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
         cx.new(|cx| {
-            let mut view = BrowserView::new(url, Path::new("/work/app"), window, cx);
+            let mut view = BrowserView::new(url, Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx);
             before_shown(&mut view);
             view
         })
@@ -449,7 +449,7 @@ fn a_page_brought_back_sent_elsewhere_before_it_opens_keeps_its_place_behind(
     let (window, view) = in_window(size(px(800.), px(600.)), cx, |window, cx| {
         cx.new(|cx| {
             let url = "https://b.example/".to_owned();
-            let mut view = BrowserView::new(url, Path::new("/work/app"), window, cx);
+            let mut view = BrowserView::new(url, Some(&crate::place::Seat::here("/work/app").stand_in_key()), window, cx);
             view.bring_back(Session {
                 back: vec![entry("https://a.example/")],
                 forward: vec![entry("https://z.example/")],

@@ -14,7 +14,7 @@ use gpui_kit::{
     Context, ScrollDelta, ScrollEvent, SpringConfig, SpringState, Styled, TouchPhase, Window, px,
 };
 
-use crate::place::WorktreeId;
+use crate::place::Key;
 use crate::settings;
 use crate::shell::Shell;
 
@@ -86,7 +86,7 @@ struct Settling {
     goal: Option<u64>,
     /// The project ⌥← or ⌥→ is on its way to in the space at `goal`: shown once that space comes
     /// in.
-    project: Option<WorktreeId>,
+    project: Option<Key>,
     /// When it last moved.
     at: Instant,
 }
@@ -257,9 +257,9 @@ impl Shell {
             Some(goal) => (self.swipe.settling.as_ref())
                 .and_then(|settling| settling.project.clone())
                 .or_else(|| Some(settings.spaces.get(goal)?.shown_project()?.clone())),
-            None => self.workspace.project().map(|project| project.id.clone()),
+            None => self.workspace.project().map(|project| project.key.clone()),
         };
-        let order: Vec<(usize, &WorktreeId, usize)> = (settings.spaces.iter().enumerate())
+        let order: Vec<(usize, &Key, usize)> = (settings.spaces.iter().enumerate())
             .flat_map(|(space, held)| held.projects.iter().map(move |path| (space, path)))
             .filter_map(|(space, path)| Some((space, path, self.workspace.project_index(path)?)))
             .collect();

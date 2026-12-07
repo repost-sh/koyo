@@ -23,7 +23,7 @@ use super::watch::Listed;
 use super::{Terminals, open_request};
 use crate::hosts::{self, Heard, Hosts};
 use crate::model::BranchUnit;
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
 impl Terminals {
@@ -66,7 +66,7 @@ impl Shell {
     /// list lands.
     pub fn restore_terminals(&mut self, cx: &mut Context<Self>) {
         let hosts: BTreeSet<HostId> = (self.workspace.projects.iter())
-            .flat_map(|project| project.branches.iter().map(BranchUnit::id))
+            .flat_map(|project| project.branches.iter().map(BranchUnit::seat))
             .filter(|id| !self.terminals.restored(id.host, &id.path))
             .map(|id| id.host)
             .collect();
@@ -78,7 +78,7 @@ impl Shell {
     /// `host`'s checkouts the window lists whose terminals weren't brought back yet.
     fn fresh_checkouts(&self, host: HostId) -> Vec<PathBuf> {
         (self.workspace.projects.iter())
-            .flat_map(|project| project.branches.iter().map(BranchUnit::id))
+            .flat_map(|project| project.branches.iter().map(BranchUnit::seat))
             .filter(|id| id.host == host && !self.terminals.restored(host, &id.path))
             .map(|id| id.path)
             .collect()
@@ -201,7 +201,7 @@ impl Shell {
             self.terminals.confirm(tab, source);
         } else if fresh.iter().any(|fresh| fresh == worktree) {
             let id = self.terminals.add(host, source);
-            let at = WorktreeId {
+            let at = Seat {
                 host,
                 path: worktree.to_path_buf(),
             };
@@ -226,7 +226,7 @@ impl Shell {
             return self.terminals.confirm(tab, source);
         }
         let brought_back = (self.workspace.cli_chats())
-            .any(|(unit, pane)| unit.id().host == host && pane.chat.id == chat.id);
+            .any(|(unit, pane)| unit.host == host && pane.chat.id == chat.id);
         let of = self.terminals.of(&host);
         let ending = of.is_some_and(|of| of.ending.contains(&record.handle));
         if brought_back || ending || self.terminals.opening(host, &record.name) {
@@ -236,7 +236,7 @@ impl Shell {
             return;
         };
         let id = self.terminals.add(host, source);
-        let at = WorktreeId { host, path };
+        let at = Seat { host, path };
         if (self.workspace).add_cli_chat_tab(&at, chat.clone(), id, false).is_none() {
             self.terminals.forget_source(id);
         }

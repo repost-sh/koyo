@@ -8,7 +8,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use super::chat;
 use super::space_keys::TABS_MOVE;
 use super::branches::{folder_of, with_worktrees};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::Shell;
 use crate::test_support::{draw, keyboard_at_window, open_page, pressed};
 
@@ -80,7 +80,7 @@ fn option_up_and_down_go_down_the_sidebars_rows_and_leave_the_keyboard_be(cx: &m
 
     shell.update(cx, |shell, cx| {
         let feat = folder_of(shell, "feat");
-        let feat = WorktreeId::here(feat);
+        let feat = Seat::here(feat);
         let (project, branch) = shell.workspace.unit_at(&feat).expect("the worktree");
         assert!(shell.workspace.projects[project].branches[branch].toggle_collapsed());
         cx.notify();

@@ -13,9 +13,27 @@ fn worktree(path: &str, branch: &str) -> Worktree {
     }
 }
 
+/// `worktrees` as `host` lists them, each by the id a stand-in gives it.
+pub(crate) fn named(host: HostId, worktrees: Vec<Worktree>) -> Vec<(WorktreeId, Worktree)> {
+    (worktrees.into_iter())
+        .map(|worktree| {
+            let seat = Seat {
+                host,
+                path: worktree.path.clone(),
+            };
+            (seat.stand_in_id(), worktree)
+        })
+        .collect()
+}
+
+/// The ids a stand-in gives the worktrees at `paths` on this machine.
+fn ids(paths: &[&str]) -> Vec<WorktreeId> {
+    paths.iter().map(|path| Seat::here(*path).stand_in_id()).collect()
+}
+
 /// One project, `/src/app`, with its main checkout and the worktrees named.
 pub(super) fn workspace(worktrees: &[&str]) -> Workspace {
-    let mut workspace = Workspace::new([WorktreeId::here("/src/app")]);
+    let mut workspace = Workspace::of_stand_ins([Seat::here("/src/app")]);
     let listed = std::iter::once(worktree("/src/app", "main"))
         .chain(
             worktrees
@@ -23,7 +41,7 @@ pub(super) fn workspace(worktrees: &[&str]) -> Workspace {
                 .map(|name| worktree(&format!("/work/{name}"), name)),
         )
         .collect();
-    workspace.set_worktrees(0, listed, &[]);
+    workspace.set_worktrees((0, HostId::This), named(HostId::This, listed), &[]);
     workspace
 }
 
@@ -38,7 +56,7 @@ pub(crate) fn chat(title: &str) -> Tab {
 pub(crate) fn loose(address: &str) -> Loose {
     Loose {
         tab: page(address),
-        project: "no-project".into(),
+        project: None,
     }
 }
 
@@ -111,7 +129,7 @@ fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppCont
     let before = ids(&workspace);
     let tab = workspace.close_tab(0, 0, 1).unwrap();
     let closed = ClosedTab {
-        from: ClosedFrom::Checkout(WorktreeId::here("/src/app")),
+        from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
         at: 1,
         tab,
     };
@@ -133,7 +151,7 @@ fn closed_tabs_of_a_checkout_gone_since_are_let_go(cx: &mut gpui_kit::TestAppCon
     for (checkout, at) in [("/src/app", 0), ("/work/gone", 0)] {
         let tab = workspace.close_tab(0, 0, 0).unwrap();
         let closed = ClosedTab {
-            from: ClosedFrom::Checkout(WorktreeId::here(checkout)),
+            from: ClosedFrom::Checkout(Seat::here(checkout).stand_in_id()),
             at,
             tab,
         };
@@ -152,9 +170,9 @@ fn a_closed_loose_page_goes_back_to_its_space_and_a_take_of_worktree_tabs_leaves
     let tab = workspace.branch().unwrap().tabs()[0].clone();
     let loose = ClosedFrom::Loose {
         space: 7,
-        project: "/src/app".into(),
+        project: Some(Seat::here("/src/app").stand_in_key()),
     };
-    for from in [ClosedFrom::Checkout(WorktreeId::here("/src/app")), loose.clone()] {
+    for from in [ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()), loose.clone()] {
         let closed = ClosedTab {
             from,
             at: 0,
@@ -176,7 +194,7 @@ fn only_the_newest_closed_tabs_are_kept(cx: &mut gpui_kit::TestAppContext) {
     let tab = workspace.branch().unwrap().tabs()[0].clone();
     for at in 0..closed::KEPT + 5 {
         let closed = ClosedTab {
-            from: ClosedFrom::Checkout(WorktreeId::here("/src/app")),
+            from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
             at,
             tab: tab.clone(),
         };
@@ -229,7 +247,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
 
 #[test]
 fn projects_are_called_by_their_folder() {
-    let workspace = Workspace::new(["/src/app", "/src/site"].map(WorktreeId::here));
+    let workspace = Workspace::of_stand_ins(["/src/app", "/src/site"].map(Seat::here));
     assert_eq!(workspace.projects[0].name, "app");
     assert_eq!(workspace.projects[1].name, "site");
 }
@@ -239,15 +257,12 @@ fn rereading_worktrees_keeps_tabs_and_selection() {
     let mut workspace = workspace(&["feat", "fix"]);
     workspace.select_branch(0, 2);
     workspace.new_tab(PaneKind::Terminal);
-    workspace.set_worktrees(
-        0,
-        vec![
-            worktree("/src/app", "main"),
-            worktree("/work/new", "new"),
-            worktree("/work/fix", "fix"),
-        ],
-        &[],
-    );
+    let listed = vec![
+        worktree("/src/app", "main"),
+        worktree("/work/new", "new"),
+        worktree("/work/fix", "fix"),
+    ];
+    workspace.set_worktrees((0, HostId::This), named(HostId::This, listed), &[]);
     let unit = workspace.branch().unwrap();
     assert_eq!(unit.name(), "fix");
     assert_eq!(unit.tabs().len(), 1);
@@ -258,12 +273,13 @@ fn rereading_worktrees_keeps_tabs_and_selection() {
 fn a_selected_worktree_that_went_away_falls_back_to_the_main_checkout() {
     let mut first = workspace(&["feat"]);
     first.select_branch(0, 1);
-    first.set_worktrees(0, vec![worktree("/src/app", "main")], &[]);
+    let main = named(HostId::This, vec![worktree("/src/app", "main")]);
+    first.set_worktrees((0, HostId::This), main, &[]);
     assert!(first.branch().unwrap().is_main());
     let mut moved = workspace(&["feat", "fix"]);
     moved.select_branch(0, 2);
     let listed = vec![worktree("/work/feat", "feat"), worktree("/src/app", "main")];
-    moved.set_worktrees(0, listed, &[]);
+    moved.set_worktrees((0, HostId::This), named(HostId::This, listed), &[]);
     assert!(moved.branch().unwrap().is_main());
 }
 
@@ -293,21 +309,15 @@ fn a_worktree_moves_among_its_projects_and_the_selected_one_stays_selected() {
 fn worktrees_are_listed_in_the_order_kept_those_it_doesnt_name_after_it() {
     let mut workspace = workspace(&["feat", "fix", "new"]);
     workspace.select_branch(0, 2);
-    let git: Vec<Worktree> = (workspace.projects[0].branches.iter())
-        .map(|unit| unit.worktree.clone())
+    let git: Vec<(WorktreeId, Worktree)> = (workspace.projects[0].branches.iter())
+        .map(|unit| (unit.id.clone(), unit.worktree.clone()))
         .collect();
-    let order: Vec<PathBuf> = ["/work/fix", "/gone", "/src/app"]
-        .into_iter()
-        .map(Into::into)
-        .collect();
-    workspace.set_worktrees(0, git.clone(), &order);
+    let order = ids(&["/work/fix", "/gone", "/src/app"]);
+    workspace.set_worktrees((0, HostId::This), git.clone(), &order);
     assert_eq!(listed(&workspace), ["fix", "main", "feat", "new"]);
     assert_eq!(workspace.branch().unwrap().name(), "fix", "still selected");
-    assert_eq!(
-        workspace.projects[0].worktree_paths()[..2],
-        ["/work/fix".into(), PathBuf::from("/src/app")]
-    );
-    workspace.set_worktrees(0, git, &[]);
+    assert_eq!(workspace.projects[0].worktree_ids()[..2], ids(&["/work/fix", "/src/app"]));
+    workspace.set_worktrees((0, HostId::This), git, &[]);
     assert_eq!(
         listed(&workspace),
         ["main", "feat", "fix", "new"],
@@ -317,7 +327,7 @@ fn worktrees_are_listed_in_the_order_kept_those_it_doesnt_name_after_it() {
 
 #[test]
 fn a_detached_checkout_is_named_after_its_commit() {
-    let unit = BranchUnit::new(HostId::This, Worktree {
+    let unit = BranchUnit::new(Seat::here("/work/x").stand_in_id(), HostId::This, Worktree {
         head: Head::Detached("0123456789abcdef".into()),
         ..worktree("/work/x", "x")
     });
@@ -325,42 +335,56 @@ fn a_detached_checkout_is_named_after_its_commit() {
 }
 
 #[test]
-fn adding_a_project_twice_selects_the_first() {
-    let mut workspace = Workspace::new(["/a", "/b"].map(WorktreeId::here));
-    assert_eq!(workspace.add_project(WorktreeId::here("/a")), 0);
-    assert_eq!(workspace.add_project(WorktreeId::here("/c")), 2);
+fn a_project_held_again_is_the_one_listed_and_another_key_is_another_project() {
+    let mut workspace = Workspace::of_stand_ins(["/a", "/b"].map(Seat::here));
+    let key = Seat::here("/a").stand_in_key();
+    assert_eq!(workspace.hold_project(&key, "a".into(), Seat::here("/a")), 0);
+    assert_eq!(workspace.add_stand_in(Seat::here("/c")), 2);
     assert_eq!(workspace.active_project(), Some(2));
     assert_eq!(workspace.projects.len(), 3);
 }
 
 #[test]
-fn the_same_folder_on_two_hosts_is_two_checkouts_each_with_its_own_tabs() {
-    let here = WorktreeId::here("/src/app");
-    let there = WorktreeId {
-        host: HostId::Member(DeviceId::from_bytes([1; 32])),
+fn one_project_on_two_hosts_has_each_hosts_checkout_each_with_its_own_tabs() {
+    let member = HostId::Member(DeviceId::from_bytes([1; 32]));
+    let here = Seat::here("/src/app");
+    let there = Seat {
+        host: member,
         path: "/src/app".into(),
     };
-    let mut workspace = Workspace::new([here.clone(), there.clone()]);
-    for project in 0..2 {
-        workspace.set_worktrees(project, vec![worktree("/src/app", "main")], &[]);
+    let key = Key::Remote {
+        remote: "github.com/owner/app".into(),
+    };
+    let mut workspace = Workspace::default();
+    assert_eq!(workspace.hold_project(&key, "app".into(), there.clone()), 0);
+    assert_eq!(workspace.hold_project(&key, "app".into(), here.clone()), 0, "one project");
+    for host in [member, HostId::This] {
+        let main = named(host, vec![worktree("/src/app", "main")]);
+        workspace.set_worktrees((0, host), main, &[]);
     }
-    assert_eq!(workspace.add_project(there.clone()), 1, "listed already");
+    let parts: Vec<HostId> = workspace.projects[0].parts().map(|part| part.seat.host).collect();
+    assert_eq!(parts, [HostId::This, member], "this machine's first");
     workspace.add_terminal_tab(&here, 1, "zsh".into(), false);
     workspace.add_chat_tab(&there, ThreadId("t".into()), "claude", false);
     assert_eq!(workspace.unit_at(&here), Some((0, 0)));
-    assert_eq!(workspace.unit_at(&there), Some((1, 0)));
-    let kinds = |project: usize| -> Vec<PaneKind> {
-        let tabs = workspace.projects[project].branches[0].tabs().iter();
+    assert_eq!(workspace.unit_at(&there), Some((0, 1)));
+    let kinds = |branch: usize| -> Vec<PaneKind> {
+        let tabs = workspace.projects[0].branches[branch].tabs().iter();
         tabs.map(|tab| tab.first().kind()).collect()
     };
     assert_eq!((kinds(0), kinds(1)), (vec![PaneKind::Terminal], vec![PaneKind::Chat]));
-    let unit = &workspace.projects[1].branches[0];
-    assert_eq!((unit.id(), unit.local()), (there, None), "not this machine's");
+    let unit = &workspace.projects[0].branches[1];
+    assert_eq!((unit.seat(), unit.local()), (there, None), "not this machine's");
+    workspace.let_go(0, &HostId::This);
+    let left: Vec<HostId> = workspace.projects[0].branches.iter().map(|unit| unit.host).collect();
+    assert_eq!(left, [member], "the other host's stays");
+    workspace.let_go(0, &member);
+    assert!(workspace.projects.is_empty(), "held by no host, it goes");
 }
 
 #[test]
 fn showing_no_project_answers_none_everywhere_until_one_is_selected() {
-    let mut workspace = Workspace::new(["/a", "/b"].map(WorktreeId::here));
+    let mut workspace = Workspace::of_stand_ins(["/a", "/b"].map(Seat::here));
     workspace.select_project(None);
     assert!(workspace.project().is_none());
     assert!(workspace.branch().is_none() && workspace.shown_tab().is_none());
@@ -372,7 +396,7 @@ fn showing_no_project_answers_none_everywhere_until_one_is_selected() {
 
 #[test]
 fn removing_the_selected_last_project_selects_the_one_before() {
-    let mut workspace = Workspace::new(["/a", "/b"].map(WorktreeId::here));
+    let mut workspace = Workspace::of_stand_ins(["/a", "/b"].map(Seat::here));
     workspace.select_project(Some(1));
     workspace.remove_project(1);
     assert_eq!(workspace.active_project(), Some(0));

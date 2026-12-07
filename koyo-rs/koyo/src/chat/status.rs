@@ -14,7 +14,7 @@ use super::activity::Activity;
 use super::spinner;
 use super::{Chats, ChatsEvent, logged};
 use crate::model::{CliChatPane, Pane, Project, Tab};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::Shell;
 
 impl Chats {
@@ -162,7 +162,7 @@ impl Shell {
     /// the terminals are those of the checkout's host.
     pub fn checkout_status(
         &self,
-        worktree: &WorktreeId,
+        worktree: &Seat,
         listed: bool,
         cx: &App,
     ) -> (Activity, usize) {
@@ -180,7 +180,7 @@ impl Shell {
     }
 
     /// What goes on in the checkout `worktree`, all of it.
-    pub fn checkout_activity(&self, worktree: &WorktreeId, cx: &App) -> Activity {
+    pub fn checkout_activity(&self, worktree: &Seat, cx: &App) -> Activity {
         self.checkout_status(worktree, false, cx).0
     }
 
@@ -188,7 +188,7 @@ impl Shell {
     /// other projects, its space's mark while the space isn't shown.
     pub fn project_activity(&self, project: &Project, cx: &App) -> Activity {
         (project.branches.iter())
-            .map(|unit| self.checkout_activity(&unit.id(), cx))
+            .map(|unit| self.checkout_activity(&unit.seat(), cx))
             .sum()
     }
 }

@@ -7,11 +7,11 @@ use gpui_kit::TestAppContext;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_term_control::Handle;
 
-use super::{file, launch, main_with, page, written};
+use super::{file, launched, main_with, page, written};
 use crate::browser::Dock;
 use crate::model::{Pane, PaneKind};
 use crate::shell::kept::{KeptPane, KeptTree};
-use crate::test_support::{draw, repo, select, shell_with, terminals_listed};
+use crate::test_support::{draw, repo, select, terminals_listed};
 
 #[gpui_kit::test]
 fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestAppContext) {
@@ -54,8 +54,7 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
     ];
     let kept = main_with(&root, 0, &tabs);
     let path = file("kept-window-kinds-file", &kept);
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     terminals_listed(&shell, &root, &[("term_kinds", "zsh")], cx);
     for at in (0..tabs.len()).rev() {
@@ -106,8 +105,7 @@ fn a_file_and_the_diffs_not_shown_since_they_came_back_are_kept_as_they_were(
         KeptTree::Pane(KeptPane::Changes),
     ];
     let path = file("kept-window-waiting-file", &main_with(&root, 0, &tabs));
-    let (window, shell) = shell_with(&[&root], cx);
-    launch(&shell, &path, &[&root], cx);
+    let (window, shell) = launched(&path, &[&root], cx);
     select(&shell, &root, cx);
     draw(window, cx);
     shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));

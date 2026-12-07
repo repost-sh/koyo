@@ -11,7 +11,7 @@ use gpui_kit::{
 use super::pinned::page_of;
 use super::{act, chat, drawn, sidebar_shell};
 use crate::shell::spaces::NextSpace;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::MoveProjectToNewSpace;
 use crate::settings::{self, LoosePages};
 use crate::shell::Shell;
@@ -32,7 +32,7 @@ fn two_spaces(
         shell.workspace.push_tab(chat("A chat"));
         cx.notify();
     });
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     cx.update(|cx| settings::update(cx, |settings| settings.loose_pages = pages));
     for page in PAGES {

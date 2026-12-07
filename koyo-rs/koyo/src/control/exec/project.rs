@@ -12,7 +12,7 @@ use koyo_app_control::ops::project::{
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use crate::place::WorktreeId;
+use crate::place::{HostId, Key};
 use crate::shell::Shell;
 use super::{
     Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
@@ -47,42 +47,41 @@ pub(crate) fn add(
             folder.display()
         )));
     }
-    let adding = update_shell(cx, |shell, _, cx| shell.add_project_at(crate::place::HostId::This, folder, shown, cx))?;
+    let adding = update_shell(cx, |shell, _, cx| shell.add_project_at(HostId::This, folder, shown, cx))?;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
-        let path = adding.await.map_err(|message| {
+        let key = adding.await.map_err(|message| {
             ControlError::invalid_input(format!("That folder isn't in a git repository: {message}"))
         })?;
-        cx.update(|cx| project_output(&WorktreeId::here(path), cx))
+        cx.update(|cx| project_output(&key, cx))
     })))
 }
 
 /// Selects the project `selector` names.
 pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError> {
-    let path = try_update_shell(cx, |shell, window, cx| {
+    let key = try_update_shell(cx, |shell, window, cx| {
         let at = select::project(&shell.workspace, selector)?;
         shell.workspace.show_project(at);
         shell.follow_selection(window, cx);
         cx.notify();
-        Ok(shell.workspace.projects[at].id.clone())
+        Ok(shell.workspace.projects[at].key.clone())
     })?;
-    project_output(&path, cx)
+    project_output(&key, cx)
 }
 
 /// Takes the project `selector` names out of its host's projects, and so out of the sidebar;
 /// its files stay.
 pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError> {
-    let (id, removing) = try_update_shell(cx, |shell, _, cx| {
+    let (path, removing) = try_update_shell(cx, |shell, _, cx| {
         let at = select::project(&shell.workspace, selector)?;
-        let id = shell.workspace.projects[at].id.clone();
-        let removing = shell.remove_project(&id, cx);
-        Ok((id, removing))
+        let project = &shell.workspace.projects[at];
+        let (key, path) = (project.key.clone(), info::project_path(project));
+        let removing = shell.remove_project(&key, cx);
+        Ok((path, removing))
     })?;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         removing.await.map_err(ControlError::internal)?;
         cx.update(|cx| update_shell(cx, Shell::follow_selection))?;
-        output(&ProjectRemoveOutput {
-            removed: id.path.display().to_string(),
-        })
+        output(&ProjectRemoveOutput { removed: path })
     })))
 }
 
@@ -91,7 +90,7 @@ pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, C
     let paths = try_update_shell(cx, |shell, _, cx| {
         let from = select::project(&shell.workspace, &input.project)?;
         let workspace = &mut shell.workspace;
-        let selected = workspace.project().map(|project| project.id.clone());
+        let selected = workspace.project().map(|project| project.key.clone());
         let to = usize::try_from(input.to)
             .unwrap_or(usize::MAX)
             .min(workspace.projects.len() - 1);
@@ -111,14 +110,12 @@ pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, C
     })
 }
 
-/// The project whose main checkout is `id`, as the project operations answer it.
-fn project_output(id: &WorktreeId, cx: &mut App) -> Result<Value, ControlError> {
+/// The project known by `key`, as the project operations answer it.
+fn project_output(key: &Key, cx: &mut App) -> Result<Value, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
-    let project = (shell.workspace.project_index(id))
+    let project = (shell.workspace.project_index(key))
         .and_then(|at| info::project(shell, at))
-        .ok_or_else(|| {
-            ControlError::not_found(format!("{} isn't in the sidebar.", id.path.display()))
-        })?;
+        .ok_or_else(|| ControlError::not_found("The project isn't in the sidebar."))?;
     output(&ProjectOutput { project })
 }

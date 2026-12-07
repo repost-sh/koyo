@@ -6,16 +6,16 @@ use gpui_kit::{AppContext as _, TestAppContext};
 
 use super::super::loose::{KeptLoose, KeptSpace};
 use super::pinned::relaunched;
-use super::{Kept, read_file, written};
-use crate::browser::NO_PROJECT;
+use super::{Kept, launched, read_file, written};
+use crate::place::{Key, Seat};
 use crate::settings::{self, LoosePages};
-use crate::test_support::{draw, open_page, repo, scratch, select, shell_with};
+use crate::test_support::{draw, open_page, repo, scratch, select};
 
-fn kept(url: &str, title: &str, project: &str) -> KeptLoose {
+fn kept(url: &str, title: &str, project: Option<Key>) -> KeptLoose {
     KeptLoose {
         url: url.into(),
         title: title.into(),
-        project: project.into(),
+        project,
         session: koyo_browser_ipc::Session::default(),
         shown_in: Vec::new(),
     }
@@ -27,8 +27,8 @@ fn the_windows_file_keeps_each_spaces_loose_pages_and_one_from_before_them_still
         space: 2,
         shown: Some(1),
         tabs: vec![
-            kept("https://mail.example.com/", "Inbox", NO_PROJECT),
-            kept("http://localhost:3000/", "App", "/src/app"),
+            kept("https://mail.example.com/", "Inbox", None),
+            kept("http://localhost:3000/", "App", Some(Seat::here("/src/app").stand_in_key())),
         ],
     }];
     let window = Kept {
@@ -46,11 +46,13 @@ fn the_windows_file_keeps_each_spaces_loose_pages_and_one_from_before_them_still
         json["spaces"][0]["tabs"][0]["url"],
         "https://mail.example.com/"
     );
-    assert_eq!(json["spaces"][0]["tabs"][1]["project"], "/src/app");
+    assert!(json["spaces"][0]["tabs"][0].get("project").is_none(), "of no project");
+    let app = serde_json::json!({"kind": "minted", "id": "/src/app"});
+    assert_eq!(json["spaces"][0]["tabs"][1]["project"], app, "by its key");
 
     let none = serde_json::to_value(Kept::default()).unwrap();
     assert!(none.get("spaces").is_none(), "{none}");
-    std::fs::write(&path, r#"{"projects":[],"checkouts":[]}"#).unwrap();
+    std::fs::write(&path, r#"{"projects":[]}"#).unwrap();
     assert_eq!(read_file(&path), Kept::default());
     std::fs::write(
         &path,
@@ -58,7 +60,7 @@ fn the_windows_file_keeps_each_spaces_loose_pages_and_one_from_before_them_still
     )
     .unwrap();
     let read = read_file(&path);
-    assert_eq!(read.spaces[0].tabs, [kept("https://a.example/", "", "")]);
+    assert_eq!(read.spaces[0].tabs, [kept("https://a.example/", "", None)]);
     assert_eq!(read.spaces[0].shown, None);
 }
 
@@ -66,7 +68,7 @@ fn the_windows_file_keeps_each_spaces_loose_pages_and_one_from_before_them_still
 fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestAppContext) {
     let root = repo("kept-loose-back", &[("README.md", "hi\n")]);
     let window_file = scratch("kept-loose-back-file").join("window.json");
-    let (window, shell) = shell_with(&[&root], cx);
+    let (window, shell) = launched(&window_file, &[&root], cx);
     let ids = cx.update(|cx| {
         settings::update(cx, |settings| {
             settings.loose_pages = LoosePages::PerSpace;
@@ -75,10 +77,7 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
         let spaces = &settings::get(cx).spaces;
         (spaces[0].id, spaces[1].id)
     });
-    shell.update(cx, |shell, cx| {
-        shell.keep_window_at(&window_file);
-        shell.show_space(0, cx);
-    });
+    shell.update(cx, |shell, cx| shell.show_space(0, cx));
     select(&shell, &root, cx);
     let (first, second) = cx
         .update_window(window, |_, window, cx| {
@@ -100,7 +99,7 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     draw(window, cx);
 
     let file = written(&window_file, cx);
-    let page = |url: &str, title: &str| kept(url, title, NO_PROJECT);
+    let page = |url: &str, title: &str| kept(url, title, None);
     let expected = vec![
         KeptSpace {
             space: ids.0,
@@ -118,7 +117,7 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     ];
     assert_eq!(file.spaces, expected);
 
-    let back = relaunched(&window_file, cx);
+    let back = relaunched(&window_file, &[&root], cx);
     let loose = |cx: &TestAppContext| {
         cx.read(|cx| {
             let workspace = &back.read(cx).workspace;
@@ -135,12 +134,12 @@ fn loose_pages_come_back_in_their_spaces_with_the_one_each_showed(cx: &mut TestA
     ];
     assert_eq!(loose(cx), (both, Some(0)));
     let profile = cx.read(|cx| back.read(cx).workspace.loose()[0].project.clone());
-    assert_eq!(profile, std::path::Path::new(NO_PROJECT));
+    assert_eq!(profile, None);
 
     let mut orphaned = file;
     orphaned.spaces[1].space = 99;
     std::fs::write(&window_file, crate::kept_file::encode(&orphaned).unwrap()).unwrap();
-    let again = relaunched(&window_file, cx);
+    let again = relaunched(&window_file, &[&root], cx);
     let count = cx.read(|cx| again.read(cx).workspace.loose().len());
     assert_eq!(
         count, 3,
@@ -154,7 +153,7 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
 ) {
     let root = repo("kept-loose-shared", &[("README.md", "hi\n")]);
     let window_file = scratch("kept-loose-shared-file").join("window.json");
-    let (window, shell) = shell_with(&[&root], cx);
+    let (window, shell) = launched(&window_file, &[&root], cx);
     let ids = cx.update(|cx| {
         settings::update(cx, |settings| {
             settings.loose_pages = LoosePages::Shared;
@@ -163,10 +162,7 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
         let spaces = &settings::get(cx).spaces;
         (spaces[0].id, spaces[1].id)
     });
-    shell.update(cx, |shell, cx| {
-        shell.keep_window_at(&window_file);
-        shell.show_space(0, cx);
-    });
+    shell.update(cx, |shell, cx| shell.show_space(0, cx));
     select(&shell, &root, cx);
     let opened = |url: &'static str, cx: &mut TestAppContext| {
         (cx.update_window(window, |_, window, cx| {
@@ -216,7 +212,7 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
         "https://c.example/",
     ]
     .map(String::from);
-    let back = relaunched(&window_file, cx);
+    let back = relaunched(&window_file, &[&root], cx);
     assert_eq!(addresses(&back, cx), (all.to_vec(), Some(0)), "a, shown");
     back.update(cx, |shell, cx| shell.show_space(0, cx));
     assert_eq!(
@@ -229,7 +225,7 @@ fn shared_loose_pages_come_back_shared_in_their_order_and_each_in_its_space_per_
         open.update(cx, |shell, _| shell.workspace.select_project(None));
     }
     cx.update(|cx| settings::update(cx, |settings| settings.loose_pages = LoosePages::PerSpace));
-    let apart = relaunched(&window_file, cx);
+    let apart = relaunched(&window_file, &[&root], cx);
     apart.update(cx, |shell, cx| shell.show_space(1, cx));
     assert_eq!(
         addresses(&apart, cx),

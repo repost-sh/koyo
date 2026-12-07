@@ -1,21 +1,25 @@
 //! Two hosts on one Mac (`docs/remote.md` 13): two data folders, each with its terminal daemon,
-//! its agent host on the fake provider and a gateway on loopback, each on a port of its own as
-//! its settings say, the second joined to the first's pool by a code the first's local client
-//! mints (`loopback`). The app follows the first's gateway, the data folder it runs on, and holds
-//! the second as a host the gateway reaches. The second's projects are added as a person adds
-//! them (`adding`): the first from the Add project row of its section in the sidebar
-//! (`docs/remote.md` 10.5), through the dialog that takes a path typed for it, a folder in no
-//! repository refused first in the host's words; the second from New Project on the host, as the
-//! File menu and the + offer it. A terminal opened under each host, and a chat on the second's;
-//! then the second's gateway stopped: its panes stay with the frame they last drew, and its link
-//! goes Reconnecting, then Offline; started again, the terminal attaches again and goes on where
-//! it was, and the chat answers. Pictures in `.artifacts/qa/hosts/`. The window is off screen,
-//! which the check counts as seen (`sight::count_unseen`).
+//! its agent host, its workspace service on the fake provider and a gateway on loopback, each on a
+//! port of its own as its settings say, the second joined to the first's pool by a code the
+//! first's local client mints (`loopback`). The app follows the first's gateway, the data folder
+//! it runs on, and holds the second as a host the gateway reaches. Each holds a clone of one
+//! repository, its `origin` the same remote in its two forms: this Mac's added through its own
+//! workspace service, the second's as a person adds it there (`adding`), from New Project on the
+//! host, through the dialog that takes a path typed for it, a folder in no repository refused
+//! first in the host's words; and the window shows them as one project holding both hosts'
+//! checkouts (`docs/hosts.md` 3.1). A second project on the second host, added the same way. A
+//! terminal opened in each host's checkout, and a chat on the second's; then the second's gateway
+//! stopped: its panes stay with the frame they last drew, and its link goes Reconnecting, then
+//! Offline; started again, the terminal attaches again and goes on where it was, and the chat
+//! answers. Last, the app quits and opens again on the same folders, and the window is as it
+//! was, from what it kept and then with each host heard (`kept`). Pictures in
+//! `.artifacts/qa/hosts/`. The window is off screen, which the check counts as seen
+//! (`sight::count_unseen`).
 //!
 //! ```sh
 //! script/agent-host && Q=$PWD/.artifacts/h && rm -rf $Q && mkdir -p $Q/home $Q/tmp &&
 //!   touch $Q/home/.zshrc && SHELL=/bin/zsh HOME=$Q/home TMPDIR=$Q/tmp KOYO_AGENT_PROVIDER=fake \
-//!   KOYO_DATA_DIR=$Q/one KOYO_CONFIG_DIR=$PWD/.artifacts/qa/hosts/config \
+//!   KOYO_DATA_DIR=$Q/one KOYO_CONFIG_DIR=$Q/config \
 //!   script/cargo run -p koyo --features visual-check -- --visual-check-hosts
 //! ```
 
@@ -29,15 +33,19 @@ use koyo_term_control::{Handle, Status};
 
 use super::control::holds;
 use super::drive::{act, focused, type_line, wait, wait_until};
-use super::{own_daemon, repository_at, scratch_repository, select_repository};
+use super::{own_daemon, repository_at, scratch_repository};
 use crate::hosts::{Host, Hosts, Link};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::shell::NewTerminal;
+use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout, prompt, stop_host};
 use adding::{add_another_on, add_on};
-use loopback::{Folder, emptied, join, start_daemons, start_gateway, stop_daemons, stop_gateway};
+use loopback::{
+    Folder, emptied, join, start_daemons, start_gateway, stop_daemons, stop_gateway, stop_workspace,
+};
 
 mod adding;
+mod kept;
 pub mod lane_hosts;
 pub(crate) mod loopback;
 
@@ -49,6 +57,12 @@ const NAMES: (&str, &str) = ("First Mac", "Second Mac");
 const FADE: Duration = Duration::from_secs(1);
 /// How long the hosts get to answer through their gateways.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// The remote both hosts' clones of one repository have as their `origin`, in its two forms: this
+/// Mac's, and the second's.
+const ORIGIN: (&str, &str) = (
+    "https://github.com/koyo-check/hosts.git",
+    "git@github.com:koyo-check/hosts.git",
+);
 
 pub fn run() -> ExitCode {
     crate::visual::run(draw)
@@ -83,19 +97,23 @@ fn draw() -> Result<Vec<String>> {
     }
     let term = own_daemon()?;
     let one = Folder::at(&term_data(&term)?, NAMES.0, None)?;
+    let mut said = Vec::new();
+    kept::afresh(&one.data, &mut said)?;
     let two = Folder::at(&emptied(&one.data.join("second-host"))?, NAMES.1, None)?;
     let here = scratch_repository(OUT, "This Mac's scratch repository.\n")?;
+    try_git(&here, &["remote", "add", "origin", ORIGIN.0])?;
     let out = checkout()?.join(OUT);
     let there = repository_at(&out.join("on-second"), "The second's.\n")?;
+    try_git(&there, &["remote", "add", "origin", ORIGIN.1])?;
     let again = repository_at(&out.join("on-second-again"), "The second's other.\n")?;
-    let mut drawn = Drawn::open_in(OUT)?;
-    let mut said = Vec::new();
+    let mut drawn = Drawn::launched(OUT)?;
     let found = start_daemons(&two.data).and_then(|()| {
         let found = (|| {
             start_gateway(&one)?;
             start_gateway(&two)?;
             join(&one, &two, &mut said)?;
-            two_hosts(&mut drawn, (&here, &there, &again), &two, &mut said)
+            let second = two_hosts(&mut drawn, (&here, &there, &again), &two, &mut said)?;
+            kept::as_it_was(&mut drawn, second, &mut said)
         })();
         for folder in [&two, &one] {
             if let Err(error) = stop_gateway(folder) {
@@ -105,6 +123,7 @@ fn draw() -> Result<Vec<String>> {
         stop_daemons(&two.data, &mut said);
         found
     });
+    stop_workspace(&one.data, &mut said);
     stop_host(&mut said);
     super::stop_own_daemon(&mut drawn, term, &mut said);
     found.map(|()| said)
@@ -117,18 +136,20 @@ fn term_data(term: &Path) -> Result<PathBuf> {
         .ok_or_else(|| "the terminal daemon's folder has no data folder".into())
 }
 
+/// The two hosts' projects, terminals and chat, the second away and back: the second host.
 fn two_hosts(
     drawn: &mut Drawn,
     (here, there, again): (&Path, &Path, &Path),
     two: &Folder,
     said: &mut Vec<String>,
-) -> Result<()> {
-    select_repository(drawn, here)?;
+) -> Result<HostId> {
+    kept::add_here(drawn, here, said)?;
     shell_on(drawn, HostId::This, "on-this-mac", said)?;
     said.push(format!("{}", drawn.save("this-mac.png")?.display()));
 
     let second = registered(drawn, two, said)?;
     let at = add_on(drawn, second, there, said)?;
+    kept::one_project(drawn, (&Seat::here(here), &at), said)?;
     add_another_on(drawn, second, again, said)?;
     select_checkout(drawn, &at, there)?;
     shell_on(drawn, second, "on-second-mac", said)?;
@@ -165,11 +186,11 @@ fn two_hosts(
     in_focus(drawn)?;
     said.push(format!("{}", drawn.save("new-worktree.png")?.display()));
     said.push("the second host's panes stayed while it was away, and went on once back".into());
-    Ok(())
+    Ok(second)
 }
 
 /// Selects the checkout at `root` of the project whose main checkout is `at`, and draws.
-fn select_checkout(drawn: &mut Drawn, at: &WorktreeId, root: &Path) -> Result<()> {
+fn select_checkout(drawn: &mut Drawn, at: &Seat, root: &Path) -> Result<()> {
     if !drawn.select(at, root) {
         return Err(format!("{} isn't a checkout listed", root.display()));
     }
@@ -191,7 +212,7 @@ fn registered(drawn: &mut Drawn, two: &Folder, said: &mut Vec<String>) -> Result
 }
 
 /// A worktree of `project` made on its host, through its workspace service, and shown.
-fn new_worktree_on(drawn: &mut Drawn, project: &WorktreeId, said: &mut Vec<String>) -> Result<()> {
+fn new_worktree_on(drawn: &mut Drawn, project: &Seat, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.downgrade();
     let reading = drawn.cx.update(|cx| crate::new_worktree::read_branches(project.clone(), "on-second", cx));
     let mut bases = None;
@@ -246,7 +267,7 @@ fn shown_terminal(drawn: &mut Drawn) -> Result<()> {
     let id = drawn.cx.read(|cx| {
         let workspace = &shell.read(cx).workspace;
         let (_, id) = workspace.terminal_tabs().find(|(unit, _)| {
-            (workspace.branch()).is_some_and(|branch| branch.id() == unit.id())
+            (workspace.branch()).is_some_and(|branch| branch.id == unit.id)
         })?;
         Some(id)
     });

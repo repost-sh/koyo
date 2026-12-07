@@ -11,11 +11,14 @@ use koyo_agent::protocol::ids::ThreadId;
 use super::Opens;
 use crate::history::{self, Place};
 use crate::model::{Front, PaneKind};
-use crate::place::WorktreeId;
+use crate::place::HostId;
 use crate::shell::Shell;
 
 pub struct Here {
     pub place: Place,
+    /// The host of the checkout it opens on, whose chats it lists and opens; this machine where
+    /// only a page opens.
+    pub host: HostId,
     /// The checkout's panes, but those of the tab shown, which there's no switching to.
     pub tabs: Vec<OpenTab>,
     /// The checkout's chats no tab shows, the latest first.
@@ -50,8 +53,8 @@ impl Here {
             return Here::unpinned();
         };
         let place = Place {
-            worktree: unit.id(),
-            project: project.id.clone(),
+            worktree: Some(unit.id.clone()),
+            project: Some(project.key.clone()),
         };
         let shown: Vec<u64> = match workspace.front() {
             Some(Front::Checkout(at)) => workspace.tab(at),
@@ -80,9 +83,10 @@ impl Here {
                 })
             })
             .collect();
-        let chats = shell.chats_without_tabs(&unit.id(), cx);
+        let chats = shell.chats_without_tabs(&unit.seat(), cx);
         Here {
             place,
+            host: unit.host,
             tabs,
             chats,
             opens: Opens::Tab,
@@ -96,13 +100,13 @@ impl Here {
 
     /// Where an unpinned page opens: no project's place, with no branch's tab or chat to go to.
     fn unpinned() -> Here {
-        let nowhere = WorktreeId::here(crate::browser::NO_PROJECT);
         let place = Place {
-            worktree: nowhere.clone(),
-            project: nowhere,
+            worktree: None,
+            project: None,
         };
         Here {
             place,
+            host: HostId::This,
             tabs: Vec::new(),
             chats: Vec::new(),
             opens: Opens::UnpinnedPage,

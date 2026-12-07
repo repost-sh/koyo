@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Entity, Window};
 use koyo_agent::client::ClientError;
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::Delivery;
@@ -14,9 +14,9 @@ use koyo_agent::protocol::requests::{Decision, Response};
 use super::asked::Asked;
 use super::{ChatComposer, ComposerEvent};
 use crate::blocking;
+use crate::chat::thread::ChatThread;
 use crate::chat::{attachments, host_files};
 use crate::history;
-use crate::place::WorktreeId;
 
 /// A message on its way: as the host is told it, and the draft's files it attaches, which the
 /// prompt names as the host has them once they've gone up.
@@ -36,6 +36,22 @@ pub(in crate::chat) fn sent(typed: &str) -> &str {
 }
 
 impl ChatComposer {
+    /// From now on what's sent goes to `thread`.
+    pub(super) fn send_to_thread(
+        &mut self,
+        thread: Entity<ChatThread>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ready_catalogs.clear();
+        self._subscriptions
+            .push(cx.observe_in(&thread, window, |this, _, window, cx| {
+                this.thread_changed(window, cx);
+            }));
+        self.thread = Some(thread);
+        self.thread_changed(window, cx);
+    }
+
     /// Whether what's typed answers what's asked, which takes only words: what's attached stays for
     /// the message after.
     fn typed_answers(&self) -> bool {
@@ -105,7 +121,7 @@ impl ChatComposer {
         }
         let attached = self.take_attached();
         if !text.is_empty() {
-            let place = history::place_of(&WorktreeId::here(&self.cwd), cx);
+            let place = history::place_of(&self.worktree, cx);
             history::used(history::Kind::Prompt, &text, &place, cx);
         }
         self.settle_effort(cx);

@@ -15,7 +15,7 @@ use super::chats::{hears, summary};
 use super::host::{Heard, stand_in};
 use super::{Rig, allow, call, controlled, external, op, read_shell, send, taken, terminal};
 use crate::chat::{ChatTabs, Chats};
-use crate::place::{HostId, WorktreeId};
+use crate::place::{HostId, Seat};
 use crate::test_support::{close_shown, repo, select};
 
 /// What the stand-in host hears of chat "one"'s tabs, from the shell's chats.
@@ -136,8 +136,8 @@ fn a_chat_another_tab_still_shows_closes_without_asking_and_goes_on(cx: &mut Tes
     let (rig, told) = chat_one("chat-tab-twice", false, cx);
     let root = checkout(&rig, cx);
     rig.shell.update(cx, |shell, cx| {
-        shell.add_chat(&WorktreeId::here(&root), told.id.clone(), "claude", false, cx);
-        shell.add_chat(&WorktreeId::here(&root), told.id.clone(), "claude", true, cx);
+        shell.add_chat(&Seat::here(&root), told.id.clone(), "claude", false, cx);
+        shell.add_chat(&Seat::here(&root), told.id.clone(), "claude", true, cx);
     });
     cx.run_until_parked();
 

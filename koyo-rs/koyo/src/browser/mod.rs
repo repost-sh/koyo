@@ -71,6 +71,8 @@ pub use site::{FADE as SITE_BUTTONS_FADE, buttons as site_buttons, shown as site
 pub(crate) use tabs::page_brought_back;
 pub use view::{BrowserEvent, BrowserView, Controls, Leave, Visit};
 
+use crate::place::Key;
+
 /// Whether the engine is idle, not asked for yet.
 #[cfg(test)]
 pub fn engine_idle(cx: &mut App) -> bool {
@@ -243,15 +245,12 @@ pub fn read_address(text: &str) -> Option<Address> {
     Some(Address::Search(text.to_owned()))
 }
 
-/// What stands for a project where a page is none's (`docs/sidebar.md` 11): a loose page
-/// opened outside any project. Such pages use Default, the person's own, in every space.
-pub const NO_PROJECT: &str = "no-project";
-
-/// The profile a page opened for `project`, a main checkout or [`NO_PROJECT`], by `by` is of:
-/// the one its project is on, Default outside any; an agent's, while agents' pages are kept
-/// apart, the Agents profile (`profiles.rs`). Every way of opening a page asks here, so the
-/// pages of a project are of one profile, and cookies, storage and cache never cross profiles.
-pub fn profile<'a>(project: &Path, by: profiles::By, cx: &'a App) -> &'a str {
+/// The profile a page opened for `project`, by its key, or for none, by `by` is of: the one its
+/// project is on, Default outside any, as a loose page opened outside any project is
+/// (`docs/sidebar.md` 11), in every space; an agent's, while agents' pages are kept apart, the
+/// Agents profile (`profiles.rs`). Every way of opening a page asks here, so the pages of a
+/// project are of one profile, and cookies, storage and cache never cross profiles.
+pub fn profile<'a>(project: Option<&Key>, by: profiles::By, cx: &'a App) -> &'a str {
     profiles::get(cx).page(project, by)
 }
 

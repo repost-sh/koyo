@@ -40,7 +40,7 @@ fn projects_are_added_selected_moved_and_removed(cx: &mut TestAppContext) {
         read_shell(&rig, cx, |shell, _| shell
             .workspace
             .project()
-            .map(|project| project.id.path.clone())),
+            .map(|project| project.first_part().seat.path.clone())),
         Some(first.clone()),
         "the selected project stays selected"
     );

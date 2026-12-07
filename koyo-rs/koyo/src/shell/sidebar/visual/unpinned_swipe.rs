@@ -10,6 +10,7 @@ use gpui_kit::{
 use super::acts::{Part, save_with, settle};
 use super::web_page;
 use crate::model::Loose;
+use crate::place::Seat;
 use crate::settings::{self, LoosePages};
 use crate::visual::{Drawn, Result, checkout, noted};
 
@@ -53,7 +54,7 @@ fn start(drawn: &mut Drawn) -> Result<()> {
             ] {
                 let page = Loose {
                     tab: web_page(address, title),
-                    project: root.clone(),
+                    project: Some(Seat::here(&root).stand_in_key()),
                 };
                 shell.workspace.add_loose(page, usize::MAX, false);
             }

@@ -8,7 +8,7 @@ use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use koyo_git::Worktree;
 
-use crate::place::WorktreeId;
+use crate::place::{HostId, Key, Seat, WorktreeId};
 
 mod branch;
 mod chats;
@@ -23,6 +23,7 @@ mod names;
 mod page;
 mod pane;
 mod pinned;
+mod project;
 mod settings_tab;
 mod shape;
 mod tab;
@@ -37,6 +38,7 @@ pub use loose::Loose;
 pub use page::{Browser, Unloaded};
 pub use pane::Pane;
 pub use pinned::Pinned;
+pub use project::Project;
 pub use settings_tab::SettingsTab;
 pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab};
 pub use visits::{Located, Spot, Visited};
@@ -97,62 +99,6 @@ fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
 }
 
-/// A git repository the user added, by its main checkout.
-#[derive(Clone, Debug)]
-pub struct Project {
-    /// Its main checkout, on its host.
-    pub id: WorktreeId,
-    pub name: SharedString,
-    /// Empty until git has been asked for them.
-    pub branches: Vec<BranchUnit>,
-    pub active_branch: usize,
-    /// Why its worktrees could not be read the last time they were asked for.
-    pub error: Option<SharedString>,
-    /// The number of the worktree listing shown, so an older one arriving late is ignored.
-    pub read: u64,
-    /// The GitHub user the person's own branches are prefixed with here, once git's listing
-    /// said: what the sidebar leaves off their worktrees' names.
-    pub user: Option<SharedString>,
-}
-
-/// What the project whose main checkout is at `path` is called in Koyo: its folder's name.
-pub fn project_name(path: &Path) -> SharedString {
-    path.file_name()
-        .map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        )
-        .into()
-}
-
-impl Project {
-    fn new(id: WorktreeId) -> Self {
-        Project {
-            name: project_name(&id.path),
-            id,
-            branches: Vec::new(),
-            active_branch: 0,
-            error: None,
-            read: 0,
-            user: None,
-        }
-    }
-
-    pub fn initials(&self) -> SharedString {
-        self.name
-            .split(['-', '_', ' '])
-            .filter_map(|word| word.chars().next())
-            .take(2)
-            .collect::<String>()
-            .to_uppercase()
-            .into()
-    }
-
-    pub fn branch(&self) -> Option<&BranchUnit> {
-        self.branches.get(self.active_branch)
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct Workspace {
     pub projects: Vec<Project>,
@@ -173,19 +119,6 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// The projects of these main checkouts, their worktrees not yet read.
-    pub fn new(projects: impl IntoIterator<Item = WorktreeId>) -> Self {
-        let projects: Vec<Project> = projects.into_iter().map(Project::new).collect();
-        Workspace {
-            active_project: (!projects.is_empty()).then_some(0),
-            projects,
-            closed: Vec::new(),
-            turn: 0,
-            entered: 0,
-            apart: loose::Apart::default(),
-        }
-    }
-
     pub fn project(&self) -> Option<&Project> {
         self.projects.get(self.active_project?)
     }
@@ -209,44 +142,98 @@ impl Workspace {
         project.branches.get_mut(project.active_branch)
     }
 
-    /// The project the checkout `worktree` belongs to.
-    pub fn project_of(&self, worktree: &WorktreeId) -> Option<&Project> {
-        let (project, _) = self.unit_at(worktree)?;
-        Some(&self.projects[project])
+    /// Where the worktree `id` is, as `(project, branch)`.
+    pub fn unit_of(&self, id: &WorktreeId) -> Option<(usize, usize)> {
+        self.find_unit(|unit| unit.id == *id)
     }
 
-    /// Where the checkout `worktree` is, as `(project, branch)`.
-    pub fn unit_at(&self, worktree: &WorktreeId) -> Option<(usize, usize)> {
+    /// Where the checkout at `seat` is, as `(project, branch)`: what a terminal or a chat
+    /// running in that folder on that host is attached to.
+    pub fn unit_at(&self, seat: &Seat) -> Option<(usize, usize)> {
+        self.find_unit(|unit| unit.is_at(seat))
+    }
+
+    fn find_unit(&self, found: impl Fn(&BranchUnit) -> bool) -> Option<(usize, usize)> {
         self.projects
             .iter()
             .enumerate()
             .find_map(|(project, held)| {
-                let branch = (held.branches.iter()).position(|unit| unit.is_at(worktree))?;
+                let branch = (held.branches.iter()).position(&found)?;
                 Some((project, branch))
             })
     }
 
-    /// Where the project whose main checkout is `id` is.
-    pub fn project_index(&self, id: &WorktreeId) -> Option<usize> {
-        self.projects.iter().position(|project| project.id == *id)
+    /// Where the project known by `key` is.
+    pub fn project_index(&self, key: &Key) -> Option<usize> {
+        self.projects.iter().position(|project| project.key == *key)
+    }
+
+    /// Where the project its host knows by its main checkout at `seat` is.
+    pub fn project_at(&self, seat: &Seat) -> Option<usize> {
+        let held = |project: &Project| project.part(&seat.host).is_some_and(|part| part.seat == *seat);
+        self.projects.iter().position(held)
     }
 
     /// The main checkouts of the projects on this machine, in order, for the settings file.
     pub fn local_paths(&self) -> Vec<PathBuf> {
         (self.projects.iter())
-            .filter_map(|project| project.id.local())
+            .filter_map(|project| project.here()?.local())
             .map(Path::to_path_buf)
             .collect()
     }
 
-    /// Adds the project whose main checkout is `id` unless it is already there, and selects it.
-    pub fn add_project(&mut self, id: WorktreeId) -> usize {
-        let index = self.project_index(&id).unwrap_or_else(|| {
-            self.projects.push(Project::new(id));
-            self.projects.len() - 1
-        });
+    /// Notes that the host of `seat` holds the project known by `key` there, called `name`:
+    /// added unless it's there already. Where it is.
+    pub fn hold_project(&mut self, key: &Key, name: SharedString, seat: Seat) -> usize {
+        let Some(index) = self.project_index(key) else {
+            self.projects.push(Project::new(key.clone(), name, seat));
+            return self.projects.len() - 1;
+        };
+        let project = &mut self.projects[index];
+        project.name = name;
+        project.hold(seat);
+        index
+    }
+
+    /// Adds a test's or a visual check's stand-in for a project a host lists at `seat`, unless
+    /// it's there already, and selects it.
+    #[cfg(any(test, feature = "visual-check"))]
+    pub fn add_stand_in(&mut self, seat: Seat) -> usize {
+        let name = seat.stand_in_project_name().into();
+        let index = self.hold_project(&seat.stand_in_key(), name, seat);
         self.active_project = Some(index);
         index
+    }
+
+    /// Adds a test's stand-in for the project its host lists at `seat`, as `add_stand_in` does,
+    /// with `worktrees` as the host lists them, each by the id a stand-in gives it. Where it is.
+    #[cfg(test)]
+    pub fn list_stand_in(&mut self, seat: Seat, worktrees: Vec<Worktree>) -> usize {
+        let host = seat.host;
+        let project = self.add_stand_in(seat);
+        let named = (worktrees.into_iter())
+            .map(|worktree| {
+                let at = Seat {
+                    host,
+                    path: worktree.path.clone(),
+                };
+                (at.stand_in_id(), worktree)
+            })
+            .collect();
+        self.set_worktrees((project, host), named, &[]);
+        project
+    }
+
+    /// A test's workspace of stand-ins for the projects hosts list at `seats`, each its own,
+    /// their worktrees not yet read, the first selected.
+    #[cfg(test)]
+    pub fn of_stand_ins(seats: impl IntoIterator<Item = Seat>) -> Self {
+        let projects: Vec<Project> = seats.into_iter().map(Project::stand_in).collect();
+        Workspace {
+            active_project: (!projects.is_empty()).then_some(0),
+            projects,
+            ..Workspace::default()
+        }
     }
 
     pub fn remove_project(&mut self, index: usize) {
@@ -265,53 +252,80 @@ impl Workspace {
         });
     }
 
-    /// Takes what git now reports for `project`, in `order` by the worktrees' folders, those it
-    /// doesn't name after them in git's order (`docs/sidebar.md` 5). Checkouts it still has
-    /// keep their tabs, and the selected one stays selected; if it went away, the main checkout
-    /// is selected.
-    pub fn set_worktrees(&mut self, project: usize, worktrees: Vec<Worktree>, order: &[PathBuf]) {
+    /// Lets go of what `host` held of the project at `project`: what the host held once it's
+    /// heard without the project. A project no other host holds goes.
+    pub fn let_go(&mut self, project: usize, host: &HostId) {
+        let held = (self.projects.get_mut(project)).is_none_or(|held| held.let_go(host));
+        if !held {
+            self.remove_project(project);
+        }
+    }
+
+    /// Takes what `host` now reports as the worktrees of `project`, each by its id, the other
+    /// hosts' left as they are: every host's in `order` by their ids, those it doesn't name
+    /// after them, a host's after the hosts before it in git's order (`docs/sidebar.md` 5).
+    /// Worktrees it still has keep their tabs, and the selected one stays selected; if it went
+    /// away, a main checkout is selected.
+    pub fn set_worktrees(
+        &mut self,
+        (project, host): (usize, HostId),
+        worktrees: Vec<(WorktreeId, Worktree)>,
+        order: &[WorktreeId],
+    ) {
         let project = &mut self.projects[project];
-        let host = project.id.host;
-        let selected = project.branch().map(|unit| unit.worktree.path.clone());
-        let mut previous = std::mem::take(&mut project.branches);
-        project.branches = worktrees
-            .into_iter()
-            .map(|worktree| {
-                match previous
-                    .iter()
-                    .position(|unit| unit.worktree.path == worktree.path)
-                {
-                    Some(index) => previous.swap_remove(index).reported(worktree),
-                    None => BranchUnit::new(host, worktree),
-                }
-            })
-            .collect();
+        let selected = project.branch().map(|unit| unit.id.clone());
+        let (mut previous, others): (Vec<BranchUnit>, Vec<BranchUnit>) =
+            std::mem::take(&mut project.branches)
+                .into_iter()
+                .partition(|unit| unit.host == host);
+        let listed = worktrees.into_iter().map(|(id, worktree)| {
+            match previous.iter().position(|unit| unit.id == id) {
+                Some(index) => previous.swap_remove(index).reported(worktree),
+                None => BranchUnit::new(id, host, worktree),
+            }
+        });
+        let mut branches: Vec<BranchUnit> = others.into_iter().chain(listed).collect();
+        branches.sort_by_key(|unit| unit.host);
         if !order.is_empty() {
-            project.branches.sort_by_cached_key(|unit| {
-                let kept = order.iter().position(|path| *path == unit.worktree.path);
+            branches.sort_by_cached_key(|unit| {
+                let kept = order.iter().position(|id| *id == unit.id);
                 kept.unwrap_or(order.len())
             });
         }
+        project.branches = branches;
         project.reselect(selected);
-        project.error = None;
+        if let Some(part) = project.part_mut(&host) {
+            part.error = None;
+        }
     }
 
-    pub fn set_error(&mut self, project: usize, error: impl Into<SharedString>) {
+    /// Notes why `host`'s worktrees of `project` couldn't be read.
+    pub fn set_error(&mut self, (project, host): (usize, HostId), error: impl Into<SharedString>) {
         let project = &mut self.projects[project];
         let error = error.into();
-        if project.error.as_ref() != Some(&error) {
-            log::warn!("couldn't read {}: {error}", project.id.path.display());
+        let Some(part) = project.part_mut(&host) else {
+            return;
+        };
+        if part.error.as_ref() != Some(&error) {
+            log::warn!("couldn't read {}: {error}", part.seat.path.display());
         }
-        project.error = Some(error);
+        part.error = Some(error);
     }
 
-    /// Selects the checkout at `path` in `project`, if git reported it.
-    pub fn select_worktree(&mut self, project: usize, path: &Path) -> bool {
-        let Some(branch) = self.projects[project]
-            .branches
-            .iter()
-            .position(|unit| unit.worktree.path == path)
-        else {
+    /// Selects the worktree `id`, if a host listed it.
+    pub fn select_worktree(&mut self, id: &WorktreeId) -> bool {
+        let Some((project, branch)) = self.unit_of(id) else {
+            return false;
+        };
+        self.select_branch(project, branch);
+        true
+    }
+
+    /// Selects the checkout at `seat`, if its host listed it: what a test or a visual check,
+    /// which name no worktree by its id, select.
+    #[cfg(any(test, feature = "visual-check"))]
+    pub fn select_at(&mut self, seat: &Seat) -> bool {
+        let Some((project, branch)) = self.unit_at(seat) else {
             return false;
         };
         self.select_branch(project, branch);

@@ -7,7 +7,7 @@ use gpui_kit::{
 
 use super::*;
 use crate::files::tests::shell_showing;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::shell::ToggleRightPanel;
 use crate::test_support::{
     GRAB, act, center_of, click, cursor_at, drag, draw, drawn, open_page, pin, repo, select,
@@ -43,7 +43,7 @@ fn each_checkout_keeps_its_panels_until_it_leaves_the_sidebar(cx: &mut TestAppCo
     select(&shell, &one, cx);
     assert_eq!(shown(&shell, cx), first);
     shell.update(cx, |shell, cx| {
-        let project = shell.workspace.project_index(&WorktreeId::here(&two)).unwrap();
+        let project = shell.workspace.project_at(&Seat::here(&two)).unwrap();
         shell.workspace.remove_project(project);
         cx.notify();
     });

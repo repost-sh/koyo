@@ -11,7 +11,7 @@ use super::{act, shown};
 use crate::shell::spaces::{DeleteSpace, RenameSpace, delete};
 use crate::files::tests::dialog;
 use crate::modal;
-use crate::place::WorktreeId;
+use crate::place::Seat;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;
 use crate::shell::Shell;
@@ -39,13 +39,17 @@ pub(super) fn id(at: usize, cx: &TestAppContext) -> u64 {
     cx.read(|cx| settings::get(cx).spaces[at].id)
 }
 
-/// Each space's projects, all on this machine, by their folders, in the order the spaces are
-/// listed.
-fn spaces(cx: &TestAppContext) -> Vec<Vec<PathBuf>> {
+/// Each space's projects, all on this machine, by the folders of their main checkouts in
+/// `shell`, in the order the spaces are listed.
+fn spaces(shell: &Entity<Shell>, cx: &TestAppContext) -> Vec<Vec<PathBuf>> {
     cx.read(|cx| {
+        let workspace = &shell.read(cx).workspace;
+        let folder = |key| {
+            let project = workspace.project_index(key).expect("the project");
+            workspace.projects[project].first_part().seat.path.clone()
+        };
         (settings::get(cx).spaces.iter())
-            .map(|space| (space.projects.iter()).filter_map(|project| project.local()))
-            .map(|projects| projects.map(Path::to_path_buf).collect())
+            .map(|space| space.projects.iter().map(folder).collect())
             .collect()
     })
 }
@@ -70,8 +74,8 @@ fn new_space_makes_a_space_and_moves_the_project_into_it_shown(cx: &mut TestAppC
     let projects = ["space-menu-new-app", "space-menu-new-site"];
     let (window, shell, roots) = one_layout(&projects, cx);
     let [app, site]: [PathBuf; 2] = roots.try_into().unwrap();
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&site)), cx);
-    assert_eq!(spaces(cx), [vec![app], vec![site.clone()]]);
+    act(window, MoveProjectToNewSpace(Seat::here(&site).stand_in_key()), cx);
+    assert_eq!(spaces(&shell, cx), [vec![app], vec![site.clone()]]);
     assert_eq!(names(cx), ["Space 1", "Space 2"]);
     assert_eq!(shown(&shell, cx), (site, 1), "the project, in its new space");
 }
@@ -85,14 +89,14 @@ fn move_to_space_moves_the_project_to_the_space_picked_and_shows_it(cx: &mut Tes
     ];
     let (window, shell, roots) = one_layout(&projects, cx);
     let [app, site, docs]: [PathBuf; 3] = roots.try_into().unwrap();
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&docs)), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&docs).stand_in_key()), cx);
     let second = id(1, cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     draw(window, cx);
 
-    act(window, MoveProject(WorktreeId::here(&site), second), cx);
+    act(window, MoveProject(Seat::here(&site).stand_in_key(), second), cx);
     assert_eq!(
-        spaces(cx),
+        spaces(&shell, cx),
         [vec![app.clone()], vec![site.clone(), docs.clone()]]
     );
     assert_eq!(
@@ -102,9 +106,9 @@ fn move_to_space_moves_the_project_to_the_space_picked_and_shows_it(cx: &mut Tes
     );
 
     move_space(1, 0, window, cx);
-    act(window, MoveProject(WorktreeId::here(&app), second), cx);
+    act(window, MoveProject(Seat::here(&app).stand_in_key(), second), cx);
     assert_eq!(
-        spaces(cx),
+        spaces(&shell, cx),
         [vec![app.clone(), site, docs], vec![]],
         "the space picked, wherever it has moved"
     );
@@ -115,7 +119,7 @@ fn move_to_space_moves_the_project_to_the_space_picked_and_shows_it(cx: &mut Tes
 fn rename_space_renames_the_space_it_was_opened_for_not_the_one_shown(cx: &mut TestAppContext) {
     let projects = ["space-menu-rename-app", "space-menu-rename-site"];
     let (window, shell, roots) = one_layout(&projects, cx);
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&roots[1])), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&roots[1]).stand_in_key()), cx);
     let other = id(1, cx);
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     move_space(1, 0, window, cx);
@@ -141,7 +145,7 @@ fn delete_space_deletes_the_space_it_was_opened_for_not_the_one_shown(cx: &mut T
     let projects = ["space-menu-delete-app", "space-menu-delete-site"];
     let (window, shell, roots) = one_layout(&projects, cx);
     let [app, site]: [PathBuf; 2] = roots.try_into().unwrap();
-    act(window, MoveProjectToNewSpace(WorktreeId::here(&site)), cx);
+    act(window, MoveProjectToNewSpace(Seat::here(&site).stand_in_key()), cx);
     let (first, other) = (id(0, cx), id(1, cx));
     shell.update(cx, |shell, cx| shell.show_space(0, cx));
     move_space(1, 0, window, cx);
@@ -156,7 +160,7 @@ fn delete_space_deletes_the_space_it_was_opened_for_not_the_one_shown(cx: &mut T
     cx.run_until_parked();
     assert_eq!(id(0, cx), first, "the space it was opened for went");
     assert_eq!(
-        spaces(cx),
+        spaces(&shell, cx),
         [vec![app.clone(), site]],
         "its project moved to the other space"
     );

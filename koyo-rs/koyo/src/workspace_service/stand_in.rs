@@ -12,18 +12,21 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui_kit::{App, TestAppContext};
+use gpui_kit::{App, Entity, TestAppContext};
 use koyo_app_control::frame;
 use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
 use koyo_workspace_control::{
     Added, Client, ClientFrame, Code, Connector, DAEMON_VERSION, Facts, Failure, Followed, Head,
-    Key, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Request, ServerFrame, Welcome,
-    Worktree, WorktreeId, WorkspaceDir,
+    Listing, OwnWorkspace, PROTOCOL, Project, Projects, Request, ServerFrame, Welcome,
+    Worktree, WorkspaceDir, WorktreeId,
 };
 use koyo_gateway_control::DeviceId;
 use serde_json::Value;
 
 use crate::hosts::{Hosts, Member};
+use crate::place::{HostId, Seat};
+use crate::projects::WorktreeRead;
+use crate::shell::Shell;
 use crate::test_support::scratch;
 
 /// Has this machine's service be the service itself, served in this process over a store of its
@@ -46,8 +49,28 @@ pub(crate) fn serve_here(
     client.set_worktrees_dir(Some(worktrees)).unwrap();
     let facts = client.facts().unwrap();
     cx.update(|cx| {
-        super::told_facts(crate::place::HostId::This, facts, cx);
+        super::told_facts(HostId::This, facts, cx);
         reach_here(client, cx);
+    });
+}
+
+/// Has `shell` list what this machine's service lists, once, as the window does when it first
+/// asks: its projects, each with its worktrees.
+pub(crate) fn listed_by_service(shell: &Entity<Shell>, cx: &mut TestAppContext) {
+    let client = cx.read(|cx| Hosts::global(cx).this().workspace().cloned());
+    let client = client.expect("this machine's service");
+    let projects = client.projects().unwrap();
+    let reads: Vec<_> = (projects.iter())
+        .map(|project| {
+            let read = WorktreeRead::of(WorktreeRead::number(), client.worktrees(&project.path));
+            (Seat::here(&project.path), read)
+        })
+        .collect();
+    shell.update(cx, |shell, cx| {
+        shell.take_projects(HostId::This, projects, cx);
+        for (seat, read) in reads {
+            shell.show_worktrees_on(&seat, read, cx);
+        }
     });
 }
 
@@ -94,11 +117,7 @@ fn json(value: impl serde::Serialize) -> Value {
 /// The project whose main checkout is `path`, its key minted from its folder, as the stand-in
 /// names it.
 fn project(path: &Path) -> Project {
-    Project {
-        path: path.to_owned(),
-        key: Key::Minted { id: path.display().to_string() },
-        name: crate::model::project_name(path).to_string(),
-    }
+    Seat::here(path).stand_in_project()
 }
 
 /// The projects whose main checkouts are `paths`, in order.

@@ -75,7 +75,6 @@ mod window_options;
 mod workspace_service;
 mod wrapped;
 
-use std::path::Path;
 use std::process::ExitCode;
 
 use gpui_kit::base::Root;
@@ -87,12 +86,16 @@ use gpui_kit::{
 use blocking::Blocking;
 use shell::sidebar::foot::{NewCommand, NewCommands};
 
-/// What the app sets up before its first window, the visual check's included.
+/// What the app sets up before its first window, the visual check's included. The workspace
+/// service is found first, so the kept files are carried over with what it names
+/// their projects and worktrees before the settings, or anything else, read them
+/// (`shell::carry_over`).
 fn init(cx: &mut App, may: Blocking<'_>) {
     gpui_kit::init(cx);
+    let settings_file = settings::file_path();
+    let workspace = workspace_service::init(settings_file.as_deref(), cx, may);
+    shell::carry_over::carry(settings_file.as_deref(), workspace.as_ref(), cx, may);
     settings::init(cx, may);
-    let workspace =
-        workspace_service::init(settings::path(cx).map(Path::to_owned).as_deref(), cx, may);
     updates::init(cx, may);
     settings_view::init(cx);
     remote_access::init(cx);

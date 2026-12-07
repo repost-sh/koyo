@@ -2,13 +2,12 @@
 //! extension or a page opened, which the host made already; the profile a page is of; and
 //! telling the host which page the person is on.
 
-use std::path::Path;
-
 use gpui_kit::{Context, Entity, WeakEntity, Window};
 use koyo_browser_ipc::{AppRequest, PaneId};
 
 use super::{BrowserView, Kind};
 use crate::browser::profiles::By;
+use crate::place::Key;
 
 impl BrowserView {
     /// A page that `opener`'s page or an extension opened at `url` from one `by` made in
@@ -19,13 +18,13 @@ impl BrowserView {
     pub fn adopted(
         (pane, opener): (PaneId, WeakEntity<BrowserView>),
         url: String,
-        (project, by): (&Path, By),
+        (project, by): (Option<&Key>, By),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let kind = Kind::Page {
             profile: crate::browser::profile(project, by, cx).to_owned(),
-            project: project.to_owned(),
+            project: project.cloned(),
             by,
         };
         let mut view = Self::with_kind(Some(pane), url, kind, window, cx);

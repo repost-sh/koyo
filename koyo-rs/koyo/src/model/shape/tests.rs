@@ -2,7 +2,7 @@ use koyo_agent::protocol::ids::ThreadId;
 
 use crate::model::tests::{chat, workspace};
 use crate::model::{ClosedFrom, ClosedTab, Content, Pane, PaneKind, SplitAxis, Tab, Workspace};
-use crate::place::WorktreeId;
+use crate::place::Seat;
 
 fn give_the_first_pane(workspace: &mut Workspace, give: impl FnOnce(&mut Pane)) {
     let tab = workspace.tab_shown_mut().unwrap();
@@ -67,7 +67,7 @@ fn a_closed_tab_is_still_among_the_tabs(cx: &mut gpui_kit::TestAppContext) {
     workspace.new_tab(PaneKind::Chat);
     let tab = workspace.close_tab(0, 0, 0).unwrap();
     let closed = ClosedTab {
-        from: ClosedFrom::Checkout(WorktreeId::here("/src/app")),
+        from: ClosedFrom::Checkout(Seat::here("/src/app").stand_in_id()),
         at: 0,
         tab,
     };

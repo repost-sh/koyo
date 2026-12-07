@@ -2,43 +2,32 @@
 //! (`docs/remote.md` 7.2): its workspace service says first what deleting would lose and what
 //! runs in it, and deleting is held to that; the host stops what runs in it and removes it in one
 //! step, and the shell lists the project's worktrees again afterwards, whatever the host said.
-//! The host names the worktree by the id it lists it with, which asking finds by its folder and
-//! deleting names again, so a checkout made later in that folder isn't the one deleted.
-
-use std::path::PathBuf;
+//! Both name the worktree by its id, so a checkout made later in its folder isn't the one
+//! deleted.
 
 use gpui_kit::{App, Task, WeakEntity};
 use koyo_workspace_control::{ClientError, Inspected, Loss, Removed};
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
-use crate::place::WorktreeId;
+use crate::place::{Seat, WorktreeId};
 use crate::projects::WorktreeRead;
 use crate::shell::Shell;
 use crate::workspace_service;
 
-/// Asks the host of the project whose main checkout is `project`, off the main thread, what
-/// deleting its worktree at `path` would lose, and what runs in it: with the id the host lists
-/// that worktree with, which deleting it names.
+/// Asks the host of the project its host knows by its main checkout at `project`, off the main
+/// thread, what deleting its worktree `worktree` would lose, and what runs in it.
 pub(crate) fn inspect(
-    project: WorktreeId,
-    path: PathBuf,
+    project: Seat,
+    worktree: WorktreeId,
     cx: &App,
-) -> Task<Result<(koyo_workspace_control::WorktreeId, Inspected), String>> {
+) -> Task<Result<Inspected, String>> {
     let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
     let Some(client) = workspace.cloned() else {
         return Task::ready(Err(workspace_service::unreached()));
     };
     blocking::spawn(cx.background_executor(), move |_| {
-        let listing = client.worktrees(&project.path).map_err(|error| error.to_string())?;
-        let listed = listing.worktrees.into_iter().find(|worktree| worktree.path == path);
-        let Some(worktree) = listed.map(|worktree| worktree.id) else {
-            let project = project.path.display();
-            return Err(format!("{} isn't a worktree of {project}.", path.display()));
-        };
-        let inspected = (client.inspect_worktree(&project.path, &worktree))
-            .map_err(|error| error.to_string())?;
-        Ok((worktree, inspected))
+        (client.inspect_worktree(&project.path, &worktree)).map_err(|error| error.to_string())
     })
 }
 
@@ -48,8 +37,8 @@ pub(crate) fn inspect(
 /// said: the worktree gone, or why it's still there.
 pub(crate) fn delete(
     shell: WeakEntity<Shell>,
-    project: WorktreeId,
-    worktree: koyo_workspace_control::WorktreeId,
+    project: Seat,
+    worktree: WorktreeId,
     loss: Loss,
     delete_branch: bool,
     cx: &mut App,
