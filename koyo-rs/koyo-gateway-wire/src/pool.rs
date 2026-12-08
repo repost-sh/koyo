@@ -3,12 +3,16 @@
 //! is never a member again. Two copies merge by taking the union of both sets, whatever order
 //! they meet in, so every host that hears every change agrees with no clock and no version.
 //!
-//! Each added device carries its entry: the name it gives itself and where its gateway
-//! listens, as it last said, stamped by its own clock and signed by its own key. Anyone may pass
-//! an entry on; only the device can make one, as a merge takes an entry only where its signature
-//! verifies for the key it sits under. So the stamps of one device's entries come from one
-//! clock, and the latest wins. Nor does a merge take an entry whose address the network doesn't
-//! admit: a gateway calls no one off it.
+//! Each added device carries its entry: the name it gives itself, the system it runs and where
+//! its gateway listens, as it last said, stamped by its own clock and signed by its own key.
+//! Anyone may pass an entry on; only the device can make one, as a merge takes an entry only
+//! where its signature verifies for the key it sits under. So the stamps of one device's entries
+//! come from one clock, and the latest wins. Nor does a merge take an entry whose address the
+//! network doesn't admit: a gateway calls no one off it.
+//!
+//! An entry a device signed before devices said their system says none, and holds as it was
+//! signed, until the device renews it, as it does as it starts: the entry it says then has its
+//! system, and wins over the one before.
 //!
 //! A pool holds at most [`MAX_KEYS`] keys, added and removed together, and a name at most
 //! [`Name::MAX`] bytes, so the largest pool goes in one frame with more than half of it to
@@ -22,6 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::device::{DeviceId, Signature, Signer};
+use crate::system::System;
 use crate::text::Name;
 
 /// The most keys a pool holds, added and removed together: every device that ever joined it.
@@ -34,6 +39,8 @@ pub struct Entry {
     name: Name,
     /// Where its gateway listens; `None` for a phone, or a computer that hasn't listened yet.
     address: Option<SocketAddr>,
+    /// The system it runs; `None` in an entry it signed before devices said their system.
+    system: Option<System>,
     /// When it said so: milliseconds since the Unix epoch, by its own clock.
     at: u64,
     /// The device's signature of the rest ([`message`]).
@@ -41,31 +48,46 @@ pub struct Entry {
 }
 
 impl Entry {
-    /// `signer`'s word on itself.
-    pub fn signed(signer: &dyn Signer, name: Name, address: Option<SocketAddr>, at: u64) -> Entry {
-        let signature = signer.sign(&message(&signer.device(), &name, address, at));
+    /// `signer`'s word on itself, running `system`.
+    pub fn signed(
+        signer: &dyn Signer,
+        name: Name,
+        address: Option<SocketAddr>,
+        system: System,
+        at: u64,
+    ) -> Entry {
+        let system = Some(system);
+        let signature = signer.sign(&message(&signer.device(), &name, address, system, at));
         Entry {
             name,
             address,
+            system,
             at,
             signature,
         }
     }
 
-    /// `signer`'s word on itself, its name `name` and its address `address`: `last`, what it said
-    /// before, while that says the same, so saying it again says nothing new; else signed anew,
-    /// stamped later than `last`.
+    /// `signer`'s word on itself, its name `name`, its address `address` and its system `system`:
+    /// `last`, what it said before, while that says the same, so saying it again says nothing new;
+    /// else signed anew, stamped later than `last`.
     pub fn renewed(
         signer: &dyn Signer,
         name: &Name,
         address: Option<SocketAddr>,
+        system: System,
         last: Option<&Entry>,
     ) -> Entry {
         match last {
-            Some(entry) if entry.name == *name && entry.address == address => entry.clone(),
+            Some(entry)
+                if entry.name == *name
+                    && entry.address == address
+                    && entry.system == Some(system) =>
+            {
+                entry.clone()
+            }
             _ => {
                 let after = last.map_or(0, |entry| entry.at.saturating_add(1));
-                Entry::signed(signer, name.clone(), address, now_ms().max(after))
+                Entry::signed(signer, name.clone(), address, system, now_ms().max(after))
             }
         }
     }
@@ -78,6 +100,11 @@ impl Entry {
         self.address
     }
 
+    /// The system it said it runs; `None` from an entry signed before devices said theirs.
+    pub fn system(&self) -> Option<System> {
+        self.system
+    }
+
     pub fn at(&self) -> u64 {
         self.at
     }
@@ -87,7 +114,7 @@ impl Entry {
     pub fn holds_for(&self, device: &DeviceId, admits: &dyn Fn(IpAddr) -> bool) -> bool {
         self.address.is_none_or(|address| admits(address.ip()))
             && device.verifies(
-                &message(device, &self.name, self.address, self.at),
+                &message(device, &self.name, self.address, self.system, self.at),
                 &self.signature,
             )
     }
@@ -95,15 +122,25 @@ impl Entry {
     /// Whether this sighting wins over `other`: the later, and between two of the same time
     /// the greater, so every copy picks the same one.
     pub fn wins_over(&self, other: &Entry) -> bool {
-        (self.at, &self.address, &self.name) > (other.at, &other.address, &other.name)
+        (self.at, &self.address, self.system, &self.name)
+            > (other.at, &other.address, other.system, &other.name)
     }
 }
 
-/// What a device signs of its entry: a fixed label, its key, the time, the address and, last,
-/// the name. The time is 8 bytes big-endian; the address a byte for its kind, 0 none, 4 IPv4
-/// and 6 IPv6, then its bytes and its port, big-endian.
-fn message(device: &DeviceId, name: &Name, address: Option<SocketAddr>, at: u64) -> Vec<u8> {
-    let mut out = Vec::with_capacity(96 + name.as_str().len());
+/// What a device signs of its entry: a fixed label, its key, the time, the address, the system
+/// and, last, the name. The time is 8 bytes big-endian; the address a byte for its kind, 0 none,
+/// 4 IPv4 and 6 IPv6, then its bytes and its port, big-endian; the system a byte, 1 macOS,
+/// 2 Linux and 3 iOS, and nothing in an entry signed before devices said their system, whose
+/// message is the one it was signed with. No name starts with such a byte, having no control
+/// characters, so no two entries share a message.
+fn message(
+    device: &DeviceId,
+    name: &Name,
+    address: Option<SocketAddr>,
+    system: Option<System>,
+    at: u64,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(97 + name.as_str().len());
     out.extend_from_slice(b"koyo pool entry\0");
     out.extend_from_slice(device.as_bytes());
     out.extend_from_slice(&at.to_be_bytes());
@@ -119,6 +156,13 @@ fn message(device: &DeviceId, name: &Name, address: Option<SocketAddr>, at: u64)
             out.extend_from_slice(&address.ip().octets());
             out.extend_from_slice(&address.port().to_be_bytes());
         }
+    }
+    if let Some(system) = system {
+        out.push(match system {
+            System::MacOs => 1,
+            System::Linux => 2,
+            System::Ios => 3,
+        });
     }
     out.extend_from_slice(name.as_str().as_bytes());
     out

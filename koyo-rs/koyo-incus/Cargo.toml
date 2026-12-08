@@ -7,6 +7,9 @@ publish.workspace = true
 description = "Koyo's one client of Incus's REST API, on its unix socket (docs/cloud.md C9): projects, pools, networks, profiles, instances, snapshots, files and exec."
 
 [dependencies]
+# When an instance of the stand-in's model last started (`testing`), in RFC 3339 as Incus says
+# it: the version and features the daemons build.
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 # The status line and headers of Incus's answers: the version tungstenite's handshake already
 # builds.
 httparse = "1.10"
@@ -32,7 +35,7 @@ koyo-incus = { path = ".", features = ["testing"] }
 # The stand-in Incus on a socket, the model of its objects, and its containers as folders here
 # whose execs run for real (`testing`), for this crate's tests and those of the crates that drive
 # Incus through it.
-testing = ["dep:portable-pty"]
+testing = ["dep:chrono", "dep:portable-pty"]
 
 [lints]
 workspace = true

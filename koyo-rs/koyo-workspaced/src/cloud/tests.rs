@@ -30,6 +30,11 @@ const SERVER: Resources = Resources {
 /// The space free on `vmi3823688`'s `/var/lib/incus`, as `df` says it.
 const FREE: u64 = 300_368_371_712;
 
+/// The names of `instance`'s snapshots, in the order they were taken.
+fn snapshots(instance: &Container) -> Vec<&str> {
+    (instance.snapshots.iter()).map(|snapshot| snapshot.name.as_str()).collect()
+}
+
 fn settings(pairs: &[(&str, &str)]) -> Config {
     (pairs.iter())
         .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
@@ -57,7 +62,7 @@ impl Server {
             let stderr = if status == 0 { Vec::new() } else { b"E: it broke\n".to_vec() };
             Program::Exits { status, stdout: b"working\n".to_vec(), stderr }
         });
-        let standin = Standin::start(name, model.route()).unwrap();
+        let standin = Standin::model(name, &model).unwrap();
         Server { model, standin, network, recipe, free: FREE }
     }
 
@@ -124,7 +129,9 @@ fn koyo_s_objects_are_made_once_then_reused_and_the_person_s_are_left_alone() {
         status: "Running".to_owned(),
         profiles: vec!["default".to_owned()],
         config: Config::new(),
+        devices: Devices::new(),
         source: json!({ "type": "image", "alias": "debian/13" }),
+        last_used_at: None,
         snapshots: Vec::new(),
     };
     server.model.add_instance("default", "theirs", theirs.clone());
@@ -262,7 +269,9 @@ fn the_network_check_says_what_containers_lack_and_leaves_none_behind() {
         status: "Running".to_owned(),
         profiles: vec!["koyo".to_owned()],
         config: Config::new(),
+        devices: Devices::new(),
         source: json!(null),
+        last_used_at: None,
         snapshots: Vec::new(),
     });
     for (status, failed) in [(3, Check::Address), (4, Check::Name), (5, Check::Https)] {
@@ -305,7 +314,7 @@ fn the_base_is_built_from_debian_once_and_found_again() {
     assert!(name.starts_with("base-") && name.len() == 17, "{name}");
     let built = &server.model.instances(ENVIRONMENTS)[&name];
     assert_eq!(built.status, "Stopped");
-    assert_eq!(built.snapshots, ["ready"]);
+    assert_eq!(snapshots(built), ["ready"]);
     assert_eq!(built.profiles, ["koyo"]);
     let debian = json!({
         "type": "image",
@@ -331,13 +340,15 @@ fn a_base_an_earlier_build_left_without_its_snapshot_is_built_again() {
         status: "Running".to_owned(),
         profiles: vec!["koyo".to_owned()],
         config: Config::new(),
+        devices: Devices::new(),
         source: json!(null),
+        last_used_at: None,
         snapshots: Vec::new(),
     });
     let (ended, said) = server.prepare();
     assert_eq!(ended.readiness, Readiness::Ready);
     assert_eq!(said.last(), Some(&preparing(Some(Step::Base))));
-    assert_eq!(server.model.instances(ENVIRONMENTS)[&base::name()].snapshots, ["ready"]);
+    assert_eq!(snapshots(&server.model.instances(ENVIRONMENTS)[&base::name()]), ["ready"]);
 }
 
 #[test]

@@ -1,0 +1,122 @@
+//! A worktree in a container on a server: the files a new one takes along, the bases with an
+//! environment, its container as it stands, and **Restart Container** and **Try Again**.
+
+use serde_json::json;
+
+use super::{call, round_trip};
+use crate::container::{ContainerState, ContainerStep};
+use crate::model::{Bases, Head, Offered, Ref, Worktree, WorktreeId};
+use crate::moves::OfferedFile;
+use crate::protocol::Request;
+
+#[test]
+fn the_files_a_new_worktree_takes_along_are_offered_in_these_frames() {
+    round_trip(
+        &call(
+            21,
+            Request::OfferedFiles {
+                project: "/src/app".into(),
+            },
+        ),
+        &json!({"type": "call", "id": 21, "op": "projects.offered", "project": "/src/app"}),
+    );
+    round_trip(
+        &Offered {
+            files: vec![OfferedFile {
+                path: ".env".into(),
+                size: 120,
+            }],
+        },
+        &json!({"files": [{"path": ".env", "size": 120}]}),
+    );
+}
+
+#[test]
+fn the_bases_say_which_have_an_environment() {
+    let main = Ref::Local {
+        branch: "main".into(),
+    };
+    let docs = Ref::Remote {
+        remote: "origin".into(),
+        branch: "docs".into(),
+    };
+    round_trip(
+        &Bases {
+            branches: vec![main.clone(), docs],
+            default: Some(main.clone()),
+            prefix: None,
+            environments: vec![main],
+        },
+        &json!({"branches": [{"kind": "local", "branch": "main"},
+            {"kind": "remote", "remote": "origin", "branch": "docs"}],
+            "default": {"kind": "local", "branch": "main"}, "prefix": null,
+            "environments": [{"kind": "local", "branch": "main"}]}),
+    );
+}
+
+#[test]
+fn a_worktree_s_container_is_listed_as_it_stands() {
+    let worktree = |container| Worktree {
+        id: WorktreeId("3333".into()),
+        path: "/var/lib/koyo/work/app-fix".into(),
+        head: Head::Branch("fix".into()),
+        main: false,
+        moves: 0,
+        moving: None,
+        container: Some(container),
+    };
+    let wire = |container| {
+        json!({"id": "3333", "path": "/var/lib/koyo/work/app-fix", "head": {"branch": "fix"},
+            "main": false, "moves": 0, "moving": null, "container": container})
+    };
+    round_trip(
+        &worktree(ContainerState::Working {
+            step: ContainerStep::Environment,
+        }),
+        &wire(json!({"kind": "working", "step": "environment"})),
+    );
+    round_trip(
+        &worktree(ContainerState::Working {
+            step: ContainerStep::Container,
+        }),
+        &wire(json!({"kind": "working", "step": "container"})),
+    );
+    round_trip(
+        &worktree(ContainerState::Running),
+        &wire(json!({"kind": "running"})),
+    );
+    round_trip(
+        &worktree(ContainerState::Failed {
+            step: ContainerStep::Install,
+            detail: "install exited with 1".into(),
+        }),
+        &wire(json!({"kind": "failed", "step": "install", "detail": "install exited with 1"})),
+    );
+    round_trip(&ContainerStep::Start, &json!("start"));
+}
+
+#[test]
+fn a_container_is_restarted_and_its_making_tried_again_in_these_frames() {
+    round_trip(
+        &call(
+            22,
+            Request::RestartContainer {
+                project: "/data/workspace/repositories/app.git".into(),
+                worktree: WorktreeId("3333".into()),
+            },
+        ),
+        &json!({"type": "call", "id": 22, "op": "worktrees.restart",
+            "project": "/data/workspace/repositories/app.git", "worktree": "3333"}),
+    );
+    round_trip(
+        &call(
+            23,
+            Request::TryContainerAgain {
+                project: "/data/workspace/repositories/app.git".into(),
+                worktree: WorktreeId("3333".into()),
+            },
+        ),
+        &json!({"type": "call", "id": 23, "op": "worktrees.tryAgain",
+            "project": "/data/workspace/repositories/app.git", "worktree": "3333"}),
+    );
+}

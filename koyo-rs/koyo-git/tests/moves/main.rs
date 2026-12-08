@@ -13,6 +13,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod cloud;
 mod hooks;
 mod offered;
 mod parked;
@@ -20,6 +21,7 @@ mod refusals;
 mod send;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead as _, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -123,6 +125,12 @@ impl Hosts {
     /// other end `from` serves here, after the line in which the pipe says which protocol `to`
     /// asked for. Returns what `from` sent.
     fn send(&self, from: &Repo, to: &Repo, id: &str) -> Vec<u8> {
+        self.serve(from, id, |pipe, args| to.fetch_move(id, pipe, args).unwrap())
+    }
+
+    /// Has `fetch` fetch through the pipe, given the program and its arguments, whose other end
+    /// `from` serves here for the fetch `id`, as [`Hosts::send`] does. Returns what `from` sent.
+    fn serve(&self, from: &Repo, id: &str, fetch: impl FnOnce(&Path, &[&OsStr])) -> Vec<u8> {
         let dir = self.root.0.join("pipes").join(id);
         std::fs::create_dir_all(&dir).unwrap();
         let (up, down) = (dir.join("up"), dir.join("down"));
@@ -150,9 +158,7 @@ impl Hosts {
             from.serve_fetch(protocol, input, &mut sent).unwrap();
             sent.bytes
         });
-        let shell = Path::new("/bin/sh");
-        to.fetch_move(id, shell, &[script.as_os_str(), dir.as_os_str()])
-            .unwrap();
+        fetch(Path::new("/bin/sh"), &[script.as_os_str(), dir.as_os_str()]);
         source.join().unwrap()
     }
 

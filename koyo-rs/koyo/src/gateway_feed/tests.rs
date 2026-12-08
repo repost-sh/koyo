@@ -1,4 +1,4 @@
-use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, Status};
+use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, Status, System};
 
 use super::members_of;
 use crate::hosts::{Hosts, Own};
@@ -14,6 +14,7 @@ fn member(byte: u8, name: &str, host: bool, this: bool) -> Member {
         device: device(byte),
         name: name.to_owned(),
         address: host.then(|| "127.0.0.1:6278".parse().unwrap()),
+        system: None,
         connected: true,
         this_device: this,
         behind: None,
@@ -40,7 +41,11 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     let ids = |hosts: &Hosts| hosts.all().map(crate::hosts::Host::id).collect::<Vec<_>>();
     let pool = snapshot(vec![
         member(1, "Studio", true, true),
-        member(2, "Box", true, false),
+        Member {
+            system: Some(System::Linux),
+            connected: false,
+            ..member(2, "Box", true, false)
+        },
         member(3, "Phone", false, false),
         member(4, "Laptop", true, false),
     ]);
@@ -52,6 +57,11 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
         "a phone is no host, and this device is this machine"
     );
     assert_eq!(hosts.this().name(), "Studio", "as the gateway calls this device");
+    assert_eq!(
+        hosts.get(&HostId::Member(device(2))).and_then(crate::hosts::Host::system),
+        Some(System::Linux),
+        "as the pool keeps it while the member is away"
+    );
 
     let removed = snapshot(vec![member(1, "Studio", true, true), member(4, "Laptop", true, false)]);
     hosts.set_members(members_of(&removed, &dir));

@@ -1,5 +1,6 @@
 //! Cloud on a host: followed, prepared again, and said with the host's facts.
 
+use koyo_gateway_wire::System;
 use serde_json::json;
 
 use super::{call, round_trip};
@@ -97,7 +98,7 @@ fn the_facts_say_the_system_and_cloud() {
         worktrees_dir_chosen: false,
         waits_for_login: false,
         git: Some("2.47.3".to_owned()),
-        system: "Linux".to_owned(),
+        system: System::Linux,
         cloud: Cloud {
             incus: None,
             pool: None,

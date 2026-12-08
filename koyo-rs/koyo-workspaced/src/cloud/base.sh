@@ -20,6 +20,11 @@ groupadd --gid 1000 koyo
 useradd --uid 1000 --gid 1000 --create-home --home-dir /home/koyo --shell /bin/bash koyo
 echo 'koyo ALL=(ALL:ALL) NOPASSWD: ALL' >/etc/sudoers.d/koyo
 chmod 0440 /etc/sudoers.d/koyo
+# Every login shell loads Koyo's profile, which Koyo writes in the home each time the container
+# starts: the project's environment, and Koyo's copies of the harnesses (docs/cloud.md 3.5).
+echo '[ -r "$HOME/.koyo/profile" ] && . "$HOME/.koyo/profile"' >/etc/profile.d/koyo.sh
+# The worktree's checkout and the container's own repository of the project (3.2).
+install -d -o koyo -g koyo /var/lib/koyo /var/lib/koyo/work
 mkdir -p /etc/nix
 printf '%s\n' 'experimental-features = nix-command flakes' 'sandbox = false' >/etc/nix/nix.conf
 install --directory --mode=0755 --owner=koyo --group=koyo /nix

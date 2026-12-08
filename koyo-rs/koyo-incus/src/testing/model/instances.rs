@@ -1,0 +1,302 @@
+//! The model's instances, as Incus 6.0.4 keeps them:
+//!
+//! - one is made from an image, or as a copy of an instance or a snapshot in any project, which
+//!   takes its source's configuration but the volatile keys Incus keeps to it, and its devices,
+//!   under the new instance's own (`createFromCopy`, `InstanceIncludeWhenCopying`);
+//! - it is read with an `ETag` over what a change to it can change, its configuration, devices and
+//!   profiles, and a change names it or is refused (`instancePatch`, `EtagCheck`);
+//! - starting it says when it last started, and its last power state, in its configuration
+//!   (`recordLastState`); stopping it records the state and ends its execs;
+//! - a reboot stops every instance and starts those Incus starts as it starts again
+//!   (`instanceShouldAutoStart`);
+//! - a snapshot keeps its configuration and devices as they were;
+//! - its execs and files are as the model runs them.
+
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+
+use serde_json::{Value, json};
+
+use super::{Container, Model, Objects, Runs, Snapshot, done, not_found, succeeded};
+use crate::testing::{Exec, Program, Reply, Request, here};
+use crate::{Config, Devices};
+
+/// Go's zero time, which Incus says an instance that never started last started at.
+const NEVER: &str = "0001-01-01T00:00:00Z";
+/// The key Incus records an instance's last power state in.
+const POWER: &str = "volatile.last_state.power";
+
+impl Model {
+    pub(super) fn instance(
+        &self,
+        method: &str,
+        rest: &[&str],
+        project: &str,
+        request: &Request,
+    ) -> Reply {
+        let mut objects = self.objects.lock();
+        if !objects.projects.contains_key(project) {
+            return Reply::Error(404, "Project not found");
+        }
+        let key = |name: &str| (project.to_owned(), name.to_owned());
+        match (method, rest) {
+            ("POST", []) => create(&mut objects, project, &request.json()),
+            ("GET", []) => {
+                let listed: Vec<Value> = (objects.instances.iter())
+                    .filter(|((owner, _), _)| owner == project)
+                    .map(|((_, name), instance)| rendered(name, instance))
+                    .collect();
+                Reply::Sync(Value::Array(listed))
+            }
+            ("GET", [name]) => match objects.instances.get(&key(name)) {
+                Some(instance) => Reply::Tagged(rendered(name, instance), etag(instance)),
+                None => Reply::Error(404, "Instance not found"),
+            },
+            ("PATCH", [name]) => match objects.instances.get_mut(&key(name)) {
+                Some(instance) => patch(instance, request),
+                None => Reply::Error(404, "Instance not found"),
+            },
+            ("DELETE", [name]) => match objects.instances.get(&key(name)) {
+                Some(instance) if instance.status == "Running" => {
+                    Reply::Error(400, "Instance is running")
+                }
+                Some(_) => {
+                    objects.instances.remove(&key(name));
+                    succeeded()
+                }
+                None => Reply::Error(404, "Instance not found"),
+            },
+            ("PUT", [name, "state"]) => match objects.instances.get_mut(&key(name)) {
+                Some(instance) => {
+                    if request.json()["action"].as_str() == Some("start") {
+                        start(instance);
+                    } else {
+                        stop(instance);
+                        self.end_execs(project, name);
+                    }
+                    succeeded()
+                }
+                None => Reply::Error(404, "Instance not found"),
+            },
+            (_, [name, "snapshots"]) => match objects.instances.get_mut(&key(name)) {
+                Some(instance) => snapshots(method, instance, request),
+                None => Reply::Error(404, "Instance not found"),
+            },
+            ("POST", [name, "exec"]) => {
+                let running = match objects.instances.get(&key(name)) {
+                    Some(instance) => instance.status == "Running",
+                    None => return Reply::Error(404, "Instance not found"),
+                };
+                drop(objects);
+                match Exec::of(request) {
+                    Some(exec) if running => Reply::Exec(self.program(exec)),
+                    Some(_) => Reply::Error(400, "Instance is not running"),
+                    None => Reply::Error(400, "An exec that doesn't read"),
+                }
+            }
+            (_, [name, "files"]) => {
+                let there = objects.instances.contains_key(&key(name));
+                drop(objects);
+                match (&self.runs, there) {
+                    (Runs::Here, true) => here::files(request),
+                    (Runs::Here, false) => Reply::Error(404, "Instance not found"),
+                    (Runs::Programs(_), _) => not_found(),
+                }
+            }
+            _ => not_found(),
+        }
+    }
+
+    /// What `exec` runs.
+    fn program(&self, exec: Exec) -> Program {
+        match &self.runs {
+            Runs::Programs(programs) => programs(&exec),
+            Runs::Here => here::real(exec),
+        }
+    }
+
+    /// Reboots the machine: every instance stops, its execs ended, its last power state kept
+    /// as Incus keeps it through its own shutdown; then those Incus starts as it starts again
+    /// do, those whose expanded `boot.autostart` is true, and those that leave it unset and were
+    /// running.
+    pub fn reboot(&self) {
+        let mut objects = self.objects.lock();
+        let Objects {
+            instances,
+            profiles,
+            ..
+        } = &mut *objects;
+        for ((project, name), instance) in instances.iter_mut() {
+            if instance.status == "Running" {
+                "Stopped".clone_into(&mut instance.status);
+                self.end_execs(project, name);
+            }
+            let autostart = expanded(profiles, project, instance, "boot.autostart");
+            let last = instance.config.get(POWER).map(String::as_str);
+            if autostart.map_or(last == Some("RUNNING"), is_true) {
+                start(instance);
+            }
+        }
+    }
+}
+
+/// Makes the instance `body` describes in `project`, stopped.
+fn create(objects: &mut Objects, project: &str, body: &Value) -> Reply {
+    let key = |name: &str| (project.to_owned(), name.to_owned());
+    let name = body["name"].as_str().unwrap_or_default();
+    if objects.instances.contains_key(&key(name)) {
+        return Reply::Error(409, "Instance already exists");
+    }
+    let profiles: Vec<String> = parsed(&body["profiles"]);
+    let missing = (profiles.iter()).any(|profile| !objects.profiles.contains_key(&key(profile)));
+    if missing {
+        return Reply::Error(400, "Requested profile doesn't exist");
+    }
+    let mut config: Config = parsed(&body["config"]);
+    let mut devices: Devices = parsed(&body["devices"]);
+    let source = &body["source"];
+    if source["type"] == "copy" {
+        let (taken, their_devices) = match copied(objects, project, source) {
+            Ok(copied) => copied,
+            Err(refused) => return refused,
+        };
+        for (key, value) in taken.iter().filter(|(key, _)| kept_in_copies(key)) {
+            config.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+        for (device, settings) in their_devices {
+            devices.entry(device.clone()).or_insert_with(|| settings.clone());
+        }
+    }
+    let instance = Container {
+        status: "Stopped".to_owned(),
+        profiles,
+        config,
+        devices,
+        source: source.clone(),
+        last_used_at: None,
+        snapshots: Vec::new(),
+    };
+    objects.instances.insert(key(name), instance);
+    succeeded()
+}
+
+/// The configuration and devices of the instance, or the snapshot `<instance>/<snapshot>`, a
+/// copy's `source` names: in its `project`, the new instance's when it names none.
+fn copied<'a>(
+    objects: &'a Objects,
+    project: &str,
+    source: &Value,
+) -> Result<(&'a Config, &'a Devices), Reply> {
+    let from = source["project"].as_str().unwrap_or(project);
+    let named = source["source"].as_str().unwrap_or_default();
+    let (instance, snapshot) = match named.split_once('/') {
+        Some((instance, snapshot)) => (instance, Some(snapshot)),
+        None => (named, None),
+    };
+    let key = (from.to_owned(), instance.to_owned());
+    let Some(instance) = objects.instances.get(&key) else {
+        return Err(Reply::Error(404, "Instance not found"));
+    };
+    let Some(snapshot) = snapshot else {
+        return Ok((&instance.config, &instance.devices));
+    };
+    match instance.snapshots.iter().find(|taken| taken.name == snapshot) {
+        Some(taken) => Ok((&taken.config, &taken.devices)),
+        None => Err(Reply::Error(404, "Instance snapshot not found")),
+    }
+}
+
+/// Whether a copy on the same server takes its source's key `key`
+/// (`InstanceIncludeWhenCopying`): every key but the volatile ones, of which the base image and
+/// the last idmap.
+fn kept_in_copies(key: &str) -> bool {
+    matches!(key, "volatile.base_image" | "volatile.last_state.idmap")
+        || !key.starts_with("volatile.")
+}
+
+/// Sets the configuration and devices `request` names over `instance`'s, keeping the others,
+/// unless its `If-Match` names another `ETag` than `instance`'s.
+fn patch(instance: &mut Container, request: &Request) -> Reply {
+    let named = request.header("If-Match").map(|tag| tag.trim_matches('"'));
+    if named.is_some_and(|named| named != etag(instance)) {
+        return Reply::Error(412, "ETag doesn't match");
+    }
+    let body = request.json();
+    instance.config.extend(parsed::<Config>(&body["config"]));
+    instance.devices.extend(parsed::<Devices>(&body["devices"]));
+    done()
+}
+
+fn snapshots(method: &str, instance: &mut Container, request: &Request) -> Reply {
+    match method {
+        "POST" => {
+            instance.snapshots.push(Snapshot {
+                name: request.json()["name"].as_str().unwrap_or_default().to_owned(),
+                config: instance.config.clone(),
+                devices: instance.devices.clone(),
+            });
+            succeeded()
+        }
+        "GET" => {
+            let created = "2026-12-08T18:00:00Z";
+            let snapshots: Vec<Value> = (instance.snapshots.iter())
+                .map(|snapshot| json!({ "name": snapshot.name, "created_at": created }))
+                .collect();
+            Reply::Sync(Value::Array(snapshots))
+        }
+        _ => not_found(),
+    }
+}
+
+fn start(instance: &mut Container) {
+    "Running".clone_into(&mut instance.status);
+    instance.config.insert(POWER.to_owned(), "RUNNING".to_owned());
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+    instance.last_used_at = Some(now);
+}
+
+fn stop(instance: &mut Container) {
+    "Stopped".clone_into(&mut instance.status);
+    instance.config.insert(POWER.to_owned(), "STOPPED".to_owned());
+}
+
+/// The value of `key` in `instance`'s expanded configuration: its own, or that of the last of
+/// its profiles, in `project`, that sets it.
+fn expanded<'a>(
+    profiles: &'a BTreeMap<(String, String), (Config, Devices)>,
+    project: &str,
+    instance: &'a Container,
+    key: &str,
+) -> Option<&'a str> {
+    let theirs = (instance.profiles.iter().rev())
+        .filter_map(|profile| profiles.get(&(project.to_owned(), profile.clone())))
+        .find_map(|(config, _)| config.get(key));
+    instance.config.get(key).or(theirs).map(String::as_str)
+}
+
+/// Whether Incus reads `value` as true (`util.IsTrue`).
+fn is_true(value: &str) -> bool {
+    matches!(value.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on")
+}
+
+/// The `ETag` Incus gives `instance`: a digest of its configuration, devices and profiles.
+fn etag(instance: &Container) -> String {
+    let mut hasher = DefaultHasher::new();
+    (&instance.config, &instance.devices, &instance.profiles).hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
+/// `instance`, named `name`, as Incus renders it with its state.
+fn rendered(name: &str, instance: &Container) -> Value {
+    json!({
+        "name": name, "status": instance.status, "type": "container",
+        "profiles": instance.profiles, "config": instance.config, "devices": instance.devices,
+        "last_used_at": instance.last_used_at.as_deref().unwrap_or(NEVER),
+        "state": { "status": instance.status, "network": null },
+    })
+}
+
+/// `value` read as a `T`, empty when it isn't one, as the model reads a request's parts.
+fn parsed<T: serde::de::DeserializeOwned + Default>(value: &Value) -> T {
+    serde_json::from_value(value.clone()).unwrap_or_default()
+}

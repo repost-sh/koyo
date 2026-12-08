@@ -11,8 +11,8 @@ use koyo_gateway_control::contents::{self, Has, Want};
 use koyo_gateway_control::framing::{self, FrameError};
 use koyo_gateway_control::{
     Challenge, DeviceId, Dial, DialError, Dialed, Entry, Greeting, Hello, HelloBack, Intent,
-    KeyPair, Label, Proof, Secret, Side, Signature, Signer, Transcript, Verdict, WIRE, dial,
-    random,
+    KeyPair, Label, Proof, Secret, Side, Signature, Signer, System, Transcript, Verdict, WIRE,
+    dial, random,
 };
 
 use super::{Host, WAIT, joined_by_code, release, wait_until};
@@ -74,9 +74,9 @@ impl Device {
         self.says(self.listens, 1)
     }
 
-    /// Its word on itself, signed: listening at `address`, at `at`.
+    /// Its word on itself, signed: listening at `address`, on this build's system, at `at`.
     pub fn says(&self, address: Option<SocketAddr>, at: u64) -> Entry {
-        Entry::signed(self, "device".parse().unwrap(), address, at)
+        Entry::signed(self, "device".parse().unwrap(), address, System::THIS, at)
     }
 
     /// Joins `host`'s pool with a code it shows; the control connection the call opened, read

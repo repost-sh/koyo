@@ -5,7 +5,8 @@
 //! reaches it: a signal is `kill`, a window's size resizes its terminal, and the socket closing
 //! before it has ended kills it, as Incus does (F06). It ends with its status, 128 and the
 //! signal's number for one a signal killed, once what it wrote has been relayed; with 127 when
-//! its program can't be started, and -1 when its folder isn't there.
+//! its program can't be started, and -1 when its folder isn't there. One whose instance stopped
+//! while it was starting is killed as it starts.
 //!
 //! portable-pty starts a terminal's program, and gives it `SHELL` beside the request's
 //! environment.
@@ -216,6 +217,9 @@ fn began(
         terminal: terminal.map(Mutex::new),
     });
     drop(session.real.set(real.clone()));
+    if session.progress.lock().killed {
+        real.kill(libc::SIGKILL);
+    }
     take_control(shared, session);
     real
 }

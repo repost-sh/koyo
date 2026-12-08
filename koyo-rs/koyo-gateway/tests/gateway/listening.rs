@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use koyo_gateway_control::{Listening, Member};
+use koyo_gateway_control::{Listening, Member, System};
 
 use super::Host;
 
@@ -25,6 +25,7 @@ fn a_gateway_listens_on_loopback_and_is_a_pool_of_one() {
             device: status.device,
             name: "alpha".into(),
             address: Some(alpha.address()),
+            system: Some(System::THIS),
             connected: false,
             this_device: true,
             behind: None,

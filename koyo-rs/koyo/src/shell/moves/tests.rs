@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::moves::Chat;
-use koyo_gateway_control::{Behind, DeviceId, Service};
+use koyo_gateway_control::{Behind, DeviceId, Service, System};
 use koyo_term_control::Status;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
@@ -48,7 +48,7 @@ fn facts() -> Facts {
         worktrees_dir_chosen: false,
         waits_for_login: false,
         git: Some("2.47.3".into()),
-        system: "Linux".into(),
+        system: System::Linux,
         cloud: Cloud {
             incus: None,
             pool: None,

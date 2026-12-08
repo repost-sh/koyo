@@ -69,6 +69,7 @@ fn this_mac(root: &Path, cx: &mut TestAppContext) {
             branches: vec![main_branch()],
             default: Some(main_branch()),
             prefix: None,
+            environments: Vec::new(),
         })),
         other => keeps(other),
     });
@@ -133,6 +134,7 @@ fn on_offers_this_mac_first_and_chosen_and_makes_the_worktree_on_the_host_chosen
             prefix: None,
         },
         from: THIS,
+        files: Vec::new(),
     };
     until(cx, "made on buildbox", |_| there.asked().contains(&asked));
     let shown = Seat {

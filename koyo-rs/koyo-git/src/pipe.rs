@@ -8,20 +8,27 @@
 //! takes a move's or a base's commits, and a container fetches them from it (`docs/cloud.md` 3.2),
 //! as the program a fetch runs can't reach the service from inside one (C8).
 
+//!
+//! A new worktree in Cloud takes ignored files along with its base (`docs/cloud.md` C7, E2):
+//! they're fetched with it into a repository of the worktree's making's own on the server, which
+//! reads the project's repository's objects as its own, so only what the server lacks comes over;
+//! the project's repository then takes the base alone from it.
+
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use koyo_place::Place;
 
-use crate::command::Result;
+use crate::carry::sent_ref;
+use crate::command::{GitError, Result, spelled};
 use crate::hookless::Hookless;
 use crate::snapshot::move_refs;
 use crate::{Ref, Repo};
 
 /// The ref the base of a new worktree is fetched under, for the fetch `id`.
-fn base_ref(id: &str) -> String {
+pub(crate) fn base_ref(id: &str) -> String {
     format!("refs/koyo/bases/{id}")
 }
 
@@ -57,26 +64,65 @@ impl Repo {
     /// connection. It starts with `GIT_PROTOCOL` set to what it is to hand the other end.
     pub fn fetch_move(&self, id: &str, pipe: &Path, args: &[&OsStr]) -> Result<()> {
         let refs = move_refs(id);
-        self.fetch_through(pipe, args, &format!("{refs}/*:{refs}/*"))
+        self.fetch_through(pipe, args, &[format!("{refs}/*:{refs}/*")])
     }
 
     /// Fetches `branch` from a repository that serves the fetch ([`Repo::serve_fetch`]) at the
     /// other end of `pipe`, run with `args`, under a ref of the fetch `id` here, which no branch
-    /// of this repository is: the base of a new worktree, read on another host, as it is there.
-    /// Its tip, which [`Repo::create_worktree_at`] makes the worktree from; the ref goes with
+    /// of this repository is: the base of a new worktree, read on another host, as it is there;
+    /// with the ignored files it takes along ([`Repo::carry_sent`]) when `with_files`. Its tip,
+    /// which [`Repo::create_worktree_at`] makes the worktree from; the ref goes with
     /// [`Repo::forget_base`].
     pub fn fetch_base_through(
         &self,
         branch: &Ref,
         id: &str,
         (pipe, args): (&Path, &[&OsStr]),
+        with_files: bool,
     ) -> Result<String> {
         let base = base_ref(id);
-        self.fetch_through(pipe, args, &format!("{}:{base}", branch.full()))?;
+        let mut refspecs = vec![format!("{}:{base}", branch.full())];
+        if with_files {
+            let sent = sent_ref(id);
+            refspecs.push(format!("{sent}:{sent}"));
+        }
+        self.fetch_through(pipe, args, &refspecs)?;
+        self.base(id)
+    }
+
+    /// Keeps `branch`, of this repository, under the ref of the fetch `id`, as a base fetched
+    /// from another host is kept ([`Repo::fetch_base_through`]): a remote branch brought up to
+    /// date first, as a new worktree's base is, where it can be. Its tip.
+    pub fn keep_base(&self, branch: &Ref, id: &str) -> Result<String> {
+        self.fetch_branch(branch)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
+        hookless
+            .git(&self.path)
+            .args(["update-ref", &base_ref(id), &branch.full(), ""])
+            .run()?;
+        self.base(id)
+    }
+
+    /// Fetches the base of the fetch `id` from the repository at `from`, where this one is, under
+    /// the same ref here: the base a server's repository has, into a container's, or one a
+    /// worktree's making fetched into its own repository, into the server's. Its tip.
+    pub fn take_base(&self, from: &Path, id: &str) -> Result<String> {
+        let base = base_ref(id);
+        Hookless::read(&self.place, &self.path)?
+            .git(&self.path)
+            .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
+            .arg(spelled(from))
+            .arg(format!("+{base}:{base}"))
+            .run()?;
+        self.base(id)
+    }
+
+    /// The tip kept under the ref of the fetch `id`.
+    fn base(&self, id: &str) -> Result<String> {
         let tip = Hookless::read(&self.place, &self.path)?
             .git(&self.path)
             .args(["rev-parse", "--verify"])
-            .arg(&base)
+            .arg(base_ref(id))
             .read()?;
         Ok(tip.trim().to_owned())
     }
@@ -89,10 +135,30 @@ impl Repo {
             .run()
     }
 
-    /// Fetches what `refspec` names from a repository that serves the fetch at the other end of
+    /// Makes a repository with no checkout at `folder`, on this machine, that reads this one's
+    /// objects as its own (`objects/info/alternates`), so a fetch into it brings only what
+    /// neither has: a worktree's making's own, which the files it takes along are fetched into.
+    pub fn init_beside(&self, folder: &Path) -> Result<Repo> {
+        let objects = (self.git())
+            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .read()?;
+        let objects = PathBuf::from(objects.trim_end_matches('\n')).join("objects");
+        let repo = Repo::init_bare(&Place::Here, folder, None)?;
+        let alternates = repo.path.join("objects").join("info").join("alternates");
+        let line = format!("{}\n", objects.display());
+        std::fs::write(&alternates, line).map_err(|error| {
+            GitError::refused(format!(
+                "Could not write {}: {error}",
+                alternates.display()
+            ))
+        })?;
+        Ok(repo)
+    }
+
+    /// Fetches what `refspecs` name from a repository that serves the fetch at the other end of
     /// `pipe`, run with `args`, starting it with `GIT_PROTOCOL` set to what it is to hand the
     /// other end: this machine's program, in this machine's repository.
-    fn fetch_through(&self, pipe: &Path, args: &[&OsStr], refspec: &str) -> Result<()> {
+    fn fetch_through(&self, pipe: &Path, args: &[&OsStr], refspecs: &[String]) -> Result<()> {
         Hookless::read(&Place::Here, &self.path)?
             .git(&self.path)
             .env("GIT_PROTOCOL", PROTOCOL)
@@ -105,7 +171,7 @@ impl Repo {
             ])
             .args(["--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
             .arg(ext_address(pipe, args))
-            .arg(refspec)
+            .args(refspecs)
             .run()
     }
 }

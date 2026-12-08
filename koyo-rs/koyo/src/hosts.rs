@@ -16,16 +16,18 @@ use gpui_kit::{App, Global, SharedString};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::{ClientError, Connected};
 use koyo_agent::own::OwnHost;
-use koyo_gateway_control::{Behind, DeviceId, Service};
+use koyo_gateway_control::{Behind, DeviceId, Service, System};
 use koyo_term::{OwnTerminals, TermClient};
 use koyo_workspace_control::OwnWorkspace;
 
 use crate::place::HostId;
 
+mod link;
 mod retry;
 #[cfg(test)]
 mod tests;
 
+pub use link::{Heard, Link};
 pub use retry::{REACHING, Retry};
 use retry::Wake;
 
@@ -42,6 +44,9 @@ pub type ChatConnector = Box<dyn Fn() -> Result<Connected, ClientError> + Send +
 pub struct Member {
     pub key: DeviceId,
     pub name: String,
+    /// The system it said it runs, which the pool keeps while it's away; none until a member
+    /// whose entry is from before devices said their system says it.
+    pub system: Option<System>,
     /// Whether this device's gateway has a connection to its gateway.
     pub connected: bool,
     /// Which of it and this device is behind the other, and the release that one needs, as the
@@ -61,6 +66,7 @@ impl Member {
         Member {
             key,
             name: name.to_owned(),
+            system: None,
             connected: false,
             behind: None,
             terminals: Box::new(move || Err(refused())),
@@ -80,37 +86,6 @@ pub struct OnRow {
     pub link: Option<&'static str>,
 }
 
-/// How a member's link stands, as the connections to its followed services last went.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Link {
-    Online,
-    Reconnecting,
-    Offline,
-}
-
-impl Link {
-    /// What a worktree's row in the sidebar says after its host's name (`docs/hosts.md` 6.1):
-    /// nothing while it's online.
-    pub fn label(self) -> Option<&'static str> {
-        match self {
-            Link::Online => None,
-            Link::Reconnecting => Some("Reconnecting…"),
-            Link::Offline => Some("Offline"),
-        }
-    }
-}
-
-/// What the connection to a followed service last did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heard {
-    /// It answered on a connection open now.
-    Up,
-    /// The connection ended.
-    Ended,
-    /// An attempt to reach it failed.
-    Failed,
-}
-
 /// This machine's own daemons, which only the app starts, stops and replaces: none of each where
 /// Koyo's can't be found, as in a test.
 #[derive(Default)]
@@ -128,6 +103,8 @@ pub struct Through {
     terminals: Arc<TermClient>,
     chats: Arc<AgentClient>,
     workspace: Arc<koyo_workspace_control::Client>,
+    /// The system the gateway last listed it with.
+    system: Option<System>,
     /// Whether the gateway last listed it connected, and its word to those who wait to reach it
     /// that it is again.
     connected: bool,
@@ -147,6 +124,7 @@ impl Through {
                 member.workspace,
                 env!("CARGO_PKG_VERSION"),
             )),
+            system: member.system,
             connected: member.connected,
             behind: member.behind,
             wake: Wake::default(),
@@ -227,6 +205,19 @@ impl Host {
         match &self.reach {
             Reach::Own(_) => Wake::default(),
             Reach::Through(through) => through.wake.clone(),
+        }
+    }
+
+    /// The system it runs: this machine's own, a member's as the pool keeps it, online or not;
+    /// none for a member whose entry is from before devices said their system, until it says it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "New Worktree lists Linux servers by it (docs/cloud.md 6.2)")
+    )]
+    pub fn system(&self) -> Option<System> {
+        match &self.reach {
+            Reach::Own(_) => Some(System::THIS),
+            Reach::Through(through) => through.system,
         }
     }
 
@@ -372,8 +363,8 @@ impl Hosts {
 
     /// The pool's other members that are hosts are `members` from now on: a member listed again
     /// keeps its clients, with their connections, and its link, as its connectors reach the same
-    /// host, and takes its name and how it stands; one no longer listed goes. One the gateway
-    /// has a connection to again is reached at once by whatever waited to (`Retry`).
+    /// host, and takes its name, its system and how it stands; one no longer listed goes. One the
+    /// gateway has a connection to again is reached at once by whatever waited to (`Retry`).
     pub fn set_members(&mut self, members: Vec<Member>) {
         let mut were = std::mem::take(&mut self.members);
         for member in members {
@@ -381,6 +372,7 @@ impl Hosts {
             let host = if let Some(mut host) = were.remove(&key) {
                 if let Reach::Through(through) = &mut host.reach {
                     let was = std::mem::replace(&mut through.connected, member.connected);
+                    through.system = member.system;
                     through.behind = member.behind;
                     if member.connected && !was {
                         through.wake.came_back();

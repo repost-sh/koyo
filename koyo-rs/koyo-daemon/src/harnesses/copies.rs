@@ -183,9 +183,13 @@ pub struct Copies {
 impl Copies {
     /// The copies of the data folder `data`, in its `harnesses`.
     pub fn in_data(data: &Path) -> Copies {
-        Copies {
-            root: data.join("harnesses"),
-        }
+        Copies::at(data.join("harnesses"))
+    }
+
+    /// Copies whose folder is `root`: a worktree's container's home, where its harnesses keep
+    /// their configuration (`docs/cloud.md` 3.3).
+    pub fn at(root: impl Into<PathBuf>) -> Copies {
+        Copies { root: root.into() }
     }
 
     /// The folder, the home their installers run in.

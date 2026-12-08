@@ -26,11 +26,11 @@ use crate::moves::{Coming, FetchId, MoveId};
 
 /// The protocol this crate speaks; a service speaks exactly one, and works with a client of the
 /// same. It changes when what's on the wire changes.
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 13;
+pub const DAEMON_VERSION: u32 = 14;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -98,8 +98,10 @@ pub enum Request {
     /// naming it: [`crate::Bases`].
     #[serde(rename = "branches.list")]
     ListBranches { project: PathBuf, prefix: Prefix },
-    /// Makes a worktree called `name` of `project` in the host's worktrees folder:
-    /// [`crate::Created`]. Its followers are sent the new list.
+    /// Makes a worktree called `name` of `project` in the host's worktrees folder; on a server,
+    /// in a container of its own (`docs/cloud.md` 3.2), whose making goes on once this answers,
+    /// each step said on its listing (`Worktree::container`): [`crate::Created`]. Its followers
+    /// are sent the new list.
     #[serde(rename = "worktrees.create")]
     CreateWorktree {
         project: PathBuf,
@@ -139,23 +141,51 @@ pub enum Request {
     /// folder, its base read on the host `from`, one that has the project (`docs/hosts.md` 6.4):
     /// as `worktrees.create` does in the host's repository of the project when it has one; else
     /// in a repository it makes for it, as a move's first arrival does (3.3), once `start`'s
-    /// commits are fetched from `from` (H8, `projects.send`): [`crate::CreatedIn`]. The
-    /// projects' followers hear a project it makes.
+    /// commits are fetched from `from` (H8, `projects.send`): [`crate::CreatedIn`]. On a server
+    /// it's made in a container of its own, as `worktrees.create` makes one there, with `files`,
+    /// ignored files of the project's main checkout on `from` that `projects.offered` offered
+    /// (`docs/cloud.md` C7), written into its checkout. The projects' followers hear a project
+    /// it makes.
     #[serde(rename = "worktrees.createFrom")]
     CreateWorktreeFrom {
         key: Key,
         name: String,
         start: Start,
         from: DeviceId,
+        files: Vec<String>,
     },
     /// Of a new worktree on another host, asked by that host, `to`: opens the connection its
     /// fetch of commits of the project known by `key` goes over, the fetch `fetch`
-    /// ([`ClientFrame::Pack`]), and says the project's name and remote: [`crate::Sending`].
+    /// ([`ClientFrame::Pack`]), which brings `files` along, ignored files of the project's main
+    /// checkout here, and says the project's name, remote and who commits here:
+    /// [`crate::Sending`].
     #[serde(rename = "projects.send")]
     SendProject {
         key: Key,
         to: DeviceId,
         fetch: FetchId,
+        files: Vec<String>,
+    },
+    /// The files git ignores in `project`'s main checkout that a new worktree in Cloud offers
+    /// to take along, as a move's first arrival offers its own (`docs/hosts.md` 4.4):
+    /// [`crate::Offered`].
+    #[serde(rename = "projects.offered")]
+    OfferedFiles { project: PathBuf },
+    /// Stops and starts the container of the worktree `worktree` of `project`, the project's
+    /// environment made again from its checkout's `.koyo/` and `start` run (`docs/cloud.md`
+    /// 3.5). Refused with [`Code::Refused`] while a step of its making runs. Answers `{}`.
+    #[serde(rename = "worktrees.restart")]
+    RestartContainer {
+        project: PathBuf,
+        worktree: WorktreeId,
+    },
+    /// Takes the making of the container of the worktree `worktree` of `project` from the step
+    /// that failed (**Try Again**, `docs/cloud.md` 6.1). Refused with [`Code::Refused`] while a
+    /// step of it runs. Answers `{}`.
+    #[serde(rename = "worktrees.tryAgain")]
+    TryContainerAgain {
+        project: PathBuf,
+        worktree: WorktreeId,
     },
     /// The host's home, shell, data folder and worktrees folder, its git and system, and Cloud
     /// on it: [`crate::Facts`].

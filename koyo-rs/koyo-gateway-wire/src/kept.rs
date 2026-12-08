@@ -55,6 +55,7 @@ mod tests {
             &key,
             "studio".parse().unwrap(),
             Some("100.64.0.1:6278".parse().unwrap()),
+            crate::System::Linux,
             7,
         );
         let mut pool = Pool::of_one(key.device(), entry);

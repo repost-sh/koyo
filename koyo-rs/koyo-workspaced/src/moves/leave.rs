@@ -15,7 +15,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use koyo_gateway_control::DeviceId;
+use koyo_gateway_control::{DeviceId, System};
 use koyo_git::{MoveError, Ref, Repo};
 use koyo_workspace_control::{
     Checked, Client, ClientError, Coming, MoveId, MoveState, Reason, Reception, Sent,
@@ -181,7 +181,7 @@ impl Departure {
         };
         let coming = self.coming(&leaving, &ready.names, sent.clone(), !files.is_empty())?;
         let fetch = leaving.id.fetch();
-        let pack = pipe::serve_pack(&self.service, to, found.repo.clone(), &fetch);
+        let pack = pipe::serve_pack(&self.service, to, found.repo.clone(), &fetch, |_| {});
         if let Err(error) = pack {
             let reason = failed(format!("Couldn't reach {}: {error}", ready.names.there));
             return Err(undone_here(&self.service, &leaving, reason));
@@ -211,7 +211,7 @@ impl Departure {
         log::info!("the move {id} arrived in {}", folder.display());
         leaving.step = Leave::HandOver;
         self.keep(&leaving)?;
-        let arrival = chats::arrival(names, &leaving.folder, (&folder, &system), files);
+        let arrival = chats::arrival(names, &leaving.folder, (&folder, system), files);
         if let Err(failure) = chats::hand_over(&self.service, hold, to, &arrival) {
             let reason = failed(failure.message);
             return settle(&self.service, &ready.client, &leaving, reason);
@@ -299,7 +299,7 @@ fn received(
     client: &Client,
     id: &MoveId,
     receiving: Result<Reception, ClientError>,
-) -> Result<(PathBuf, String), Reason> {
+) -> Result<(PathBuf, System), Reason> {
     let mut backoff = ASKING;
     let mut answer = receiving;
     loop {

@@ -1,9 +1,12 @@
-//! What the network check and the base's build share: a container of Incus's Debian 13 image
-//! with Koyo's profile, a script run in it as root, and the container removed.
+//! What the network check, the base's build and an environment's making share: a container of
+//! Incus's Debian 13 image with Koyo's profile, a command or script run in it as root, and the
+//! container removed. Every container in the project `koyo-environments` is made with
+//! `boot.autostart` false, so the server's boot never starts one, as Incus would start one that
+//! leaves it unset and was running.
 
 use std::io::Read;
 
-use koyo_incus::{Client, Command, Config, IncusError, NewInstance, Source, StateChange};
+use koyo_incus::{Client, Command, Config, Devices, IncusError, NewInstance, Source, StateChange};
 
 use super::objects::PROFILE;
 
@@ -28,21 +31,34 @@ pub fn start(client: &Client, name: &str) -> Result<(), IncusError> {
         name,
         source: DEBIAN,
         profiles: &[PROFILE],
-        config: &Config::new(),
+        config: &environment_config(),
+        devices: &Devices::new(),
     };
     client.create_instance(&new)?;
     client.change_state(name, StateChange::Start)
 }
 
+/// The configuration every container in the project `koyo-environments` is made with: the
+/// server's boot never starts it.
+pub fn environment_config() -> Config {
+    Config::from([("boot.autostart".to_owned(), "false".to_owned())])
+}
+
 /// Runs `script` as root in the running container `name`, through `sh`, its input empty, and
 /// says how it ended.
 pub fn script(client: &Client, name: &str, script: &str) -> Result<Ran, IncusError> {
+    as_root(client, name, &["sh", "-c", script], "/root")
+}
+
+/// Runs `argv` as root in the running container `name`, in the folder `cwd`, its input empty,
+/// and says how it ended.
+pub fn as_root(client: &Client, name: &str, argv: &[&str], cwd: &str) -> Result<Ran, IncusError> {
     let command = Command {
-        argv: vec!["sh".to_owned(), "-c".to_owned(), script.to_owned()],
+        argv: argv.iter().map(|word| (*word).to_owned()).collect(),
         environment: Config::new(),
         user: 0,
         group: 0,
-        cwd: "/root".to_owned(),
+        cwd: cwd.to_owned(),
     };
     let piped = client.exec(name, &command)?;
     drop(piped.stdin);

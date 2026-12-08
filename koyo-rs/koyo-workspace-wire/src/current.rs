@@ -142,6 +142,7 @@ mod tests {
             main: false,
             moves,
             moving: None,
+            container: None,
         }
     }
 

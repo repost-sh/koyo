@@ -16,6 +16,7 @@ fn keyed(key: u8, last: u8, name: &str, connected: bool, behind: Option<Behind>)
         device: DeviceId::from_bytes(bytes),
         name: name.to_owned(),
         address: None,
+        system: None,
         connected,
         this_device: key == 0,
         behind,

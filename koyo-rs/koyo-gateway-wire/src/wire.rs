@@ -31,8 +31,9 @@ use crate::text::Release;
 
 /// The wire's number. It changes when what's on the wire changes, the hello's two first fields
 /// and [`Greeting`] excepted, which never do. 2 brought the pool's records and the contents
-/// connection, and the control connection's word on whether its caller keeps the records.
-pub const WIRE: u32 = 2;
+/// connection, and the control connection's word on whether its caller keeps the records; 3 the
+/// system each device says in its entry in the pool.
+pub const WIRE: u32 = 3;
 
 /// The port a gateway listens on unless told another.
 pub const DEFAULT_PORT: u16 = 6278;

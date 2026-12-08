@@ -14,7 +14,7 @@
 //! names removed too (`parked`).
 
 mod arrive;
-mod base;
+pub(crate) mod base;
 mod chats;
 mod leave;
 mod parked;

@@ -36,6 +36,7 @@ use crate::protocol::{
     ClientFrame, Failure, Hello, MAX_CLIENT_FRAME, MAX_SERVER_FRAME, Request, ServerFrame, Welcome,
 };
 
+mod containers;
 mod moves;
 mod pool;
 

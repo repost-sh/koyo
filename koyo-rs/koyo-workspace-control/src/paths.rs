@@ -67,4 +67,17 @@ impl WorkspaceDir {
     pub fn removals(&self) -> PathBuf {
         self.root.join("removals.json")
     }
+
+    /// The worktrees in containers being made on the host, each until its container runs
+    /// (`docs/cloud.md` 3.5): JSON.
+    pub fn makings(&self) -> PathBuf {
+        self.root.join("makings.json")
+    }
+
+    /// The repositories of each making's own, `<worktree>.git`, which the ignored files a new
+    /// worktree takes along are fetched into, and never shared into a container (`docs/cloud.md`
+    /// 3.5).
+    pub fn making_repositories(&self) -> PathBuf {
+        self.root.join("makings")
+    }
 }

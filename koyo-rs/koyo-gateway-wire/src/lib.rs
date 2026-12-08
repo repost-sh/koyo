@@ -22,6 +22,7 @@ pub mod kinds;
 pub mod pool;
 pub mod records;
 pub mod secret;
+pub mod system;
 pub mod text;
 pub mod update;
 pub mod wire;
@@ -33,6 +34,7 @@ pub use contents::Sha256;
 pub use pool::{Entry, Full, MAX_KEYS, Pool};
 pub use records::{Bounded, Bytes, Key, KeyName, Kind, Record, Records, Value};
 pub use secret::{JoinCode, Secret};
+pub use system::System;
 pub use text::{Name, Release};
 pub use wire::{
     Ask, AskRefused, Behind, ControlMessage, DEFAULT_PORT, Greeting, HEARTBEAT, Hello, HelloBack,

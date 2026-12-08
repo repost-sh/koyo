@@ -1,12 +1,14 @@
 //! What the service keeps across runs, in its folder: the host's projects (`projects.json`),
 //! each with the key it's known by (`docs/hosts.md` 3.1), the folder new worktrees go in
-//! (`settings.json`), the moves from and to the host not yet settled (`moves.json`, `moves`), and
-//! the worktrees removed here whose parked copies other hosts are still to be told of
-//! (`removals.json`, `removals`).
+//! (`settings.json`), the moves from and to the host not yet settled (`moves.json`, `moves`), the
+//! worktrees removed here whose parked copies other hosts are still to be told of
+//! (`removals.json`, `removals`), and the worktrees in containers being made (`makings.json`,
+//! `making`).
 //! Each file is JSON, replaced whole, so a crash leaves the file before or the file after and
 //! never half of one; and written before what's kept in memory changes, so the two never differ.
 //! A checkout's id is kept with the checkout (`record`).
 
+mod making;
 mod moves;
 mod removals;
 
@@ -20,6 +22,8 @@ use koyo_gateway_control::kept;
 use koyo_workspace_control::{Key, MoveId, WorkspaceDir};
 use serde::{Deserialize, Serialize};
 
+pub use self::making::{Making, Stage};
+use self::making::MakingsFile;
 pub use self::moves::{Arrive, Arriving, Landing, Leave, Leaving, MovesFile};
 pub use self::removals::Removal;
 use self::removals::RemovalsFile;
@@ -109,6 +113,7 @@ pub struct Store {
     settings: SettingsFile,
     moves: MovesFile,
     removals: RemovalsFile,
+    makings: MakingsFile,
 }
 
 impl Store {
@@ -129,6 +134,7 @@ impl Store {
             settings: kept::load(&dir.settings())?,
             moves: kept::load(&dir.moves())?,
             removals: kept::load(&dir.removals())?,
+            makings: kept::load(&dir.makings())?,
             dir: dir.clone(),
         })
     }

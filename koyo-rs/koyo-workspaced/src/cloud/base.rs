@@ -21,14 +21,20 @@ const RECIPE: &str = include_str!("base.sh");
 /// How long the base's container may take to shut down once its recipe is done.
 const SHUTDOWN: Duration = Duration::from_secs(120);
 
-/// The base's container: `base-` and the first 12 digits of its recipe's SHA-256.
+/// The base's container: `base-` and its [`recipe`].
 pub fn name() -> String {
+    format!("base-{}", recipe())
+}
+
+/// The recipe's version: the first 12 digits of its SHA-256, which names the base, and each
+/// environment made from it (`docs/cloud.md` 3.5).
+pub fn recipe() -> String {
     let digest = Sha256::digest(RECIPE.as_bytes());
-    let mut name = String::from("base-");
+    let mut recipe = String::new();
     for byte in &digest[..6] {
-        let _ = write!(name, "{byte:02x}");
+        let _ = write!(recipe, "{byte:02x}");
     }
-    name
+    recipe
 }
 
 /// Whether `client`'s project has the base of this recipe.

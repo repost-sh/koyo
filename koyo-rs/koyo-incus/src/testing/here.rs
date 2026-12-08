@@ -26,23 +26,29 @@ pub(super) fn answer(request: &Request) -> Reply {
         return not_found();
     };
     match (request.method.as_str(), rest) {
-        ("POST", "exec") => exec(request),
-        (method, "files") => match request.query("path") {
-            Some(path) => file(method, Path::new(&path), request),
-            None => Reply::Error(400, "Missing path argument"),
+        ("POST", "exec") => match Exec::of(request) {
+            Some(exec) => Reply::Exec(real(exec)),
+            None => Reply::Error(400, "An exec that doesn't read"),
         },
+        (_, "files") => files(request),
         _ => not_found(),
     }
 }
 
-fn exec(request: &Request) -> Reply {
-    match Exec::of(request) {
-        Some(exec) => Reply::Exec(Program::Real {
-            argv: exec.argv,
-            environment: exec.environment,
-            cwd: PathBuf::from(exec.cwd),
-        }),
-        None => Reply::Error(400, "An exec that doesn't read"),
+/// `exec`, run for real here, exactly as it asks.
+pub(super) fn real(exec: Exec) -> Program {
+    Program::Real {
+        argv: exec.argv,
+        environment: exec.environment,
+        cwd: PathBuf::from(exec.cwd),
+    }
+}
+
+/// The files API on the path `request` names, here.
+pub(super) fn files(request: &Request) -> Reply {
+    match request.query("path") {
+        Some(path) => file(request.method.as_str(), Path::new(&path), request),
+        None => Reply::Error(400, "Missing path argument"),
     }
 }
 

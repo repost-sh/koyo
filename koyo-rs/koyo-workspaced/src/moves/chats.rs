@@ -7,12 +7,11 @@
 use std::path::Path;
 
 use koyo_agent_wire::protocol::moves::{Arrival, Place};
-use koyo_gateway_control::DeviceId;
+use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::Failure;
 
 use super::reach::Names;
 use crate::agents::{self, Hold, Taker};
-use crate::host::Host;
 use crate::service::Service;
 
 /// The move the chats are told of: from the checkout at `here` on this host to the one at
@@ -21,18 +20,18 @@ use crate::service::Service;
 pub(super) fn arrival(
     names: &Names,
     here: &Path,
-    (there, system): (&Path, &str),
+    (there, system): (&Path, System),
     files: &[String],
 ) -> Arrival {
     Arrival {
         from: Place {
             host: names.here.clone(),
-            system: Host::system().to_owned(),
+            system: System::THIS.to_string(),
             folder: agents::cwd(here),
         },
         to: Place {
             host: names.there.clone(),
-            system: system.to_owned(),
+            system: system.to_string(),
             folder: agents::cwd(there),
         },
         files: files.to_vec(),

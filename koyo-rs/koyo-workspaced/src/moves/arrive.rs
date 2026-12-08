@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+use koyo_gateway_control::System;
 use koyo_git::{GitError, MoveError, Ref, Repo};
 use koyo_workspace_control::protocol::RECEPTION_WAIT;
 use koyo_workspace_control::{
@@ -22,7 +23,6 @@ use koyo_workspace_control::{
 };
 
 use super::repository::{made, real_folder};
-use crate::host::Host;
 use crate::record::{Record, State};
 use crate::service::{Service, stored, unkept};
 use crate::store::{Arrive, Arriving, Landing};
@@ -185,7 +185,7 @@ impl Service {
         match self.kept_arriving(id) {
             Some(arriving) if arriving.step == Arrive::Arrived => Reception::Arrived {
                 folder: arriving.folder,
-                system: Host::system().to_owned(),
+                system: System::THIS,
             },
             Some(_) => Reception::Failed {
                 detail: "It stopped part way there.".to_owned(),

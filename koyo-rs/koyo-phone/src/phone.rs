@@ -13,7 +13,7 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, bounded};
 use koyo_gateway_wire::{
     Admission, Ask, DeviceId, Entry, HEARTBEAT, Intent, JoinCode, KeyPair, Name, Pool, Release,
-    Service, Signer as _, kept,
+    Service, Signer as _, System, kept,
 };
 
 use crate::calls;
@@ -73,7 +73,8 @@ impl Phone {
         let key = KeyPair::from_seed(seed)?;
         fs::create_dir_all(&config.folder)?;
         let pool: Pool = kept::load(&saved::file(&config.folder))?;
-        let own = Entry::renewed(&key, &config.name, None, pool.entry(&key.device()));
+        let last = pool.entry(&key.device());
+        let own = Entry::renewed(&key, &config.name, None, System::THIS, last);
         let (stop_sender, stop) = bounded(0);
         let shared = Shared::new(key, config, own, pool, stop);
         let feed = std::thread::Builder::new()

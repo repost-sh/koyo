@@ -18,6 +18,7 @@ mod carry;
 mod changes;
 mod command;
 mod create;
+mod environment;
 mod files;
 mod hookless;
 mod key;
@@ -42,7 +43,9 @@ pub use changes::{
 };
 use command::Git;
 pub use command::{GitError, Result};
+pub use carry::{CarriedFile, write_files};
 pub use create::{NewWorktree, Start, free_folder, slugify};
+pub use environment::Environment;
 pub use files::exists;
 use files::real_path;
 pub use key::remote_key;
@@ -229,6 +232,18 @@ impl Repo {
             .args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
             .read_optional();
         refs::default_base(origin_head.as_deref(), branches)
+    }
+
+    /// Who commits in the repository: the `user.name` and `user.email` its config has, if it has
+    /// both.
+    pub fn identity(&self) -> Option<(String, String)> {
+        Some((self.config("user.name")?, self.config("user.email")?))
+    }
+
+    /// Has the repository commit as `name` and `email`, in its own config.
+    pub fn set_identity(&self, name: &str, email: &str) -> Result<()> {
+        (self.git()).args(["config", "user.name", name]).run()?;
+        (self.git()).args(["config", "user.email", email]).run()
     }
 
     /// The value git's config has for `key`, if any.

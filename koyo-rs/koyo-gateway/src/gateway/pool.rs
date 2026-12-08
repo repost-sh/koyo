@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use koyo_gateway_control::{
     Admission, Ask, AskRefused, ControlMessage, DeviceId, Entry, Failure, Full, Hello, Pool,
-    Refusal, Secret, Verdict, kept,
+    Refusal, Secret, System, Verdict, kept,
 };
 
 use super::{Event, Gateway};
@@ -39,13 +39,15 @@ impl fmt::Display for Unchanged {
 
 
 impl Gateway {
-    /// This device on itself, as it is now: its name, and `address` when it listens somewhere
-    /// new. Said again, and signed, only when either changed, stamped later than the last time.
+    /// This device on itself, as it is now: its name, the system it runs, and `address` when it
+    /// listens somewhere new. Said again, and signed, only when one of them changed, stamped later
+    /// than the last time: so an entry from before devices said their system is said again, with
+    /// it, as the gateway starts.
     pub fn see_self(self: &Arc<Self>, address: Option<SocketAddr>) {
         let entry = {
             let mut own = self.own.lock();
             let address = address.or(own.address());
-            *own = Entry::renewed(&self.key, &self.config.name, address, Some(&own));
+            *own = Entry::renewed(&self.key, &self.config.name, address, System::THIS, Some(&own));
             own.clone()
         };
         if let Err(error) = self.see(self.device(), entry) {

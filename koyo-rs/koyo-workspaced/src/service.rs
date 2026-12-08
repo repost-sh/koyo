@@ -27,6 +27,7 @@ use serde_json::Value;
 
 use crate::agents::Agents;
 use crate::cloud::Cloud;
+use crate::cloud::worktrees;
 use crate::config::Own;
 use crate::follow::{Follows, Subscriber};
 use crate::host::Host;
@@ -36,6 +37,7 @@ use crate::store::Store;
 use crate::terminals::Terminals;
 use crate::wire;
 
+mod projects;
 mod removal;
 #[cfg(test)]
 mod tests;
@@ -91,7 +93,8 @@ impl Service {
         mut store: Store,
         reach: Reach,
     ) -> io::Result<Arc<Service>> {
-        let places = Places::new(Client::new(&reach.incus, koyo_place::PROJECT), reach.layout);
+        let layout = reach.layout;
+        let places = Places::new(Client::new(&reach.incus, koyo_place::PROJECT), layout.clone());
         let projects: Vec<PathBuf> = store.projects().map(|(path, _)| path.to_owned()).collect();
         let remotes = std::thread::scope(|scope| {
             let reading = (projects.iter())
@@ -121,10 +124,11 @@ impl Service {
             gateway: reach.gateway,
             own: reach.own,
             moves: Moves::default(),
-            cloud: Cloud::new(reach.incus),
+            cloud: Cloud::new(reach.incus, layout),
             places,
             records: Records::default(),
         });
+        service.cut_short()?;
         service.settle_unsettled();
         service.follow_removals();
         service
@@ -146,15 +150,7 @@ impl Service {
                 output(&self.follows.follow_projects(&store, subscriber.clone()))
             }
             Request::AddProject { path } => output(&self.add_project(&path)?),
-            Request::RemoveProject { project } => {
-                let mut store = self.store.lock();
-                if store.remove(&project).map_err(|error| stored(&error))? {
-                    self.follows.tell_projects(&store);
-                }
-                drop(store);
-                self.follows.end_project(&project);
-                output(&serde_json::Map::new())
-            }
+            Request::RemoveProject { project } => done(self.remove_project(&project)),
             Request::ListWorktrees { project } => {
                 self.listed(&project)?;
                 output(&self.list(&project)?)
@@ -168,7 +164,7 @@ impl Service {
                 project,
                 name,
                 start,
-            } => output(&self.create(&project, name, start, None)?),
+            } => output(&self.create_worktree(&project, name, start)?),
             Request::InspectWorktree { project, worktree } => {
                 output(&self.inspect(&project, &worktree)?)
             }
@@ -186,9 +182,18 @@ impl Service {
                 name,
                 start,
                 from,
-            } => output(&self.create_worktree_from(&key, name, start, from)?),
-            Request::SendProject { key, to, fetch } => {
-                output(&self.send_project(&key, to, &fetch)?)
+                files,
+            } => output(&self.create_worktree_from(&key, name, start, (from, files))?),
+            Request::SendProject {
+                key,
+                to,
+                fetch,
+                files,
+            } => output(&self.send_project(&key, to, &fetch, &files)?),
+            Request::OfferedFiles { project } => output(&self.offered_files(&project)?),
+            Request::RestartContainer { project, .. } => done(self.restart_container(&project)),
+            Request::TryContainerAgain { project, worktree } => {
+                done(self.try_container_again(&project, &worktree))
             }
             Request::HostFacts => output(&self.facts()),
             Request::FollowCloud => output(&self.follow_cloud(subscriber.clone())),
@@ -226,16 +231,7 @@ impl Service {
                 worktree,
                 moves,
             } => output(&self.settle_move(&id, &worktree, moves)?),
-            Request::SetWorktreesDir { dir } => {
-                if let Some(dir) = dir.as_deref().filter(|dir| !dir.is_absolute()) {
-                    return Err(not_absolute(dir));
-                }
-                self.store
-                    .lock()
-                    .set_worktrees_dir(dir)
-                    .map_err(|error| stored(&error))?;
-                output(&serde_json::Map::new())
-            }
+            Request::SetWorktreesDir { dir } => done(self.set_worktrees_dir(dir)),
         }
     }
 
@@ -245,14 +241,17 @@ impl Service {
         self.host.facts(worktrees_dir.as_deref(), self.cloud())
     }
 
-    /// `project`'s worktrees, and the GitHub user its own branches go under.
+    /// `project`'s worktrees, those in containers on a server last, and the GitHub user its own
+    /// branches go under.
     pub fn list(&self, project: &Path) -> Result<Listing, Failure> {
         let (repo, worktrees) = self.open_listing(project)?;
         let user = self.user(&repo);
-        Ok(Listing {
-            worktrees: self.identify(worktrees)?,
-            user,
-        })
+        let mut worktrees = self.identify(worktrees)?;
+        let key = self.store.lock().key(project).cloned();
+        if let Some(key) = key.filter(|_| worktrees::in_containers()) {
+            worktrees.extend(self.containers_of(project, &key));
+        }
+        Ok(Listing { worktrees, user })
     }
 
     /// Of `worktrees`, as git lists them now, those the host lists, each with what Koyo's
@@ -333,11 +332,13 @@ impl Service {
         let repo = self.open(project)?;
         let branches = repo.branches().map_err(wire::git)?;
         let default = repo.default_base(&branches);
+        let environments = repo.with_environment(&branches).map_err(wire::git)?;
         let user = self.user(&repo);
         Ok(Bases {
             prefix: wire::own_prefix(prefix, user.as_deref()),
             default: default.map(wire::to_ref),
             branches: branches.into_iter().map(wire::to_ref).collect(),
+            environments: environments.into_iter().map(wire::to_ref).collect(),
         })
     }
 
@@ -466,7 +467,7 @@ pub(crate) fn no_git() -> Failure {
     Failure::new(Code::Refused, "git isn't installed on this host.")
 }
 
-fn not_absolute(path: &Path) -> Failure {
+pub(crate) fn not_absolute(path: &Path) -> Failure {
     Failure::new(
         Code::Invalid,
         format!("{} isn't an absolute path.", path.display()),

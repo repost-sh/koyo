@@ -4,11 +4,13 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use koyo_gateway_wire::System;
 use koyo_term_wire::Status;
 use serde::{Deserialize, Serialize};
 
 use crate::cloud::Cloud;
-use crate::moves::Moving;
+use crate::container::ContainerState;
+use crate::moves::{Moving, OfferedFile};
 
 /// One of the host's projects: a repository, by its main checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +60,9 @@ pub struct Worktree {
     pub moves: u32,
     /// Its move from this host, while there's one to say.
     pub moving: Option<Moving>,
+    /// Its container, for a worktree in one on a server (`docs/cloud.md` 3.2), from the first
+    /// step of its making on; none for a folder.
+    pub container: Option<ContainerState>,
 }
 
 /// What a checkout has checked out.
@@ -160,6 +165,9 @@ pub struct Bases {
     pub default: Option<Ref>,
     /// What new branches go under, if anything.
     pub prefix: Option<String>,
+    /// Those of `branches` whose tip has a project's environment, `.koyo/koyo.yml`, which a
+    /// worktree in Cloud is made from (`docs/cloud.md` 3.5, 4.1), in the same order.
+    pub environments: Vec<Ref>,
 }
 
 /// `worktrees.create`'s answer.
@@ -177,11 +185,27 @@ pub struct CreatedIn {
 
 /// `projects.send`'s answer: what the project is called on the host that sends its commits, and
 /// its remote's URL there, which a repository made for it on the fetching host is given as
-/// `origin` (`docs/hosts.md` 3.3).
+/// `origin` (`docs/hosts.md` 3.3); and who commits there, whom a worktree's container commits as
+/// (`docs/cloud.md` 3.3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sending {
     pub name: String,
     pub origin: Option<String>,
+    pub identity: Option<Identity>,
+}
+
+/// Who commits: the `user.name` and `user.email` of a repository's git config.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+}
+
+/// `projects.offered`'s answer: the files git ignores in the project's main checkout that a new
+/// worktree in Cloud offers to take along (`docs/cloud.md` C7, 6.2).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Offered {
+    pub files: Vec<OfferedFile>,
 }
 
 /// What removing a worktree would lose for good, as git said when it was asked.
@@ -260,7 +284,7 @@ pub struct Facts {
     /// it's asked, so a git that Add Host, run again, installed is in the next answer.
     pub git: Option<String>,
     /// The host's system: `macOS` or `Linux`, the two Koyo runs on.
-    pub system: String,
+    pub system: System,
     /// Cloud on the host (`docs/cloud.md` 3.1): Incus's version, Koyo's storage pool, and
     /// whether the host is ready for Cloud, as it is when it's asked.
     pub cloud: Cloud,

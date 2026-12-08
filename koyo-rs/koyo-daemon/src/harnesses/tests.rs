@@ -202,6 +202,15 @@ fn a_copy_runs_with_its_programs_first_its_own_folder_and_no_update_and_installs
 }
 
 #[test]
+fn copies_at_a_container_s_home_keep_their_configuration_there() {
+    let vars = Copies::at("/home/koyo").given().vars;
+    assert_eq!(vars["CLAUDE_CONFIG_DIR"], "/home/koyo/.claude");
+    assert_eq!(vars["OPENCODE_CONFIG_DIR"], "/home/koyo/.config/opencode");
+    assert_eq!(vars["OPENCODE_DB"], "/home/koyo/.local/share/opencode/opencode.db");
+    assert_eq!(vars["DISABLE_AUTOUPDATER"], "1");
+}
+
+#[test]
 fn a_version_is_read_again_after_the_executable_changes_and_after_a_failed_read() {
     let root = scratch("versions");
     let login = login(&root, "/usr/bin:/bin");

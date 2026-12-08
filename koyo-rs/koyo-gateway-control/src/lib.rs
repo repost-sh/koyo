@@ -21,10 +21,10 @@ pub use koyo_gateway_wire::{
     Dial, DialError, Dialed, Entry, FrameError, Full, Greeting, HEARTBEAT, Hello, HelloBack,
     Intent, JoinCode, Key, KeyName, KeyPair, Kind, Label, MAX_KEYS, Name, Pool, Proof, Record,
     Records, Refusal, Release, SILENT_BEATS, Secret, Service, Sha256, Side, Signature, Signer,
-    Transcript, Value, Verdict, WIRE, dial, random,
+    System, Transcript, Value, Verdict, WIRE, dial, random,
 };
 pub use koyo_gateway_wire::{
-    contents, device, framing, kept, kinds, pool, records, secret, text, update, wire,
+    contents, device, framing, kept, kinds, pool, records, secret, system, text, update, wire,
 };
 pub use paths::GatewayDir;
 pub use protocol::{

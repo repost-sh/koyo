@@ -9,7 +9,8 @@ use koyo_workspace_control::{
 
 use crate::record::Record;
 
-/// The checkout `worktree`, as Koyo's record of it says, and its move from here, if any.
+/// The checkout `worktree`, a folder, as Koyo's record of it says, and its move from here, if
+/// any.
 pub fn worktree(worktree: koyo_git::Worktree, record: Record, moving: Option<Moving>) -> Worktree {
     Worktree {
         id: record.id,
@@ -18,6 +19,7 @@ pub fn worktree(worktree: koyo_git::Worktree, record: Record, moving: Option<Mov
         main: worktree.is_main,
         moves: record.moves,
         moving,
+        container: None,
     }
 }
 

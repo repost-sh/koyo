@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::TestAppContext;
-use koyo_gateway_control::{DeviceId, Service};
+use koyo_gateway_control::{DeviceId, Service, System};
 
 use super::{Heard, Hosts, Link, Member, Own, REACHING, Retry, init, set_members};
 use crate::place::HostId;
@@ -85,6 +85,27 @@ fn members_come_and_go_with_the_list_and_one_listed_again_keeps_its_client_and_l
     hosts.set_members(Vec::new());
     let ids: Vec<HostId> = hosts.all().map(super::Host::id).collect();
     assert_eq!(ids, [HostId::This]);
+}
+
+#[test]
+fn a_members_system_is_read_while_it_is_offline_and_this_machine_says_its_own() {
+    let mut hosts = Hosts::new(Own::default());
+    let id = HostId::Member(DeviceId::from_bytes([1; 32]));
+    let server = Member {
+        system: Some(System::Linux),
+        ..member(1, "server")
+    };
+    hosts.set_members(vec![server]);
+    hosts.heard(&id, Service::Workspace, Heard::Failed);
+    let host = hosts.get(&id).unwrap();
+    assert_eq!((host.link(), host.system()), (Some(Link::Offline), Some(System::Linux)));
+    hosts.set_members(vec![member(1, "server")]);
+    assert_eq!(
+        hosts.get(&id).and_then(super::Host::system),
+        None,
+        "listed from an entry from before devices said their system"
+    );
+    assert_eq!(hosts.this().system(), Some(System::THIS));
 }
 
 #[test]

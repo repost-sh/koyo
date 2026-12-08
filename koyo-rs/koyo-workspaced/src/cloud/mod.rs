@@ -5,22 +5,35 @@
 //! the base every container is made from (`base`). Each change to Cloud on the host is sent to
 //! every connection that follows it under the lock it's kept with, so the changes go out in
 //! order, and one that ends a preparation is sent as the next can start.
+//!
+//! Once it's ready, each new worktree on the host is made in a container of its own
+//! (`worktrees`), copied from its project's environment (`environment`), which is pruned as
+//! Cloud turns ready and after each making.
 
 mod base;
 mod check;
+pub mod environment;
+mod exec;
 mod objects;
 mod prepare;
 mod run;
 #[cfg(test)]
 mod tests;
+pub mod worktrees;
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
+use koyo_incus::Client;
+use koyo_place::Layout;
 use koyo_workspace_control::{Code, Failure, Readiness, Unready};
 use parking_lot::Mutex;
 
+use self::environment::Environments;
+use self::prepare::ENVIRONMENTS;
+use self::worktrees::Makings;
 use crate::follow::Subscriber;
 use crate::service::Service;
 
@@ -28,7 +41,13 @@ use crate::service::Service;
 pub struct Cloud {
     /// The socket Incus listens on.
     socket: PathBuf,
+    /// Where its containers keep their checkouts, their repository and `koyo`'s home.
+    pub layout: Layout,
     state: Mutex<State>,
+    /// The project's environments being made or copied from.
+    pub environments: Environments,
+    /// The makings carried out now.
+    pub makings: Makings,
 }
 
 struct State {
@@ -38,9 +57,9 @@ struct State {
 }
 
 impl Cloud {
-    /// Cloud on a host whose Incus listens on `socket`: a Linux host's is about to be prepared;
-    /// any other isn't ready, and never is.
-    pub fn new(socket: PathBuf) -> Cloud {
+    /// Cloud on a host whose Incus listens on `socket`, its containers laid out as `layout` says:
+    /// a Linux host's is about to be prepared; any other isn't ready, and never is.
+    pub fn new(socket: PathBuf, layout: Layout) -> Cloud {
         let readiness = if cfg!(target_os = "linux") {
             Readiness::Preparing { step: None }
         } else {
@@ -55,11 +74,19 @@ impl Cloud {
         };
         Cloud {
             socket,
+            layout,
             state: Mutex::new(State {
                 now,
                 preparing: false,
             }),
+            environments: Environments::default(),
+            makings: Makings::default(),
         }
+    }
+
+    /// Incus, for what `project` holds.
+    pub fn client(&self, project: &str) -> Client {
+        Client::new(&self.socket, project)
     }
 }
 
@@ -111,6 +138,10 @@ impl Service {
         let before = self.cloud();
         let ended = prepare::prepare(&incus, before, &|now| self.say_cloud(now, true));
         log::info!("prepared for Cloud: {:?}", ended.readiness);
+        if ended.readiness == Readiness::Ready {
+            let client = self.cloud.client(ENVIRONMENTS);
+            environment::prune::prune(&client, &self.cloud.environments, SystemTime::now());
+        }
         self.say_cloud(&ended, false);
     }
 

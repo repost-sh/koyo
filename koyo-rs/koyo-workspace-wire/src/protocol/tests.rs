@@ -21,6 +21,7 @@ fn call(id: u64, request: Request) -> ClientFrame {
 const DEVICE: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
 mod cloud;
+mod containers;
 mod hosts;
 
 #[test]
@@ -283,6 +284,7 @@ fn server_frames_read_back_as_written() {
                     main: true,
                     moves: 0,
                     moving: None,
+                    container: None,
                 },
                 Worktree {
                     id: WorktreeId("2222".into()),
@@ -296,16 +298,17 @@ fn server_frames_read_back_as_written() {
                             reason: Reason::BranchAhead,
                         },
                     }),
+                    container: None,
                 },
             ],
             user: Some("me".into()),
         }),
         &json!({"type": "worktrees", "project": "/src/app", "worktrees": [
             {"id": "1111", "path": "/src/app", "head": {"branch": "main"}, "main": true,
-                "moves": 0, "moving": null},
+                "moves": 0, "moving": null, "container": null},
             {"id": "2222", "path": "/work/app/a", "head": {"detached": "2222"}, "main": false,
                 "moves": 3, "moving": {"to": DEVICE, "state": {"kind": "failed",
-                "reason": {"kind": "branchAhead"}}}}],
+                "reason": {"kind": "branchAhead"}}}, "container": null}],
             "user": "me"}),
     );
 }

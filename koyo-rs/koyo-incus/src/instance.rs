@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::http::Body;
 use crate::rest::{Etag, decode, json};
-use crate::{Client, Config, IncusError};
+use crate::{Client, Config, Devices, IncusError};
 
 /// What a new instance is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,9 +21,15 @@ pub enum Source<'a> {
         protocol: &'a str,
         alias: &'a str,
     },
-    /// A copy of `instance`'s snapshot `snapshot`, in the same project, which shares the
-    /// snapshot's blocks until either changes them.
-    Snapshot { instance: &'a str, snapshot: &'a str },
+    /// A copy of the snapshot `snapshot` of `instance` in the project `project`, which shares the
+    /// snapshot's blocks until either changes them. It takes the snapshot's devices, and its
+    /// configuration but the volatile keys Incus keeps to their instance: the new instance's
+    /// own are set over them.
+    Snapshot {
+        project: &'a str,
+        instance: &'a str,
+        snapshot: &'a str,
+    },
 }
 
 /// A container to make.
@@ -33,8 +39,10 @@ pub struct NewInstance<'a> {
     pub source: Source<'a>,
     /// The profiles it takes on, in order: each overrides the ones before.
     pub profiles: &'a [&'a str],
-    /// Its own configuration, over its profiles'.
+    /// Its own configuration, over its profiles' and what it takes from its source.
     pub config: &'a Config,
+    /// Its own devices, by name, over its profiles' and those it takes from its source.
+    pub devices: &'a Devices,
 }
 
 /// An instance, as Incus describes it.
@@ -46,8 +54,13 @@ pub struct Instance {
     /// Its own configuration, its profiles' apart: Koyo's `user.*` keys are in it.
     #[serde(default)]
     pub config: Config,
+    /// Its own devices, its profiles' apart.
+    #[serde(default)]
+    pub devices: Devices,
     #[serde(default)]
     pub profiles: Vec<String>,
+    /// When it last started, in RFC 3339: Go's zero time, `0001-01-01T00:00:00Z`, until it has.
+    pub last_used_at: String,
     /// What it is doing now.
     #[serde(default)]
     pub state: Option<State>,
@@ -98,9 +111,13 @@ impl Client {
                 protocol,
                 alias,
             } => json!({ "type": "image", "server": server, "protocol": protocol, "alias": alias }),
-            Source::Snapshot { instance, snapshot } => {
-                json!({ "type": "copy", "source": format!("{instance}/{snapshot}") })
-            }
+            Source::Snapshot {
+                project,
+                instance,
+                snapshot,
+            } => json!({
+                "type": "copy", "source": format!("{instance}/{snapshot}"), "project": project,
+            }),
         };
         let body = json!({
             "name": new.name,
@@ -108,6 +125,7 @@ impl Client {
             "source": source,
             "profiles": new.profiles,
             "config": new.config,
+            "devices": new.devices,
         });
         let target = self.scoped(&["instances"]);
         self.change(&what, "POST", &target, Vec::new(), json(&body))

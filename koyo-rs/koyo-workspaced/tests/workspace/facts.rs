@@ -35,7 +35,7 @@ fn the_facts_are_the_hosts_and_its_worktrees_folder_is_its_own_setting() {
         worktrees_dir_chosen: false,
         waits_for_login: false,
         git: Some(version(&host)),
-        system: if cfg!(target_os = "linux") { "Linux" } else { "macOS" }.to_owned(),
+        system: koyo_gateway_control::System::THIS,
         cloud: settled(&host),
     };
     assert_eq!(host.client.facts().unwrap(), default);

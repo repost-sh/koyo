@@ -38,3 +38,13 @@ fn the_work_folder_is_the_layouts() {
     assert!(matches!(places.of(Path::new("/srv/work/web")), Place::Container(_)));
     assert!(matches!(places.of(Path::new("/var/lib/koyo/work/web")), Place::Here));
 }
+
+#[test]
+fn the_container_s_repository_is_beside_its_work_folder() {
+    assert_eq!(Layout::server().repository(), "/var/lib/koyo/repository.git");
+    let layout = Layout {
+        work: "/srv/scratch/layout/work".to_owned(),
+        ..Layout::server()
+    };
+    assert_eq!(layout.repository(), "/srv/scratch/layout/repository.git");
+}

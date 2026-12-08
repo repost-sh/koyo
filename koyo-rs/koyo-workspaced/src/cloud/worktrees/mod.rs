@@ -1,0 +1,338 @@
+//! Worktrees in containers on a server (`docs/cloud.md` 3.2, 3.5): every new worktree on a Linux
+//! host, a server, is a container of its own, copied from the project's environment for its
+//! `.koyo/`, its checkout on its branch in the container's own repository.
+//!
+//! Before a new one is answered, with Cloud ready on the server, the service checks its base has
+//! an environment, and that its branch is neither another of the project's containers' nor
+//! being made for one, nor, for a new branch, one the server's repository has; names its
+//! container (`name`); and keeps its making in the store, which a thread of its own then carries
+//! out step by step (`make`), each step said on the worktree's listing (`list`). A step that
+//! fails says why, and **Try Again** takes it from there; a making the service's restart cut
+//! short is said to have failed so. Each step's work is its own module's: the container's
+//! devices (`devices`), its checkout (`checkout`), Koyo's files in it (`setup`), and what runs
+//! each time it starts (`start`).
+
+mod checkout;
+pub mod devices;
+mod list;
+mod make;
+pub mod name;
+pub mod setup;
+pub mod start;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use koyo_git::{NewWorktree, Ref};
+use koyo_workspace_control::{
+    Code, ContainerState, Created, Failure, FetchId, Head, Identity, Key, Readiness, Start,
+    Worktree, WorktreeId,
+};
+use parking_lot::Mutex;
+
+pub use self::checkout::{own_repository, remove_own};
+use super::prepare::WORKTREES;
+use crate::service::{Service, no_git, stored};
+use crate::store::{Making, Stage, minted};
+use crate::wire;
+
+/// The key a worktree's container keeps the key of its project under, as JSON.
+pub const PROJECT_KEY: &str = "user.koyo.project";
+/// The key a worktree's container keeps its worktree's id under.
+pub const WORKTREE_ID: &str = "user.koyo.worktree";
+
+/// The makings whose thread runs now, and the lock new ones are named and kept under, so two
+/// asked for at once never take one name or one branch.
+#[derive(Debug, Default)]
+pub struct Makings {
+    running: Mutex<HashSet<WorktreeId>>,
+    naming: Mutex<()>,
+}
+
+/// A new worktree in a container, as asked for, its base kept in the host's repository of its
+/// project under the ref of the fetch `fetch`, at `tip`.
+pub struct Asked {
+    pub worktree: WorktreeId,
+    pub project: PathBuf,
+    pub key: Key,
+    pub name: String,
+    pub start: Start,
+    pub fetch: FetchId,
+    pub tip: String,
+    /// Whether ignored files came along, into the making's own repository.
+    pub files: bool,
+    pub identity: Option<Identity>,
+}
+
+/// Whether new worktrees on this host are each made in a container: on Linux, a server
+/// (`docs/cloud.md` C2, C3).
+pub fn in_containers() -> bool {
+    cfg!(target_os = "linux")
+}
+
+/// The ref a new worktree starts from.
+pub fn base_of(start: &Start) -> Ref {
+    match start {
+        Start::NewBranch { base, .. } => wire::from_ref(base.clone()),
+        Start::Existing { branch } => wire::from_ref(branch.clone()),
+    }
+}
+
+/// What the project's key is kept as in its worktrees' containers: its kind, then what it says.
+pub fn key_value(key: &Key) -> String {
+    match key {
+        Key::Remote { remote } => format!("remote:{remote}"),
+        Key::Minted { id } => format!("minted:{id}"),
+    }
+}
+
+impl Service {
+    /// Refused unless Cloud on the server is ready, saying why not.
+    pub(crate) fn ready_for_containers(&self) -> Result<(), Failure> {
+        match self.cloud().readiness {
+            Readiness::Ready => Ok(()),
+            readiness => Err(Failure::new(
+                Code::Refused,
+                readiness.sentence(&self.host.name),
+            )),
+        }
+    }
+
+    /// Makes the worktree `name` of `project` from `start`: in a container of its own on a
+    /// server, else in the host's worktrees folder.
+    pub(crate) fn create_worktree(
+        self: &Arc<Self>,
+        project: &Path,
+        name: String,
+        start: Start,
+    ) -> Result<Created, Failure> {
+        if in_containers() {
+            if koyo_git::version().is_none() {
+                return Err(no_git());
+            }
+            return self.create_container(project, name, start);
+        }
+        self.create(project, name, start, None)
+    }
+
+    /// Makes the worktree `name` of `project` from `start` in a container of its own, its base
+    /// this host's own: `worktrees.create` on a server.
+    pub(crate) fn create_container(
+        self: &Arc<Self>,
+        project: &Path,
+        name: String,
+        start: Start,
+    ) -> Result<Created, Failure> {
+        self.listed(project)?;
+        self.ready_for_containers()?;
+        let repo = self.open(project)?;
+        let key = self.store.lock().key(project).cloned();
+        let key = key.ok_or_else(|| crate::service::not_listed(project))?;
+        let fetch = FetchId(minted());
+        let tip = repo.keep_base(&base_of(&start), &fetch.0).map_err(wire::git)?;
+        let asked = Asked {
+            worktree: WorktreeId(minted()),
+            project: project.to_owned(),
+            key,
+            name,
+            start,
+            fetch: fetch.clone(),
+            tip,
+            files: false,
+            identity: None,
+        };
+        let made = self.make_container(asked);
+        if made.is_err()
+            && let Err(error) = repo.forget_base(&fetch.0)
+        {
+            log::warn!("couldn't let go of a new worktree's base: {}", error.message);
+        }
+        Ok(Created { worktree: made? })
+    }
+
+    /// Begins making the worktree `asked` describes in a container of its own: once its base is
+    /// found to have an environment, its branch to be free and its container named, its making
+    /// is kept and carried out on a thread of its own. The worktree as it's listed now.
+    pub(crate) fn make_container(self: &Arc<Self>, asked: Asked) -> Result<Worktree, Failure> {
+        let repo = self.open(&asked.project)?;
+        let new = NewWorktree {
+            name: asked.name.clone(),
+            start: wire::start(asked.start.clone()),
+            parent: PathBuf::from(&self.cloud.layout.work),
+        };
+        let slug = new.slug();
+        if slug.is_empty() {
+            return Err(Failure::new(Code::Invalid, "Give the worktree a name."));
+        }
+        if (repo.environment_at(&asked.tip).map_err(wire::git)?).is_none() {
+            let base = base_of(&asked.start);
+            return Err(Failure::new(
+                Code::Refused,
+                format!("{base} has no .koyo/ environment."),
+            ));
+        }
+        let branch = new.branch();
+        let naming = self.cloud.makings.naming.lock();
+        self.branch_free(&asked, &repo, &branch)?;
+        let name = self.container_name(&asked.project, &asked.key, &slug)?;
+        let making = Making {
+            worktree: asked.worktree,
+            project: asked.project,
+            key: asked.key,
+            name,
+            called: asked.name,
+            start: asked.start,
+            branch,
+            fetch: asked.fetch,
+            tip: asked.tip,
+            files: asked.files,
+            identity: asked.identity,
+            environment: None,
+            stage: Stage::Environment,
+            failed: None,
+        };
+        let listed = self.making_listed(&making);
+        let (project, worktree) = (making.project.clone(), making.worktree.clone());
+        self.store
+            .lock()
+            .keep_making(making)
+            .map_err(|error| stored(&error))?;
+        drop(naming);
+        self.carry_out(&worktree)?;
+        self.follows.changed(&project);
+        Ok(listed)
+    }
+
+    /// Refused when `branch` is the branch of another of the project's containers, or of one
+    /// being made, or, for a new branch, one the host's repository `repo` has.
+    fn branch_free(&self, asked: &Asked, repo: &koyo_git::Repo, branch: &str) -> Result<(), Failure> {
+        let heads = self.containers_of(&asked.project, &asked.key);
+        let taken = (heads.iter()).any(|worktree| worktree.head == Head::Branch(branch.to_owned()));
+        if taken {
+            let host = &self.host.name;
+            return Err(Failure::new(
+                Code::Refused,
+                format!("{host} has {branch} in another worktree."),
+            ));
+        }
+        let new = matches!(asked.start, Start::NewBranch { .. });
+        let local = Ref::Local(branch.to_owned());
+        if new && repo.tip(&local).map_err(wire::git)?.is_some() {
+            return Err(Failure::new(
+                Code::Git,
+                format!("A branch named “{branch}” already exists."),
+            ));
+        }
+        Ok(())
+    }
+
+    /// A name for a container of a worktree called `slug` of the project at `project`, known by
+    /// `key`, that no container on the server and no making has.
+    fn container_name(&self, project: &Path, key: &Key, slug: &str) -> Result<String, Failure> {
+        let instances = self.cloud.client(WORKTREES).instances().map_err(|error| {
+            Failure::new(Code::Internal, format!("Couldn't list the containers: {error}"))
+        })?;
+        let mut taken: HashSet<String> =
+            (instances.into_iter()).map(|instance| instance.name).collect();
+        taken.extend(self.store.lock().makings().iter().map(|making| making.name.clone()));
+        let project = wire::name(project, key);
+        name::name(&project, slug, &|name| taken.contains(name)).ok_or_else(|| {
+            Failure::new(Code::Internal, format!("Every name like “{project}-{slug}” is taken."))
+        })
+    }
+
+    /// Takes the making of the worktree `worktree` of `project` from the step that failed.
+    pub(crate) fn try_container_again(
+        self: &Arc<Self>,
+        project: &Path,
+        worktree: &WorktreeId,
+    ) -> Result<(), Failure> {
+        self.listed(project)?;
+        let mut store = self.store.lock();
+        let making = (store.makings().iter())
+            .find(|making| making.worktree == *worktree && making.project == project)
+            .cloned()
+            .ok_or_else(|| {
+                Failure::new(Code::NotFound, format!("No container of {worktree} is being made."))
+            })?;
+        if making.failed.is_none() || self.cloud.makings.running.lock().contains(worktree) {
+            return Err(Failure::new(Code::Refused, "Its container is being made."));
+        }
+        store
+            .keep_making(Making {
+                failed: None,
+                ..making
+            })
+            .map_err(|error| stored(&error))?;
+        drop(store);
+        self.carry_out(worktree)?;
+        self.follows.changed(project);
+        Ok(())
+    }
+
+    /// **Restart Container** of a worktree of `project`: refused, as this server's Koyo doesn't
+    /// restart a container yet.
+    pub(crate) fn restart_container(&self, project: &Path) -> Result<(), Failure> {
+        self.listed(project)?;
+        Err(Failure::new(
+            Code::Refused,
+            format!("Koyo on {} can't restart containers yet.", self.host.name),
+        ))
+    }
+
+    /// Says each making the store kept from before the service started, which nothing carries
+    /// out now, failed at its step: the restart cut it short.
+    pub(crate) fn cut_short(&self) -> std::io::Result<()> {
+        let mut store = self.store.lock();
+        let cut: Vec<Making> = (store.makings().iter())
+            .filter(|making| making.failed.is_none())
+            .cloned()
+            .collect();
+        for making in cut {
+            let detail = format!("Koyo on {} restarted while making it.", self.host.name);
+            store.keep_making(Making {
+                failed: Some(detail),
+                ..making
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Carries out the making of `worktree` on a thread of its own, from its step.
+    fn carry_out(self: &Arc<Self>, worktree: &WorktreeId) -> Result<(), Failure> {
+        self.cloud.makings.running.lock().insert(worktree.clone());
+        let service = Arc::clone(self);
+        let id = worktree.clone();
+        let started = std::thread::Builder::new()
+            .name("workspace-making".into())
+            .spawn(move || make::run(&service, &id));
+        started.map(drop).map_err(|error| {
+            self.cloud.makings.running.lock().remove(worktree);
+            Failure::new(Code::Internal, format!("Couldn't make the container: {error}"))
+        })
+    }
+
+    /// The worktree `making` makes, as it's listed while it's made.
+    pub(crate) fn making_listed(&self, making: &Making) -> Worktree {
+        let step = making.stage.said();
+        let container = match &making.failed {
+            Some(detail) => ContainerState::Failed {
+                step,
+                detail: detail.clone(),
+            },
+            None => ContainerState::Working { step },
+        };
+        Worktree {
+            id: making.worktree.clone(),
+            path: Path::new(&self.cloud.layout.work).join(&making.name),
+            head: Head::Branch(making.branch.clone()),
+            main: false,
+            moves: 0,
+            moving: None,
+            container: Some(container),
+        }
+    }
+}

@@ -3,11 +3,13 @@
 
 use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::moves::Chat;
-use koyo_gateway_wire::DeviceId;
+use koyo_gateway_wire::{DeviceId, System};
 use serde_json::json;
 
 use super::{DEVICE, call, round_trip};
-use crate::model::{CreatedIn, Head, Key, Project, Ref, Sending, Start, Worktree, WorktreeId};
+use crate::model::{
+    CreatedIn, Head, Identity, Key, Project, Ref, Sending, Start, Worktree, WorktreeId,
+};
 use crate::moves::{
     Arriving, Asked, Checked, Coming, Copies, Destination, FetchId, Going, MoveId, MoveState,
     Moving, OfferedFile, Operation, Reason, Reception, Sent,
@@ -174,7 +176,7 @@ fn a_move_s_destination_says_where_it_arrived_in_these_frames() {
     round_trip(
         &Reception::Arrived {
             folder: "/work/app/fix".into(),
-            system: "Linux".into(),
+            system: System::Linux,
         },
         &json!({"kind": "arrived", "folder": "/work/app/fix", "system": "Linux"}),
     );
@@ -207,12 +209,13 @@ fn a_worktree_whose_base_another_host_reads_is_made_in_these_frames() {
                 name: "fix".into(),
                 start,
                 from,
+                files: vec![".env".into()],
             },
         ),
         &json!({"type": "call", "id": 17, "op": "worktrees.createFrom",
             "key": {"kind": "remote", "remote": "github.com/owner/app"}, "name": "fix",
             "start": {"kind": "newBranch", "base": {"kind": "remote", "remote": "origin",
-                "branch": "main"}, "prefix": null}, "from": DEVICE}),
+                "branch": "main"}, "prefix": null}, "from": DEVICE, "files": [".env"]}),
     );
     round_trip(
         &call(
@@ -221,18 +224,24 @@ fn a_worktree_whose_base_another_host_reads_is_made_in_these_frames() {
                 key: key.clone(),
                 to: from,
                 fetch: FetchId("f1".into()),
+                files: vec![".env".into(), "web/.env.local".into()],
             },
         ),
         &json!({"type": "call", "id": 18, "op": "projects.send",
             "key": {"kind": "remote", "remote": "github.com/owner/app"}, "to": DEVICE,
-            "fetch": "f1"}),
+            "fetch": "f1", "files": [".env", "web/.env.local"]}),
     );
     round_trip(
         &Sending {
             name: "app".into(),
             origin: Some("git@github.com:owner/app.git".into()),
+            identity: Some(Identity {
+                name: "Ada".into(),
+                email: "ada@example.com".into(),
+            }),
         },
-        &json!({"name": "app", "origin": "git@github.com:owner/app.git"}),
+        &json!({"name": "app", "origin": "git@github.com:owner/app.git",
+            "identity": {"name": "Ada", "email": "ada@example.com"}}),
     );
     round_trip(
         &CreatedIn {
@@ -248,12 +257,13 @@ fn a_worktree_whose_base_another_host_reads_is_made_in_these_frames() {
                 main: false,
                 moves: 0,
                 moving: None,
+                container: None,
             },
         },
         &json!({"project": {"path": "/data/workspace/repositories/app.git",
             "key": {"kind": "remote", "remote": "github.com/owner/app"}, "name": "app"},
             "worktree": {"id": "3333", "path": "/work/app/fix", "head": {"branch": "fix"},
-                "main": false, "moves": 0, "moving": null}}),
+                "main": false, "moves": 0, "moving": null, "container": null}}),
     );
 }
 

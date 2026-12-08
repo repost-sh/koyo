@@ -151,7 +151,7 @@ pub(crate) fn create_on(
     };
     let creating = blocking::spawn(cx.background_executor(), move |_| {
         let start = wire::start(request.start);
-        let created = client.create_worktree_from(&key, &request.name, start, from)?;
+        let created = client.create_worktree_from(&key, &request.name, start, from, Vec::new())?;
         let number = WorktreeRead::number();
         let followed = client.follow(&created.project.path);
         Ok::<_, ClientError>((created, WorktreeRead::of(number, followed)))

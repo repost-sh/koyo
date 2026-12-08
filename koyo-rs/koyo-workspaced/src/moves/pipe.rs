@@ -145,16 +145,26 @@ fn pour(from: impl Read, to: &UnixStream) {
 }
 
 /// Opens the connection of the fetch `id` to the service on `to`, and serves the fetch from
-/// `repo` on it once the fetch there joins, on a thread of its own.
-pub fn serve_pack(service: &Service, to: DeviceId, repo: Repo, id: &FetchId) -> io::Result<()> {
+/// `repo` on it once the fetch there joins, on a thread of its own, which then does `served` to
+/// `repo`, however the fetch ended.
+pub fn serve_pack(
+    service: &Service,
+    to: DeviceId,
+    repo: Repo,
+    id: &FetchId,
+    served: impl FnOnce(&Repo) + Send + 'static,
+) -> io::Result<()> {
     let stream = reach::open(&service.gateway, to).map_err(io::Error::other)?;
     let hello = Hello::new(service.release.clone());
     let id = id.clone();
     std::thread::Builder::new()
         .name(format!("pack-{id}"))
-        .spawn(move || match serve(stream, &hello, &repo, &id) {
-            Ok(()) => log::info!("the fetch {id} was served"),
-            Err(error) => log::warn!("the fetch {id} wasn't served: {error}"),
+        .spawn(move || {
+            match serve(stream, &hello, &repo, &id) {
+                Ok(()) => log::info!("the fetch {id} was served"),
+                Err(error) => log::warn!("the fetch {id} wasn't served: {error}"),
+            }
+            served(&repo);
         })
         .map(drop)
 }

@@ -1,6 +1,6 @@
 //! What the service is told on its command line, and the command that runs it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use koyo_gateway_control::GatewayDir;
 use koyo_workspace_control::WorkspaceDir;
@@ -17,6 +17,15 @@ pub const USAGE: &str = "usage: koyo-workspaced --terminals <socket> --agents <s
 pub struct Own {
     pub program: PathBuf,
     pub words: Vec<String>,
+}
+
+impl Own {
+    /// The folder Koyo is installed in: the one the program's own folder is in, as a Linux
+    /// install's program is `<root>/current/koyo`, which a worktree's container is given
+    /// read-only (`docs/cloud.md` 3.3).
+    pub fn install(&self) -> Option<&Path> {
+        self.program.parent()?.parent()
+    }
 }
 
 #[derive(Clone, Debug)]

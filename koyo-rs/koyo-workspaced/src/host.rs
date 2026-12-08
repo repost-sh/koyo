@@ -7,10 +7,13 @@ use std::path::{Path, PathBuf};
 use koyo_daemon::service::{self, System};
 use koyo_workspace_control::{Cloud, Facts, WorkspaceDir};
 
-/// The host's home, shell and data folder, and whether its daemons wait for a login after a
-/// restart.
+/// The host's name, home, shell and data folder, and whether its daemons wait for a login after
+/// a restart.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Host {
+    /// The machine's name, which its gateway names its device in the pool by, and which the
+    /// service's sentences name it by.
+    pub name: String,
     pub home: PathBuf,
     pub shell: PathBuf,
     pub data_dir: PathBuf,
@@ -30,22 +33,14 @@ impl Host {
             .and_then(|manager| service::in_background(&dir.daemon(), &manager))
             .inspect_err(|error| log::warn!("can't tell how this host's jobs run: {error}"))
             .unwrap_or(false);
+        let name = rustix::system::uname().nodename().to_string_lossy().into_owned();
         Ok(Host {
+            name,
             home,
             shell,
             data_dir,
             waits_for_login,
         })
-    }
-
-    /// The host's system, as a moved chat's agent is told it (`docs/hosts.md` 5.1): `macOS` or
-    /// `Linux`, the two Koyo runs on.
-    pub fn system() -> &'static str {
-        match std::env::consts::OS {
-            "macos" => "macOS",
-            "linux" => "Linux",
-            other => other,
-        }
     }
 
     /// The folder new worktrees go in unless the host was told another: `~/koyo/workspaces`.
@@ -65,7 +60,7 @@ impl Host {
             worktrees_dir_chosen: worktrees_dir.is_some(),
             waits_for_login: self.waits_for_login,
             git: koyo_git::version(),
-            system: Host::system().to_owned(),
+            system: koyo_gateway_control::System::THIS,
             cloud,
         }
     }

@@ -65,7 +65,7 @@ fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
     );
 
     let differs = Standin::start("project-differs", |request| match request.method.as_str() {
-        "GET" => Reply::Tagged(json!({ "name": "koyo", "config": { "features.images": "false" } }), "p1"),
+        "GET" => Reply::Tagged(json!({ "name": "koyo", "config": { "features.images": "false" } }), "p1".to_owned()),
         _ => Reply::Sync(json!({})),
     }).unwrap();
     differs.client().ensure_project(&features).unwrap();
@@ -75,7 +75,7 @@ fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
     assert_eq!(patch.json(), json!({ "config": features }));
 
     let same = Standin::start("project-same", |_| {
-        Reply::Tagged(json!({ "name": "koyo", "config": { "features.images": "true", "features.networks": "false", "features.profiles": "true" } }), "p1")
+        Reply::Tagged(json!({ "name": "koyo", "config": { "features.images": "true", "features.networks": "false", "features.profiles": "true" } }), "p1".to_owned())
     }).unwrap();
     same.client().ensure_project(&features).unwrap();
     assert_eq!(changes(&same), [change("GET", "/1.0/projects/koyo", json!(null))]);
@@ -114,7 +114,7 @@ fn a_bridge_is_made_in_the_project_and_read_back() {
         _ => Reply::Tagged(json!({
             "name": "koyobr0", "type": "bridge", "managed": true, "status": "Created",
             "config": { "ipv4.nat": "true" }, "used_by": [], "locations": ["none"], "project": "default",
-        }), "n1"),
+        }), "n1".to_owned()),
     }).unwrap();
     let client = standin.client();
     let bridge = config(&[("ipv4.address", "auto"), ("ipv4.nat", "true")]);
@@ -158,7 +158,7 @@ fn a_profile_is_made_or_replaced() {
     );
 
     let found = Standin::start("profile-found", |request| match request.method.as_str() {
-        "GET" => Reply::Tagged(json!({ "name": "koyo", "config": {}, "devices": {} }), "f1"),
+        "GET" => Reply::Tagged(json!({ "name": "koyo", "config": {}, "devices": {} }), "f1".to_owned()),
         _ => Reply::Sync(json!(null)),
     }).unwrap();
     found.client().put_profile("koyo", &profile_config, &devices).unwrap();
@@ -168,36 +168,38 @@ fn a_profile_is_made_or_replaced() {
     assert_eq!(put.json(), json!({ "config": profile_config, "devices": devices }));
 
     let kept = json!({ "name": "koyo", "config": profile_config, "devices": devices });
-    let same = Standin::start("profile-same", move |_| Reply::Tagged(kept.clone(), "s1")).unwrap();
+    let same = Standin::start("profile-same", move |_| Reply::Tagged(kept.clone(), "s1".to_owned())).unwrap();
     same.client().put_profile("koyo", &profile_config, &devices).unwrap();
     assert_eq!(changes(&same), [change("GET", "/1.0/profiles/koyo?project=koyo", json!(null))]);
 }
 
 #[test]
-fn an_instance_is_made_from_an_image_or_a_snapshot_and_its_operation_waited_for() {
+fn an_instance_is_made_from_an_image_or_a_snapshot_in_another_project_and_its_operation_waited_for() {
     let standin = Standin::start("create", |_| succeeded()).unwrap();
     let client = standin.client();
     let instance_config = config(&[("user.koyo.worktree", "w1")]);
+    let reports = config(&[("type", "proxy"), ("listen", "unix:/var/lib/koyo/agents/host.sock"), ("bind", "container")]);
+    let devices = Devices::from([("koyo-reports".to_owned(), reports)]);
     let image = Source::Image {
         server: "https://images.linuxcontainers.org",
         protocol: "simplestreams",
         alias: "debian/13",
     };
-    let copy = Source::Snapshot { instance: "env-web-0a1b2c", snapshot: "ready" };
-    for (name, source) in [("base", image), ("web", copy)] {
-        let new = NewInstance { name, source, profiles: &["default", "koyo"], config: &instance_config };
+    let copy = Source::Snapshot { project: "koyo-environments", instance: "env-web-0a1b2c", snapshot: "ready" };
+    for (name, source, devices) in [("base", image, &Devices::new()), ("web", copy, &devices)] {
+        let new = NewInstance { name, source, profiles: &["default", "koyo"], config: &instance_config, devices };
         client.create_instance(&new).unwrap();
     }
-    let made = |name: &str, source| {
-        json!({ "name": name, "type": "container", "source": source, "profiles": ["default", "koyo"], "config": instance_config })
+    let made = |name: &str, source, devices: &Devices| {
+        json!({ "name": name, "type": "container", "source": source, "profiles": ["default", "koyo"], "config": instance_config, "devices": devices })
     };
     let image = json!({ "type": "image", "server": "https://images.linuxcontainers.org", "protocol": "simplestreams", "alias": "debian/13" });
-    let copy = json!({ "type": "copy", "source": "env-web-0a1b2c/ready" });
+    let copy = json!({ "type": "copy", "source": "env-web-0a1b2c/ready", "project": "koyo-environments" });
     assert_eq!(
         changes(&standin),
         [
-            change("POST", "/1.0/instances?project=koyo", made("base", image)),
-            change("POST", "/1.0/instances?project=koyo", made("web", copy)),
+            change("POST", "/1.0/instances?project=koyo", made("base", image, &Devices::new())),
+            change("POST", "/1.0/instances?project=koyo", made("web", copy, &devices)),
         ]
     );
     let waits: Vec<String> = standin.requests().into_iter().map(|request| request.target).filter(|target| target.contains("/wait")).collect();
@@ -214,9 +216,10 @@ fn a_failed_operation_says_incus_s_message() {
     }).unwrap();
     let new = NewInstance {
         name: "web",
-        source: Source::Snapshot { instance: "env", snapshot: "ready" },
+        source: Source::Snapshot { project: "koyo-environments", instance: "env", snapshot: "ready" },
         profiles: &["koyo"],
         config: &config(&[]),
+        devices: &Devices::new(),
     };
     let error = standin.client().create_instance(&new).unwrap_err();
     let expected = IncusError {
@@ -228,17 +231,23 @@ fn a_failed_operation_says_incus_s_message() {
 }
 
 #[test]
-fn instances_are_listed_with_their_state_and_configuration() {
+fn instances_are_listed_with_their_state_configuration_devices_and_last_start() {
     let standin = Standin::start("list", |_| {
         Reply::Sync(json!([
             {
                 "name": "web", "status": "Running", "type": "container", "profiles": ["koyo"],
                 "config": { "user.koyo.worktree": "w1" }, "expanded_config": { "limits.memory": "20GiB" },
+                "devices": { "koyo-reports": { "type": "proxy", "bind": "container" } },
+                "expanded_devices": { "root": { "type": "disk", "path": "/", "pool": "koyo" } },
+                "last_used_at": "2026-12-08T18:31:07.408132651Z",
                 "state": { "status": "Running", "pid": 4242, "network": {
                     "eth0": { "addresses": [{ "family": "inet", "address": "10.0.0.5", "netmask": "24", "scope": "global" }], "state": "up" },
                 } },
             },
-            { "name": "old", "status": "Stopped", "profiles": ["koyo"], "config": {}, "state": { "status": "Stopped", "network": null } },
+            {
+                "name": "old", "status": "Stopped", "profiles": ["koyo"], "config": {}, "devices": {},
+                "last_used_at": "0001-01-01T00:00:00Z", "state": { "status": "Stopped", "network": null },
+            },
         ]))
     }).unwrap();
     let instances = standin.client().instances().unwrap();
@@ -250,14 +259,18 @@ fn instances_are_listed_with_their_state_and_configuration() {
             name: "web".to_owned(),
             status: "Running".to_owned(),
             config: config(&[("user.koyo.worktree", "w1")]),
+            devices: Devices::from([("koyo-reports".to_owned(), config(&[("type", "proxy"), ("bind", "container")]))]),
             profiles: vec!["koyo".to_owned()],
+            last_used_at: "2026-12-08T18:31:07.408132651Z".to_owned(),
             state: Some(State { status: "Running".to_owned(), network: Some([("eth0".to_owned(), eth0)].into()) }),
         },
         Instance {
             name: "old".to_owned(),
             status: "Stopped".to_owned(),
             config: config(&[]),
+            devices: Devices::new(),
             profiles: vec!["koyo".to_owned()],
+            last_used_at: "0001-01-01T00:00:00Z".to_owned(),
             state: Some(State { status: "Stopped".to_owned(), network: None }),
         },
     ];
@@ -268,7 +281,7 @@ fn instances_are_listed_with_their_state_and_configuration() {
 #[test]
 fn an_instance_s_configuration_changes_only_as_it_was_read() {
     let standin = Standin::start("configure", |request| match request.method.as_str() {
-        "GET" => Reply::Tagged(json!({ "name": "web", "status": "Running", "config": {}, "profiles": [] }), "e1"),
+        "GET" => Reply::Tagged(json!({ "name": "web", "status": "Running", "config": {}, "profiles": [], "last_used_at": "0001-01-01T00:00:00Z" }), "e1".to_owned()),
         _ => Reply::Error(412, "Precondition Failed"),
     }).unwrap();
     let client = standin.client();

@@ -7,7 +7,8 @@
 //! on the control socket ends either with 128 and the signal; the control socket closing first
 //! kills it (137). [`Program::Missing`] exits 127 and [`Program::Unstartable`] never starts, as
 //! Incus reports them. [`Program::Real`] is a process of this machine's (`run`), which the
-//! control socket's signals, window sizes and closing reach.
+//! control socket's signals, window sizes and closing reach. Every exec of an instance that
+//! stops is killed (137), and one whose program hasn't started never starts.
 //!
 //! Each connection is read by one thread, and written by any through a writer of its own, which
 //! sends whole frames.
@@ -122,6 +123,8 @@ pub(super) struct Execs {
 
 pub(super) struct Session {
     id: String,
+    /// The project and instance it runs in, for an instance's exec.
+    instance: Option<(String, String)>,
     pub(super) interactive: bool,
     /// Its terminal's size, as the request asked: columns and rows.
     pub(super) size: (u16, u16),
@@ -129,14 +132,16 @@ pub(super) struct Session {
     /// Each websocket's secret, by its fd: "0", "1", "2", "control".
     secrets: BTreeMap<String, String>,
     conns: Mutex<HashMap<String, Arc<Conn>>>,
-    progress: Mutex<Progress>,
+    pub(super) progress: Mutex<Progress>,
     /// The process of a [`Program::Real`], once it has started.
     pub(super) real: OnceLock<Arc<Real>>,
 }
 
 #[derive(Default)]
-struct Progress {
+pub(super) struct Progress {
     status: Option<i32>,
+    /// Whether its instance stopped: a process that starts after is killed at once.
+    pub(super) killed: bool,
     /// Whether the client ended a terminal's input, which Incus waits for.
     input_ended: bool,
     completed: bool,
@@ -194,6 +199,7 @@ impl Execs {
         let id = started["id"].as_str().unwrap_or_default().to_owned();
         let session = Session {
             id: id.clone(),
+            instance: Exec::of(request).map(|exec| (exec.project, exec.instance)),
             interactive,
             size,
             program,
@@ -243,9 +249,33 @@ impl Execs {
             run(shared, &session);
         }
     }
+
+    /// Kills every exec of `project`'s instance `instance` that hasn't ended, as the instance
+    /// stops: a process, with `SIGKILL`; a program the stand-in plays, ending it as killed.
+    pub fn end(&self, shared: &Arc<Shared>, project: &str, instance: &str) {
+        let place = Some((project.to_owned(), instance.to_owned()));
+        let ending: Vec<Arc<Session>> = (self.sessions.lock().values())
+            .filter(|session| session.instance == place)
+            .cloned()
+            .collect();
+        for session in ending {
+            let real = {
+                let mut progress = session.progress.lock();
+                progress.killed = true;
+                session.real.get().cloned()
+            };
+            match real {
+                Some(real) => real.kill(libc::SIGKILL),
+                None => finish(shared, &session, 128 + libc::SIGKILL),
+            }
+        }
+    }
 }
 
 fn run(shared: &Arc<Shared>, session: &Arc<Session>) {
+    if session.progress.lock().status.is_some() {
+        return;
+    }
     match &session.program {
         Program::Missing => finish(shared, session, 127),
         Program::Unstartable => finish(shared, session, -1),

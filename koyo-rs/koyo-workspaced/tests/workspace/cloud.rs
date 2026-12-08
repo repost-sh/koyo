@@ -91,7 +91,7 @@ mod linux {
         let reason = Unready::NoIncus;
         assert_eq!(settled(&host).readiness, Readiness::NotReady { reason });
         let facts = host.client.facts().unwrap();
-        assert_eq!(facts.system, "Linux");
+        assert_eq!(facts.system, koyo_gateway_control::System::Linux);
 
         let (checking, checked) = crossbeam_channel::unbounded();
         let (release, released) = crossbeam_channel::unbounded::<()>();
@@ -110,7 +110,7 @@ mod linux {
             Program::exits(0)
         });
         model.add_pool("koyo", "btrfs", 280 * GB, GB);
-        let incus = Standin::at(&host.incus, model.route()).unwrap();
+        let incus = Standin::model_at(&host.incus, &model).unwrap();
 
         let notices = host.client.subscribe();
         let followed = host.client.follow_cloud().unwrap();

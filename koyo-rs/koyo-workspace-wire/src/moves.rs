@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use koyo_agent_wire::protocol::moves::Chat;
-use koyo_gateway_wire::DeviceId;
+use koyo_gateway_wire::{DeviceId, System};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Key, Terminal, WorktreeId};
@@ -247,7 +247,7 @@ pub enum Reception {
     Receiving,
     /// It's there, in this folder, on a host of this system, as `macOS` or `Linux`, kept from
     /// every listing until it turns over: where the chats that come with it are told it is.
-    Arrived { folder: PathBuf, system: String },
+    Arrived { folder: PathBuf, system: System },
     /// What there stopped it, found before anything there changed or undone since.
     Refused { reason: Reason },
     /// It failed there, as `detail` says, and what it did there is undone, or is once it's

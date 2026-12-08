@@ -68,6 +68,50 @@ impl Repo {
         self.make_worktree(new, Some(tip))
     }
 
+    /// Creates the worktree in the folder `path`, its start at `tip`, which this repository has
+    /// ([`Repo::take_base`]): a worktree in a container on a server, whose folder is its
+    /// container's (`docs/cloud.md` C11). A new branch is named after the worktree, with no
+    /// number, and an existing branch is made here at `tip`, tracking the remote branch it
+    /// names; git refuses either when this repository has it already.
+    pub fn create_worktree_in(&self, new: &NewWorktree, path: &Path, tip: &str) -> Result<Worktree> {
+        if new.slug().is_empty() {
+            return Err(GitError::refused("Give the worktree a name."));
+        }
+        let branch = new.branch();
+        if !self.valid_branch(&branch)? {
+            return Err(GitError::refused(format!(
+                "“{branch}” can't be a branch name."
+            )));
+        }
+        let add = self.git().args(["worktree", "add", "--quiet"]);
+        match &new.start {
+            Start::NewBranch { base, .. } => {
+                add.args(["--no-track", "-b", &branch, "--"])
+                    .arg(path)
+                    .arg(tip)
+                    .run()?;
+                (self.git())
+                    .args(["config", &base_key(&branch), &base.to_string()])
+                    .run()?;
+            }
+            Start::Existing(start) => {
+                add.args(["-b", &branch, "--"]).arg(path).arg(tip).run()?;
+                if let Ref::Remote {
+                    remote,
+                    branch: name,
+                } = start
+                {
+                    self.track(&branch, remote, name)?;
+                }
+            }
+        }
+        Ok(Worktree {
+            path: real_path(&self.place, path),
+            head: Head::Branch(branch),
+            is_main: false,
+        })
+    }
+
     /// Creates the worktree, from `tip` when its start was fetched from another host.
     fn make_worktree(&self, new: &NewWorktree, tip: Option<&str>) -> Result<Worktree> {
         let slug = new.slug();
@@ -164,7 +208,7 @@ impl Repo {
 
     /// Brings a remote branch up to date before it is checked out or branched from. Offline,
     /// the copy already fetched will do.
-    fn fetch_branch(&self, branch: &Ref) -> Result<()> {
+    pub(crate) fn fetch_branch(&self, branch: &Ref) -> Result<()> {
         let Ref::Remote {
             remote,
             branch: name,

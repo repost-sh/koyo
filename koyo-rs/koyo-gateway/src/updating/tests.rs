@@ -15,8 +15,8 @@ use koyo_gateway_control::update::{
     Ask, Asking, Daemon, Opening, Outcome, Proven, Refused, Request, Said, Step, Terminal,
 };
 use koyo_gateway_control::{
-    Challenge, Client, DeviceId, Entry, GatewayDir, KeyPair, Label, Side, Signer as _, Transcript,
-    WIRE, random,
+    Challenge, Client, DeviceId, Entry, GatewayDir, KeyPair, Label, Side, Signer as _, System,
+    Transcript, WIRE, random,
 };
 
 use super::{Report, Updater};
@@ -156,7 +156,7 @@ impl Drop for Host {
 /// A member's key and its word on itself: a phone's, listening nowhere.
 fn member() -> (KeyPair, Entry) {
     let key = KeyPair::from_seed(&random().unwrap()).unwrap();
-    let entry = Entry::signed(&key, "phone".parse().unwrap(), None, 1);
+    let entry = Entry::signed(&key, "phone".parse().unwrap(), None, System::Ios, 1);
     (key, entry)
 }
 

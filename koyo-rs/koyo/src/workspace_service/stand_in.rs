@@ -20,7 +20,7 @@ use koyo_workspace_control::{
     Head, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Readiness, Request, ServerFrame,
     Unready, Welcome, Worktree, WorkspaceDir, WorktreeId,
 };
-use koyo_gateway_control::{DeviceId, GatewayDir};
+use koyo_gateway_control::{DeviceId, GatewayDir, System};
 use serde_json::Value;
 
 use crate::hosts::{Hosts, Member};
@@ -124,6 +124,7 @@ pub(crate) fn checkout(path: &Path, head: Head, main: bool) -> Worktree {
         main,
         moves: 0,
         moving: None,
+        container: None,
     }
 }
 
@@ -190,7 +191,7 @@ pub(crate) fn keeping(
                 worktrees_dir_chosen: false,
                 waits_for_login: false,
                 git: Some("2.47.3".into()),
-                system: "Linux".into(),
+                system: System::Linux,
                 cloud: no_incus(),
             }),
             Request::FollowCloud => json(no_incus()),

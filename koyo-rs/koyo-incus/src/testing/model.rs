@@ -1,27 +1,40 @@
-//! A route that keeps what it's asked to make, as Incus keeps it: storage pools and networks,
-//! the server's own; projects, each with its profiles and instances, and instances' snapshots.
-//! It answers what it holds, refuses what Incus refuses (a name taken, a project or profile
-//! that isn't there, deleting a running instance, an exec in a stopped one), and runs each exec
-//! as the test's programs say. It starts as Incus does, with the project `default` and its
-//! profile `default`.
+//! Incus's objects, kept as Incus keeps them, for a stand-in to answer
+//! ([`Standin::model`](super::Standin::model)): storage pools and networks, the server's own;
+//! projects, each with its profiles and instances, and instances' snapshots. It answers what it
+//! holds, refuses what Incus refuses (a name taken, a project or profile that isn't there,
+//! deleting a running instance, an exec in a stopped one), and runs each exec as the test's
+//! programs say, or for real here ([`Model::here`]). It starts as Incus does, with the project
+//! `default` and its profile `default`. What it does to instances is `instances`'.
+
+mod instances;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::{Exec, Program, Reply, Request};
+use super::{Exec, Program, Reply, Request, Shared};
 use crate::{Config, Devices, Resources};
 
 type Programs = Box<dyn Fn(&Exec) -> Program + Send + Sync>;
 
-/// A stand-in Incus's objects, as a route answers them ([`Model::route`]).
+/// A stand-in Incus's objects, as a stand-in serving it answers them.
 pub struct Model {
     version: String,
     resources: Resources,
     objects: Mutex<Objects>,
-    programs: Programs,
+    runs: Runs,
+    /// The stand-ins serving it, whose execs in an instance end as it stops.
+    standins: Mutex<Vec<Weak<Shared>>>,
+}
+
+/// What its instances' execs run, and where their files are.
+enum Runs {
+    /// What the test's programs say; their files aren't kept.
+    Programs(Programs),
+    /// This machine's processes and files, exactly as asked for (`here`).
+    Here,
 }
 
 #[derive(Default)]
@@ -48,11 +61,25 @@ pub struct Container {
     /// "Running" or "Stopped".
     pub status: String,
     pub profiles: Vec<String>,
+    /// Its own configuration, its volatile keys among it.
     pub config: Config,
+    /// Its own devices, by name.
+    pub devices: Devices,
     /// What it was made from, as its request said.
     pub source: Value,
-    /// Its snapshots' names, in the order they were taken.
-    pub snapshots: Vec<String>,
+    /// When it last started, in RFC 3339: none until it has.
+    pub last_used_at: Option<String>,
+    /// Its snapshots, in the order they were taken.
+    pub snapshots: Vec<Snapshot>,
+}
+
+/// A snapshot the model holds: its instance's configuration and devices as they were when it was
+/// taken, which a copy of it takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub name: String,
+    pub config: Config,
+    pub devices: Devices,
 }
 
 fn succeeded() -> Reply {
@@ -71,12 +98,23 @@ fn not_found() -> Reply {
 
 impl Model {
     /// Incus `version` on a machine of `resources`, each of its execs running what `programs`
-    /// says.
+    /// says, its files API not kept.
     pub fn new(
         version: &str,
         resources: Resources,
         programs: impl Fn(&Exec) -> Program + Send + Sync + 'static,
     ) -> Arc<Model> {
+        Model::running(version, resources, Runs::Programs(Box::new(programs)))
+    }
+
+    /// Incus `version` on a machine of `resources`, whose every instance runs its execs for real
+    /// on this machine, and acts on this machine's files whether it runs or not, exactly as they
+    /// are asked for, as [`Standin::here`](super::Standin::here)'s do.
+    pub fn here(version: &str, resources: Resources) -> Arc<Model> {
+        Model::running(version, resources, Runs::Here)
+    }
+
+    fn running(version: &str, resources: Resources, runs: Runs) -> Arc<Model> {
         let mut objects = Objects::default();
         objects.projects.insert("default".to_owned(), Config::new());
         let default = ("default".to_owned(), "default".to_owned());
@@ -85,14 +123,21 @@ impl Model {
             version: version.to_owned(),
             resources,
             objects: Mutex::new(objects),
-            programs: Box::new(programs),
+            runs,
+            standins: Mutex::new(Vec::new()),
         })
     }
 
-    /// The route that answers as the model holds.
-    pub fn route(self: &Arc<Self>) -> impl Fn(&Request) -> Reply + Send + Sync + 'static {
-        let model = Arc::clone(self);
-        move |request| model.answer(request)
+    /// Gives it the stand-in `shared` that serves it, whose execs it ends.
+    pub(super) fn serve(&self, shared: &Arc<Shared>) {
+        self.standins.lock().push(Arc::downgrade(shared));
+    }
+
+    /// Ends the execs in `project`'s instance `name` that are running in its stand-ins.
+    fn end_execs(&self, project: &str, name: &str) {
+        for standin in self.standins.lock().iter().filter_map(Weak::upgrade) {
+            standin.execs.end(&standin, project, name);
+        }
     }
 
     /// Gives it the pool `name`, of `driver`, of `size` bytes, `used` of them used.
@@ -152,7 +197,8 @@ impl Model {
             .collect()
     }
 
-    fn answer(&self, request: &Request) -> Reply {
+    /// What it answers `request`.
+    pub(super) fn answer(&self, request: &Request) -> Reply {
         let path = request.path().to_owned();
         let segments: Vec<&str> = path.trim_start_matches("/1.0").split('/').skip(1).collect();
         let project = request.project();
@@ -223,7 +269,7 @@ impl Model {
                         "name": name, "type": "bridge", "managed": true, "status": "Created",
                         "config": config, "used_by": [], "project": "default",
                     }),
-                    "n1",
+                    "n1".to_owned(),
                 ),
                 None => Reply::Error(404, "Network not found"),
             },
@@ -249,7 +295,9 @@ impl Model {
                 Reply::Sync(Value::Null)
             }
             ("GET", [name]) => match objects.projects.get(*name) {
-                Some(config) => Reply::Tagged(json!({ "name": name, "config": config }), "p1"),
+                Some(config) => {
+                    Reply::Tagged(json!({ "name": name, "config": config }), "p1".to_owned())
+                }
                 None => Reply::Error(404, "Project not found"),
             },
             ("PATCH", [name]) => match objects.projects.get_mut(*name) {
@@ -286,7 +334,7 @@ impl Model {
                     json!({
                         "name": name, "config": config, "devices": devices, "project": project,
                     }),
-                    "f1",
+                    "f1".to_owned(),
                 ),
                 None => Reply::Error(404, "Profile not found"),
             },
@@ -300,109 +348,4 @@ impl Model {
             _ => not_found(),
         }
     }
-
-    fn instance(&self, method: &str, rest: &[&str], project: &str, request: &Request) -> Reply {
-        let mut objects = self.objects.lock();
-        if !objects.projects.contains_key(project) {
-            return Reply::Error(404, "Project not found");
-        }
-        let body = request.json();
-        let key = |name: &str| (project.to_owned(), name.to_owned());
-        match (method, rest) {
-            ("POST", []) => {
-                let name = body["name"].as_str().unwrap_or_default();
-                if objects.instances.contains_key(&key(name)) {
-                    return Reply::Error(409, "Instance already exists");
-                }
-                let profiles: Vec<String> =
-                    serde_json::from_value(body["profiles"].clone()).unwrap_or_default();
-                let missing = (profiles.iter())
-                    .any(|profile| !objects.profiles.contains_key(&key(profile)));
-                if missing {
-                    return Reply::Error(400, "Requested profile doesn't exist");
-                }
-                let instance = Container {
-                    status: "Stopped".to_owned(),
-                    profiles,
-                    config: serde_json::from_value(body["config"].clone()).unwrap_or_default(),
-                    source: body["source"].clone(),
-                    snapshots: Vec::new(),
-                };
-                objects.instances.insert(key(name), instance);
-                succeeded()
-            }
-            ("GET", []) => {
-                let listed: Vec<Value> = (objects.instances.iter())
-                    .filter(|((owner, _), _)| owner == project)
-                    .map(|((_, name), instance)| rendered(name, instance))
-                    .collect();
-                Reply::Sync(Value::Array(listed))
-            }
-            ("GET", [name]) => match objects.instances.get(&key(name)) {
-                Some(instance) => Reply::Tagged(rendered(name, instance), "i1"),
-                None => Reply::Error(404, "Instance not found"),
-            },
-            ("DELETE", [name]) => match objects.instances.get(&key(name)) {
-                Some(instance) if instance.status == "Running" => {
-                    Reply::Error(400, "Instance is running")
-                }
-                Some(_) => {
-                    objects.instances.remove(&key(name));
-                    succeeded()
-                }
-                None => Reply::Error(404, "Instance not found"),
-            },
-            ("PUT", [name, "state"]) => match objects.instances.get_mut(&key(name)) {
-                Some(instance) => {
-                    instance.status = match body["action"].as_str() {
-                        Some("start") => "Running".to_owned(),
-                        _ => "Stopped".to_owned(),
-                    };
-                    succeeded()
-                }
-                None => Reply::Error(404, "Instance not found"),
-            },
-            ("POST", [name, "snapshots"]) => match objects.instances.get_mut(&key(name)) {
-                Some(instance) => {
-                    let snapshot = body["name"].as_str().unwrap_or_default().to_owned();
-                    instance.snapshots.push(snapshot);
-                    succeeded()
-                }
-                None => Reply::Error(404, "Instance not found"),
-            },
-            ("GET", [name, "snapshots"]) => match objects.instances.get(&key(name)) {
-                Some(instance) => {
-                    let snapshots: Vec<Value> = (instance.snapshots.iter())
-                        .map(|snapshot| {
-                            json!({ "name": snapshot, "created_at": "2026-12-08T18:00:00Z" })
-                        })
-                        .collect();
-                    Reply::Sync(Value::Array(snapshots))
-                }
-                None => Reply::Error(404, "Instance not found"),
-            },
-            ("POST", [name, "exec"]) => {
-                let running = match objects.instances.get(&key(name)) {
-                    Some(instance) => instance.status == "Running",
-                    None => return Reply::Error(404, "Instance not found"),
-                };
-                drop(objects);
-                match Exec::of(request) {
-                    Some(exec) if running => Reply::Exec((self.programs)(&exec)),
-                    Some(_) => Reply::Error(400, "Instance is not running"),
-                    None => Reply::Error(400, "An exec that doesn't read"),
-                }
-            }
-            _ => not_found(),
-        }
-    }
-}
-
-/// `instance`, named `name`, as Incus renders it with its state.
-fn rendered(name: &str, instance: &Container) -> Value {
-    json!({
-        "name": name, "status": instance.status, "type": "container",
-        "profiles": instance.profiles, "config": instance.config,
-        "state": { "status": instance.status, "network": null },
-    })
 }

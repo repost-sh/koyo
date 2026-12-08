@@ -2,7 +2,8 @@
 //! Incus through it; built with the `testing` feature. It records every request, answers each
 //! as the test's route says, as Incus answers (its JSON envelope, operations waited for), and
 //! runs the execs a route starts, each a [`Program`] whose websockets carry what it does
-//! (`exec`). [`Model`] is a route that keeps what it's asked to make, as Incus keeps it;
+//! (`exec`). A [`Model`] keeps what it's asked to make, as Incus keeps it, and a stand-in serving
+//! it ([`Standin::model`]) answers as it holds, its execs ending as their instance stops;
 //! [`Standin::here`] answers with this machine's processes and files instead (`here`, `run`).
 
 mod exec;
@@ -26,7 +27,7 @@ use serde_json::{Value, json};
 use crate::Client;
 use exec::Execs;
 pub use exec::{Exec, Program};
-pub use model::{Container, Model};
+pub use model::{Container, Model, Snapshot};
 
 /// How long a test waits for the stand-in to see what it expects before failing.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -84,7 +85,7 @@ pub enum Reply {
     /// A sync answer in chunks, as Go sends a body it doesn't know the length of.
     Chunked(Value),
     /// A sync answer with the object's `ETag`.
-    Tagged(Value, &'static str),
+    Tagged(Value, String),
     /// An operation started, which ends as this rendering of it says.
     Operation(Value),
     Error(u16, &'static str),
@@ -132,6 +133,20 @@ impl Standin {
     /// folder of its own `start` makes for `name`, where a test keeps what its execs use.
     pub fn here(name: &str) -> io::Result<Standin> {
         Standin::start(name, here::answer)
+    }
+
+    /// A stand-in answering as `model` holds, in the folder of its own `start` makes for `name`.
+    pub fn model(name: &str, model: &Arc<Model>) -> io::Result<Standin> {
+        Standin::model_at(&scratch(name)?.join("incus.sock"), model)
+    }
+
+    /// A stand-in listening at `socket`, answering as `model` holds: an instance's execs it
+    /// runs end as the model stops the instance.
+    pub fn model_at(socket: &Path, model: &Arc<Model>) -> io::Result<Standin> {
+        let answering = Arc::clone(model);
+        let standin = Standin::at(socket, move |request| answering.answer(request))?;
+        model.serve(&standin.shared);
+        Ok(standin)
     }
 
     /// A stand-in listening at `socket`, answering as `route` says.

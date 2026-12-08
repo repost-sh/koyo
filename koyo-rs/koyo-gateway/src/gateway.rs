@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Sender;
 use koyo_gateway_control::{
     Behind, Code, DeviceId, Entry, Failure, KeyPair, Listening, Member, Pool, Records, Refusal,
-    Service, Signer as _, Snapshot, Status,
+    Service, Signer as _, Snapshot, Status, System,
 };
 use parking_lot::Mutex;
 
@@ -131,7 +131,7 @@ impl Gateway {
         let own = pool
             .entry(&key.device())
             .cloned()
-            .unwrap_or_else(|| Entry::renewed(&key, &config.name, None, None));
+            .unwrap_or_else(|| Entry::renewed(&key, &config.name, None, System::THIS, None));
         Arc::new(Gateway {
             config,
             port,
@@ -203,6 +203,7 @@ impl Gateway {
                 device: *device,
                 name: entry.name().to_string(),
                 address: entry.address(),
+                system: entry.system(),
                 connected: self.links.is_up(device),
                 this_device: *device == me,
                 behind: held.behind.get(device).cloned(),

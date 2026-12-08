@@ -1,7 +1,8 @@
 //! A project's worktrees across the pool's hosts besides a move (`docs/hosts.md` 6.4, 6.5;
-//! claims 2 and 11): New Worktree on a host other than the one its base is read on brings the
+//! claims 2 and 11): New Worktree on a Mac host other than the one its base is read on brings the
 //! base from there, over the pipe a move's commits come through, into its repository of the
-//! project or one made for it; a worktree's record lists the hosts that hold a parked copy, as
+//! project or one made for it (on a server, Linux, a new worktree is a container of its own,
+//! which `koyo-workspaced`'s tests make against a stand-in Incus); a worktree's record lists the hosts that hold a parked copy, as
 //! each move brings it; and a removed worktree's parked copies go, at once from a host that's up,
 //! from one that was offline when it's back, and from one whose service failed when it's told
 //! again. A worktree waiting to move or moving isn't removed.
@@ -11,25 +12,14 @@ use std::time::{Duration, Instant};
 
 use koyo_agent::protocol::model::Status;
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{
-    ClientError, Code, Copies, Failure, Head, MoveState, Ref, Start, WorktreeId,
-};
+use koyo_workspace_control::{ClientError, Code, Copies, Failure, MoveState, WorktreeId};
 
 use crate::fix::Fix;
 use crate::{
-    Host, REMOTE, WAIT, go, held_filter, joined, moved, origin, pair, settled, until, until_kept,
+    Host, WAIT, go, held_filter, joined, moved, origin, pair, settled, until, until_kept,
     when_read, worktree_in,
 };
 
-/// A new branch from `main`.
-fn from_main() -> Start {
-    Start::NewBranch {
-        base: Ref::Local {
-            branch: "main".into(),
-        },
-        prefix: None,
-    }
-}
 
 /// Waits until `holds`, looking again every little while.
 fn until_true(what: &str, holds: impl Fn() -> bool) {
@@ -96,43 +86,6 @@ fn removal_refused(host: &Host, project: &Path, id: &WorktreeId) -> Failure {
 }
 
 #[test]
-fn new_worktree_on_a_host_without_the_project_brings_its_base_from_one_that_has_it() {
-    let (a, b) = pair();
-    let app = a.clone_of(&origin(&a));
-    a.git(&app, &["commit", "-q", "--allow-empty", "-m", "on a alone"]);
-    let tip = a.git(&app, &["rev-parse", "main"]);
-    let key = a.client.projects().unwrap()[0].key.clone();
-
-    let made = (b.client)
-        .create_worktree_from(&key, "feature", from_main(), a.device())
-        .unwrap();
-    let repository = b.root.join("d/workspace/repositories/app.git");
-    assert_eq!((&made.project.path, &made.project.key), (&repository, &key));
-    let origin = b.git(&repository, &["remote", "get-url", "origin"]);
-    assert_eq!(origin.trim(), REMOTE);
-    assert_eq!(made.worktree.path, b.root.join("w/app/feature"));
-    assert_eq!(made.worktree.head, Head::Branch("feature".into()));
-    assert_eq!(b.git(&made.worktree.path, &["rev-parse", "HEAD"]), tip);
-    let projects = b.client.projects().unwrap();
-    assert_eq!(projects.len(), 1);
-    let listed = b.client.worktrees(&repository).unwrap().worktrees;
-    assert!(
-        listed
-            .iter()
-            .any(|worktree| worktree.id == made.worktree.id)
-    );
-
-    let again = (b.client)
-        .create_worktree_from(&key, "second", from_main(), a.device())
-        .unwrap();
-    assert_eq!(
-        again.project.path, repository,
-        "made where the project is now"
-    );
-    assert_eq!(b.git(&again.worktree.path, &["rev-parse", "HEAD"]), tip);
-}
-
-#[test]
 fn removing_a_worktree_removes_its_parked_copy_on_a_host_that_is_up() {
     let (a, b) = pair();
     let seed = origin(&a);
@@ -180,51 +133,6 @@ fn removing_a_worktree_removes_the_parked_copy_of_a_host_offline_then_once_it_is
     assert!(!fix.path.exists(), "a's parked copy is gone");
     assert_eq!(a.koyo_refs(&app_a), "");
     assert_eq!(a.git(&app_a, &["branch", "--list", "fix"]), "");
-}
-
-#[test]
-fn new_worktree_on_a_host_with_the_project_brings_its_base_from_the_host_it_is_read_on() {
-    let (a, b) = pair();
-    let seed = origin(&a);
-    let (app_a, app_b) = (a.clone_of(&seed), b.clone_of(&seed));
-    a.git(
-        &app_a,
-        &["commit", "-q", "--allow-empty", "-m", "on a alone"],
-    );
-    let (tip, mine) = (
-        a.git(&app_a, &["rev-parse", "main"]),
-        b.git(&app_b, &["rev-parse", "main"]),
-    );
-    let key = a.client.projects().unwrap()[0].key.clone();
-
-    let made = (b.client)
-        .create_worktree_from(&key, "feature", from_main(), a.device())
-        .unwrap();
-    assert_eq!(
-        made.project.path, app_b,
-        "made in b's repository of the project"
-    );
-    assert_eq!(made.worktree.head, Head::Branch("feature".into()));
-    assert_eq!(
-        b.git(&made.worktree.path, &["rev-parse", "HEAD"]),
-        tip,
-        "from a's main"
-    );
-    assert_eq!(
-        b.git(&app_b, &["rev-parse", "main"]),
-        mine,
-        "b's main stays as it was"
-    );
-    assert_eq!(b.koyo_refs(&app_b), "", "and nothing of the fetch stays");
-
-    let local = (b.client)
-        .create_worktree_from(&key, "local", from_main(), b.device())
-        .unwrap();
-    assert_eq!(
-        b.git(&local.worktree.path, &["rev-parse", "HEAD"]),
-        mine,
-        "read on b"
-    );
 }
 
 #[test]
@@ -346,4 +254,104 @@ fn a_moving_worktree_is_not_removed() {
     assert_eq!(refused.code, Code::Moving);
     go(pipe);
     fix.finished(&a, &b);
+}
+
+/// New Worktree on a Mac host: a server makes a container of its own.
+#[cfg(not(target_os = "linux"))]
+mod from_elsewhere {
+    use koyo_workspace_control::{Head, Ref, Start};
+
+    use crate::{REMOTE, origin, pair};
+
+    /// A new branch from `main`.
+    fn from_main() -> Start {
+        Start::NewBranch {
+            base: Ref::Local {
+                branch: "main".into(),
+            },
+            prefix: None,
+        }
+    }
+
+    #[test]
+    fn new_worktree_on_a_host_without_the_project_brings_its_base_from_one_that_has_it() {
+        let (a, b) = pair();
+        let app = a.clone_of(&origin(&a));
+        a.git(&app, &["commit", "-q", "--allow-empty", "-m", "on a alone"]);
+        let tip = a.git(&app, &["rev-parse", "main"]);
+        let key = a.client.projects().unwrap()[0].key.clone();
+
+        let made = (b.client)
+            .create_worktree_from(&key, "feature", from_main(), a.device(), Vec::new())
+            .unwrap();
+        let repository = b.root.join("d/workspace/repositories/app.git");
+        assert_eq!((&made.project.path, &made.project.key), (&repository, &key));
+        let origin = b.git(&repository, &["remote", "get-url", "origin"]);
+        assert_eq!(origin.trim(), REMOTE);
+        assert_eq!(made.worktree.path, b.root.join("w/app/feature"));
+        assert_eq!(made.worktree.head, Head::Branch("feature".into()));
+        assert_eq!(b.git(&made.worktree.path, &["rev-parse", "HEAD"]), tip);
+        let projects = b.client.projects().unwrap();
+        assert_eq!(projects.len(), 1);
+        let listed = b.client.worktrees(&repository).unwrap().worktrees;
+        assert!(
+            listed
+                .iter()
+                .any(|worktree| worktree.id == made.worktree.id)
+        );
+
+        let again = (b.client)
+            .create_worktree_from(&key, "second", from_main(), a.device(), Vec::new())
+            .unwrap();
+        assert_eq!(
+            again.project.path, repository,
+            "made where the project is now"
+        );
+        assert_eq!(b.git(&again.worktree.path, &["rev-parse", "HEAD"]), tip);
+    }
+
+    #[test]
+    fn new_worktree_on_a_host_with_the_project_brings_its_base_from_the_host_it_is_read_on() {
+        let (a, b) = pair();
+        let seed = origin(&a);
+        let (app_a, app_b) = (a.clone_of(&seed), b.clone_of(&seed));
+        a.git(
+            &app_a,
+            &["commit", "-q", "--allow-empty", "-m", "on a alone"],
+        );
+        let (tip, mine) = (
+            a.git(&app_a, &["rev-parse", "main"]),
+            b.git(&app_b, &["rev-parse", "main"]),
+        );
+        let key = a.client.projects().unwrap()[0].key.clone();
+
+        let made = (b.client)
+            .create_worktree_from(&key, "feature", from_main(), a.device(), Vec::new())
+            .unwrap();
+        assert_eq!(
+            made.project.path, app_b,
+            "made in b's repository of the project"
+        );
+        assert_eq!(made.worktree.head, Head::Branch("feature".into()));
+        assert_eq!(
+            b.git(&made.worktree.path, &["rev-parse", "HEAD"]),
+            tip,
+            "from a's main"
+        );
+        assert_eq!(
+            b.git(&app_b, &["rev-parse", "main"]),
+            mine,
+            "b's main stays as it was"
+        );
+        assert_eq!(b.koyo_refs(&app_b), "", "and nothing of the fetch stays");
+
+        let local = (b.client)
+            .create_worktree_from(&key, "local", from_main(), b.device(), Vec::new())
+            .unwrap();
+        assert_eq!(
+            b.git(&local.worktree.path, &["rev-parse", "HEAD"]),
+            mine,
+            "read on b"
+        );
+    }
 }

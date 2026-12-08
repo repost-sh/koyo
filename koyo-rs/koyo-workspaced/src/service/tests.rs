@@ -10,13 +10,13 @@ use std::process::Command;
 use koyo_gateway_control::GatewayDir;
 use koyo_incus::testing::Standin;
 use koyo_place::Layout;
-use koyo_workspace_control::{Head, WorkspaceDir};
+use koyo_workspace_control::{FetchId, Head, Key, Ref, Start, WorkspaceDir, WorktreeId};
 
 use super::{Reach, Service};
 use crate::agents::Agents;
 use crate::config::Own;
 use crate::host::Host;
-use crate::store::Store;
+use crate::store::{Making, Stage, Store};
 use crate::terminals::Terminals;
 
 /// Runs git in `dir` for the test's own setup, as the test's user.
@@ -59,6 +59,7 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     let dir = WorkspaceDir::at(root.join("workspace"));
     std::fs::create_dir(dir.root()).unwrap();
     let host = Host {
+        name: "vmi3823688".to_owned(),
         home: root.clone(),
         shell: PathBuf::from("/bin/sh"),
         data_dir: root.clone(),
@@ -118,4 +119,69 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     for exec in execs {
         assert_eq!((exec.instance.as_str(), exec.user, exec.group), ("web", 1000, 1000));
     }
+}
+
+#[test]
+fn a_making_the_service_s_restart_cut_short_is_said_to_have_failed_at_its_step() {
+    let root = Path::new(env!("KOYO_TARGET_DIR"))
+        .join("ws-cut-short")
+        .join(std::process::id().to_string());
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = WorkspaceDir::at(root.join("workspace"));
+    std::fs::create_dir_all(dir.root()).unwrap();
+    let making = Making {
+        worktree: WorktreeId("w1".into()),
+        project: root.join("monorepo.git"),
+        key: Key::Minted { id: "k1".into() },
+        name: "monorepo-fix".into(),
+        called: "fix".into(),
+        start: Start::NewBranch {
+            base: Ref::Local {
+                branch: "main".into(),
+            },
+            prefix: None,
+        },
+        branch: "fix".into(),
+        fetch: FetchId("f1".into()),
+        tip: "1111".into(),
+        files: false,
+        identity: None,
+        environment: Some("monorepo-4b825dc642cb-000000000000".into()),
+        stage: Stage::Install,
+        failed: None,
+    };
+    let failed = Making {
+        worktree: WorktreeId("w2".into()),
+        failed: Some("install exited with 1".into()),
+        ..making.clone()
+    };
+    let mut store = Store::load(&dir).unwrap();
+    store.keep_making(making.clone()).unwrap();
+    store.keep_making(failed.clone()).unwrap();
+    let host = Host {
+        name: "vmi3823688".to_owned(),
+        home: root.clone(),
+        shell: PathBuf::from("/bin/sh"),
+        data_dir: root.clone(),
+        waits_for_login: false,
+    };
+    let reach = Reach {
+        terminals: Terminals::new(root.join("t.sock"), "1.0.0".into()),
+        agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
+        gateway: GatewayDir::at(root.join("gateway")),
+        incus: root.join("incus.sock"),
+        layout: Layout::server(),
+        own: Own {
+            program: root.join("koyo-workspaced"),
+            words: Vec::new(),
+        },
+    };
+    let service = Service::new("1.0.0".into(), host, Store::load(&dir).unwrap(), reach).unwrap();
+    let kept = service.store.lock().makings().to_vec();
+    let _ = std::fs::remove_dir_all(&root);
+    let cut = Making {
+        failed: Some("Koyo on vmi3823688 restarted while making it.".into()),
+        ..making
+    };
+    assert_eq!(kept, [failed, cut]);
 }

@@ -24,6 +24,7 @@ pub fn member(key: u8, name: &str, connected: bool, behind: Option<Behind>) -> M
         device: DeviceId::from_bytes(bytes),
         name: name.to_owned(),
         address: (key != 2).then(address),
+        system: None,
         connected,
         this_device: key == 0,
         behind,

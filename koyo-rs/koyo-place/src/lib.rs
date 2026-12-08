@@ -93,6 +93,14 @@ impl Layout {
             records: "/tmp".to_owned(),
         }
     }
+
+    /// The container's own repository, of which each checkout in the work folder is a worktree:
+    /// `repository.git` beside the work folder, `/var/lib/koyo/repository.git` in a server's
+    /// (3.2).
+    pub fn repository(&self) -> String {
+        let repository = Path::new(&self.work).with_file_name("repository.git");
+        repository.to_string_lossy().into_owned()
+    }
 }
 
 impl Places {

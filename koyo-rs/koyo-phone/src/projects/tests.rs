@@ -21,6 +21,7 @@ fn worktree(id: &str, path: &str, branch: &str, moves: u32) -> workspace::Worktr
         main: branch == "main",
         moves,
         moving: None,
+        container: None,
     }
 }
 

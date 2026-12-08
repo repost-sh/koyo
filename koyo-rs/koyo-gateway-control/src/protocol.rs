@@ -17,14 +17,14 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use koyo_gateway_wire::records::{Bytes, Key, Kind, PAGE, Record};
-use koyo_gateway_wire::{Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256};
+use koyo_gateway_wire::{Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256, System};
 use koyo_gateway_wire::update;
 use serde::{Deserialize, Serialize};
 
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 14;
+pub const DAEMON_VERSION: u32 = 15;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +237,10 @@ pub struct Member {
     pub name: String,
     /// Where its gateway listens, as it last said; `None` for a phone.
     pub address: Option<SocketAddr>,
+    /// The system it runs, as it said it, which the pool keeps while it's away; `None` while
+    /// the pool has only an entry it signed before devices said their system, until it next
+    /// starts and says it.
+    pub system: Option<System>,
     /// Whether this gateway's control connection to it is up.
     pub connected: bool,
     /// Whether it is this gateway's own device.

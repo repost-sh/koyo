@@ -2,9 +2,11 @@
 //! worded with the worktree's branch and the names of the hosts it moves between; and why a
 //! worktree that's moving can't be removed (6.5). The wire carries the reason alone; each client
 //! words it here, naming each host as it calls it: the window this Mac as "this Mac". A host's
-//! readiness for Cloud is worded here too (`cloud`, `docs/cloud.md` 6.6).
+//! readiness for Cloud is worded here too (`cloud`, `docs/cloud.md` 6.6), and how a worktree's
+//! container stands on its row (`container`, 6.1).
 
 mod cloud;
+mod container;
 
 use koyo_gateway_wire::DeviceId;
 

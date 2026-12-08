@@ -147,6 +147,7 @@ fn answers_reach_their_callers_and_events_their_subscribers_until_the_service_ha
             main: true,
             moves: 0,
             moving: None,
+            container: None,
         }],
         user: None,
     };
