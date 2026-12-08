@@ -2,7 +2,10 @@
 # Builds and installs Koyo Dev.app into /Applications/Koyo Dev.app, completely separated from
 # an official channel /Applications/Koyo.app install:
 #
-#   script/install-dev [--open]
+#   script/install-dev [--open] [--host-artifacts https://<host>/<path>]
+#
+# --host-artifacts is script/bundle's: the folder the Linux artifacts are published in, which
+# Koyo Dev enrols and updates a Linux host from. Without it Koyo Dev adds no Linux host.
 #
 # Separation from /Applications/Koyo.app:
 # - Own app name and bundle id (`Koyo Dev`, `codes.koyo.desktop.dev`), signed with Koyo Local
@@ -20,9 +23,11 @@ set -eu
 cd "$(dirname "$0")/.."
 
 open_app=no
+artifacts_at=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --open) open_app=yes ;;
+    --host-artifacts) artifacts_at="$2"; shift ;;
     *) echo "script/install-dev: unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -36,7 +41,11 @@ STAGED="/Applications/$APP_NAME.app.new"
 DATA_DIR="${KOYO_DEV_DATA_DIR:-$HOME/Library/Application Support/$BUNDLE_ID}"
 LOG_DIR="${KOYO_DEV_LOG_DIR:-$HOME/Library/Logs/$APP_NAME}"
 
-script/bundle --dev
+if [ -n "$artifacts_at" ]; then
+  script/bundle --dev --host-artifacts "$artifacts_at"
+else
+  script/bundle --dev
+fi
 
 # If an earlier Koyo Dev.app is running, quit it cleanly before replacing the bundle; never touch
 # the official /Applications/Koyo.app.
