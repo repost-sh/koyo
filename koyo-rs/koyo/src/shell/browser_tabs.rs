@@ -374,7 +374,7 @@ mod tests {
         let tab = |cx: &mut TestAppContext| {
             cx.read(|cx| {
                 let pane = shell.read(cx).workspace.tab_shown().expect("the page's tab").first();
-                (Face::of(pane, cx).favicon.is_some(), pane.address().map(str::to_owned))
+                (Face::of(pane, None, cx).favicon.is_some(), pane.address().map(str::to_owned))
             })
         };
         assert_eq!(tab(cx), (false, Some("https://example.com/".into())));

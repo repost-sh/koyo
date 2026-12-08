@@ -19,7 +19,7 @@ use gpui_kit::{
 };
 
 use crate::chat::Sign;
-use crate::model::{BranchUnit, Front, Tab};
+use crate::model::{Front, Tab};
 use crate::pane::{CLOSE, ROW_BUTTON};
 use crate::shell::{
     Shell, new_page_button, new_tab_button, row_shape, selectable, tab_area, tab_close_button,
@@ -119,10 +119,11 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
         .project()
         .map_or(0, |project| project.active_branch);
     let branch = workspace.branch();
-    let tabs = branch.map(BranchUnit::tabs).unwrap_or_default();
+    let tabs = (branch.into_iter())
+        .flat_map(|unit| unit.tabs().iter().map(move |tab| (tab, &unit.host)));
     let shown = workspace.front().and_then(Front::checkout);
-    let rows = (tabs.iter().enumerate())
-        .map(|(tab_index, tab)| {
+    let rows = (tabs.enumerate())
+        .map(|(tab_index, (tab, host))| {
             let at = (project_index, branch_index, tab_index);
             let active = shown == Some(at);
             let row = Shell::tab_press(rail_tab(("rail-tab", tab_index), active, p), at, cx);
@@ -133,10 +134,10 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
             };
             let list = (Axis::Horizontal, &shell.tab_hand);
             let (sign, split_end) = signs(shell, tab, p, cx);
-            tab_row(row, (at, tab), list, split_end, p, cx, |row, face, cx| {
+            tab_row(row, (at, tab, host), list, split_end, p, cx, |row, face, cx| {
                 let close = ("rail-tab-close", tab_index);
                 let close = tab_close_button(close, at, (face.dirty, CLOSE), p, cx);
-                single_page(row, (face.icon(13.), face.label()), sign, close)
+                single_page(row, (face.icon(13.), face.label("rail-tab", p)), sign, close)
             })
         })
         .collect::<Vec<_>>();

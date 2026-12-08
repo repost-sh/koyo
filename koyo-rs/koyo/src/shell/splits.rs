@@ -74,7 +74,8 @@ pub fn drag_chip(faces: &[Face], grab: Point<Pixels>, p: Palette) -> Div {
     let split = faces.len() > 1;
     let faces = faces
         .iter()
-        .map(|face| (face.chip().max_w(px(200.)).px_1p5()).when(split, |chip| chip.bg(p.hover)));
+        .map(|face| face.chip("drag-chip", p).max_w(px(200.)).px_1p5())
+        .map(|chip| chip.when(split, |chip| chip.bg(p.hover)));
     div().pl(by.x).pt(by.y).child(
         div()
             .h(px(28.))

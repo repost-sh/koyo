@@ -152,7 +152,7 @@ fn row(
         let title = div()
             .id(("sidebar-unpinned-title", key))
             .flex()
-            .child(face.label());
+            .child(face.label("sidebar-unpinned", p));
         row.child(look.badge(face.icon(TAB_ICON)))
             .child(title_with_end(title, close, active, "sidebar-unpinned-row"))
     });

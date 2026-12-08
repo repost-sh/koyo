@@ -60,7 +60,7 @@ fn tab(
         .debug_selector(move || format!("rail-unpinned-{at}"));
     let list = (Axis::Horizontal, &shell.tab_hand);
     let tab = loose_row(tab, (at, page), list, p, cx, |tab, face| {
-        single_page(tab, (face.icon(13.), face.label()), None, close)
+        single_page(tab, (face.icon(13.), face.label("rail-unpinned", p)), None, close)
     });
     #[cfg(feature = "visual-check")]
     let tab = tab.on_prepaint(crate::visual::noting(format!("rail-unpinned-{at}")));

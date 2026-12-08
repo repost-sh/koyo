@@ -17,6 +17,7 @@ use super::splits::{Dragged, DraggedPane};
 use super::tab_face::{Face, split_chips};
 use crate::model::Tab;
 use crate::pane::ROW_BUTTON;
+use crate::place::HostId;
 use crate::theme::Palette;
 
 /// How much of the tab in hand shows while it's over a tab it would join.
@@ -40,20 +41,20 @@ pub fn tab_list(
     Reorder::new(list, tabs, hand.clone(), gap, p.accent, Rc::new(on_drop))
 }
 
-/// The tab `tab` at `at`, as `(project, branch, tab)`, in its list along `axis`, keyed by
-/// what it keeps as it moves: `row` showing a split's panes as chips and `split_end` after them,
-/// and a single pane as `single` has it. Dragged, it's taken up by the list, and what's dropped on it from a
-/// split goes where it is.
+/// The tab `tab` at `at`, as `(project, branch, tab)`, of a worktree on `host`, in its list along
+/// `axis`, keyed by what it keeps as it moves: `row` showing a split's panes as chips and
+/// `split_end` after them, and a single pane as `single` has it. Dragged, it's taken up by the
+/// list, and what's dropped on it from a split goes where it is.
 pub fn tab_row(
     row: Stateful<Div>,
-    (at, tab): ((usize, usize, usize), &Tab),
+    (at, tab, host): ((usize, usize, usize), &Tab, &HostId),
     (axis, hand): (Axis, &Rc<TabHand>),
     split_end: Option<Div>,
     p: Palette,
     cx: &mut Context<Shell>,
     single: impl FnOnce(Stateful<Div>, &Face, &mut Context<Shell>) -> Stateful<Div>,
 ) -> (u64, AnyElement) {
-    let faces = Face::all(tab, cx);
+    let faces = Face::all(tab, Some(host), cx);
     let row = match (tab, faces.first()) {
         (Tab::Single(_), Some(face)) => single(row, face, cx),
         _ => row

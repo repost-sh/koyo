@@ -14,13 +14,15 @@ use koyo_gateway_control::{DeviceId, Service};
 use koyo_workspace_control::Listing;
 
 use super::drag;
-use super::super::projects::{Checkout, GAP};
+use super::super::projects::Checkout;
+use crate::shell::elements::QUIET_GAP;
 use crate::hosts::{self, Heard, Host, Hosts, Member};
+use crate::model::{Pane, PaneKind, Tab};
 use crate::place::{HostId, Key, Seat};
 use crate::projects::{AddProject, WorktreeRead};
-use crate::settings;
+use crate::settings::{self, SetTabs, Tabs};
 use crate::shell::Shell;
-use crate::test_support::{draw, drawn, repo, scratch, shell_with};
+use crate::test_support::{act, draw, drawn, repo, scratch, shell_with};
 use crate::workspace_service::stand_in::{main_checkout, serve_here, served_member, until};
 
 /// What `task` ends with, run as what it waits on comes from threads of its own.
@@ -151,7 +153,7 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
         drawn(window, selector, cx).unwrap_or_else(|| panic!("{selector} is drawn"))
     };
     let measured = cx.update_window(window, |_, window, cx| {
-        (Checkout::measured(window, cx), GAP.to_pixels(window.rem_size()))
+        (Checkout::measured(window, cx), QUIET_GAP.to_pixels(window.rem_size()))
     });
     let (word, gap) = measured.expect("the window");
     let ours = bounds("sidebar-branch-checkout-0-0", cx);
@@ -208,6 +210,54 @@ fn gives_its_room_up(
         assert_eq!(name.left() - title.right(), gap, "{name:?} after {title:?}, {checkout:?} gone");
     }
     shown
+}
+
+/// A tab of a worktree on another host says after its title what the worktree's row says of the
+/// host's link (`docs/hosts.md` 6.1): on the top rail and in its pane's header, and down the
+/// sidebar with the tabs there, while the host can't be reached, and nothing once it's back. A
+/// tab of this Mac's worktree says nothing of it.
+#[gpui_kit::test]
+fn a_worktrees_tabs_say_what_its_row_says_of_its_hosts_link(cx: &mut TestAppContext) {
+    let (window, shell, member, _) = main_on_both("Studio", cx);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let [ours, theirs] = [0, 1].map(|branch| {
+        shell.update(cx, |shell, _| {
+            let pane = Pane::new(PaneKind::Editor);
+            let id = pane.id;
+            shell.workspace.unit_mut(0, branch).expect("the checkout").push(Tab::Single(pane));
+            id
+        })
+    });
+    let says = |place: &str, id: u64, cx: &mut TestAppContext| {
+        drawn(window, format!("{place}-link-{id}"), cx).is_some()
+    };
+    let row_says = |cx: &mut TestAppContext| drawn(window, "sidebar-branch-link-0-1", cx).is_some();
+    let show = |branch: usize, cx: &mut TestAppContext| {
+        shell.update(cx, |shell, cx| {
+            shell.workspace.select_branch(0, branch);
+            cx.notify();
+        });
+    };
+    cx.update(|cx| hosts::heard(cx, &member, Service::Workspace, Heard::Failed));
+    show(0, cx);
+    assert!(!says("rail-tab", ours, cx), "nothing on this Mac's tab");
+    assert!(!says("pane-header", ours, cx), "nor in its pane's header");
+    show(1, cx);
+    assert!(row_says(cx), "the member's row says it");
+    assert!(says("rail-tab", theirs, cx), "and its tab on the rail");
+    assert!(says("pane-header", theirs, cx), "and its pane's header");
+    act(window, SetTabs(Tabs::Sidebar), cx);
+    assert!(says("sidebar-tab", theirs, cx), "and its tab down the sidebar");
+    assert!(!says("sidebar-tab", ours, cx), "nothing on this Mac's there");
+
+    for service in Service::ALL {
+        cx.update(|cx| hosts::heard(cx, &member, service, Heard::Up));
+    }
+    assert!(!row_says(cx), "back, its row says nothing");
+    assert!(!says("sidebar-tab", theirs, cx), "nor its tab down the sidebar");
+    assert!(!says("pane-header", theirs, cx), "nor its pane's header");
+    act(window, SetTabs(Tabs::TopRail), cx);
+    assert!(!says("rail-tab", theirs, cx), "nor its tab on the rail");
 }
 
 #[gpui_kit::test]

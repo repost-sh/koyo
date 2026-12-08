@@ -514,6 +514,11 @@ In the voice of the existing sidebar and sheets. Draft wording.
   name after its branch, quieter than the branch.
 - Where a host's section said it, the worktree's row says it: "Offline", "Reconnecting…".
   Its tabs stay, and say the same.
+- A tab says it after its title, in the row's words, size and muted colour, wherever its title
+  shows: on the top rail, down the sidebar, in a split's chips, in each of its panes' headers,
+  and under the pointer while dragged ("New chat  Offline"). Short of room, the words give
+  way before the title. Once the host is back they go. The tab switcher's cards say only the
+  title. `[proposed]`
 - A project with main checkouts on several hosts lists each, this Mac's first.
 - A project no host of the pool can be reached for stays in the list with its worktrees, as
   the window last knew them.

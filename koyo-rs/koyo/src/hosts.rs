@@ -2,7 +2,7 @@
 //! whose own daemons only the app starts, stops and replaces, and the pool's other members, whose
 //! daemons it only connects to, through what the gateway opens to them. Each is known by its
 //! `HostId`, with its name, its terminal client, and for a member how its link stands, which the
-//! rows of its worktrees say (`Hosts::on_row`). A leaf beside `place`:
+//! rows of its worktrees and their tabs say (`Hosts::on_row`). A leaf beside `place`:
 //! what it needs of the app is given to it, and the app watches it for what changes.
 //!
 //! A host's services join it the same way: this machine's own type of each in `Own`, and in
@@ -76,7 +76,7 @@ pub struct OnRow {
     /// The host's name: none on this machine, nor for a host the pool doesn't list.
     pub name: Option<SharedString>,
     /// How its link stands while it isn't online, which the row keeps as it keeps its mark at
-    /// its end, the name giving way first.
+    /// its end, the name giving way first. The worktree's tabs say it too, after their titles.
     pub link: Option<&'static str>,
 }
 

@@ -7,8 +7,8 @@ use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, AppContext as _, Context, Div, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled, div, px,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render, Rems, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled, div, px, rems,
 };
 
 use super::Shell;
@@ -243,6 +243,25 @@ pub fn project_error(error: SharedString, p: Palette) -> Div {
 
 pub fn ellipsized(text: impl IntoElement) -> Div {
     div().min_w_0().truncate().child(text)
+}
+
+/// The size of what a row or a tab says quietly after its title: a branch's "checkout", its
+/// host's name, and how its host's link stands (`docs/hosts.md` 6.1).
+pub(super) const QUIET: Rems = rems(0.75);
+/// The gap before each of those words, which goes with it as it gives way (`gap_before`).
+pub(super) const QUIET_GAP: Rems = rems(0.5);
+
+/// `word`, keeping its room on its line while what's beside it gives way, and ellipsized only when
+/// it alone is wider than the line.
+pub(super) fn kept(word: Div) -> Div {
+    word.flex_shrink_0().max_w_full()
+}
+
+/// `word` after the gap before it, which goes with it as it gives way.
+pub(super) fn gap_before(word: Div) -> Div {
+    (div().flex().items_center().min_w_0())
+        .child(div().w(QUIET_GAP).flex_shrink_0())
+        .child(word)
 }
 
 /// A grab strip down the side of a panel, which must be `relative`, dragging `payload` so the

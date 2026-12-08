@@ -18,10 +18,11 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, TextStyle, Window,
-    div, px, rems,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, TextStyle, Window, div,
+    px,
 };
 
+use super::super::elements::{QUIET, QUIET_GAP, gap_before, kept};
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
 use super::{Look, ROUNDED, pill, shown_on_hover, tab_rows};
@@ -49,11 +50,6 @@ struct Shared {
     checkout: Checkout,
 }
 
-/// The size of what a branch's row says quietly after its branch: "checkout", its host's name and
-/// how its link stands.
-const QUIET: Rems = rems(0.75);
-/// The gap before each of those words, which goes with it as it gives way.
-pub(super) const GAP: Rems = rems(0.5);
 /// What a main checkout's row says after its branch.
 const CHECKOUT: &str = "checkout";
 
@@ -73,7 +69,8 @@ impl Checkout {
             font_family: theme::fonts::interface(cx).into(),
             ..TextStyle::default()
         };
-        let (size, gap) = (QUIET.to_pixels(window.rem_size()), GAP.to_pixels(window.rem_size()));
+        let rem = window.rem_size();
+        let (size, gap) = (QUIET.to_pixels(rem), QUIET_GAP.to_pixels(rem));
         let width = |text: &'static str| {
             let run = style.to_run(text.len());
             let shaped = window.text_system().shape_line(text.into(), size, &[run], None);
@@ -394,7 +391,7 @@ fn branch_words(
     });
     let link = host.link.map(|link| {
         let place = move || format!("sidebar-branch-link-{project_index}-{branch_index}");
-        let link = (div().min_w_0().flex().items_center().gap(GAP))
+        let link = (div().min_w_0().flex().items_center().gap(QUIET_GAP))
             .text_size(QUIET)
             .text_color(p.muted)
             .children(after_name)
@@ -416,17 +413,4 @@ fn branch_words(
     (div().h_full().min_w_0().flex().items_center())
         .child(kept(title))
         .child(after)
-}
-
-/// `word`, keeping its room on its line while what's beside it gives way, and ellipsized only when
-/// it alone is wider than the line.
-fn kept(word: Div) -> Div {
-    word.flex_shrink_0().max_w_full()
-}
-
-/// `word` after the gap before it, which goes with it as it gives way.
-fn gap_before(word: Div) -> Div {
-    (div().flex().items_center().min_w_0())
-        .child(div().w(GAP).flex_shrink_0())
-        .child(word)
 }

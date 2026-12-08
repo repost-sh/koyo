@@ -1,10 +1,11 @@
 //! The header over each pane of a checkout's tab (`docs/layout.md`, Headers), alone in its tab or
-//! in a split: the pane's icon and title, then what its content adds (a chat's card controls, a
-//! terminal's standing, a page's toolbar, the diffs' layout, a device's buttons; a file's place
-//! in its title's stead), then its buttons: split right and split down, on a chat's or a
-//! terminal's the right panel's Changes and Files, in a split the one that takes the pane into a
-//! tab of its own, and close. A split's, dragged, moves the pane. A pinned or a loose page alone in
-//! its tab has none: only its toolbar, while the address bar is in the page.
+//! in a split: the pane's icon and title, and quietly after it how the checkout's host's link
+//! stands while it isn't online (`docs/hosts.md` 6.1), then what its content adds (a chat's card
+//! controls, a terminal's standing, a page's toolbar, the diffs' layout, a device's buttons; a
+//! file's place in its title's stead), then its buttons: split right and split down, on a chat's
+//! or a terminal's the right panel's Changes and Files, in a split the one that takes the pane
+//! into a tab of its own, and close. A split's, dragged, moves the pane. A pinned or a loose page
+//! alone in its tab has none: only its toolbar, while the address bar is in the page.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -48,10 +49,11 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let (id, face) = (pane.id, Face::of(pane, cx));
+        let checkout = self.workspace.branch().filter(|_| self.workspace.checkout_shown());
+        let (id, face) = (pane.id, Face::of(pane, checkout.map(|unit| &unit.host), cx));
         let moves = in_split && !self.workspace.apart_shown();
         let current = self.is_current(id);
-        let title = header::title(face.icon(header::TITLE_ICON), face.label(), p);
+        let title = header::title(face.icon(header::TITLE_ICON), face.label("pane-header", p), p);
         let dirty = face.dirty;
         let panels = matches!(
             pane.content,
