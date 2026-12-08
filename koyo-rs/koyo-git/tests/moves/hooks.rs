@@ -107,7 +107,7 @@ fn no_program_of_the_persons_runs_in_a_snapshot_a_send_an_arrival_or_a_bring_for
     let marks = Marks::install(&hosts.root.0, &[&hosts.mini, &buildbox]);
     marks.run_for_the_person(&hosts.mini);
 
-    let sent = marks.none_run(|| hosts.mini.snapshot(&hosts.worktree, "m1").unwrap());
+    let sent = marks.none_run(|| hosts.mini.snapshot(&hosts.worktree, "m1", &[]).unwrap());
     marks.none_run(|| hosts.send(&hosts.mini, &buildbox, "m1"));
     let arrival = marks.none_run(|| buildbox.arrive(&sent, BRANCH, &hosts.arriving()).unwrap());
     marks.none_run(|| {
@@ -116,7 +116,7 @@ fn no_program_of_the_persons_runs_in_a_snapshot_a_send_an_arrival_or_a_bring_for
         buildbox.forget_move("m1").unwrap();
     });
     work_on_buildbox(&arrival.path);
-    let back = marks.none_run(|| buildbox.snapshot(&arrival.path, "m2").unwrap());
+    let back = marks.none_run(|| buildbox.snapshot(&arrival.path, "m2", &[]).unwrap());
     marks.none_run(|| hosts.send(&buildbox, &hosts.mini, "m2"));
     marks.none_run(|| {
         hosts

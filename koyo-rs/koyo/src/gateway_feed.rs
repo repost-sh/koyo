@@ -2,16 +2,16 @@
 //! (`docs/remote.md` 5.1, 5.4, 6.8). Remote access on is the gateway running as a job; the app
 //! never starts it, only connects to its socket, and follows its state, each snapshot whole, on a
 //! thread of its own, connecting again after a wait that grows while it can't
-//! (`hosts::Backoff`), and at once when remote access is read as on (`remote_access::Event::On`),
-//! so the devices are listed as the switch goes on. The members that are hosts, those with an address, and not this device, are
-//! the registry's members, each service of each reached through the gateway, with what the
-//! devices list says of one behind; this machine is known by this device's key and called what
-//! the gateway calls it. With no gateway to follow, as remote access is off, there are no
+//! (`hosts::REACHING`), and at once when remote access is read as on (`remote_access::looks`),
+//! so the devices are listed as the switch goes on. The members that are hosts, those with an
+//! address, and not this device, are the registry's members, each service of each reached
+//! through the gateway, with what the devices list says of one behind; this machine is known by
+//! this device's key and called what the gateway calls it. With no gateway to follow, as remote access is off, there are no
 //! members, and this machine is "This Mac".
 
 use std::io;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::sync::mpsc::Receiver;
 
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -22,8 +22,9 @@ use koyo_host::daemons::Daemon;
 use koyo_host::remote;
 
 use crate::blocking::{self, Blocking};
-use crate::hosts::{self, Backoff, ChatConnector, Member};
-use crate::remote_access::{Event, remote_access};
+use crate::hosts::{self, ChatConnector, Member, REACHING};
+use crate::pool_records::wait;
+use crate::remote_access::looks;
 
 #[cfg(test)]
 mod tests;
@@ -36,18 +37,12 @@ pub fn follow(data: &Path, cx: &mut App) {
         Err(error) => return log::error!("no gateway to follow: {error}"),
     };
     let (heard, mut hearing) = unbounded();
-    let (look, asked) = sync_channel::<()>(1);
+    let asked = looks(cx);
     let dir = gateway.clone();
     let watching = blocking::thread("gateway-feed", move |may| watch(&dir, &heard, &asked, may));
     if let Err(error) = watching {
         return log::error!("can't follow the gateway: {error}");
     }
-    cx.subscribe(&remote_access(cx), move |_, event, _| {
-        if matches!(event, Event::On) {
-            look.try_send(()).ok();
-        }
-    })
-    .detach();
     cx.spawn(async move |cx| {
         while let Some(snapshot) = hearing.next().await {
             cx.update(|cx| take(&gateway, snapshot.as_ref(), cx));
@@ -66,12 +61,12 @@ fn watch(
     look: &Receiver<()>,
     may: Blocking<'_>,
 ) {
-    let mut backoff = Backoff::default();
+    let mut backoff = REACHING;
     let mut reached = false;
     loop {
         match Client::connect(dir).and_then(Client::watch) {
             Ok(snapshots) => {
-                (backoff, reached) = (Backoff::default(), true);
+                (backoff, reached) = (REACHING, true);
                 for snapshot in snapshots {
                     match snapshot {
                         Ok(snapshot) => {
@@ -94,20 +89,6 @@ fn watch(
         if !wait(look, &mut backoff, may) {
             return;
         }
-    }
-}
-
-/// Waits before the gateway is reached again: as long as `backoff` says, or until `look` says
-/// remote access was read as on, which is one ask however often it was read, and starts the
-/// waits over. Whether to reach it again: not once the app stopped listening.
-fn wait(look: &Receiver<()>, backoff: &mut Backoff, _: Blocking<'_>) -> bool {
-    match look.recv_timeout(backoff.next()) {
-        Ok(()) => {
-            *backoff = Backoff::default();
-            true
-        }
-        Err(RecvTimeoutError::Timeout) => true,
-        Err(RecvTimeoutError::Disconnected) => false,
     }
 }
 

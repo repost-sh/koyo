@@ -14,36 +14,48 @@ export interface Harness {
   readonly version: string | null;
 }
 
-/** What `koyo harnesses` prints: the harness, or `null` where it's nowhere. */
+/** What `koyo harnesses` prints: the harness, `null` where it's nowhere, and where it looked. */
 const Printed = z.object({
-  executable: z.string().min(1),
-  version: z.string().nullable(),
-}).nullable();
+  found: z.object({
+    executable: z.string().min(1),
+    version: z.string().nullable(),
+  }).nullable(),
+  sought: z.array(z.string()),
+});
 
-/** How long a lookup may take: the login shell's 5 s, then the harness's `--version`'s 10 s. */
+/** How long a lookup may take: the harness's `--version`'s 10 s, and some. */
 const LOOKUP_MS = 20_000;
 
 /** Asks Koyo's program where harness `id` is, under the login environment `env`. */
 export type Ask = (id: HarnessId, env: Env) => Promise<string>;
 
-/** A harness found, and the files its answer was made of, as they were. */
+/** An answer, and the files it was made of, as they were. */
 interface Kept {
-  readonly harness: Harness;
-  readonly executable: string;
+  /** The harness, or nothing where it's nowhere. */
+  readonly harness: Harness | undefined;
+  /**
+   * The files the answer stands on: the one the harness's executable leads to, or every place it
+   * was looked for where it's nowhere.
+   */
+  readonly files: readonly string[];
+  readonly stamps: readonly (string | undefined)[];
   readonly machine: string | undefined;
 }
 
 /**
  * Where each harness is and its version, as Koyo's program finds them (`koyo harnesses`, the
  * rule in `koyo_daemon::harnesses`, which the gateway that installs them follows too:
- * docs/hosts.md 5.2). An answer is kept until the file its executable leads to changes, as an
- * update in place changes it, or Koyo's setting of where it is, in `machine.json`; a harness
- * found nowhere is asked for again at each lookup.
+ * docs/hosts.md 5.2). An answer is kept until a file it stands on changes, or Koyo's setting of
+ * where the harness is, in `machine.json`: for a harness found, the file its executable leads to,
+ * as an update in place changes it; for one found nowhere, every place it was looked for, as an
+ * install puts it at one. One lookup of a harness runs at a time, which every caller meanwhile
+ * waits on.
  */
 export class Harnesses {
   readonly #ask: Ask;
   readonly #machine: string;
   readonly #kept = new Map<HarnessId, Kept>();
+  readonly #running = new Map<HarnessId, Promise<Harness | undefined>>();
 
   /** Asks with `ask`; `machine` is the `machine.json` whose settings Koyo's program reads. */
   constructor(ask: Ask, machine: string) {
@@ -54,26 +66,39 @@ export class Harnesses {
   /** Where `id` is, under the login environment `env`; nothing where it's nowhere. */
   async find(id: HarnessId, env: Env): Promise<Harness | undefined> {
     const kept = this.#kept.get(id);
-    if (kept !== undefined
-      && kept.executable === stampOf(kept.harness.executable)
-      && kept.machine === stampOf(this.#machine)) {
+    if (kept !== undefined && this.#holds(kept)) {
       return kept.harness;
     }
     this.#kept.delete(id);
+    const running = this.#running.get(id);
+    if (running !== undefined) {
+      return await running;
+    }
+    const lookup = this.#look(id, env).finally(() => this.#running.delete(id));
+    this.#running.set(id, lookup);
+    return await lookup;
+  }
+
+  /** Whether `kept` still stands: `machine.json` and every file it stands on as they were. */
+  #holds(kept: Kept): boolean {
+    return kept.machine === stampOf(this.#machine)
+      && kept.files.every((file, at) => stampOf(file) === kept.stamps[at]);
+  }
+
+  async #look(id: HarnessId, env: Env): Promise<Harness | undefined> {
     const machine = stampOf(this.#machine);
-    let harness: Harness | null;
+    let printed: z.infer<typeof Printed>;
     try {
-      harness = Printed.parse(JSON.parse(await this.#ask(id, env)));
+      printed = Printed.parse(JSON.parse(await this.#ask(id, env)));
     } catch (error) {
       log.warn(`Koyo couldn't look for ${id}: ${errorMessage(error)}`);
       return undefined;
     }
-    if (harness === null) {
-      return undefined;
-    }
-    const executable = stampOf(harness.executable);
-    if (executable !== undefined) {
-      this.#kept.set(id, { harness, executable, machine });
+    const harness = printed.found ?? undefined;
+    const files = harness === undefined ? printed.sought : [harness.executable];
+    const stamps = files.map(stampOf);
+    if (harness === undefined || stamps[0] !== undefined) {
+      this.#kept.set(id, { harness, files, stamps, machine });
     }
     return harness;
   }

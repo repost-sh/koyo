@@ -6,7 +6,7 @@ use super::*;
 fn a_snapshot_arrives_with_the_same_status_and_without_its_ignored_files() {
     let hosts = Hosts::new();
     let mini = seen(&hosts.mini);
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1", &[]).unwrap();
     let mut kept = seen(&hosts.mini);
     kept.refs = mini.refs.clone();
     assert!(kept == mini, "the snapshot changed more than refs at mini");
@@ -41,7 +41,7 @@ fn a_send_carries_only_the_objects_the_destination_lacks() {
         &[&["clone", "--quiet", "--bare"][..], &single, &[app, folder]].concat(),
     );
     let buildbox = Repo::open(Path::new(folder)).unwrap();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1", &[]).unwrap();
 
     let sent = hosts.send(&hosts.mini, &buildbox, "m1");
 
@@ -75,9 +75,8 @@ fn the_ticked_ignored_files_arrive_in_the_same_fetch_and_never_over_a_file_that_
     let hosts = Hosts::new();
     write(&hosts.worktree, "config/.env", "local\n");
     let buildbox = hosts.buildbox();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
     let ticked = [".env", "config/.env"].map(str::to_owned);
-    hosts.mini.carry(&hosts.worktree, "m1", &ticked).unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1", &ticked).unwrap();
     hosts.send(&hosts.mini, &buildbox, "m1");
     let arrival = buildbox
         .arrive(&snapshot, BRANCH, &hosts.arriving())

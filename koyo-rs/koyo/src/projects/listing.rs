@@ -20,7 +20,7 @@ use koyo_git::Worktree;
 use koyo_workspace_control::{Client, ClientError, Facts, Listing, Notice, OwnWorkspace, Project};
 
 use crate::blocking::{self, Blocking};
-use crate::hosts::{self, Backoff, Host, Hosts, Retry};
+use crate::hosts::{self, Host, Hosts, REACHING, Retry};
 use crate::model;
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
@@ -154,7 +154,7 @@ impl Shell {
                         return;
                     }
                 }
-                cx.background_executor().timer(Backoff::FIRST).await;
+                cx.background_executor().timer(REACHING.first()).await;
             }
         });
         self.projects_followed.insert(host, following);

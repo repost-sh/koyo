@@ -101,7 +101,7 @@ fn three() -> (Host, Host, Host) {
 /// The changes to the records of [`kind`] `host` holds, read on a thread of their own so that a
 /// test waits for each with a deadline.
 fn follow(host: &Host) -> (Vec<Record>, Receiver<Followed>) {
-    let (now, following) = host.client().follow(kind()).unwrap();
+    let (now, following) = host.client().follow(vec![kind()]).unwrap();
     let (sent, changes) = channel();
     std::thread::spawn(move || {
         for change in following {

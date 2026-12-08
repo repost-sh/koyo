@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::*;
 use crate::model::{Head, Inspected, Key, Loss, Project, Ref, Removed, Terminal, Worktree};
-use crate::moves::{MoveState, Moving, Reason, Unmovable};
+use crate::moves::{MoveState, Moving, Reason};
 
 fn round_trip<T>(frame: &T, wire: &Value)
 where
@@ -291,10 +291,9 @@ fn server_frames_read_back_as_written() {
                     moves: 3,
                     moving: Some(Moving {
                         to: DEVICE.parse().unwrap(),
-                        state: MoveState::Failed(Unmovable {
+                        state: MoveState::Failed {
                             reason: Reason::BranchAhead,
-                            message: "buildbox has commits on a that mini doesn't.".into(),
-                        }),
+                        },
                     }),
                 },
             ],
@@ -305,8 +304,7 @@ fn server_frames_read_back_as_written() {
                 "moves": 0, "moving": null},
             {"id": "2222", "path": "/work/app/a", "head": {"detached": "2222"}, "main": false,
                 "moves": 3, "moving": {"to": DEVICE, "state": {"kind": "failed",
-                "reason": {"kind": "branchAhead"},
-                "message": "buildbox has commits on a that mini doesn't."}}}],
+                "reason": {"kind": "branchAhead"}}}}],
             "user": "me"}),
     );
 }

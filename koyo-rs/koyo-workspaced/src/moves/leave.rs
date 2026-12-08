@@ -11,21 +11,20 @@
 //! From there on the destination's answer to `moves.settle` decides (`settling`).
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use koyo_gateway_control::DeviceId;
 use koyo_git::{MoveError, Ref, Repo};
 use koyo_workspace_control::{
-    Checked, Client, ClientError, Coming, Head, MoveId, MoveState, Reason, Reception, Sent,
-    Unmovable,
+    Checked, Client, ClientError, Coming, MoveId, MoveState, Reason, Reception, Sent,
 };
 
-use super::settling::{asked, let_go, settle, undone_here};
-use super::words::{self, Names};
-use super::{Found, Stop, chats, pipe, reach};
+use super::parked::parked_hosts;
+use super::reach::{self, Names};
+use super::settling::{ASKING, let_go, settle, undone_here};
+use super::{Found, Movable, Stop, chats, failed, pipe};
 use crate::agents::Hold;
-use crate::record;
 use crate::service::{Service, not_listed};
 use crate::store::{Leave, Leaving};
 use crate::wire;
@@ -37,52 +36,55 @@ pub(super) enum Arrival {
     Parked,
 }
 
-/// A move both hosts say can be made: the names it's said with, the destination's service, how
-/// the worktree arrives there, and its branch.
+/// A move both hosts say can be made: the hosts it's between, the destination's service, and
+/// how the worktree arrives there.
 pub(super) struct Ready {
     pub names: Names,
     pub client: Client,
     pub arrival: Arrival,
-    pub branch: String,
 }
 
 impl Service {
-    /// What a move of `found` to `to` would do, checked here and asked of `to`, or what stops
-    /// it. Nothing changes.
-    pub(super) fn ready(&self, found: &Found, to: DeviceId) -> Result<Ready, Stop> {
-        let names = reach::names(&self.gateway, to, found.branch())?;
-        if found.worktree.main {
-            return Err(names.unmovable(Reason::MainCheckout).into());
-        }
-        let Head::Branch(branch) = &found.worktree.head else {
-            return Err(names.unmovable(Reason::Detached).into());
-        };
-        let path = &found.worktree.path;
-        if let Some(refusal) = found.repo.refusal(path).map_err(wire::git)? {
-            return Err(names.unmovable(words::reason(refusal)).into());
-        }
-        let client = reach::reach(&self.gateway, to, &self.release, &names)?;
-        let key = (self.store.lock().key(&found.project).cloned())
-            .ok_or_else(|| not_listed(&found.project))?;
-        let checked = client.check_move(&key, &found.worktree.id, branch);
-        let (arrival, there) = match checked.map_err(|error| unanswered(&names, error))? {
-            Checked::Refused { reason } => return Err(names.unmovable(reason).into()),
+    /// What a move of `found`, `movable` here, to the host `names` names would do, asked of that
+    /// host, or what stops it there. Nothing changes.
+    pub(super) fn ready(
+        &self,
+        found: &Found,
+        movable: &Movable,
+        names: Names,
+    ) -> Result<Ready, Stop> {
+        let Movable { branch, key } = movable;
+        let client = reach::reach(&self.gateway, &self.release, &names)?;
+        let checked = client.check_move(key, &found.worktree.id, branch);
+        let (arrival, there) = match checked.map_err(unanswered)? {
+            Checked::Refused { reason } => return Err(reason.into()),
             Checked::Parked { tip } => (Arrival::Parked, tip),
             Checked::First { tip } => (Arrival::First, tip),
         };
         if let Some(there) = there {
             let here = (found.repo.tip(&Ref::Local(branch.clone()))).map_err(wire::git)?;
-            let here = here.ok_or_else(|| names.failed(format!("{branch} has no commits yet.")))?;
+            let here = here.ok_or_else(|| failed(format!("{branch} has no commits yet.")))?;
             if !found.repo.contains(&here, &there).map_err(wire::git)? {
-                return Err(names.unmovable(Reason::BranchAhead).into());
+                return Err(Reason::BranchAhead.into());
             }
         }
         Ok(Ready {
             names,
             client,
             arrival,
-            branch: branch.clone(),
         })
+    }
+
+    /// What a move of `found` to `to` would do, checked here and asked of `to`, or what stops
+    /// it: offline when the pool can't be read. Nothing changes.
+    fn ready_to(&self, found: &Found, to: DeviceId) -> Result<Ready, Stop> {
+        let members = reach::pool(&self.gateway).map_err(|failure| {
+            log::info!("{}", failure.message);
+            Reason::Offline
+        })?;
+        let names = reach::names(&members, to)?;
+        let movable = self.movable(found)?;
+        self.ready(found, &movable, names)
     }
 }
 
@@ -127,11 +129,11 @@ impl Departure {
                 let_go(&self.service, &self.leaving);
                 return;
             }
-            Err(unmovable) => Err(undone_here(&self.service, &self.leaving, unmovable)),
+            Err(reason) => Err(undone_here(&self.service, &self.leaving, reason)),
         };
         let id = &self.leaving.id;
-        if let Err(unmovable) = &made {
-            log::info!("the move {id} wasn't made: {}", unmovable.message);
+        if let Err(reason) = &made {
+            log::info!("the move {id} wasn't made: {reason:?}");
         }
         self.service.moves.end(&self.leaving.worktree, id, made);
         self.service.follows.changed(&self.found.project);
@@ -141,17 +143,14 @@ impl Departure {
     /// followers told how many are as they finish, and holds them so no turn starts until the
     /// move ends, at once when none is; then goes on unless the move was cancelled meanwhile.
     /// Whether it goes on.
-    fn wait(&self, hold: &Hold) -> Result<bool, Unmovable> {
+    fn wait(&self, hold: &Hold) -> Result<bool, Reason> {
         let (worktree, id) = (&self.leaving.worktree, &self.leaving.id);
         let waits = |chats| {
             if (self.service.moves).set(worktree, id, super::waiting(chats)) {
                 self.service.follows.changed(&self.found.project);
             }
         };
-        let branch = &self.leaving.branch;
-        let taken = hold
-            .take(waits)
-            .map_err(|failure| words::stopped(branch, &failure.message))?;
+        let taken = hold.take(waits).map_err(|failure| failed(failure.message))?;
         let going = taken && (self.service.moves).set(worktree, id, MoveState::Moving);
         if going {
             self.service.follows.changed(&self.found.project);
@@ -161,40 +160,37 @@ impl Departure {
 
     /// Steps 3 and 4, from the checks on, each kept in the store before it's taken, then the
     /// rest.
-    fn go(&self, hold: &Hold) -> Result<(), Unmovable> {
+    fn go(&self, hold: &Hold) -> Result<(), Reason> {
         let found = &self.found;
         let to = self.leaving.to;
-        let ready = (self.service.ready(found, to)).map_err(|stop| {
-            undone_here(&self.service, &self.leaving, stopped(&found.branch(), stop))
-        })?;
-        let names = &ready.names;
+        let ready = (self.service.ready_to(found, to))
+            .map_err(|stop| undone_here(&self.service, &self.leaving, stop.reason()))?;
         let mut leaving = self.leaving.clone();
-        leaving.branch.clone_from(&ready.branch);
         leaving.step = Leave::Stop;
-        self.keep(&leaving, names)?;
+        self.keep(&leaving)?;
         if let Err(failure) = self.service.terminals.stop_in(&leaving.folder) {
-            return Err(undone_here(&self.service, &leaving, names.said(failure)));
+            return Err(undone_here(&self.service, &leaving, failed(failure.message)));
         }
         leaving.step = Leave::Snapshot;
-        self.keep(&leaving, names)?;
+        self.keep(&leaving)?;
         let files = match ready.arrival {
             Arrival::First => &self.files[..],
             Arrival::Parked => &[],
         };
         let sent = match snapshot(&found.repo, &leaving, files) {
             Ok(sent) => sent,
-            Err(error) => return Err(undone_here(&self.service, &leaving, names.git(error))),
+            Err(error) => return Err(undone_here(&self.service, &leaving, wire::stopped(error))),
         };
-        let coming = self.coming(&leaving, sent.clone(), !files.is_empty())?;
+        let coming = self.coming(&leaving, &ready.names, sent.clone(), !files.is_empty())?;
         let fetch = leaving.id.fetch();
         let pack = pipe::serve_pack(&self.service, to, found.repo.clone(), &fetch);
         if let Err(error) = pack {
-            let failed = names.failed(format!("Couldn't reach {}: {error}", names.there));
-            return Err(undone_here(&self.service, &leaving, failed));
+            let reason = failed(format!("Couldn't reach {}: {error}", ready.names.there));
+            return Err(undone_here(&self.service, &leaving, reason));
         }
         leaving.step = Leave::Send;
         leaving.sent = Some(sent);
-        self.keep(&leaving, names)?;
+        self.keep(&leaving)?;
         self.deliver(&ready, leaving, (coming, files), hold)
     }
 
@@ -207,48 +203,50 @@ impl Departure {
         mut leaving: Leaving,
         (coming, files): (Coming, &[String]),
         hold: &Hold,
-    ) -> Result<(), Unmovable> {
+    ) -> Result<(), Reason> {
         let (names, id, to) = (&ready.names, leaving.id.clone(), leaving.to);
         let receiving = ready.client.receive_move(coming);
-        let (folder, system) = match received(&ready.client, names, &id, receiving) {
+        let (folder, system) = match received(&ready.client, &id, receiving) {
             Ok(there) => there,
-            Err(failed) => return settle(&self.service, &ready.client, &leaving, failed),
+            Err(reason) => return settle(&self.service, &ready.client, &leaving, reason),
         };
         log::info!("the move {id} arrived in {}", folder.display());
         leaving.step = Leave::HandOver;
-        self.keep(&leaving, names)?;
+        self.keep(&leaving)?;
         let arrival = chats::arrival(names, &leaving.folder, (&folder, &system), files);
         if let Err(failure) = chats::hand_over(&self.service, hold, to, &arrival) {
-            let failed = names.said(failure);
-            return settle(&self.service, &ready.client, &leaving, failed);
+            let reason = failed(failure.message);
+            return settle(&self.service, &ready.client, &leaving, reason);
         }
         leaving.step = Leave::TurnOver;
-        self.keep(&leaving, names)?;
+        self.keep(&leaving)?;
         if let Err(error) = ready.client.turn_over(&id) {
-            let failed = unanswered(names, error);
-            return settle(&self.service, &ready.client, &leaving, failed);
+            let reason = unanswered(error).reason();
+            return settle(&self.service, &ready.client, &leaving, reason);
         }
         leaving.step = Leave::Settle;
-        self.keep(&leaving, names)?;
-        let cut = names.failed("The move was cut short, and undone.");
+        self.keep(&leaving)?;
+        let cut = failed("The move was cut short, and undone.");
         settle(&self.service, &ready.client, &leaving, cut)
     }
 
-    /// What the destination is to receive of the move `leaving`, whose work left as `sent`.
-    fn coming(&self, leaving: &Leaving, sent: Sent, carried: bool) -> Result<Coming, Unmovable> {
-        let failed = |detail: String| {
-            let unmovable = words::stopped(&leaving.branch, &detail);
-            undone_here(&self.service, leaving, unmovable)
-        };
+    /// What the destination is to receive of the move `leaving` between the hosts `names`
+    /// names, whose work left as `sent`.
+    fn coming(
+        &self,
+        leaving: &Leaving,
+        names: &Names,
+        sent: Sent,
+        carried: bool,
+    ) -> Result<Coming, Reason> {
+        let failed = |detail: String| undone_here(&self.service, leaving, failed(detail));
         let key = (self.service.store.lock().key(&leaving.project).cloned())
             .ok_or_else(|| failed(not_listed(&leaving.project).message))?;
         let origin = (self.found.repo.remote_url()).map_err(|error| failed(error.message))?;
         let folder = (leaving.folder.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let here =
-            reach::this_device(&self.service.gateway).map_err(|error| failed(error.message))?;
-        let parked = parked_after(&leaving.folder, here, leaving.to).map_err(failed)?;
+        let parked = parked_hosts(&leaving.folder).map_err(|error| failed(error.message))?;
         Ok(Coming {
             id: leaving.id.clone(),
             name: wire::name(&leaving.project, &key),
@@ -260,80 +258,71 @@ impl Departure {
             sent,
             carried,
             moves: leaving.moves,
-            parked,
+            parked: parked_after(parked, names),
         })
     }
 
     /// Keeps `leaving` in the store before its step is taken; a move that can't be kept is
     /// undone here.
-    fn keep(&self, leaving: &Leaving, names: &Names) -> Result<(), Unmovable> {
+    fn keep(&self, leaving: &Leaving) -> Result<(), Reason> {
         let kept = self.service.store.lock().keep_leaving(leaving.clone());
         kept.map_err(|error| {
-            let failed = names.failed(format!("Couldn't keep the move: {error}"));
-            undone_here(&self.service, leaving, failed)
+            let reason = failed(format!("Couldn't keep the move: {error}"));
+            undone_here(&self.service, leaving, reason)
         })
     }
 }
 
-/// The hosts that hold a parked copy of the worktree at `folder` once it's current on `to`, as
-/// its record says they do now: this host, `here`, too, and `to` no longer, whose copy is current.
-fn parked_after(folder: &Path, here: DeviceId, to: DeviceId) -> Result<Vec<DeviceId>, String> {
-    let git_dir = koyo_git::git_dir(folder).map_err(|error| error.message)?;
-    let record = record::existing(&git_dir).map_err(|error| error.to_string())?;
-    let mut parked = record.map(|record| record.parked).unwrap_or_default();
-    if !parked.contains(&here) {
-        parked.push(here);
+/// The hosts that hold a parked copy of a worktree once it moved between the hosts `names`
+/// names, of those `parked` that hold one now: the one it leaves too, and not the one it moves
+/// to, whose copy is current.
+fn parked_after(mut parked: Vec<DeviceId>, names: &Names) -> Vec<DeviceId> {
+    if !parked.contains(&names.from) {
+        parked.push(names.from);
     }
-    parked.retain(|host| *host != to);
-    Ok(parked)
+    parked.retain(|host| *host != names.to);
+    parked
 }
 
 /// Step 4: the worktree's work snapshotted under the move's refs, with the ignored files `files`
 /// as one commit more.
 fn snapshot(repo: &Repo, leaving: &Leaving, files: &[String]) -> Result<Sent, MoveError> {
-    let snapshot = repo.snapshot(&leaving.folder, &leaving.id.0)?;
-    repo.carry(&leaving.folder, &leaving.id.0, files)?;
+    let snapshot = repo.snapshot(&leaving.folder, &leaving.id.0, files)?;
     Ok(wire::sent(snapshot))
 }
 
 /// Steps 5 to 7 as the destination takes them, from its answer `receiving` to `moves.receive`
-/// on: asked how they stand until the move is received, in the folder it's in there on a host
-/// of the system it says, or isn't, as the move then ends.
+/// on: asked again at once while it's receiving, which it answers once it no longer is or after
+/// a while, and after a wait growing as [`ASKING`] says while it can't be reached; until the
+/// move is received, in the folder it's in there on a host of the system it says, or isn't, as
+/// the move then ends.
 fn received(
     client: &Client,
-    names: &Names,
     id: &MoveId,
     receiving: Result<Reception, ClientError>,
-) -> Result<(PathBuf, String), Unmovable> {
-    let mut answer = Some(receiving);
-    asked(|| {
-        let reception = answer.take().unwrap_or_else(|| client.reception(id));
-        match reception {
-            Ok(Reception::Receiving) => None,
-            Ok(Reception::Arrived { folder, system }) => Some(Ok((folder, system))),
-            Ok(Reception::Refused { reason }) => Some(Err(names.unmovable(reason))),
-            Ok(Reception::Failed { detail }) => Some(Err(names.failed(detail))),
-            Err(ClientError::Failed(failure)) => Some(Err(names.said(failure))),
+) -> Result<(PathBuf, String), Reason> {
+    let mut backoff = ASKING;
+    let mut answer = receiving;
+    loop {
+        match answer {
+            Ok(Reception::Receiving) => backoff.reset(),
+            Ok(Reception::Arrived { folder, system }) => return Ok((folder, system)),
+            Ok(Reception::Refused { reason }) => return Err(reason),
+            Ok(Reception::Failed { detail }) => return Err(failed(detail)),
+            Err(ClientError::Failed(failure)) => return Err(failed(failure.message)),
             Err(error) => {
                 log::info!("the move {id} isn't received yet: {error}");
-                None
+                let _ = crossbeam_channel::after(backoff.next_wait()).recv();
             }
         }
-    })
-}
-
-/// What a destination that didn't answer a step said, or why it couldn't.
-fn unanswered(names: &Names, error: ClientError) -> Unmovable {
-    match error {
-        ClientError::Failed(failure) => names.said(failure),
-        other => names.failed(other.to_string()),
+        answer = client.reception(id);
     }
 }
 
-/// What stopped a move before its first step, worded.
-fn stopped(branch: &str, stop: Stop) -> Unmovable {
-    match stop {
-        Stop::Unmovable(unmovable) => unmovable,
-        Stop::Failure(failure) => words::stopped(branch, &failure.message),
+/// What a destination that didn't answer a step said, or why it couldn't.
+fn unanswered(error: ClientError) -> Stop {
+    match error {
+        ClientError::Failed(failure) => Stop::Failure(failure),
+        other => Stop::Unmovable(failed(other.to_string())),
     }
 }

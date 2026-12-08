@@ -124,6 +124,7 @@ fn every_method_writes_its_request_and_reads_its_result_as_the_fixture_has_them(
     method::<methods::CliForget>(tested);
     method::<methods::MoveHold>(tested);
     method::<methods::MoveRelease>(tested);
+    method::<methods::MoveChats>(tested);
     method::<methods::MoveHandOver>(tested);
     method::<methods::MoveTakeIn>(tested);
     method::<methods::MoveForget>(tested);

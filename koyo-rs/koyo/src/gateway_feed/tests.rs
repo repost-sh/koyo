@@ -1,10 +1,7 @@
-use std::sync::mpsc::sync_channel;
-
 use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, Status};
 
-use super::{members_of, wait};
-use crate::blocking::in_test;
-use crate::hosts::{Backoff, Hosts, Own};
+use super::members_of;
+use crate::hosts::{Hosts, Own};
 use crate::place::HostId;
 
 fn device(byte: u8) -> DeviceId {
@@ -64,19 +61,4 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     hosts.set_members(Vec::new());
     assert_eq!(ids(&hosts), [HostId::This], "remote access off: no members");
     assert_eq!(hosts.this().name(), "This Mac");
-}
-
-#[test]
-fn the_gateway_is_reached_at_once_when_remote_access_is_read_as_on_and_the_waits_start_over() {
-    let (look, asked) = sync_channel(1);
-    let mut backoff = Backoff::default();
-    look.try_send(()).unwrap();
-    assert!(in_test(|may| wait(&asked, &mut backoff, may)));
-    assert_eq!(backoff.next(), Backoff::FIRST, "the waits start over");
-
-    drop(look);
-    assert!(
-        !in_test(|may| wait(&asked, &mut backoff, may)),
-        "the app stopped listening"
-    );
 }

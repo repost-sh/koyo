@@ -54,6 +54,11 @@ const Folder = z.object({ cwd: z.string().min(1) });
 const Move = z.string().min(1);
 /** A worktree's chats, and the move that holds them or asks to. */
 const Holding = Folder.extend({ move: Move });
+/**
+ * A chat of a worktree, and whether it's at work: a turn running, a subagent or a task beside it,
+ * or a question waiting on its person.
+ */
+const Chat = z.object({ threadId: ThreadId, atWork: z.boolean() });
 const Empty = z.object({});
 
 /**
@@ -75,6 +80,11 @@ export const moveMethods = {
   "move.hold": { params: Holding, result: z.object({ held: z.boolean() }) },
   /** Ends the move's hold, or its wait for one; nothing when it has neither. */
   "move.release": { params: z.object({ move: Move }), result: Empty },
+  /**
+   * The chats of folder `cwd`, not subagents, in the order of their ids, each with whether it's
+   * at work: what a move of the worktree takes, and waits for.
+   */
+  "move.chats": { params: Folder, result: z.object({ chats: z.array(Chat) }) },
   /**
    * The next piece of the chats of `cwd`, which the move holds, starting over once one came
    * back `null` after the last.

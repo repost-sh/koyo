@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Launch } from "../../src/protocol/cli";
 import { claudeReport } from "../../src/providers/claude/cli";
+import { NOTHING } from "../../src/providers/claude/given";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import type { CliReport } from "../../src/providers/cli";
 import type { Config } from "../../src/providers/provider";
@@ -17,7 +18,6 @@ import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli
 import { harnessAt, nowhere } from "../support/harness";
 import { ENV } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
-import { SIGNED_IN_TO_NONE } from "./support";
 
 afterEach(removeScratch);
 
@@ -30,7 +30,7 @@ const settings = koyoSettings;
 function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvider {
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
-    account: async () => await Promise.resolve(SIGNED_IN_TO_NONE),
+    given: async () => await Promise.resolve(NOTHING),
     harness: harnessAt(CLAUDE, "2.1.333"),
     resumable: async () => await Promise.resolve(false),
     ...deps,

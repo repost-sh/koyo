@@ -42,16 +42,20 @@ export const claudeConversations: Conversations = {
 };
 
 /**
- * The folder Claude Code started conversation `session` in, as its transcript says: the working
- * folder of its first entry that names one, which is the folder Claude keeps the transcript for,
- * as later ones name where the shell went since. `null` when Claude keeps no transcript of it.
+ * What finds the folder Claude Code started a conversation in, among the folders Claude keeps
+ * transcripts in as they are now, listed once for every conversation it's asked of: as the
+ * conversation's transcript says, the working folder of its first entry that names one, which is
+ * the folder Claude keeps the transcript for, as later ones name where the shell went since;
+ * `null` when Claude keeps no transcript of it.
  */
-export function claudeStartedIn(session: string): string | null {
+export function claudeStartedIn(): (session: string) => string | null {
   const projects = join(configHome(), "projects");
-  const transcript = `${session}.jsonl`;
-  const folder = (existsSync(projects) ? readdirSync(projects) : [])
-    .find((name) => existsSync(join(projects, name, transcript)));
-  return folder === undefined ? null : firstCwd(join(projects, folder, transcript));
+  const folders = existsSync(projects) ? readdirSync(projects) : [];
+  return (session) => {
+    const transcript = `${session}.jsonl`;
+    const folder = folders.find((name) => existsSync(join(projects, name, transcript)));
+    return folder === undefined ? null : firstCwd(join(projects, folder, transcript));
+  };
 }
 
 /** The working folder of the first entry of the transcript at `path` that names one. */

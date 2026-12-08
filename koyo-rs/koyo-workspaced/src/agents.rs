@@ -1,14 +1,14 @@
 //! The host's agent host, as the service reaches it for a worktree's chats as the worktree moves
-//! (`docs/hosts.md` 4.3): which of them are at work, then held for the move, handed over piece by
-//! piece and forgotten on the host the worktree leaves; taken in on the host it moves to, through
-//! that host's gateway (`Service::Chats`), and forgotten there when the move is undone. A hold is
-//! the move's, by its id, and the agent host keeps it until the move releases it or the chats are
-//! forgotten, whatever becomes of the connection that asked or of either process: every end of a
-//! move releases or forgets, and a move asks again on a connection of its own to wait for the
-//! hold it has. Only connected to, at the socket the service's command line names, and never
-//! started: wherever a gateway runs, remote access keeps it running (`docs/remote.md` 7.4). Unlike
-//! a terminal, a chat outlives the daemon, kept in its store, so an agent host that can't be
-//! reached fails what needs its chats rather than having none.
+//! (`docs/hosts.md` 4.3): which they are and which of them are at work, then held for the move,
+//! handed over piece by piece and forgotten on the host the worktree leaves; taken in on the host
+//! it moves to, through that host's gateway (`Service::Chats`), and forgotten there when the move
+//! is undone. A hold is the move's, by its id, and the agent host keeps it until the move releases
+//! it or the chats are forgotten, whatever becomes of the connection that asked or of either
+//! process: every end of a move releases or forgets, and a move asks again on a connection of its
+//! own to wait for the hold it has. Only connected to, at the socket the service's command line
+//! names, and never started: wherever a gateway runs, remote access keeps it running
+//! (`docs/remote.md` 7.4). Unlike a terminal, a chat outlives the daemon, kept in its store, so an
+//! agent host that can't be reached fails what needs its chats rather than having none.
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -17,12 +17,13 @@ use std::time::Duration;
 use crossbeam_channel::Receiver;
 use koyo_agent_wire::client::{Client, ClientError, Connected, Heard};
 use koyo_agent_wire::protocol::events::Event;
-use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::methods::{
-    ClientKind, Empty, HelloParams, MoveForget, MoveHandOver, MoveHold, MoveRelease, MoveTakeIn,
-    ThreadsWatch,
+    ClientKind, HelloParams, MoveChats, MoveForget, MoveHandOver, MoveHold, MoveRelease,
+    MoveTakeIn,
 };
-use koyo_agent_wire::protocol::moves::{Arrival, Folder, Handed, Holding, OfMove, TakeInParams};
+use koyo_agent_wire::protocol::moves::{
+    Arrival, Chat, Folder, Handed, Holding, OfMove, TakeInParams,
+};
 use koyo_frame::Stream;
 use koyo_gateway_control::{self as gateway, DeviceId, GatewayDir, Service};
 use koyo_workspace_control::{Code, Failure, MoveId};
@@ -41,19 +42,15 @@ impl Agents {
         Agents { socket, release }
     }
 
-    /// The chats in the worktree at `path` at work, waiting on their person or running a task in
-    /// the background, in the order of their ids: what a move of it waits for (4.3, step 1).
-    pub fn at_work(&self, path: &Path) -> Result<Vec<ThreadId>, Failure> {
+    /// The chats in the worktree at `path`, not subagents, in the order of their ids, each with
+    /// whether it's at work, waiting on its person or running a task in the background, as the
+    /// agent host says: what a move of it takes, and waits for (4.3, step 1).
+    pub fn chats(&self, path: &Path) -> Result<Vec<Chat>, Failure> {
         let client = self.connect()?;
-        let cwd = cwd(path);
-        let threads = (client.request::<ThreadsWatch>(&Empty {}))
-            .map_err(|error| failed("Couldn't read this host's chats", error))?;
-        let mut at_work: Vec<ThreadId> = (threads.into_iter())
-            .filter(|thread| thread.cwd == cwd && thread.at_work())
-            .map(|thread| thread.id)
-            .collect();
-        at_work.sort();
-        Ok(at_work)
+        let folder = Folder { cwd: cwd(path) };
+        (client.request::<MoveChats>(&folder))
+            .map(|chats| chats.chats)
+            .map_err(|error| failed("Couldn't read this host's chats", error))
     }
 
     /// The move `id`'s hold of the chats in the worktree at `path`, asked on a connection of its

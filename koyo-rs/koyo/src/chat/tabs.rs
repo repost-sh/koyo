@@ -303,6 +303,6 @@ pub fn heard_at_window(root: Div, cx: &mut Context<Shell>) -> Div {
         shell.tell_chat(action, window, cx);
     }))
     .on_action(cx.listener(|shell, SetUpCli(provider, on): &SetUpCli, _, cx| {
-        (shell.chats()).update(cx, |chats, cx| chats.set_up_cli(provider.id(), *on, cx));
+        (shell.chats()).update(cx, |chats, cx| chats.set_up_cli(provider.word(), *on, cx));
     }))
 }

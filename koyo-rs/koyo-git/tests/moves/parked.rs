@@ -10,7 +10,7 @@ fn a_parked_copy_is_brought_forward_with_its_ignored_files_untouched() {
     write(&hosts.worktree, "build/out.o", "built while parked\n");
     work_on_buildbox(there);
     let at_buildbox = status(there);
-    let back = buildbox.snapshot(there, "m2").unwrap();
+    let back = buildbox.snapshot(there, "m2", &[]).unwrap();
     hosts.send(&buildbox, &hosts.mini, "m2");
     let parked = seen(&hosts.mini).without_index_bytes();
     let (ignored, _) = ignored_and_not(files(&hosts.worktree));
@@ -51,7 +51,7 @@ fn a_parked_copy_is_brought_forward_with_its_ignored_files_untouched() {
 fn a_changed_parked_copy_is_refused_and_changes_nothing_until_its_changes_are_discarded() {
     let hosts = Hosts::new();
     let (buildbox, arrival) = hosts.move_to_buildbox();
-    let back = buildbox.snapshot(&arrival.path, "m2").unwrap();
+    let back = buildbox.snapshot(&arrival.path, "m2", &[]).unwrap();
     hosts.send(&buildbox, &hosts.mini, "m2");
     append(&hosts.worktree, "tracked.txt", "changed while parked\n");
     write(&hosts.worktree, "stray.txt", "made while parked\n");

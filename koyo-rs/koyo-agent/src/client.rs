@@ -1,9 +1,10 @@
-//! This machine's agent host, as its clients reach it (`docs/chat.md` 4.1): its folder and the
-//! files there, the command that starts it, and connecting to it, starting it on demand when
-//! none listens, as the terminal daemon is (`koyo_daemon`), or only when it runs; on top of the
-//! client every device speaks (`koyo_agent_wire::client`), re-exported here whole.
+//! This machine's agent host, as its clients reach it (`docs/chat.md` 4.1): the files in its
+//! folder (`koyo_daemon::agent_host`), the command that starts it, and connecting to it, starting
+//! it on demand when none listens, as the terminal daemon is (`koyo_daemon`), or only when it
+//! runs; on top of the client every device speaks (`koyo_agent_wire::client`), re-exported here
+//! whole.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use koyo_daemon::DaemonDir;
@@ -11,20 +12,9 @@ pub use koyo_agent_wire::client::*;
 
 use crate::protocol::methods::{Empty, HelloParams, Method, Shutdown};
 
-/// The host's folder, `settings::data_dir()/agents/`, and its files there.
-pub fn host_dir(data_dir: &Path) -> DaemonDir {
-    DaemonDir::new(data_dir.join("agents"), "host")
-}
-
 /// Whether the host in `dir` has its store, which it makes with the first chat.
 pub fn has_store(dir: &DaemonDir) -> bool {
     dir.root().join("chats.sqlite").is_file()
-}
-
-/// What the machine runs, which the host in `dir` reads as it starts and as it's asked to
-/// (`machine.reload`): only someone on the machine writes it (`docs/remote.md` 6.5).
-pub fn machine_file(dir: &DaemonDir) -> PathBuf {
-    dir.root().join("machine.json")
 }
 
 /// What the host keeps of the environment it's started from (`docs/chat.md` 4.1): nothing of

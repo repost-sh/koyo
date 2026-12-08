@@ -16,14 +16,12 @@ use crate::{Arrival, Head, Ref, Repo, Snapshot};
 
 impl Repo {
     /// Keeps `sent`, the snapshot sent from the copy `copy` that stays here parked, under that
-    /// copy's refs until [`Repo::unpark`].
+    /// copy's refs until [`Repo::unpark`], in place of what was kept for it before.
     pub fn park(&self, copy: &str, sent: &Snapshot) -> Result<()> {
-        keep(
-            &Hookless::read(&self.path)?,
-            &self.path,
-            &parked_refs(copy),
-            sent,
-        )
+        let hookless = Hookless::read(&self.path)?;
+        let refs = parked_refs(copy);
+        forget(&hookless, &self.path, &refs)?;
+        keep(&hookless, &self.path, &refs, sent)
     }
 
     /// Lets go of what [`Repo::park`] kept for the copy `copy`: once the work it was kept for

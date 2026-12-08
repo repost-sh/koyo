@@ -10,10 +10,11 @@
 //! any device of it may write (`docs/hosts.md` 5.2), merged on every control connection as the
 //! pool is, and the contents they name, fetched from a device that has them (`fetch`) and
 //! served to members that lack them (`contents`); this user's processes write, read and follow
-//! them on its local socket (`following`). Told `--harnesses`, it keeps the harnesses' files of
-//! the user it runs as the same as the pool's, through those records, records the version of
-//! each harness the user has, and installs a harness the pool has a newer version of
-//! (`harnesses`).
+//! them on its local socket (`following`), and keeps them a file for each kind (`record_files`).
+//! It keeps the harnesses' files of the user it runs as the same as the pool's, through those
+//! records, records the version of each harness the user has, and installs a harness the pool
+//! has a newer version of (`harnesses`); and decides what a Claude Code or a terminal started on
+//! this machine is given of the pool's account in use (`accounts`).
 //!
 //! Run as `koyo-gateway [--dir <folder>] ...` (`config::USAGE`). The folder defaults to the
 //! app's data folder (`KOYO_DATA_DIR`) plus `gateway`; the port it listens on is a setting in
@@ -37,9 +38,11 @@ mod links;
 mod local;
 mod net;
 mod outbound;
+mod record_files;
 mod run;
 mod settings;
 mod updating;
+mod watch;
 
 use std::io::Write as _;
 use std::process::ExitCode;

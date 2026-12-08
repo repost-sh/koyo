@@ -212,6 +212,7 @@ impl ChatComposer {
         let _catalog = Self::observe_catalog(&catalog, cx);
         let subscriptions = Self::subscriptions(&text, &chats, window, cx);
         let connection = chats.read(cx).connection().clone();
+        let held = chats.read(cx).held(&cwd);
         let attachments = drafts::attachments_folder(cx);
         let placement = Rc::new(Placement::default());
         let activity = cx.new(|cx| Activity::new(placement.clone(), cx));
@@ -246,7 +247,7 @@ impl ChatComposer {
             draft: None,
             draft_written: None,
             turn: Turn::default(),
-            moving: moving::Moving::default(),
+            moving: moving::Moving::new(held),
             activity,
             placement,
             forcing: None,
@@ -298,6 +299,8 @@ impl ChatComposer {
                     this.connection = connection;
                     cx.notify();
                 }
+                let held = chats.read(cx).held(&this.cwd);
+                this.follow_hold(held, cx);
             }),
             cx.observe_in(&providers, window, |this, _, window, cx| {
                 if this.thread.is_none() {
@@ -328,7 +331,6 @@ impl ChatComposer {
         let context = replica.and_then(Replica::context);
         let turn = replica.map_or_else(Turn::default, Turn::of);
         let working = replica.is_some_and(|replica| replica.work().any());
-        let moving_held = replica.is_some_and(|replica| replica.held);
         let asking = replica.and_then(Replica::asking);
         let next_asked = (self.asked.request() != asking.map(|asked| &asked.id))
             .then(|| asking.map_or(Asked::Nothing, Asked::of));
@@ -361,7 +363,6 @@ impl ChatComposer {
             cx.notify();
         }
         self.follow_turn(turn, cx);
-        self.follow_hold(moving_held, cx);
         if self.activity.read(cx).working() != working {
             (self.activity).update(cx, |activity, cx| activity.set_working(working, cx));
         }

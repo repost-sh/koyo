@@ -5,7 +5,6 @@
 //! read them again. A host of another machine has that machine's.
 
 use gpui_kit::Context;
-use koyo_agent::client;
 use koyo_agent::protocol::methods::Machine;
 
 use super::Chats;
@@ -35,7 +34,7 @@ impl Chats {
             Err(error) => return log::error!("couldn't write this machine's settings: {error}"),
         };
         self.written_machine = Some(machine);
-        let written = kept_file::write(client::machine_file(own.dir()), json, cx);
+        let written = kept_file::write(koyo_daemon::agent_host::machine_file(own.dir()), json, cx);
         cx.spawn(async move |_, _| {
             if written.await.is_err() {
                 return;

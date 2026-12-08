@@ -19,7 +19,10 @@ mod agents;
 mod asking;
 mod chats;
 mod cuts;
+mod filters;
 mod fix;
+#[path = "../support/login.rs"]
+mod login;
 mod pool;
 #[path = "../support/scratch.rs"]
 mod scratch;
@@ -31,16 +34,20 @@ mod whole;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_host::daemons::All;
+use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
-    Client, MoveState, Notice, Ref, Start, Unmovable, Worktree, WorktreeId,
+    Arriving, Asked, Client, Destination, Going, MoveState, Notice, Reason, Ref, Start, Worktree,
+    WorktreeId,
 };
 
+use filters::{failing_filter, go, held_filter, when_read};
 use scratch::scratch;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_koyo-host");
@@ -62,6 +69,8 @@ struct Host {
     /// Where its agent host listens: where its gateway and its workspace service reach it,
     /// unless a stand-in listens there in front of it.
     agents: DaemonDir,
+    /// Its key in the pool, which its gateway says when first asked and keeps while it stops.
+    device: OnceLock<DeviceId>,
 }
 
 impl Host {
@@ -100,6 +109,7 @@ impl Host {
             daemons,
             client,
             agents,
+            device: OnceLock::new(),
         };
         host.configure_git(&[
             ("user.name", "Test"),
@@ -153,7 +163,9 @@ impl Host {
         self.start_gateway_on(0);
     }
 
-    /// Starts the host's gateway listening on `port`, or one the system picks for 0.
+    /// Starts the host's gateway listening on `port`, or one the system picks for 0, its login
+    /// shell `sh` on the host's home, whose `PATH` holds none of the machine's harnesses
+    /// ([`login::login_home`]).
     fn start_gateway_on(&self, port: u16) {
         let gateway = self.gateway_dir();
         std::fs::create_dir_all(gateway.root()).unwrap();
@@ -162,6 +174,7 @@ impl Host {
         command.args(["--network", "loopback", "--name", &self.name, "--heartbeat"]);
         command.arg(HEARTBEAT.as_millis().to_string());
         let home = self.home();
+        login::login_home(&home).unwrap();
         command
             .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
             .env("GEMINI_CLI_HOME", &home)
@@ -199,8 +212,10 @@ impl Host {
     }
 
     fn device(&self) -> DeviceId {
-        let mut gateway = koyo_gateway_control::Client::connect(&self.gateway_dir()).unwrap();
-        gateway.status().unwrap().device
+        *self.device.get_or_init(|| {
+            let mut gateway = koyo_gateway_control::Client::connect(&self.gateway_dir()).unwrap();
+            gateway.status().unwrap().device
+        })
     }
 
     /// A clone of `origin` in the host's folder, fetching from [`REMOTE`], added to its
@@ -368,21 +383,50 @@ fn worktree_in(worktrees: &[Worktree], id: &WorktreeId) -> Option<Worktree> {
 }
 
 /// Waits on `watch` until the worktree `id` couldn't move, and says why.
-fn failed(watch: &Watch, id: &WorktreeId) -> Unmovable {
+fn failed(watch: &Watch, id: &WorktreeId) -> Reason {
     until(watch, |worktrees| {
         let moving = worktree_in(worktrees, id)?.moving?;
         match moving.state {
-            MoveState::Failed(unmovable) => Some(unmovable),
+            MoveState::Failed { reason } => Some(reason),
             MoveState::Waiting { .. } | MoveState::Moving => None,
         }
     })
 }
 
-/// A named pipe at `path`, which a git filter set to read it waits on until the test writes to
-/// it.
-fn fifo(path: &Path) {
-    let status = Command::new("mkfifo").arg(path).status().unwrap();
-    assert!(status.success());
+/// How a move of `branch` from `from` to `to` is named in its sentences: each host as the pool
+/// names it, as a phone does.
+fn naming(branch: &str, from: &Host, to: &Host) -> Naming {
+    Naming {
+        branch: branch.to_owned(),
+        from: Named::as_is(&from.name),
+        to: Named::as_is(&to.name),
+        to_device: Some(to.device()),
+    }
+}
+
+/// What a host answers of a worktree with no chats and no terminals that moves to `to`, its one
+/// other host, arriving as `arrival` says.
+fn arrives(to: &Host, arrival: Arriving) -> Asked {
+    Asked::Movable {
+        chats: Vec::new(),
+        terminals: Vec::new(),
+        destinations: vec![Destination {
+            host: to.device(),
+            going: Going::Arrives { arrival },
+        }],
+    }
+}
+
+/// What `host` says of moving the worktree `id` of `project` to `to`: how it arrives there, or
+/// what stops it, there or on `host`.
+fn going(host: &Host, project: &Path, id: &WorktreeId, to: &Host) -> Going {
+    match host.client.ask_move(project, id).unwrap() {
+        Asked::Unmovable { reason } => Going::Stopped { reason },
+        Asked::Movable { destinations, .. } => (destinations.into_iter())
+            .find(|destination| destination.host == to.device())
+            .map(|destination| destination.going)
+            .unwrap(),
+    }
 }
 
 /// Moves the worktree `worktree` of `from`'s `project` to `to`, which lists it in `there`, and
@@ -425,57 +469,4 @@ fn until_kept(host: &Host, holds: impl Fn(&serde_json::Value) -> bool) {
         assert!(Instant::now() < deadline, "the store never came to it");
         std::thread::park_timeout(Duration::from_millis(50));
     }
-}
-
-/// Has git on `host` run the filter `name` on what `attributes` names in the repository of
-/// `project`, as `kind` (`clean` or `smudge`) says: it waits on the pipe `fifo` until the test
-/// writes to it, then passes what it's given through. The filter is required, so one that
-/// fails stops git.
-fn held_filter(
-    host: &Host,
-    project: &Path,
-    (name, kind): (&str, &str),
-    attributes: &str,
-) -> PathBuf {
-    let fifo = host.root.join(format!("{name}.fifo"));
-    self::fifo(&fifo);
-    let waits = format!("sh -c 'read go < {}; cat'", fifo.display());
-    let other = if kind == "clean" { "smudge" } else { "clean" };
-    host.configure_git(&[
-        (&format!("filter.{name}.{kind}"), &waits),
-        (&format!("filter.{name}.{other}"), "cat"),
-        (&format!("filter.{name}.required"), "true"),
-    ]);
-    write_attributes(project, &format!("{attributes} filter={name}\n"));
-    fifo
-}
-
-/// Has git on `host` fail the filter `name` as `kind` (`clean` or `smudge`) on what
-/// `attributes` names in the repository of `project`.
-fn failing_filter(host: &Host, project: &Path, (name, kind): (&str, &str), attributes: &str) {
-    let other = if kind == "clean" { "smudge" } else { "clean" };
-    host.configure_git(&[
-        (&format!("filter.{name}.{kind}"), "false"),
-        (&format!("filter.{name}.{other}"), "cat"),
-        (&format!("filter.{name}.required"), "true"),
-    ]);
-    write_attributes(project, &format!("{attributes} filter={name}\n"));
-}
-
-/// Gives the repository of `project` the attributes `lines`, its own, which no commit carries.
-fn write_attributes(project: &Path, lines: &str) {
-    let info = project.join(".git/info");
-    std::fs::create_dir_all(&info).unwrap();
-    std::fs::write(info.join("attributes"), lines).unwrap();
-}
-
-/// Waits until a filter reads the pipe `fifo`, then has it go on.
-fn when_read(fifo: &Path) -> std::fs::File {
-    std::fs::OpenOptions::new().write(true).open(fifo).unwrap()
-}
-
-/// Lets the filter that opened `pipe` go on.
-fn go(mut pipe: std::fs::File) {
-    use std::io::Write as _;
-    pipe.write_all(b"go\n").unwrap();
 }

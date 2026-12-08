@@ -7,15 +7,15 @@
 //! Whether a reading sends a request is the usage store's call (`poll.rs`). After the person's
 //! job the accounts are taken again from the store, and on a switch the new active account is
 //! read. With a pool (`pool.rs`), a switch by hand or by auto-switch names the account in use
-//! for every device, the pool's choice is followed and its readings taken in, each a job on the
-//! same line.
+//! for every device, the pool's choice is the switcher's and followed, and its readings taken in,
+//! each a job on the same line.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::{Context, Task};
 use koyo_accounts::autoswitch::{AutoSwitchEngine, AutoSwitchSettings, TickOutcome, TickReport};
-use koyo_accounts::pool::{AccountKey, Choice, ChoiceHost, PoolUsage, to_follow};
+use koyo_accounts::pool::{AccountKey, PoolUsage, to_follow};
 use koyo_accounts::switcher::{AccountsSnapshot, Fetch, LiveLimits, Switcher};
 use koyo_accounts::usage_store::UsageEntry;
 use koyo_accounts::{AccountsError, Env};
@@ -42,11 +42,15 @@ pub enum Job {
     Hold(Slot, bool),
     /// A chat's limits, for the account in use.
     Live(LiveLimits),
-    /// The pool's account in use, chosen on another device or this one: the Mac's login
-    /// switches to it when Koyo keeps its login and it isn't the login already.
-    Follow(AccountKey),
-    /// The pool's readings, by account name, for the accounts the switcher keeps.
-    Adopt(BTreeMap<String, PoolUsage>),
+    /// The pool moved: its account in use, chosen on another device or this one, or none while
+    /// the pool names none, is the switcher's choice, which the Mac's login switches to when
+    /// Koyo keeps its login and it isn't the login already; its readings, by account name, when
+    /// they moved, are taken in for the accounts the switcher keeps; and the accounts are taken
+    /// again, each saying whether it's in use now.
+    Follow {
+        choice: Option<AccountKey>,
+        readings: Option<BTreeMap<String, PoolUsage>>,
+    },
     /// One tick of auto-switch's engine, at this threshold (`auto.rs`).
     Tick {
         engine: Arc<Mutex<AutoSwitchEngine>>,
@@ -58,9 +62,7 @@ impl Job {
     /// What the panel says while the person's job waits or runs; `None` for the app's own.
     pub(super) fn doing(&self) -> Option<String> {
         match self {
-            Job::Read { .. } | Job::Live(_) | Job::Tick { .. } | Job::Follow(_) | Job::Adopt(_) => {
-                None
-            }
+            Job::Read { .. } | Job::Live(_) | Job::Tick { .. } | Job::Follow { .. } => None,
             Job::Switch(slot) => Some(format!("Switching to {}…", slot.email)),
             Job::Add => Some("Adding the Mac's login…".to_owned()),
             Job::Remove(slot) => Some(format!("Removing {}…", slot.email)),
@@ -95,8 +97,8 @@ fn acted(what: &str, done: Result<Acted, AccountsError>) -> Acted {
     done.unwrap_or_else(|why| (Some(format!("Couldn't {what}: {why}")), BTreeSet::new()))
 }
 
-/// Runs `job` on `switcher`, whose account in use is the pool's `choice`: blocking.
-fn run(switcher: &Switcher, choice: &Choice, job: Job) -> Done {
+/// Runs `job` on `switcher`: blocking.
+fn run(switcher: &Switcher, job: Job) -> Done {
     let (said, read) = match job {
         Job::Read { active, other } => {
             let current = active
@@ -105,7 +107,7 @@ fn run(switcher: &Switcher, choice: &Choice, job: Job) -> Done {
             (None, current.into_iter().chain(other).collect())
         }
         Job::Live(limits) => {
-            let (active, said) = match switcher.adopt_live_limits(limits, choice.get().as_ref()) {
+            let (active, said) = match switcher.adopt_live_limits(limits) {
                 Ok(entry) => (entry, None),
                 Err(why) => (None, Some(why.to_string())),
             };
@@ -117,12 +119,7 @@ fn run(switcher: &Switcher, choice: &Choice, job: Job) -> Done {
             };
         }
         Job::Tick { engine, threshold } => return tick(switcher, &engine, threshold),
-        Job::Follow(key) => return follow(switcher, &key),
-        Job::Adopt(readings) => {
-            let said = (switcher.adopt_pool_readings(&readings).err())
-                .map(|why| format!("Couldn't take in the pool's readings: {why}"));
-            (said, BTreeSet::new())
-        }
+        Job::Follow { choice, readings } => return follow(switcher, choice, readings.as_ref()),
         Job::Switch(Slot { number, email }) => {
             let (warned, read) = acted(
                 &format!("switch to {email}"),
@@ -160,26 +157,34 @@ fn run(switcher: &Switcher, choice: &Choice, job: Job) -> Done {
     }
 }
 
-/// Follows the pool's choice `key`: the Mac's login switches to the slot holding it, when the
-/// switcher keeps its login and it isn't the login already, and the accounts are taken again.
-fn follow(switcher: &Switcher, key: &AccountKey) -> Done {
-    let number = match switcher.roster() {
-        Ok(roster) => to_follow(&roster, key),
-        Err(why) => {
-            return Done {
-                said: Some(format!("Couldn't follow the account in use: {why}")),
-                ..Done::default()
-            };
+/// Follows the pool: the switcher's choice is `choice`, the account in use, which the Mac's
+/// login switches to when the switcher keeps its login and it isn't the login already; the pool's
+/// `readings`, when given, are taken in; and the accounts are taken again, once, each saying
+/// whether it's in use now.
+fn follow(
+    switcher: &Switcher,
+    choice: Option<AccountKey>,
+    readings: Option<&BTreeMap<String, PoolUsage>>,
+) -> Done {
+    let mut said = (readings.and_then(|readings| switcher.adopt_pool_readings(readings).err()))
+        .map(|why| format!("Couldn't take in the pool's readings: {why}"));
+    switcher.set_choice(choice.clone());
+    let mut read = BTreeSet::new();
+    if let Some(key) = choice {
+        match switcher.roster() {
+            Ok(roster) => {
+                if let Some(number) = to_follow(&roster, &key) {
+                    let (warned, moved) = acted(
+                        &format!("switch to {}, the account in use", key.email),
+                        (switcher.switch_to(&number))
+                            .map(|done| (joined(&done.warnings), BTreeSet::from([number]))),
+                    );
+                    (said, read) = (warned.or(said), moved);
+                }
+            }
+            Err(why) => said = Some(format!("Couldn't follow the account in use: {why}")),
         }
-    };
-    let Some(number) = number else {
-        return Done::default();
-    };
-    let (said, read) = acted(
-        &format!("switch to {}, the account in use", key.email),
-        (switcher.switch_to(&number))
-            .map(|done| (joined(&done.warnings), BTreeSet::from([number]))),
-    );
+    }
     Done {
         accounts: Some(snapshot(switcher, &read)),
         said,
@@ -237,8 +242,6 @@ pub struct Service {
     pub auto: Option<Auto>,
     /// Each account's usage as the last snapshot had it, for the cadence's pick of another.
     pub entries: BTreeMap<String, UsageEntry>,
-    /// The pool's account in use, which auto-switch and a chat's limits go by.
-    pub choice: Arc<Choice>,
     waiting: VecDeque<Job>,
     /// The job running; dropping it, with Manage Claude accounts off, drops what it found.
     working: Option<Task<()>>,
@@ -308,13 +311,13 @@ impl Service {
     }
 
     /// Auto-switch's engine on the switcher at `threshold`, once it's on hand: its account in
-    /// use is the pool's choice, while the pool names one.
+    /// use is the switcher's, the pool's choice while the pool names one.
     pub fn engine(&self, threshold: f64) -> Option<AutoSwitchEngine> {
         let switcher = self.switcher.clone()?;
         let env = switcher.env().clone();
         Some(AutoSwitchEngine::new(
             &env,
-            Arc::new(ChoiceHost::new(switcher, self.choice.clone())),
+            switcher,
             AutoSwitchSettings::new(threshold),
         ))
     }
@@ -343,7 +346,18 @@ impl Service {
                 *other = another.or(other.take());
             }
             (Some(Job::Live(waiting)), Job::Live(limits)) => *waiting = limits,
-            (Some(Job::Adopt(waiting)), Job::Adopt(readings)) => *waiting = readings,
+            (
+                Some(Job::Follow { choice, readings }),
+                Job::Follow {
+                    choice: chosen,
+                    readings: newer,
+                },
+            ) => {
+                *choice = chosen;
+                if newer.is_some() {
+                    *readings = newer;
+                }
+            }
             (_, job) if job.doing().is_some() => self.waiting.push_front(job),
             (_, job) => self.waiting.push_back(job),
         }
@@ -366,11 +380,10 @@ impl Accounts {
             return;
         };
         let persons = job.doing().is_some();
-        let choice = service.choice.clone();
         service.working = Some(cx.spawn(async move |this, cx| {
             let mut done = cx
                 .background_executor()
-                .spawn(async move { run(&switcher, &choice, job) })
+                .spawn(async move { run(&switcher, job) })
                 .await;
             this.update(cx, |accounts, cx| {
                 let before = accounts.view.clone();
@@ -426,7 +439,7 @@ impl Accounts {
         }
         if let Some(entry) = done.active
             && let Some(row) = (self.view.rows.iter_mut())
-                .find(|row| row.provider == Provider::Anthropic && row.in_use())
+                .find(|row| row.provider == Provider::Anthropic && row.in_use)
         {
             reading::take_entry(row, &entry, now);
             if let Some(running) = &mut self.running {

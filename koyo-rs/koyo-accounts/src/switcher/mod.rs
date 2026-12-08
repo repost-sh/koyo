@@ -58,6 +58,7 @@ use std::time::Duration;
 
 use crate::credentials::CredentialStore;
 use crate::locking::DEFAULT_TIMEOUT;
+use crate::pool::AccountKey;
 use crate::usage_store::UsageStore;
 use crate::{Env, locked, paths};
 
@@ -133,6 +134,9 @@ pub struct Switcher {
     /// The wait for Claude Code's locks: `None` is their default (`claude_locks`); tests shorten
     /// it as cswap's patch `DEFAULT_TIMEOUT_S`.
     claude_lock_timeout: Option<Duration>,
+    /// The pool's choice of the account in use, as the app follows it (`live.rs`): `None` with
+    /// no pool, or one that names none.
+    choice: Mutex<Option<AccountKey>>,
     /// The wait for Koyo's own `.lock`, at every site that takes it, and for the refresh
     /// gate's consume lock: cswap's `FileLock` default; tests shorten it as cswap's patch
     /// `FileLock`.
@@ -155,6 +159,7 @@ impl Switcher {
             provenance_warned: Mutex::new(HashSet::new()),
             poll_inputs: Mutex::new(usage::PollInputs::default()),
             claude_lock_timeout: None,
+            choice: Mutex::new(None),
             lock_timeout: DEFAULT_TIMEOUT,
             env,
         }

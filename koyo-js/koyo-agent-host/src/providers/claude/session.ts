@@ -55,18 +55,18 @@ export interface Launch {
   readonly env: Env;
   /** Whether the conversation has turns on disk to resume (T3 adapter pitfalls 9, 10). */
   readonly resumable: boolean;
-  /** The pool's token the environment gives, `null` where the machine's own login serves. */
-  readonly token: string | null;
+  /** The variables the gateway gives, as a text to tell a change by. */
+  readonly given: string;
 }
 
 export interface SessionDeps {
   readonly launch: (spec: SessionSpec) => Promise<Launch>;
   /**
-   * The token a process started now is given, read before each turn: when it isn't the one the
-   * process was started with, the Claude account in use switched, and the process restarts as it
-   * before the turn (docs/hosts.md 5.2, Tokens).
+   * The variables a process started now is given, as `Launch.given` tells them, read before each
+   * turn: when they aren't the ones the process was started with, the Claude account in use
+   * switched, and the process restarts as it before the turn (docs/hosts.md 5.2, Tokens).
    */
-  readonly token: () => Promise<string | null>;
+  readonly given: () => Promise<string>;
   readonly start: Start;
   /** Tells the catalog what slash commands the session's folder has. */
   readonly commands: (cwd: string, commands: readonly SlashCommand[]) => void;
@@ -100,8 +100,8 @@ export class ClaudeSession implements ProviderSession {
   #used: boolean;
   /** Whether a change failed half-way, so the process restarts before the next turn. */
   #stale = false;
-  /** The token the process was started with, `null` where the machine's own login serves. */
-  #token: string | null = null;
+  /** The variables the process was started with, as `Launch.given` tells them. */
+  #given = "";
   /** What the process was opened with, which decides the modes it can move to. */
   #opened: Opened;
   /** The mode Claude's settings chose, when the session was opened with none. */
@@ -263,7 +263,7 @@ export class ClaudeSession implements ProviderSession {
     }
     const spec = this.#spec;
     this.#opened = { plan: spec.plan, mode: spec.permission };
-    this.#token = launch.token;
+    this.#given = launch.given;
     if (resume && !launch.resumable) {
       this.#sink.event({ type: "notice", level: "warning", text: FRESH });
     }
@@ -300,7 +300,7 @@ export class ClaudeSession implements ProviderSession {
     if (this.#conversation === undefined) {
       return null;
     }
-    const switched = await this.#deps.token() !== this.#token;
+    const switched = await this.#deps.given() !== this.#given;
     return switched ? "The Claude account in use switched since Claude's process started" : null;
   }
 

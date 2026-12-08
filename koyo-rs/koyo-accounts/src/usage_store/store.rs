@@ -156,15 +156,33 @@ impl UsageStore {
         nums: &[&str],
         mut mutator: impl FnMut(&str, &mut Row),
     ) -> Result<()> {
+        self.mutate_some(identities, nums, |num, row| {
+            mutator(num, row);
+            true
+        })
+    }
+
+    /// Read-modify-write of the rows for `nums` under the lock, written only when `mutator`
+    /// says it changed one.
+    fn mutate_some(
+        &self,
+        identities: &Identities,
+        nums: &[&str],
+        mut mutator: impl FnMut(&str, &mut Row) -> bool,
+    ) -> Result<()> {
         let _lock = self.lock()?;
         let mut rows = self.read_rows();
+        let mut changed = false;
         for &num in nums {
             let Some(identity) = identities.get(num) else {
                 continue;
             };
             let mut row = take_row(&mut rows, num, identity);
-            mutator(num, &mut row);
+            changed |= mutator(num, &mut row);
             rows.insert(num.to_owned(), Value::Object(row));
+        }
+        if !changed {
+            return Ok(());
         }
         self.write_rows(&rows)
     }
@@ -365,11 +383,13 @@ impl UsageStore {
         }
         let now = self.env.now();
         let nums: Vec<&str> = readings.keys().map(String::as_str).collect();
-        self.mutate(identities, &nums, |num, row| {
+        self.mutate_some(identities, &nums, |num, row| {
             let (usage, measured_at) = &readings[num];
-            if adopt_row(row, usage.clone(), *measured_at, now) {
+            let taken = adopt_row(row, usage.clone(), *measured_at, now);
+            if taken {
                 adopted.insert(num.to_owned());
             }
+            taken
         })?;
         Ok(adopted)
     }

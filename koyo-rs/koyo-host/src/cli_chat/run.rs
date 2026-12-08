@@ -122,7 +122,7 @@ fn report(
         return;
     };
     let payload = given(may);
-    let dir = client::host_dir(data_dir);
+    let dir = koyo_daemon::agent_host::dir(data_dir);
     let Ok(Some(running)) = client::connect_if_running(&dir, hello) else {
         return;
     };

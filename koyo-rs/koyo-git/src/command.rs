@@ -3,10 +3,11 @@
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 pub type Result<T> = std::result::Result<T, GitError>;
 
@@ -64,6 +65,30 @@ fn installed(name: &str) -> Option<PathBuf> {
     std::env::split_paths(search_path())
         .map(|folder| folder.join(name))
         .find(|program| program.is_file())
+}
+
+/// A program as it's installed: where it's found on the [`search_path`], and that file as it is
+/// there, so that one installed over it, or found first in its place, tells apart.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Installed {
+    path: PathBuf,
+    inode: u64,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Installed {
+    /// The git installed now; none where none is found.
+    pub(crate) fn git() -> Option<Installed> {
+        let path = installed("git")?;
+        let file = std::fs::metadata(&path).ok()?;
+        Some(Installed {
+            inode: file.ino(),
+            len: file.len(),
+            modified: file.modified().ok(),
+            path,
+        })
+    }
 }
 
 impl Git {

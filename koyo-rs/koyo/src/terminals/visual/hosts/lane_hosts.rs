@@ -17,7 +17,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use koyo_agent::client::{Client, Connected, host_dir};
+use koyo_agent::client::{Client, Connected};
+use koyo_daemon::agent_host;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{ClientKind, HelloParams, TabParams, ThreadsTab};
 
@@ -65,7 +66,7 @@ fn act(command: &str, root: &Path, given: &[String]) -> Result<Vec<String>> {
 /// (`threads.tab`), which closes it on every device.
 fn close_chat(data: &Path, thread: &str, said: &mut Vec<String>) -> Result<()> {
     let hello = HelloParams::new(ClientKind::Test, env!("CARGO_PKG_VERSION"));
-    let socket = host_dir(data).socket();
+    let socket = agent_host::dir(data).socket();
     let params = TabParams {
         thread_id: ThreadId(thread.to_owned()),
         open: false,

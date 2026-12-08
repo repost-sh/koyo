@@ -107,7 +107,7 @@ fn requests(gateway: &Arc<Gateway>, stream: &UnixStream) -> Result<(), FrameErro
                 }
             }
             Request::Records { kind } => read(gateway, stream, &kind)?,
-            Request::Follow { kind } => return follow(gateway, stream, kind),
+            Request::Follow { kinds } => return follow(gateway, stream, kinds),
             Request::Contents { sha256 } => contents::read_local(gateway, stream, sha256)?,
         }
     }
@@ -168,10 +168,11 @@ fn read(gateway: &Gateway, stream: &UnixStream, kind: &Kind) -> Result<(), Frame
 }
 
 /// Hands the connection to the followers of records (`following`), which answer the `Follow`
-/// with the records of `kind` held, then send each change, until the connection ends. The client
-/// sends nothing more: whatever it does send ends the connection too.
-fn follow(gateway: &Gateway, stream: &UnixStream, kind: Kind) -> Result<(), FrameError> {
-    let id = gateway.follow_records(kind, stream.try_clone()?)?;
+/// with the records of `kinds` held, then send each change, until the connection ends. The
+/// client sends nothing more: whatever it does send ends the connection too.
+fn follow(gateway: &Gateway, stream: &UnixStream, kinds: Vec<Kind>) -> Result<(), FrameError> {
+    let kinds = kinds.into_iter().collect();
+    let id = gateway.follow_records_to(kinds, stream.try_clone()?)?;
     let mut reading = stream;
     let ended = reading.read(&mut [0u8; 1]);
     gateway.following.unfollow(id);

@@ -235,8 +235,8 @@ fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_no
             "buildbox is ready.",
             "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo \
              tries again.",
-            "Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the \
-             latest.",
+            "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, \
+             only the latest.",
             restart,
         ]
     );

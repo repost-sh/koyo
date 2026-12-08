@@ -3,7 +3,7 @@
 //! current copy is on (`docs/hosts.md` 3.2, `koyo_workspace_control::current`).
 
 use gpui_kit::SharedString;
-use koyo_workspace_control::current::{Rank, current};
+use koyo_workspace_control::current::{Listing, Placed, Shown, one_list};
 
 use super::BranchUnit;
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
@@ -172,50 +172,46 @@ impl Project {
         true
     }
 
-    /// Lists each worktree the hosts heard from list once, on the host its current copy is on,
-    /// with its tabs wherever it was: of the copies, the one that moved most, and of those, the
-    /// one listed last (`docs/hosts.md` 3.2). Those of a host not heard from yet stay as the
-    /// window kept them, unless a host heard from lists them, and so does one under way to
-    /// another host that its host no longer lists: its host parks it as the move ends, which the
-    /// window may hear before the host it went to lists it (4.3). A host's come after the hosts
-    /// before it, in its order, and every host's in `order` by their ids, those it doesn't name
-    /// after them (`docs/sidebar.md` 5). The selected one stays selected; if it went, a main
-    /// checkout is.
+    /// Lists each worktree the hosts heard from list once, where the pool's one list puts it
+    /// (`koyo_workspace_control::current`), with its tabs wherever it was, in `order` by their
+    /// ids, those it doesn't name after them (`docs/sidebar.md` 5). The selected one stays
+    /// selected; if it went, a main checkout is.
     pub(super) fn settle(&mut self, order: &[WorktreeId]) {
         let selected = self.branch().map(|unit| unit.id.clone());
-        let parts = &self.parts.0;
-        let copies = parts.iter().flat_map(|part| {
-            let heard = part.heard.iter();
-            heard.flat_map(move |heard| {
-                heard.worktrees.iter().map(move |listed| {
-                    let rank = Rank {
-                        moves: listed.moves,
-                        listing: heard.taken,
-                    };
-                    (&listed.id, rank, part.seat.host)
+        let listings: Vec<Listing<'_, HostId, Listed>> = (self.parts.0.iter())
+            .filter_map(|part| {
+                let heard = part.heard.as_ref()?;
+                Some(Listing {
+                    at: part.seat.host,
+                    taken: heard.taken,
+                    worktrees: &heard.worktrees,
                 })
             })
+            .collect();
+        let shown = self.branches.iter().map(|unit| Shown {
+            id: &unit.id,
+            at: unit.host,
+            moving: unit.moving.as_ref(),
         });
-        let current = current(copies);
-        let heard = |host: &HostId| {
-            (parts.iter()).any(|part| part.seat.host == *host && part.heard.is_some())
-        };
+        let placed: Vec<(WorktreeId, HostId, Option<Listed>)> = (one_list(&listings, shown))
+            .into_iter()
+            .map(|placed| match placed {
+                Placed::Listed { at, worktree } => (worktree.id.clone(), at, Some(worktree.clone())),
+                Placed::Kept { id, at } => (id.clone(), at, None),
+            })
+            .collect();
         let mut previous = std::mem::take(&mut self.branches);
-        let mut branches: Vec<BranchUnit> = Vec::new();
-        for part in parts {
-            let host = part.seat.host;
-            let listed = part.heard.iter().flat_map(|heard| &heard.worktrees);
-            for listed in listed.filter(|listed| current.get(&listed.id) == Some(&host)) {
-                let unit = match previous.iter().position(|unit| unit.id == listed.id) {
-                    Some(at) => previous.remove(at).reported(host, listed),
-                    None => BranchUnit::listed(host, listed),
-                };
-                branches.push(unit);
-            }
-        }
-        let kept = (previous.into_iter()).filter(|unit| !heard(&unit.host) || unit.is_under_way());
-        let mut branches: Vec<BranchUnit> = kept.chain(branches).collect();
-        branches.sort_by_key(|unit| unit.host);
+        let mut branches: Vec<BranchUnit> = (placed.into_iter())
+            .filter_map(|(id, host, listed)| {
+                let was = (previous.iter().position(|unit| unit.id == id))
+                    .map(|at| previous.remove(at));
+                match (was, listed) {
+                    (Some(unit), Some(listed)) => Some(unit.reported(host, &listed)),
+                    (None, Some(listed)) => Some(BranchUnit::listed(host, &listed)),
+                    (unit, None) => unit,
+                }
+            })
+            .collect();
         if !order.is_empty() {
             branches.sort_by_cached_key(|unit| {
                 let kept = order.iter().position(|id| *id == unit.id);

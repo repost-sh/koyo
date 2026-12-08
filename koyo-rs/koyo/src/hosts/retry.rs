@@ -1,5 +1,5 @@
 //! The waits between attempts to reach a host's service (`docs/remote.md` 10.5): a second, then
-//! twice as long each time, up to half a minute ([`Backoff`]), and for a member no longer than
+//! twice as long each time, up to half a minute ([`REACHING`]), and for a member no longer than
 //! until the gateway says it connected again ([`Retry`]), when the waits start over. So a host
 //! back online has its terminals, its chats and its projects back as the gateway reaches it, not
 //! at the end of a wait that grew while it was away.
@@ -11,32 +11,15 @@ use std::time::Duration;
 use futures::channel::oneshot;
 use futures::future::{Either, select};
 use gpui_kit::{App, AsyncApp};
+use koyo_daemon::backoff::Backoff;
 
 use super::Hosts;
 use crate::place::HostId;
 
 /// How long a client waits between attempts to reach a host's service while it can't: a second,
-/// then twice as long each time, up to half a minute.
-pub struct Backoff(Duration);
-
-impl Backoff {
-    /// The first wait, and the wait before reaching again a service whose connection ended.
-    pub const FIRST: Duration = Duration::from_secs(1);
-    const LONGEST: Duration = Duration::from_secs(30);
-
-    /// The wait before the next attempt; the one after is longer.
-    pub fn next(&mut self) -> Duration {
-        let wait = self.0;
-        self.0 = (wait * 2).min(Self::LONGEST);
-        wait
-    }
-}
-
-impl Default for Backoff {
-    fn default() -> Self {
-        Backoff(Self::FIRST)
-    }
-}
+/// then twice as long each time, up to half a minute. Its first wait is the wait before reaching
+/// again a service whose connection ended.
+pub const REACHING: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(30));
 
 /// A member's word to those who wait to reach it again that the gateway says it connected: each
 /// hears every time it came back since it last looked, whether it waits already or comes to
@@ -90,7 +73,7 @@ impl Retry {
     pub fn of(host: &HostId, cx: &App) -> Retry {
         let wake = (Hosts::global(cx).get(host)).map_or_else(Wake::default, super::Host::wake);
         Retry {
-            backoff: Backoff::default(),
+            backoff: REACHING,
             seen: wake.times(),
             wake,
         }
@@ -101,11 +84,11 @@ impl Retry {
     pub async fn wait(&mut self, cx: &AsyncApp) {
         let came_back = self.wake.next();
         let woken = self.wake.times() != self.seen || {
-            let timer = cx.background_executor().timer(self.backoff.next());
+            let timer = cx.background_executor().timer(self.backoff.next_wait());
             matches!(select(came_back, timer).await, Either::Left(_))
         };
         if woken {
-            self.backoff = Backoff::default();
+            self.backoff.reset();
             self.seen = self.wake.times();
         }
     }

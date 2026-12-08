@@ -30,6 +30,7 @@ const ARRIVAL: Arrival = {
   files: [".env"],
 };
 const MOVING = "This chat's worktree is moving";
+const HELD = { event: "folder.held", params: { cwd: A, held: true } };
 const MOVE = "01a2525e-7a10-7c3e-9d1f-6b2a3c4d5e6f";
 const OTHER = "01a2525e-7b20-7a4c-8e2d-7c3b4d5e6f70";
 
@@ -120,15 +121,17 @@ function handedOver(from: Side, by: Holder): Handed[] {
 /** Moves the chats of `A` from `from` to `B` on `to`: held, handed over, taken in, forgotten. */
 async function move(from: Side, to: Side): Promise<void> {
   const service = new Service();
-  expect(await from.moves.hold(A, MOVE, service)).toBe(true);
+  expect(await from.threads.holds.hold(A, MOVE, service)).toBe(true);
   for (const piece of handedOver(from, service)) {
     to.moves.takeIn(ARRIVAL, piece);
   }
   from.moves.forget(A);
-  expect([from.threads.holds.isHeld(A), restarted(from).threads.holds.isHeld(A)]).toStrictEqual([
-    false,
-    false,
-  ]);
+  expect([heldFolders(from), heldFolders(restarted(from))]).toStrictEqual([[], []]);
+}
+
+/** What `on` tells a client that watches threads of the folders whose chats it holds, parsed. */
+function heldFolders(on: Side): unknown[] {
+  return on.threads.holds.lines().map((line): unknown => JSON.parse(line));
 }
 
 /** A chat that worked, and the picture its message attached. */
@@ -192,7 +195,7 @@ describe("a move of a worktree's chats", () => {
     expect(to.store.head(thread.id)).toBe(head);
     expect(readFileSync(join(to.attachments, file))).toStrictEqual(picture);
     const opened = to.threads.actor(thread.id).open(subscriber(), null);
-    expect(opened).toMatchObject({ thread: { folders: [A] }, held: false });
+    expect(opened).toMatchObject({ thread: { folders: [A] } });
   });
 
   test("tells the agent of the move with the first turn after it, which the timeline doesn't "
@@ -243,7 +246,7 @@ describe("a move of a worktree's chats", () => {
     const [from, to] = [side(), side()];
     await worked(from);
     const service = new Service();
-    await from.moves.hold(A, MOVE, service);
+    await from.threads.holds.hold(A, MOVE, service);
     const pieces = handedOver(from, service);
     for (const piece of pieces) {
       to.moves.takeIn(ARRIVAL, piece);
@@ -264,7 +267,7 @@ describe("a move of a worktree's chats", () => {
     await worked(to, B.replace("fix-login", "main"));
     const before = kept(to);
     const service = new Service();
-    await from.moves.hold(A, MOVE, service);
+    await from.threads.holds.hold(A, MOVE, service);
     const pieces = handedOver(from, service);
 
     for (const piece of pieces.slice(0, -1)) {
@@ -317,16 +320,15 @@ describe("a hold of a worktree's chats", () => {
     const elsewhere = on.threads.create({ ...CREATE, cwd: B });
     const actor = on.threads.actor(thread.id);
     const watching = subscriber();
-    actor.open(watching, null);
+    on.threads.watch(watching);
     const service = new Service();
 
-    expect(await on.moves.hold(A, MOVE, service)).toBe(true);
+    expect(await on.threads.holds.hold(A, MOVE, service)).toBe(true);
 
-    expect(actor.open(subscriber(), null).held).toBe(true);
-    expect(watching.lines).toContainEqual({
-      event: "thread.held",
-      params: { threadId: thread.id, held: true },
-    });
+    expect(watching.lines).toStrictEqual([HELD]);
+    const later = subscriber();
+    on.threads.watch(later);
+    expect(later.lines).toStrictEqual([HELD]);
     expect(() => actor.send(prompt("Go on."), "auto")).toThrow(MOVING);
     expect(() => on.threads.create({ ...CREATE, cwd: A })).toThrow(MOVING);
     const [ran] = on.store.latest(thread.id, 1).runs;
@@ -347,10 +349,7 @@ describe("a hold of a worktree's chats", () => {
 
     on.moves.release(MOVE);
 
-    expect(watching.lines).toContainEqual({
-      event: "thread.held",
-      params: { threadId: thread.id, held: false },
-    });
+    expect(watching.lines).toContainEqual({ ...HELD, params: { cwd: A, held: false } });
     expect(actor.send(prompt("Go on."), "auto").delivered).toBe("started");
   });
 
@@ -365,7 +364,7 @@ describe("a hold of a worktree's chats", () => {
     await settle();
     const service = new Service();
 
-    expect(await on.moves.hold(A, MOVE, service)).toBe(true);
+    expect(await on.threads.holds.hold(A, MOVE, service)).toBe(true);
 
     expect(() => actor.sendNow(runId)).toThrow(MOVING);
     expect(() => {
@@ -390,10 +389,13 @@ describe("a hold of a worktree's chats", () => {
     sessions[1]?.finished();
     await settle();
     expect(on.store.state(asking.id).unsettled).toStrictEqual([]);
+    const idle = on.threads.create({ ...CREATE, cwd: A });
+    const chats = new Map(on.threads.chatsIn(A).map((chat) => [chat.threadId, chat.atWork]));
+    expect(chats).toStrictEqual(new Map([[working.id, true], [asking.id, true], [idle.id, false]]));
     const service = new Service();
     let answered: boolean | undefined;
 
-    const hold = on.moves.hold(A, MOVE, service).then((held) => {
+    const hold = on.threads.holds.hold(A, MOVE, service).then((held) => {
       answered = held;
     });
     await settle();
@@ -436,7 +438,7 @@ describe("a hold of a worktree's chats", () => {
     on.provider.session.started();
     const service = new Service();
 
-    const waiting = on.moves.hold(A, MOVE, service);
+    const waiting = on.threads.holds.hold(A, MOVE, service);
     await settle();
     on.moves.release(MOVE);
 
@@ -447,7 +449,7 @@ describe("a hold of a worktree's chats", () => {
     on.provider.session.started();
     on.provider.session.finished();
     await settle();
-    expect(await on.moves.hold(A, MOVE, service)).toBe(true);
+    expect(await on.threads.holds.hold(A, MOVE, service)).toBe(true);
     on.moves.release(MOVE);
     expect(actor.send(prompt("Go on."), "auto").delivered).toBe("started");
   });
@@ -457,23 +459,23 @@ describe("a hold of a worktree's chats", () => {
     const on = side();
     const { thread } = await worked(on);
     const [service, again] = [new Service(), new Service()];
-    expect(await on.moves.hold(A, MOVE, service)).toBe(true);
+    expect(await on.threads.holds.hold(A, MOVE, service)).toBe(true);
 
     on.moves.drop(service);
     expect(() => on.threads.actor(thread.id).send(prompt("Go on."), "auto")).toThrow(MOVING);
-    expect(await on.moves.hold(A, MOVE, again)).toBe(true);
+    expect(await on.threads.holds.hold(A, MOVE, again)).toBe(true);
     expect(() => on.moves.handOver(A, OTHER, again)).toThrow("doesn't hold");
-    expect(on.moves.hold(A, OTHER, again)).rejects.toThrow("Another move holds");
+    expect(on.threads.holds.hold(A, OTHER, again)).rejects.toThrow("Another move holds");
     on.moves.release(OTHER);
     const after = restarted(on);
-    expect(after.threads.holds.isHeld(A)).toBe(true);
+    expect(heldFolders(after)).toStrictEqual([HELD]);
     expect(() => after.threads.actor(thread.id).send(prompt("Go on."), "auto")).toThrow(MOVING);
 
     after.moves.release(MOVE);
 
     expect(after.threads.actor(thread.id).send(prompt("Go on."), "auto").delivered)
       .toBe("started");
-    expect(restarted(after).threads.holds.isHeld(A)).toBe(false);
+    expect(heldFolders(restarted(after))).toStrictEqual([]);
   });
 
   test("asked again for its move by another client waits for the same hold, and tells it what it "
@@ -483,11 +485,11 @@ describe("a hold of a worktree's chats", () => {
     on.threads.actor(thread.id).send(prompt("Find the flaky test."), "auto");
     on.provider.session.started();
     const [gone, service] = [new Service(), new Service()];
-    const unanswered = on.moves.hold(A, MOVE, gone);
+    const unanswered = on.threads.holds.hold(A, MOVE, gone);
     await settle();
     on.moves.drop(gone);
 
-    const held = on.moves.hold(A, MOVE, service);
+    const held = on.threads.holds.hold(A, MOVE, service);
     await settle();
     expect(service.waited()).toStrictEqual([{ cwd: A, threads: [thread.id] }]);
     on.provider.session.finished();

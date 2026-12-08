@@ -9,7 +9,8 @@
 //! 3. Having them, it sends their bytes in [`Piece`]s of [`PIECE`] bytes, the last one shorter,
 //!    since a frame holds 1 MiB at most (`framing`).
 //! 4. The caller checks what came against the hash it asked for, and asks for the next, until
-//!    it has what it wanted and ends the connection.
+//!    it has what it wanted and ends the connection. It may ask for the next before the answer
+//!    to the last came: the host answers in the order asked.
 //!
 //! The local socket carries contents in the same pieces, written to the gateway and read from it.
 
@@ -231,14 +232,23 @@ impl From<FrameError> for FetchError {
     }
 }
 
-/// Asks the host on `stream`, a contents connection, for the contents `sha256`, and writes them
-/// to `into` as they come, each frame within [`WAIT`]: their size, once their hash checked.
-pub fn fetch(stream: &TcpStream, sha256: Sha256, into: &mut impl Write) -> Result<u64, FetchError> {
+/// Asks the host on `stream`, a contents connection, for the contents `sha256`. The host answers
+/// each [`Want`] in the order it was asked, so a caller may ask for some ahead and read each
+/// answer as it comes ([`answer`]): a few dozen bytes each, they all fit what the connection
+/// holds unread, and the host is never kept from reading the next while it writes.
+pub fn want(stream: &TcpStream, sha256: Sha256) -> Result<(), FetchError> {
     stream.set_read_timeout(Some(WAIT)).map_err(FrameError::from)?;
     stream
         .set_write_timeout(Some(WAIT))
         .map_err(FrameError::from)?;
     framing::write(stream, &Want(sha256))?;
+    Ok(())
+}
+
+/// Reads the host's answer on `stream` to the [`Want`] of `sha256`, the first not yet read, and
+/// writes the contents to `into` as they come, each frame within [`WAIT`]: their size, once their
+/// hash checked.
+pub fn answer(stream: &TcpStream, sha256: Sha256, into: &mut impl Write) -> Result<u64, FetchError> {
     let size = match framing::read(stream)? {
         Has::Contents { size } => size,
         Has::Lacks => return Err(FetchError::Lacks),

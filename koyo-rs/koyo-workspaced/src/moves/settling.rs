@@ -14,17 +14,19 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use koyo_daemon::backoff::Backoff;
 use koyo_git::Repo;
-use koyo_workspace_control::{Client, MoveState, Unmovable};
+use koyo_workspace_control::{Client, MoveState, Reason};
 
-use super::{Underway, reach, words};
+use super::{Underway, failed, reach};
 use crate::record::{self, State};
 use crate::service::Service;
 use crate::store::{Leave, Leaving};
 use crate::wire;
 
-/// The longest a move waits before asking again how it stands.
-const ASK_AT_MOST: Duration = Duration::from_secs(60);
+/// The waits of a move between asks of a host that doesn't answer yet: a second, doubled each
+/// time up to a minute.
+pub(super) const ASKING: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60));
 
 impl Service {
     /// Settles each move from here the store kept unsettled, on a thread of its own: one that
@@ -52,10 +54,7 @@ impl Service {
 
 /// Settles the move `leaving` kept unsettled when the service started.
 fn settle_kept(service: &Arc<Service>, leaving: &Leaving) {
-    let cut = words::stopped(
-        &leaving.branch,
-        "The host stopped part way, and the move was undone.",
-    );
+    let cut = failed("The host stopped part way, and the move was undone.");
     let made = if leaving.step < Leave::Send {
         Err(undone_here(service, leaving, cut))
     } else {
@@ -68,13 +67,13 @@ fn settle_kept(service: &Arc<Service>, leaving: &Leaving) {
 
 /// Asks the destination of `leaving` to settle it, until it answers: when it has the worktree
 /// whole, the copy here is parked, its chats forgotten, and the move ends made; when not, it's
-/// undone here as it was there, and ends as `failed` says.
+/// undone here as it was there, and ends for the reason `unmade`.
 pub(super) fn settle(
     service: &Service,
     client: &Client,
     leaving: &Leaving,
-    failed: Unmovable,
-) -> Result<(), Unmovable> {
+    unmade: Reason,
+) -> Result<(), Reason> {
     let whole = asked(
         || match client.settle_move(&leaving.id, &leaving.worktree, leaving.moves) {
             Ok(settled) => Some(settled.whole),
@@ -85,27 +84,25 @@ pub(super) fn settle(
         },
     );
     if !whole {
-        return Err(undone_here(service, leaving, failed));
+        return Err(undone_here(service, leaving, unmade));
     }
     park(service, leaving).map_err(|error| {
         log::error!(
             "the move {} turned over but couldn't park: {error}",
             leaving.id
         );
-        words::stopped(&leaving.branch, &error)
+        failed(error)
     })
 }
 
-/// What `ask` answers, asked again, each time after waiting twice as long as the time before
-/// up to [`ASK_AT_MOST`], until it answers.
+/// What `ask` answers, asked again after each wait [`ASKING`] says until it answers.
 pub(super) fn asked<T>(mut ask: impl FnMut() -> Option<T>) -> T {
-    let mut wait = Duration::from_secs(1);
+    let mut backoff = ASKING;
     loop {
         if let Some(answer) = ask() {
             return answer;
         }
-        let _ = crossbeam_channel::after(wait).recv();
-        wait = (wait * 2).min(ASK_AT_MOST);
+        let _ = crossbeam_channel::after(backoff.next_wait()).recv();
     }
 }
 
@@ -115,7 +112,6 @@ fn park(service: &Service, leaving: &Leaving) -> Result<(), String> {
     let sent = leaving.sent.as_ref().ok_or("The move kept no snapshot.")?;
     let copy = &leaving.worktree.0;
     let repo = Repo::open(&leaving.project).map_err(|error| error.message)?;
-    repo.unpark(copy).map_err(|error| error.message)?;
     (repo.park(copy, &wire::snapshot(sent))).map_err(|error| error.message)?;
     let git_dir = koyo_git::git_dir(&leaving.folder).map_err(|error| error.message)?;
     let parked = State::Parked {
@@ -137,11 +133,11 @@ fn forget_chats(service: &Service, leaving: &Leaving) {
     });
 }
 
-/// Undoes what the move `leaving` did here and lets go of it ([`let_go`]), which ends as
-/// `failed` says.
-pub(super) fn undone_here(service: &Service, leaving: &Leaving, failed: Unmovable) -> Unmovable {
+/// Undoes what the move `leaving` did here and lets go of it ([`let_go`]), which ends for the
+/// reason `unmade`.
+pub(super) fn undone_here(service: &Service, leaving: &Leaving, unmade: Reason) -> Reason {
     let_go(service, leaving);
-    failed
+    unmade
 }
 
 /// Lets go of the move `leaving` here: its snapshot forgotten, its hold of the worktree's chats

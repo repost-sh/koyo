@@ -179,6 +179,7 @@ fn account(number: &str, email: &str, plan: &str, bars: Vec<Bar>, read_ago: f64,
         organisation: None,
         plan: Some(plan.to_owned().into()),
         active: false,
+        in_use: false,
         disabled: false,
         switchable: true,
         bars,
@@ -203,9 +204,8 @@ fn kept(now: f64) -> View {
         60.,
         now,
     );
-    active.active = true;
+    (active.active, active.in_use) = (true, true);
     active.pool = Some(Pooled {
-        in_use: true,
         token: Some(now - 30. * DAY),
         kept: true,
     });
@@ -222,7 +222,6 @@ fn kept(now: f64) -> View {
     );
     team.organisation = Some("Acme Inc.".into());
     team.pool = Some(Pooled {
-        in_use: false,
         token: None,
         kept: true,
     });
@@ -236,7 +235,6 @@ fn kept(now: f64) -> View {
     );
     elsewhere.plan = None;
     elsewhere.pool = Some(Pooled {
-        in_use: false,
         token: Some(now - 200. * DAY),
         kept: false,
     });
@@ -269,7 +267,7 @@ fn kept(now: f64) -> View {
         now,
     );
     google.provider = Provider::Google;
-    google.active = true;
+    (google.active, google.in_use) = (true, true);
     View {
         rows: vec![active, team, limited, elsewhere, google],
         auto_switch: Some(AutoSwitch {

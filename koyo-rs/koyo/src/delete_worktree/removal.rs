@@ -6,14 +6,14 @@
 //! deleted.
 
 use gpui_kit::{App, Task, WeakEntity};
-use koyo_workspace_control::{ClientError, Copies, Inspected, Loss, Removed};
+use koyo_workspace_control::{ClientError, Code, Copies, Inspected, Loss, Removed};
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::place::{Seat, WorktreeId};
 use crate::projects::WorktreeRead;
 use crate::shell::Shell;
-use crate::workspace_service;
+use crate::workspace_service::{self, on_host};
 
 /// Asks the host of the project its host knows by its main checkout at `project`, off the main
 /// thread, what deleting its worktree `worktree` would lose, and what runs in it.
@@ -22,12 +22,8 @@ pub(crate) fn inspect(
     worktree: WorktreeId,
     cx: &App,
 ) -> Task<Result<Inspected, String>> {
-    let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
-    let Some(client) = workspace.cloned() else {
-        return Task::ready(Err(workspace_service::unreached()));
-    };
-    blocking::spawn(cx.background_executor(), move |_| {
-        (client.inspect_worktree(&project.path, &worktree)).map_err(|error| error.to_string())
+    on_host(&project.host, cx, move |client| {
+        client.inspect_worktree(&project.path, &worktree)
     })
 }
 
@@ -36,19 +32,16 @@ pub(crate) fn inspect(
 /// deleting it deletes too, and which are offline, and lose theirs when they're back
 /// (`docs/hosts.md` 6.5).
 pub(crate) fn copies(project: Seat, worktree: WorktreeId, cx: &App) -> Task<Result<Copies, String>> {
-    let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
-    let Some(client) = workspace.cloned() else {
-        return Task::ready(Err(workspace_service::unreached()));
-    };
-    blocking::spawn(cx.background_executor(), move |_| {
-        (client.worktree_copies(&project.path, &worktree)).map_err(|error| error.to_string())
+    on_host(&project.host, cx, move |client| {
+        client.worktree_copies(&project.path, &worktree)
     })
 }
 
 /// Has the project's host stop what runs in the worktree `worktree` of the project `project`
 /// and delete it, and its branch when `delete_branch`, as long as that loses no more than `loss`
 /// said; `shell` lists the project's worktrees again whatever happened. Done with what the host
-/// said: the worktree gone, or why it's still there.
+/// said: the worktree gone, or why it's still there, in the window's words of its move while
+/// one waits or is under way (`docs/hosts.md` 6.5).
 pub(crate) fn delete(
     shell: WeakEntity<Shell>,
     project: Seat,
@@ -61,6 +54,7 @@ pub(crate) fn delete(
     let Some(client) = workspace.cloned() else {
         return Task::ready(Err(workspace_service::unreached()));
     };
+    let doomed = worktree.clone();
     let deleting = {
         let project = project.clone();
         blocking::spawn(cx.background_executor(), move |_| {
@@ -72,8 +66,15 @@ pub(crate) fn delete(
     cx.spawn(async move |cx| {
         let (removed, read) = deleting.await;
         shell
-            .update(cx, |shell, cx| shell.show_worktrees_on(&project, read, cx))
-            .ok();
-        removed.map_err(|error: ClientError| error.to_string())
+            .update(cx, |shell, cx| {
+                shell.show_worktrees_on(&project, read, cx);
+                removed.map_err(|error| match error {
+                    ClientError::Failed(failure) if failure.code == Code::Moving => {
+                        shell.unremovable(&doomed, cx).unwrap_or(failure.message)
+                    }
+                    error => error.to_string(),
+                })
+            })
+            .map_err(|error| error.to_string())?
     })
 }

@@ -46,9 +46,15 @@ impl Snapshot {
 
 impl Repo {
     /// Snapshots the worktree at `worktree` and keeps the commits under the refs of the move
-    /// `id` until [`Repo::forget_move`]. Refused, changing nothing, while an operation is under
+    /// `id` until [`Repo::forget_move`], with `files`, files git ignores there, as one commit
+    /// more ([`Repo::write_carried`]). Refused, changing nothing, while an operation is under
     /// way, or when the worktree has submodules or Git LFS files.
-    pub fn snapshot(&self, worktree: &Path, id: &str) -> std::result::Result<Snapshot, MoveError> {
+    pub fn snapshot(
+        &self,
+        worktree: &Path,
+        id: &str,
+        files: &[String],
+    ) -> std::result::Result<Snapshot, MoveError> {
         let hookless = Hookless::read(&self.path)?;
         if let Some(refusal) = stops(&hookless, worktree)? {
             return Err(MoveError::Refused(refusal));
@@ -68,6 +74,7 @@ impl Repo {
             work,
         };
         keep(&hookless, &self.path, &move_refs(id), &snapshot)?;
+        crate::carry::carry(&hookless, (&self.path, worktree), id, files)?;
         Ok(snapshot)
     }
 

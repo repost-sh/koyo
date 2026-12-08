@@ -136,7 +136,7 @@ impl AccountsPanel {
     fn row(&self, row: &Row, now: f64, window: &Window, p: Palette) -> Part {
         let view = &self.view;
         let busy = row.provider == Provider::Anthropic && view.doing.is_some();
-        let switchable = !busy && row.switchable && !row.in_use();
+        let switchable = !busy && row.switchable && !row.in_use;
         let (block, height) = account(row, now, view.line(), window, p);
         let block = block.when(switchable, |block| {
             let (accounts, row) = (self.accounts.clone(), row.clone());
@@ -352,7 +352,7 @@ fn account(row: &Row, now: f64, line: f64, window: &Window, p: Palette) -> (Stat
         .px(px(INSET_X))
         .py(px(INSET_Y))
         .rounded(px(8.))
-        .child(header(row.email.clone(), row.in_use(), badge, p))
+        .child(header(row.email.clone(), row.in_use, badge, p))
         .children(organisation)
         .children(for_hosts)
         .children(windows)

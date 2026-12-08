@@ -1,247 +1,234 @@
 //! The harnesses' files, the same on every device of the pool (`docs/hosts.md` 5.2): each
 //! listed file (`list`) is a record of kind `file`, named `<harness>/<path under its folder>`,
 //! whose value is its contents, by their hash, with whether it runs as a program, or that it's
-//! removed; the `mcpServers` of Claude Code's global config is one record, its JSON. The
-//! gateway's process finds the harnesses' folders where the person's login shell says, watches
-//! the list on its own machine (`watch`), records what changed there, follows the pool's
-//! records, and writes here what other devices changed (`write`), each step as `reconcile`
-//! decides from what the file holds here, what this device last synced of it, and the pool's
-//! record.
+//! removed; a listed key of a file a harness shares, as the `mcpServers` of Claude Code's global
+//! config, is one record, its JSON. The gateway's process finds the harnesses' folders where the
+//! person's login shell says, watches the list on its own machine (`watch`), records what changed
+//! there, follows the pool's records, and writes here what other devices changed (`write`), each
+//! step as `reconcile` decides from what the file holds here, what this device last synced of
+//! it, and the pool's record.
 //!
-//! On start, and after each burst of changes here, the whole list is read again (`scan`) and
-//! every name decided; the records the gateway takes are decided as they come, those that came
-//! together at once. What changed here is recorded together, saved and passed on as one. One
-//! thread does it all, so a change here and one from the pool are decided one after the other.
-//! A file this thread writes is seen changed and decided again, and is found in step: nothing
-//! is recorded back. A record is stamped with the file's modification time, so the later change
-//! wins wherever two devices meet, a device back from away or newly joined among them.
+//! On start the whole list is read (`scan`) and every name decided; after each burst of changes
+//! here only the names changed are decided, and the whole list is read again only when a folder
+//! or a link on it comes or goes, or the system couldn't say what changed. The records the
+//! gateway takes are decided as they come, those that came together at once. What changed here
+//! is recorded together, saved and passed on as one. One thread does it all, so a change here
+//! and one from the pool are decided one after the other. A file this thread writes is seen
+//! changed and decided again, and is found in step: nothing is recorded back. A record is
+//! stamped with the file's modification time, so the later change wins wherever two devices
+//! meet, a device back from away or newly joined among them.
 //!
 //! The harnesses themselves, each device's version of each and installing the pool's, are
-//! `versions`'.
+//! `versions'`.
 //!
-//! It runs only in a gateway told `--harnesses`, which the machine's own gateway job is, in the
-//! login environment of its user's shell, read once (`koyo_daemon::login`): the home it names
-//! (`list::Home`), and the `PATH` the harnesses and their installers are found on.
+//! It runs in the login environment of its user's shell, read once (`koyo_daemon::login`): the
+//! home it names (`list::Home`), and the `PATH` the harnesses and their installers are found
+//! on.
 
 mod install;
 mod list;
 mod reconcile;
 mod scan;
-mod sought;
 mod versions;
-mod watch;
 mod write;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read as _};
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use crossbeam_channel::{Receiver, select};
+use koyo_gateway_control::kinds::FILE;
+use koyo_gateway_control::{Followed, Key, Record, Sha256, Value};
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, select};
-use koyo_gateway_control::framing::{self, FrameError};
-use koyo_gateway_control::{Failure, Followed, Key, Kind, Page, Record, Sha256, Value};
-
-use self::list::{Home, Place};
+use self::list::{Home, Is, Place};
 use self::reconcile::{Step, Synced, decide, says};
-use self::scan::{Holds, Local, Scanner, Seen, copy_hashing, mcp_servers};
-use self::watch::Watch;
+use self::scan::{Found, Holds, Led, Local, Scanner, Seen, copy_hashing, keyed};
+use crate::following::HeldRecords;
 use crate::gateway::{Gateway, Over, Writing};
+use crate::watch::{Burst, Changed, Watch, canonical, settle};
 
-/// The kind of the harnesses' files' records.
-const KIND: &str = "file";
 /// What this device last synced, in the gateway's folder.
 const SYNCED_FILE: &str = "harness-files.json";
-/// How long the list must be quiet before it's read again, so an editor's or a harness's
-/// burst of writes is read once.
-const SETTLE: Duration = Duration::from_millis(50);
-/// The longest a burst is let settle before the list is read anyway.
-const MOST_SETTLE: Duration = Duration::from_millis(500);
-
-/// What the gateway says of the records followed.
-enum Heard {
-    /// Those held as following began.
-    Began(Vec<Record>),
-    Taken(Vec<Record>),
-    Dropped(Vec<Key>),
-}
 
 /// A listed name to decide: where it is here, and what it is.
 type Seeing = (String, Place, Seen);
 
 /// Keeps the harnesses of the user this process runs as, and their files, in step with the
-/// pool's records, on threads of their own, for as long as the daemon runs: the first reads the
-/// user's login environment, which may take a while, then keeps the files, and starts the
-/// thread that keeps the harnesses' versions.
-pub fn start(gateway: &Arc<Gateway>) -> io::Result<()> {
-    let gateway = Arc::clone(gateway);
-    spawn("gateway-harnesses", move || {
-        let login = match login() {
-            Ok(login) => login,
-            Err(error) => return log::error!("couldn't read the login environment: {error}"),
-        };
-        if let Err(error) = versions::start(Arc::clone(&gateway), login.clone()) {
-            log::error!("couldn't keep the harnesses' versions: {error}");
-        }
-        match Files::start(gateway, &login) {
-            Ok((files, hearing, nudged)) => files.run(&hearing, &nudged),
-            Err(error) => log::error!("couldn't keep the harnesses' files: {error}"),
-        }
-    })
-}
-
-/// The login environment of the user this process runs as.
-fn login() -> Result<Vec<(OsString, OsString)>, String> {
-    let shell = koyo_daemon::user_shell(std::env::var_os("SHELL"))
-        .ok_or("no shell: SHELL is unset and the user database has none")?;
-    koyo_daemon::login::environment(&shell)
-}
-
-fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> io::Result<()> {
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(body)
-        .map(drop)
-}
-
-/// The records of `kind` the gateway holds, and each change to them, which a thread called
-/// `name` hears.
-fn followed(gateway: &Gateway, kind: &Kind, name: &str) -> Result<Receiver<Heard>, String> {
-    let (ours, theirs) = UnixStream::pair().map_err(|error| error.to_string())?;
-    (gateway.follow_records(kind.clone(), theirs))
-        .map_err(|error| format!("couldn't follow the records: {error}"))?;
-    let (heard, hearing) = crossbeam_channel::unbounded();
-    let following = kind.clone();
-    spawn(name, move || {
-        if let Err(error) = follow(&ours, &heard) {
-            log::warn!("stopped following the records of kind {following}: {error}");
-        }
-    })
-    .map_err(|error| error.to_string())?;
-    Ok(hearing)
-}
-
-/// Reads what the gateway sends a follower of a kind's records onto `heard`.
-fn follow(stream: &UnixStream, heard: &Sender<Heard>) -> Result<(), FrameError> {
-    framing::read::<Result<(), Failure>>(stream)?
-        .map_err(|failure| FrameError::from(io::Error::other(failure.to_string())))?;
-    let mut began = Vec::new();
-    loop {
-        let page: Page = framing::read(stream)?;
-        began.extend(page.records);
-        if page.last {
-            break;
-        }
+/// pool's records, in the user's login environment `login`, on threads of their own, for as
+/// long as the daemon runs: one keeps the files, another the harnesses' versions.
+pub fn start(gateway: &Arc<Gateway>, login: &[(OsString, OsString)]) {
+    if let Err(error) = versions::start(Arc::clone(gateway), login.to_vec()) {
+        log::error!("couldn't keep the harnesses' versions: {error}");
     }
-    let _ = heard.send(Heard::Began(began));
-    loop {
-        let heard_now = match framing::read(stream)? {
-            Followed::Taken(records) => Heard::Taken(records),
-            Followed::Dropped(keys) => Heard::Dropped(keys),
-        };
-        if heard.send(heard_now).is_err() {
-            return Ok(());
-        }
+    let files = Files::start(Arc::clone(gateway), login).and_then(|(files, heard, seen)| {
+        koyo_daemon::spawn("gateway-harness-files", move || files.run(&heard, &seen))
+            .map_err(|error| error.to_string())
+    });
+    if let Err(error) = files {
+        log::error!("couldn't keep the harnesses' files: {error}");
     }
+}
+
+/// What a changed path is on the list.
+enum Named {
+    /// The listed names it is.
+    Names(Vec<String>),
+    /// A folder or a link on the list, or on the way to it, came, went or changed: the list is
+    /// read whole.
+    Shape,
+    /// Nothing on the list.
+    Nothing,
 }
 
 /// The thread that keeps the files in step.
 struct Files {
     gateway: Arc<Gateway>,
     home: Home,
-    kind: Kind,
-    /// The pool's records of the files, by name, as the gateway holds them.
-    held: BTreeMap<String, Record>,
+    /// The pool's records of the files, as the gateway holds them.
+    held: HeldRecords,
     synced: Synced,
     scanner: Scanner,
     watch: Watch,
+    /// What the last read of the whole list found.
+    found: Found,
 }
 
 impl Files {
-    /// The files of the home the login environment `login` names, what was synced of them, a
-    /// watch of them that nudges, and the records followed, which a thread of its own hears.
+    /// The files of the home the login environment `login` names, what was synced of them, the
+    /// records followed and each change to them, and a watch of the files, whose changes come.
     fn start(
         gateway: Arc<Gateway>,
         login: &[(OsString, OsString)],
-    ) -> Result<(Files, Receiver<Heard>, Receiver<()>), String> {
+    ) -> Result<(Files, Receiver<Followed>, Receiver<Changed>), String> {
         let root = gateway.config.dir.root().to_owned();
         let home = Home::of(root.parent().unwrap_or(&root), login)?;
-        let kind: Kind = KIND.parse()?;
         let synced = Synced::load(root.join(SYNCED_FILE))
             .map_err(|error| format!("couldn't read what was synced: {error}"))?;
-        let (watching, nudged) = crossbeam_channel::unbounded();
-        let watch = Watch::new(watching).map_err(|error| format!("couldn't watch: {error}"))?;
-        let hearing = followed(&gateway, &kind, "gateway-harness-records")?;
+        let (changes, seen) = crossbeam_channel::unbounded();
+        let watch = Watch::new(changes).map_err(|error| format!("couldn't watch: {error}"))?;
+        let (held, heard) = HeldRecords::follow(&gateway, &[FILE]);
         let files = Files {
             gateway,
             home,
-            kind,
-            held: BTreeMap::new(),
+            held,
             synced,
             scanner: Scanner::default(),
             watch,
+            found: Found::default(),
         };
-        Ok((files, hearing, nudged))
+        Ok((files, heard, seen))
     }
 
-    fn run(mut self, hearing: &Receiver<Heard>, nudged: &Receiver<()>) {
-        let Ok(Heard::Began(records)) = hearing.recv() else {
-            return log::warn!("the harnesses' files' records weren't sent");
-        };
-        self.hold(records);
+    fn run(mut self, heard: &Receiver<Followed>, seen: &Receiver<Changed>) {
         self.everything();
         loop {
             select! {
-                recv(hearing) -> heard => {
-                    let Ok(heard) = heard else {
+                recv(heard) -> change => {
+                    let Ok(change) = change else {
                         break;
                     };
-                    if !self.hear(heard, hearing) {
-                        break;
-                    }
+                    let taken = self.held.take(change, heard);
+                    let names = taken.into_iter().map(|key| key.name.as_str().to_owned());
+                    self.decide_names(names.collect());
                 }
-                recv(nudged) -> nudge => {
-                    if nudge.is_err() {
+                recv(seen) -> first => {
+                    let Ok(first) = first else {
                         break;
-                    }
-                    settle(nudged);
-                    self.everything();
+                    };
+                    self.changed(&settle(first, seen));
                 }
             }
         }
         log::warn!("stopped keeping the harnesses' files");
     }
 
-    fn hold(&mut self, records: Vec<Record>) {
-        for record in records {
-            self.held.insert(record.key().name.as_str().to_owned(), record);
+    /// Decides what `burst` changed here: the names it changed, or the whole list again when a
+    /// folder or a link on it came or went, or what changed isn't known.
+    fn changed(&mut self, burst: &Burst) {
+        if burst.unknown {
+            return self.everything();
+        }
+        let mut decided = BTreeSet::new();
+        for path in &burst.paths {
+            match self.named(path) {
+                Named::Names(names) => decided.extend(names),
+                Named::Shape => return self.everything(),
+                Named::Nothing => {}
+            }
+        }
+        self.decide_names(decided);
+        self.arm();
+    }
+
+    /// What the changed `path` is on the list.
+    fn named(&self, path: &Path) -> Named {
+        for entry in self.home.list.entries() {
+            let named = match &entry.is {
+                Is::File(file) => named_file(path, &canonical(file), &entry.name),
+                Is::Key(file, _) => {
+                    let sought = file.sought(&self.home.env);
+                    if sought.iter().any(|place| place == path) {
+                        Named::Names(vec![entry.name])
+                    } else if sought.iter().any(|place| place.starts_with(path)) {
+                        Named::Shape
+                    } else {
+                        Named::Nothing
+                    }
+                }
+                Is::Folder(dir, _) => self.named_under(path, &canonical(dir), &entry.name),
+            };
+            if !matches!(named, Named::Nothing) {
+                return named;
+            }
+        }
+        for (target, led) in &self.found.led_to {
+            let named = match led {
+                Led::File(name) => named_file(path, target, name),
+                Led::Folder(start) => self.named_under(path, target, start),
+            };
+            if !matches!(named, Named::Nothing) {
+                return named;
+            }
+        }
+        Named::Nothing
+    }
+
+    /// What the changed `path` is in the folder `dir`, whose files' names start with `start`.
+    fn named_under(&self, path: &Path, dir: &Path, start: &str) -> Named {
+        if dir.starts_with(path) {
+            return Named::Shape;
+        }
+        let Some(within) = path.strip_prefix(dir).ok().and_then(Path::to_str) else {
+            return Named::Nothing;
+        };
+        let name = format!("{start}/{within}");
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_file() => Named::Names(vec![name]),
+            Ok(_) => Named::Shape,
+            Err(_) if self.knows(&name) => Named::Names(vec![name]),
+            Err(_) => {
+                let folder = format!("{name}/");
+                let under = self.known().any(|known| known.starts_with(&folder));
+                if under { Named::Shape } else { Named::Nothing }
+            }
         }
     }
 
-    /// Takes in `heard`, and all else the gateway said meanwhile, then decides together each
-    /// name taken: false once the gateway's following ended.
-    fn hear(&mut self, heard: Heard, hearing: &Receiver<Heard>) -> bool {
-        let mut names = BTreeSet::new();
-        let mut next = Some(heard);
-        while let Some(heard) = next {
-            match heard {
-                Heard::Taken(records) => {
-                    let taken = records.iter().map(|record| record.key().name.as_str());
-                    names.extend(taken.map(str::to_owned));
-                    self.hold(records);
-                }
-                Heard::Dropped(keys) => {
-                    for key in keys {
-                        self.held.remove(key.name.as_str());
-                    }
-                }
-                Heard::Began(_) => return false,
-            }
-            next = hearing.try_recv().ok();
-        }
+    /// Every name this thread knows of: found here, held of the pool, or last synced.
+    fn known(&self) -> impl Iterator<Item = &str> {
+        (self.found.files.keys().map(String::as_str))
+            .chain(self.held.of_kind(&FILE).map(|(name, _)| name))
+            .chain(self.synced.names().map(String::as_str))
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        self.known().any(|known| known == name)
+    }
+
+    /// Decides `names` as they are here now.
+    fn decide_names(&mut self, names: BTreeSet<String>) {
         let seeing = (names.into_iter())
             .filter_map(|name| {
                 let place = self.home.list.place(&name)?;
@@ -250,26 +237,46 @@ impl Files {
             })
             .collect();
         self.decide_all(seeing);
-        true
     }
 
     /// Reads the whole list again and decides every name here, in the pool or last synced.
     fn everything(&mut self) {
-        let found = self.scanner.scan(&self.home);
-        let names: BTreeSet<String> = (found.files.keys())
-            .chain(self.held.keys())
-            .chain(self.synced.names())
-            .cloned()
-            .collect();
+        self.found = self.scanner.scan(&self.home);
+        let names: BTreeSet<String> = self.known().map(str::to_owned).collect();
         let seeing = (names.into_iter())
             .filter_map(|name| {
                 let place = self.home.list.place(&name)?;
-                let seen = found.seen(&name);
+                let seen = self.found.seen(&name);
                 Some((name, place, seen))
             })
             .collect();
         self.decide_all(seeing);
-        self.watch.arm(&self.home, &found.led_to);
+        self.arm();
+    }
+
+    /// Watches the list as it is now: each listed file, and each place a listed key's file may
+    /// be, alone; each listed folder whole; and what the links found lead to.
+    fn arm(&mut self) {
+        let mut paths = BTreeSet::new();
+        let mut whole = BTreeSet::new();
+        for entry in self.home.list.entries() {
+            match entry.is {
+                Is::File(file) => {
+                    paths.insert(file);
+                }
+                Is::Key(file, _) => paths.extend(file.sought(&self.home.env)),
+                Is::Folder(dir, _) => {
+                    whole.insert(dir);
+                }
+            }
+        }
+        for (target, led) in &self.found.led_to {
+            match led {
+                Led::File(_) => paths.insert(target.clone()),
+                Led::Folder(_) => whole.insert(target.clone()),
+            };
+        }
+        self.watch.arm(&paths, &whole);
     }
 
     /// Does with each name, at its place, seen here as it is, what `reconcile` says: writes here
@@ -283,7 +290,7 @@ impl Files {
                 Seen::Unknown => continue,
             };
             let file = place.file(&self.home);
-            let record = self.held.get(&name);
+            let record = self.held.get(&FILE, &name);
             match decide(local.as_ref(), self.synced.get(&name, &file), record) {
                 Step::Nothing => {}
                 Step::Agreed(holds) => self.synced.set(&name, &file, holds),
@@ -342,10 +349,10 @@ impl Files {
         local: Option<&Local>,
     ) -> Result<(Writing, Option<Holds>), String> {
         let key = Key {
-            kind: self.kind.clone(),
+            kind: FILE,
             name: name.parse()?,
         };
-        let over = Over::Seen(self.held.get(name).cloned());
+        let over = Over::Seen(self.held.get(&FILE, name).cloned());
         let Some(local) = local else {
             let removed = Writing {
                 key,
@@ -364,10 +371,10 @@ impl Files {
                     .map_err(|error| format!("couldn't read {}: {error}", path.display()))?;
                 copy_hashing(file, &mut temp.file).map_err(kept)?
             }
-            Place::McpServers => {
-                let bytes = mcp_servers(&self.home)?
+            Place::Key { file, key } => {
+                let bytes = keyed(&self.home, *file, key)?
                     .map(|(_, bytes)| bytes)
-                    .ok_or("Claude Code's mcpServers went meanwhile")?;
+                    .ok_or_else(|| format!("{key} went meanwhile"))?;
                 copy_hashing(bytes.as_slice(), &mut temp.file).map_err(kept)?
             }
         };
@@ -396,10 +403,10 @@ impl Files {
             }
             (Place::File { path, top }, None) => write::remove(path, top.as_deref())
                 .map_err(|error| format!("couldn't remove {}: {error}", path.display()))?,
-            (Place::McpServers, Some(holds)) => {
-                write::mcp_servers(env, Some(&self.contents(holds.sha256)?))?;
+            (Place::Key { file, key }, Some(holds)) => {
+                write::key(env, *file, key, Some(&self.contents(holds.sha256)?))?;
             }
-            (Place::McpServers, None) => write::mcp_servers(env, None)?,
+            (Place::Key { file, key }, None) => write::key(env, *file, key, None)?,
         }
         log::debug!("wrote {} as {} said", record.key().name.as_str(), record.device());
         Ok(said)
@@ -417,13 +424,13 @@ impl Files {
     }
 }
 
-/// Waits for `nudged` to fall quiet for [`SETTLE`], or [`MOST_SETTLE`] at most.
-fn settle(nudged: &Receiver<()>) {
-    let start = Instant::now();
-    while start.elapsed() < MOST_SETTLE {
-        match nudged.recv_timeout(SETTLE) {
-            Ok(()) => {}
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
-        }
+/// What the changed `path` is to the listed file `file`, whose name is `name`.
+fn named_file(path: &Path, file: &Path, name: &str) -> Named {
+    if file == path {
+        Named::Names(vec![name.to_owned()])
+    } else if file.starts_with(path) {
+        Named::Shape
+    } else {
+        Named::Nothing
     }
 }

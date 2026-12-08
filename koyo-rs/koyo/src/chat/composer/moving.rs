@@ -1,7 +1,6 @@
 //! The composer while its chat's worktree moves to another host (`docs/hosts.md` 4.3, 6.3): from
-//! the moment the move holds the chat until it ends no turn starts, and the composer is closed,
-//! saying where the worktree goes. A new chat's is closed too while the move is under way, as
-//! its host would refuse to make it.
+//! the moment the move holds the worktree's chats until it ends no turn starts and no chat is
+//! made there, and the composer is closed, a new chat's too, saying where the worktree goes.
 
 use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div,
@@ -12,12 +11,18 @@ use super::{ChatComposer, RADIUS};
 use crate::theme::{self, Palette};
 
 /// How the move of the chat's worktree stands, as far as the composer goes.
-#[derive(Default)]
 pub(super) struct Moving {
-    /// Whether the move holds the chat (`thread.held`).
+    /// Whether a move holds the chats of the composer's folder (`folder.held`).
     held: bool,
     /// The host the worktree is under way to, as the window names it, while it is.
     to: Option<SharedString>,
+}
+
+impl Moving {
+    /// Of a composer whose folder's chats a move holds, as `held` says, or doesn't.
+    pub(super) fn new(held: bool) -> Self {
+        Moving { held, to: None }
+    }
 }
 
 impl ChatComposer {
@@ -29,7 +34,7 @@ impl ChatComposer {
         }
     }
 
-    /// Follows whether a move holds the chat, as its host said.
+    /// Follows whether a move holds the chats of its folder, as their host said.
     pub(super) fn follow_hold(&mut self, held: bool, cx: &mut Context<Self>) {
         if self.moving.held != held {
             self.moving.held = held;
@@ -39,8 +44,7 @@ impl ChatComposer {
 
     /// What the composer says while it's closed: "Moving to buildbox…".
     pub(super) fn closed(&self) -> Option<SharedString> {
-        let closed = self.moving.held || (self.thread.is_none() && self.moving.to.is_some());
-        closed.then(|| match &self.moving.to {
+        self.moving.held.then(|| match &self.moving.to {
             Some(to) => format!("Moving to {to}…").into(),
             None => "Moving…".into(),
         })

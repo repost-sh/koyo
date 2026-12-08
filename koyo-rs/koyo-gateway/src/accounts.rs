@@ -1,141 +1,170 @@
-//! The account in use for this machine's daemons (`docs/hosts.md` 5.2, Tokens;
-//! `koyo_accounts::pool`). The gateway's process follows the pool's account in use and the
-//! accounts' records as a local client follows them (`following`), and keeps
-//! `claude-account.json` in its folder current, readable by its user alone: the account in use
-//! with its token for hosts, or no file while the pool says none. The terminal daemon and the
-//! agent host read it whenever they start a process. The file goes as the gateway stops: a
-//! machine whose gateway doesn't run is in no pool, and its own login serves.
+//! What a Claude Code or a terminal started on this machine is given of the pool's account in use
+//! (`docs/hosts.md` 5.2, Tokens; `koyo_accounts::pool`). The gateway's process follows the pool's
+//! account in use and the accounts' records (`following`), and watches the machine's own Claude
+//! login, the global config Claude Code reads in the login environment's home (`watch`); as
+//! either changes, it decides what a process started now is given
+//! (`koyo_accounts::pool::token_for_start`) and keeps it in its folder, readable by its user alone
+//! (`koyo_gateway_control::start`). The terminal daemon and the agent host merge it into whatever
+//! they start. The file goes as the gateway stops: a machine whose gateway doesn't run is in no
+//! pool, and its own login serves.
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::io;
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use koyo_accounts::pool::{self, IN_USE_FILE, InUseFile, PoolView};
-use koyo_gateway_control::framing::{self, FrameError};
-use koyo_gateway_control::{Failure, Followed, GatewayDir, Key, Page, Record, Value, kept};
+use crossbeam_channel::{Receiver, select};
+use koyo_accounts::pool::{AccountKey, PoolView, machine_login, token_for_start};
+use koyo_accounts::{Vars, paths};
+use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
+use koyo_gateway_control::start::StartEnvironment;
+use koyo_gateway_control::{Followed, GatewayDir};
 use parking_lot::Mutex;
 
 use crate::gateway::Gateway;
+use crate::watch::{Changed, Watch, settle};
 
-/// The file, and what it was made of.
+/// The file, and what it last said.
 pub struct InUse {
-    path: PathBuf,
+    dir: GatewayDir,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
-    /// The account in use and the accounts' records.
-    pool: PoolView,
-    written: Written,
+    /// What the file says as this gateway last wrote it: nothing yet, so one left by a gateway
+    /// that didn't stop is made right with the first decision.
+    written: Option<StartEnvironment>,
     stopped: bool,
 }
 
-/// What the file says as this gateway last made it: nothing yet, so one left by a gateway that
-/// didn't stop is made right with the first records.
-#[derive(Default, PartialEq)]
-enum Written {
-    #[default]
-    NotYet,
-    Removed,
-    Saved(InUseFile),
+/// The machine's own Claude login as the login environment finds it.
+struct Login {
+    home: PathBuf,
+    vars: Vars,
+}
+
+impl Login {
+    /// Where its global config may be, which a watch watches.
+    fn sought(&self) -> BTreeSet<PathBuf> {
+        paths::global_config_sought_in(&self.home, &self.vars).into()
+    }
 }
 
 impl InUse {
     /// The file in the gateway's folder `dir`.
     pub fn new(dir: &GatewayDir) -> Arc<InUse> {
         Arc::new(InUse {
-            path: dir.root().join(IN_USE_FILE),
+            dir: dir.clone(),
             state: Mutex::default(),
         })
     }
 
-    /// Follows the account in use and the accounts' records into the file, each kind on a
-    /// thread of its own, for as long as the daemon runs.
-    pub fn follow(self: &Arc<Self>, gateway: &Gateway) -> io::Result<()> {
-        for kind in [pool::IN_USE, pool::ACCOUNT] {
-            let (ours, theirs) = UnixStream::pair()?;
-            let followed = kind.parse().map_err(io::Error::other)?;
-            gateway.follow_records(followed, theirs)?;
-            let this = Arc::clone(self);
-            std::thread::Builder::new()
-                .name(format!("gateway-{kind}"))
-                .spawn(move || {
-                    if let Err(error) = this.read(&ours) {
-                        log::warn!("stopped following the pool's {kind} records: {error}");
-                    }
-                })?;
+    /// Keeps the file as the pool's account in use, the accounts' records, and the machine's own
+    /// login in the login environment `login` say, on a thread of its own, for as long as the
+    /// daemon runs.
+    pub fn follow(
+        self: &Arc<Self>,
+        gateway: &Gateway,
+        login: &[(OsString, OsString)],
+    ) -> io::Result<()> {
+        let login = Login {
+            home: koyo_daemon::harnesses::home(login),
+            vars: Vars::of_login(login),
+        };
+        let (changes, seen) = crossbeam_channel::unbounded();
+        let mut watch = Watch::new(changes).map_err(io::Error::other)?;
+        watch.arm(&login.sought(), &BTreeSet::new());
+        let (now, heard) = gateway.follow_records(BTreeSet::from([ACCOUNT_IN_USE, ACCOUNT]));
+        let mut pool = PoolView::default();
+        for record in &now {
+            pool.take(record.key(), record.value().bytes());
         }
-        Ok(())
+        let this = Arc::clone(self);
+        koyo_daemon::spawn("gateway-account-in-use", move || {
+            this.keep(&mut pool, &login, &mut watch, &heard, &seen);
+        })
+    }
+
+    /// Writes the file as `pool` and the machine's own `login` say, and again each time either
+    /// changes.
+    fn keep(
+        &self,
+        pool: &mut PoolView,
+        login: &Login,
+        watch: &mut Watch,
+        heard: &Receiver<Followed>,
+        seen: &Receiver<Changed>,
+    ) {
+        loop {
+            let own = machine_login(&login.home, &login.vars);
+            let token = token_for_start(pool, own.as_ref());
+            let runs_as = if token.is_some() { pool.in_use.as_ref() } else { own.as_ref() };
+            let account = runs_as.map(AccountKey::name);
+            self.write(&StartEnvironment::of(token, account));
+            select! {
+                recv(heard) -> change => {
+                    let Ok(change) = change else {
+                        break;
+                    };
+                    take(pool, change, heard);
+                }
+                recv(seen) -> first => {
+                    let Ok(first) = first else {
+                        break;
+                    };
+                    settle(first, seen);
+                    watch.arm(&login.sought(), &BTreeSet::new());
+                }
+            }
+        }
+        log::warn!("stopped following the pool's account in use");
     }
 
     /// The gateway stops: the file goes, and nothing writes it again.
     pub fn stop(&self) {
         let mut state = self.state.lock();
         state.stopped = true;
-        self.remove();
-    }
-
-    /// Reads what the gateway sends a follower of one kind, taking each record in.
-    fn read(&self, stream: &UnixStream) -> Result<(), FrameError> {
-        framing::read::<Result<(), Failure>>(stream)?
-            .map_err(|failure| FrameError::from(io::Error::other(failure.to_string())))?;
-        loop {
-            let page: Page = framing::read(stream)?;
-            self.change(&page.records, &[]);
-            if page.last {
-                break;
-            }
-        }
-        loop {
-            match framing::read(stream)? {
-                Followed::Taken(records) => self.change(&records, &[]),
-                Followed::Dropped(keys) => self.change(&[], &keys),
-            }
+        let path = self.dir.start_environment();
+        match std::fs::remove_file(&path) {
+            Ok(()) => log::info!("removed what a process started here is given"),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => log::error!("couldn't remove {}: {error}", path.display()),
         }
     }
 
-    /// Takes in records `taken` and keys `dropped`, and writes the file if what it says
-    /// changed.
-    fn change(&self, taken: &[Record], dropped: &[Key]) {
+    /// Keeps `environment` in the file, unless it says it already or the gateway stopped.
+    fn write(&self, environment: &StartEnvironment) {
         let mut state = self.state.lock();
-        for record in taken {
-            let bytes = match record.value() {
-                Value::Bytes(bytes) => Some(bytes.as_slice()),
-                Value::Removed | Value::Contents { .. } => None,
-            };
-            let key = record.key();
-            state.pool.take(key.kind.as_str(), key.name.as_str(), bytes);
-        }
-        for key in dropped {
-            state.pool.take(key.kind.as_str(), key.name.as_str(), None);
-        }
-        let pool = &state.pool;
-        let file = (pool.in_use.as_ref())
-            .map(|choice| InUseFile::of(choice, pool.accounts.get(&choice.name())));
-        let written = file.map_or(Written::Removed, Written::Saved);
-        if state.stopped || state.written == written {
+        if state.stopped || state.written.as_ref() == Some(environment) {
             return;
         }
-        match &written {
-            Written::Saved(file) => {
-                if let Err(error) = kept::save(&self.path, file) {
-                    log::error!("couldn't write {}: {error}", self.path.display());
-                    return;
-                }
-                log::info!("the account in use is {}", file.key.email);
-            }
-            Written::Removed | Written::NotYet => self.remove(),
+        if let Err(error) = environment.save(&self.dir) {
+            let path = self.dir.start_environment();
+            return log::error!("couldn't write {}: {error}", path.display());
         }
-        state.written = written;
+        log::info!("a process started here is given {environment:?}");
+        state.written = Some(environment.clone());
     }
+}
 
-    fn remove(&self) {
-        match std::fs::remove_file(&self.path) {
-            Ok(()) => log::info!("no account in use"),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => log::error!("couldn't remove {}: {error}", self.path.display()),
+/// Takes `change` into `pool`, and every other change heard meanwhile on `heard`.
+fn take(pool: &mut PoolView, change: Followed, heard: &Receiver<Followed>) {
+    let mut next = Some(change);
+    while let Some(change) = next {
+        match change {
+            Followed::Taken(records) => {
+                for record in &records {
+                    pool.take(record.key(), record.value().bytes());
+                }
+            }
+            Followed::Dropped(keys) => {
+                for key in &keys {
+                    pool.take(key, None);
+                }
+            }
         }
+        next = heard.try_recv().ok();
     }
 }

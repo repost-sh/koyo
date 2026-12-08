@@ -327,10 +327,6 @@ fn a_worktree_waiting_to_move_is_not_removed_until_the_move_is_cancelled() {
 
     let refused = removal_refused(&a, &app_a, &fix.id);
     assert_eq!(refused.code, Code::Moving);
-    assert_eq!(
-        refused.message,
-        "fix waits to move to b. Cancel the move first."
-    );
     assert!(fix.path.exists());
     a.client.cancel_move(&app_a, &fix.id).unwrap();
     on_a.stop(&chat);
@@ -348,7 +344,6 @@ fn a_moving_worktree_is_not_removed() {
 
     let refused = removal_refused(&a, &fix.app_a, &fix.worktree.id);
     assert_eq!(refused.code, Code::Moving);
-    assert_eq!(refused.message, "fix is moving to b.");
     go(pipe);
     fix.finished(&a, &b);
 }

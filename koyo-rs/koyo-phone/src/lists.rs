@@ -116,24 +116,37 @@ pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: Followed) {
     }
 }
 
-/// The worktrees of each of `projects` on `host`, followed from now on: those that could be.
+/// The worktrees of each of `projects` on `host`, followed from now on, all asked at once on its
+/// one connection: those that could be.
 fn follow_each(
     shared: &Shared,
     host: DeviceId,
     services: &Services,
     projects: Vec<PathBuf>,
 ) -> Vec<(PathBuf, Vec<workspace::Worktree>)> {
-    (projects.into_iter())
-        .filter_map(
-            |project| match shared.answer(host, services.workspace.follow(&project)) {
-                Ok(listing) => Some((project, listing.worktrees)),
-                Err(error) => {
+    std::thread::scope(|scope| {
+        let following: Vec<_> = (projects.into_iter())
+            .map(|project| {
+                scope.spawn(move || {
+                    let followed = shared.answer(host, services.workspace.follow(&project));
+                    (project, followed)
+                })
+            })
+            .collect();
+        (following.into_iter())
+            .filter_map(|following| match following.join() {
+                Ok((project, Ok(listing))) => Some((project, listing.worktrees)),
+                Ok((project, Err(error))) => {
                     log::debug!("couldn't follow {} on {host}: {error}", project.display());
                     None
                 }
-            },
-        )
-        .collect()
+                Err(_) => {
+                    log::warn!("following a project on {host} stopped");
+                    None
+                }
+            })
+            .collect()
+    })
 }
 
 /// `host`'s threads, watched from now on.

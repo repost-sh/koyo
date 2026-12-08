@@ -1,7 +1,7 @@
-//! What a move of a worktree to each host would do, as the host the worktree is on answers
+//! What moving a worktree would do, to each host at once, as the host the worktree is on answers
 //! `moves.ask` (`docs/hosts.md` 4.2): asked off the main thread as the worktree's menu opens, and
-//! again as the sheet opens on a move not asked of or tried again, each answer kept until it's
-//! asked again. Two asks can cross: only the latest one's answer is kept.
+//! again as the sheet opens on a worktree not asked of or a move tried again, each answer kept
+//! until it's asked again. Two asks can cross: only the latest one's answer is kept.
 
 use std::collections::HashMap;
 
@@ -22,23 +22,24 @@ pub(crate) enum Said {
     Unasked(SharedString),
 }
 
-/// What each move asked of last answered, by the move.
+/// What each worktree asked of last answered, by the worktree.
 #[derive(Default)]
 pub(crate) struct Asks {
-    said: HashMap<Move, (u64, Said)>,
+    said: HashMap<WorktreeId, (u64, Said)>,
     asked: u64,
 }
 
 impl Asks {
-    /// How asking of the move `of` stands, once it's asked.
-    pub(crate) fn said(&self, of: &Move) -> Option<&Said> {
+    /// How asking of the moves of the worktree `of` stands, once it's asked.
+    pub(crate) fn said(&self, of: &WorktreeId) -> Option<&Said> {
         self.said.get(of).map(|(_, said)| said)
     }
 
-    /// Keeps what `asking` answers of the move `of`, once it has, unless it's asked again first.
+    /// Keeps what `asking` answers of the moves of the worktree `of`, once it has, unless it's
+    /// asked again first.
     pub(crate) fn ask(
         &mut self,
-        of: Move,
+        of: WorktreeId,
         asking: Task<Result<Asked, String>>,
         cx: &mut Context<Self>,
     ) {

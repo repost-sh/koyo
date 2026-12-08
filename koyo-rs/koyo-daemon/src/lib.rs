@@ -8,7 +8,10 @@
 //! it is. A daemon whose job the service manager keeps (`service`) is started and restarted
 //! through the manager rather than by its clients. The person's login environment (`login`) is
 //! read here once for everything that needs it, and where each harness is and its version
-//! (`harnesses`) found here for everything that installs or starts one.
+//! (`harnesses`) found here for everything that installs or starts one, from the agent host's
+//! folder and what it says the machine runs (`agent_host`). The waits between attempts that keep
+//! failing (`backoff`) are one curve for every daemon and client, and a daemon's threads are
+//! started one way (`thread`).
 
 use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::os::unix::net::UnixStream;
@@ -17,7 +20,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+pub mod agent_host;
 mod app;
+pub mod backoff;
 mod claim;
 pub mod harnesses;
 pub mod logfile;
@@ -25,12 +30,14 @@ pub mod login;
 mod serve;
 pub mod service;
 mod socket;
+mod thread;
 mod user;
 
 pub use app::{APP_ID, FORMER_APP_ID, app_folder, data_dir, own_data_dir};
 pub use claim::{Claimed, claim, same_user};
 pub use serve::{Stopper, Stopping, serve, stopper};
 pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address};
+pub use thread::spawn;
 pub use user::{user_name, user_shell};
 
 /// A daemon's folder, and its files there, named after the daemon.

@@ -45,6 +45,7 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "cli.forget": notHere,
     "move.hold": notHere,
     "move.release": notHere,
+    "move.chats": notHere,
     "move.handOver": notHere,
     "move.takeIn": notHere,
     "move.forget": notHere,

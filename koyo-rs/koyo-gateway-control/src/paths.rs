@@ -57,9 +57,18 @@ impl GatewayDir {
         self.root.join("pool.json")
     }
 
-    /// This host's copy of the pool's records, JSON (`koyo_gateway_wire::records`).
+    /// This host's copy of the pool's records (`koyo_gateway_wire::records`): a folder of a
+    /// JSON file per kind, named by the kind's bytes in hex, as a kind is any text a device
+    /// writes.
     pub fn records(&self) -> PathBuf {
-        self.root.join("records.json")
+        self.root.join("records")
+    }
+
+    /// What a Claude Code or a terminal started on this machine is given of the pool's account
+    /// in use, JSON, which the gateway's process keeps and the other daemons read
+    /// (`crate::start`).
+    pub fn start_environment(&self) -> PathBuf {
+        self.root.join("claude-environment.json")
     }
 
     /// The folder of the contents the records name, a file each, named by its SHA-256 in hex

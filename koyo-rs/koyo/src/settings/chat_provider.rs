@@ -4,9 +4,9 @@
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App};
 use koyo_agent::protocol::methods::AntigravityAuthMethod;
+use koyo_daemon::harnesses::Harness;
 
 use super::{Settings, checked_menu, update};
-use crate::providers::KnownProvider;
 
 /// Sets which provider new chats start on, from Settings → Chat.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -40,22 +40,22 @@ pub(super) fn init(cx: &mut App) {
 }
 
 /// Custom CLI path configured for `provider`, if any.
-pub fn provider_path(settings: &Settings, provider: KnownProvider) -> Option<&str> {
+pub fn provider_path(settings: &Settings, provider: Harness) -> Option<&str> {
     match provider {
-        KnownProvider::Claude => settings.claude_path.as_deref(),
-        KnownProvider::Antigravity => settings.antigravity_path.as_deref(),
-        KnownProvider::Gemini => settings.gemini_path.as_deref(),
-        KnownProvider::Opencode => settings.opencode_path.as_deref(),
+        Harness::Claude => settings.claude_path.as_deref(),
+        Harness::Antigravity => settings.antigravity_path.as_deref(),
+        Harness::Gemini => settings.gemini_path.as_deref(),
+        Harness::Opencode => settings.opencode_path.as_deref(),
     }
 }
 
 /// Mutable custom CLI path slot for `provider`.
-pub fn provider_path_mut(settings: &mut Settings, provider: KnownProvider) -> &mut Option<String> {
+pub fn provider_path_mut(settings: &mut Settings, provider: Harness) -> &mut Option<String> {
     match provider {
-        KnownProvider::Claude => &mut settings.claude_path,
-        KnownProvider::Antigravity => &mut settings.antigravity_path,
-        KnownProvider::Gemini => &mut settings.gemini_path,
-        KnownProvider::Opencode => &mut settings.opencode_path,
+        Harness::Claude => &mut settings.claude_path,
+        Harness::Antigravity => &mut settings.antigravity_path,
+        Harness::Gemini => &mut settings.gemini_path,
+        Harness::Opencode => &mut settings.opencode_path,
     }
 }
 

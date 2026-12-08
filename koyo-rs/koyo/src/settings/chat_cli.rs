@@ -11,10 +11,11 @@ use gpui_kit::{Action, App, SharedString};
 use koyo_agent::protocol::cli::{CliMachine, CliPreferences};
 use koyo_agent::protocol::model::{Effort, Mode};
 use koyo_agent::words::{effort_label, mode_label};
+use koyo_daemon::harnesses;
 use serde::{Deserialize, Serialize};
 
 use super::{Settings, checked_menu, get, provider_path_mut, update};
-use crate::providers::KnownProvider;
+use crate::providers::Shown as _;
 
 /// Where a provider's chats run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +99,7 @@ impl ChatCli {
 /// Adds the words of `typed`, read as a command line's, to `provider`'s own arguments, or says
 /// why they can't be read.
 pub fn add_cli_arguments(
-    provider: KnownProvider,
+    provider: harnesses::Harness,
     typed: &str,
     cx: &mut App,
 ) -> Result<(), SharedString> {
@@ -109,7 +110,7 @@ pub fn add_cli_arguments(
 
 /// Keeps `value` as `text` of `provider`'s CLI, or says why it can't be read.
 pub fn write_cli_text(
-    provider: KnownProvider,
+    provider: harnesses::Harness,
     text: CliText,
     value: &str,
     cx: &mut App,
@@ -125,7 +126,7 @@ impl Settings {
     /// view unless they chose its CLI, and in its CLI for a provider without a chat view,
     /// whatever was chosen.
     pub fn new_chats_run_in(&self) -> Harness {
-        let provider = KnownProvider::of(&self.default_chat_provider);
+        let provider = self.default_chat_provider.parse::<harnesses::Harness>().ok();
         if provider.is_some_and(|provider| !provider.has_chat_view()) {
             return Harness::Cli;
         }
@@ -151,39 +152,39 @@ impl Settings {
 /// Sets where a provider's chats run, from its row in the Chat settings.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct SetChatHarness(pub KnownProvider, pub Harness);
+pub struct SetChatHarness(pub harnesses::Harness, pub Harness);
 
 /// Sets how hard a provider's own CLI works, or leaves it to the CLI.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct SetCliEffort(pub KnownProvider, pub Option<Effort>);
+pub struct SetCliEffort(pub harnesses::Harness, pub Option<Effort>);
 
 /// Sets what a provider's own CLI may do without asking, or has it follow all chats.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct SetCliMode(pub KnownProvider, pub Option<Mode>);
+pub struct SetCliMode(pub harnesses::Harness, pub Option<Mode>);
 
 /// Sets Koyo up in a provider's own CLI, or takes it out, from the Chat settings' button. The
 /// window's chats ask the agent host, which the settings can't reach.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct SetUpCli(pub KnownProvider, pub bool);
+pub struct SetUpCli(pub harnesses::Harness, pub bool);
 
 /// Takes one of a provider's own arguments out, by its place among them.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct RemoveCliArgument(pub KnownProvider, pub usize);
+pub struct RemoveCliArgument(pub harnesses::Harness, pub usize);
 
 /// Puts everything set for a provider back as it comes: where its chats run, how its CLI
 /// starts, and where its program is.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct ResetChatCli(pub KnownProvider);
+pub struct ResetChatCli(pub harnesses::Harness);
 
 /// Takes all of a provider's own arguments out, as Reset does.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = settings, no_json)]
-pub struct ClearCliArguments(pub KnownProvider);
+pub struct ClearCliArguments(pub harnesses::Harness);
 
 pub(super) fn init(cx: &mut App) {
     cx.on_action(|RemoveCliArgument(provider, at): &RemoveCliArgument, cx| {
@@ -198,7 +199,7 @@ pub(super) fn init(cx: &mut App) {
     cx.on_action(|ResetChatCli(provider): &ResetChatCli, cx| {
         let provider = *provider;
         update(cx, |settings| {
-            settings.chat_clis.remove(provider.id());
+            settings.chat_clis.remove(provider.word());
             *provider_path_mut(settings, provider) = None;
         });
     });
@@ -222,13 +223,13 @@ pub(super) fn init(cx: &mut App) {
 
 impl Settings {
     /// What the person set for `provider`'s chats, as it comes when they set nothing.
-    pub fn chat_cli(&self, provider: KnownProvider) -> ChatCli {
-        self.chat_clis.get(provider.id()).cloned().unwrap_or_default()
+    pub fn chat_cli(&self, provider: harnesses::Harness) -> ChatCli {
+        self.chat_clis.get(provider.word()).cloned().unwrap_or_default()
     }
 
     /// What the person sets for `provider`'s chats.
-    pub fn chat_cli_mut(&mut self, provider: KnownProvider) -> &mut ChatCli {
-        self.chat_clis.entry(provider.id().to_owned()).or_default()
+    pub fn chat_cli_mut(&mut self, provider: harnesses::Harness) -> &mut ChatCli {
+        self.chat_clis.entry(provider.word().to_owned()).or_default()
     }
 }
 
@@ -237,7 +238,7 @@ pub fn cli_effort_label(effort: Option<Effort>) -> &'static str {
 }
 
 /// A menu of how hard `provider`'s CLI works, with `current` checked.
-pub fn cli_effort_menu(provider: KnownProvider, current: Option<Effort>) -> NativeMenu {
+pub fn cli_effort_menu(provider: harnesses::Harness, current: Option<Effort>) -> NativeMenu {
     let choices = std::iter::once(None).chain(Effort::ALL.map(Some));
     checked_menu(choices, current, cli_effort_label, move |effort| {
         Box::new(SetCliEffort(provider, effort))
@@ -249,7 +250,7 @@ pub fn cli_mode_label(mode: Option<Mode>) -> &'static str {
 }
 
 /// A menu of what `provider`'s CLI may do without asking, with `current` checked.
-pub fn cli_mode_menu(provider: KnownProvider, current: Option<Mode>) -> NativeMenu {
+pub fn cli_mode_menu(provider: harnesses::Harness, current: Option<Mode>) -> NativeMenu {
     let choices = std::iter::once(None).chain(Mode::ALL.map(Some));
     checked_menu(choices, current, cli_mode_label, move |mode| {
         Box::new(SetCliMode(provider, mode))
@@ -330,14 +331,14 @@ mod tests {
         ClearCliArguments, CliText, Harness, add_cli_arguments, line, variables, variables_line,
         words, write_cli_text,
     };
-    use crate::providers::KnownProvider;
+    use koyo_daemon::harnesses;
     use crate::settings;
     use crate::test_support::init_settings;
 
     #[gpui_kit::test]
     fn what_is_written_for_a_cli_is_kept_as_its_words_or_refused(cx: &mut TestAppContext) {
         cx.update(init_settings);
-        let claude = KnownProvider::Claude;
+        let claude = harnesses::Harness::Claude;
         let kept = |cx: &mut TestAppContext| cx.update(|cx| settings::get(cx).chat_cli(claude));
         cx.update(|cx| {
             let prompt = r#"--append-system-prompt "Answer in Portuguese.""#;
@@ -362,11 +363,11 @@ mod tests {
     #[gpui_kit::test]
     fn a_provider_without_a_chat_view_runs_its_chats_in_its_own_cli(cx: &mut TestAppContext) {
         cx.update(init_settings);
-        let opencode = KnownProvider::Opencode;
+        let opencode = harnesses::Harness::Opencode;
         let run_in = |cx: &mut TestAppContext| cx.read(|cx| settings::get(cx).new_chats_run_in());
         cx.update(|cx| {
             settings::update(cx, |settings| {
-                opencode.id().clone_into(&mut settings.default_chat_provider);
+                opencode.word().clone_into(&mut settings.default_chat_provider);
             });
         });
         assert_eq!(run_in(cx), Harness::Cli, "as it comes");

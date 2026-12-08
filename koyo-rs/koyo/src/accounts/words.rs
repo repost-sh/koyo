@@ -243,6 +243,7 @@ mod tests {
             organisation: None,
             plan: None,
             active: true,
+            in_use: true,
             disabled: false,
             switchable: true,
             bars: Vec::new(),

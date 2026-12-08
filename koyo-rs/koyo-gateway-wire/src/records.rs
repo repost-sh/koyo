@@ -16,6 +16,7 @@
 //! whole set when it opens and each change after; on the local socket, what a client reads and
 //! follows.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -34,88 +35,80 @@ pub const MAX_VALUE: usize = 4 * 1024;
 /// The most records a page holds: the largest records, a page of them, go in one frame.
 pub const PAGE: usize = 128;
 
-/// What a key's text may be: at most `max` bytes, with no control characters, so no record's
-/// key breaks a line of a log it's written to.
-fn bounded(text: String, what: &str, max: usize) -> Result<String, String> {
+/// A part of a record's key: text of at most `MAX` bytes with no control characters, so no
+/// record's key breaks a line of a log it's written to.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Bounded<const MAX: usize>(Cow<'static, str>);
+
+/// What a record is about, as its users name it: `file`, `account`. Each kind the devices write
+/// is declared once, in `kinds`.
+pub type Kind = Bounded<64>;
+
+/// A record's name within its kind, `claude/skills/x/SKILL.md`: as long as a path macOS takes.
+pub type KeyName = Bounded<1024>;
+
+impl<const MAX: usize> Bounded<MAX> {
+    pub const MAX: usize = MAX;
+
+    /// `text`, a kind or a name this crate declares (`kinds`).
+    ///
+    /// # Panics
+    /// Where `text` isn't one, which, as every caller is a constant, stops the build.
+    pub(crate) const fn declared(text: &'static str) -> Bounded<MAX> {
+        assert!(fits(text.as_bytes(), MAX), "a declared part of a key is one");
+        Bounded(Cow::Borrowed(text))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Whether `text` is at most `max` bytes with no control character: none of C0, DEL or C1, as
+/// UTF-8 writes them.
+const fn fits(text: &[u8], max: usize) -> bool {
     if text.len() > max {
-        return Err(format!(
-            "a record's {what} is at most {max} bytes; this one is {}",
-            text.len()
-        ));
+        return false;
     }
-    if text.chars().any(char::is_control) {
-        return Err(format!("a record's {what} has no control characters"));
+    let mut at = 0;
+    while at < text.len() {
+        let byte = text[at];
+        let c1 = byte == 0xc2 && at + 1 < text.len() && text[at + 1] >= 0x80 && text[at + 1] <= 0x9f;
+        if byte < 0x20 || byte == 0x7f || c1 {
+            return false;
+        }
+        at += 1;
     }
-    Ok(text)
+    true
 }
 
-/// What a record is about, as its users name it: `file`, `account`, at most [`Kind::MAX`]
-/// bytes.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String")]
-pub struct Kind(String);
-
-impl Kind {
-    pub const MAX: usize = 64;
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for Kind {
+impl<const MAX: usize> TryFrom<String> for Bounded<MAX> {
     type Error = String;
 
-    fn try_from(kind: String) -> Result<Kind, String> {
-        bounded(kind, "kind", Kind::MAX).map(Kind)
+    fn try_from(text: String) -> Result<Bounded<MAX>, String> {
+        if text.len() > MAX {
+            return Err(format!(
+                "this part of a record's key is {} bytes, past its most, {MAX}",
+                text.len()
+            ));
+        }
+        if !fits(text.as_bytes(), MAX) {
+            return Err("a record's key has no control characters".to_owned());
+        }
+        Ok(Bounded(Cow::Owned(text)))
     }
 }
 
-impl std::str::FromStr for Kind {
+impl<const MAX: usize> std::str::FromStr for Bounded<MAX> {
     type Err = String;
 
-    fn from_str(kind: &str) -> Result<Kind, String> {
-        Kind::try_from(kind.to_owned())
+    fn from_str(text: &str) -> Result<Bounded<MAX>, String> {
+        Bounded::try_from(text.to_owned())
     }
 }
 
-impl fmt::Display for Kind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-/// A record's name within its kind, `claude/skills/x/SKILL.md`: at most [`KeyName::MAX`] bytes,
-/// as long as a path macOS takes.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String")]
-pub struct KeyName(String);
-
-impl KeyName {
-    pub const MAX: usize = 1024;
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for KeyName {
-    type Error = String;
-
-    fn try_from(name: String) -> Result<KeyName, String> {
-        bounded(name, "name", KeyName::MAX).map(KeyName)
-    }
-}
-
-impl std::str::FromStr for KeyName {
-    type Err = String;
-
-    fn from_str(name: &str) -> Result<KeyName, String> {
-        KeyName::try_from(name.to_owned())
-    }
-}
-
-impl fmt::Display for KeyName {
+impl<const MAX: usize> fmt::Display for Bounded<MAX> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -219,6 +212,14 @@ pub enum Value {
 }
 
 impl Value {
+    /// The few bytes the value says, if it says any.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        match self {
+            Value::Bytes(bytes) => Some(bytes.as_slice()),
+            Value::Removed | Value::Contents { .. } => None,
+        }
+    }
+
     /// The contents the value names, if it names any.
     pub fn contents(&self) -> Option<Sha256> {
         match self {

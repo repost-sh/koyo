@@ -8,6 +8,8 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
+#[path = "support/login.rs"]
+mod login;
 #[path = "support/scratch.rs"]
 mod scratch;
 
@@ -16,7 +18,8 @@ use std::process::{Command, Output};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_koyo-host");
 
-/// A data folder and a home, removed when dropped.
+/// A data folder and a home, whose login shell's `PATH` holds none of the machine's harnesses
+/// ([`login::login_home`]), removed when dropped.
 struct Scratch {
     root: PathBuf,
 }
@@ -25,7 +28,7 @@ impl Scratch {
     fn new(name: &str) -> Scratch {
         let root = scratch::scratch(name);
         std::fs::create_dir_all(root.join("d")).unwrap();
-        std::fs::create_dir_all(root.join("h")).unwrap();
+        login::login_home(&root.join("h")).unwrap();
         Scratch { root }
     }
 
@@ -110,7 +113,7 @@ fn each_command_reaches_its_daemon_which_answers_its_usage() {
 }
 
 /// `koyo harnesses` prints where a harness is in the program's home and its version, as the
-/// agent host reads them, and `null` for one that's nowhere.
+/// agent host reads them, or `null` for one that's nowhere, with where it looked.
 #[test]
 fn a_harness_is_printed_with_its_version_or_as_nowhere() {
     let scratch = Scratch::new("harnesses");
@@ -132,11 +135,16 @@ fn a_harness_is_printed_with_its_version_or_as_nowhere() {
         let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         printed
     };
+    let found = asked("claude");
     assert_eq!(
-        asked("claude"),
+        found["found"],
         serde_json::json!({"executable": claude, "version": "2.1.0"})
     );
-    assert_eq!(asked("antigravity"), serde_json::Value::Null);
+    let sought = |printed: &serde_json::Value| printed["sought"].as_array().unwrap().clone();
+    assert!(sought(&found).contains(&serde_json::json!(claude)));
+    let nowhere = asked("antigravity");
+    assert_eq!(nowhere["found"], serde_json::Value::Null);
+    assert!(!sought(&nowhere).is_empty(), "{nowhere}");
 }
 
 /// A Linux host's program installs only a version it was unpacked as, and updates only from an

@@ -1,44 +1,45 @@
 //! What stops a move, in the sentences the person reads (`docs/hosts.md` 4.6): each [`Reason`]
 //! worded with the worktree's branch and the names of the hosts it moves between; and why a
-//! worktree that's moving can't be removed (6.5). The service says them in
-//! [`crate::Unmovable::message`], naming each host as the pool does; the window words them itself
-//! from the reason, naming this Mac as the person calls it.
+//! worktree that's moving can't be removed (6.5). The wire carries the reason alone; each client
+//! words it here, naming each host as it calls it: the window this Mac as "this Mac".
 
 use koyo_gateway_wire::DeviceId;
 
 use crate::moves::{MoveState, Operation, Reason};
 
 /// A host as a move's sentences name it: within a sentence, and at its start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Named<'a> {
-    pub within: &'a str,
-    pub starting: &'a str,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub within: String,
+    pub starting: String,
 }
 
-impl<'a> Named<'a> {
+impl Named {
     /// A host named `name` wherever it's named.
-    pub fn as_is(name: &'a str) -> Self {
+    pub fn as_is(name: impl Into<String>) -> Self {
+        let name = name.into();
         Named {
-            within: name,
+            within: name.clone(),
             starting: name,
         }
     }
 }
 
 /// What a move's sentences name: its branch, and the hosts it moves from and to, the latter
-/// with its device, which tells the host a reason names ([`Reason::Behind`]) as the one it moves
-/// to or the one it moves from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Naming<'a> {
-    pub branch: &'a str,
-    pub from: Named<'a>,
-    pub to: Named<'a>,
-    pub to_device: DeviceId,
+/// with its device in the pool, which tells the host a reason names ([`Reason::Behind`]) as the
+/// one it moves to or the one it moves from: none for a host in no pool, which no reason names
+/// behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Naming {
+    pub branch: String,
+    pub from: Named,
+    pub to: Named,
+    pub to_device: Option<DeviceId>,
 }
 
 impl Reason {
     /// The sentence the person reads of it, of a move named as `naming` says.
-    pub fn sentence(&self, naming: Naming<'_>) -> String {
+    pub fn sentence(&self, naming: &Naming) -> String {
         let Naming {
             branch,
             from,
@@ -51,7 +52,7 @@ impl Reason {
             }
             Reason::Detached => "Check out a branch in the worktree first.".to_owned(),
             Reason::Offline => "Offline".to_owned(),
-            Reason::Behind { host, needs } if *host == to_device => {
+            Reason::Behind { host, needs } if Some(*host) == *to_device => {
                 format!("Needs Koyo {needs} or later")
             }
             Reason::Behind { needs, .. } => {
@@ -88,7 +89,7 @@ impl MoveState {
     /// Why the worktree of a move in this state, named as `naming` says, can't be removed: while
     /// it waits the move is cancelled first, while it's under way it ends first. None once it
     /// failed, which leaves the worktree as it was.
-    pub fn unremovable(&self, naming: Naming<'_>) -> Option<String> {
+    pub fn unremovable(&self, naming: &Naming) -> Option<String> {
         let Naming { branch, to, .. } = naming;
         match self {
             MoveState::Waiting { .. } => Some(format!(
@@ -96,7 +97,7 @@ impl MoveState {
                 to.within
             )),
             MoveState::Moving => Some(format!("{branch} is moving to {}.", to.within)),
-            MoveState::Failed(_) => None,
+            MoveState::Failed { .. } => None,
         }
     }
 }
@@ -120,29 +121,53 @@ mod tests {
     const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
     const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
 
-    const THIS_MAC: Named<'static> = Named {
-        within: "this Mac",
-        starting: "This Mac",
-    };
+    fn this_mac() -> Named {
+        Named {
+            within: "this Mac".to_owned(),
+            starting: "This Mac".to_owned(),
+        }
+    }
 
     /// A move of fix-login from this Mac to buildbox.
-    fn away() -> Naming<'static> {
+    fn away() -> Naming {
         Naming {
-            branch: "fix-login",
-            from: THIS_MAC,
+            branch: "fix-login".to_owned(),
+            from: this_mac(),
             to: Named::as_is("buildbox"),
-            to_device: BUILDBOX,
+            to_device: Some(BUILDBOX),
         }
     }
 
     /// A move of fix-login from buildbox back to this Mac.
-    fn back() -> Naming<'static> {
+    fn back() -> Naming {
         Naming {
             from: Named::as_is("buildbox"),
-            to: THIS_MAC,
-            to_device: THIS,
+            to: this_mac(),
+            to_device: Some(THIS),
             ..away()
         }
+    }
+
+    #[test]
+    fn each_reason_reads_as_the_table_says() {
+        let said = |reason: Reason| reason.sentence(&away());
+        let merge = Reason::UnderWay {
+            operation: Operation::Merge,
+        };
+        assert_eq!(said(merge), "Finish the merge in fix-login first.");
+        assert_eq!(
+            said(Reason::BranchOpen),
+            "buildbox has fix-login open in another worktree."
+        );
+        assert_eq!(said(Reason::Offline), "Offline");
+        assert_eq!(said(Reason::NoGit), "git isn't installed on buildbox.");
+        let failed = Reason::Failed {
+            detail: "fatal: bad object".to_owned(),
+        };
+        assert_eq!(
+            said(failed),
+            "Couldn't move fix-login to buildbox. fatal: bad object"
+        );
     }
 
     #[test]
@@ -151,14 +176,14 @@ mod tests {
             host,
             needs: "1.9".to_owned(),
         };
-        assert_eq!(behind(BUILDBOX).sentence(away()), "Needs Koyo 1.9 or later");
-        assert_eq!(behind(THIS).sentence(back()), "Needs Koyo 1.9 or later");
+        assert_eq!(behind(BUILDBOX).sentence(&away()), "Needs Koyo 1.9 or later");
+        assert_eq!(behind(THIS).sentence(&back()), "Needs Koyo 1.9 or later");
         assert_eq!(
-            behind(THIS).sentence(away()),
+            behind(THIS).sentence(&away()),
             "This Mac needs Koyo 1.9 or later"
         );
         assert_eq!(
-            behind(BUILDBOX).sentence(back()),
+            behind(BUILDBOX).sentence(&back()),
             "buildbox needs Koyo 1.9 or later"
         );
     }
@@ -167,15 +192,15 @@ mod tests {
     fn this_mac_reads_as_the_person_calls_it_within_a_sentence_and_at_its_start() {
         let (away, back) = (away(), back());
         assert_eq!(
-            Reason::BranchAhead.sentence(away),
+            Reason::BranchAhead.sentence(&away),
             "buildbox has commits on fix-login that this Mac doesn't."
         );
         assert_eq!(
-            Reason::ParkedChanged.sentence(back),
+            Reason::ParkedChanged.sentence(&back),
             "This Mac's copy of fix-login changed after the work left it."
         );
         assert_eq!(
-            Reason::NoGit.sentence(back),
+            Reason::NoGit.sentence(&back),
             "git isn't installed on this Mac."
         );
     }

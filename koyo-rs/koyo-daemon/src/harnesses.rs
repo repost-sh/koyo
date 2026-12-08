@@ -2,14 +2,16 @@
 //! (`docs/hosts.md` 5.2), Claude Code, Antigravity, Gemini and `OpenCode`, each found and its
 //! version read by one rule, here, which the gateway, as it installs them, and the agent host,
 //! as it starts them, both follow. The gateway calls it; the agent host runs `koyo harnesses`
-//! (`koyo_host::Command::Harnesses`), which prints what it finds.
+//! (`koyo_host::Command::Harnesses`), which prints what it finds and where it looked
+//! ([`Lookup`]). The app names each, and shows its icon, by the same [`Harness`].
 //!
-//! A harness is where Koyo's setting for it says, in the agent host's `machine.json` in the data
-//! folder, when that's a program; else the first program of its name on the login `PATH`
-//! ([`crate::login`]); else where its own installer puts it under the home. Its version is the
-//! first `x.y.z` its `--version` prints (`version`), read again whenever its file changes. Its
-//! own installer, and what that needs, is `installer`; what a device records of each harness it
-//! has, and of bringing one to the pool's version, `record`.
+//! A harness is where Koyo's setting for it says, in what the agent host's folder says the
+//! machine runs (`crate::agent_host::machine_file`), when that's a program; else the first
+//! program of its name on the login `PATH` ([`crate::login`]); else where its own installer puts
+//! it under the home. Its version is the first `x.y.z` its `--version` prints (`version`), read
+//! again whenever its file changes. Its own installer, and what that needs, is `installer`; what
+//! a device records of each harness it has, of bringing one to the pool's version, and what the
+//! pool's version is, `record`.
 
 mod installer;
 pub mod record;
@@ -21,14 +23,13 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use koyo_agent_wire::protocol::methods::Machine;
 use serde::{Deserialize, Serialize};
+
+use crate::agent_host;
 
 pub use installer::Installer;
 pub use version::{Stamp, Versions, compare, newest, version_in};
-
-/// The agent host's folder in a data folder, and its file of what the machine runs, which Koyo's
-/// window on the machine writes (`koyo_agent::client::machine_file`).
-const MACHINE_FILE: [&str; 2] = ["agents", "machine.json"];
 
 /// A harness Koyo runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,7 +49,7 @@ impl Harness {
     ];
 
     /// Its word, which the agent host names its provider by and a record its name ends with.
-    pub fn word(self) -> &'static str {
+    pub const fn word(self) -> &'static str {
         match self {
             Harness::Claude => "claude",
             Harness::Antigravity => "antigravity",
@@ -67,14 +68,27 @@ impl Harness {
         }
     }
 
-    /// The key of Koyo's setting of its path in `machine.json`.
-    fn setting(self) -> &'static str {
+    /// What it's called wherever Koyo names it.
+    pub const fn name(self) -> &'static str {
         match self {
-            Harness::Claude => "claudePath",
-            Harness::Antigravity => "antigravityPath",
-            Harness::Gemini => "geminiPath",
-            Harness::Opencode => "opencodePath",
+            Harness::Claude => "Claude Code",
+            Harness::Antigravity => "Google Antigravity",
+            Harness::Gemini => "Gemini CLI",
+            Harness::Opencode => "OpenCode",
         }
+    }
+
+    /// Koyo's setting of its path in what the machine runs, `machine`; none where it's unset.
+    fn setting(self, machine: &Machine) -> Option<PathBuf> {
+        let setting = match self {
+            Harness::Claude => &machine.claude_path,
+            Harness::Antigravity => &machine.antigravity_path,
+            Harness::Gemini => &machine.gemini_path,
+            Harness::Opencode => &machine.opencode_path,
+        };
+        (setting.as_deref())
+            .filter(|setting| !setting.is_empty())
+            .map(PathBuf::from)
     }
 
     /// Where its own installer puts it under the home, in the order looked in: Claude Code's
@@ -125,6 +139,20 @@ impl Harness {
         found
     }
 
+    /// Where it is on the machine of the data folder `data`, its login environment `login`, and
+    /// its version as `versions` keeps it; with where it was looked for.
+    pub fn look(
+        self,
+        data: &Path,
+        login: &[(OsString, OsString)],
+        versions: &mut Versions,
+    ) -> Lookup {
+        Lookup {
+            found: self.found(data, login, versions),
+            sought: self.sought(data, login),
+        }
+    }
+
     /// Where it is and its version, as `versions` keeps it.
     pub fn found(
         self,
@@ -140,10 +168,10 @@ impl Harness {
         })
     }
 
-    /// Koyo's setting of its path, as the data folder `data`'s `machine.json` says it; none with
-    /// no file, or one that doesn't read, which is logged.
+    /// Koyo's setting of its path, as what the data folder `data`'s agent host says the machine
+    /// runs; none with no file, or one that doesn't read, which is logged.
     fn setting_in(self, data: &Path) -> Option<PathBuf> {
-        let path = machine_file(data);
+        let path = agent_host::machine_file(&agent_host::dir(data));
         let text = match std::fs::read(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
@@ -152,22 +180,16 @@ impl Harness {
                 return None;
             }
         };
-        let machine: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&text)
+        let machine: Machine = serde_json::from_slice(&text)
             .inspect_err(|error| log::warn!("{} doesn't read: {error}", path.display()))
             .ok()?;
-        let setting = machine.get(self.setting())?.as_str()?;
-        (!setting.is_empty()).then(|| PathBuf::from(setting))
+        self.setting(&machine)
     }
 }
 
 impl fmt::Display for Harness {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Harness::Claude => "Claude Code",
-            Harness::Antigravity => "Antigravity",
-            Harness::Gemini => "Gemini CLI",
-            Harness::Opencode => "OpenCode",
-        })
+        f.write_str(self.name())
     }
 }
 
@@ -189,9 +211,13 @@ pub struct Found {
     pub version: Option<String>,
 }
 
-/// The file of the data folder `data` whose settings say where Koyo's harnesses are.
-pub fn machine_file(data: &Path) -> PathBuf {
-    MACHINE_FILE.iter().fold(data.to_owned(), |path, part| path.join(part))
+/// What a look for a harness found, `None` where it's nowhere, and where it looked, in order: a
+/// harness found nowhere is found nowhere again until one of those paths, or Koyo's setting of
+/// where it is, changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lookup {
+    pub found: Option<Found>,
+    pub sought: Vec<PathBuf>,
 }
 
 /// The first program called `program` on `login`'s `PATH`.

@@ -44,9 +44,6 @@ const TERMINALS: &str = "--terminals";
 const AGENTS: &str = "--agents";
 /// The word that gives the workspace service the gateway's folder.
 const GATEWAY: &str = "--gateway";
-/// The word that has the gateway keep the harnesses' files of the user it runs as the same as
-/// the pool's.
-const HARNESSES: &str = "--harnesses";
 
 /// A daemon of a data folder: where it keeps its files, and the command that runs it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,8 +79,7 @@ impl Daemon {
     }
 
     /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
-    /// it forwards to, the other three daemons of its data folder, and to keep the harnesses'
-    /// files of the user it runs as.
+    /// it forwards to, the other three daemons of its data folder.
     pub fn gateway(data: &Path) -> io::Result<Daemon> {
         Daemon::gateway_of(data, &program()?)
     }
@@ -96,7 +92,7 @@ impl Daemon {
     fn workspace_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
         let dir = WorkspaceDir::at(data.join(WORKSPACE_FOLDER)).daemon();
         let terminals = Daemon::terminal_of(data, koyo).dir.socket();
-        let agents = client::host_dir(data).socket();
+        let agents = koyo_daemon::agent_host::dir(data).socket();
         let gateway = GatewayDir::at(data.join(GATEWAY_FOLDER));
         let arguments = vec![
             TERMINALS.to_owned(),
@@ -119,7 +115,7 @@ impl Daemon {
         let dir = GatewayDir::at(data.join(GATEWAY_FOLDER)).daemon();
         let services = [
             (Service::Terminals, Daemon::terminal_of(data, koyo).dir),
-            (Service::Chats, client::host_dir(data)),
+            (Service::Chats, koyo_daemon::agent_host::dir(data)),
             (Service::Workspace, Daemon::workspace_of(data, koyo)?.dir),
         ];
         let mut arguments = Vec::new();
@@ -128,7 +124,6 @@ impl Daemon {
             arguments.push(FORWARDED.to_owned());
             arguments.push(format!("{}={}", service.name(), text(socket.as_os_str())?));
         }
-        arguments.push(HARNESSES.to_owned());
         Ok(Daemon::of_koyo(
             dir,
             data,
@@ -201,7 +196,7 @@ impl AgentHost {
     /// The agent host of `data` whose program is `program`, for Koyo's program `koyo`.
     fn of(data: &Path, program: &Path, koyo: &Path) -> AgentHost {
         AgentHost {
-            dir: client::host_dir(data),
+            dir: koyo_daemon::agent_host::dir(data),
             data: data.to_owned(),
             program: program.to_owned(),
             koyo: koyo.to_owned(),

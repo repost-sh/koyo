@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{MoveId, Sent, WorktreeId};
+use koyo_workspace_control::{Coming, MoveId, Sent, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 /// The file's whole content.
@@ -63,8 +63,8 @@ pub enum Leave {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Arriving {
-    pub id: MoveId,
-    pub worktree: WorktreeId,
+    /// What the source said comes.
+    pub coming: Coming,
     /// The repository it arrives in, as the project's main checkout or the repository itself.
     pub project: PathBuf,
     /// Whether the repository was made for this move, or for another to here not settled when
@@ -72,13 +72,8 @@ pub struct Arriving {
     pub made: bool,
     /// The checkout's folder here.
     pub folder: PathBuf,
-    pub branch: String,
-    pub sent: Sent,
-    /// How many moves the worktree had made before this one.
-    pub moves: u32,
-    /// The hosts that hold a parked copy of it once it's current here.
-    #[serde(default)]
-    pub parked: Vec<DeviceId>,
+    /// Where the branch it arrives on was before, if it was here, as its commits are fetched.
+    pub was: Option<String>,
     pub landing: Landing,
     /// The step about to be taken, or taken.
     pub step: Arrive,
@@ -88,14 +83,10 @@ pub struct Arriving {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Landing {
-    /// Made by the move: where its branch was before, if it was here.
-    First { was: Option<String> },
-    /// The copy the work left parked here on the branch `parked_on`, brought forward: where
-    /// the branch it arrives on was before, if it was here.
-    Parked {
-        parked_on: String,
-        was: Option<String>,
-    },
+    /// Made by the move.
+    First,
+    /// The copy the work left parked here on the branch `parked_on`, brought forward.
+    Parked { parked_on: String },
 }
 
 /// The steps of a move on its destination that the store says it reached.

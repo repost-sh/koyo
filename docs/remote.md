@@ -298,8 +298,8 @@ Nothing but the code decides who joins, so a code goes only to a device of one's
   not the app does (7.4).
 - **Its folder** holds, each file saved whole and readable by its user alone: the device's
   key (`device.key`), its copy of the pool (`pool.json`), its settings (`settings.json`), the
-  pool's records (`records.json`, 5.3), and the contents those records name, a file each
-  named by its SHA-256 in hex, in `contents/`. Contents no record names are deleted when the
+  pool's records (`records/`, a file per kind, 5.3), and the contents those records name, a
+  file each named by its SHA-256 in hex, in `contents/`. Contents no record names are deleted when the
   last record naming them goes, and anything else in `contents/`, a fetch cut short among
   them, when the gateway starts.
 - Local callers reach it over its Unix socket. The app turns remote access on and off,
@@ -367,8 +367,9 @@ Nothing but the code decides who joins, so a code goes only to a device of one's
 - **One contents connection per fetch**, between gateways on the same wire number. A record
   naming contents this gateway lacks waits, neither held nor passed on, until they are
   fetched from a member that sent it; so any gateway holding the record holds its contents.
-  The caller asks for contents by hash, one after another; the host answers that it has
-  them, with their size, in pieces of 512 KiB, or that it lacks them. The caller checks the
+  The caller asks for contents by hash, up to 16 ahead of the answers, which come in the order
+  asked; the host answers that it has them, with their size, in pieces of 512 KiB, or that it
+  lacks them. The caller checks the
   hash before it keeps them, and drops the connection on contents that don't match it.
 - **One service connection per daemon connection.** Its hello names the service
   (terminals, chats, workspace); the gateway opens that service's socket and from then on
@@ -709,7 +710,8 @@ Beyond compiling:
   `PATH`, else where its own installer puts it under the home (`~/.local/bin/claude`,
   `~/.opencode/bin/opencode`, `~/.local/bin/agy`; Gemini's npm folder is on the `PATH`). Its
   version is what `--version` prints, read again whenever the file it leads to changes; the
-  agent host keeps an answer until then, and asks again for a harness it didn't find.
+  agent host keeps an answer until then, and one for a harness it didn't find until a place it
+  was looked for changes.
 - **Plugins in a chat.** A chat's Claude Code session starts with
   `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`, so it installs the plugins the person's `settings.json`
   enables before its first turn: started headless, it otherwise skips one not installed yet.
@@ -717,8 +719,8 @@ Beyond compiling:
   for as long as adding its marketplace and installing it take, with no limit of Koyo's.
 - **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2,
   `docs/claude-accounts.md` 9): the host's terminal daemon and agent host give it that
-  account's token for hosts, read from the gateway's
-  `claude-account.json` at each start, unless the host is signed in to that account itself.
+  account's token for hosts, read from the gateway's `claude-environment.json` at each start,
+  unless the host is signed in to that account itself.
   Every other agent, and Claude Code where the account in use has no token, is signed in on
   the host: the host reports missing and signed out (`host/providers/claude/catalog.ts:109`);
   the client shows the command to run in a terminal on that host, where today it shows a
@@ -894,7 +896,7 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 | No git, where it can't be installed | "Koyo needs git on buildbox, and there's no package manager here it knows. Install git, then run this again." / "Koyo needs git on buildbox, and apt-get didn't install it." The script stops |
 | No git, on a Mac | "Koyo needs git on mini, and macOS installs it only at the Mac's screen: run xcode-select --install there, then run this again." The script stops: Apple's developer tools, which have git, install only through a window there |
 | Waiting | "Waiting for buildbox to join…" |
-| Agents | Each harness the pool uses, as it stands on buildbox: "Claude Code 2.1.3 is installed on buildbox." / "Installing Claude Code 2.1.3 on buildbox…" / "Checking Claude Code on buildbox…" until it says / "Gemini CLI isn't installed on buildbox: its installer needs npm, which buildbox doesn't have." / "Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the latest." / "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo tries again." No **Sign In**: Claude Code runs on the account's token for hosts (`docs/hosts.md` 5.2) |
+| Agents | Each harness the pool uses, as it stands on buildbox: "Claude Code 2.1.3 is installed on buildbox." / "Installing Claude Code 2.1.3 on buildbox…" / "Checking Claude Code on buildbox…" until it says / "Gemini CLI isn't installed on buildbox: its installer needs npm, which buildbox doesn't have." / "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the latest." / "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo tries again." No **Sign In**: Claude Code runs on the account's token for hosts (`docs/hosts.md` 5.2) |
 | Done | "buildbox is ready.", once no harness is being installed or checked there, with the line of each that isn't installed |
 | A Mac with no screen | "After a restart, buildbox stays offline until you log in to it over SSH." |
 

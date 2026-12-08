@@ -13,10 +13,12 @@
 
 use std::collections::BTreeMap;
 
+use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME, USAGE};
+use koyo_gateway_wire::{Key, Kind};
 use serde_json::{Map, Value};
 
 use super::values::encode;
-use super::{ACCOUNT, AccountKey, IN_USE, IN_USE_NAME, PoolAccount, PoolUsage, USAGE};
+use super::{AccountKey, PoolAccount, PoolUsage};
 use crate::oauth::LiveLimits;
 use crate::switcher::{AccountsSnapshot, Roster};
 use crate::usage_store::{UsageEntry, lay_over};
@@ -31,29 +33,17 @@ pub struct PoolView {
 }
 
 impl PoolView {
-    /// Takes in what the record of `kind` named `name` says now, `bytes`, or that nothing is said
-    /// of it with `None`: removed, or gone with its device. A record of another kind, or one that
-    /// doesn't read, says nothing.
-    pub fn take(&mut self, kind: &str, name: &str, bytes: Option<&[u8]>) {
-        match kind {
-            IN_USE if name == IN_USE_NAME => self.in_use = bytes.and_then(AccountKey::decode),
-            ACCOUNT => said(
-                &mut self.accounts,
-                name,
-                bytes.and_then(PoolAccount::decode),
-            ),
-            USAGE => said(&mut self.usage, name, bytes.and_then(PoolUsage::decode)),
-            _ => {}
-        }
-    }
-
-    /// Forgets what the records of `kind` said, as a follower of them whose gateway went.
-    pub fn forget(&mut self, kind: &str) {
-        match kind {
-            IN_USE => self.in_use = None,
-            ACCOUNT => self.accounts.clear(),
-            USAGE => self.usage.clear(),
-            _ => {}
+    /// Takes in what the record of `key` says now, `bytes`, or that nothing is said of it with
+    /// `None`: removed, or gone with its device. A record of another kind, or one that doesn't
+    /// read, says nothing.
+    pub fn take(&mut self, key: &Key, bytes: Option<&[u8]>) {
+        let name = key.name.as_str();
+        if key.kind == ACCOUNT_IN_USE && key.name == ACCOUNT_IN_USE_NAME {
+            self.in_use = bytes.and_then(AccountKey::decode);
+        } else if key.kind == ACCOUNT {
+            said(&mut self.accounts, name, bytes.and_then(PoolAccount::decode));
+        } else if key.kind == USAGE {
+            said(&mut self.usage, name, bytes.and_then(PoolUsage::decode));
         }
     }
 }
@@ -70,17 +60,45 @@ fn said<T>(records: &mut BTreeMap<String, T>, name: &str, value: Option<T>) {
     }
 }
 
-/// A record a device writes: of `kind`, named `name`, saying `value`, or removed with `None`.
+/// A record a device writes: of `key`, saying `value`, or removed with `None`.
 #[derive(Clone, PartialEq)]
 pub struct Write {
-    pub kind: &'static str,
-    pub name: String,
+    pub key: Key,
     pub value: Option<Vec<u8>>,
 }
 
+impl Write {
+    /// The write of the record of `kind` named `name`, saying `value`; `None` when `name` can't
+    /// name a record, which is logged.
+    pub fn of(kind: Kind, name: &str, value: Option<Vec<u8>>) -> Option<Write> {
+        match name.parse() {
+            Ok(name) => Some(Write {
+                key: Key { kind, name },
+                value,
+            }),
+            Err(error) => {
+                log::warn!("a record of {kind} can't be written of this account: {error}");
+                None
+            }
+        }
+    }
+
+    /// The write that makes `key` the account in use.
+    pub fn in_use(key: &AccountKey) -> Write {
+        Write {
+            key: Key {
+                kind: ACCOUNT_IN_USE,
+                name: ACCOUNT_IN_USE_NAME,
+            },
+            value: Some(key.encode()),
+        }
+    }
+}
+
+/// Its key alone: a value may hold a token.
 impl std::fmt::Debug for Write {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}/{}", self.kind, self.name)
+        write!(f, "{}", self.key)
     }
 }
 
@@ -99,11 +117,7 @@ pub fn records_of(snapshot: &AccountsSnapshot, pool: &PoolView) -> Vec<Write> {
                 organization_name: account.slot.organization_name.clone(),
                 token: None,
             };
-            writes.push(Write {
-                kind: ACCOUNT,
-                name: name.clone(),
-                value: Some(recorded.encode()),
-            });
+            writes.extend(Write::of(ACCOUNT, &name, Some(recorded.encode())));
         }
         writes.extend(reading_record(&name, &account.usage, pool));
     }
@@ -117,16 +131,12 @@ pub fn reading_record(name: &str, usage: &UsageEntry, pool: &PoolView) -> Option
     else {
         return None;
     };
-    (pool.usage.get(name))
-        .is_none_or(|known| measured_at > known.measured_at)
-        .then(|| Write {
-            kind: USAGE,
-            name: name.to_owned(),
-            value: Some(encode(&PoolUsage {
-                measured_at,
-                usage: reading.clone(),
-            })),
-        })
+    let later = (pool.usage.get(name)).is_none_or(|known| measured_at > known.measured_at);
+    let recorded = PoolUsage {
+        measured_at,
+        usage: reading.clone(),
+    };
+    later.then(|| Write::of(USAGE, name, Some(encode(&recorded))))?
 }
 
 /// The slot this device's login switches to, following the pool's choice `in_use`: the one

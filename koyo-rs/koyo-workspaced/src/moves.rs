@@ -25,7 +25,6 @@ mod reach;
 mod repository;
 mod settle;
 mod settling;
-mod words;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -33,13 +32,14 @@ use std::sync::Arc;
 
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{
-    Arriving, Asked, Code, Failure, Head, MoveId, MoveState, Moving, Reception, Started, Unmovable,
-    Worktree, WorktreeId,
+    Arriving, Asked, Code, Destination, Failure, Going, Head, Key, MoveId, MoveState, Moving,
+    Reason, Reception, Started, Worktree, WorktreeId,
 };
-use parking_lot::Mutex;
+use parking_lot::{Condvar, Mutex};
 
+use self::leave::Arrival;
 use self::pipe::Pipes;
-use crate::service::Service;
+use crate::service::{Service, not_listed};
 use crate::store::{Leave, Leaving, minted};
 
 /// The moves under way from and to the host.
@@ -55,6 +55,8 @@ pub struct Moves {
     /// asks for, so those are taken one at a time; a move's receiving runs on a thread of its
     /// own, outside it.
     arriving: Mutex<Arrivals>,
+    /// Told each time a move to here is no longer being received.
+    received: Condvar,
     /// The fetches of commits from other hosts waiting for the connection they go over.
     pub pipes: Pipes,
     /// Whether a thread follows the pool for the removals owed to its other hosts.
@@ -80,6 +82,13 @@ struct Underway {
     state: MoveState,
 }
 
+impl Underway {
+    /// Whether the move waits or is under way: it didn't fail.
+    fn going(&self) -> bool {
+        !matches!(self.state, MoveState::Failed { .. })
+    }
+}
+
 impl Moves {
     /// How the move of `worktree` from here stands, if there's one.
     pub fn moving(&self, worktree: &WorktreeId) -> Option<Moving> {
@@ -91,8 +100,7 @@ impl Moves {
 
     /// Whether a move of `worktree` from here is under way, waiting or not.
     fn under_way(&self, worktree: &WorktreeId) -> bool {
-        (self.leaving.lock().get(worktree))
-            .is_some_and(|underway| !matches!(underway.state, MoveState::Failed(_)))
+        self.leaving.lock().get(worktree).is_some_and(Underway::going)
     }
 
     /// Sets the move `id` of `worktree` to `state`, unless it's no longer the one under way;
@@ -107,22 +115,16 @@ impl Moves {
         }
     }
 
-    /// Ends the move `id` of `worktree`: gone when it was made, else said as it couldn't be.
-    fn end(&self, worktree: &WorktreeId, id: &MoveId, made: Result<(), Unmovable>) {
+    /// Ends the move `id` of `worktree`: gone when it was made, else failed for `made`'s reason.
+    fn end(&self, worktree: &WorktreeId, id: &MoveId, made: Result<(), Reason>) {
         let mut leaving = self.leaving.lock();
-        if leaving
-            .get(worktree)
-            .is_none_or(|underway| underway.id != *id)
-        {
+        let Some(underway) = (leaving.get_mut(worktree)).filter(|underway| underway.id == *id)
+        else {
             return;
-        }
+        };
         match made {
             Ok(()) => drop(leaving.remove(worktree)),
-            Err(unmovable) => {
-                if let Some(underway) = leaving.get_mut(worktree) {
-                    underway.state = MoveState::Failed(unmovable);
-                }
-            }
+            Err(reason) => underway.state = MoveState::Failed { reason },
         }
     }
 }
@@ -137,11 +139,21 @@ fn waiting(chats: usize) -> MoveState {
     }
 }
 
-/// Why a move doesn't go on: what stops it, worded for the person, or the request failing.
+/// Why a move doesn't go on: what stops it, or the request failing.
 #[derive(Debug)]
 pub(crate) enum Stop {
-    Unmovable(Unmovable),
+    Unmovable(Reason),
     Failure(Failure),
+}
+
+impl Stop {
+    /// What stops the move: the reason, or the failure as one.
+    fn reason(self) -> Reason {
+        match self {
+            Stop::Unmovable(reason) => reason,
+            Stop::Failure(failure) => failed(failure.message),
+        }
+    }
 }
 
 impl From<Failure> for Stop {
@@ -150,9 +162,16 @@ impl From<Failure> for Stop {
     }
 }
 
-impl From<Unmovable> for Stop {
-    fn from(unmovable: Unmovable) -> Self {
-        Stop::Unmovable(unmovable)
+impl From<Reason> for Stop {
+    fn from(reason: Reason) -> Self {
+        Stop::Unmovable(reason)
+    }
+}
+
+/// A step of a move that failed part way, for `detail`: what git, a host or the service said.
+fn failed(detail: impl Into<String>) -> Reason {
+    Reason::Failed {
+        detail: detail.into(),
     }
 }
 
@@ -174,37 +193,76 @@ impl Found {
 }
 
 impl Service {
-    /// What moving the worktree `worktree` of `project` to `to` would do, or why it can't be
-    /// made, asking `to` what only it knows. Nothing changes.
-    pub(crate) fn ask_move(
-        &self,
-        project: &Path,
-        worktree: &WorktreeId,
-        to: DeviceId,
-    ) -> Result<Asked, Failure> {
+    /// What moving the worktree `worktree` of `project` would do, asked of each other host of
+    /// the pool at once: the chats it takes and the terminals it stops, read here once, and how
+    /// it arrives on each host or what stops it there; or what stops it here. Nothing changes.
+    pub(crate) fn ask_move(&self, project: &Path, worktree: &WorktreeId) -> Result<Asked, Failure> {
         let found = self.found(project, worktree)?;
         if self.moves.under_way(worktree) {
-            return Ok(Asked::Unmovable(words::moving(&found.branch(), to)));
+            return Ok(Asked::Unmovable {
+                reason: Reason::Moving,
+            });
         }
-        let ready = match self.ready(&found, to) {
-            Ok(ready) => ready,
-            Err(Stop::Unmovable(unmovable)) => return Ok(Asked::Unmovable(unmovable)),
+        let movable = match self.movable(&found) {
+            Ok(movable) => movable,
+            Err(Stop::Unmovable(reason)) => return Ok(Asked::Unmovable { reason }),
             Err(Stop::Failure(failure)) => return Err(failure),
         };
         let path = &found.worktree.path;
-        let arrival = match ready.arrival {
-            leave::Arrival::First => {
-                let offered = koyo_git::offered_files(path).map_err(crate::wire::git)?;
-                Arriving::First {
-                    files: offered.into_iter().map(crate::wire::offered).collect(),
-                }
-            }
-            leave::Arrival::Parked => Arriving::Parked,
+        let members = reach::pool(&self.gateway)?;
+        let hosts: Vec<(DeviceId, bool)> = reach::other_hosts(&members).collect();
+        let checked: Vec<(DeviceId, Result<Arrival, Stop>)> = std::thread::scope(|scope| {
+            let asks: Vec<_> = (hosts.into_iter())
+                .map(|(to, online)| {
+                    let (found, movable, members) = (&found, &movable, &members[..]);
+                    let ask = scope.spawn(move || {
+                        if !online {
+                            return Err(Stop::Unmovable(Reason::Offline));
+                        }
+                        let names = reach::names(members, to)?;
+                        self.ready(found, movable, names).map(|ready| ready.arrival)
+                    });
+                    (to, ask)
+                })
+                .collect();
+            (asks.into_iter())
+                .map(|(to, ask)| {
+                    let stopped = || Failure::new(Code::Internal, "The check of a host stopped.");
+                    (to, ask.join().unwrap_or_else(|_| Err(stopped().into())))
+                })
+                .collect()
+        });
+        let first = checked
+            .iter()
+            .any(|(_, checked)| matches!(checked, Ok(Arrival::First)));
+        let files = if first {
+            let offered = koyo_git::offered_files(path).map_err(crate::wire::git)?;
+            offered.into_iter().map(crate::wire::offered).collect()
+        } else {
+            Vec::new()
         };
+        let destinations = (checked.into_iter())
+            .map(|(host, checked)| Destination {
+                host,
+                going: match checked {
+                    Ok(Arrival::First) => Going::Arrives {
+                        arrival: Arriving::First {
+                            files: files.clone(),
+                        },
+                    },
+                    Ok(Arrival::Parked) => Going::Arrives {
+                        arrival: Arriving::Parked,
+                    },
+                    Err(stop) => Going::Stopped {
+                        reason: stop.reason(),
+                    },
+                },
+            })
+            .collect();
         Ok(Asked::Movable {
-            chats: self.agents.at_work(path)?,
+            chats: self.agents.chats(path)?,
             terminals: self.terminals.running_in(path)?,
-            arrival,
+            destinations,
         })
     }
 
@@ -233,14 +291,15 @@ impl Service {
             sent: None,
         };
         let id = leaving.id.clone();
-        let at_work = self.agents.at_work(&leaving.folder)?;
+        let chats = self.agents.chats(&leaving.folder)?;
+        let at_work = chats.iter().filter(|chat| chat.at_work).count();
         let hold = self.agents.hold(&leaving.folder, &id)?;
         let mut moving = self.moves.leaving.lock();
-        if (moving.get(worktree))
-            .is_some_and(|underway| !matches!(underway.state, MoveState::Failed(_)))
-        {
-            let already = words::moving(&found.branch(), to);
-            return Err(Failure::new(Code::Refused, already.message));
+        if moving.get(worktree).is_some_and(Underway::going) {
+            return Err(Failure::new(
+                Code::Refused,
+                format!("The worktree {worktree} is moving already."),
+            ));
         }
         self.store
             .lock()
@@ -251,7 +310,7 @@ impl Service {
         let underway = Underway {
             id: id.clone(),
             to,
-            state: waiting(at_work.len()),
+            state: waiting(at_work),
         };
         moving.insert(worktree.clone(), underway);
         drop(moving);
@@ -295,30 +354,45 @@ impl Service {
                 Code::Refused,
                 "The move is under way, past the point it could be cancelled.",
             )),
-            Some(MoveState::Failed(_)) | None => Err(Failure::new(
+            Some(MoveState::Failed { .. }) | None => Err(Failure::new(
                 Code::NotFound,
                 format!("No move of the worktree {worktree} waits."),
             )),
         }
     }
 
-    /// Refuses what can't be done to the worktree `worktree` of `project` while a move of it
-    /// waits or is under way, removing it, in the words the window says it in (`docs/hosts.md`
-    /// 6.5).
-    pub(crate) fn not_moving(&self, project: &Path, worktree: &WorktreeId) -> Result<(), Failure> {
-        let Some(moving) = self.moves.moving(worktree) else {
-            return Ok(());
-        };
-        let found = self.found(project, worktree)?;
-        let names =
-            reach::names(&self.gateway, moving.to, found.branch()).map_err(|stop| match stop {
-                Stop::Failure(failure) => failure,
-                Stop::Unmovable(unmovable) => Failure::new(Code::Internal, unmovable.message),
-            })?;
-        match moving.state.unremovable(names.naming()) {
-            Some(sentence) => Err(Failure::new(Code::Moving, sentence)),
-            None => Ok(()),
+    /// Refuses with [`Code::Moving`] what can't be done to the worktree `worktree` while a move
+    /// of it waits or is under way, removing it: the window says why in its own words of the
+    /// move as it hears it (`docs/hosts.md` 6.5).
+    pub(crate) fn not_moving(&self, worktree: &WorktreeId) -> Result<(), Failure> {
+        if self.moves.under_way(worktree) {
+            return Err(Failure::new(
+                Code::Moving,
+                format!("The worktree {worktree} is moving."),
+            ));
         }
+        Ok(())
+    }
+
+    /// What `found` moves as, checked here: its branch, and the project's key; or what stops
+    /// it here, whatever host it moves to.
+    fn movable(&self, found: &Found) -> Result<Movable, Stop> {
+        if found.worktree.main {
+            return Err(Reason::MainCheckout.into());
+        }
+        let Head::Branch(branch) = &found.worktree.head else {
+            return Err(Reason::Detached.into());
+        };
+        let path = &found.worktree.path;
+        if let Some(refusal) = found.repo.refusal(path).map_err(crate::wire::git)? {
+            return Err(crate::wire::reason(refusal).into());
+        }
+        let key = (self.store.lock().key(&found.project).cloned())
+            .ok_or_else(|| not_listed(&found.project))?;
+        Ok(Movable {
+            branch: branch.clone(),
+            key,
+        })
     }
 
     /// The worktree `worktree` of `project`, one of the host's, as git lists it now.
@@ -330,4 +404,11 @@ impl Service {
             worktree: listed,
         })
     }
+}
+
+/// What a worktree moves as, checked on the host it leaves.
+pub(super) struct Movable {
+    pub branch: String,
+    /// The key of its project.
+    pub key: Key,
 }

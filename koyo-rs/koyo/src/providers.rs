@@ -1,71 +1,44 @@
-//! Built-in chat provider identities, brand icons, display names, ordering, and visibility.
+//! The harnesses as the app shows them (`koyo_daemon::harnesses::Harness`): each one's brand
+//! icon and whether its chats run in Koyo's chat view ([`Shown`]), ordering, and visibility.
 //! Kept in a cycle-free leaf module so model, settings, menu, shell, and chat can all share it.
 
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{Image, ImageFormat, Img, Styled as _, img, px};
 use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+use koyo_daemon::harnesses::Harness;
 
-pub const CLAUDE: &str = "claude";
-pub const ANTIGRAVITY: &str = "antigravity";
-pub const GEMINI: &str = "gemini";
-pub const OPENCODE: &str = "opencode";
+pub const CLAUDE: &str = Harness::Claude.word();
+pub const ANTIGRAVITY: &str = Harness::Antigravity.word();
+pub const GEMINI: &str = Harness::Gemini.word();
 
 /// Corner radius for provider/page favicons across tabs, chips, and menus.
 pub const ICON_CORNERS: f32 = 2.;
 
-/// Display order for built-in provider groups in the model menu and settings.
-pub const ORDER: [&str; 4] = [CLAUDE, ANTIGRAVITY, GEMINI, OPENCODE];
-
-/// Typed identity for Koyo's built-in chat providers (used in settings actions and path lookup).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KnownProvider {
-    Claude,
-    Antigravity,
-    Gemini,
-    Opencode,
-}
-
-impl KnownProvider {
-    /// All of them, in the order menus and settings show them.
-    pub const ALL: [KnownProvider; 4] = [
-        KnownProvider::Claude,
-        KnownProvider::Antigravity,
-        KnownProvider::Gemini,
-        KnownProvider::Opencode,
-    ];
-
-    /// The provider the host knows as `id`, if it's one of Koyo's own.
-    pub fn of(id: &str) -> Option<KnownProvider> {
-        KnownProvider::ALL.into_iter().find(|known| known.id() == id)
-    }
-
-    /// What the agent host knows it by.
-    pub const fn id(self) -> &'static str {
-        match self {
-            KnownProvider::Claude => CLAUDE,
-            KnownProvider::Antigravity => ANTIGRAVITY,
-            KnownProvider::Gemini => GEMINI,
-            KnownProvider::Opencode => OPENCODE,
-        }
-    }
-
-    pub const fn display_name(self) -> &'static str {
-        match self {
-            KnownProvider::Claude => "Claude Code",
-            KnownProvider::Antigravity => "Google Antigravity",
-            KnownProvider::Gemini => "Gemini CLI",
-            KnownProvider::Opencode => "OpenCode",
-        }
-    }
+/// What the app shows of a harness, and how it runs its chats.
+pub trait Shown {
+    /// Its brand icon.
+    fn favicon(self) -> Arc<Image>;
 
     /// Whether its chats can run in Koyo's chat view; one that can't runs them in its own CLI
     /// only. What new chats go by before the host says (`ProviderStatus::chat_view`), as a
     /// window coming back opens its new chats before.
-    pub const fn has_chat_view(self) -> bool {
+    fn has_chat_view(self) -> bool;
+}
+
+impl Shown for Harness {
+    fn favicon(self) -> Arc<Image> {
         match self {
-            KnownProvider::Claude | KnownProvider::Antigravity | KnownProvider::Gemini => true,
-            KnownProvider::Opencode => false,
+            Harness::Claude => Arc::clone(&CLAUDE_ICON),
+            Harness::Antigravity | Harness::Gemini => Arc::clone(&GEMINI_ICON),
+            Harness::Opencode => Arc::clone(&OPENCODE_ICON),
+        }
+    }
+
+    fn has_chat_view(self) -> bool {
+        match self {
+            Harness::Claude | Harness::Antigravity | Harness::Gemini => true,
+            Harness::Opencode => false,
         }
     }
 }
@@ -85,13 +58,14 @@ static OPENCODE_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
 });
 
+/// The harness the host knows as `provider`, Claude for one that isn't Koyo's own, as a test's.
+fn shown(provider: &str) -> Harness {
+    provider.parse().unwrap_or(Harness::Claude)
+}
+
 /// Brand SVG favicon for `provider`, falling back to Claude for unknown or test providers.
 pub fn favicon(provider: &str) -> Arc<Image> {
-    match provider {
-        ANTIGRAVITY | GEMINI => Arc::clone(&GEMINI_ICON),
-        OPENCODE => Arc::clone(&OPENCODE_ICON),
-        _ => Arc::clone(&CLAUDE_ICON),
-    }
+    shown(provider).favicon()
 }
 
 /// Brand icon image sized to `size` px with standard favicon corner rounding.
@@ -105,7 +79,7 @@ pub fn icon(provider: &str, size: f32) -> Img {
 /// Full display name of `provider` in settings and setup banners, Claude's for one that isn't
 /// Koyo's own.
 pub fn display_name(provider: &str) -> &'static str {
-    KnownProvider::of(provider).unwrap_or(KnownProvider::Claude).display_name()
+    shown(provider).name()
 }
 
 /// Whether the provider the host says `status` of is one a new chat can be on: ready, and one
@@ -119,10 +93,10 @@ pub fn is_enabled(provider: &str, gemini_enabled: bool) -> bool {
     provider != GEMINI || gemini_enabled
 }
 
-/// Sort rank for `provider`: built-ins follow [`ORDER`], unknown/test providers keep host order.
+/// Sort rank for `provider`: built-ins follow [`Harness::ALL`], unknown/test providers keep host
+/// order.
 pub fn display_rank(provider: &str) -> usize {
-    ORDER
-        .iter()
-        .position(|known| *known == provider)
+    (Harness::ALL.iter())
+        .position(|harness| harness.word() == provider)
         .unwrap_or(usize::MAX)
 }

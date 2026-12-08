@@ -115,3 +115,27 @@ pub struct Waiting {
     pub cwd: String,
     pub threads: Vec<ThreadId>,
 }
+
+/// A worktree's chats, not subagents, in the order of their ids: what a move of it takes, and
+/// waits for while any is at work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chats {
+    pub chats: Vec<Chat>,
+}
+
+/// A chat of a worktree, and whether it's at work: a turn running, a subagent or a task beside
+/// it, or a question waiting on its person.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Chat {
+    pub thread_id: ThreadId,
+    pub at_work: bool,
+}
+
+/// Whether a move holds the chats of a worktree, by the checkout's folder: no turn of them
+/// starts while it does.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderHeld {
+    pub cwd: String,
+    pub held: bool,
+}

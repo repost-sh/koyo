@@ -13,8 +13,9 @@
 
 use std::process::ExitCode;
 
+use koyo_daemon::harnesses::Harness;
+
 use super::chat_in;
-use crate::providers::KnownProvider;
 use crate::test_support::agents;
 use crate::visual::{self, Drawn, Result};
 
@@ -30,9 +31,9 @@ fn check() -> Result<Vec<String>> {
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
     drawn.cx.update(|cx| {
         let clis = [
-            (KnownProvider::Claude, "/bin/claude"),
-            (KnownProvider::Antigravity, "/bin/agy"),
-            (KnownProvider::Opencode, "/opt/homebrew/bin/opencode"),
+            (Harness::Claude, "/bin/claude"),
+            (Harness::Antigravity, "/bin/agy"),
+            (Harness::Opencode, "/opt/homebrew/bin/opencode"),
         ];
         agents(&clis, cx);
     });

@@ -7,7 +7,8 @@
 //! ([`Gateway::write_records`], many at once), and a fetch whose contents came
 //! ([`Gateway::arrived`]). Each is taken as `Gateway::take` says: only where its device
 //! signed it and is a member, and only if newer than the one held of its key; merged into a copy
-//! of the records, which is saved and only then held, so the records held are the records saved;
+//! of the records, whose kinds it changed are saved, each kind's file whole (`record_files`), and
+//! only then held, so the records held are the records saved;
 //! the contents no record names any more deleted; the followers told, in the order the records
 //! were taken; then what was taken is passed on to every control connection whose peer keeps
 //! records but the one it came on. A record whose contents this gateway lacks waits for them,
@@ -25,14 +26,16 @@ use std::io;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 
+use crossbeam_channel::Receiver;
 use koyo_gateway_control::records::Change;
 use koyo_gateway_control::{
-    DeviceId, Failure, Key, Kind, Pool, Record, Records, Sha256, Value, kept,
+    DeviceId, Failure, Followed, Key, Kind, Pool, Record, Records, Sha256, Value,
 };
 
 use super::{Gateway, Held};
 use crate::contents::Whole;
 use crate::fetch::{self, Pending};
+use crate::record_files;
 
 /// A record this device writes ([`Gateway::write_records`]): of `key`, saying `value`, whose
 /// contents, if it names any, are `contents`, as of when it `changed` (now for `None`), over
@@ -85,13 +88,26 @@ impl Gateway {
         self.held.lock().records.of_kind(kind).cloned().collect()
     }
 
-    /// Follows the records of `kind` on `stream` from now on (`following`): those held now,
+    /// Follows the records of `kinds` on `stream` from now on (`following`): those held now,
     /// read under the lock every change is made under, so none comes between. Its number, to
     /// stop by.
-    pub fn follow_records(&self, kind: Kind, stream: UnixStream) -> io::Result<u64> {
+    pub fn follow_records_to(&self, kinds: BTreeSet<Kind>, stream: UnixStream) -> io::Result<u64> {
         let held = self.held.lock();
-        let now = held.records.of_kind(&kind).cloned().collect();
-        self.following.follow(kind, stream, now)
+        let now = (kinds.iter())
+            .flat_map(|kind| held.records.of_kind(kind).cloned())
+            .collect();
+        self.following.follow(kinds, stream, now)
+    }
+
+    /// Follows the records of `kinds` for a thread of the gateway's own (`following`): those
+    /// held now, and each change from now on, read and begun under the lock every change is made
+    /// under, so none comes between.
+    pub fn follow_records(&self, kinds: BTreeSet<Kind>) -> (Vec<Record>, Receiver<Followed>) {
+        let held = self.held.lock();
+        let now = (kinds.iter())
+            .flat_map(|kind| held.records.of_kind(kind).cloned())
+            .collect();
+        (now, self.following.hear(kinds))
     }
 
     /// Takes in the records the control connection to `from` sent; those whose contents this
@@ -106,7 +122,7 @@ impl Gateway {
                 match record.value().contents() {
                     Some(sha256) if !held.records.names(&sha256) => {
                         if held.records.is_newer(&record) && admitted(&held.pool, &record) {
-                            start |= held.pending.offer(record, from);
+                            start |= held.pending.offer(record, sha256, from);
                         }
                     }
                     _ => here.push(record),
@@ -237,7 +253,10 @@ impl Gateway {
     /// record no newer than one held. What was taken.
     fn hold(&self, held: &mut Held, next: Records, change: Change) -> io::Result<Vec<Record>> {
         if !change.is_empty() {
-            kept::save(&self.config.dir.records(), &next)?;
+            let kinds = (change.taken.iter().map(|record| &record.key().kind))
+                .chain(change.dropped.iter().map(|key| &key.kind))
+                .collect();
+            record_files::save(&self.config.dir.records(), &next, &kinds)?;
             held.records = next;
             self.contents.delete(&change.unnamed);
             self.following.changed(&change.taken, &change.dropped);

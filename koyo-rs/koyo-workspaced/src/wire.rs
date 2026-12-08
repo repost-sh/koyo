@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use koyo_workspace_control::{
-    Code, Failure, Head, Key, Loss, Moving, OfferedFile, Prefix, Project, Projects, Ref, Sent,
-    Start, Worktree,
+    Code, Failure, Head, Key, Loss, Moving, OfferedFile, Operation, Prefix, Project, Projects,
+    Reason, Ref, Sent, Start, Worktree,
 };
 
 use crate::record::Record;
@@ -145,4 +145,34 @@ pub fn name(path: &Path, key: &Key) -> String {
 
 pub fn git(error: koyo_git::GitError) -> Failure {
     Failure::new(Code::Git, error.message)
+}
+
+/// What stops a move, as `koyo_git` refused a step of it or failed: the reason, or what git said.
+pub fn stopped(error: koyo_git::MoveError) -> Reason {
+    match error {
+        koyo_git::MoveError::Refused(refusal) => reason(refusal),
+        koyo_git::MoveError::Failed(error) => Reason::Failed {
+            detail: error.message,
+        },
+    }
+}
+
+/// The reason `koyo_git` refuses a step of a move with.
+pub fn reason(refusal: koyo_git::Refusal) -> Reason {
+    use koyo_git::Refusal;
+    match refusal {
+        Refusal::UnderWay(operation) => Reason::UnderWay {
+            operation: match operation {
+                koyo_git::Operation::Merge => Operation::Merge,
+                koyo_git::Operation::Rebase => Operation::Rebase,
+                koyo_git::Operation::CherryPick => Operation::CherryPick,
+                koyo_git::Operation::Revert => Operation::Revert,
+            },
+        },
+        Refusal::Submodules => Reason::Submodules,
+        Refusal::LfsFiles => Reason::LfsFiles,
+        Refusal::BranchAhead => Reason::BranchAhead,
+        Refusal::BranchOpen => Reason::BranchOpen,
+        Refusal::ParkedChanged | Refusal::NotParked => Reason::ParkedChanged,
+    }
 }

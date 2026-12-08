@@ -42,7 +42,7 @@ fn serve(mut stream: UnixStream) {
             }),
             "move.hold" => json!({"held": true}),
             "move.handOver" => json!({"piece": null}),
-            "threads.watch" => json!([]),
+            "move.chats" => json!({"chats": []}),
             "move.release" | "move.forget" => json!({}),
             other => panic!("the stand-in wasn't asked for {other}"),
         };

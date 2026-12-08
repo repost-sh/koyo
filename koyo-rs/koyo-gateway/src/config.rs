@@ -9,7 +9,7 @@ use koyo_gateway_control::{GatewayDir, HEARTBEAT, Name, Release, Service};
 
 pub const USAGE: &str = "usage: koyo-gateway [--dir <folder>] [--name <name>] \
 [--network tailscale|loopback] [--service terminals|chats|workspace=<socket>]... \
-[--heartbeat <milliseconds>] [--harnesses] [--foreground]";
+[--heartbeat <milliseconds>] [--foreground]";
 
 /// Where the gateway listens and which callers it hears (`net`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,10 +35,6 @@ pub struct Config {
     /// [`SILENT_BEATS`](koyo_gateway_control::SILENT_BEATS) beats is gone, and hosts not connected
     /// are called again every two.
     pub heartbeat: Duration,
-    /// Keeps the harnesses' files of the user it runs as the same as the pool's, and their
-    /// harnesses at the pool's versions (`harnesses`): the machine's own gateway does, a gateway
-    /// a test starts on a folder of its own doesn't.
-    pub harnesses: bool,
     /// Logs to stderr rather than the log file.
     pub foreground: bool,
 }
@@ -56,7 +52,6 @@ impl Config {
         let mut network = NetworkKind::Tailscale;
         let mut services = BTreeMap::new();
         let mut heartbeat = HEARTBEAT;
-        let mut harnesses = false;
         let mut foreground = false;
         while let Some(arg) = args.next() {
             let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -83,7 +78,6 @@ impl Config {
                         .map_err(|error| format!("--heartbeat: {error}"))?;
                     heartbeat = Duration::from_millis(millis.max(1));
                 }
-                "--harnesses" => harnesses = true,
                 "--foreground" => foreground = true,
                 other => return Err(format!("unknown argument {other}")),
             }
@@ -102,7 +96,6 @@ impl Config {
             network,
             services,
             heartbeat,
-            harnesses,
             foreground,
         })
     }

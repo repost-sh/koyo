@@ -16,11 +16,11 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use koyo_gateway_control::DeviceId;
+use koyo_gateway_control::{DeviceId, kept};
 use koyo_workspace_control::WorktreeId;
 use serde::{Deserialize, Serialize};
 
-use crate::store::{minted, read, write};
+use crate::store::minted;
 
 /// The file in a checkout's git folder that holds Koyo's record of it.
 const FILE: &str = "koyo-worktree.json";
@@ -42,6 +42,19 @@ pub struct Record {
     pub parked: Vec<DeviceId>,
 }
 
+impl Record {
+    /// The record of a checkout listed for the first time: an id minted now, the work current
+    /// here, never moved.
+    fn minted() -> Record {
+        Record {
+            id: WorktreeId(minted()),
+            state: State::Current,
+            moves: 0,
+            parked: Vec::new(),
+        }
+    }
+}
+
 /// Where a worktree's work is, of a copy of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,30 +73,25 @@ pub enum State {
 pub fn read_or_mint(git_dir: &Path) -> io::Result<Record> {
     let _held = held(git_dir)?;
     let path = git_dir.join(FILE);
-    if let Some(record) = read::<Option<Record>>(&path)? {
+    if let Some(record) = kept::load::<Option<Record>>(&path)? {
         return Ok(record);
     }
-    let record = Record {
-        id: WorktreeId(minted()),
-        state: State::Current,
-        moves: 0,
-        parked: Vec::new(),
-    };
-    write(&path, &record)?;
+    let record = Record::minted();
+    kept::save(&path, &record)?;
     Ok(record)
 }
 
 /// The record of the checkout whose git folder is `git_dir`, if it has one: none is minted.
 pub fn existing(git_dir: &Path) -> io::Result<Option<Record>> {
     let _held = held(git_dir)?;
-    read(&git_dir.join(FILE))
+    kept::load(&git_dir.join(FILE))
 }
 
 /// Records `record` for the checkout whose git folder is `git_dir`, whatever was there: a
 /// checkout a move brings takes the id the move brings.
 pub fn bring(git_dir: &Path, record: &Record) -> io::Result<()> {
     let _held = held(git_dir)?;
-    write(&git_dir.join(FILE), record)
+    kept::save(&git_dir.join(FILE), record)
 }
 
 /// Changes the record of the checkout whose git folder is `git_dir` as `change` does, minting
@@ -91,14 +99,9 @@ pub fn bring(git_dir: &Path, record: &Record) -> io::Result<()> {
 pub fn update(git_dir: &Path, change: impl FnOnce(&mut Record)) -> io::Result<Record> {
     let _held = held(git_dir)?;
     let path = git_dir.join(FILE);
-    let mut record = read::<Option<Record>>(&path)?.unwrap_or_else(|| Record {
-        id: WorktreeId(minted()),
-        state: State::Current,
-        moves: 0,
-        parked: Vec::new(),
-    });
+    let mut record = kept::load::<Option<Record>>(&path)?.unwrap_or_else(Record::minted);
     change(&mut record);
-    write(&path, &record)?;
+    kept::save(&path, &record)?;
     Ok(record)
 }
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::{DeviceId, Service};
 
-use super::{Backoff, Heard, Hosts, Link, Member, Own, Retry, init, set_members};
+use super::{Heard, Hosts, Link, Member, Own, REACHING, Retry, init, set_members};
 use crate::place::HostId;
 
 fn member(byte: u8, name: &str) -> Member {
@@ -127,7 +127,7 @@ fn a_member_the_gateway_reaches_again_is_tried_at_once_and_its_waits_start_over(
     });
     cx.run_until_parked();
     assert_eq!(tried.get(), 0, "away, it's waited for");
-    cx.executor().advance_clock(Backoff::FIRST);
+    cx.executor().advance_clock(REACHING.first());
     cx.run_until_parked();
     assert_eq!(tried.get(), 1);
     listed(false, cx);
@@ -135,7 +135,7 @@ fn a_member_the_gateway_reaches_again_is_tried_at_once_and_its_waits_start_over(
 
     listed(true, cx);
     assert_eq!(tried.get(), 2, "back, it's tried before the wait is over");
-    cx.executor().advance_clock(Backoff::FIRST);
+    cx.executor().advance_clock(REACHING.first());
     cx.run_until_parked();
     assert_eq!(tried.get(), 3, "and its waits start over");
     drop(trying);

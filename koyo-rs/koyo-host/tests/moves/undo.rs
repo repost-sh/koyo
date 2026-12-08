@@ -3,7 +3,9 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use crate::fix::Fix;
 use crate::terminals::StandIn;
-use crate::{Host, failed, failing_filter, go, held_filter, joined, pair, until_kept, when_read};
+use crate::{
+    Host, failed, failing_filter, go, held_filter, joined, naming, pair, until_kept, when_read,
+};
 
 #[test]
 fn a_move_whose_terminals_wont_stop_is_undone() {
@@ -13,7 +15,7 @@ fn a_move_whose_terminals_wont_stop_is_undone() {
     terminals.run("server", &fix.worktree.path, &fix.app_a);
     terminals.refuse_closing();
     fix.start(&a, &b);
-    let message = fix.undone(&a, &b).message;
+    let message = fix.undone(&a, &b).sentence(&naming("fix", &a, &b));
     assert!(message.starts_with("Couldn't move fix to b. "), "{message}");
 }
 

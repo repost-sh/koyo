@@ -16,13 +16,12 @@
 //! account's token for hosts, which reaches the host by itself (`docs/hosts.md` 5.2). Nothing
 //! here draws.
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use koyo_daemon::harnesses::record::{self, Bringing, Had};
-use koyo_daemon::harnesses::{Harness, compare, newest};
+use koyo_daemon::harnesses::Harness;
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Facts};
 use koyo_term_control::{Naming, OpenRequest, Place, Program};
@@ -207,16 +206,14 @@ impl Agent {
 }
 
 /// Each harness the pool's records of the harnesses, `harnesses` by name, say the pool uses, as
-/// it stands on `device`: its version the newest any device records, and where the device is
+/// it stands on `device`: at the pool's version (`record::pool_version`), and where the device is
 /// with it as its own record says.
 pub fn agents(harnesses: &BTreeMap<String, Had>, device: DeviceId) -> Vec<Agent> {
     let device = device.to_string();
+    let records = || (harnesses.iter()).map(|(name, had)| (name.as_str(), had));
     (Harness::ALL.into_iter())
         .filter_map(|harness| {
-            let versions = (harnesses.iter())
-                .filter(|(name, _)| record::named(name).is_some_and(|(_, of)| of == harness))
-                .filter_map(|(_, had)| had.version());
-            let pool = newest(versions)?.to_owned();
+            let pool = record::pool_version(records(), harness)?.to_owned();
             let had = harnesses.get(&record::name(&device, harness));
             Some(match had.and_then(|had| had.bringing.as_ref()) {
                 Some(bringing) => Agent {
@@ -245,12 +242,10 @@ fn bringing_stands(bringing: &Bringing) -> Stands {
 }
 
 /// Where a harness stands on a device that `had` it, bringing it nowhere, against the pool's
-/// version `pool`: installed, unless it's older, which the device is yet to bring up.
+/// version `pool`: installed, unless it's [`record::behind`], which the device is yet to say it
+/// brings up.
 fn installed(had: &Had, pool: &str) -> Stands {
-    let behind = had
-        .version()
-        .is_some_and(|version| compare(version, pool) == Some(Ordering::Less));
-    if had.installed.is_none() || behind {
+    if record::behind(had.installed.as_ref(), pool) {
         Stands::Checking
     } else {
         Stands::Installed(had.version().map(str::to_owned))

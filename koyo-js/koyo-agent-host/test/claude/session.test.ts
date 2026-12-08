@@ -237,7 +237,7 @@ describe("a switch of the Claude account in use", () => {
       const first = await made.turn();
       first.query.send(init("default", { echo: [first.promptId] }));
       await settle();
-      made.token = "sk-ant-oat01-bob";
+      made.given = JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-bob" });
       await settle();
       expect(first.query.closed).toBe(false);
       first.query.send(success([first.promptId]));

@@ -7,6 +7,7 @@
 //! system's with [`Env::system`]; tests build a sandbox (`testing::Sandbox`), whose every write
 //! the guard (`guard.rs`) holds to the sandbox's folder.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,6 +28,22 @@ pub struct Vars {
 }
 
 impl Vars {
+    /// Claude Code's variables in the login environment `login`, each as it is there: one set
+    /// but empty is kept, as it means something of its own.
+    pub fn of_login(login: &[(OsString, OsString)]) -> Vars {
+        let var = |name: &str| {
+            (login.iter())
+                .find(|(key, _)| key == name)
+                .and_then(|(_, value)| value.to_str())
+                .map(str::to_owned)
+        };
+        Vars {
+            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
+            securestorage_config_dir: var("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
+            user: var("USER"),
+        }
+    }
+
     /// `CLAUDE_CONFIG_DIR` when set and non-empty, as cswap's `os.environ.get(...)` truthiness.
     pub fn config_dir(&self) -> Option<&str> {
         self.claude_config_dir

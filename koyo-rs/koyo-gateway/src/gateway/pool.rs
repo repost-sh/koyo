@@ -207,17 +207,19 @@ impl Gateway {
     /// pool of its own, with no records and no contents, whatever files are left.
     fn wipe(&self) {
         let dir = &self.config.dir;
-        for path in [dir.key(), dir.pool(), dir.records()] {
+        for path in [dir.key(), dir.pool()] {
             if let Err(error) = std::fs::remove_file(&path)
                 && error.kind() != io::ErrorKind::NotFound
             {
                 log::error!("couldn't delete {}: {error}", path.display());
             }
         }
-        if let Err(error) = std::fs::remove_dir_all(dir.contents())
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            log::error!("couldn't delete {}: {error}", dir.contents().display());
+        for folder in [dir.records(), dir.contents()] {
+            if let Err(error) = std::fs::remove_dir_all(&folder)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                log::error!("couldn't delete {}: {error}", folder.display());
+            }
         }
     }
 }

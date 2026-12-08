@@ -166,6 +166,7 @@ impl EngineHost for FakeHost {
             .clone()
             .filter(|current| !fake.hide_current && fake.account(current).is_some());
         Ok(Roster {
+            in_use: current.clone(),
             current,
             live: fake.live(),
             slots: fake

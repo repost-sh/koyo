@@ -21,6 +21,14 @@ pub const LOGIN_LIMIT: Duration = Duration::from_secs(5);
 /// The most a program asked here may print before it's taken as broken.
 pub const OUTPUT_LIMIT: u64 = 4 << 20;
 
+/// The login environment of the user this process runs as: their shell's (`SHELL`, else the
+/// user database's, as [`crate::user_shell`] finds it), as [`environment`] reads it.
+pub fn of_user() -> Result<Vec<(OsString, OsString)>, String> {
+    let shell = crate::user_shell(std::env::var_os("SHELL"))
+        .ok_or("no shell: SHELL is unset and the user database has none")?;
+    environment(&shell)
+}
+
 /// The environment `shell` has as a login shell, each variable `NAME=value`; an error says why
 /// it couldn't be read, as when it has no `PATH`.
 pub fn environment(shell: &Path) -> Result<Vec<(OsString, OsString)>, String> {

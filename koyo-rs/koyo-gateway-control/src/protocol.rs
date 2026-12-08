@@ -88,10 +88,10 @@ pub enum Request {
     /// Reads the records of `kind` held now. Replies `()`, then them in [`Page`] frames; then
     /// takes requests again.
     Records { kind: Kind },
-    /// Follows the records of `kind`. Replies `()`, then the records of `kind` held now in
+    /// Follows the records of `kinds`. Replies `()`, then the records of those kinds held now in
     /// [`Page`] frames; then each change to them, a [`Followed`] frame each, in the order the
     /// gateway took them, until the connection ends. It takes no more requests.
-    Follow { kind: Kind },
+    Follow { kinds: Vec<Kind> },
     /// Reads the contents named `sha256`. Replies their size, `u64`, then the contents in
     /// [`Piece`](koyo_gateway_wire::contents::Piece) frames; [`Failure::NoContents`] when it
     /// keeps none by that hash.
@@ -144,7 +144,7 @@ impl Page {
     }
 }
 
-/// A change to the records of a kind a client follows.
+/// A change to the records of the kinds a client follows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Followed {

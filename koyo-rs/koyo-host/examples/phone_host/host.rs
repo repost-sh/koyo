@@ -12,6 +12,9 @@ use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{Client, DeviceId, GatewayDir, Listening};
 use koyo_host::daemons::All;
 
+#[path = "../../tests/support/login.rs"]
+mod login;
+
 /// The release this build of the host says it is, which the app's own matches.
 pub const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
@@ -80,13 +83,14 @@ impl Host {
 
     /// Starts the gateway, on loopback, on `port`, or on one the system picks for 0, on a home
     /// of its own in the host's folder, where the harnesses' files it keeps are: none of the
-    /// person's.
+    /// person's. Its login shell is `sh` there, whose `PATH` holds none of the machine's
+    /// harnesses ([`login::login_home`]).
     pub fn start_gateway(&self, port: u16) -> Result<(), Failed> {
         let gateway = self.gateway_dir();
         std::fs::create_dir_all(gateway.root())?;
         std::fs::write(gateway.settings(), format!(r#"{{"port": {port}}}"#))?;
         let home = self.root.join("h");
-        std::fs::create_dir_all(&home)?;
+        login::login_home(&home)?;
         let mut command = self.daemons.gateway().command().command();
         command.args(["--network", "loopback", "--name", &self.name, "--heartbeat"]);
         command.arg(self.heartbeat.as_millis().to_string());

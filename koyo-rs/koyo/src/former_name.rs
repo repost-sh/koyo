@@ -11,7 +11,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use koyo_agent::client::{host_dir, stop_host};
+use koyo_agent::client::stop_host;
+use koyo_daemon::agent_host;
 use koyo_agent::protocol::methods::{self as agent, HelloParams};
 use koyo_app_control::Endpoint;
 use koyo_daemon::{APP_ID, FORMER_APP_ID};
@@ -116,7 +117,7 @@ fn stop_daemons(former: &Path) -> io::Result<()> {
     let term = TermDir::at(former.join("term"));
     OwnDaemon::stop(&term, &hello).map_err(io::Error::other)?;
     let said = HelloParams::new(agent::ClientKind::App, env!("CARGO_PKG_VERSION"));
-    stop_host(&host_dir(former), &said).map_err(io::Error::other)
+    stop_host(&agent_host::dir(former), &said).map_err(io::Error::other)
 }
 
 /// Moves `former` to `data` when only `former` is there, saying whether it did. What an older

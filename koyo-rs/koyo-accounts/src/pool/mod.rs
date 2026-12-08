@@ -2,25 +2,25 @@
 //! devices of a pool share three kinds of record, kept by their gateways and merged as the pool
 //! is (`koyo_gateway_wire::records`), the later of two writes of one key winning:
 //!
-//! - [`ACCOUNT`], one per account Koyo knows, named by [`AccountKey::name`]: its email and
+//! - [`ACCOUNT`](koyo_gateway_wire::kinds::ACCOUNT), one per account Koyo knows, named by [`AccountKey::name`]: its email and
 //!   organisation, and its token for hosts when the person gave one ([`PoolAccount`]). Every
 //!   device with a window records the accounts its switcher keeps; the token lives in the record
 //!   alone.
-//! - [`USAGE`], one per account: its last usage reading, recorded by the device that read it
+//! - [`USAGE`](koyo_gateway_wire::kinds::USAGE), one per account: its last usage reading, recorded by the device that read it
 //!   from its own login, or heard it from a chat of the account in use ([`PoolUsage`]).
-//! - [`IN_USE`], one record, [`IN_USE_NAME`]: the account in use, which a switch by hand or by
+//! - [`ACCOUNT_IN_USE`](koyo_gateway_wire::kinds::ACCOUNT_IN_USE), one record: the account in use, which a switch by hand or by
 //!   auto-switch on any device with a window writes.
 //!
 //! What each device does with them:
 //!
 //! - `values.rs`: what each record says, as JSON in its value.
-//! - `daemons.rs`: the account in use as the gateway's process keeps it for the daemons, and
-//!   what a terminal or a Claude Code started on the machine gets of it.
+//! - `daemons.rs`: what a terminal or a Claude Code started on the machine gets of the account
+//!   in use, which the gateway's process decides for the daemons.
 //! - `device.rs`: what a device with a window records of its accounts and readings, the pool's
 //!   readings it takes in, and the switch of its own login that follows the pool's choice.
-//! - `choice.rs`: auto-switch deciding on the pool's choice.
+//!
+//! Auto-switch decides on the pool's choice, which the switcher holds (`Switcher::set_choice`).
 
-mod choice;
 mod daemons;
 mod device;
 mod values;
@@ -32,19 +32,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::switcher::SlotIdentity;
 
-pub use choice::{Choice, ChoiceHost};
-pub use daemons::{IN_USE_FILE, InUseFile, machine_login, read_in_use, token_for_start};
+pub use daemons::{machine_login, token_for_start};
 pub use device::{PoolView, Write, live_reading, reading_record, records_of, to_follow};
 pub use values::{HostToken, PoolAccount, PoolUsage, TOKEN_LIFE_S, TokenRefused};
-
-/// The kind of the accounts' records.
-pub const ACCOUNT: &str = "account";
-/// The kind of the accounts' usage readings.
-pub const USAGE: &str = "usage";
-/// The kind of the account in use's record, of which there is one, [`IN_USE_NAME`].
-pub const IN_USE: &str = "account-in-use";
-/// The name of the account in use's record: Claude's, as the harness is.
-pub const IN_USE_NAME: &str = "claude";
 
 /// An account as the pool knows it: the identity the switcher keys its slots by, an email and
 /// an organisation's uuid (empty for a personal account), as cswap's `(email,

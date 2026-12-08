@@ -79,7 +79,7 @@ impl Service {
         }
         let mut store = self.store.lock();
         if (store.arriving().iter())
-            .any(|other| other.project == *project && Some(&other.id) != but)
+            .any(|other| other.project == *project && Some(&other.coming.id) != but)
         {
             return Ok(());
         }

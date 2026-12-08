@@ -5,17 +5,18 @@ use koyo_agent::protocol::cli::CliStatus;
 use koyo_agent::protocol::methods::{
     ChatViewStatus, ProviderCapabilities, ProviderState, ProviderStatus,
 };
+use koyo_daemon::harnesses::Harness;
 
-use crate::providers::KnownProvider;
+use crate::providers::Shown as _;
 
 /// What the host says of `provider` when it's installed and ready, with its own CLI if its
 /// chats can run in one.
-pub fn said(provider: KnownProvider, cli: Option<CliStatus>) -> ProviderStatus {
+pub fn said(provider: Harness, cli: Option<CliStatus>) -> ProviderStatus {
     ProviderStatus {
-        provider: provider.id().to_owned(),
-        name: provider.display_name().to_owned(),
+        provider: provider.word().to_owned(),
+        name: provider.name().to_owned(),
         state: ProviderState::Ready,
-        executable: Some(format!("/usr/local/bin/{}", provider.id())),
+        executable: Some(format!("/usr/local/bin/{}", provider.word())),
         version: None,
         account: None,
         message: None,
@@ -47,12 +48,12 @@ pub fn cli_said(program: &str) -> CliStatus {
 /// nothing of Gemini CLI.
 #[cfg(test)]
 pub fn two_agents(cx: &mut App) {
-    agents(&[(KnownProvider::Claude, "/bin/claude"), (KnownProvider::Antigravity, "/bin/agy")], cx);
+    agents(&[(Harness::Claude, "/bin/claude"), (Harness::Antigravity, "/bin/agy")], cx);
 }
 
 /// The host says each of `clis` is ready, its chats able to run in its own CLI at the program
 /// named with it, and says nothing of the others.
-pub fn agents(clis: &[(KnownProvider, &str)], cx: &mut App) {
+pub fn agents(clis: &[(Harness, &str)], cx: &mut App) {
     let said = (clis.iter()).map(|(provider, program)| said(*provider, Some(cli_said(program))));
     agents_said(said.collect(), cx);
 }

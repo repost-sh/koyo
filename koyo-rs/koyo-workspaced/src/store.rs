@@ -10,13 +10,14 @@
 mod moves;
 mod removals;
 
-use std::fs::{self, OpenOptions, Permissions};
-use std::io::{self, ErrorKind, Write as _};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::fs::{self, Permissions};
+use std::io;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
+use koyo_gateway_control::kept;
+
 use koyo_workspace_control::{Key, MoveId, WorkspaceDir};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub use self::moves::{Arrive, Arriving, Landing, Leave, Leaving, MovesFile};
@@ -115,19 +116,19 @@ impl Store {
     /// checkouts alone are given their keys (`Written::kept`), and written so at once, so each
     /// is known by its key from the first report on.
     pub fn load(dir: &WorkspaceDir) -> io::Result<Store> {
-        let written: WrittenFile = read(&dir.projects())?;
+        let written: WrittenFile = kept::load(&dir.projects())?;
         let carried = (written.projects.iter()).any(|project| matches!(project, Written::Path(_)));
         let projects = ProjectsFile {
             projects: written.projects.into_iter().map(Written::kept).collect(),
         };
         if carried {
-            write(&dir.projects(), &projects)?;
+            kept::save(&dir.projects(), &projects)?;
         }
         Ok(Store {
             projects,
-            settings: read(&dir.settings())?,
-            moves: read(&dir.moves())?,
-            removals: read(&dir.removals())?,
+            settings: kept::load(&dir.settings())?,
+            moves: kept::load(&dir.moves())?,
+            removals: kept::load(&dir.removals())?,
             dir: dir.clone(),
         })
     }
@@ -216,7 +217,7 @@ impl Store {
         if !edit(&mut projects.projects) {
             return Ok(false);
         }
-        write(&self.dir.projects(), &projects)?;
+        kept::save(&self.dir.projects(), &projects)?;
         self.projects = projects;
         Ok(true)
     }
@@ -228,7 +229,7 @@ impl Store {
 
     pub fn set_worktrees_dir(&mut self, dir: Option<PathBuf>) -> io::Result<()> {
         let settings = SettingsFile { worktrees_dir: dir };
-        write(&self.dir.settings(), &settings)?;
+        kept::save(&self.dir.settings(), &settings)?;
         self.settings = settings;
         Ok(())
     }
@@ -259,21 +260,21 @@ impl Store {
     /// Keeps `arriving`, in place of the move of the same id if there's one.
     pub fn keep_arriving(&mut self, arriving: Arriving) -> io::Result<()> {
         self.edit_moves(|moves| {
-            moves.arriving.retain(|kept| kept.id != arriving.id);
+            moves.arriving.retain(|kept| kept.coming.id != arriving.coming.id);
             moves.arriving.push(arriving);
         })
     }
 
     /// Lets go of the move `id` to this host.
     pub fn settled_arriving(&mut self, id: &MoveId) -> io::Result<()> {
-        self.edit_moves(|moves| moves.arriving.retain(|kept| kept.id != *id))
+        self.edit_moves(|moves| moves.arriving.retain(|kept| kept.coming.id != *id))
     }
 
     /// Changes the moves as `edit` does, written first.
     fn edit_moves(&mut self, edit: impl FnOnce(&mut MovesFile)) -> io::Result<()> {
         let mut moves = self.moves.clone();
         edit(&mut moves);
-        write(&self.dir.moves(), &moves)?;
+        kept::save(&self.dir.moves(), &moves)?;
         self.moves = moves;
         Ok(())
     }
@@ -293,41 +294,12 @@ pub fn carry_in(
     }
     fs::create_dir_all(dir.root())?;
     fs::set_permissions(dir.root(), Permissions::from_mode(0o700))?;
-    write(&dir.settings(), &SettingsFile { worktrees_dir })?;
+    kept::save(&dir.settings(), &SettingsFile { worktrees_dir })?;
     let projects = (projects.into_iter())
         .map(|path| Kept::new(path, None))
         .collect();
-    write(&dir.projects(), &ProjectsFile { projects })?;
+    kept::save(&dir.projects(), &ProjectsFile { projects })?;
     Ok(true)
-}
-
-/// The file at `path`; the empty value when there's none.
-pub(crate) fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
-    match fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|error| {
-            io::Error::new(
-                ErrorKind::InvalidData,
-                format!("{} doesn't read: {error}", path.display()),
-            )
-        }),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(T::default()),
-        Err(error) => Err(error),
-    }
-}
-
-/// Writes `value` beside `path`, readable by its user alone, and moves it into place.
-pub(crate) fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    let text = serde_json::to_string_pretty(value).map_err(io::Error::other)?;
-    let fresh = path.with_extension("json.new");
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&fresh)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&fresh, path)
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use koyo_frame::Behind;
 use koyo_gateway_wire::DeviceId;
@@ -28,6 +29,9 @@ pub const PROTOCOL: u32 = 5;
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
 pub const DAEMON_VERSION: u32 = 10;
+/// The longest `moves.reception` waits for receiving to end before it answers that it goes
+/// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
+pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
 /// The longest frame a client may send.
 pub const MAX_CLIENT_FRAME: usize = 1 << 20;
 /// The longest frame the service may send: room for a repository of many thousand branches.
@@ -158,13 +162,13 @@ pub enum Request {
     /// the host's default. Answers `{}`.
     #[serde(rename = "host.setWorktreesDir")]
     SetWorktreesDir { dir: Option<PathBuf> },
-    /// What moving the worktree `worktree` of `project` to the host `to` would do, or why it
-    /// can't be made, asking `to` what only it knows: [`crate::Asked`]. Nothing changes.
+    /// What moving the worktree `worktree` of `project` would take, and how it would go to
+    /// each other host of the pool, asking each what only it knows; or why it can't be made to
+    /// any: [`crate::Asked`]. Nothing changes.
     #[serde(rename = "moves.ask")]
     AskMove {
         project: PathBuf,
         worktree: WorktreeId,
-        to: DeviceId,
     },
     /// Moves the worktree `worktree` of `project` to the host `to` (`docs/hosts.md` 4.3), with
     /// `files`, ignored files `moves.ask` offered, on a first arrival: [`crate::Started`]. The
@@ -215,8 +219,9 @@ pub enum Request {
     #[serde(rename = "moves.receive")]
     ReceiveMove { coming: Box<Coming> },
     /// Of a move to this host, asked by its source while it's received: how receiving the move
-    /// `move` stands, [`crate::Reception`]; failed when this host stopped part way, or knows no
-    /// such move.
+    /// `move` stands, [`crate::Reception`], answered once receiving it ends, or after
+    /// [`RECEPTION_WAIT`] while it goes on, so its source asks again at once; failed when this
+    /// host stopped part way, or knows no such move.
     #[serde(rename = "moves.reception")]
     ReceptionOf {
         #[serde(rename = "move")]
@@ -357,8 +362,8 @@ pub enum Code {
     /// move is past the point it could be; or the host has no git, and takes no work.
     Refused,
     /// The worktree is moving, or waits to: it can't be removed until the move ends, and while
-    /// it waits the person cancels it first. The message says which, as
-    /// [`crate::MoveState::unremovable`] words it.
+    /// it waits the person cancels it first. Each client says which from the move as it hears
+    /// it, as [`crate::MoveState::unremovable`] words it.
     Moving,
     /// The host failed at its own part, as writing the service's files.
     Internal,

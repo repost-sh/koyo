@@ -10,7 +10,7 @@ use koyo_agent_wire::protocol::moves::{Arrival, Place};
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::Failure;
 
-use super::words::Names;
+use super::reach::Names;
 use crate::agents::{self, Hold, Taker};
 use crate::host::Host;
 use crate::service::Service;

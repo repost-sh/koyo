@@ -19,11 +19,11 @@ use std::time::{Duration, Instant};
 use gpui_kit::{Action, Modifiers};
 use koyo_agent::protocol::cli::{CliStatus, Setup};
 use koyo_agent::protocol::methods::ProviderStatus;
+use koyo_daemon::harnesses::Harness;
 
 use super::SettingsPage;
 use crate::files::Place;
 use crate::key_repeat::KeyRepeat;
-use crate::providers::KnownProvider;
 use crate::test_support::{self, cli_said};
 use crate::settings::{self, CHAT_SIZES, Fonts, LARGEST_CHAT_SIZE};
 use crate::theme::{UseDarkTheme, UseLightTheme};
@@ -187,7 +187,7 @@ fn file_in_its_fonts(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
 
 /// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI, and
 /// with `instructions` added to its chats in Koyo's chat view.
-fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> ProviderStatus {
+fn said(provider: Harness, instructions: &str, cli: Option<CliStatus>) -> ProviderStatus {
     let mut said = cli_only(provider, cli);
     if let Some(chat_view) = &mut said.chat_view {
         chat_view.instructions = Some(instructions.to_owned());
@@ -196,7 +196,7 @@ fn said(provider: KnownProvider, instructions: &str, cli: Option<CliStatus>) -> 
 }
 
 /// What a host says of `provider`, ready, with `cli` if its chats can run in its own CLI.
-fn cli_only(provider: KnownProvider, cli: Option<CliStatus>) -> ProviderStatus {
+fn cli_only(provider: Harness, cli: Option<CliStatus>) -> ProviderStatus {
     ProviderStatus { executable: None, ..test_support::said(provider, cli) }
 }
 
@@ -247,9 +247,9 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         ..cli_said("/opt/homebrew/bin/opencode")
     };
     let statuses = vec![
-        said(KnownProvider::Claude, hosted, Some(claude)),
-        said(KnownProvider::Antigravity, hosted, Some(antigravity)),
-        cli_only(KnownProvider::Opencode, Some(opencode)),
+        said(Harness::Claude, hosted, Some(claude)),
+        said(Harness::Antigravity, hosted, Some(antigravity)),
+        cli_only(Harness::Opencode, Some(opencode)),
     ];
     let shell = drawn.shell.clone();
     drawn.cx.update(|cx| {

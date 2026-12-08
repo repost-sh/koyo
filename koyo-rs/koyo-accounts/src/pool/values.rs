@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use koyo_gateway_wire::Kind;
+use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -21,7 +23,7 @@ const TOKEN_MAX: usize = 512;
 /// (`credentials::shared`'s `OAUTH_TOKEN_PREFIXES`, Claude Code's `isAnthropicOAuthToken`).
 const ACCESS_TOKEN_PREFIX: &str = "sk-ant-oat";
 
-/// An account Koyo knows, as its [`super::ACCOUNT`] record says it.
+/// An account Koyo knows, as its [`ACCOUNT`] record says it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolAccount {
@@ -113,7 +115,7 @@ impl fmt::Debug for HostToken {
     }
 }
 
-/// An account's last usage reading, as its [`super::USAGE`] record says it: the reading in the
+/// An account's last usage reading, as its [`USAGE`] record says it: the reading in the
 /// switcher's shape (`oauth::build_usage_result`'s), and when the device that recorded it
 /// measured it, by its clock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -129,7 +131,7 @@ pub(super) fn encode(value: &impl Serialize) -> Vec<u8> {
 }
 
 /// What a record's value says, `None` for one that isn't what Koyo writes, which is logged.
-pub(super) fn decode<T: DeserializeOwned>(what: &str, bytes: &[u8]) -> Option<T> {
+pub(super) fn decode<T: DeserializeOwned>(what: &Kind, bytes: &[u8]) -> Option<T> {
     serde_json::from_slice(bytes)
         .inspect_err(|error| log::warn!("a pool record of {what} doesn't read: {error}"))
         .ok()
@@ -141,7 +143,7 @@ impl PoolAccount {
     }
 
     pub fn decode(bytes: &[u8]) -> Option<PoolAccount> {
-        decode(super::ACCOUNT, bytes)
+        decode(&ACCOUNT, bytes)
     }
 }
 
@@ -151,7 +153,7 @@ impl PoolUsage {
     }
 
     pub fn decode(bytes: &[u8]) -> Option<PoolUsage> {
-        decode(super::USAGE, bytes)
+        decode(&USAGE, bytes)
     }
 }
 
@@ -162,6 +164,6 @@ impl AccountKey {
     }
 
     pub fn decode(bytes: &[u8]) -> Option<AccountKey> {
-        decode(super::IN_USE, bytes)
+        decode(&ACCOUNT_IN_USE, bytes)
     }
 }

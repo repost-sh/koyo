@@ -90,12 +90,11 @@ fn arrives(unit: &mut BranchUnit) {
 }
 
 fn failed() -> MoveState {
-    MoveState::Failed(koyo_workspace_control::Unmovable {
+    MoveState::Failed {
         reason: koyo_workspace_control::Reason::Failed {
             detail: "git said no.".into(),
         },
-        message: String::new(),
-    })
+    }
 }
 
 /// What terminal tab 7 opens, if it opens one: on which host, in which folder, by what name.

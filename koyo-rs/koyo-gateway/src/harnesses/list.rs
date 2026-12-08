@@ -1,73 +1,124 @@
-//! The fixed list (`docs/hosts.md` 5.2): for each harness, the files under the person's home
-//! that are theirs, found as that harness finds them, and nothing else. Claude Code's folder
-//! (`CLAUDE_CONFIG_DIR`, else `~/.claude`, as `koyo_accounts::paths` finds it) gives its
-//! `CLAUDE.md`, `settings.json`, `skills/`, `agents/`, `commands/` and `output-styles/`, and its
-//! global config the `mcpServers` alone; `OpenCode`'s (`$XDG_CONFIG_HOME/opencode`, else
-//! `~/.config/opencode`) its `opencode.json` and `opencode.jsonc`; Antigravity's `~/.gemini` its
-//! `antigravity-cli/settings.json` and `config/mcp_config.json`; Gemini's (`$GEMINI_CLI_HOME`,
-//! else the home, plus `.gemini`) its `settings.json`. Never transcripts, history, caches,
-//! backups, stored logins, or the plugins, which Claude Code installs itself from what
-//! `settings.json` names. In `skills/`, the folders Claude Code's own sync of the person's
-//! claude.ai skills owns, `synced`, `.trash` and `.staging`, are its copies and are never
-//! carried; nor, anywhere in a listed folder, a `.git` folder or a `.DS_Store` file, which are a
-//! repository's and the Finder's, not the person's harness configuration.
+//! The fixed list (`docs/hosts.md` 5.2): for each harness (`koyo_daemon::harnesses::Harness`),
+//! the files under the person's home that are theirs, found as that harness finds them, and
+//! nothing else. Claude Code's folder (`CLAUDE_CONFIG_DIR`, else `~/.claude`, as
+//! `koyo_accounts::paths` finds it) gives its `CLAUDE.md`, `settings.json`, `skills/`, `agents/`,
+//! `commands/` and `output-styles/`, and its global config the `mcpServers` alone; `OpenCode`'s
+//! (`$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`) its `opencode.json` and
+//! `opencode.jsonc`; Antigravity's `~/.gemini` its `antigravity-cli/settings.json` and
+//! `config/mcp_config.json`; Gemini's (`$GEMINI_CLI_HOME`, else the home, plus `.gemini`) its
+//! `settings.json`. Never transcripts, history, caches, backups, stored logins, or the plugins,
+//! which Claude Code installs itself from what `settings.json` names. In `skills/`, the folders
+//! Claude Code's own sync of the person's claude.ai skills owns, `synced`, `.trash` and
+//! `.staging`, are its copies and are never carried; nor, anywhere in a listed folder, a `.git`
+//! folder or a `.DS_Store` file, which are a repository's and the Finder's, not the person's
+//! harness configuration.
 //!
 //! The folders are where the person's login shell says (`koyo_daemon::login`), as
 //! `CLAUDE_CONFIG_DIR` and the like are often set in an rc file, which a daemon's own
 //! environment never read.
 //!
-//! A file is named `<harness>/<path under its folder>`, `claude/skills/x/SKILL.md`; the
-//! `mcpServers` of Claude Code's global config `claude/mcpServers`. A name another device
-//! records is taken only when it is on this list: it says a place under one of these folders
-//! and nowhere else.
+//! A file is named `<harness>/<path under its folder>`, `claude/skills/x/SKILL.md`; a key of a
+//! file the harness shares with other programs, as `mcpServers` of Claude Code's global config,
+//! `<harness>/<key>`. A name another device records is taken only when it is on this list: it
+//! says a place under one of these folders and nowhere else.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use koyo_accounts::{Env, Vars, paths};
+use koyo_accounts::{Env, Vars, claude_config, paths};
+use koyo_daemon::harnesses::Harness;
+use serde_json::Value;
 
-/// The name of the record of the `mcpServers` of Claude Code's global config.
-pub const MCP_SERVERS: &str = "claude/mcpServers";
-/// Its key in the global config.
-pub const MCP_SERVERS_KEY: &str = "mcpServers";
+use crate::watch::canonical;
 
 /// What is listed under a harness's folder.
 enum Listed {
     File(&'static str),
     /// A folder, and the names in it that aren't carried.
     Folder(&'static str, &'static [&'static str]),
+    /// A key of a file the harness shares with other programs, the rest of which isn't carried.
+    Key { file: KeyedFile, key: &'static str },
 }
 
-const CLAUDE: &[Listed] = &[
-    Listed::File("CLAUDE.md"),
-    Listed::File("settings.json"),
-    Listed::Folder("skills", &["synced", ".trash", ".staging"]),
-    Listed::Folder("agents", &[]),
-    Listed::Folder("commands", &[]),
-    Listed::Folder("output-styles", &[]),
-];
-const OPENCODE: &[Listed] = &[
-    Listed::File("opencode.json"),
-    Listed::File("opencode.jsonc"),
-];
-const ANTIGRAVITY: &[Listed] = &[
-    Listed::File("antigravity-cli/settings.json"),
-    Listed::File("config/mcp_config.json"),
-];
-const GEMINI: &[Listed] = &[Listed::File("settings.json")];
+/// A JSON file a harness shares with other programs, of which only some keys are listed: read and
+/// written a key at a time, as the harness does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyedFile {
+    /// Claude Code's global config, which holds its login and its state too
+    /// (`koyo_accounts::claude_config`).
+    ClaudeGlobalConfig,
+}
+
+impl KeyedFile {
+    /// Where it is in `env`, as the harness picks it now.
+    pub fn path(self, env: &Env) -> PathBuf {
+        match self {
+            KeyedFile::ClaudeGlobalConfig => canonical(&paths::global_config_path(env)),
+        }
+    }
+
+    /// Everywhere it may be in `env`, which a watch watches, so a move from one to another is
+    /// seen.
+    pub fn sought(self, env: &Env) -> Vec<PathBuf> {
+        match self {
+            KeyedFile::ClaudeGlobalConfig => {
+                let sought = paths::global_config_sought_in(&env.home, &env.vars);
+                sought.iter().map(|path| canonical(path)).collect()
+            }
+        }
+    }
+
+    /// The value of `key` in it; `None` when the file or the key isn't there.
+    pub fn read(self, env: &Env, key: &str) -> Result<Option<Value>, String> {
+        match self {
+            KeyedFile::ClaudeGlobalConfig => claude_config::read_key(env, key)
+                .map_err(|error| format!("couldn't read Claude Code's global config: {error}")),
+        }
+    }
+
+    /// Sets `key` in it to `value`, or takes it out for `None`, every other key as it was.
+    pub fn write(self, env: &Env, key: &str, value: Option<Value>) -> Result<(), String> {
+        match self {
+            KeyedFile::ClaudeGlobalConfig => {
+                claude_config::write_key(env, key, value).map_err(|error| error.to_string())
+            }
+        }
+    }
+}
+
+/// What's listed under `harness`'s folder.
+const fn listed(harness: Harness) -> &'static [Listed] {
+    match harness {
+        Harness::Claude => &[
+            Listed::File("CLAUDE.md"),
+            Listed::File("settings.json"),
+            Listed::Folder("skills", &["synced", ".trash", ".staging"]),
+            Listed::Folder("agents", &[]),
+            Listed::Folder("commands", &[]),
+            Listed::Folder("output-styles", &[]),
+            Listed::Key {
+                file: KeyedFile::ClaudeGlobalConfig,
+                key: "mcpServers",
+            },
+        ],
+        Harness::Opencode => &[
+            Listed::File("opencode.json"),
+            Listed::File("opencode.jsonc"),
+        ],
+        Harness::Antigravity => &[
+            Listed::File("antigravity-cli/settings.json"),
+            Listed::File("config/mcp_config.json"),
+        ],
+        Harness::Gemini => &[Listed::File("settings.json")],
+    }
+}
+
 /// The names that are never carried wherever they are in a listed folder.
 const NEVER: &[&str] = &[".git", ".DS_Store"];
 
 /// Whether a file or folder called `name` in a listed folder is carried.
 pub fn carried(name: &str) -> bool {
     !NEVER.contains(&name)
-}
-
-/// A harness: its word in a name, its folder on this machine, and what's listed in it.
-struct Harness {
-    word: &'static str,
-    folder: PathBuf,
-    listed: &'static [Listed],
 }
 
 /// The person's home as the harnesses find their files in it.
@@ -80,16 +131,22 @@ pub struct Home {
 
 /// The harnesses' folders on this machine, with what's listed in each.
 pub struct List {
-    harnesses: [Harness; 4],
+    folders: [(Harness, PathBuf); 4],
 }
 
-/// A listed file or folder, as a scan and a watch take it.
+/// A listed file, folder or key, as a scan and a watch take it.
 pub struct Entry {
     /// Its name, or for a folder the start of its files' names.
     pub name: String,
-    pub path: PathBuf,
-    /// For a folder, the names in it that aren't carried.
-    pub folder: Option<&'static [&'static str]>,
+    pub is: Is,
+}
+
+/// What a listed [`Entry`] is on this machine.
+pub enum Is {
+    File(PathBuf),
+    /// A folder, and the names in it that aren't carried.
+    Folder(PathBuf, &'static [&'static str]),
+    Key(KeyedFile, &'static str),
 }
 
 /// What a name on the list is on this machine.
@@ -98,8 +155,8 @@ pub enum Place {
     /// A file at `path`; for one in a listed folder, that folder, which a removal empties
     /// folders up to and keeps.
     File { path: PathBuf, top: Option<PathBuf> },
-    /// The `mcpServers` of Claude Code's global config.
-    McpServers,
+    /// `key` of `file`.
+    Key { file: KeyedFile, key: &'static str },
 }
 
 impl Place {
@@ -107,77 +164,66 @@ impl Place {
     pub fn file(&self, home: &Home) -> PathBuf {
         match self {
             Place::File { path, .. } => path.clone(),
-            Place::McpServers => home.global_config(),
+            Place::Key { file, .. } => file.path(&home.env),
         }
     }
 }
 
 impl Home {
     /// The home the login environment `login` of the user this process runs as says: `HOME`,
-    /// `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `GEMINI_CLI_HOME`. Claude Code's files are read
-    /// with the accounts store of the data folder `data`, which nothing here writes.
+    /// `XDG_CONFIG_HOME`, `GEMINI_CLI_HOME` and Claude Code's variables. Claude Code's files are
+    /// read with the accounts store of the data folder `data`, which nothing here writes.
     pub fn of(data: &Path, login: &[(OsString, OsString)]) -> Result<Home, String> {
         let var = |name: &str| {
             (login.iter())
                 .find(|(key, _)| key == name)
                 .and_then(|(_, value)| value.to_str())
                 .filter(|value| !value.is_empty())
-                .map(str::to_owned)
+                .map(PathBuf::from)
         };
-        let vars = Vars {
-            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
-            securestorage_config_dir: var("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
-            user: var("USER"),
-        };
-        let mut env = Env::system(data.join("claude-accounts"), vars)
+        let mut env = Env::system(data.join("claude-accounts"), Vars::of_login(login))
             .map_err(|error| error.to_string())?;
         let home = var("HOME")
-            .map(PathBuf::from)
             .filter(|home| home.is_absolute())
             .ok_or("the login environment's HOME isn't a folder")?;
         env.home = canonical(&home);
         let home = env.home.clone();
         let config = var("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
             .filter(|dir| dir.is_absolute())
             .unwrap_or_else(|| home.join(".config"));
-        let gemini = var("GEMINI_CLI_HOME").map_or_else(|| home.clone(), PathBuf::from);
-        let harness = |word, folder: PathBuf, listed| Harness {
-            word,
-            folder: canonical(&folder),
-            listed,
+        let gemini = var("GEMINI_CLI_HOME").unwrap_or_else(|| home.clone());
+        let folder = |harness| {
+            let folder = match harness {
+                Harness::Claude => paths::claude_config_home(&env),
+                Harness::Opencode => config.join("opencode"),
+                Harness::Antigravity => home.join(".gemini"),
+                Harness::Gemini => gemini.join(".gemini"),
+            };
+            (harness, canonical(&folder))
         };
         let list = List {
-            harnesses: [
-                harness("claude", paths::claude_config_home(&env), CLAUDE),
-                harness("opencode", config.join("opencode"), OPENCODE),
-                harness("antigravity", home.join(".gemini"), ANTIGRAVITY),
-                harness("gemini", gemini.join(".gemini"), GEMINI),
-            ],
+            folders: Harness::ALL.map(folder),
         };
         Ok(Home { list, env })
-    }
-
-    /// Claude Code's global config, as Claude Code picks it now.
-    pub fn global_config(&self) -> PathBuf {
-        canonical(&paths::global_config_path(&self.env))
     }
 }
 
 impl List {
-    /// Every listed file and folder.
+    /// Every listed file, folder and key.
     pub fn entries(&self) -> impl Iterator<Item = Entry> + '_ {
-        self.harnesses.iter().flat_map(|harness| {
-            harness.listed.iter().map(|listed| match listed {
+        self.folders.iter().flat_map(|(harness, folder)| {
+            listed(*harness).iter().map(|listed| match listed {
                 Listed::File(path) => Entry {
-                    name: format!("{}/{path}", harness.word),
-                    path: harness.folder.join(path),
-                    folder: None,
+                    name: format!("{}/{path}", harness.word()),
+                    is: Is::File(folder.join(path)),
                 },
                 Listed::Folder(path, except) => Entry {
-                    name: format!("{}/{path}", harness.word),
-                    path: harness.folder.join(path),
-                    folder: Some(except),
+                    name: format!("{}/{path}", harness.word()),
+                    is: Is::Folder(folder.join(path), except),
+                },
+                Listed::Key { file, key } => Entry {
+                    name: format!("{}/{key}", harness.word()),
+                    is: Is::Key(*file, key),
                 },
             })
         })
@@ -185,14 +231,11 @@ impl List {
 
     /// What `name` is on this machine, if it's on the list.
     pub fn place(&self, name: &str) -> Option<Place> {
-        if name == MCP_SERVERS {
-            return Some(Place::McpServers);
-        }
         let (word, rest) = name.split_once('/')?;
-        let harness = self.harnesses.iter().find(|harness| harness.word == word)?;
-        harness.listed.iter().find_map(|listed| match listed {
+        let (harness, folder) = self.folders.iter().find(|(harness, _)| harness.word() == word)?;
+        listed(*harness).iter().find_map(|listed| match listed {
             Listed::File(path) => (rest == *path).then(|| Place::File {
-                path: harness.folder.join(path),
+                path: folder.join(path),
                 top: None,
             }),
             Listed::Folder(path, except) => {
@@ -200,10 +243,14 @@ impl List {
                 let first = within.split('/').next()?;
                 let kept = within.split('/').all(carried) && !except.contains(&first);
                 (relative(within) && kept).then(|| Place::File {
-                    path: harness.folder.join(path).join(within),
-                    top: Some(harness.folder.join(path)),
+                    path: folder.join(path).join(within),
+                    top: Some(folder.join(path)),
                 })
             }
+            Listed::Key { file, key } => (rest == *key).then_some(Place::Key {
+                file: *file,
+                key,
+            }),
         })
     }
 }
@@ -215,41 +262,18 @@ fn relative(path: &str) -> bool {
         .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
-/// `path` with its links resolved as far as it exists, the rest as written, so it reads as a
-/// file system watch says the paths it reports.
-pub fn canonical(path: &Path) -> PathBuf {
-    let mut rest = Vec::new();
-    let mut existing = path;
-    loop {
-        if let Ok(resolved) = existing.canonicalize() {
-            return rest.iter().rev().fold(resolved, |path, part| path.join(part));
-        }
-        match (existing.parent(), existing.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name.to_owned());
-                existing = parent;
-            }
-            _ => return path.to_owned(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn list() -> List {
-        let harness = |word, dir: &str, listed| Harness {
-            word,
-            folder: PathBuf::from(format!("/h/{dir}")),
-            listed,
-        };
+        let folder = |harness, dir: &str| (harness, PathBuf::from(format!("/h/{dir}")));
         List {
-            harnesses: [
-                harness("claude", ".claude", CLAUDE),
-                harness("opencode", ".config/opencode", OPENCODE),
-                harness("antigravity", ".gemini", ANTIGRAVITY),
-                harness("gemini", ".gemini", GEMINI),
+            folders: [
+                folder(Harness::Claude, ".claude"),
+                folder(Harness::Antigravity, ".gemini"),
+                folder(Harness::Gemini, ".gemini"),
+                folder(Harness::Opencode, ".config/opencode"),
             ],
         }
     }
@@ -263,7 +287,13 @@ mod tests {
                 top: top.map(PathBuf::from),
             })
         };
-        assert_eq!(home.place("claude/mcpServers"), Some(Place::McpServers));
+        assert_eq!(
+            home.place("claude/mcpServers"),
+            Some(Place::Key {
+                file: KeyedFile::ClaudeGlobalConfig,
+                key: "mcpServers",
+            })
+        );
         assert_eq!(
             home.place("claude/settings.json"),
             file("/h/.claude/settings.json", None)

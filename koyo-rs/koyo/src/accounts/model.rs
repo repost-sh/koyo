@@ -101,6 +101,11 @@ pub enum Provider {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four facts of an account the panel draws apart: the Mac's login, in use, held out, \
+              and kept"
+)]
 pub struct Row {
     /// The account's slot, as the accounts crate numbers them.
     pub number: String,
@@ -111,6 +116,10 @@ pub struct Row {
     pub plan: Option<SharedString>,
     /// Whether it's the Mac's login now.
     pub active: bool,
+    /// Whether it's the account in use, which every device's chats and terminals run as: for a
+    /// Claude account, the pool's choice, or the Mac's login while the pool has none, as Claude's
+    /// switcher decides it (`Switcher::set_choice`); for a Google profile, the active one.
+    pub in_use: bool,
     /// Held out of auto-switch by the person; still one a click switches to.
     pub disabled: bool,
     /// Whether Koyo keeps its login, so a click can switch to it.
@@ -130,9 +139,6 @@ pub struct Row {
 /// What the pool says of a Claude account (`docs/hosts.md` 5.2, H15), the same on every device.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pooled {
-    /// Whether it's the account in use, which every device's chats and terminals run as: the
-    /// pool's choice, or the Mac's login while the pool has none.
-    pub in_use: bool,
     /// When its token for hosts was given, if it has one.
     pub token: Option<f64>,
     /// Whether Koyo keeps its login on this Mac. One it doesn't is the pool's alone: a click makes
@@ -152,10 +158,8 @@ impl Row {
     /// in use or the Mac's login, whether it's held out of auto-switch, and whether this Mac
     /// keeps it.
     pub fn under(&self) -> String {
-        let place = match (
-            self.pool.as_ref().is_some_and(|pool| pool.in_use),
-            self.active,
-        ) {
+        let in_use = self.pool.is_some() && self.in_use;
+        let place = match (in_use, self.active) {
             (true, _) => Some("in use"),
             (false, true) => Some("the Mac's login"),
             (false, false) => None,
@@ -168,11 +172,6 @@ impl Row {
             (!self.kept()).then_some("kept on another device"),
         ];
         under.into_iter().flatten().collect::<Vec<_>>().join(" · ")
-    }
-
-    /// Whether it's the account in use: the pool's, or with no pool the Mac's login.
-    pub fn in_use(&self) -> bool {
-        self.pool.as_ref().map_or(self.active, |pool| pool.in_use)
     }
 
     /// Whether Koyo keeps its login on this Mac, so it can be switched to, held out or removed
@@ -245,7 +244,7 @@ impl View {
     /// The account in use for `provider`, if any: Claude's is the pool's, or with no pool the
     /// Mac's login; another provider's is its active account.
     pub fn in_use_for(&self, provider: Provider) -> Option<&Row> {
-        self.rows_for(provider).find(|row| row.in_use())
+        self.rows_for(provider).find(|row| row.in_use)
     }
 
     /// The active account for `provider`, if any.

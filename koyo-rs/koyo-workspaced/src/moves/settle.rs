@@ -30,10 +30,10 @@ impl Service {
             ));
         }
         let record = Record {
-            id: arriving.worktree.clone(),
+            id: arriving.coming.worktree.clone(),
             state: State::Current,
-            moves: arriving.moves + 1,
-            parked: arriving.parked.clone(),
+            moves: arriving.coming.moves + 1,
+            parked: arriving.coming.parked.clone(),
         };
         let git_dir = koyo_git::git_dir(&arriving.folder).map_err(wire::git)?;
         record::bring(&git_dir, &record)
@@ -70,12 +70,12 @@ impl Service {
             .transpose()
             .map_err(|error| crate::service::unkept(&arriving.folder, &error))?
             .flatten()
-            .is_some_and(|record| record.id == arriving.worktree && record.moves > moves);
+            .is_some_and(|record| record.id == arriving.coming.worktree && record.moves > moves);
         if whole {
             let repo = Repo::open(&arriving.project).map_err(wire::git)?;
             repo.forget_move(&id.0).map_err(wire::git)?;
             if matches!(arriving.landing, Landing::Parked { .. }) {
-                repo.unpark(&arriving.worktree.0).map_err(wire::git)?;
+                repo.unpark(&arriving.coming.worktree.0).map_err(wire::git)?;
             }
         } else {
             self.undo_arriving(&arriving)?;
@@ -109,6 +109,7 @@ impl Service {
                     state: State::Parked { branch },
                     ..
                 },
+            ..
         }) = copy_in(&self.repositories(key), worktree)?
         else {
             return Err(not_parked());
@@ -133,10 +134,10 @@ impl Service {
             if arriving.step >= Arrive::Checkout {
                 put_back(repo, arriving)?;
             }
-            repo.forget_move(&arriving.id.0).map_err(wire::git)?;
+            repo.forget_move(&arriving.coming.id.0).map_err(wire::git)?;
         }
         if arriving.made {
-            self.unmake_repository(&arriving.project, Some(&arriving.id))?;
+            self.unmake_repository(&arriving.project, Some(&arriving.coming.id))?;
         }
         Ok(())
     }
@@ -144,7 +145,7 @@ impl Service {
     /// The move `id` to here the store keeps, if it does.
     pub(super) fn kept_arriving(&self, id: &MoveId) -> Option<Arriving> {
         (self.store.lock().arriving().iter())
-            .find(|arriving| arriving.id == *id)
+            .find(|arriving| arriving.coming.id == *id)
             .cloned()
     }
 
@@ -170,17 +171,17 @@ impl Service {
 /// it made removed, or the parked copy it brought forward put back to what it was parked with;
 /// and the branch it arrived on where it was.
 fn put_back(repo: &Repo, arriving: &Arriving) -> Result<(), Failure> {
-    let arrival = |was: &Option<String>| Arrival {
+    let arrival = Arrival {
         path: arriving.folder.clone(),
-        branch: arriving.branch.clone(),
-        tip: arriving.sent.tip.clone(),
-        branch_was: was.clone(),
+        branch: arriving.coming.branch.clone(),
+        tip: arriving.coming.sent.tip.clone(),
+        branch_was: arriving.was.clone(),
     };
     match &arriving.landing {
-        Landing::First { was } => repo.undo_arrival(&arrival(was)).map_err(wire::git),
-        Landing::Parked { parked_on, was } => {
-            let copy = &arriving.worktree.0;
-            let put = repo.put_back(&arriving.folder, copy, parked_on, &arrival(was));
+        Landing::First => repo.undo_arrival(&arrival).map_err(wire::git),
+        Landing::Parked { parked_on } => {
+            let copy = &arriving.coming.worktree.0;
+            let put = repo.put_back(&arriving.folder, copy, parked_on, &arrival);
             put.map_err(|error| match error {
                 MoveError::Refused(_) => Failure::new(
                     Code::Internal,

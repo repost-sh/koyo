@@ -2,17 +2,16 @@
 //! host is told, and this machine's settings, which only its own host reads, from its folder.
 
 use gpui_kit::TestAppContext;
-use koyo_agent::client;
 use koyo_agent::protocol::cli::{CliMachine, CliPreferences};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{Machine, Preferences};
 use koyo_agent::protocol::model::{Effort, Mode};
+use koyo_daemon::harnesses::Harness;
 use serde_json::json;
 
 use super::chats_of;
 use super::stand_in::{Reply, StandIn, until};
 use crate::chat::Chats;
-use crate::providers::KnownProvider;
 use crate::settings;
 use crate::test_support::{repo, shell_with};
 
@@ -55,14 +54,14 @@ fn this_machines_settings_go_to_its_hosts_folder_and_its_cli_choices_to_both_hal
     let (_, shell) = shell_with(&[&root], cx);
     let host = StandIn::start("config-machine-host", |_| Reply::of(json!({})));
     let chats = chats_of(&shell, cx);
-    let written = client::machine_file(&host.dir);
+    let written = koyo_daemon::agent_host::machine_file(&host.dir);
     let read = move || -> Option<Machine> {
         serde_json::from_slice(&std::fs::read(&written).ok()?).ok()
     };
     cx.update(|cx| {
         settings::update(cx, |settings| {
             settings.claude_path = Some("/opt/claude/bin/claude".into());
-            let claude = settings.chat_cli_mut(KnownProvider::Claude);
+            let claude = settings.chat_cli_mut(Harness::Claude);
             claude.cli.model = Some("opus".into());
             claude.cli.effort = Some(Effort::High);
             claude.cli.arguments = vec!["--verbose".into()];

@@ -4,7 +4,7 @@ import { run } from "./daemon/daemon";
 import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
 import { AntigravityProvider } from "./providers/antigravity/provider";
-import { claudeSignIn } from "./providers/claude/account";
+import { readGiven } from "./providers/claude/given";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
 import { GeminiCliProvider } from "./providers/gemini/provider";
@@ -60,14 +60,14 @@ const environment = async (): Promise<Env> => {
   sharedEnv ??= loginEnvironment();
   return await sharedEnv;
 };
-const { claudeAccount, data, machine } = folder(given.dir);
+const { claudeGiven, data, machine } = folder(given.dir);
 const harnesses = koyoHarnesses(given.koyo, data, machine);
 const providers: Provider[] = fake
   ? [new FakeProvider({ onStart: answer })]
   : [
       new ClaudeProvider({
         environment,
-        account: async (env) => await claudeSignIn(claudeAccount, env),
+        given: async () => await readGiven(claudeGiven),
         harness: async (env) => await harnesses.find("claude", env),
       }),
       new AntigravityProvider({

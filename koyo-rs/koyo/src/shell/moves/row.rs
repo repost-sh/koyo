@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use koyo_workspace_control::{MoveState, Moving, Reason};
 
-use super::words::{HostName, Names};
+use super::words::{moved_to, why};
 use super::{CancelMove, DiscardItsChanges, TryMoveAgain};
 use crate::model::BranchUnit;
 use crate::place::WorktreeId;
@@ -54,13 +54,8 @@ impl Offer {
 /// What the row of `unit` says while it moves; nothing while it doesn't.
 pub(crate) fn said(unit: &BranchUnit, cx: &App) -> Option<Said> {
     let Moving { to, state } = unit.moving.as_ref()?;
-    let names = Names {
-        branch: unit.name().to_string(),
-        from: HostName::of(&unit.host, cx),
-        to: HostName::of(&crate::hosts::Hosts::global(cx).id_of(*to), cx),
-        to_key: *to,
-    };
-    let there = &names.to.within;
+    let naming = moved_to(unit, *to, cx);
+    let there = &naming.to.within;
     Some(match state {
         MoveState::Waiting { chats: 1 } => Said {
             line: format!("Moves to {there} when its chat finishes"),
@@ -77,10 +72,10 @@ pub(crate) fn said(unit: &BranchUnit, cx: &App) -> Option<Said> {
             why: None,
             offers: Vec::new(),
         },
-        MoveState::Failed(unmovable) => Said {
+        MoveState::Failed { reason } => Said {
             line: format!("Couldn't move to {there}"),
-            why: Some(names.why(&unmovable.reason)),
-            offers: match unmovable.reason {
+            why: Some(why(&naming, reason)),
+            offers: match reason {
                 Reason::ParkedChanged => vec![Offer::Discard, Offer::TryAgain],
                 _ => vec![Offer::TryAgain],
             },
@@ -129,3 +124,6 @@ pub(crate) fn lines(unit: &BranchUnit, at: (usize, usize), p: Palette, cx: &App)
             .child(div().flex().gap_3().children(buttons)),
     )
 }
+
+#[cfg(test)]
+mod tests;

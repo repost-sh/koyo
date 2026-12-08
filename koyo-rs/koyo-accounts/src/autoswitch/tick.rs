@@ -72,13 +72,13 @@ impl AutoSwitchEngine {
         let roster = self.host.roster()?;
         self.release_recovered_quarantines(&roster, state)?;
 
-        if let Some(current) = &roster.current
+        if let Some(current) = &roster.in_use
             && self.health_account.as_ref() != Some(current)
         {
             self.load_health_counters(state, current);
             self.health_account = Some(current.clone());
         }
-        let Some(current) = roster.current.as_deref() else {
+        let Some(current) = roster.in_use.as_deref() else {
             return Ok(self.no_active_account(&roster));
         };
 

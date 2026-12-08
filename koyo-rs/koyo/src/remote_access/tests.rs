@@ -2,10 +2,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::TestAppContext;
-use koyo_gateway_control::Behind;
-use koyo_host::remote::{Held, Refused, Running};
-
 use koyo_daemon::harnesses::record;
+use koyo_gateway_control::{Behind, Key, kinds};
+use koyo_host::remote::{Held, Refused, Running};
 
 use super::stand_in::{alone, among_three, member};
 use super::*;
@@ -195,8 +194,10 @@ fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_
         bringing: None,
     };
     let said = |name: &str, had: Option<&Had>| Said {
-        kind: record::KIND.to_owned(),
-        name: name.to_owned(),
+        key: Key {
+            kind: kinds::HARNESS,
+            name: name.parse().unwrap(),
+        },
         bytes: had.map(Had::value),
     };
     let held = vec![said("aa/claude", Some(&had("2.1.0"))), said("bb/gemini", Some(&had("0.20.0")))];
@@ -206,7 +207,7 @@ fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_
     let names = |cx: &mut TestAppContext| -> Vec<String> {
         access.read_with(cx, |access, _| access.harnesses().keys().cloned().collect())
     };
-    heard(Heard::Held(record::KIND, held), cx);
+    heard(Heard::Held(held), cx);
     assert_eq!(names(cx), ["aa/claude", "bb/gemini"]);
     heard(Heard::Taken(vec![said("aa/claude", Some(&had("2.1.3"))), said("bb/gemini", None)]), cx);
     assert_eq!(
@@ -214,6 +215,6 @@ fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_
         BTreeMap::from([("aa/claude".to_owned(), had("2.1.3"))]),
         "a removed record, or one gone with its device, is none"
     );
-    heard(Heard::Lost(record::KIND), cx);
+    heard(Heard::Lost, cx);
     assert_eq!(names(cx), Vec::<String>::new());
 }

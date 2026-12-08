@@ -1,4 +1,3 @@
-import { moving } from "../move/holds";
 import { carriesNote } from "../move/note";
 import { updatePlan } from "../progress/tool";
 import type { MessageId, RequestId, RunId } from "../protocol/ids";
@@ -38,8 +37,8 @@ export interface Subscriber {
   readonly send: (line: string) => void;
 }
 
-/** What a thread's state tells beyond its subscribers, and whether a move holds it. */
-export type Told = Pick<Context, "summarized" | "limited" | "changed" | "held">;
+/** What a thread's state tells beyond its subscribers, and the moves' holds it answers to. */
+export type Told = Pick<Context, "summarized" | "limited" | "changed" | "holds">;
 
 /** What's said of a turn or its session that only its rows or limits follow. */
 type Heard =
@@ -139,9 +138,7 @@ export class ThreadState {
 
   /** Refuses what would start a turn while a move holds the thread's chats (docs/hosts.md 4.3). */
   startable(): void {
-    if (this.#told.held()) {
-      throw moving();
-    }
+    this.#told.holds.refuse(this.#thread.cwd);
   }
 
   /** The run the queue starts next. */
@@ -261,7 +258,7 @@ export class ThreadState {
   }
 
   /** Registers `subscriber` and takes the snapshot it starts from, at once (4.3.4). */
-  open(subscriber: Subscriber, sinceSeq: number | null): Omit<ThreadSnapshot, "held"> {
+  open(subscriber: Subscriber, sinceSeq: number | null): ThreadSnapshot {
     this.#subscribers.add(subscriber);
     const id = this.#thread.id;
     const rows = sinceSeq === null

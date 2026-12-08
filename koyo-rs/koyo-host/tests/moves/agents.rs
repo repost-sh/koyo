@@ -64,6 +64,21 @@ impl Host {
         chats.threads();
         chats
     }
+
+    /// The folders whose chats a move holds on its agent host, as the host tells a client that
+    /// starts watching its threads.
+    pub(crate) fn held_folders(&self) -> Vec<String> {
+        let chats = self.chats();
+        (chats.heard.try_iter())
+            .filter_map(|said| match said {
+                Said::Event(event) => match *event {
+                    Event::FolderHeld(folder) if folder.held => Some(folder.cwd),
+                    _ => None,
+                },
+                Said::Answered(_) => None,
+            })
+            .collect()
+    }
 }
 
 /// A client of an agent host, which watches its threads.

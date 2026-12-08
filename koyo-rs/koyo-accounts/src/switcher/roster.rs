@@ -21,6 +21,10 @@ use crate::switcher::{SlotIdentity, Switcher};
 /// The managed slots and the Mac's login, from one read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Roster {
+    /// The slot holding the account in use, which auto-switch watches: the pool's choice
+    /// (`Switcher::set_choice`), or with none the Mac's login; `None` when the switcher doesn't
+    /// keep it, and the device that does watches it.
+    pub in_use: Option<String>,
     /// The slot holding the Mac's login, cswap's `current_account_number`; `None` when there is
     /// no login or it isn't managed.
     pub current: Option<String>,
@@ -74,6 +78,7 @@ impl Switcher {
         let data = self.sequence_data_or_empty()?;
         let live = self.get_current_identity_triple();
         let current = Switcher::live_slot(&data, live.as_ref());
+        let in_use = self.in_use_slot(&data, live.as_ref());
         let mut slots = Vec::new();
         for number in sequence(&data) {
             let account = record(&data, &number);
@@ -93,6 +98,7 @@ impl Switcher {
             });
         }
         Ok(Roster {
+            in_use,
             current,
             live,
             slots,

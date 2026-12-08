@@ -16,7 +16,7 @@ use std::sync::Arc;
 use koyo_gateway_control::GatewayDir;
 use koyo_git::{NewWorktree, Repo};
 use koyo_workspace_control::{
-    Added, Bases, Code, Created, Failure, Listing, Prefix, Request, Start, Worktree,
+    Added, Bases, Code, Created, Failure, Key, Listing, Prefix, Request, Start, Worktree,
 };
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -166,11 +166,9 @@ impl Service {
                 output(&self.send_project(&key, to, &fetch)?)
             }
             Request::HostFacts => output(&self.host.facts(self.store.lock().worktrees_dir())),
-            Request::AskMove {
-                project,
-                worktree,
-                to,
-            } => output(&self.ask_move(&project, &worktree, to)?),
+            Request::AskMove { project, worktree } => {
+                output(&self.ask_move(&project, &worktree)?)
+            }
             Request::StartMove {
                 project,
                 worktree,
@@ -325,16 +323,12 @@ impl Service {
         }
         self.listed(project)?;
         let repo = Repo::open(project).map_err(wire::git)?;
-        let store = self.store.lock();
-        let key = store.key(project).ok_or_else(|| not_listed(project))?;
-        let folder = wire::name(project, key);
-        let root = store.worktrees_dir().map(Path::to_owned);
-        drop(store);
-        let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
+        let key = self.store.lock().key(project).cloned();
+        let key = key.ok_or_else(|| not_listed(project))?;
         let new = NewWorktree {
             name,
             start: wire::start(start),
-            parent: root.join(folder),
+            parent: self.worktrees_parent(project, &key),
         };
         let made = match tip {
             Some(tip) => repo.create_worktree_at(&new, tip),
@@ -346,6 +340,14 @@ impl Service {
         Ok(Created {
             worktree: wire::worktree(worktree, record, None),
         })
+    }
+
+    /// The folder the host makes the worktrees of `project`, known by `key`, in: one named
+    /// after the project in its worktrees folder.
+    pub(crate) fn worktrees_parent(&self, project: &Path, key: &Key) -> PathBuf {
+        let root = self.store.lock().worktrees_dir().map(Path::to_owned);
+        let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
+        root.join(wire::name(project, key))
     }
 
     /// Whether `project` is one of the host's.

@@ -155,11 +155,14 @@ export function handlers(host: Host): Handlers<Client> {
       cli.forget(chat);
       return {};
     },
-    "move.hold": async ({ cwd, move }, client) => ({ held: await moves.hold(cwd, move, client) }),
+    "move.hold": async ({ cwd, move }, client) => ({
+      held: await threads.holds.hold(cwd, move, client),
+    }),
     "move.release": ({ move }) => {
       moves.release(move);
       return {};
     },
+    "move.chats": ({ cwd }) => ({ chats: threads.chatsIn(cwd) }),
     "move.handOver": ({ cwd, move }, client) => ({ piece: moves.handOver(cwd, move, client) }),
     "move.takeIn": ({ arrival, piece }) => {
       moves.takeIn(arrival, piece);

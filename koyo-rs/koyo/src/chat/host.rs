@@ -2,7 +2,7 @@
 //! host is told of the person's preferences and asked to set up of Koyo in a provider's CLI,
 //! and the loop over what it says.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use std::path::Path;
 use std::sync::Arc;
@@ -73,6 +73,7 @@ impl Chats {
             client,
             summaries: HashMap::new(),
             cli: HashMap::new(),
+            held: HashSet::new(),
             checkouts: HashMap::new(),
             threads: HashMap::new(),
             catalogs: HashMap::new(),

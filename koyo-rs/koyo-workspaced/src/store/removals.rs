@@ -8,7 +8,9 @@ use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{Key, WorktreeId};
 use serde::{Deserialize, Serialize};
 
-use super::{Store, write};
+use koyo_gateway_control::kept;
+
+use super::Store;
 
 /// The file's whole content.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +60,7 @@ impl Store {
     fn edit_removals(&mut self, edit: impl FnOnce(&mut RemovalsFile)) -> io::Result<()> {
         let mut removals = self.removals.clone();
         edit(&mut removals);
-        write(&self.dir.removals(), &removals)?;
+        kept::save(&self.dir.removals(), &removals)?;
         self.removals = removals;
         Ok(())
     }

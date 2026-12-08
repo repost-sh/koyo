@@ -236,10 +236,10 @@ impl Client {
         self.pages()
     }
 
-    /// Follows the records of `kind`: those the gateway holds now, and each change to them as
+    /// Follows the records of `kinds`: those the gateway holds now, and each change to them as
     /// the gateway takes it, until the connection ends.
-    pub fn follow(mut self, kind: Kind) -> Result<(Vec<Record>, Following), ClientError> {
-        self.request::<()>(&Request::Follow { kind })?;
+    pub fn follow(mut self, kinds: Vec<Kind>) -> Result<(Vec<Record>, Following), ClientError> {
+        self.request::<()>(&Request::Follow { kinds })?;
         let held = self.pages()?;
         Ok((
             held,

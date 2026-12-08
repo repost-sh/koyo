@@ -28,47 +28,25 @@ pub struct Shell {
     pub overridden_by: Option<&'static str>,
 }
 
-fn from(vars: &[(String, String)]) -> Shell {
-    let get = |name: &str| {
-        vars.iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-    };
+/// What the login environment `login` says.
+fn from(login: &[(OsString, OsString)]) -> Shell {
+    let set = |name: &str| (login.iter()).any(|(key, value)| key == name && !value.is_empty());
     Shell {
-        vars: Vars {
-            claude_config_dir: get("CLAUDE_CONFIG_DIR"),
-            securestorage_config_dir: get("CLAUDE_SECURESTORAGE_CONFIG_DIR"),
-            user: get("USER"),
-        },
-        overridden_by: OVERRIDES
-            .into_iter()
-            .find(|name| get(name).is_some_and(|value| !value.is_empty())),
+        vars: Vars::of_login(login),
+        overridden_by: OVERRIDES.into_iter().find(|name| set(name)),
     }
 }
 
-/// The variables of `environment` that are text, each `(name, value)`.
-fn texts(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(String, String)> {
-    (environment.into_iter())
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .collect()
-}
-
-/// The login shell's, or failing that the app's own; read the first time it's asked for.
+/// The login shell's (`koyo_daemon::login::of_user`), or failing that the app's own; read the
+/// first time it's asked for.
 pub fn read(_may: Blocking<'_>) -> Shell {
     static READ: OnceLock<Shell> = OnceLock::new();
     READ.get_or_init(|| {
-        let shell = koyo_daemon::user_shell(std::env::var_os("SHELL"))
-            .ok_or_else(|| "SHELL is unset and the user database has none".to_owned());
-        let vars = shell
-            .and_then(|shell| koyo_daemon::login::environment(&shell))
-            .map_or_else(
-                |error| {
-                    log::warn!("the login shell's environment couldn't be read ({error}); using the app's");
-                    std::env::vars().collect()
-                },
-                texts,
-            );
-        from(&vars)
+        let login = koyo_daemon::login::of_user().unwrap_or_else(|error| {
+            log::warn!("the login shell's environment couldn't be read ({error}); using the app's");
+            std::env::vars_os().collect()
+        });
+        from(&login)
     })
     .clone()
 }
@@ -77,9 +55,9 @@ pub fn read(_may: Blocking<'_>) -> Shell {
 mod tests {
     use super::*;
 
-    fn pairs(vars: &[(&str, &str)]) -> Vec<(String, String)> {
+    fn pairs(vars: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
         (vars.iter())
-            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .map(|(name, value)| ((*name).into(), (*value).into()))
             .collect()
     }
 

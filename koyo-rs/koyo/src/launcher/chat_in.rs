@@ -5,25 +5,26 @@
 
 use gpui_kit::{App, Context};
 use koyo_agent::protocol::methods::ProviderStatus;
+use koyo_daemon::harnesses;
 
 use super::Kind;
 use super::view::Launcher;
 
 use crate::list::around;
-use crate::providers::{self, KnownProvider};
+use crate::providers;
 use crate::settings::{self, Harness};
 
 /// A place a new chat opens: on `provider`, in what `runs_in` says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChatIn {
-    pub provider: KnownProvider,
+    pub provider: harnesses::Harness,
     pub runs_in: Harness,
 }
 
 impl ChatIn {
     /// What the field calls it: the agent's name, and that it's its CLI when it is.
     pub fn label(self) -> String {
-        let name = self.provider.display_name();
+        let name = self.provider.name();
         match self.runs_in {
             Harness::Koyo => name.to_owned(),
             Harness::Cli => format!("{name} · CLI"),
@@ -73,9 +74,9 @@ impl Launcher {
 pub fn places(statuses: &[ProviderStatus], cx: &App) -> Vec<ChatIn> {
     let gemini = settings::get(cx).gemini_enabled;
     let mut places = Vec::new();
-    for provider in KnownProvider::ALL {
+    for provider in harnesses::Harness::ALL {
         let offered = (statuses.iter())
-            .find(|status| status.provider == provider.id())
+            .find(|status| status.provider == provider.word())
             .filter(|status| providers::offered(status, gemini));
         let Some(status) = offered else {
             continue;
@@ -94,7 +95,7 @@ pub fn places(statuses: &[ProviderStatus], cx: &App) -> Vec<ChatIn> {
 /// isn't one of Koyo's own.
 pub fn current(cx: &App) -> Option<ChatIn> {
     let settings = settings::get(cx);
-    let provider = KnownProvider::of(&settings.default_chat_provider)?;
+    let provider = settings.default_chat_provider.parse::<harnesses::Harness>().ok()?;
     Some(ChatIn { provider, runs_in: settings.new_chats_run_in() })
 }
 
@@ -114,7 +115,7 @@ pub fn next(by: isize, statuses: &[ProviderStatus], cx: &App) -> Option<ChatIn> 
 /// New chats open in `place` from now on.
 pub fn choose(place: ChatIn, cx: &mut App) {
     settings::update(cx, |settings| {
-        place.provider.id().clone_into(&mut settings.default_chat_provider);
+        place.provider.word().clone_into(&mut settings.default_chat_provider);
         settings.chat_cli_mut(place.provider).runs_in = place.runs_in;
     });
 }

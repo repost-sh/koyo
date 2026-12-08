@@ -207,7 +207,7 @@ fn chat_place(place: ChatIn, p: Palette, cx: &mut Context<Launcher>) -> impl Int
         .bg(p.raised)
         .text_sm()
         .child(arrow("launcher-chat-in-previous", IconName::ChevronLeft, -1, cx))
-        .child(providers::icon(place.provider.id(), 14.))
+        .child(providers::icon(place.provider.word(), 14.))
         .child(place.label())
         .child(arrow("launcher-chat-in-next", IconName::ChevronRight, 1, cx))
 }

@@ -160,7 +160,7 @@ impl Hosts {
     /// parked as `w1`; the move's refs removed on both once it has turned over.
     fn move_to_buildbox(&self) -> (Repo, Arrival) {
         let buildbox = self.buildbox();
-        let sent = self.mini.snapshot(&self.worktree, "m1").unwrap();
+        let sent = self.mini.snapshot(&self.worktree, "m1", &[]).unwrap();
         self.send(&self.mini, &buildbox, "m1");
         let arrival = buildbox.arrive(&sent, BRANCH, &self.arriving()).unwrap();
         self.mini.park("w1", &sent).unwrap();

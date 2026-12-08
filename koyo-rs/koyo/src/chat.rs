@@ -36,8 +36,8 @@ mod view;
 pub mod visual;
 mod work;
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{
@@ -62,7 +62,7 @@ use settle::Settling;
 
 use koyo_gateway_control::Service;
 
-use crate::hosts::{self, Backoff, Heard};
+use crate::hosts::{self, Heard, REACHING};
 use crate::place::HostId;
 use status::Shown;
 use thread::{ChatThread, ThreadEvent};
@@ -126,6 +126,9 @@ pub struct Chats {
     /// What each chat that runs in its provider's own CLI last said of itself, by the chat's
     /// id, as far as the host this connection reached has heard.
     cli: HashMap<String, CliChatSummary>,
+    /// The folders whose chats a move holds (`folder.held`), as the host told this connection:
+    /// no turn of them starts and no chat is made there.
+    held: HashSet<PathBuf>,
     /// What goes on in each checkout's chats, as the summaries have it.
     checkouts: HashMap<PathBuf, status::CheckoutActivity>,
     /// The threads open with the host, for as long as anything shows them.
@@ -174,6 +177,11 @@ pub fn init(
 }
 
 impl Chats {
+    /// Whether a move holds the chats of the folder `folder`, as the host said.
+    pub(crate) fn held(&self, folder: &Path) -> bool {
+        self.held.contains(folder)
+    }
+
     /// Whether the host is being reached: it has the app's settings once it is, and not yet.
     pub(crate) fn reaching(&self) -> bool {
         self.connection == Connection::Connecting
@@ -422,9 +430,16 @@ impl Chats {
                     shown = true;
                     self.cli.insert(summary.chat.0.clone(), summary);
                 }
-                Event::ThreadHeld(told) => {
-                    (touched.entry(told.thread_id).or_default())
-                        .push(ThreadEvent::Held(told.held));
+                Event::FolderHeld(told) => {
+                    let folder = PathBuf::from(told.cwd);
+                    let changed = if told.held {
+                        self.held.insert(folder)
+                    } else {
+                        self.held.remove(&folder)
+                    };
+                    if changed {
+                        cx.notify();
+                    }
                 }
                 Event::MoveWaiting(_) => {}
                 Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
@@ -441,9 +456,10 @@ impl Chats {
         self.heard_settled(settled, cx);
         if ended {
             self.cli.clear();
+            self.held.clear();
             self.settling.clear();
             hosts::heard(cx, &self.on, Service::Chats, Heard::Ended);
-            self.reach(Backoff::FIRST, cx);
+            self.reach(REACHING.first(), cx);
         }
     }
 }

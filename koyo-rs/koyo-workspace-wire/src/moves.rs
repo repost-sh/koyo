@@ -6,7 +6,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use koyo_agent_wire::protocol::ids::ThreadId;
+use koyo_agent_wire::protocol::moves::Chat;
 use koyo_gateway_wire::DeviceId;
 use serde::{Deserialize, Serialize};
 
@@ -52,6 +52,15 @@ pub struct Moving {
     pub state: MoveState,
 }
 
+impl Moving {
+    /// Whether it's under way, past its wait: its source may park the worktree, and list it no
+    /// more, before its destination lists it, so a list keeps it where it was meanwhile
+    /// (`crate::current`).
+    pub fn under_way(&self) -> bool {
+        self.state == MoveState::Moving
+    }
+}
+
 /// How a move stands (`docs/hosts.md` 6.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -61,16 +70,8 @@ pub enum MoveState {
     Waiting { chats: u32 },
     /// It's under way.
     Moving,
-    /// It couldn't be made, and was undone: why.
-    Failed(Unmovable),
-}
-
-/// Why a worktree can't move, or couldn't: what stops it, and the sentence the person reads
-/// (`docs/hosts.md` 4.6).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Unmovable {
-    pub reason: Reason,
-    pub message: String,
+    /// It couldn't be made, and was undone: why, which each client words (`crate::words`).
+    Failed { reason: Reason },
 }
 
 /// What stops a move (`docs/hosts.md` 4.6).
@@ -122,18 +123,38 @@ pub enum Operation {
     Revert,
 }
 
-/// `moves.ask`'s answer: what a move would do, or why it can't be made.
+/// `moves.ask`'s answer: what a move of a worktree would take, and how it would go to each
+/// other host of the pool; or why it can't be made to any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Asked {
-    /// The worktree's chats at work, which it waits for (`docs/hosts.md` 4.3, step 1), the
-    /// terminals that would stop, by name, and how it would arrive.
+    /// The worktree's chats, each with whether it's at work, which the move waits for
+    /// (`docs/hosts.md` 4.3, step 1), as its host's agent host says; the terminals that would
+    /// stop, by name; and each other host of the pool, with how the worktree would arrive there
+    /// or what stops it.
     Movable {
-        chats: Vec<ThreadId>,
+        chats: Vec<Chat>,
         terminals: Vec<Terminal>,
-        arrival: Arriving,
+        destinations: Vec<Destination>,
     },
-    Unmovable(Unmovable),
+    Unmovable { reason: Reason },
+}
+
+/// Another host of the pool, as a move of a worktree there would go.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Destination {
+    pub host: DeviceId,
+    pub going: Going,
+}
+
+/// How a move of a worktree to a host would go.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Going {
+    /// It can be made, and arrives as `arrival` says.
+    Arrives { arrival: Arriving },
+    /// What there, or between the two hosts, stops it.
+    Stopped { reason: Reason },
 }
 
 /// How a worktree would arrive on the destination.
@@ -217,7 +238,8 @@ pub struct Coming {
 }
 
 /// How a move stands on its destination: `moves.receive`'s answer, given at once, and
-/// `moves.reception`'s, which its source asks until the move is received or isn't.
+/// `moves.reception`'s, given once receiving ends or after a while it goes on, which its source
+/// asks again at once until the move is received or isn't.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reception {

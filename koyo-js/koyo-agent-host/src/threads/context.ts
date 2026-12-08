@@ -1,3 +1,4 @@
+import type { Holds } from "../move/holds";
 import type { AccountLimits, Thread, ThreadSummary } from "../protocol/model";
 import type { ChatView, Config } from "../providers/provider";
 import type { Store } from "../store/store";
@@ -16,8 +17,8 @@ export interface Context {
   readonly summarized: (summary: ThreadSummary) => void;
   /** Tells the threads a step changed the thread, which may have begun its work or ended it. */
   readonly changed: (thread: Thread) => void;
-  /** Whether a move holds the chats of the thread's folder, so none of their turns starts. */
-  readonly held: () => boolean;
+  /** The moves' holds of worktrees' chats, which refuse a turn of a held chat. */
+  readonly holds: Pick<Holds, "refuse">;
   /** Tells the threads' watchers what a response said of the account's limits. */
   readonly limited: (limits: AccountLimits) => void;
   /** Tells the threads a session ran a turn, so the least recently used one closes first. */

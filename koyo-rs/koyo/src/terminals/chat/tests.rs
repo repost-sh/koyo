@@ -12,6 +12,7 @@ use koyo_term_control::{
     CliChat, Event, EventKind, Exit, Handle, Naming, Program, Status, TerminalRecord,
     TerminalSummary,
 };
+use koyo_daemon::harnesses;
 
 use super::FirstMessage;
 use crate::terminals::watch::Listed;
@@ -20,7 +21,6 @@ use crate::cli_chat;
 use crate::model::PaneKind;
 use crate::place::HostId;
 use crate::terminals::Shown;
-use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::shell::Shell;
 use crate::test_support::{close_shown, repo, select, shell_with, terminal_record};
@@ -32,7 +32,7 @@ fn chatting(name: &str, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<She
     let (window, shell) = shell_with(&[&root], cx);
     select(&shell, &root, cx);
     cx.update(|cx| {
-        let claude = KnownProvider::Claude;
+        let claude = harnesses::Harness::Claude;
         settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
     });
     shell.update(cx, |shell, cx| shell.new_tab(PaneKind::Chat, cx));

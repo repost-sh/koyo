@@ -42,7 +42,7 @@ impl Service {
         shown: Loss,
         delete_branch: bool,
     ) -> Result<Removed, Failure> {
-        self.not_moving(project, worktree)?;
+        self.not_moving(worktree)?;
         let (repo, path) = self.linked_worktree(project, worktree)?;
         let parked = parked_hosts(&path)?;
         let shown = wire::shown(shown);

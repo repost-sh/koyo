@@ -12,10 +12,11 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, TextStyle,
     WeakEntity, Window, div, px,
 };
-use koyo_workspace_control::{Arriving, Asked, OfferedFile, Reason};
+use koyo_workspace_control::words::Naming;
+use koyo_workspace_control::{Arriving, Asked, Going, OfferedFile, Reason};
 
 use super::asks::{Asks, Move, Said};
-use super::words::{Names, sheet_lines};
+use super::words::sheet_lines;
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::shell::Shell;
 use crate::theme;
@@ -26,16 +27,16 @@ const GAP: f32 = 12.;
 /// How many offered files the sheet lists at most before it scrolls them.
 const LISTED: usize = 8;
 
-/// Opens the sheet of the move `of` named `names`, of a worktree with `chats` chats, over
-/// `window`, saying what `asks` holds of it as the host answers.
+/// Opens the sheet of the move `of` named as `naming` says, over `window`, saying what `asks`
+/// holds of it as the host answers.
 pub(super) fn open(
     shell: WeakEntity<Shell>,
     (asks, of): (Entity<Asks>, Move),
-    (names, chats): (Names, usize),
+    naming: Naming,
     window: &mut Window,
     cx: &mut gpui_kit::App,
 ) {
-    let title = heading(&names);
+    let title = heading(&naming);
     let height = 2. * modal::PADDING
         + modal::heading_height(&title, WIDTH, window)
         + GAP
@@ -44,13 +45,13 @@ pub(super) fn open(
         + modal::FOOTER;
     let behind = window.window_handle();
     modal::open(WIDTH, height, window, cx, |_, cx| {
-        MoveSheet::new((shell, behind), (asks, of), names, chats, cx)
+        MoveSheet::new((shell, behind), (asks, of), naming, cx)
     });
 }
 
 /// The sheet's title: "Move fix-login to buildbox?"
-fn heading(names: &Names) -> SharedString {
-    format!("Move {} to {}?", names.branch, names.to.within).into()
+fn heading(naming: &Naming) -> SharedString {
+    format!("Move {} to {}?", naming.branch, naming.to.within).into()
 }
 
 pub(crate) struct MoveSheet {
@@ -59,9 +60,7 @@ pub(crate) struct MoveSheet {
     behind: AnyWindowHandle,
     asks: Entity<Asks>,
     of: Move,
-    names: Names,
-    /// How many chats the worktree has, as the window lists them.
-    chats: usize,
+    naming: Naming,
     /// The ignored files offered, each ticked or not, once the host offered them.
     files: Option<Vec<(OfferedFile, bool)>>,
     starting: bool,
@@ -75,8 +74,7 @@ impl MoveSheet {
     pub(crate) fn new(
         (shell, behind): (WeakEntity<Shell>, AnyWindowHandle),
         (asks, of): (Entity<Asks>, Move),
-        names: Names,
-        chats: usize,
+        naming: Naming,
         cx: &mut Context<Self>,
     ) -> Self {
         let _asks = cx.observe(&asks, |sheet: &mut Self, _, cx| {
@@ -88,8 +86,7 @@ impl MoveSheet {
             behind,
             asks,
             of,
-            names,
-            chats,
+            naming,
             files: None,
             starting: false,
             error: None,
@@ -113,20 +110,34 @@ impl MoveSheet {
 
     /// What the host answered, while it has.
     fn asked<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Asked> {
-        match self.asks.read(cx).said(&self.of)? {
+        match self.asks.read(cx).said(&self.of.0)? {
             Said::Asked(asked) => Some(asked),
             Said::Asking | Said::Unasked(_) => None,
         }
     }
 
+    /// How the worktree arrives where the move goes, as the host answered, when it can go.
+    fn arrival<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Arriving> {
+        match self.going(cx)? {
+            Going::Arrives { arrival } => Some(arrival),
+            Going::Stopped { .. } => None,
+        }
+    }
+
+    /// What the host answered of the move's destination, when it answered that it can move.
+    fn going<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Going> {
+        let Asked::Movable { destinations, .. } = self.asked(cx)? else {
+            return None;
+        };
+        (destinations.iter())
+            .find(|destination| Some(destination.host) == self.naming.to_device)
+            .map(|destination| &destination.going)
+    }
+
     /// Ticks every file a first arrival offers, as they come; an answer asked again keeps the
     /// ticks of the files it offers again.
     fn take_answer(&mut self, cx: &Context<Self>) {
-        let Some(Asked::Movable {
-            arrival: Arriving::First { files },
-            ..
-        }) = self.asked(cx)
-        else {
+        let Some(Arriving::First { files }) = self.arrival(cx) else {
             return;
         };
         let was = self.files.take().unwrap_or_default();
@@ -137,13 +148,13 @@ impl MoveSheet {
     }
 
     fn title(&self) -> SharedString {
-        heading(&self.names)
+        heading(&self.naming)
     }
 
     /// What it says under its title, as it stands now.
     pub(crate) fn lines(&self, cx: &gpui_kit::App) -> Vec<String> {
-        match self.asks.read(cx).said(&self.of) {
-            Some(Said::Asked(asked)) => sheet_lines(&self.names, self.chats, asked),
+        match self.asks.read(cx).said(&self.of.0) {
+            Some(Said::Asked(asked)) => sheet_lines(&self.naming, asked),
             Some(Said::Unasked(_)) => Vec::new(),
             Some(Said::Asking) | None => vec!["Checking…".to_owned()],
         }
@@ -175,14 +186,17 @@ impl MoveSheet {
     /// Why the move can't be made, as the host answered.
     fn unmovable<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Reason> {
         match self.asked(cx)? {
-            Asked::Unmovable(unmovable) => Some(&unmovable.reason),
-            Asked::Movable { .. } => None,
+            Asked::Unmovable { reason } => Some(reason),
+            Asked::Movable { .. } => match self.going(cx)? {
+                Going::Stopped { reason } => Some(reason),
+                Going::Arrives { .. } => None,
+            },
         }
     }
 
     /// Why asking failed, as the footer says it, or why starting did.
     fn error(&self, cx: &gpui_kit::App) -> Option<SharedString> {
-        match self.asks.read(cx).said(&self.of) {
+        match self.asks.read(cx).said(&self.of.0) {
             Some(Said::Unasked(why)) => Some(why.clone()),
             _ => self.error.clone(),
         }
@@ -205,8 +219,7 @@ impl MoveSheet {
 
     /// Starts the move with the files ticked: done once its host has it under way.
     pub(crate) fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.starting || self.asked(cx).is_none_or(|asked| matches!(asked, Asked::Unmovable(_)))
-        {
+        if self.starting || self.arrival(cx).is_none() {
             return;
         }
         let (of, files) = (self.of.clone(), self.ticked());
@@ -267,7 +280,7 @@ impl Render for MoveSheet {
         }
         let p = theme::palette(cx);
         let parked_changed = self.unmovable(cx) == Some(&Reason::ParkedChanged);
-        let movable = self.asked(cx).is_some_and(|asked| matches!(asked, Asked::Movable { .. }));
+        let movable = self.arrival(cx).is_some();
         let lines = self.lines(cx).into_iter().map(|line| div().line_height(px(LINE)).child(line));
         let footer = modal::footer(self.error(cx), p).child(modal::cancel("move-cancel"));
         let footer = if parked_changed {

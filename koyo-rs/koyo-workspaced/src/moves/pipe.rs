@@ -24,7 +24,7 @@ use koyo_frame::lines::{FrameError, read_frame, write_frame};
 use koyo_gateway_control::DeviceId;
 use koyo_git::Repo;
 use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
-use koyo_workspace_control::{ClientError, ClientFrame, FetchId, Hello, ServerFrame};
+use koyo_workspace_control::{ClientError, ClientFrame, FetchId, Hello, ServerFrame, greet};
 use parking_lot::{Condvar, Mutex};
 
 use super::reach;
@@ -154,7 +154,7 @@ pub fn serve_pack(service: &Service, to: DeviceId, repo: Repo, id: &FetchId) -> 
     let id = id.clone();
     std::thread::Builder::new()
         .name(format!("pack-{id}"))
-        .spawn(move || match serve(&stream, &hello, &repo, &id) {
+        .spawn(move || match serve(stream, &hello, &repo, &id) {
             Ok(()) => log::info!("the fetch {id} was served"),
             Err(error) => log::warn!("the fetch {id} wasn't served: {error}"),
         })
@@ -178,16 +178,16 @@ impl Service {
 
 /// Says `hello` and `pack` for the fetch `id` on `stream`, then serves the fetch from `repo`
 /// with the `GIT_PROTOCOL` it asks for.
-fn serve(stream: &UnixStream, hello: &Hello, repo: &Repo, id: &FetchId) -> Result<(), String> {
+fn serve(mut stream: UnixStream, hello: &Hello, repo: &Repo, id: &FetchId) -> Result<(), String> {
     let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
-    greet(stream, &mut reader, hello)?;
+    greet(&mut stream, &mut reader, hello).map_err(|error| error.to_string())?;
     let pack = ClientFrame::Pack { fetch: id.clone() };
-    write_frame(&mut &*stream, &pack, MAX_CLIENT_FRAME).map_err(said)?;
+    write_frame(&mut stream, &pack, MAX_CLIENT_FRAME).map_err(said)?;
     let protocol = match read_frame(&mut reader, MAX_SERVER_FRAME) {
         Ok(Some(ServerFrame::Fetching { protocol })) => protocol,
         answer => return Err(unexpected(answer)),
     };
-    let served = repo.serve_fetch(protocol.as_deref(), reader, stream);
+    let served = repo.serve_fetch(protocol.as_deref(), reader, &stream);
     let _ = stream.shutdown(Shutdown::Write);
     served.map_err(|error| error.message)
 }
@@ -201,10 +201,11 @@ pub fn helper(release: &str, mut args: impl Iterator<Item = String>) -> Result<(
     let (Some(socket), Some(id), None) = (args.next(), args.next(), args.next()) else {
         return Err("usage: pipe <socket> <fetch>".to_owned());
     };
-    let stream = koyo_daemon::connect(Path::new(&socket))
+    let mut stream = koyo_daemon::connect(Path::new(&socket))
         .map_err(|error| format!("couldn't reach {socket}: {error}"))?;
     let mut reader = BufReader::new(stream.try_clone().map_err(|error| error.to_string())?);
-    greet(&stream, &mut reader, &Hello::new(release))?;
+    let hello = Hello::new(release);
+    greet(&mut stream, &mut reader, &hello).map_err(|error| error.to_string())?;
     let join = ClientFrame::Join {
         fetch: FetchId(id),
         protocol: std::env::var("GIT_PROTOCOL").ok(),
@@ -223,21 +224,6 @@ pub fn helper(release: &str, mut args: impl Iterator<Item = String>) -> Result<(
     let mut out = File::from(out.map_err(|error| error.to_string())?);
     let copied = io::copy(&mut reader, &mut out);
     copied.map(drop).map_err(|error| error.to_string())
-}
-
-/// Says `hello` on `stream` and reads the welcome.
-fn greet(
-    mut stream: &UnixStream,
-    reader: &mut BufReader<UnixStream>,
-    hello: &Hello,
-) -> Result<(), String> {
-    let hello = ClientFrame::Hello(hello.clone());
-    write_frame(&mut stream, &hello, MAX_CLIENT_FRAME).map_err(said)?;
-    match read_frame(reader, MAX_SERVER_FRAME) {
-        Ok(Some(ServerFrame::Welcome(_))) => Ok(()),
-        Ok(Some(ServerFrame::Behind { behind, .. })) => Err(behind.to_string()),
-        answer => Err(unexpected(answer)),
-    }
 }
 
 /// What the service said in place of the answer expected.

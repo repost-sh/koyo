@@ -2,8 +2,9 @@
 //! needed, through a link where the listed name is one (`koyo_accounts::fsutil`), keeping the
 //! mode the file had but whether it runs as a program, which the record says; a file removed,
 //! the file a link there leads to with it, and each folder that leaves empty up to the listed
-//! folder, which stays; and the `mcpServers` of Claude Code's global config spliced in under
-//! Claude Code's own lock (`koyo_accounts::claude_config`), every other key of it as it was.
+//! folder, which stays; and a key of a file a harness shares with other programs, as the
+//! `mcpServers` of Claude Code's global config, spliced in as the harness writes it
+//! (`list::KeyedFile`), every other key of it as it was.
 //!
 //! A link is the person's way of keeping one file in one place: a change to it is a change to
 //! the file it leads to, wherever that is, and its removal removes that file and the link.
@@ -13,9 +14,9 @@ use std::io;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
-use koyo_accounts::{Env, claude_config, fsutil};
+use koyo_accounts::{Env, fsutil};
 
-use super::list::MCP_SERVERS_KEY;
+use super::list::KeyedFile;
 
 /// The mode a file written here for the first time gets.
 const NEW_FILE: u32 = 0o644;
@@ -78,12 +79,11 @@ fn gone(removed: io::Result<()>) -> io::Result<()> {
     }
 }
 
-/// Sets the `mcpServers` of Claude Code's global config to the JSON `contents`, or takes it out
-/// for `None`.
-pub fn mcp_servers(env: &Env, contents: Option<&[u8]>) -> Result<(), String> {
+/// Sets `key` of `file` to the JSON `contents`, or takes it out for `None`.
+pub fn key(env: &Env, file: KeyedFile, key: &str, contents: Option<&[u8]>) -> Result<(), String> {
     let value = contents
         .map(serde_json::from_slice)
         .transpose()
-        .map_err(|error| format!("the pool's mcpServers isn't JSON: {error}"))?;
-    claude_config::write_key(env, MCP_SERVERS_KEY, value).map_err(|error| error.to_string())
+        .map_err(|error| format!("the pool's {key} isn't JSON: {error}"))?;
+    file.write(env, key, value)
 }

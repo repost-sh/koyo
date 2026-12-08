@@ -42,14 +42,14 @@ describe("a harness's lookup", () => {
       const claude = program(join(dir, "claude"), "echo 2.1.0");
       const machine = join(dir, "machine.json");
       const harnesses = koyoHarnesses(stand.program, join(dir, "data"), machine);
-      writeFileSync(stand.answer, JSON.stringify({ executable: claude, version: "2.1.0" }));
+      writeFileSync(stand.answer, found(claude, "2.1.0"));
 
       expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.0" });
       expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.0" });
       expect(stand.asked()).toEqual([`harnesses claude --data ${join(dir, "data")}`]);
 
       program(claude, "echo 2.1.4");
-      writeFileSync(stand.answer, JSON.stringify({ executable: claude, version: "2.1.4" }));
+      writeFileSync(stand.answer, found(claude, "2.1.4"));
       expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.4" });
       expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.4" });
       expect(stand.asked()).toHaveLength(2);
@@ -59,17 +59,55 @@ describe("a harness's lookup", () => {
       expect(stand.asked()).toHaveLength(3);
     });
 
-  test("asks at every lookup for a harness found nowhere, or that Koyo couldn't look for",
+  test("keeps a harness found nowhere until a place it was looked for or the machine changes",
     async () => {
       const dir = scratch();
       const stand = koyo(dir);
-      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), join(dir, "machine.json"));
-      writeFileSync(stand.answer, "null");
+      const machine = join(dir, "machine.json");
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), machine);
+      const sought = join(dir, "gemini");
+      writeFileSync(stand.answer, JSON.stringify({ found: null, sought: [sought] }));
       expect(await harnesses.find("gemini", ENV)).toBeUndefined();
       expect(await harnesses.find("gemini", ENV)).toBeUndefined();
-      expect(stand.asked()).toHaveLength(2);
+      expect(stand.asked()).toHaveLength(1);
 
-      program(stand.program, "exit 1");
-      expect(await harnesses.find("gemini", ENV)).toBeUndefined();
+      program(sought, "echo 0.9.0");
+      writeFileSync(stand.answer, found(sought, "0.9.0"));
+      expect(await harnesses.find("gemini", ENV)).toEqual({ executable: sought, version: "0.9.0" });
+      expect(stand.asked()).toHaveLength(2);
     });
+
+  test("runs one lookup of a harness at a time, which every caller meanwhile waits on",
+    async () => {
+      const dir = scratch();
+      const stand = koyo(dir);
+      const claude = program(join(dir, "claude"), "echo 2.1.0");
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), join(dir, "machine.json"));
+      writeFileSync(stand.answer, found(claude, "2.1.0"));
+      const both = await Promise.all([
+        harnesses.find("claude", ENV),
+        harnesses.find("claude", ENV),
+      ]);
+      expect(both).toEqual([
+        { executable: claude, version: "2.1.0" },
+        { executable: claude, version: "2.1.0" },
+      ]);
+      expect(stand.asked()).toHaveLength(1);
+    });
+
+  test("asks again after Koyo couldn't look", async () => {
+    const dir = scratch();
+    const stand = koyo(dir);
+    const harnesses = koyoHarnesses(stand.program, join(dir, "data"), join(dir, "machine.json"));
+    program(stand.program, `echo x >> '${join(dir, "asked")}'
+exit 1`);
+    expect(await harnesses.find("gemini", ENV)).toBeUndefined();
+    expect(await harnesses.find("gemini", ENV)).toBeUndefined();
+    expect(stand.asked()).toHaveLength(2);
+  });
 });
+
+/** What `koyo harnesses` prints of a harness found at `executable`, of `version`. */
+function found(executable: string, version: string): string {
+  return JSON.stringify({ found: { executable, version }, sought: [executable] });
+}

@@ -1,18 +1,23 @@
 //! The composer while its chat's worktree moves to another host (`docs/hosts.md` 6.3): closed,
-//! saying where the worktree goes, while the move holds the chat.
+//! saying where the worktree goes, while the move holds the chats of its folder.
 
 use gpui_kit::{TestAppContext, VisualTestContext};
+use koyo_agent::agent_client::Notice;
+use koyo_agent::protocol::events::Event;
+use koyo_agent::protocol::moves::FolderHeld;
 
 use super::chat;
-use crate::chat::thread::ThreadEvent;
 use crate::test_support::draw;
 
 #[gpui_kit::test]
 fn a_chat_a_move_holds_is_closed_and_says_where_its_worktree_goes(cx: &mut TestAppContext) {
     let chat = chat("chat-moving", cx);
+    let (chats, cwd) = (chat.composer)
+        .read_with(cx, |composer, _| (composer.chats.clone(), composer.cwd.clone()));
     let held = |held: bool, cx: &mut TestAppContext| {
-        let told = vec![ThreadEvent::Held(held)];
-        chat.thread.update(cx, |thread, cx| thread.take_in(told, cx));
+        let cwd = cwd.display().to_string();
+        let told = Notice::Event(Box::new(Event::FolderHeld(FolderHeld { cwd, held })));
+        chats.update(cx, |chats, cx| chats.take_in(vec![told], cx));
         draw(chat.window, cx);
     };
     let closed = |cx: &mut TestAppContext| {

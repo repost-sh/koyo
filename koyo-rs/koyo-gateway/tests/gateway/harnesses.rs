@@ -1,19 +1,19 @@
-//! The harnesses' files across gateways (`docs/hosts.md` 5.2), each gateway told `--harnesses`
-//! and run on a home of its own under its folder: a skill added on one device appears on the
-//! other, changed there comes back, removed is removed with the folder it leaves empty; a
-//! removal made while the other was stopped holds when it returns, and of a file changed on
-//! both sides meanwhile the later change wins; `mcpServers` reaches the other's global config
-//! with every other key of it untouched; a linked skill is carried and a change from another
-//! device written through the link; a script arrives executable; the folders are where the
-//! login shell says; thousands of files sync at once; and nothing off the list is carried.
+//! The harnesses' files across gateways (`docs/hosts.md` 5.2), each gateway run on a home of its
+//! own under its folder: a skill added on one device appears on the other, changed there comes
+//! back, removed is removed with the folder it leaves empty; a removal made while the other was
+//! stopped holds when it returns, and of a file changed on both sides meanwhile the later change
+//! wins; `mcpServers` reaches the other's global config with every other key of it untouched; a
+//! linked skill is carried and a change from another device written through the link; a script
+//! arrives executable; the folders are where the login shell says; thousands of files sync at once;
+//! and nothing off the list is carried.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
-use koyo_gateway_control::{Kind, Record, Sha256};
+use koyo_gateway_control::kinds::FILE;
+use koyo_gateway_control::{Record, Sha256};
 use serde_json::{Value, json};
 
 use super::{Host, wait_until};
@@ -42,12 +42,10 @@ impl Device {
         device
     }
 
-    /// Starts its gateway, keeping the harnesses' files, on `port`, or one the system picks
+    /// Starts its gateway, which keeps the harnesses' files, on `port`, or one the system picks
     /// for 0.
     fn launch(&self, port: u16) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_koyo-gateway"));
-        command.arg("--harnesses");
-        self.host.launch_with(command, port);
+        self.host.launch(port);
     }
 
     fn at(&self, path: &str) -> PathBuf {
@@ -55,8 +53,7 @@ impl Device {
     }
 
     fn records(&self) -> Vec<Record> {
-        let kind: Kind = "file".parse().unwrap();
-        self.host.client().records(kind).unwrap()
+        self.host.client().records(FILE).unwrap()
     }
 
     /// The names of the files' records its gateway holds.

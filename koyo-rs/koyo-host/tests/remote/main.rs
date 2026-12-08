@@ -14,6 +14,8 @@
 
 mod commands;
 mod in_terminal;
+#[path = "../support/login.rs"]
+mod login;
 #[cfg(target_os = "linux")]
 #[path = "../support/program.rs"]
 mod program;
@@ -63,11 +65,12 @@ struct Host {
 }
 
 impl Host {
-    /// A host whose gateway is called `name`, with remote access off.
+    /// A host whose gateway is called `name`, with remote access off, its home one whose login
+    /// shell's `PATH` holds none of the machine's harnesses ([`login::login_home`]).
     fn new(name: &str) -> Host {
         let root = scratch(name);
         std::fs::create_dir_all(root.join("d")).unwrap();
-        std::fs::create_dir_all(root.join("h")).unwrap();
+        login::login_home(&root.join("h")).unwrap();
         let (daemons, manager) = parts(&root, name);
         let gateway = daemons.gateway_dir();
         std::fs::create_dir_all(gateway.root()).unwrap();

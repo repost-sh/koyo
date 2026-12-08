@@ -165,6 +165,7 @@ pub(super) fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReadi
             .or_else(|| reading.and_then(|r| r.plan_tier.clone()))
             .map(Into::into),
         active: account.active,
+        in_use: account.active,
         disabled: false,
         switchable: true,
         bars,

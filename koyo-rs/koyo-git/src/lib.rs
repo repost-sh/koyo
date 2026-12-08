@@ -27,6 +27,7 @@ mod snapshot;
 mod worktree;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 pub use arrive::Arrival;
 pub use changes::{
@@ -47,10 +48,21 @@ pub use worktree::{Head, Worktree, git_dir};
 
 /// The version of git, as `git --version` gives it after `git version `: `2.47.3`, or `2.54.0
 /// (Apple Git-157)` for Apple's; `None` where git isn't installed or doesn't run, as a Mac's
-/// `/usr/bin/git` doesn't without Apple's developer tools. git is run for it each time.
+/// `/usr/bin/git` doesn't without Apple's developer tools. git is run for it once for each git
+/// installed: again only once the one found changed, and each time while none said one.
 pub fn version() -> Option<String> {
-    let said = Git::new(Path::new("/")).arg("--version").read_optional()?;
-    said.strip_prefix("git version ").map(str::to_owned)
+    static SAID: Mutex<Option<(command::Installed, String)>> = Mutex::new(None);
+    let installed = command::Installed::git()?;
+    let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((known, version)) = said.as_ref()
+        && *known == installed
+    {
+        return Some(version.clone());
+    }
+    let read = Git::new(Path::new("/")).arg("--version").read_optional()?;
+    let version = read.strip_prefix("git version ")?.to_owned();
+    *said = Some((installed, version.clone()));
+    Some(version)
 }
 
 /// The remote the repository at `dir` goes by: `origin`, or the first there is; `None` with no

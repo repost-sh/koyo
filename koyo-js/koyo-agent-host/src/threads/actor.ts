@@ -144,7 +144,7 @@ export class ThreadActor {
 
   /** Registers `subscriber` and takes the snapshot it starts from, in one step (4.3.4). */
   open(subscriber: Subscriber, sinceSeq: number | null): ThreadSnapshot {
-    return { ...this.#state.open(subscriber, sinceSeq), held: this.#cx.held() };
+    return this.#state.open(subscriber, sinceSeq);
   }
 
   close(subscriber: Subscriber): void {

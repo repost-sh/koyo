@@ -1,21 +1,21 @@
 //! The pool's projects as one list, as the window has them (`docs/hosts.md` 3.1, 3.2, 6.6): what
 //! each followed host last listed, its projects and the worktrees of each, kept while it can't be
 //! reached and gone once it's removed, grouped into one list, each project once by its key and
-//! each worktree once by its id, on the host it's current on, by the rule the window takes it by
-//! too (`koyo_workspace_wire::current`). The window's own grouping (`koyo`'s
-//! `Workspace::hold_project` and `set_worktrees`) holds its tabs and the person's order too, so
-//! it stays the app's, and the phone groups by key and id here as the window does.
+//! each worktree once by its id where the pool's one list puts it, as the window's does
+//! (`koyo_workspace_wire::current`): a worktree under way stays where the list last showed it
+//! until a host lists it. The window's list holds its tabs and the person's order too; the
+//! phone's holds the projects alone.
 //!
 //! What a host lists comes as a call's answer or unasked, as it changes, and the two can cross:
 //! every listing taken in is numbered, and an answer is taken in only where nothing about the
 //! same thing was taken in since its call was made, as the window numbers the listings it reads.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use koyo_gateway_wire::DeviceId;
-use koyo_workspace_wire::current::{Rank, current};
-use koyo_workspace_wire::{self as workspace, Key, WorktreeId};
+use koyo_workspace_wire::current::{Listing, Placed, Shown, one_list};
+use koyo_workspace_wire::{self as workspace, Key};
 use serde::{Deserialize, Serialize};
 
 /// A project of the pool, by its key: what every host that holds it lists of it.
@@ -38,12 +38,14 @@ pub struct Worktree {
     pub checkout: workspace::Worktree,
 }
 
-/// What each followed host last listed, and how many listings were taken in.
+/// What each followed host last listed, how many listings were taken in, and the list as it was
+/// last given.
 #[derive(Default)]
 pub struct Held {
     hosts: BTreeMap<DeviceId, Listed>,
     /// The number of the last listing taken in.
     taken: u64,
+    shown: Vec<Project>,
 }
 
 /// A host's projects, the number of the listing they came in, and the worktrees of each, by
@@ -98,7 +100,16 @@ impl Held {
         listed
             .worktrees
             .retain(|path, _| projects.iter().any(|project| project.path == *path));
+        let gone: Vec<Key> = (listed.projects.iter())
+            .filter(|was| !projects.iter().any(|project| project.key == was.key))
+            .map(|was| was.key.clone())
+            .collect();
         listed.projects = projects;
+        for project in &mut self.shown {
+            if gone.contains(&project.key) {
+                project.worktrees.retain(|worktree| worktree.host != host);
+            }
+        }
     }
 
     /// `host` said its projects are `projects` now: taken in if it's followed, with the folders
@@ -157,61 +168,71 @@ impl Held {
         self.listed(host, project, worktrees, self.taken)
     }
 
-    /// Forgets what `host` listed: it was removed. Whether its projects were followed.
+    /// Forgets what `host` listed: it was removed, and its worktrees leave the list. Whether its
+    /// projects were followed.
     pub fn forget(&mut self, host: &DeviceId) -> bool {
+        for project in &mut self.shown {
+            project.worktrees.retain(|worktree| worktree.host != *host);
+        }
         self.hosts.remove(host).is_some()
     }
 
     /// The pool's projects as one list: each once, by its key, in the order the hosts list them,
-    /// the hosts in the order of their keys; each worktree once, where it's current.
-    pub fn list(&self) -> Vec<Project> {
-        let current = self.current();
+    /// the hosts in the order of their keys; each worktree once, where the pool's one list puts
+    /// it. Kept as the list last given.
+    pub fn list(&mut self) -> Vec<Project> {
         let mut list: Vec<Project> = Vec::new();
-        for (host, listed) in &self.hosts {
-            for project in &listed.projects {
-                let at =
-                    (list.iter().position(|shown| shown.key == project.key)).unwrap_or_else(|| {
-                        list.push(Project {
-                            key: project.key.clone(),
-                            name: project.name.clone(),
-                            worktrees: Vec::new(),
-                        });
-                        list.len() - 1
-                    });
-                let Some(worktrees) = listed.worktrees.get(&project.path) else {
-                    continue;
-                };
-                list[at].worktrees.extend(
-                    (worktrees.listed.iter())
-                        .filter(|worktree| {
-                            (current.get(&worktree.id))
-                                .is_some_and(|at| *at == (host, project.path.as_path()))
-                        })
-                        .map(|worktree| Worktree {
-                            host: *host,
-                            checkout: worktree.clone(),
-                        }),
-                );
+        for project in self.hosts.values().flat_map(|listed| &listed.projects) {
+            if !list.iter().any(|shown| shown.key == project.key) {
+                list.push(Project {
+                    key: project.key.clone(),
+                    name: project.name.clone(),
+                    worktrees: Vec::new(),
+                });
             }
         }
+        for project in &mut list {
+            project.worktrees = self.worktrees(&project.key);
+        }
+        self.shown.clone_from(&list);
         list
     }
 
-    /// Where each worktree is current, by host and project: of the copies listed, the one that
-    /// moved most, and of those, the one listed last.
-    fn current(&self) -> HashMap<&WorktreeId, (&DeviceId, &Path)> {
-        let copies = self.hosts.iter().flat_map(|(host, listed)| {
-            listed.worktrees.iter().flat_map(move |(project, worktrees)| {
-                worktrees.listed.iter().map(move |worktree| {
-                    let rank = Rank {
-                        moves: worktree.moves,
-                        listing: worktrees.taken,
-                    };
-                    (&worktree.id, rank, (host, project.as_path()))
-                })
+    /// The worktrees of the project known by `key`, as the pool's one list has them, from what
+    /// each host listed of it and what the list last showed.
+    fn worktrees(&self, key: &Key) -> Vec<Worktree> {
+        let listings: Vec<Listing<'_, DeviceId, workspace::Worktree>> = (self.hosts.iter())
+            .flat_map(|(host, listed)| {
+                (listed.projects.iter())
+                    .filter(|project| project.key == *key)
+                    .filter_map(|project| listed.worktrees.get(&project.path))
+                    .map(|worktrees| Listing {
+                        at: *host,
+                        taken: worktrees.taken,
+                        worktrees: &worktrees.listed,
+                    })
+            })
+            .collect();
+        let was = self.shown.iter().find(|shown| shown.key == *key);
+        let shown = (was.into_iter()).flat_map(|was| {
+            was.worktrees.iter().map(|worktree| Shown {
+                id: &worktree.checkout.id,
+                at: worktree.host,
+                moving: worktree.checkout.moving.as_ref(),
             })
         });
-        current(copies)
+        (one_list(&listings, shown).into_iter())
+            .filter_map(|placed| match placed {
+                Placed::Listed { at, worktree } => Some(Worktree {
+                    host: at,
+                    checkout: worktree.clone(),
+                }),
+                Placed::Kept { id, .. } => (was.into_iter())
+                    .flat_map(|was| &was.worktrees)
+                    .find(|worktree| worktree.checkout.id == *id)
+                    .cloned(),
+            })
+            .collect()
     }
 }
 

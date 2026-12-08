@@ -42,7 +42,7 @@ fn window(h: &Harness, fraction: f64, ahead_s: f64) -> LiveWindow {
 }
 
 fn adopted(h: &Harness, limits: LiveLimits) -> bool {
-    h.switcher.adopt_live_limits(limits, None).unwrap().is_some()
+    h.switcher.adopt_live_limits(limits).unwrap().is_some()
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn a_reply_s_windows_are_laid_over_the_stored_reading() {
         seven_day: Some(window(&h, 0.5, 86_400.)),
         seven_day_overage_included: Some(window(&h, 0.61, 86_400.)),
     };
-    let returned = h.switcher.adopt_live_limits(limits, None).unwrap();
+    let returned = h.switcher.adopt_live_limits(limits).unwrap();
     assert_eq!(
         returned,
         Some(entry(&h)),

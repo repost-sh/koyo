@@ -7,23 +7,24 @@
 //! settles it (`settle`), each step written before it's taken, and the checkout it makes is kept
 //! from every listing until it turns over. Each step a source asks of here is taken one at a time;
 //! receiving a move runs on a thread of its own, and its source asks how it stands
-//! (`moves.reception`) until it's received or isn't.
+//! (`moves.reception`), answered once receiving ends or after a while, until it's received or
+//! isn't.
 
 use std::ffi::{OsStr, OsString};
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use koyo_git::{GitError, MoveError, Ref, Repo};
+use koyo_workspace_control::protocol::RECEPTION_WAIT;
 use koyo_workspace_control::{
     Checked, Code, Coming, Failure, Key, MoveId, Reason, Reception, WorktreeId,
 };
 
 use super::repository::{made, real_folder};
-use super::words;
 use crate::host::Host;
 use crate::record::{self, Record, State};
-use crate::service::{Service, stored};
+use crate::service::{Service, stored, unkept};
 use crate::store::{Arrive, Arriving, Landing};
 use crate::wire;
 
@@ -45,6 +46,8 @@ enum Place {
 /// A copy of a worktree here, and Koyo's record of it.
 pub(super) struct Copy {
     pub repo: Repo,
+    /// The checkouts of `repo`, as they were listed with the copy.
+    pub checkouts: Vec<koyo_git::Worktree>,
     pub folder: PathBuf,
     pub record: Record,
 }
@@ -59,7 +62,7 @@ pub(super) enum Halt {
 impl From<MoveError> for Halt {
     fn from(error: MoveError) -> Self {
         match error {
-            MoveError::Refused(refusal) => Halt::Refused(words::reason(refusal)),
+            MoveError::Refused(refusal) => Halt::Refused(wire::reason(refusal)),
             MoveError::Failed(error) => Halt::Failed(wire::git(error)),
         }
     }
@@ -117,10 +120,7 @@ impl Service {
                 folder,
                 parked_on,
             } => {
-                let landing = Landing::Parked {
-                    parked_on,
-                    was: None,
-                };
+                let landing = Landing::Parked { parked_on };
                 (
                     arriving(coming, (repo.path(), false), landing, folder),
                     false,
@@ -135,8 +135,7 @@ impl Service {
                     None => (self.new_repository(&coming.name)?, true, true),
                 };
                 let folder = self.new_folder(&project, &coming.key, &coming.folder)?;
-                let first = Landing::First { was: None };
-                (arriving(coming, (&project, made), first, folder), new)
+                (arriving(coming, (&project, made), Landing::First, folder), new)
             }
         };
         self.keep(&arriving)?;
@@ -148,10 +147,10 @@ impl Service {
         };
         let started = repository.and_then(|()| {
             let service = Arc::clone(self);
-            let (taking, coming) = (arriving.clone(), coming.clone());
+            let taking = arriving.clone();
             std::thread::Builder::new()
                 .name(format!("move-{}", coming.id))
-                .spawn(move || service.receive(taking, &coming))
+                .spawn(move || service.receive(taking))
                 .map(drop)
                 .map_err(|error| {
                     Failure::new(Code::Internal, format!("Couldn't start receiving: {error}"))
@@ -165,12 +164,20 @@ impl Service {
         Ok(Reception::Receiving)
     }
 
-    /// How receiving the move `id` stands here: failed when this host stopped part way through
-    /// it, or knows no such move.
+    /// How receiving the move `id` stands here, once it's no longer being received, or after
+    /// [`RECEPTION_WAIT`] while it is: failed when this host stopped part way through it, or
+    /// knows no such move.
     pub(crate) fn reception(&self, id: &MoveId) -> Reception {
-        let arrivals = self.moves.arriving.lock();
-        if arrivals.receiving.contains(id) {
-            return Reception::Receiving;
+        let deadline = Instant::now() + RECEPTION_WAIT;
+        let mut arrivals = self.moves.arriving.lock();
+        while arrivals.receiving.contains(id) {
+            if (self.moves.received)
+                .wait_until(&mut arrivals, deadline)
+                .timed_out()
+                && arrivals.receiving.contains(id)
+            {
+                return Reception::Receiving;
+            }
         }
         if let Some(ended) = arrivals.ended.get(id) {
             return ended.clone();
@@ -191,8 +198,8 @@ impl Service {
 
     /// Takes the steps of the move `arriving` here; when one halts it, undoes what it did here
     /// and keeps how it ended for its source to ask.
-    fn receive(&self, mut arriving: Arriving, coming: &Coming) {
-        let halted = self.arrive(&mut arriving, coming).err();
+    fn receive(&self, mut arriving: Arriving) {
+        let halted = self.arrive(&mut arriving).err();
         let mut arrivals = self.moves.arriving.lock();
         if let Some(halt) = halted {
             self.give_up(&arriving);
@@ -202,30 +209,25 @@ impl Service {
                     detail: failure.message,
                 },
             };
-            log::info!("the move {} wasn't received: {ended:?}", arriving.id);
-            arrivals.ended.insert(arriving.id.clone(), ended);
+            log::info!("the move {} wasn't received: {ended:?}", arriving.coming.id);
+            arrivals.ended.insert(arriving.coming.id.clone(), ended);
         }
-        arrivals.receiving.remove(&arriving.id);
+        arrivals.receiving.remove(&arriving.coming.id);
+        self.moves.received.notify_all();
     }
 
     /// Steps 5 to 7 of the move `arriving`, each kept before it's taken: its commits fetched,
     /// its checkout made or its parked copy brought forward, and the ignored files that came
     /// along written.
-    fn arrive(&self, arriving: &mut Arriving, coming: &Coming) -> Result<(), Halt> {
+    fn arrive(&self, arriving: &mut Arriving) -> Result<(), Halt> {
+        let coming = &arriving.coming;
         let repo = Repo::open(&arriving.project)?;
         self.fetch(&repo, coming)?;
         let snapshot = wire::snapshot(&coming.sent);
-        let was = repo.tip(&Ref::Local(coming.branch.clone()))?;
-        arriving.landing = match &arriving.landing {
-            Landing::First { .. } => Landing::First { was },
-            Landing::Parked { parked_on, .. } => Landing::Parked {
-                parked_on: parked_on.clone(),
-                was,
-            },
-        };
+        arriving.was = repo.tip(&Ref::Local(coming.branch.clone()))?;
         arriving.step = Arrive::Checkout;
         self.keep(arriving)?;
-        if let Landing::Parked { parked_on, .. } = &arriving.landing {
+        if let Landing::Parked { parked_on } = &arriving.landing {
             let (copy, branch) = (&coming.worktree.0, &coming.branch);
             let brought = repo.bring_forward(&arriving.folder, copy, parked_on, branch, &snapshot);
             if let Err(error) = brought {
@@ -244,7 +246,7 @@ impl Service {
                 parked: coming.parked.clone(),
             };
             let git_dir = koyo_git::git_dir(&arrival.path)?;
-            record::bring(&git_dir, &record).map_err(|error| kept(&arrival.path, &error))?;
+            record::bring(&git_dir, &record).map_err(|error| unkept(&arrival.path, &error))?;
             if coming.carried {
                 arriving.step = Arrive::Files;
                 self.keep(arriving)?;
@@ -268,14 +270,15 @@ impl Service {
     fn give_up(&self, arriving: &Arriving) {
         match self.undo_arriving(arriving) {
             Ok(()) => {
-                if let Err(error) = self.store.lock().settled_arriving(&arriving.id) {
-                    log::warn!("couldn't let go of the move {}: {error}", arriving.id);
+                let id = &arriving.coming.id;
+                if let Err(error) = self.store.lock().settled_arriving(id) {
+                    log::warn!("couldn't let go of the move {id}: {error}");
                 }
             }
             Err(failure) => {
                 log::warn!(
                     "couldn't undo the move {}: {}",
-                    arriving.id,
+                    arriving.coming.id,
                     failure.message
                 );
             }
@@ -305,6 +308,7 @@ impl Service {
             }) => Ok(Place::Refused(Reason::Moving)),
             Some(Copy {
                 repo,
+                checkouts,
                 folder,
                 record:
                     Record {
@@ -317,7 +321,6 @@ impl Service {
                     Err(MoveError::Refused(_)) => false,
                     Err(MoveError::Failed(error)) => return Err(wire::git(error)),
                 };
-                let checkouts = repo.worktrees().map_err(wire::git)?;
                 Ok(if !holds {
                     Place::Refused(Reason::ParkedChanged)
                 } else if parked_on != branch && open(&checkouts, branch) {
@@ -353,7 +356,7 @@ impl Service {
 
     /// Whether a move of `worktree` to here isn't settled yet.
     pub(super) fn unsettled_here(&self, worktree: &WorktreeId) -> bool {
-        (self.store.lock().arriving().iter()).any(|arriving| arriving.worktree == *worktree)
+        (self.store.lock().arriving().iter()).any(|arriving| arriving.coming.worktree == *worktree)
     }
 
     /// Where the checkout of a worktree arriving for the first time in `project`, known by
@@ -361,9 +364,7 @@ impl Service {
     /// folder `folder` on the source, as `worktrees.create` names them, in a folder no other
     /// move to here is making its checkout in.
     fn new_folder(&self, project: &Path, key: &Key, folder: &str) -> Result<PathBuf, Failure> {
-        let root = self.store.lock().worktrees_dir().map(Path::to_owned);
-        let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
-        let parent = root.join(wire::name(project, key));
+        let parent = self.worktrees_parent(project, key);
         let parent = real_folder(&parent).map_err(|error| made(&parent, &error))?;
         let slug = koyo_git::slugify(folder);
         let promised: Vec<PathBuf> = (self.store.lock().arriving().iter())
@@ -394,15 +395,11 @@ fn arriving(
     folder: PathBuf,
 ) -> Arriving {
     Arriving {
-        id: coming.id.clone(),
-        worktree: coming.worktree.clone(),
+        coming: coming.clone(),
         project: project.to_owned(),
         made,
         folder,
-        branch: coming.branch.clone(),
-        sent: coming.sent.clone(),
-        moves: coming.moves,
-        parked: coming.parked.clone(),
+        was: None,
         landing,
         step: Arrive::Fetch,
     }
@@ -422,10 +419,11 @@ pub(super) fn copy_in(
         for checkout in checkouts {
             let git_dir = koyo_git::git_dir(&checkout.path).map_err(wire::git)?;
             let record =
-                record::existing(&git_dir).map_err(|error| kept(&checkout.path, &error))?;
+                record::existing(&git_dir).map_err(|error| unkept(&checkout.path, &error))?;
             if let Some(record) = record.filter(|record| record.id == *worktree) {
                 return Ok(Some(Copy {
                     repo: repo.clone(),
+                    checkouts: checkouts.clone(),
                     folder: checkout.path.clone(),
                     record,
                 }));
@@ -433,8 +431,4 @@ pub(super) fn copy_in(
         }
     }
     Ok(None)
-}
-
-fn kept(path: &Path, error: &io::Error) -> Failure {
-    crate::service::unkept(path, error)
 }

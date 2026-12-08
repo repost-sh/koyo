@@ -7,7 +7,7 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::os::unix::fs::MetadataExt as _;
 
 use serde_json::{Map, Value, json};
 
@@ -79,10 +79,7 @@ fn snapshot(switcher: &Switcher) -> AccountsSnapshot {
 }
 
 fn written(writes: &[Write]) -> Vec<String> {
-    writes
-        .iter()
-        .map(|write| format!("{}/{}", write.kind, write.name))
-        .collect()
+    writes.iter().map(|write| write.key.to_string()).collect()
 }
 
 #[test]
@@ -130,41 +127,42 @@ fn a_token_is_what_setup_token_prints_and_is_never_shown() {
         PoolAccount::decode(&account.encode()),
         Some(account.clone())
     );
-    let file = InUseFile::of(&account.key, Some(&account));
-    assert_eq!(file.token.as_deref(), Some("sk-ant-oat01-AbC_d-9"));
-    assert!(!format!("{file:?}").contains("sk-ant"));
+    let write = Write::of(koyo_gateway_wire::kinds::ACCOUNT, "ana", Some(account.encode()));
+    assert!(!format!("{write:?}").contains("sk-ant"));
 }
 
 #[test]
 fn a_process_gets_the_token_unless_the_machines_login_is_the_account_in_use() {
     let sandbox = Sandbox::new();
     let vars = sandbox.env().vars;
-    let in_use = InUseFile {
+    let ana = PoolAccount {
         key: key("ana@example.com"),
         account_uuid: "uuid-ana".to_owned(),
-        token: Some("sk-ant-oat01-ana".to_owned()),
+        organization_name: "Acme".to_owned(),
+        token: Some(HostToken::new("sk-ant-oat01-ana", 1.).unwrap()),
+    };
+    let mut pool = PoolView {
+        accounts: BTreeMap::from([(ana.key.name(), ana.clone())]),
+        usage: BTreeMap::new(),
+        in_use: Some(ana.key.clone()),
     };
     assert_eq!(machine_login(&sandbox.home(), &vars), None);
-    assert_eq!(
-        token_for_start(Some(&in_use), None),
-        Some("sk-ant-oat01-ana")
-    );
+    assert_eq!(token_for_start(&pool, None), Some("sk-ant-oat01-ana"));
     sign_in(&sandbox, "bob@example.com");
     let bob = machine_login(&sandbox.home(), &vars);
     assert_eq!(bob, Some(key("bob@example.com")));
     assert_eq!(
-        token_for_start(Some(&in_use), bob.as_ref()),
+        token_for_start(&pool, bob.as_ref()),
         Some("sk-ant-oat01-ana")
     );
     sign_in(&sandbox, "ana@example.com");
-    let ana = machine_login(&sandbox.home(), &vars);
-    assert_eq!(token_for_start(Some(&in_use), ana.as_ref()), None);
-    let tokenless = InUseFile {
-        token: None,
-        ..in_use
-    };
-    assert_eq!(token_for_start(Some(&tokenless), bob.as_ref()), None);
-    assert_eq!(token_for_start(None, bob.as_ref()), None);
+    let login = machine_login(&sandbox.home(), &vars);
+    assert_eq!(token_for_start(&pool, login.as_ref()), None);
+    let tokenless = PoolAccount { token: None, ..ana };
+    pool.accounts.insert(tokenless.key.name(), tokenless);
+    assert_eq!(token_for_start(&pool, bob.as_ref()), None);
+    pool.in_use = None;
+    assert_eq!(token_for_start(&pool, bob.as_ref()), None);
 }
 
 #[test]
@@ -183,18 +181,6 @@ fn the_machines_login_is_read_where_claude_config_dir_puts_it() {
         (login.email.as_str(), login.organization_uuid.as_str()),
         ("cy@example.com", "")
     );
-}
-
-#[test]
-fn the_in_use_file_reads_back_and_none_there_is_none() {
-    let sandbox = Sandbox::new();
-    let path = sandbox.root().join(IN_USE_FILE);
-    assert_eq!(read_in_use(&path), None);
-    let file = InUseFile::of(&key("ana@example.com"), None);
-    std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
-    assert_eq!(read_in_use(&path), Some(file));
-    std::fs::write(&path, "not json").unwrap();
-    assert_eq!(read_in_use(&path), None);
 }
 
 #[test]
@@ -258,8 +244,16 @@ fn a_reading_is_recorded_when_later_than_the_pools_and_one_taken_in_isnt_recorde
         records_of(&shown, &pool).is_empty(),
         "a reading taken in isn't recorded back"
     );
+    let path = crate::usage_store::UsageStore::new(&sandbox.env()).path;
+    let stored = || std::fs::metadata(&path).unwrap().ino();
+    let before = stored();
     let older = BTreeMap::from([(ana, measured(10., now - 600.))]);
     assert!(switcher.adopt_pool_readings(&older).unwrap().is_empty());
+    assert!(
+        switcher.adopt_pool_readings(&pool.usage).unwrap().is_empty(),
+        "the same reading again"
+    );
+    assert_eq!(stored(), before, "nothing taken in, so nothing written");
     let limits = LiveLimits {
         five_hour: None,
         seven_day: Some(LiveWindow {
@@ -268,7 +262,7 @@ fn a_reading_is_recorded_when_later_than_the_pools_and_one_taken_in_isnt_recorde
         }),
         seven_day_overage_included: None,
     };
-    switcher.adopt_live_limits(limits, None).unwrap().unwrap();
+    switcher.adopt_live_limits(limits).unwrap().unwrap();
     let writes = records_of(&snapshot(&switcher), &pool);
     assert_eq!(written(&writes), ["usage/ana@example.com/org-acme"]);
     let recorded = PoolUsage::decode(writes[0].value.as_deref().unwrap()).unwrap();
@@ -325,22 +319,19 @@ fn a_choice_is_followed_where_this_device_keeps_the_login() {
 #[test]
 fn auto_switch_watches_the_pools_choice() {
     let (_sandbox, switcher) = two_kept();
-    let switcher = Arc::new(switcher);
-    let choice = Arc::new(Choice::default());
-    let host = ChoiceHost::new(switcher, choice.clone());
-    let roster = crate::autoswitch::EngineHost::roster(&host).unwrap();
+    let roster = switcher.roster().unwrap();
+    assert_eq!(roster.in_use.as_deref(), Some("1"), "no pool: the Mac's login");
+    switcher.set_choice(Some(key("bob@example.com")));
+    let roster = switcher.roster().unwrap();
+    assert_eq!(roster.in_use.as_deref(), Some("2"));
+    assert_eq!(roster.current.as_deref(), Some("1"), "the Mac's login stays");
+    let shown = snapshot(&switcher);
+    let in_use: Vec<bool> = shown.accounts.iter().map(|account| account.in_use).collect();
+    assert_eq!(in_use, [false, true]);
+    switcher.set_choice(Some(key("cy@example.com")));
+    let roster = switcher.roster().unwrap();
     assert_eq!(
-        roster.current.as_deref(),
-        Some("1"),
-        "no pool: the Mac's login"
-    );
-    choice.set(Some(key("bob@example.com")));
-    let roster = crate::autoswitch::EngineHost::roster(&host).unwrap();
-    assert_eq!(roster.current.as_deref(), Some("2"));
-    choice.set(Some(key("cy@example.com")));
-    let roster = crate::autoswitch::EngineHost::roster(&host).unwrap();
-    assert_eq!(
-        roster.current, None,
+        roster.in_use, None,
         "an account another device keeps is its to watch"
     );
 }

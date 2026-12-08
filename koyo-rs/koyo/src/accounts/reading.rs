@@ -101,6 +101,7 @@ pub fn row(account: &AccountSnapshot, now: f64) -> Row {
             .and_then(|plan| plan.label.clone())
             .map(Into::into),
         active: account.is_active,
+        in_use: account.in_use,
         disabled: slot.disabled,
         switchable: slot.has_backup,
         bars: Vec::new(),
@@ -129,6 +130,7 @@ pub fn pooled_row(
         organisation: organisation(&account.organization_name, email),
         plan: None,
         active: false,
+        in_use,
         disabled: false,
         switchable: true,
         bars: usage.map_or_else(Vec::new, |usage| {
@@ -138,7 +140,6 @@ pub fn pooled_row(
         problem: None,
         key: Some(account.key.clone()),
         pool: Some(Pooled {
-            in_use,
             token: account.token.as_ref().map(HostToken::given_at),
             kept: false,
         }),

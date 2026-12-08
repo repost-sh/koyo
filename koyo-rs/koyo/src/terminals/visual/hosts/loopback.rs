@@ -58,7 +58,9 @@ pub(crate) fn emptied(dir: &Path) -> Result<PathBuf> {
 }
 
 /// Starts `folder`'s gateway on loopback, on its port, as its settings say, on a home of its
-/// own in its data folder, where the harnesses' files it keeps are: none of the person's.
+/// own in its data folder, where the harnesses' files it keeps are: none of the person's. Its
+/// login shell is `sh` there, whose `PATH` holds none of the machine's harnesses
+/// ([`login_home`]).
 pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
     let daemon = Daemon::gateway(&folder.data).map_err(|error| error.to_string())?;
     let root = folder.gateway.root();
@@ -66,7 +68,7 @@ pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
     let settings = format!("{{\"port\": {}}}", folder.port);
     std::fs::write(folder.gateway.settings(), settings).map_err(|error| error.to_string())?;
     let home = folder.data.join("home");
-    std::fs::create_dir_all(&home).map_err(|error| error.to_string())?;
+    login_home(&home).map_err(|error| format!("{}'s home: {error}", folder.name))?;
     let mut command = daemon.command().command();
     command
         .env("HOME", &home)
@@ -77,6 +79,25 @@ pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
     command.args(["--network", "loopback", "--name", &folder.name]);
     koyo_daemon::start(&folder.gateway.daemon(), command)
         .map_err(|error| format!("{}'s gateway didn't start: {error}", folder.name))
+}
+
+/// Makes `home` one whose login shell finds nothing of the machine's, as each gateway test's
+/// home is (`koyo-gateway/tests/gateway`): `sh`'s login profile there sets the `PATH` to the
+/// home's own `bin`, then `tools`, which holds `env` alone, which the login shell prints its
+/// environment with. A gateway looks for the harnesses on that `PATH` (`docs/hosts.md` 5.2), so
+/// it finds none of the person's, and runs none to ask its version.
+fn login_home(home: &Path) -> std::io::Result<()> {
+    for dir in ["bin", "tools"] {
+        std::fs::create_dir_all(home.join(dir))?;
+    }
+    let env = home.join("tools/env");
+    if std::fs::symlink_metadata(&env).is_err() {
+        std::os::unix::fs::symlink("/usr/bin/env", &env)?;
+    }
+    std::fs::write(
+        home.join(".profile"),
+        "PATH=\"$HOME/bin:$HOME/tools\"\nexport PATH\n",
+    )
 }
 
 /// Stops `folder`'s gateway, and returns once nothing listens on its socket.
@@ -139,7 +160,7 @@ pub(crate) fn stop_daemons(data: &Path, said: &mut Vec<String>) {
     }
     stop_workspace(data, said);
     let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
-    let dir = koyo_agent::client::host_dir(data);
+    let dir = koyo_daemon::agent_host::dir(data);
     if let Err(error) = koyo_agent::client::stop_host(&dir, &hello) {
         said.push(format!("couldn't stop the agent host of {}: {error}", data.display()));
     }

@@ -23,6 +23,7 @@ fn row(number: &str, email: &str) -> Row {
         organisation: None,
         plan: Some("Max 20x".into()),
         active: number == "1",
+        in_use: number == "1",
         disabled: false,
         switchable: true,
         bars: Vec::new(),

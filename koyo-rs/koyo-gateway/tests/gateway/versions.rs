@@ -1,19 +1,21 @@
-//! The harnesses' versions across gateways (`docs/hosts.md` 5.2), each gateway told
-//! `--harnesses`, on a home of its own whose login `PATH` is its `bin` (`login_home`), where
-//! stand-ins for the installers' programs are: a `curl` that prints the home's `install.sh`, a
-//! stand-in for Claude Code's that puts a `claude` of the version it's given in place, and a
-//! `bash` that runs it, failing as often as the home's `fails` says first. A device with no Claude
-//! Code gets the pool's version installed; one behind is brought up, and the one ahead isn't
-//! brought down; a harness updated in place is recorded at once and brings the other device up;
-//! an installer that fails is said and tried again; and a harness whose installer takes no
-//! version, or needs a program the device lacks, is recorded with why while the others go on.
+//! The harnesses' versions across gateways (`docs/hosts.md` 5.2), each gateway on a home of its own
+//! whose login `PATH` is its `bin` (`login_home`), where stand-ins for the installers' programs
+//! are: a `curl` that prints the home's `install.sh`, a stand-in for Claude Code's that puts a
+//! `claude` of the version it's given in place, and a `bash` that runs it, failing as often as the
+//! home's `fails` says first. A device with no Claude Code gets the pool's version installed; one
+//! behind is brought up, and the one ahead isn't brought down; a harness updated in place is
+//! recorded at once and brings the other device up; an installer that fails is said and tried
+//! again; a harness whose installer takes no version, or needs a program the device lacks, is
+//! recorded with why while the others go on; and every harness behind says it's installing while
+//! they install one after another.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use koyo_daemon::harnesses::record::{self, Bringing, Had, Installed};
-use koyo_gateway_control::{Kind, Value};
+use koyo_daemon::harnesses::record::{Bringing, Had, Installed};
+use koyo_gateway_control::Value;
+use koyo_gateway_control::kinds::HARNESS;
 
 use super::{Host, wait_until};
 
@@ -44,6 +46,19 @@ if [ -s "$HOME/fails" ]; then
 fi
 exec /bin/sh "$@""#;
 
+/// A stand-in for `bash -s <arguments>` that holds every install until the home's `go` is there.
+const HELD_BASH: &str = r#"echo "$*" >> "$HOME/bash.log"
+while [ ! -e "$HOME/go" ]; do /bin/sleep 0.05; done
+exec /bin/sh "$@""#;
+
+/// A stand-in for `npm install -g <package>@<version>`: says what it was asked, then puts a
+/// `gemini` printing that version on the login `PATH`, as Gemini CLI's package does.
+const NPM: &str = r#"echo "$*" >> "$HOME/npm.log"
+version="${3##*@}"
+printf '#!/bin/sh\necho "%s"\n' "$version" > "$HOME/bin/gemini.$$"
+/bin/chmod 755 "$HOME/bin/gemini.$$"
+/bin/mv "$HOME/bin/gemini.$$" "$HOME/bin/gemini""#;
+
 /// A device: a gateway keeping the harnesses of a home of its own, with stand-ins for `curl` and
 /// `bash` on its login `PATH`.
 struct Device {
@@ -62,9 +77,7 @@ impl Device {
     }
 
     fn launch(&self) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_koyo-gateway"));
-        command.arg("--harnesses");
-        self.host.launch_with(command, 0);
+        self.host.launch(0);
     }
 
     /// Puts a `claude` of `version` where Claude Code's installer does.
@@ -75,9 +88,8 @@ impl Device {
 
     /// What its gateway holds of `harness` as `of` has it.
     fn had(&self, of: &Device, harness: &str) -> Option<Had> {
-        let kind: Kind = record::KIND.parse().unwrap();
         let name = format!("{}/{harness}", of.host.device());
-        let records = self.host.client().records(kind).unwrap();
+        let records = self.host.client().records(HARNESS).unwrap();
         let held = records.into_iter().find(|held| held.key().name.as_str() == name)?;
         match held.value() {
             Value::Bytes(bytes) => Had::of(bytes.as_slice()),
@@ -240,4 +252,28 @@ fn a_harness_that_cant_be_installed_is_said_with_why_and_the_others_go_on() {
     assert_eq!(beta.had(&beta, "gemini").unwrap().installed, None);
     assert_eq!(beta.asked("curl"), ["-fsSL https://claude.ai/install.sh"]);
     assert!(alpha.has("gemini", "0.20.0") && alpha.has("antigravity", "1.2.0"));
+}
+
+#[test]
+fn every_harness_behind_says_it_is_installing_while_they_install_one_after_another() {
+    let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
+    alpha.claude("2.1.0");
+    program(&alpha.home.join("bin/gemini"), "echo 0.20.0");
+    program(&beta.home.join("bin/bash"), HELD_BASH);
+    program(&beta.home.join("bin/npm"), NPM);
+    alpha.launch();
+    beta.launch();
+    paired(&alpha, &beta);
+
+    let installing = |to: &str| Some(Bringing::Installing { to: to.to_owned() });
+    wait_until("beta says it installs both, Gemini CLI waiting its turn", || {
+        let bringing = |harness| beta.had(&beta, harness).and_then(|had| had.bringing);
+        bringing("claude") == installing("2.1.0") && bringing("gemini") == installing("0.20.0")
+    });
+    assert!(beta.asked("npm").is_empty(), "one install at a time");
+    fs::write(beta.home.join("go"), "").unwrap();
+    wait_until("beta has both", || {
+        beta.has("claude", "2.1.0") && beta.has("gemini", "0.20.0")
+    });
+    assert_eq!(beta.asked("npm"), ["install -g @google/gemini-cli@0.20.0"]);
 }

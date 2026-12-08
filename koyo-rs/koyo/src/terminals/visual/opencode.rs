@@ -29,13 +29,16 @@ use std::time::Duration;
 use gpui_kit::{AnyWindowHandle, Entity, Focusable as _};
 use koyo_agent::protocol::cli::{CliChatState, CliChatSummary};
 use koyo_term::TerminalView;
+use koyo_daemon::harnesses;
 
 use super::drive::type_line;
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
 use crate::model::CliChatPane;
-use crate::providers::{self, KnownProvider};
 use crate::settings::{self, Harness, Settings};
 use crate::visual::{Drawn, Result, checkout, stop_host};
+
+/// The word the agent host knows the `opencode` harness by.
+const OPENCODE: &str = harnesses::Harness::Opencode.word();
 
 /// Where the pictures go, relative to the checkout.
 const OUT: &str = ".artifacts/qa/opencode";
@@ -77,7 +80,7 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     drawn.cx.update(|cx| {
         let given = std::env::var("KOYO_CHECK_OPENCODE_CONFIG").ok();
         settings::update(cx, |settings| {
-            let environment = &mut settings.chat_cli_mut(KnownProvider::Opencode).cli.environment;
+            let environment = &mut settings.chat_cli_mut(harnesses::Harness::Opencode).cli.environment;
             environment.extend(own_folders.clone());
             if let Some(given) = given {
                 environment.insert("OPENCODE_CONFIG_CONTENT".to_owned(), given);
@@ -136,7 +139,7 @@ fn chat(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 /// it: the window it's in.
 fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<AnyWindowHandle> {
     let shell = drawn.shell.clone();
-    let known = drawn.cx.read(|cx| shell.read(cx).provider_status(providers::OPENCODE, cx).is_some());
+    let known = drawn.cx.read(|cx| shell.read(cx).provider_status(OPENCODE, cx).is_some());
     said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
     drawn.cx.run_until_parked();
@@ -144,16 +147,16 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     drawn.press(launcher, "tab")?;
     drawn.until(HOST, |drawn| {
         let runs = |cx: &gpui_kit::App| {
-            let status = shell.read(cx).provider_status(providers::OPENCODE, cx);
+            let status = shell.read(cx).provider_status(OPENCODE, cx);
             status.is_some_and(|status| status.cli.is_some())
         };
         Ok(drawn.cx.read(runs))
     }).map_err(|error| format!("waiting for the host to say OpenCode runs chats: {error}"))?;
     let on_opencode = |settings: &Settings| {
-        settings.default_chat_provider == providers::OPENCODE
+        settings.default_chat_provider == OPENCODE
             && settings.new_chats_run_in() == Harness::Cli
     };
-    for _ in 0..KnownProvider::ALL.len() * 2 {
+    for _ in 0..harnesses::Harness::ALL.len() * 2 {
         if drawn.cx.read(|cx| on_opencode(settings::get(cx))) {
             break;
         }

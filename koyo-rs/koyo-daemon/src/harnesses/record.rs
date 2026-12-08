@@ -1,17 +1,17 @@
 //! What a device of the pool records of each harness (`docs/hosts.md` 5.2): a record of kind
-//! [`KIND`], named `<device>/<harness>` ([`name`]), whose value is a JSON object ([`Had`]): the
-//! harness as the device has it, with its version, and bringing it to the pool's version, under
-//! way or stopped and why. The pool's version of a harness is the newest any device has; the
-//! device's gateway writes its own records, and every window reads them all.
+//! `harness` (`koyo_gateway_wire::kinds::HARNESS`), named `<device>/<harness>` ([`name`]), whose
+//! value is a JSON object ([`Had`]): the harness as the device has it, with its version, and
+//! bringing it to the pool's version, under way or stopped and why, for every harness it has
+//! [`behind`] the pool's. The pool's version of
+//! a harness is the newest any device has ([`pool_version`]); the device's gateway writes its own
+//! records, and every window reads them all.
 
+use std::cmp::Ordering;
 use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use super::Harness;
-
-/// The kind of the harnesses' records.
-pub const KIND: &str = "harness";
+use super::{Harness, compare, newest};
 
 /// The name of `device`'s record of `harness`.
 pub fn name(device: &impl Display, harness: Harness) -> String {
@@ -22,6 +22,30 @@ pub fn name(device: &impl Display, harness: Harness) -> String {
 pub fn named(name: &str) -> Option<(&str, Harness)> {
     let (device, word) = name.split_once('/')?;
     Some((device, word.parse().ok()?))
+}
+
+/// The pool's version of `harness`: the newest of those `records`, each by its name, say their
+/// devices have; `None` where none has it at a version of numbers.
+pub fn pool_version<'a>(
+    records: impl IntoIterator<Item = (&'a str, &'a Had)>,
+    harness: Harness,
+) -> Option<&'a str> {
+    newest(
+        (records.into_iter())
+            .filter(|(name, _)| named(name).is_some_and(|(_, of)| of == harness))
+            .filter_map(|(_, had)| had.version()),
+    )
+}
+
+/// Whether a harness as a device has it, `installed`, is behind the pool's version `to`: missing,
+/// or of an older version. One whose version can't be read, or isn't one of numbers, is never
+/// taken for behind.
+pub fn behind(installed: Option<&Installed>, to: &str) -> bool {
+    match installed {
+        None => true,
+        Some(installed) => (installed.version.as_deref())
+            .is_some_and(|version| compare(version, to) == Some(Ordering::Less)),
+    }
 }
 
 /// What a device says of a harness.

@@ -1,11 +1,12 @@
 use std::fs;
 
-use koyo_workspace_control::{Arriving, Asked, Reason};
+use koyo_workspace_control::{Arriving, Reason};
 
 use crate::fix::Fix;
 use crate::terminals::StandIn;
 use crate::{
-    Host, failed, go, held_filter, joined, moved, origin, pair, settled, until_kept, when_read,
+    Host, arrives, failed, go, held_filter, joined, moved, origin, pair, settled, until_kept,
+    when_read,
 };
 
 #[test]
@@ -135,21 +136,13 @@ fn a_destination_stopped_while_it_brings_its_parked_copy_forward_puts_it_back_wh
     a.stop_workspace();
     go(pipe);
     a.start_workspace();
-    let unmovable = failed(&back, &there.id);
-    assert!(
-        matches!(unmovable.reason, Reason::Failed { .. }),
-        "{unmovable:?}"
-    );
+    let reason = failed(&back, &there.id);
+    assert!(matches!(reason, Reason::Failed { .. }), "{reason:?}");
     assert!(settled(&a) && settled(&b));
     assert_eq!(a.status(&fix.path), parked);
     let readme = fs::read_to_string(fix.path.join("README.md")).unwrap();
     assert_eq!(readme, "changed\n");
     assert!(!fix.path.join("zz-held.txt").exists());
-    let asked = b.client.ask_move(&app_b, &there.id, a.device()).unwrap();
-    let to_its_copy = Asked::Movable {
-        chats: Vec::new(),
-        terminals: Vec::new(),
-        arrival: Arriving::Parked,
-    };
-    assert_eq!(asked, to_its_copy);
+    let asked = b.client.ask_move(&app_b, &there.id).unwrap();
+    assert_eq!(asked, arrives(&a, Arriving::Parked), "to its copy");
 }

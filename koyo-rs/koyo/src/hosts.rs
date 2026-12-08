@@ -26,7 +26,7 @@ mod retry;
 #[cfg(test)]
 mod tests;
 
-pub use retry::{Backoff, Retry};
+pub use retry::{REACHING, Retry};
 use retry::Wake;
 
 /// What this machine is called among the hosts while the gateway doesn't say: remote access is

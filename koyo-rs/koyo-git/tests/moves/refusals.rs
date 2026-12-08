@@ -16,7 +16,7 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
     git_stopping(app, &["merge", "other"]);
     let buildbox = merging.buildbox();
     let refusal = refused(&[&merging.mini, &buildbox], || {
-        merging.mini.snapshot(app, "m1")
+        merging.mini.snapshot(app, "m1", &[])
     });
     assert_eq!(refusal, Refusal::UnderWay(Operation::Merge));
     let read_only = refused(&[&merging.mini], || {
@@ -32,7 +32,7 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
     git(app, &["commit", "--quiet", "-m", "lib"]);
     let buildbox = with_submodule.buildbox();
     let refusal = refused(&[&with_submodule.mini, &buildbox], || {
-        with_submodule.mini.snapshot(app, "m1")
+        with_submodule.mini.snapshot(app, "m1", &[])
     });
     assert_eq!(refusal, Refusal::Submodules);
 
@@ -46,7 +46,7 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
     commit_file(app, "asset.bin", "large\n");
     let buildbox = with_lfs.buildbox();
     let refusal = refused(&[&with_lfs.mini, &buildbox], || {
-        with_lfs.mini.snapshot(app, "m1")
+        with_lfs.mini.snapshot(app, "m1", &[])
     });
     assert_eq!(refusal, Refusal::LfsFiles);
 
@@ -59,7 +59,7 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
         let worktree = &with_repository.worktree;
         let read_only = with_repository.mini.refusal(worktree).unwrap();
         assert_eq!(read_only, Some(Refusal::Submodules));
-        with_repository.mini.snapshot(worktree, "m1")
+        with_repository.mini.snapshot(worktree, "m1", &[])
     });
     assert_eq!(refusal, Refusal::Submodules, "a repository not yet staged");
 }
@@ -68,7 +68,7 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
 fn a_branch_ahead_or_open_at_the_destination_is_refused_and_changes_nothing() {
     let hosts = Hosts::new();
     let buildbox = hosts.buildbox();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1", &[]).unwrap();
     hosts.send(&hosts.mini, &buildbox, "m1");
     let there = buildbox.path();
     let tip_tree = format!("{}^{{tree}}", snapshot.tip);
@@ -109,7 +109,7 @@ fn a_branch_ahead_or_open_at_the_destination_is_refused_and_changes_nothing() {
 fn undoing_an_arrival_takes_its_worktree_away_and_puts_its_branch_back() {
     let hosts = Hosts::new();
     let buildbox = hosts.buildbox();
-    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1", &[]).unwrap();
     hosts.send(&hosts.mini, &buildbox, "m1");
     let there = buildbox.path();
     let behind = commit(there, &format!("{}^", snapshot.tip));

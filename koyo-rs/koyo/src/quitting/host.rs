@@ -2,7 +2,8 @@
 //! it, which stopping it ends: this machine's alone, as another machine's is its Koyo's.
 
 use gpui_kit::App;
-use koyo_agent::client::{ClientError, host_dir, request_if_running, stop_host};
+use koyo_agent::client::{ClientError, request_if_running, stop_host};
+use koyo_daemon::agent_host;
 use koyo_agent::own::OwnHost;
 use koyo_agent::protocol::methods::{ClientKind, Empty, HelloParams, ThreadsWatch};
 use koyo_daemon::DaemonDir;
@@ -27,7 +28,7 @@ impl AgentHost {
             return Some(AgentHost::Own(own));
         }
         let data = settings::data_dir().filter(|_| !cfg!(test))?;
-        Some(AgentHost::Folder(host_dir(&data)))
+        Some(AgentHost::Folder(agent_host::dir(&data)))
     }
 
     /// Where it listens.

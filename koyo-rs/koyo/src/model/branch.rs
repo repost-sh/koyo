@@ -79,7 +79,7 @@ impl BranchUnit {
 
     /// Whether it's under way to another host: past waiting for its chats, not yet there.
     pub fn is_under_way(&self) -> bool {
-        (self.moving.as_ref()).is_some_and(|moving| moving.state == MoveState::Moving)
+        self.moving.as_ref().is_some_and(Moving::under_way)
     }
 
     /// Whether a move of it waits for its chats or is under way: its terminals' tabs stay as

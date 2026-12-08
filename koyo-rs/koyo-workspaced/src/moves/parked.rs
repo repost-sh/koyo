@@ -5,14 +5,15 @@
 //! copy of that id, as removing a worktree does. The removal is kept in the store until each of
 //! them was told, or left the pool, and while one is owed the service follows the gateway's
 //! members, telling a host offline when the worktree went as it's back, and tells them again
-//! after a while, the wait doubling up to [`AGAIN_AT_MOST`], so a host whose service refused or
-//! failed is told again whether or not the pool changes.
+//! after each wait [`AGAIN`] says, so a host whose service refused or failed is told again
+//! whether or not the pool changes.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use koyo_gateway_control::{self as gateway, DeviceId, GatewayDir};
+use koyo_daemon::backoff::Backoff;
+use koyo_gateway_control::{self as gateway, DeviceId};
 use koyo_workspace_control::{Code, Copies, Failure, Key, WorktreeId};
 
 use super::arrive::{Copy, copy_in};
@@ -22,9 +23,9 @@ use crate::service::Service;
 use crate::store::Removal;
 use crate::wire;
 
-/// The longest the service waits before reaching the gateway, or telling the removals owed,
-/// again.
-const AGAIN_AT_MOST: Duration = Duration::from_secs(60);
+/// The waits before the service reaches the gateway, or tells the removals owed, again: a
+/// second, doubled each time up to a minute.
+const AGAIN: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(60));
 
 impl Service {
     /// Of a worktree removed on another host: removes this host's parked copy of it, whatever
@@ -79,7 +80,7 @@ impl Service {
         if holding.is_empty() {
             return Ok(copies);
         }
-        let members = pool(&self.gateway)?;
+        let members = reach::pool(&self.gateway)?;
         for (host, online) in reach::other_hosts(&members) {
             match (holding.contains(&host), online) {
                 (true, true) => copies.parked.push(host),
@@ -116,7 +117,7 @@ impl Service {
         let telling =
             std::thread::Builder::new()
                 .name("removals".into())
-                .spawn(move || match pool(&service.gateway) {
+                .spawn(move || match reach::pool(&service.gateway) {
                     Ok(members) => service.tell_removals(&members),
                     Err(failure) => log::info!("{}", failure.message),
                 });
@@ -158,16 +159,15 @@ impl Service {
     }
 
     /// Tells the removals owed as each snapshot of the pool comes, the gateway reached again
-    /// after a wait twice as long as the one before, up to [`AGAIN_AT_MOST`], whenever the
-    /// connection to it ends; until none is owed.
+    /// after each wait [`AGAIN`] says whenever the connection to it ends; until none is owed.
     fn following_pool(self: &Arc<Self>) {
-        let mut wait = Duration::from_secs(1);
+        let mut backoff = AGAIN;
         loop {
             let watched = gateway::Client::connect(&self.gateway).and_then(gateway::Client::watch);
             match watched {
                 Ok(snapshots) => {
                     for snapshot in snapshots.map_while(Result::ok) {
-                        wait = Duration::from_secs(1);
+                        backoff.reset();
                         self.tell_removals(&snapshot.members);
                         if self.none_owed(&self.moves.following) {
                             return;
@@ -179,26 +179,24 @@ impl Service {
             if self.none_owed(&self.moves.following) {
                 return;
             }
-            let _ = crossbeam_channel::after(wait).recv();
-            wait = (wait * 2).min(AGAIN_AT_MOST);
+            let _ = crossbeam_channel::after(backoff.next_wait()).recv();
         }
     }
 
-    /// Tells the removals owed again after a wait twice as long as the one before, up to
-    /// [`AGAIN_AT_MOST`], until none is owed: a host whose service refused or failed, its
-    /// gateway up all along, is told again without the pool changing.
+    /// Tells the removals owed again after each wait [`AGAIN`] says, until none is owed: a host
+    /// whose service refused or failed, its gateway up all along, is told again without the pool
+    /// changing.
     fn telling_again(self: &Arc<Self>) {
-        let mut wait = Duration::from_secs(1);
+        let mut backoff = AGAIN;
         loop {
-            let _ = crossbeam_channel::after(wait).recv();
-            match pool(&self.gateway) {
+            let _ = crossbeam_channel::after(backoff.next_wait()).recv();
+            match reach::pool(&self.gateway) {
                 Ok(members) => self.tell_removals(&members),
                 Err(failure) => log::info!("{}", failure.message),
             }
             if self.none_owed(&self.moves.retrying) {
                 return;
             }
-            wait = (wait * 2).min(AGAIN_AT_MOST);
         }
     }
 
@@ -274,11 +272,4 @@ fn parked_copy(
             }
         )
     }))
-}
-
-/// The pool's members, as the gateway in `dir` lists them.
-fn pool(dir: &GatewayDir) -> Result<Vec<gateway::Member>, Failure> {
-    let members = gateway::Client::connect(dir).and_then(|mut gateway| gateway.pool());
-    members
-        .map_err(|error| Failure::new(Code::Internal, format!("Couldn't read the pool: {error}")))
 }

@@ -1,26 +1,26 @@
 //! Moving a worktree as the window offers it (`docs/hosts.md` 4.6, 6.1, 6.2): the hosts **Move
-//! to** lists and why one can't take it, what the sheet says and what **Move** starts, what the
-//! row says while the worktree moves, and what its buttons ask of the hosts.
+//! to** lists and why one can't take it, what the sheet says and what **Move** starts, and what
+//! a row's buttons ask of the hosts.
 
 use std::path::PathBuf;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::protocol::moves::Chat;
 use koyo_gateway_control::{Behind, DeviceId, Service};
 use koyo_term_control::Status;
+use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
-    Arriving, Asked, Code, Facts, Failure, Head, Listing, MoveId, MoveState, Moving, OfferedFile,
-    Reason, Request, Started, Terminal, Unmovable, WorktreeId,
+    Arriving, Asked, Code, Destination, Facts, Failure, Going, Head, Listing, MoveId, MoveState,
+    Moving, OfferedFile, Reason, Request, Started, Terminal, WorktreeId,
 };
 use serde_json::Value;
 
 use super::menu::destinations;
-use super::row::{Offer, Said, said};
 use super::sheet::MoveSheet;
-use super::words::{HostName, Names, sheet_lines};
+use super::words::sheet_lines;
 use super::{CancelMove, DiscardItsChanges};
 use crate::hosts::{self, Heard, Member};
-use crate::model::BranchUnit;
 use crate::modal;
 use crate::place::HostId;
 use crate::shell::Shell;
@@ -99,29 +99,39 @@ fn move_to_lists_the_other_hosts_this_mac_first_and_dims_those_that_cant_take_it
     assert_eq!(from_here, [attic, BUILDBOX, mini, studio].map(HostId::Member), "but this Mac");
 }
 
-/// A move of fix-login from `from` to `to`, the latter known in the pool by `to_key`, as the
+/// A move of fix-login from `from` to `to`, the latter known in the pool by `to_device`, as the
 /// window names it.
-fn named(from: HostName, (to, to_key): (HostName, DeviceId)) -> Names {
-    Names {
+fn named(from: Named, (to, to_device): (Named, DeviceId)) -> Naming {
+    Naming {
         branch: "fix-login".to_owned(),
         from,
         to,
-        to_key,
+        to_device: Some(to_device),
     }
 }
 
-fn this_mac() -> HostName {
-    HostName {
+fn this_mac() -> Named {
+    Named {
         within: "this Mac".to_owned(),
         starting: "This Mac".to_owned(),
     }
 }
 
-fn buildbox() -> HostName {
-    HostName {
-        within: "buildbox".to_owned(),
-        starting: "buildbox".to_owned(),
+fn buildbox() -> Named {
+    Named::as_is("buildbox")
+}
+
+fn chat(id: &str, at_work: bool) -> Chat {
+    Chat {
+        thread_id: ThreadId(id.into()),
+        at_work,
     }
+}
+
+/// What a host answers of a move that would arrive on `host` as `arrival` says.
+fn arrives(host: DeviceId, arrival: Arriving) -> Vec<Destination> {
+    let going = Going::Arrives { arrival };
+    vec![Destination { host, going }]
 }
 
 fn terminal(name: &str) -> Terminal {
@@ -143,14 +153,17 @@ fn offered(path: &str) -> OfferedFile {
 #[test]
 fn the_sheet_says_what_goes_what_waits_and_what_stops() {
     let first = Asked::Movable {
-        chats: vec![ThreadId("t".into())],
+        chats: vec![chat("t", true), chat("u", false)],
         terminals: vec![terminal("dev"), terminal("tests")],
-        arrival: Arriving::First {
-            files: vec![offered(".env")],
-        },
+        destinations: arrives(
+            BUILDBOX,
+            Arriving::First {
+                files: vec![offered(".env")],
+            },
+        ),
     };
     assert_eq!(
-        sheet_lines(&named(this_mac(), (buildbox(), BUILDBOX)), 2, &first),
+        sheet_lines(&named(this_mac(), (buildbox(), BUILDBOX)), &first),
         [
             "Its commits, its uncommitted changes and its 2 chats go to buildbox. This Mac keeps \
              a copy to come back to.",
@@ -162,88 +175,41 @@ fn the_sheet_says_what_goes_what_waits_and_what_stops() {
     let parked = Asked::Movable {
         chats: Vec::new(),
         terminals: Vec::new(),
-        arrival: Arriving::Parked,
+        destinations: arrives(THIS, Arriving::Parked),
     };
     assert_eq!(
-        sheet_lines(&named(buildbox(), (this_mac(), THIS)), 0, &parked),
+        sheet_lines(&named(buildbox(), (this_mac(), THIS)), &parked),
         ["Its commits and its uncommitted changes go to this Mac. buildbox keeps a copy to come \
           back to."],
         "to this Mac, from another host"
     );
-    let ahead = Asked::Unmovable(Unmovable {
-        reason: Reason::BranchAhead,
-        message: "the service's words".into(),
-    });
+    let ahead = Asked::Movable {
+        chats: vec![chat("t", false)],
+        terminals: Vec::new(),
+        destinations: vec![Destination {
+            host: THIS,
+            going: Going::Stopped {
+                reason: Reason::BranchAhead,
+            },
+        }],
+    };
     assert_eq!(
-        sheet_lines(&named(buildbox(), (this_mac(), THIS)), 1, &ahead),
+        sheet_lines(&named(buildbox(), (this_mac(), THIS)), &ahead),
         ["This Mac has commits on fix-login that buildbox doesn't."],
         "4.6's sentence, worded by the window"
     );
-}
-
-#[gpui_kit::test]
-fn the_row_says_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestAppContext) {
-    cx.update(init);
-    pool(vec![Member::unreachable(BUILDBOX, "buildbox")], cx);
-    let worktree = koyo_git::Worktree {
-        path: "/work/fix-login".into(),
-        head: koyo_git::Head::Branch("fix-login".into()),
-        is_main: false,
-    };
-    let row = |(host, to): (HostId, DeviceId), state: Option<MoveState>, cx: &TestAppContext| {
-        let mut unit = BranchUnit::new(WorktreeId("w".into()), host, worktree.clone());
-        unit.moving = state.map(|state| Moving { to, state });
-        cx.read(|cx| said(&unit, cx))
-    };
-    let away = (HostId::This, BUILDBOX);
-    let said = |line: &str, why: Option<&str>, offers: Vec<Offer>| Said {
-        line: line.to_owned(),
-        why: why.map(str::to_owned),
-        offers,
-    };
-    assert_eq!(row(away, None, cx), None, "it doesn't move");
-    assert_eq!(
-        row(away, Some(MoveState::Waiting { chats: 1 }), cx),
-        Some(said("Moves to buildbox when its chat finishes", None, vec![Offer::Cancel]))
-    );
-    assert_eq!(
-        row(away, Some(MoveState::Waiting { chats: 2 }), cx),
-        Some(said("Moves to buildbox when its 2 chats finish", None, vec![Offer::Cancel]))
-    );
-    assert_eq!(
-        row(away, Some(MoveState::Moving), cx),
-        Some(said("Moving to buildbox…", None, Vec::new()))
-    );
-    let failed = |reason| {
-        Some(MoveState::Failed(Unmovable {
-            reason,
-            message: "the service's words".into(),
-        }))
+    let unmovable = Asked::Unmovable {
+        reason: Reason::MainCheckout,
     };
     assert_eq!(
-        row(away, failed(Reason::ParkedChanged), cx),
-        Some(said(
-            "Couldn't move to buildbox",
-            Some("buildbox's copy of fix-login changed after the work left it."),
-            vec![Offer::Discard, Offer::TryAgain],
-        ))
+        sheet_lines(&named(this_mac(), (buildbox(), BUILDBOX)), &unmovable),
+        ["fix-login is a main checkout, which stays where it is."],
+        "of the worktree itself, to any host"
     );
-    let detail = Reason::Failed {
-        detail: "git said no.".into(),
-    };
     assert_eq!(
-        row(away, failed(detail), cx),
-        Some(said("Couldn't move to buildbox", Some("git said no."), vec![Offer::TryAgain]))
-    );
-    let back = (HostId::Member(BUILDBOX), THIS);
-    assert_eq!(
-        row(back, failed(Reason::BranchAhead), cx),
-        Some(said(
-            "Couldn't move to this Mac",
-            Some("This Mac has commits on fix-login that buildbox doesn't."),
-            vec![Offer::TryAgain],
-        )),
-        "this Mac named as the person calls it"
+        sheet_lines(&named(this_mac(), (buildbox(), BUILDBOX)), &parked),
+        ["Offline"],
+        "a host the answer doesn't name"
     );
 }
 
@@ -338,9 +304,12 @@ fn first_arrival(request: &Request) -> Option<Value> {
         Request::AskMove { .. } => Some(json(Asked::Movable {
             chats: Vec::new(),
             terminals: vec![terminal("dev")],
-            arrival: Arriving::First {
-                files: vec![offered(".env"), offered("data/seed.db")],
-            },
+            destinations: arrives(
+                BUILDBOX,
+                Arriving::First {
+                    files: vec![offered(".env"), offered("data/seed.db")],
+                },
+            ),
         })),
         Request::StartMove { .. } => Some(json(Started {
             id: MoveId("m".into()),
@@ -393,7 +362,6 @@ fn the_sheet_says_what_its_host_answered_and_move_starts_it_with_the_files_ticke
     let asked = Request::AskMove {
         project: moves.root.clone(),
         worktree: moves.worktree.clone(),
-        to: BUILDBOX,
     };
     assert!(moves.here.asked().contains(&asked), "asked of the host it's on, by its id");
 }
@@ -420,10 +388,16 @@ fn discards(request: &Request) -> Option<Value> {
 /// How this Mac answers a move to buildbox, whose parked copy changed.
 fn parked_changed(request: &Request) -> Option<Value> {
     match request {
-        Request::AskMove { .. } => Some(json(Asked::Unmovable(Unmovable {
-            reason: Reason::ParkedChanged,
-            message: "the service's words".into(),
-        }))),
+        Request::AskMove { .. } => Some(json(Asked::Movable {
+            chats: Vec::new(),
+            terminals: Vec::new(),
+            destinations: vec![Destination {
+                host: BUILDBOX,
+                going: Going::Stopped {
+                    reason: Reason::ParkedChanged,
+                },
+            }],
+        })),
         _ => None,
     }
 }
@@ -442,11 +416,12 @@ fn discarding_the_parked_copys_changes_is_asked_first_then_the_move_is_tried_aga
     assert!(cx.read(modal::window).is_some(), "the sheet asks");
     assert!(cx.read(modal::current::<MoveSheet>).is_none(), "the question in its place");
 
-    let failed = Unmovable {
-        reason: Reason::ParkedChanged,
-        message: "the service's words".into(),
-    };
-    moves.stands(MoveState::Failed(failed), cx);
+    moves.stands(
+        MoveState::Failed {
+            reason: Reason::ParkedChanged,
+        },
+        cx,
+    );
     moves.dispatch(Box::new(DiscardItsChanges(moves.worktree.clone())), cx);
     assert!(cx.read(modal::window).is_some(), "a question");
     assert!(cx.read(modal::current::<MoveSheet>).is_none(), "a question, not the sheet");

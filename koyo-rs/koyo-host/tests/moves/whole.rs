@@ -2,10 +2,12 @@ use std::fs;
 use std::time::Duration;
 
 use koyo_workspace_control::client::REQUEST_TIMEOUT;
-use koyo_workspace_control::{Arriving, Asked, Head, Key, OfferedFile};
+use koyo_workspace_control::{Arriving, Going, Head, Key, OfferedFile};
 
 use crate::fix::Fix;
-use crate::{go, held_filter, moved, origin, pair, until, when_read, worktree_in};
+use crate::{
+    arrives, go, going, held_filter, moved, naming, origin, pair, until, when_read, worktree_in,
+};
 
 #[test]
 fn a_worktree_moves_with_its_work_and_comes_back_to_its_parked_copy() {
@@ -24,20 +26,13 @@ fn a_worktree_moves_with_its_work_and_comes_back_to_its_parked_copy() {
     fs::write(here.join("build/out.o"), "built on a\n").unwrap();
     let left = a.status(&here);
 
-    let asked = a.client.ask_move(&app_a, &fix.id, b.device()).unwrap();
+    let asked = a.client.ask_move(&app_a, &fix.id).unwrap();
     let offered = vec![OfferedFile {
         path: ".env".into(),
         size: 9,
     }];
     let first = Arriving::First { files: offered };
-    assert_eq!(
-        asked,
-        Asked::Movable {
-            chats: Vec::new(),
-            terminals: Vec::new(),
-            arrival: first
-        }
-    );
+    assert_eq!(asked, arrives(&b, first));
     let (gone, arrived) = (a.follow(&app_a), b.follow(&app_b));
     a.client
         .start_move(&app_a, &fix.id, b.device(), vec![".env".into()])
@@ -71,13 +66,8 @@ fn a_worktree_moves_with_its_work_and_comes_back_to_its_parked_copy() {
     let worked = b.status(&there.path);
     let tip = b.git(&there.path, &["rev-parse", "HEAD"]);
 
-    let asked = b.client.ask_move(&app_b, &fix.id, a.device()).unwrap();
-    let parked = Asked::Movable {
-        chats: Vec::new(),
-        terminals: Vec::new(),
-        arrival: Arriving::Parked,
-    };
-    assert_eq!(asked, parked);
+    let asked = b.client.ask_move(&app_b, &fix.id).unwrap();
+    assert_eq!(asked, arrives(&a, Arriving::Parked));
     b.client
         .start_move(&app_b, &fix.id, a.device(), Vec::new())
         .unwrap();
@@ -168,17 +158,13 @@ fn a_worktree_whose_branch_was_switched_elsewhere_comes_back_to_its_parked_copy(
     a.git(&app_a, &["branch", "-f", "other", "HEAD"]);
     a.git(&app_a, &["reset", "-q", "--hard", "HEAD~1"]);
     a.git(&app_a, &["switch", "-q", "other"]);
-    let asked = b.client.ask_move(&app_b, &fix.id, a.device()).unwrap();
-    let Asked::Unmovable(open) = asked else {
-        panic!("it would move onto other, open on a: {asked:?}");
+    let said = || match going(&b, &app_b, &fix.id, &a) {
+        Going::Stopped { reason } => reason.sentence(&naming("other", &b, &a)),
+        arrives @ Going::Arrives { .. } => panic!("it would move onto other: {arrives:?}"),
     };
-    assert_eq!(open.message, "a has other open in another worktree.");
+    assert_eq!(said(), "a has other open in another worktree.");
     a.git(&app_a, &["switch", "-q", "main"]);
-    let asked = b.client.ask_move(&app_b, &fix.id, a.device()).unwrap();
-    let Asked::Unmovable(ahead) = asked else {
-        panic!("it would move onto a's other: {asked:?}");
-    };
-    assert_eq!(ahead.message, "a has commits on other that b doesn't.");
+    assert_eq!(said(), "a has commits on other that b doesn't.");
     a.git(&app_a, &["branch", "-q", "-D", "other"]);
 
     let back = moved((&b, &app_b), (&a, &app_a), &there);

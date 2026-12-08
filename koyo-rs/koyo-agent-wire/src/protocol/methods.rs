@@ -10,7 +10,7 @@ use super::cli::{
 };
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
-use super::moves::{Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
+use super::moves::{Chats, Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,
@@ -104,6 +104,9 @@ methods! {
     "move.hold" => MoveHold(Holding) -> Held;
     /// Ends a move's hold of a worktree's chats, or its wait for one.
     "move.release" => MoveRelease(OfMove) -> Empty;
+    /// A worktree's chats, not subagents, each with whether it's at work: what a move of it takes,
+    /// and waits for.
+    "move.chats" => MoveChats(Folder) -> Chats;
     /// The next piece of the chats a move holds, starting over after the last.
     "move.handOver" => MoveHandOver(Holding) -> HandedOver;
     /// Writes a piece another host handed over; refuses a chat this host has.
@@ -332,8 +335,6 @@ pub struct ThreadSnapshot {
     pub thread: Thread,
     /// What its agent runs beside its turn.
     pub beside: Beside,
-    /// Whether a move holds its chats, so none of its turns starts (`thread.held`).
-    pub held: bool,
     pub runs: Vec<Run>,
     pub items: Vec<Item>,
     pub requests: Vec<Request>,

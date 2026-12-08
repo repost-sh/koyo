@@ -11,18 +11,12 @@ use crate::moves::{Asked, Checked, Coming, MoveId, Reception, Settled, Started};
 use crate::protocol::Request;
 
 impl Client {
-    /// What moving the worktree `worktree` of `project` to `to` would do, or why it can't be
-    /// made.
-    pub fn ask_move(
-        &self,
-        project: &Path,
-        worktree: &WorktreeId,
-        to: DeviceId,
-    ) -> Result<Asked, ClientError> {
+    /// What moving the worktree `worktree` of `project` would take, and how it would go to
+    /// each other host of the pool; or why it can't be made.
+    pub fn ask_move(&self, project: &Path, worktree: &WorktreeId) -> Result<Asked, ClientError> {
         self.call(Request::AskMove {
             project: project.to_owned(),
             worktree: worktree.clone(),
-            to,
         })
     }
 
@@ -87,7 +81,8 @@ impl Client {
         })
     }
 
-    /// Of a move to the host: how receiving the move `id` stands.
+    /// Of a move to the host: how receiving the move `id` stands, once receiving it ends or
+    /// after a while it goes on.
     pub fn reception(&self, id: &MoveId) -> Result<Reception, ClientError> {
         self.call(Request::ReceptionOf { id: id.clone() })
     }

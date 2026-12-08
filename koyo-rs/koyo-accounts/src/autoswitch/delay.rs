@@ -47,7 +47,7 @@ impl AutoSwitchEngine {
 
     /// The new active account's next poll after a switch, `None` when it can't be read.
     fn replanned_next_poll(&self) -> Option<f64> {
-        let current = self.host.roster().ok()?.current?;
+        let current = self.host.roster().ok()?.in_use?;
         self.host
             .usage_entries_by_account(&BTreeSet::new(), false)
             .ok()?

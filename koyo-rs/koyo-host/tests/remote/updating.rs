@@ -110,8 +110,10 @@ fn publish(folder: &Path, made: &Path) -> Artifact {
 }
 
 /// A gateway of this crate's program run as `program`, on the data folder `data` and home
-/// `home`, called `name`, trusting `certificate` for HTTPS: its folder.
+/// `home`, whose login shell's `PATH` holds none of the machine's harnesses
+/// ([`super::login::login_home`]), called `name`, trusting `certificate` for HTTPS: its folder.
 fn gateway(program: &Path, data: &Path, home: &Path, name: &str, certificate: &Path) -> GatewayDir {
+    super::login::login_home(home).unwrap();
     let dir = GatewayDir::at(data.join("gateway"));
     std::fs::create_dir_all(dir.root()).unwrap();
     std::fs::write(dir.settings(), r#"{"port": 0}"#).unwrap();

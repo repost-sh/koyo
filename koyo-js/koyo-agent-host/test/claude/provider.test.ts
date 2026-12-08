@@ -6,7 +6,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Catalog, Model } from "../../src/protocol/methods";
 import { HostError } from "../../src/protocol/wire";
-import { claudeSignIn, type SignIn } from "../../src/providers/claude/account";
 import {
   CLAUDE_INSTALL,
   CLAUDE_NAME,
@@ -14,6 +13,7 @@ import {
   defaultModel,
   models,
 } from "../../src/providers/claude/catalog";
+import { type Given, NOTHING, readGiven } from "../../src/providers/claude/given";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Env } from "../../src/providers/shared/environment";
@@ -21,7 +21,7 @@ import { failed, success } from "../fixtures/claude/frames";
 import { harnessAt, nowhere } from "../support/harness";
 import { removeScratch, scratch } from "../support/scratch";
 import { settle, until } from "../support/wait";
-import { ENV, FakeQuery, INITIALIZED, SIGNED_IN_TO_NONE, Sink, spec } from "./support";
+import { ENV, FakeQuery, INITIALIZED, Sink, spec } from "./support";
 
 afterEach(removeScratch);
 
@@ -33,7 +33,7 @@ function provider(deps: Partial<ClaudeDeps> = {}): {
   const queries: FakeQuery[] = [];
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
-    account: async () => await Promise.resolve(SIGNED_IN_TO_NONE),
+    given: async () => await Promise.resolve(NOTHING),
     start: (params) => {
       const query = new FakeQuery(params);
       queries.push(query);
@@ -76,17 +76,18 @@ describe("Claude's status", () => {
     expect(queries).toHaveLength(1);
   });
 
-  test("is probed again once what Claude signs in with changes, and only then", async () => {
-    const signIns: SignIn[] = [
-      { token: null, login: "ana@example.com/org-acme" },
-      { token: POOL_TOKEN, login: "ana@example.com/org-acme" },
-      { token: POOL_TOKEN, login: "ana@example.com/org-acme" },
-      { token: null, login: "bo@example.com/org-acme" },
+  test("is probed again once what Claude is given changes, and only then", async () => {
+    const pooled = { CLAUDE_CODE_OAUTH_TOKEN: POOL_TOKEN };
+    const givens: Given[] = [
+      { vars: {}, account: "ana@example.com/org-acme" },
+      { vars: pooled, account: "ana@example.com/org-acme" },
+      { vars: pooled, account: "ana@example.com/org-acme" },
+      { vars: {}, account: "bo@example.com/org-acme" },
     ];
-    let signIn = SIGNED_IN_TO_NONE;
-    const { claude, queries } = provider({ account: async () => await Promise.resolve(signIn) });
-    for (const next of signIns) {
-      signIn = next;
+    let given = NOTHING;
+    const { claude, queries } = provider({ given: async () => await Promise.resolve(given) });
+    for (const next of givens) {
+      given = next;
       await claude.status(false);
     }
     expect(queries.map((query) => query.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"]))
@@ -248,50 +249,28 @@ describe("a session", () => {
     }));
   });
 
-  test.each<[string, string | null, string | undefined]>([
-    ["another account", "cy@example.com", POOL_TOKEN],
-    ["none", null, POOL_TOKEN],
-    ["the account in use", "ana@example.com", undefined],
-  ])("where the machine's Claude login is %s, starts with the pool's token: %p", async (
-    _,
-    login,
-    token,
-  ) => {
-    const { account, env } = poolMachine(login);
-    const { claude, queries } = provider({
-      environment: async () => await Promise.resolve(env),
-      account: async (given) => await claudeSignIn(account, given),
-    });
+  test.each<[string, string | undefined]>([
+    ["the pool's token", POOL_TOKEN],
+    ["nothing", undefined],
+  ])("starts with what the gateway gives over the login environment: %s", async (_, token) => {
+    const data = scratch();
+    mkdirSync(join(data, "gateway"));
+    const path = join(data, "gateway", "claude-environment.json");
+    if (token !== undefined) {
+      const vars = { CLAUDE_CODE_OAUTH_TOKEN: token };
+      writeFileSync(path, JSON.stringify({ vars, account: "ana@example.com/org-acme" }));
+    }
+    const { claude, queries } = provider({ given: async () => await readGiven(path) });
     const session = claude.open(spec(), new Sink());
     expect(await until(() => queries.length > 0, 2000)).toBe(true);
     expect(queries[0]?.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBe(token);
-    expect(queries[0]?.options.env?.["HOME"]).toBe(env["HOME"]);
+    expect(queries[0]?.options.env?.["HOME"]).toBe(ENV.HOME);
     await session.close();
   });
 });
 
 /** A stand-in for a token `claude setup-token` prints. */
 const POOL_TOKEN = "sk-ant-oat01-ana";
-
-/**
- * A machine whose gateway keeps ana's account as the one in use, with its token, in a data folder
- * of the test's own: where that file is, and a login environment whose home is signed in to
- * `login`'s account, or to none.
- */
-function poolMachine(login: string | null): { account: string; env: Env } {
-  const data = scratch();
-  mkdirSync(join(data, "gateway"));
-  const account = join(data, "gateway", "claude-account.json");
-  const inUse = { email: "ana@example.com", organizationUuid: "org-acme", token: POOL_TOKEN };
-  writeFileSync(account, JSON.stringify({ ...inUse, accountUuid: "" }));
-  const home = join(data, "home");
-  mkdirSync(home);
-  if (login !== null) {
-    const oauthAccount = { emailAddress: login, organizationUuid: "org-acme" };
-    writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount }));
-  }
-  return { account, env: { ...ENV, HOME: home } };
-}
 
 /** A provider whose queries answer a rewind of the files with `rewound`. */
 function answering(rewound: RewindFilesResult): { claude: ClaudeProvider; queries: FakeQuery[] } {

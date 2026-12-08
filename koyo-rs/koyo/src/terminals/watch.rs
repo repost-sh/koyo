@@ -28,7 +28,7 @@ use koyo_term_control::{
 };
 
 use super::states::{Change, NOTICE_SECS};
-use crate::hosts::{self, Backoff, Heard, Hosts, Retry};
+use crate::hosts::{self, Heard, Hosts, REACHING, Retry};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
@@ -133,7 +133,7 @@ impl Shell {
                     .is_ok(),
                     Notice::Disconnected => {
                         let lost = this.update(cx, |this, cx| this.lost_terminals(host, cx));
-                        lost.is_ok() && lister.until_listed(&this, Backoff::FIRST, cx).await
+                        lost.is_ok() && lister.until_listed(&this, REACHING.first(), cx).await
                     }
                     Notice::Reachable => {
                         match this.read_with(cx, |this, _| this.terminals.caught_up(&host)) {

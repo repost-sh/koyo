@@ -1,0 +1,76 @@
+//! What a worktree's row says while it moves (`docs/hosts.md` 6.1), and what it offers.
+
+use gpui_kit::TestAppContext;
+use koyo_gateway_control::DeviceId;
+use koyo_workspace_control::{MoveState, Moving, Reason, WorktreeId};
+
+use super::{Offer, Said, said};
+use crate::hosts::{self, Member};
+use crate::model::BranchUnit;
+use crate::place::HostId;
+use crate::test_support::init;
+
+const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
+const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
+
+#[gpui_kit::test]
+fn the_row_says_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestAppContext) {
+    cx.update(init);
+    let members = vec![Member::unreachable(BUILDBOX, "buildbox")];
+    cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members));
+    let worktree = koyo_git::Worktree {
+        path: "/work/fix-login".into(),
+        head: koyo_git::Head::Branch("fix-login".into()),
+        is_main: false,
+    };
+    let row = |(host, to): (HostId, DeviceId), state: Option<MoveState>, cx: &TestAppContext| {
+        let mut unit = BranchUnit::new(WorktreeId("w".into()), host, worktree.clone());
+        unit.moving = state.map(|state| Moving { to, state });
+        cx.read(|cx| said(&unit, cx))
+    };
+    let away = (HostId::This, BUILDBOX);
+    let said = |line: &str, why: Option<&str>, offers: Vec<Offer>| Said {
+        line: line.to_owned(),
+        why: why.map(str::to_owned),
+        offers,
+    };
+    assert_eq!(row(away, None, cx), None, "it doesn't move");
+    assert_eq!(
+        row(away, Some(MoveState::Waiting { chats: 1 }), cx),
+        Some(said("Moves to buildbox when its chat finishes", None, vec![Offer::Cancel]))
+    );
+    assert_eq!(
+        row(away, Some(MoveState::Waiting { chats: 2 }), cx),
+        Some(said("Moves to buildbox when its 2 chats finish", None, vec![Offer::Cancel]))
+    );
+    assert_eq!(
+        row(away, Some(MoveState::Moving), cx),
+        Some(said("Moving to buildbox…", None, Vec::new()))
+    );
+    let failed = |reason| Some(MoveState::Failed { reason });
+    assert_eq!(
+        row(away, failed(Reason::ParkedChanged), cx),
+        Some(said(
+            "Couldn't move to buildbox",
+            Some("buildbox's copy of fix-login changed after the work left it."),
+            vec![Offer::Discard, Offer::TryAgain],
+        ))
+    );
+    let detail = Reason::Failed {
+        detail: "git said no.".into(),
+    };
+    assert_eq!(
+        row(away, failed(detail), cx),
+        Some(said("Couldn't move to buildbox", Some("git said no."), vec![Offer::TryAgain]))
+    );
+    let back = (HostId::Member(BUILDBOX), THIS);
+    assert_eq!(
+        row(back, failed(Reason::BranchAhead), cx),
+        Some(said(
+            "Couldn't move to this Mac",
+            Some("This Mac has commits on fix-login that buildbox doesn't."),
+            vec![Offer::TryAgain],
+        )),
+        "this Mac named as the person calls it"
+    );
+}

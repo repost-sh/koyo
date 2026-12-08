@@ -125,6 +125,16 @@ pub struct Listed {
     pub moving: Option<Moving>,
 }
 
+impl koyo_workspace_control::current::Listed for Listed {
+    fn id(&self) -> &WorktreeId {
+        &self.id
+    }
+
+    fn moves(&self) -> u32 {
+        self.moves
+    }
+}
+
 impl Listed {
     /// The worktree `id`, checked out at `worktree`, that never moved: what a test or a visual
     /// check, which read git themselves, list.

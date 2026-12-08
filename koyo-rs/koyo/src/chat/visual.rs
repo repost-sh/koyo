@@ -166,7 +166,7 @@ fn quitting(drawn: &mut Drawn) -> Result<std::path::PathBuf> {
     let path = checkout()?.join(OUT).join("quit-dialog.png");
     image.save(&path).map_err(|error| error.to_string())?;
     let data = settings::data_dir().ok_or("there's no data folder")?;
-    let socket = koyo_agent::client::host_dir(&data).socket();
+    let socket = koyo_daemon::agent_host::dir(&data).socket();
     let dialog = (drawn.cx.read(modal::current::<QuitDialog>)).ok_or("the quit dialog closed")?;
     drawn.cx.update(|cx| dialog.update(cx, QuitDialog::end));
     drawn.until(PATIENCE, |_| Ok(!socket.exists()))?;

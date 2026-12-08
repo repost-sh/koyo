@@ -16,13 +16,12 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use koyo_accounts::claude_config;
 use koyo_gateway_control::Sha256;
 use koyo_gateway_control::contents::Hashing;
-use notify::RecursiveMode;
 use serde::{Deserialize, Serialize};
 
-use super::list::{Entry, Home, MCP_SERVERS, MCP_SERVERS_KEY, Place, canonical, carried};
+use super::list::{Entry, Home, Is, KeyedFile, Place, carried};
+use crate::watch::canonical;
 
 /// What a listed file holds: its contents, by their hash, and whether it runs as a program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,9 +53,18 @@ pub struct Found {
     pub files: BTreeMap<String, Local>,
     /// The names, and the starts of names, of what couldn't be read.
     unknown: Vec<String>,
-    /// What the links on the list lead to, which a watch of the list watches too: a folder
-    /// whole, the folder of a file.
-    pub led_to: BTreeMap<PathBuf, RecursiveMode>,
+    /// What the links in the listed folders lead to, which a watch of the list watches too,
+    /// with the name, or for a folder the start of the names, it's on the list by.
+    pub led_to: BTreeMap<PathBuf, Led>,
+}
+
+/// What a link on the list leads to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Led {
+    /// A file, on the list by this name.
+    File(String),
+    /// A folder, whose files' names start with this.
+    Folder(String),
 }
 
 impl Found {
@@ -89,28 +97,21 @@ impl Scanner {
     pub fn scan(&mut self, home: &Home) -> Found {
         let mut found = Found::default();
         let mut visited = BTreeSet::new();
-        for Entry { name, path, folder } in home.list.entries() {
-            match folder {
-                None => match self.file(&path) {
-                    Seen::Here(local) => {
-                        found.files.insert(name, local);
-                    }
-                    Seen::Absent => {}
-                    Seen::Unknown => found.unknown.push(name),
-                },
-                Some(except) => {
+        for Entry { name, is } in home.list.entries() {
+            let seen = match is {
+                Is::File(path) => self.file(&path),
+                Is::Key(file, key) => keyed_seen(home, file, key),
+                Is::Folder(path, except) => {
                     self.folder(&name, &path, except, &mut found, &mut visited);
+                    continue;
                 }
-            }
-        }
-        match mcp_servers(home) {
-            Ok(Some((local, _))) => {
-                found.files.insert(MCP_SERVERS.to_owned(), local);
-            }
-            Ok(None) => {}
-            Err(error) => {
-                log::warn!("{error}");
-                found.unknown.push(MCP_SERVERS.to_owned());
+            };
+            match seen {
+                Seen::Here(local) => {
+                    found.files.insert(name, local);
+                }
+                Seen::Absent => {}
+                Seen::Unknown => found.unknown.push(name),
             }
         }
         self.dangling.retain(|link| fs::symlink_metadata(link).is_ok());
@@ -121,14 +122,7 @@ impl Scanner {
     pub fn seen(&mut self, home: &Home, place: &Place) -> Seen {
         match place {
             Place::File { path, .. } => self.file(path),
-            Place::McpServers => match mcp_servers(home) {
-                Ok(Some((local, _))) => Seen::Here(local),
-                Ok(None) => Seen::Absent,
-                Err(error) => {
-                    log::warn!("{error}");
-                    Seen::Unknown
-                }
-            },
+            Place::Key { file, key } => keyed_seen(home, *file, key),
         }
     }
 
@@ -188,13 +182,13 @@ impl Scanner {
             match fs::metadata(&path) {
                 Ok(meta) if meta.is_dir() => {
                     if link {
-                        found.led_to.insert(canonical(&path), RecursiveMode::Recursive);
+                        found.led_to.insert(canonical(&path), Led::Folder(child.clone()));
                     }
                     self.folder(&child, &path, &[], found, visited);
                 }
                 Ok(meta) if meta.is_file() => {
-                    if link && let Some(folder) = canonical(&path).parent() {
-                        found.led_to.insert(folder.to_owned(), RecursiveMode::NonRecursive);
+                    if link {
+                        found.led_to.insert(canonical(&path), Led::File(child.clone()));
                     }
                     match self.hashed(&path, &meta) {
                         Seen::Here(local) => {
@@ -273,18 +267,28 @@ pub fn copy_hashing(mut from: impl Read, into: &mut impl Write) -> io::Result<(S
     }
 }
 
-/// The `mcpServers` of Claude Code's global config here, as the bytes of its JSON, and the
-/// config's modification time; `None` when the config or the key isn't there, an error when
-/// the config can't be read or isn't a JSON object.
-pub fn mcp_servers(home: &Home) -> Result<Option<(Local, Vec<u8>)>, String> {
-    let value = claude_config::read_key(&home.env, MCP_SERVERS_KEY)
-        .map_err(|error| format!("couldn't read Claude Code's global config: {error}"))?;
-    let Some(value) = value else {
+/// What `key` of `file` is in `home` now.
+fn keyed_seen(home: &Home, file: KeyedFile, key: &str) -> Seen {
+    match keyed(home, file, key) {
+        Ok(Some((local, _))) => Seen::Here(local),
+        Ok(None) => Seen::Absent,
+        Err(error) => {
+            log::warn!("{error}");
+            Seen::Unknown
+        }
+    }
+}
+
+/// `key` of `file` in `home`, as the bytes of its JSON, and the file's modification time;
+/// `None` when the file or the key isn't there, an error when the file can't be read or isn't a
+/// JSON object.
+pub fn keyed(home: &Home, file: KeyedFile, key: &str) -> Result<Option<(Local, Vec<u8>)>, String> {
+    let Some(value) = file.read(&home.env, key)? else {
         return Ok(None);
     };
     let bytes = serde_json::to_vec(&value)
-        .map_err(|error| format!("couldn't write Claude Code's mcpServers out: {error}"))?;
-    let modified = (fs::metadata(home.global_config()).and_then(|meta| meta.modified()))
+        .map_err(|error| format!("couldn't write {key} out: {error}"))?;
+    let modified = (fs::metadata(file.path(&home.env)).and_then(|meta| meta.modified()))
         .map_or(0, millis);
     let holds = Holds {
         sha256: Sha256::of(&bytes),

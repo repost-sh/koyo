@@ -1,6 +1,6 @@
 import { type Machine, readMachine } from "../daemon/machine";
 import { log } from "../log";
-import { Holds, moving } from "../move/holds";
+import { Holds } from "../move/holds";
 import type { RunId, ThreadId } from "../protocol/ids";
 import { type FilesBack, type Params, Preferences } from "../protocol/methods";
 import {
@@ -72,11 +72,8 @@ export class Threads {
     this.holds = new Holds({
       store: options.store,
       busy: (cwd) => this.#busyIn(cwd),
-      held: (cwd, held) => {
-        const line = (threadId: ThreadId): string => eventLine("thread.held", { threadId, held });
-        for (const actor of this.#in(cwd)) {
-          actor.state.broadcast(line(actor.thread.id));
-        }
+      held: (line) => {
+        this.tell(line);
       },
     });
   }
@@ -153,10 +150,14 @@ export class Threads {
   /**
    * Every thread as lists show it, and from now on each change to what they show: not a
    * subagent's, which shows where it started. A thread no one has worked on since the host
-   * started is summed up from the store as it is.
+   * started is summed up from the store as it is. Each folder a move holds is told first, and
+   * from now on each hold as it's taken or ends.
    */
   watch(watcher: Subscriber): ThreadSummary[] {
     this.#watchers.add(watcher);
+    for (const line of this.holds.lines()) {
+      watcher.send(line);
+    }
     const { store } = this.#options;
     return store.chats().map((thread) =>
       this.#actors.get(thread.id)?.summary() ?? stored(store, thread));
@@ -176,9 +177,7 @@ export class Threads {
 
   /** A new chat, in a folder no move holds. */
   create(params: Params<"threads.create">): Thread {
-    if (this.holds.isHeld(params.cwd)) {
-      throw moving();
-    }
+    this.holds.refuse(params.cwd);
     const { id } = this.hosted(params.provider);
     const thread = newThread(params, id, this.#options.now());
     const actor = ThreadActor.create(this.#context(thread), thread);
@@ -249,9 +248,7 @@ export class Threads {
    */
   async rewind(id: ThreadId, runId: RunId, restoreFiles: boolean): Promise<Prompt> {
     const actor = this.actor(id);
-    if (this.holds.isHeld(actor.thread.cwd)) {
-      throw moving();
-    }
+    this.holds.refuse(actor.thread.cwd);
     const prompt = await rewind(actor, this.#chatViewOf(actor.thread), runId, {
       restoreFiles,
       othersAtWork: () => this.#othersAtWork(actor),
@@ -271,15 +268,18 @@ export class Threads {
     });
   }
 
-  /** The chats of folder `cwd` busy as `busy` says, in the order of their ids: not subagents'. */
-  #busyIn(cwd: string): ThreadId[] {
-    const busy = this.#in(cwd).filter((actor) => actor.thread.parent === null && actor.busy());
-    return busy.map((actor) => actor.thread.id).toSorted((a, b) => (a < b ? -1 : 1));
+  /**
+   * The chats of folder `cwd`, not subagents, in the order of their ids, each with whether it's
+   * busy as `busy` says: what a move of the worktree takes, and waits for.
+   */
+  chatsIn(cwd: string): { threadId: ThreadId; atWork: boolean }[] {
+    const chats = this.#options.store.threadsIn(cwd).filter(({ parent }) => parent === null);
+    return chats.map(({ id }) => ({ threadId: id, atWork: this.#actors.get(id)?.busy() === true }));
   }
 
-  /** The actors of the threads in folder `cwd`. */
-  #in(cwd: string): ThreadActor[] {
-    return [...this.#actors.values()].filter((actor) => actor.thread.cwd === cwd);
+  /** The chats of folder `cwd` busy as `busy` says, in the order of their ids: not subagents'. */
+  #busyIn(cwd: string): ThreadId[] {
+    return this.chatsIn(cwd).filter(({ atWork }) => atWork).map(({ threadId }) => threadId);
   }
 
   /** Whether any thread has a live run, runs a task in the background or waits on its person. */
@@ -327,7 +327,7 @@ export class Threads {
       changed: (changed) => {
         this.holds.changed(changed.cwd);
       },
-      held: () => this.holds.isHeld(thread.cwd),
+      holds: this.holds,
       limited: (limits) => {
         this.tell(eventLine("account.limits", limits));
       },

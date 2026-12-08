@@ -21,7 +21,7 @@ use crate::hosts::Hosts;
 use crate::model::{ChatPane, chat_title};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
-use crate::shell::moves::HostName;
+use crate::shell::moves::named;
 
 impl Shell {
     /// Makes the views the shown tab's chat panes in `missing` lack, each of the thread its pane
@@ -59,7 +59,7 @@ impl Shell {
         };
         let to: Option<SharedString> = (unit.moving.as_ref())
             .filter(|moving| moving.state == MoveState::Moving)
-            .map(|moving| HostName::of(&Hosts::global(cx).id_of(moving.to), cx).within.into());
+            .map(|moving| named(&Hosts::global(cx).id_of(moving.to), cx).within.into());
         let Some(tab) = unit.shown_tab() else {
             return;
         };

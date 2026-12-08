@@ -19,9 +19,12 @@ export const events = {
   }),
   /** What a thread's agent runs beside its turn, as that changes, to clients that opened it. */
   "thread.beside": z.object({ threadId: ThreadId, beside: Beside }),
-  /** Whether a move holds a thread, so no turn of it starts, as that changes, to clients that
-   * opened it. */
-  "thread.held": z.object({ threadId: ThreadId, held: z.boolean() }),
+  /**
+   * Whether a move holds the chats of folder `cwd`, to clients that watch threads: each folder
+   * held as the watch starts, ahead of the watch's answer, then each as that changes. No turn of
+   * a held chat starts, and no chat is made in the folder.
+   */
+  "folder.held": z.object({ cwd: z.string(), held: z.boolean() }),
   /** Text a streaming item grew by, in order after the step that made the item. */
   "item.appended": z.object({ threadId: ThreadId, itemId: ItemId, text: z.string() }),
   "host.notice": z.object({ level: NoticeLevel, message: z.string() }),

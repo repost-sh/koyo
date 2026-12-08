@@ -13,10 +13,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use koyo_accounts::Vars;
-use koyo_accounts::pool::{IN_USE_FILE, machine_login, read_in_use, token_for_start};
 use koyo_daemon::login;
 use koyo_gateway_control::GatewayDir;
+use koyo_gateway_control::start::StartEnvironment;
 use koyo_term_control::terminal::name_after;
 use koyo_term_control::{CliChat, Program};
 use parking_lot::Mutex;
@@ -95,28 +94,17 @@ impl Host {
         }
     }
 
-    /// The Claude token a program started now gets (`docs/hosts.md` 5.2, Tokens): the pool's
-    /// account in use's, as the gateway of this data folder keeps it, unless this machine's own
-    /// Claude login, found in the login environment's home and `CLAUDE_CONFIG_DIR`, is that
-    /// account; none with no account in use or no token for it. Read at each start and never
-    /// kept, so a terminal started after a switch has the new one and one started before keeps
-    /// what it had.
-    pub fn claude_token(&self) -> Option<String> {
+    /// What a program started now is given of the pool's account in use (`docs/hosts.md` 5.2,
+    /// Tokens), as the gateway of this data folder decided it (`koyo_gateway_control::start`):
+    /// read at each start and never kept, so a terminal started after a switch has what's given
+    /// now and one started before keeps what it had. Nothing with no gateway, or a file that
+    /// can't be read, which is logged.
+    pub fn start_environment(&self) -> StartEnvironment {
         let gateway = GatewayDir::in_data(&self.data_dir);
-        let in_use = read_in_use(&gateway.root().join(IN_USE_FILE))?;
-        let base = self.base_environment();
-        let var = |name: &str| {
-            (base.iter())
-                .find(|(key, _)| key == name)
-                .and_then(|(_, value)| value.to_str())
-                .map(str::to_owned)
-        };
-        let vars = Vars {
-            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
-            ..Vars::default()
-        };
-        let login = var("HOME").and_then(|home| machine_login(Path::new(&home), &vars));
-        token_for_start(Some(&in_use), login.as_ref()).map(str::to_owned)
+        StartEnvironment::read(&gateway).unwrap_or_else(|error| {
+            log::warn!("what the gateway gives a program started now can't be read: {error}");
+            StartEnvironment::default()
+        })
     }
 
     /// Why the login environment couldn't be read, once it was tried and couldn't.

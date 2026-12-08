@@ -1,0 +1,7 @@
+{
+  "event": "folder.held",
+  "params": {
+    "cwd": "/Users/ana/code/ledger",
+    "held": true
+  }
+}

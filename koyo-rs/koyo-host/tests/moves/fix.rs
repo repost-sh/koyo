@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use koyo_workspace_control::{Reason, Unmovable, Worktree};
+use koyo_workspace_control::{Reason, Worktree};
 
 use crate::{Host, failed, origin, settled, until_kept};
 
@@ -45,13 +45,10 @@ impl Fix {
     /// Waits until it couldn't move from `a` to `b`, and checks the move was undone on both:
     /// current on `a` alone, as it was, and nothing of the move kept on either. Why it
     /// couldn't.
-    pub(crate) fn undone(&self, a: &Host, b: &Host) -> Unmovable {
+    pub(crate) fn undone(&self, a: &Host, b: &Host) -> Reason {
         let id = &self.worktree.id;
-        let unmovable = failed(&a.follow(&self.app_a), id);
-        assert!(
-            matches!(unmovable.reason, Reason::Failed { .. }),
-            "{unmovable:?}"
-        );
+        let reason = failed(&a.follow(&self.app_a), id);
+        assert!(matches!(reason, Reason::Failed { .. }), "{reason:?}");
         let here = a.listed(&self.app_a, id).unwrap();
         assert_eq!((&here.path, here.moves), (&self.worktree.path, 0));
         assert_eq!(a.status(&here.path), self.left);
@@ -63,7 +60,7 @@ impl Fix {
         let branch = b.git(&self.app_b, &["branch", "--list", "fix"]);
         assert_eq!(branch, "", "and its branch");
         assert!(settled(a) && settled(b));
-        unmovable
+        reason
     }
 
     /// Waits until the move from `a` to `b` settled, and checks it was finished: current on `b`

@@ -1,9 +1,10 @@
 //! `koyo harnesses <harness> --data <folder>`: where the harness is on this machine and its
-//! version, as `koyo_daemon::harnesses` finds them for the data folder `folder`, printed as JSON,
-//! `{"executable":"…","version":"…"}`, or `null` where it's nowhere (`docs/hosts.md` 5.2). The
-//! agent host runs it to start a harness, as the gateway calls the same rule to install one, so
-//! the two never disagree on which program runs. The login environment is read now, from this
-//! user's shell, and the version asked of the harness now.
+//! version, as `koyo_daemon::harnesses` finds them for the data folder `folder`, with where it was
+//! looked for, printed as JSON, `{"found":{"executable":"…","version":"…"},"sought":["…"]}`, or
+//! `"found":null` where it's nowhere (`docs/hosts.md` 5.2). The agent host runs it to start a
+//! harness, as the gateway calls the same rule to install one, so the two never disagree on which
+//! program runs. The environment it's started in is the login environment it looks in: the agent
+//! host starts it in the login shell's. The version is asked of the harness now.
 
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -41,15 +42,11 @@ pub fn main(args: impl Iterator<Item = String>, may: Blocking<'_>) -> ExitCode {
     }
 }
 
-/// What `asked` finds, as JSON.
+/// What `asked` finds, and where it looked, as JSON.
 fn found(asked: &Asked, _may: Blocking<'_>) -> Result<String, String> {
-    let shell = koyo_daemon::user_shell(std::env::var_os("SHELL"))
-        .ok_or("no shell: SHELL is unset and the user database has none")?;
-    let login = koyo_daemon::login::environment(&shell)?;
-    let found = asked
-        .harness
-        .found(&asked.data, &login, &mut Versions::default());
-    serde_json::to_string(&found).map_err(|error| error.to_string())
+    let login: Vec<_> = std::env::vars_os().collect();
+    let lookup = (asked.harness).look(&asked.data, &login, &mut Versions::default());
+    serde_json::to_string(&lookup).map_err(|error| error.to_string())
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {

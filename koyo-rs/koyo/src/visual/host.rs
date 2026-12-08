@@ -9,7 +9,7 @@ pub fn stop_host(said: &mut Vec<String>) {
         return;
     };
     let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
-    match koyo_agent::client::stop_host(&koyo_agent::client::host_dir(&data), &hello) {
+    match koyo_agent::client::stop_host(&koyo_daemon::agent_host::dir(&data), &hello) {
         Ok(()) => said.push("stopped the agent host the check's chats started".into()),
         Err(error) => said.push(format!("the agent host is left running: {error}")),
     }

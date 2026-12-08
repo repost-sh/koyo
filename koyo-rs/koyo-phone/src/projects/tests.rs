@@ -114,6 +114,29 @@ fn a_worktree_that_moved_shows_once_on_its_new_host() {
 }
 
 #[test]
+fn a_worktree_under_way_stays_where_it_was_until_the_host_it_went_to_lists_it() {
+    let (mac, buildbox) = hosts();
+    let mut held = Held::default();
+    let mut leaving = worktree("w-fix", "/Users/me/.koyo/worktrees/koyo/fix", "fix", 0);
+    leaving.moving = Some(workspace::Moving {
+        to: buildbox,
+        state: workspace::MoveState::Moving,
+    });
+    answered(&mut held, buildbox, "/home/me/koyo", &[]);
+    answered(&mut held, mac, "/Users/me/koyo", &[&leaving]);
+    assert_eq!(held.list()[0].worktrees, [on(mac, &leaving)]);
+    assert!(held.told_worktrees(mac, "/Users/me/koyo".into(), Vec::new()));
+    assert_eq!(
+        held.list()[0].worktrees,
+        [on(mac, &leaving)],
+        "parked as the move ends, before buildbox lists it"
+    );
+    let arrived = worktree("w-fix", "/home/me/.koyo/worktrees/koyo/fix", "fix", 1);
+    assert!(held.told_worktrees(buildbox, "/home/me/koyo".into(), vec![arrived.clone()]));
+    assert_eq!(held.list()[0].worktrees, [on(buildbox, &arrived)]);
+}
+
+#[test]
 fn an_answer_older_than_what_the_host_said_since_is_not_taken_in() {
     let (mac, _) = hosts();
     let mut held = Held::default();

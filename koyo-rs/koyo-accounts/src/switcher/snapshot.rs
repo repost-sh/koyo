@@ -43,7 +43,10 @@ pub struct AccountSnapshot {
     /// The roster's slot: its number, identity, organization name, `has_backup` and
     /// `disabled`.
     pub slot: RosterSlot,
+    /// Whether it's the Mac's login.
     pub is_active: bool,
+    /// Whether it's the account in use ([`Roster::in_use`]).
+    pub in_use: bool,
     /// The store-backed usage: views read `last_good` and `age_s` (old data shown with its
     /// age); `sentinel` replaces the bars ("token expired", "keychain unavailable", …).
     pub usage: UsageEntry,
@@ -69,6 +72,7 @@ impl Switcher {
     /// As [`Switcher::roster`], and the usage store's lock or write.
     pub fn accounts_snapshot(&self, fetch: Fetch<'_>) -> Result<AccountsSnapshot> {
         let Roster {
+            in_use,
             current,
             live,
             slots,
@@ -80,6 +84,7 @@ impl Switcher {
             .into_iter()
             .map(|info| AccountSnapshot {
                 is_active: info.is_active(),
+                in_use: in_use.as_deref() == Some(info.num()),
                 usage: entries.remove(info.num()).unwrap_or_default(),
                 plan: plans.get(info.num()).map(Plan::of),
                 slot: info.slot,

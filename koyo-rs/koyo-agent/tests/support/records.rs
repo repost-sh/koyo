@@ -93,7 +93,6 @@ pub fn message(text: &str) -> ItemBody {
 pub fn snapshot(seq: u64, runs: Vec<Run>, items: Vec<Item>) -> ThreadSnapshot {
     ThreadSnapshot {
         beside: Beside::default(),
-        held: false,
         thread: thread(seq),
         runs,
         items,

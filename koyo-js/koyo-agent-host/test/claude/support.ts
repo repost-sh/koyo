@@ -12,7 +12,6 @@ import type {
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 
-import type { SignIn } from "../../src/providers/claude/account";
 import type { ToolRequest } from "../../src/providers/claude/approvals";
 import {
   ClaudeSession,
@@ -29,9 +28,6 @@ import { settle } from "../support/wait";
 export { type Asked, ENV, Sink, turnOf } from "../support/provider";
 
 type Flags = Parameters<Query["applyFlagSettings"]>[0];
-
-/** A machine signed in to no Claude account, with no account in use to give a token for. */
-export const SIGNED_IN_TO_NONE: SignIn = { token: null, login: null };
 
 /** A control request the driver made of the CLI. */
 export type Control =
@@ -234,8 +230,8 @@ export class Bench {
   readonly queries: FakeQuery[] = [];
   readonly commands: { cwd: string; names: string[] }[] = [];
   readonly session: ClaudeSession;
-  /** The token a process started now is given: the pool's account in use's, as switched. */
-  token: string | null = null;
+  /** The variables a process started now is given, as `Launch.given` tells them, as switched. */
+  given = "{}";
   /** The turns waiting for their prompts to reach a CLI, by prompt id. */
   readonly #sending = new Map<string, (query: FakeQuery) => void>();
 
@@ -245,10 +241,10 @@ export class Bench {
         executable: "/opt/homebrew/bin/claude",
         env: ENV,
         resumable: false,
-        token: this.token,
+        given: this.given,
         ...launch,
       }),
-      token: async () => await Promise.resolve(this.token),
+      given: async () => await Promise.resolve(this.given),
       start: (params) => {
         const query = new FakeQuery(params, (prompt) => {
           this.#sending.get(prompt.uuid ?? "")?.(query);

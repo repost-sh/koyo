@@ -134,8 +134,9 @@ pub(crate) fn create(
 
 /// Has the host `on` make the worktree `request` asks for of the project known by `key`, its
 /// base read on the host of `project`, the project's main checkout there, which sends `on` the
-/// base's commits first; then shows it in `shell`, selected with a chat open on it. Done with the
-/// new checkout, or with why it wasn't made.
+/// base's commits first; then follows the project's worktrees on `on`, a project of its maybe
+/// only now, and shows it in `shell` from what that answered, selected with a chat open on it.
+/// Done with the new checkout, or with why it wasn't made.
 pub(crate) fn create_on(
     shell: WeakEntity<Shell>,
     (key, project): (Key, Seat),
@@ -152,8 +153,8 @@ pub(crate) fn create_on(
         let start = wire::start(request.start);
         let created = client.create_worktree_from(&key, &request.name, start, from)?;
         let number = WorktreeRead::number();
-        let listed = client.worktrees(&created.project.path);
-        Ok::<_, ClientError>((created, WorktreeRead::of(number, listed)))
+        let followed = client.follow(&created.project.path);
+        Ok::<_, ClientError>((created, WorktreeRead::of(number, followed)))
     });
     cx.spawn(async move |cx| {
         let (created, read) = creating.await.map_err(|error| error.to_string())?;
@@ -166,7 +167,6 @@ pub(crate) fn create_on(
         shell
             .update(cx, |shell, cx| {
                 shell.workspace.hold_project(&created.project.key, name, seat.clone());
-                shell.follow_worktrees(&seat, cx);
                 show(shell, &seat, &made.id, read, true, cx);
             })
             .ok();

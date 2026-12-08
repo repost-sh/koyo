@@ -201,7 +201,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
     drawn.scroll(900.)?;
     saved.push(shot(&mut drawn, "settings-chat-progress.png")?);
     let data = settings::data_dir().ok_or("there's no data folder")?;
-    let host = koyo_agent::client::host_dir(&data);
+    let host = koyo_daemon::agent_host::dir(&data);
     let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
     koyo_agent::client::stop_host(&host, &hello).map_err(|error| error.to_string())?;
     Ok((saved.iter())

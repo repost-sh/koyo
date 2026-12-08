@@ -36,11 +36,6 @@ export class Moves {
     this.#options = options;
   }
 
-  /** Holds the chats of folder `cwd` for the move `move`, `holder` waiting (`move.hold`). */
-  async hold(cwd: string, move: string, holder: Holder): Promise<boolean> {
-    return await this.#options.threads.holds.hold(cwd, move, holder);
-  }
-
   /** Ends the move `move`'s hold of a worktree's chats, or its wait for one, and any hand-over. */
   release(move: string): void {
     const cwd = this.#options.threads.holds.of(move);

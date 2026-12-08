@@ -6,6 +6,7 @@
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, div};
 use koyo_agent::protocol::model::Effort;
 use koyo_agent::words::effort_label;
+use koyo_daemon::harnesses::Harness;
 
 use super::chat_agents;
 use super::components::{MenuButton, SettingRow, SettingsSection};
@@ -13,7 +14,7 @@ use super::details::DetailRow;
 use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use super::ticked_slider::nearest;
-use crate::providers::{self, KnownProvider};
+use crate::providers;
 use crate::settings::{self, Step, chat_mode_label, chat_mode_menu};
 use crate::theme;
 
@@ -55,10 +56,10 @@ fn koyo(cx: &App) -> SettingsSection {
         let text = div().text_xs().text_color(p.muted);
         words.map(|words| DetailRow::new(title).under(text.child(words)))
     };
-    let said = (KnownProvider::ALL.into_iter())
-        .filter(|provider| providers::is_enabled(provider.id(), gemini))
+    let said = (Harness::ALL.into_iter())
+        .filter(|provider| providers::is_enabled(provider.word(), gemini))
         .flat_map(|provider| {
-            let name = provider.display_name();
+            let name = provider.name();
             let status = chat_agents::status(provider, cx);
             let hosted = status.and_then(|status| status.chat_view.as_ref()?.instructions.clone());
             let in_cli = status.and_then(|status| status.cli.as_ref()?.instructions.clone());

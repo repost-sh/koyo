@@ -1,7 +1,5 @@
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{
-    Asked, Checked, Code, Head, MoveId, MoveState, Reason, Settled, Unmovable,
-};
+use koyo_workspace_control::{Checked, Code, Head, MoveId, MoveState, Reason, Settled};
 
 use crate::{Host, failure, git, until};
 
@@ -9,13 +7,6 @@ const ELSEWHERE: &str = "00112233445566778899aabbccddeeff00112233445566778899aab
 
 fn elsewhere() -> DeviceId {
     ELSEWHERE.parse().unwrap()
-}
-
-fn offline() -> Unmovable {
-    Unmovable {
-        reason: Reason::Offline,
-        message: "Offline".into(),
-    }
 }
 
 #[test]
@@ -33,8 +24,8 @@ fn a_host_whose_chats_or_gateway_cant_be_reached_moves_nothing_and_its_worktree_
     let worktree = listed.iter().find(|worktree| worktree.path == fix).unwrap();
     assert_eq!((worktree.moves, &worktree.moving), (0, &None));
 
-    let asked = host.client.ask_move(&app, &worktree.id, elsewhere());
-    assert_eq!(asked.unwrap(), Asked::Unmovable(offline()));
+    let asked = host.client.ask_move(&app, &worktree.id);
+    assert_eq!(failure(asked.unwrap_err()), Code::Internal, "no pool to ask");
 
     let unheld = host
         .client
@@ -50,7 +41,9 @@ fn a_host_whose_chats_or_gateway_cant_be_reached_moves_nothing_and_its_worktree_
         (followed.worktrees.iter()).any(|listed| {
             listed.id == worktree.id
                 && listed.moving.as_ref().map(|moving| &moving.state)
-                    == Some(&MoveState::Failed(offline()))
+                    == Some(&MoveState::Failed {
+                        reason: Reason::Offline,
+                    })
         })
     });
     let still = (failed.worktrees.iter())

@@ -20,8 +20,6 @@ pub(crate) use model::{Problem, Provider, Row, Slot, View};
 mod panel;
 mod poll;
 mod pool;
-#[cfg(test)]
-pub(crate) use pool::TestPool;
 mod reading;
 mod remove;
 pub use remove::ask as ask_remove;
@@ -91,10 +89,6 @@ pub fn init(cx: &mut App) {
         let pool = data_dir
             .as_ref()
             .and_then(|data_dir| pool::follow(data_dir, cx));
-        #[cfg(test)]
-        let pool = (cx.try_global::<TestPool>())
-            .map(|test| pool::stand_in(test.clone()))
-            .or(pool);
         let mut state = Accounts {
             view: View::default(),
             trigger: Trigger::new("accounts-panel"),

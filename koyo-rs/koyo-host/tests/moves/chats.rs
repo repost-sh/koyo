@@ -10,6 +10,7 @@ use std::path::Path;
 use koyo_agent::client::ClientError;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::ThreadSnapshot;
+use koyo_agent::protocol::moves::Chat;
 use koyo_agent::protocol::model::{ItemBody, Status, ThreadSummary};
 use koyo_agent::protocol::wire::ErrorCode;
 use koyo_workspace_control::{Asked, MoveState};
@@ -125,11 +126,15 @@ fn a_move_asked_while_a_chat_works_waits_with_the_chat_usable_and_goes_when_its_
         .unwrap();
     on_a.until(&chat, |thread| thread.status == Status::Working);
 
-    let asked = a.client.ask_move(&app_a, &fix.id, b.device()).unwrap();
+    let asked = a.client.ask_move(&app_a, &fix.id).unwrap();
     let Asked::Movable { chats, .. } = asked else {
         panic!("it would move: {asked:?}");
     };
-    assert_eq!(chats, vec![chat.clone()]);
+    let working = Chat {
+        thread_id: chat.clone(),
+        at_work: true,
+    };
+    assert_eq!(chats, vec![working]);
     let (gone, arriving) = (a.follow(&app_a), b.follow(&app_b));
     a.client
         .start_move(&app_a, &fix.id, b.device(), Vec::new())
@@ -138,8 +143,11 @@ fn a_move_asked_while_a_chat_works_waits_with_the_chat_usable_and_goes_when_its_
         let moving = worktree_in(listed, &fix.id)?.moving?;
         (moving.state == MoveState::Waiting { chats: 1 }).then_some(())
     });
-    let open = on_a.open(&chat);
-    assert!(!open.held, "the chat isn't held while the move waits");
+    assert_eq!(
+        a.held_folders(),
+        Vec::<String>::new(),
+        "the chats aren't held while the move waits"
+    );
     assert!(on_b.thread(&chat).is_none());
 
     on_a.until(&chat, |thread| thread.status == Status::Idle);

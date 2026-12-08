@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, select};
 use koyo_daemon::Stopping;
+use koyo_daemon::spawn;
 use koyo_gateway_control::{ControlMessage, Listening, Pool, Records, Signer as _, kept};
 
 use crate::Ended;
@@ -24,7 +25,7 @@ use crate::awake;
 use crate::config::Config;
 use crate::contents::Store;
 use crate::gateway::{Event, Gateway, Kept, Machine};
-use crate::{dialer, feed, fetch, following, harnesses};
+use crate::{dialer, feed, fetch, following, harnesses, record_files};
 use crate::inbound::Acceptor;
 use crate::key;
 use crate::local;
@@ -51,7 +52,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         (Pool::default(), Records::default())
     } else {
         let pool: Pool = kept::load(&config.dir.pool())?;
-        (pool, kept::load(&config.dir.records())?)
+        (pool, record_files::load(&config.dir.records())?)
     };
     records.keep(&|device| pool.is_member(device));
     let contents = Store::open(config.dir.contents(), &records)?;
@@ -90,14 +91,12 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         let gateway = Arc::clone(&gateway);
         move || following::run(&gateway)
     })?;
-    let in_use = InUse::new(&gateway.config.dir);
-    in_use.follow(&gateway)?;
     gateway.see_self(None);
-    if gateway.config.harnesses
-        && let Err(error) = harnesses::start(&gateway)
-    {
-        log::error!("couldn't keep the harnesses: {error}");
-    }
+    let in_use = InUse::new(&gateway.config.dir);
+    spawn("gateway-login", {
+        let (gateway, in_use) = (Arc::clone(&gateway), Arc::clone(&in_use));
+        move || in_login(&gateway, &in_use)
+    })?;
     install_signals(events.clone())?;
     gateway.network.watch(Box::new(move || {
         let _ = events.send(Event::NetworkChanged);
@@ -226,6 +225,20 @@ impl Listener {
     }
 }
 
+/// Reads the login environment of the user this process runs as, which may take a while, then
+/// keeps in it what a process started here is given of the pool's account in use, and the
+/// harnesses.
+fn in_login(gateway: &Arc<Gateway>, in_use: &Arc<InUse>) {
+    let login = match koyo_daemon::login::of_user() {
+        Ok(login) => login,
+        Err(error) => return log::error!("couldn't read the login environment: {error}"),
+    };
+    if let Err(error) = in_use.follow(gateway, &login) {
+        log::error!("couldn't follow the pool's account in use: {error}");
+    }
+    harnesses::start(gateway, &login);
+}
+
 /// Serves a local connection of this user's on a thread of its own.
 fn serve_local(gateway: &Arc<Gateway>, stream: UnixStream) {
     let serving = Arc::clone(gateway);
@@ -234,13 +247,6 @@ fn serve_local(gateway: &Arc<Gateway>, stream: UnixStream) {
     }) {
         log::error!("couldn't start a thread for a local connection: {error}");
     }
-}
-
-fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> io::Result<()> {
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(body)
-        .map(drop)
 }
 
 /// The write end of the pipe signals wake the daemon through; the handler can't reach it

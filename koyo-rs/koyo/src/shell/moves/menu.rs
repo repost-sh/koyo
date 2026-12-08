@@ -11,9 +11,10 @@
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, NoAction};
 use koyo_gateway_control::{Behind, Release};
+use koyo_workspace_control::Reason;
 
 use super::MoveWorktreeTo;
-use super::words::HostName;
+use super::words::naming;
 use crate::hosts::{Host, Hosts, Link};
 use crate::model::BranchUnit;
 use crate::place::HostId;
@@ -27,20 +28,19 @@ pub(crate) fn label(host: &Host) -> String {
     }
 }
 
-/// Why `host` can't take work from `from` now, as a menu says beside its name: it's offline,
-/// one of the two is behind the other, or it has no git, as it said of itself.
-fn why_not(from: &Host, host: &Host, cx: &App) -> Option<String> {
+/// Why `host` can't take work from `from` now: it's offline, one of the two is behind the
+/// other, or it has no git, as it said of itself.
+fn why_not(from: &Host, host: &Host, cx: &App) -> Option<Reason> {
     if host.link() == Some(Link::Offline) {
-        return Link::Offline.label().map(str::to_owned);
+        return Some(Reason::Offline);
     }
-    if let Some(behind) = behind(from, host, cx) {
-        return Some(behind);
+    if let Some((behind, needs)) = behind(from, host) {
+        let host = Hosts::global(cx).key_of(&behind.id())?;
+        let needs = needs.to_string();
+        return Some(Reason::Behind { host, needs });
     }
     let facts = workspace_service::facts(&host.id(), cx)?;
-    facts.git.is_none().then(|| {
-        let named = HostName::of(&host.id(), cx);
-        format!("git isn't installed on {}.", named.within)
-    })
+    facts.git.is_none().then_some(Reason::NoGit)
 }
 
 /// How a host's Koyo stands to this Mac's, as the devices list says it.
@@ -60,18 +60,14 @@ fn stands(host: &Host) -> Stands<'_> {
     }
 }
 
-/// What a menu says beside `to` when it or `from`, where the work is, is behind the other:
-/// "Needs Koyo 1.9 or later" of `to`, "mini needs Koyo 1.9 or later" of `from`. None when
-/// neither is, or the devices list doesn't tell them apart.
-fn behind(from: &Host, to: &Host, cx: &App) -> Option<String> {
+/// Which of `to` and `from`, where the work is, is behind the other, and the release it needs.
+/// None when neither is, or the devices list doesn't tell them apart.
+fn behind<'a>(from: &'a Host, to: &'a Host) -> Option<(&'a Host, &'a Release)> {
     match (stands(from), stands(to)) {
         (Stands::Newer(needs), Stands::Even | Stands::Older(_))
-        | (Stands::Even, Stands::Older(needs)) => Some(format!("Needs Koyo {needs} or later")),
+        | (Stands::Even, Stands::Older(needs)) => Some((to, needs)),
         (Stands::Even | Stands::Older(_), Stands::Newer(needs))
-        | (Stands::Older(needs), Stands::Even) => {
-            let named = HostName::of(&from.id(), cx);
-            Some(format!("{} needs Koyo {needs} or later", named.starting))
-        }
+        | (Stands::Older(needs), Stands::Even) => Some((from, needs)),
         (Stands::Even, Stands::Even)
         | (Stands::Older(_), Stands::Older(_))
         | (Stands::Newer(_), Stands::Newer(_)) => None,
@@ -79,7 +75,8 @@ fn behind(from: &Host, to: &Host, cx: &App) -> Option<String> {
 }
 
 /// Every host of the pool, this Mac first, then the others by name, each with why it can't take
-/// work from `from` now, if it can't; none when the pool doesn't list `from`.
+/// work from `from` now, if it can't, worded as 4.6 says it, with no branch, which none of those
+/// reasons names; none when the pool doesn't list `from`.
 fn listed(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
     let pool = Hosts::global(cx);
     let Some(from) = pool.get(from) else {
@@ -87,8 +84,9 @@ fn listed(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
     };
     let mut hosts: Vec<&Host> = pool.all().collect();
     hosts.sort_by_key(|host| (!host.id().is_this(), host.name().to_owned()));
+    let said = |host: &Host, why: Reason| why.sentence(&naming("", &from.id(), &host.id(), cx));
     (hosts.into_iter())
-        .map(|host| (host.id(), why_not(from, host, cx)))
+        .map(|host| (host.id(), why_not(from, host, cx).map(|why| said(host, why))))
         .collect()
 }
 

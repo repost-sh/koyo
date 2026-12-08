@@ -5586,6 +5586,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "koyo-gateway-wire",
  "libc",
  "log",
  "serde",
@@ -5718,6 +5719,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
+ "koyo-agent-wire",
  "libc",
  "log",
  "plist",
@@ -6045,7 +6047,6 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dirs 6.0.0",
- "koyo-accounts",
  "koyo-app-control",
  "koyo-daemon",
  "koyo-frame",

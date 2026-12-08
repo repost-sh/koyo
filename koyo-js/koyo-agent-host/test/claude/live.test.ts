@@ -3,9 +3,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { PROGRESS_TOOL } from "../../src/progress/prompt";
+import { NOTHING } from "../../src/providers/claude/given";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
 import { removeScratch, scratch } from "../support/scratch";
-import { SIGNED_IN_TO_NONE, Sink, spec, turnOf } from "./support";
+import { Sink, spec, turnOf } from "./support";
 
 const LIVE = process.env["KOYO_LIVE_CLAUDE"] === "1";
 const TURN_MS = 120_000;
@@ -14,7 +15,7 @@ const TURN_MS = 120_000;
  * `claude` the test's own `PATH` names.
  */
 const LOGIN = {
-  account: async () => await Promise.resolve(SIGNED_IN_TO_NONE),
+  given: async () => await Promise.resolve(NOTHING),
   harness: async () => {
     const executable = Bun.which("claude");
     return await Promise.resolve(executable === null ? undefined : { executable, version: null });

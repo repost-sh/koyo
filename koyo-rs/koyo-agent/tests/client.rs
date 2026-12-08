@@ -204,10 +204,10 @@ fn a_host_of_another_protocol_is_asked_nothing_past_its_hello() {
 
 #[test]
 fn the_host_starts_for_its_koyo_with_only_the_environment_it_needs_in_its_folder() {
-    let dir = client::host_dir(Path::new("/data"));
+    let dir = koyo_daemon::agent_host::dir(Path::new("/data"));
     assert_eq!(dir.socket(), Path::new("/data/agents/host.sock"));
     assert_eq!(
-        client::machine_file(&dir),
+        koyo_daemon::agent_host::machine_file(&dir),
         Path::new("/data/agents/machine.json")
     );
     let koyo = Path::new("/Applications/Koyo.app/Contents/MacOS/koyo");

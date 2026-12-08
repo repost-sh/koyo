@@ -97,7 +97,7 @@ export class Harness {
         this.summaries.push(summary);
       },
       changed: () => {},
-      held: () => false,
+      holds: { refuse: () => {} },
       limited: (limits) => {
         this.limits.push(limits);
       },

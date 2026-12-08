@@ -5,9 +5,10 @@
 use gpui_kit::App;
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::Copies;
+use koyo_workspace_control::words::Named;
 
 use crate::hosts::Hosts;
-use crate::shell::moves::HostName;
+use crate::shell::moves::named;
 
 /// What the dialog says of the worktree's parked copies: "Its copies on this Mac and mini go
 /// too.", and "mini is offline. Its copy goes when it's back."
@@ -35,16 +36,16 @@ pub(super) fn lines(copies: &Copies, cx: &App) -> Vec<String> {
 }
 
 /// The hosts the pool knows by `keys`, as the person calls them.
-fn names(keys: &[DeviceId], cx: &App) -> Vec<HostName> {
+fn names(keys: &[DeviceId], cx: &App) -> Vec<Named> {
     let hosts = Hosts::global(cx);
     (keys.iter())
-        .map(|key| HostName::of(&hosts.id_of(*key), cx))
+        .map(|key| named(&hosts.id_of(*key), cx))
         .collect()
 }
 
 /// `names` one after the other, the last after "and", at a sentence's start when `starting`:
 /// "this Mac, mini and buildbox".
-fn listed(names: &[HostName], starting: bool) -> String {
+fn listed(names: &[Named], starting: bool) -> String {
     let said: Vec<&str> = (names.iter().enumerate())
         .map(|(at, name)| match at {
             0 if starting => name.starting.as_str(),

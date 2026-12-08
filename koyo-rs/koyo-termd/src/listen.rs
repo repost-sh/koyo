@@ -7,6 +7,7 @@ use std::io::{self, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
+use koyo_daemon::spawn;
 use koyo_term_control::{DAEMON_VERSION, TermDir};
 
 use crate::claim;
@@ -77,9 +78,3 @@ fn housekeeping(daemon: &Daemon) {
     }
 }
 
-fn spawn(name: &str, body: impl FnOnce() + Send + 'static) -> io::Result<()> {
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(body)
-        .map(drop)
-}

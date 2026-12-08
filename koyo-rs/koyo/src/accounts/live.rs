@@ -10,6 +10,7 @@ use gpui_kit::{Context, Task};
 use koyo_accounts::pool::{self, live_reading, reading_record};
 use koyo_accounts::switcher::LiveLimits;
 use koyo_accounts::usage_store::UsageEntry;
+use koyo_gateway_control::kinds;
 
 use super::{Accounts, Job, reading};
 
@@ -92,7 +93,7 @@ impl Accounts {
     /// switcher took them, or `limits` the switcher didn't take, as it doesn't keep that account,
     /// laid over the pool's last reading of it. Nothing until the gateway gave the readings whole.
     pub(super) fn record_heard(&self, entry: Option<&UsageEntry>, limits: Option<&LiveLimits>) {
-        let Some(pool) = self.pool.as_ref().filter(|pool| pool.holds(&[pool::USAGE])) else {
+        let Some(pool) = self.pool.as_ref().filter(|pool| pool.holds()) else {
             return;
         };
         let Some(name) = (self.view.in_use())
@@ -104,11 +105,7 @@ impl Accounts {
         let write = match (entry, limits) {
             (Some(entry), _) => reading_record(&name, entry, &pool.view),
             (None, Some(limits)) => live_reading(limits, pool.view.usage.get(&name), super::now())
-                .map(|reading| pool::Write {
-                    kind: pool::USAGE,
-                    name,
-                    value: Some(reading.encode()),
-                }),
+                .and_then(|reading| pool::Write::of(kinds::USAGE, &name, Some(reading.encode()))),
             (None, None) => None,
         };
         self.record(write.into_iter().collect());

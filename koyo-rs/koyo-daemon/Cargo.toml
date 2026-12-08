@@ -21,6 +21,9 @@ sha2 = "0.10"
 # records of a harness, as JSON: the versions the daemons already build.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# What the machine runs, as the agent host's `machine.json` says it (`Machine`), read as the host
+# reads it.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
 
 # A launchd job's property list, written and read back; already in the lockfile. The tests of
 # the launchd jobs run on every system.

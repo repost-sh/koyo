@@ -5,13 +5,13 @@
 use gpui_kit::TestAppContext;
 use koyo_app_control::{ErrorCode, Scope};
 use serde_json::{Value, json};
+use koyo_daemon::harnesses;
 
 use super::{allow, call, controlled, external, op, read_shell, send, taken, terminal};
 use crate::browser::profiles::By;
 use crate::files::At;
 use crate::files::tests::support::{editing, typed};
 use crate::model::{Browser, Content, Pane, PaneKind};
-use crate::providers::KnownProvider;
 use crate::settings::{self, Harness};
 use crate::test_support::{draw, repo, select, terminals_listed};
 
@@ -360,7 +360,7 @@ fn a_chat_an_agent_opens_runs_where_the_persons_provider_has_its_chats_run(
     let chat = json!({ "kind": "chat", "select": true });
     let hosted = pane(call(&agent, "tab_open", chat.clone(), cx).unwrap());
     cx.update(|cx| {
-        let claude = KnownProvider::Claude;
+        let claude = harnesses::Harness::Claude;
         settings::update(cx, |settings| settings.chat_cli_mut(claude).runs_in = Harness::Cli);
     });
     let in_cli = pane(call(&agent, "tab_open", chat, cx).unwrap());

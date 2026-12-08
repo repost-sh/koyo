@@ -10,36 +10,41 @@ use crate::command::Result;
 use crate::hookless::Hookless;
 use crate::snapshot::{OwnIndex, commit, move_refs};
 
-impl Repo {
-    /// Commits `files`, files git ignores in the worktree at `worktree`, by their paths there, as
-    /// a tree that holds just them, and keeps the commit under the refs of the move `id`, to be
-    /// fetched with the move's snapshot ([`Repo::fetch_move`]) and written out on its first
-    /// arrival ([`Repo::write_carried`]). Nothing is kept when there are no files.
-    pub fn carry(&self, worktree: &Path, id: &str, files: &[String]) -> Result<()> {
-        if files.is_empty() {
-            return Ok(());
-        }
-        let hookless = Hookless::read(&self.path)?;
-        let own = OwnIndex::empty(worktree, &index_of(&hookless, worktree)?);
-        own.git(&hookless)
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .args(["add", "--force", "--"])
-            .args(files)
-            .run()?;
-        let tree = own.git(&hookless).arg("write-tree").read()?;
-        let carried = commit(
-            &hookless,
-            worktree,
-            tree.trim(),
-            None,
-            "The ignored files that came along.",
-        )?;
-        hookless
-            .git(&self.path)
-            .args(["update-ref", &carried_ref(id), &carried, ""])
-            .run()
+/// Commits `files`, files git ignores in the worktree at `worktree` of the repository at
+/// `repository`, by their paths there, as a tree that holds just them, and keeps the commit under
+/// the refs of the move `id`, to be fetched with the move's snapshot ([`Repo::fetch_move`]) and
+/// written out on its first arrival ([`Repo::write_carried`]). Nothing is kept when there are no
+/// files.
+pub(crate) fn carry(
+    hookless: &Hookless,
+    (repository, worktree): (&Path, &Path),
+    id: &str,
+    files: &[String],
+) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
     }
+    let own = OwnIndex::empty(worktree, &index_of(hookless, worktree)?);
+    own.git(hookless)
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .args(["add", "--force", "--"])
+        .args(files)
+        .run()?;
+    let tree = own.git(hookless).arg("write-tree").read()?;
+    let carried = commit(
+        hookless,
+        worktree,
+        tree.trim(),
+        None,
+        "The ignored files that came along.",
+    )?;
+    hookless
+        .git(repository)
+        .args(["update-ref", &carried_ref(id), &carried, ""])
+        .run()
+}
 
+impl Repo {
     /// Writes the files the move `id` carried ([`Repo::carry`]), fetched here, into the
     /// worktree at `folder`, each where it was in the worktree it came from, but none where a
     /// file or folder is already: those stay as they are. Nothing when the move carried none.

@@ -16,13 +16,14 @@ use std::process::Command;
 use std::sync::Arc;
 
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
-use gpui_kit::{App, Global};
+use gpui_kit::{App, Global, Task};
 use koyo_host::daemons::Daemon;
 use koyo_workspace_control::{
     Client, ClientError, DAEMON_VERSION, Facts, Notice, OwnWorkspace, WorkspaceDir,
 };
 
 use crate::blocking::{self, Blocking};
+use crate::hosts::{Host, Hosts};
 use crate::place::before::Naming;
 use crate::place::{HostId, Key};
 
@@ -206,6 +207,22 @@ pub(crate) fn display_on(host: &HostId, path: &Path, cx: &App) -> String {
 /// Why a flow couldn't start: there's no service of the host's to reach.
 pub(crate) fn unreached() -> String {
     "Koyo's workspace service can't be reached.".to_owned()
+}
+
+/// Has `host`'s workspace service do `call`, off the main thread: done with what it answered,
+/// or with why it couldn't be reached.
+pub(crate) fn on_host<T: Send + 'static>(
+    host: &HostId,
+    cx: &App,
+    call: impl FnOnce(&Client) -> Result<T, ClientError> + Send + 'static,
+) -> Task<Result<T, String>> {
+    let workspace = Hosts::global(cx).get(host).and_then(Host::workspace);
+    let Some(client) = workspace.map(Arc::clone) else {
+        return Task::ready(Err(unreached()));
+    };
+    blocking::spawn(cx.background_executor(), move |_| {
+        call(&client).map_err(|error| error.to_string())
+    })
 }
 
 /// Has the view `cx` is of drawn again whenever what the app heard of a host changes.

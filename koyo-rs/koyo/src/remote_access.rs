@@ -8,19 +8,22 @@
 //! SSH are taken over at launch, once the terminals they'd end may end ([`Event::TakeOver`]).
 //! Another device asked to update says each step it takes ([`Updating`]), until the feed shows it
 //! back on this Koyo's wire number. Read as on before the feed listed its devices, it says so
-//! ([`Event::On`]), and the feed's reader reaches the gateway then, not at its next attempt. It
+//! ([`Event::On`]), and the gateway's followers reach it then, not at their next attempt
+//! ([`looks`]). It
 //! follows the pool's records of the harnesses too, which Add Host shows the host it adds by
 //! (`harnesses`). Who says these to the person is the crate root's affair: this module draws
 //! nothing and asks nothing.
 
 pub mod enrolment;
 pub mod harnesses;
+mod joining;
 #[cfg(any(test, feature = "visual-check"))]
 pub mod stand_in;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::mpsc::{Receiver, sync_channel};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
@@ -35,6 +38,7 @@ use koyo_host::remote::{self, Held, NotJoined, Refused, Remote, Running, State};
 use crate::blocking::{self, Blocking};
 use crate::updates;
 use enrolment::Adds;
+pub use joining::{Listing, joined, joining};
 
 /// The release the app works remote access as.
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
@@ -124,6 +128,20 @@ pub fn remote_access(cx: &App) -> Entity<RemoteAccess> {
     cx.global::<TheRemoteAccess>().0.clone()
 }
 
+/// Asks on what it gives whenever remote access is read as on ([`Event::On`]), for a follower of
+/// the gateway that waits to reach it again to reach it at once: one ask however often it was
+/// read.
+pub fn looks(cx: &mut App) -> Receiver<()> {
+    let (look, asked) = sync_channel::<()>(1);
+    cx.subscribe(&remote_access(cx), move |_, event, _| {
+        if matches!(event, Event::On) {
+            look.try_send(()).ok();
+        }
+    })
+    .detach();
+    asked
+}
+
 /// At launch: on a Mac, takes over the jobs loaded over SSH first (`docs/remote.md` 7.4),
 /// asking through [`Event::TakeOver`] while terminals run; then reads whether remote access is
 /// on.
@@ -144,43 +162,6 @@ pub fn took(snapshot: Option<&Snapshot>, cx: &mut App) {
         Some(snapshot) => access.took(snapshot.clone(), cx),
         None => access.read(cx),
     });
-}
-
-/// The pool's devices as a snapshot of the feed listed them, with the count of this device's
-/// own joins they came under: what the next snapshot is compared with.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Listing {
-    joins: u64,
-    devices: Vec<DeviceId>,
-}
-
-impl Listing {
-    pub fn of(snapshot: &Snapshot) -> Listing {
-        Listing {
-            joins: snapshot.joins,
-            devices: (snapshot.members.iter())
-                .map(|member| member.device)
-                .collect(),
-        }
-    }
-}
-
-/// The devices `now` lists that `before` didn't, under the same count of this device's own
-/// joins, each to be said once. None before the first, none under another count, which lists
-/// the pool this device's own join brought, and never this device.
-pub fn joined(before: Option<&Listing>, now: &Snapshot) -> Vec<Member> {
-    let Some(before) = before.filter(|before| before.joins == now.joins) else {
-        return Vec::new();
-    };
-    (now.members.iter())
-        .filter(|member| !member.this_device && !before.devices.contains(&member.device))
-        .cloned()
-        .collect()
-}
-
-/// What's said as `member` joins the pool: "Felipe's iPhone joined your devices.".
-pub fn joining(member: &Member) -> String {
-    format!("{} joined your devices.", member.name)
 }
 
 impl RemoteAccess {

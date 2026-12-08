@@ -2,14 +2,15 @@
 //! one host for another.
 
 use koyo_agent_wire::protocol::ids::ThreadId;
+use koyo_agent_wire::protocol::moves::Chat;
 use koyo_gateway_wire::DeviceId;
 use serde_json::json;
 
 use super::{DEVICE, call, round_trip};
 use crate::model::{CreatedIn, Head, Key, Project, Ref, Sending, Start, Worktree, WorktreeId};
 use crate::moves::{
-    Arriving, Asked, Checked, Coming, Copies, FetchId, MoveId, MoveState, Moving, OfferedFile,
-    Operation, Reason, Reception, Sent, Unmovable,
+    Arriving, Asked, Checked, Coming, Copies, Destination, FetchId, Going, MoveId, MoveState,
+    Moving, OfferedFile, Operation, Reason, Reception, Sent,
 };
 use crate::protocol::{ClientFrame, Code, Failure, Request, ServerFrame};
 
@@ -30,39 +31,56 @@ fn a_move_is_asked_and_started_in_these_frames() {
             "worktree": "2222", "to": DEVICE, "files": [".env"]}),
     );
     round_trip(
-        &Asked::Movable {
-            chats: vec![ThreadId("t1".into())],
-            terminals: Vec::new(),
-            arrival: Arriving::First {
-                files: vec![OfferedFile {
-                    path: ".env".into(),
-                    size: 12,
-                }],
-            },
+        &Request::AskMove {
+            project: "/src/app".into(),
+            worktree: WorktreeId("2222".into()),
         },
-        &json!({"kind": "movable", "chats": ["t1"], "terminals": [],
-            "arrival": {"kind": "first", "files": [{"path": ".env", "size": 12}]}}),
+        &json!({"op": "moves.ask", "project": "/src/app", "worktree": "2222"}),
     );
     round_trip(
-        &Asked::Unmovable(Unmovable {
+        &Asked::Movable {
+            chats: vec![Chat {
+                thread_id: ThreadId("t1".into()),
+                at_work: true,
+            }],
+            terminals: Vec::new(),
+            destinations: vec![
+                Destination {
+                    host: to,
+                    going: Going::Arrives {
+                        arrival: Arriving::First {
+                            files: vec![OfferedFile {
+                                path: ".env".into(),
+                                size: 12,
+                            }],
+                        },
+                    },
+                },
+                Destination {
+                    host: to,
+                    going: Going::Stopped {
+                        reason: Reason::Behind {
+                            host: to,
+                            needs: "1.9".into(),
+                        },
+                    },
+                },
+            ],
+        },
+        &json!({"kind": "movable", "chats": [{"threadId": "t1", "atWork": true}],
+            "terminals": [], "destinations": [
+                {"host": DEVICE, "going": {"kind": "arrives",
+                    "arrival": {"kind": "first", "files": [{"path": ".env", "size": 12}]}}},
+                {"host": DEVICE, "going": {"kind": "stopped",
+                    "reason": {"kind": "behind", "host": DEVICE, "needs": "1.9"}}}]}),
+    );
+    round_trip(
+        &Asked::Unmovable {
             reason: Reason::UnderWay {
                 operation: Operation::CherryPick,
             },
-            message: "Finish the cherry-pick in fix first.".into(),
-        }),
-        &json!({"kind": "unmovable", "reason": {"kind": "underWay", "operation": "cherryPick"},
-            "message": "Finish the cherry-pick in fix first."}),
-    );
-    round_trip(
-        &Unmovable {
-            reason: Reason::Behind {
-                host: to,
-                needs: "1.9".into(),
-            },
-            message: "buildbox needs Koyo 1.9 or later".into(),
         },
-        &json!({"reason": {"kind": "behind", "host": DEVICE, "needs": "1.9"},
-            "message": "buildbox needs Koyo 1.9 or later"}),
+        &json!({"kind": "unmovable", "reason": {"kind": "underWay", "operation": "cherryPick"}}),
     );
     round_trip(
         &Moving {

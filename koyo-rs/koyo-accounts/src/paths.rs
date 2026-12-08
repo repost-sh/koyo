@@ -61,13 +61,21 @@ pub fn global_config_path(env: &Env) -> PathBuf {
 /// The global config of `home` under `vars`, as [`global_config_path`] finds it: for what reads
 /// a machine's login with no `Env`, the daemons that start Claude Code (`pool::daemons`).
 pub fn global_config_in(home: &Path, vars: &Vars) -> PathBuf {
+    let [legacy, global] = global_config_sought_in(home, vars);
+    pick_global_config(&legacy, global)
+}
+
+/// Where the global config of `home` under `vars` may be, as [`global_config_in`] picks it: the
+/// legacy `.config.json` in the config home, and `.claude.json`; for what watches the file
+/// Claude Code reads now and the one it would read instead.
+pub fn global_config_sought_in(home: &Path, vars: &Vars) -> [PathBuf; 2] {
     let base = vars
         .config_dir()
         .map_or_else(|| home.to_owned(), PathBuf::from);
-    pick_global_config(
-        &config_home_in(home, vars).join(".config.json"),
+    [
+        config_home_in(home, vars).join(".config.json"),
         base.join(".claude.json"),
-    )
+    ]
 }
 
 /// The default profile's config home, whatever `CLAUDE_CONFIG_DIR` says.

@@ -11,7 +11,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::io::{self, BufReader};
+use std::io::{self, BufRead, BufReader};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -302,6 +302,28 @@ impl Drop for Client {
     }
 }
 
+/// Says `hello` on `stream` and reads the service's answer through `reader`, the same
+/// connection: its welcome, or which side is behind, waiting no longer than [`HELLO_TIMEOUT`].
+/// How every connection to the service opens, a client's and a fetch's pipe alike.
+pub fn greet(
+    mut stream: &mut dyn Stream,
+    reader: &mut impl BufRead,
+    hello: &Hello,
+) -> Result<Welcome, ClientError> {
+    let hello = ClientFrame::Hello(hello.clone());
+    write_frame(&mut stream, &hello, MAX_CLIENT_FRAME)?;
+    stream.set_read_timeout(Some(HELLO_TIMEOUT))?;
+    let answer = read_frame(reader, MAX_SERVER_FRAME)?;
+    stream.set_read_timeout(None)?;
+    match answer {
+        Some(ServerFrame::Welcome(welcome)) => Ok(welcome),
+        Some(ServerFrame::Behind { behind, .. }) => Err(ClientError::Behind(behind)),
+        Some(ServerFrame::Error { error, .. }) => Err(ClientError::Failed(error)),
+        None => Err(ClientError::Closed),
+        Some(_) => Err(ClientError::Frame("expected a welcome".into())),
+    }
+}
+
 /// One connection, welcomed.
 struct Connection {
     writer: Mutex<Box<dyn Stream>>,
@@ -326,18 +348,7 @@ impl Connection {
     ) -> Result<Arc<Connection>, ClientError> {
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
         let mut reader = BufReader::new(stream.try_clone()?);
-        let hello = ClientFrame::Hello(hello.clone());
-        write_frame(&mut stream, &hello, MAX_CLIENT_FRAME)?;
-        stream.set_read_timeout(Some(HELLO_TIMEOUT))?;
-        let answer = read_frame(&mut reader, MAX_SERVER_FRAME)?;
-        stream.set_read_timeout(None)?;
-        let welcome = match answer {
-            Some(ServerFrame::Welcome(welcome)) => welcome,
-            Some(ServerFrame::Behind { behind, .. }) => return Err(ClientError::Behind(behind)),
-            Some(ServerFrame::Error { error, .. }) => return Err(ClientError::Failed(error)),
-            None => return Err(ClientError::Closed),
-            Some(_) => return Err(ClientError::Frame("expected a welcome".into())),
-        };
+        let welcome = greet(&mut *stream, &mut reader, hello)?;
         let connection = Arc::new(Connection {
             writer: Mutex::new(stream),
             welcome,

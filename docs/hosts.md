@@ -377,14 +377,16 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   (`docs/remote.md` 10.2) becomes this. A harness the pool uses is one installed on any of
   its devices. Each device records the version of each harness it has (below); one that
   lacks one or has an older one runs the installer itself, unattended, one at a time, from
-  its own gateway, as it brings itself up to date, and tries a failed one again later: no
-  client tells a host which programs to run (`docs/remote.md` 4), the device reads it from
-  the pool's records.
+  its own gateway, as it brings itself up to date, and tries a failed one again later; its
+  record of each it's behind on says it's installing, the ones waiting their turn too, or why
+  it can't be: no client tells a host which programs to run (`docs/remote.md` 4), the device
+  reads it from the pool's records.
 - **Finding a harness.** One rule, in Rust (`koyo-daemon`), finds each harness and its
   version: Koyo's path setting, then the login `PATH`, then where the harness's own installer
   puts it; a version is read again once its executable changes. The gateway uses it in its
   own process; the agent host, which runs with remote access off too, asks `koyo harnesses`
-  and keeps the answer until the executable changes.
+  in its login environment, one ask of a harness at a time, and keeps the answer until the
+  executable changes, or, for a harness found nowhere, until a place it was looked for does.
 - **What is synced: a fixed list per harness.** For Claude Code, under the person's Claude
   folder: `CLAUDE.md`, `settings.json` (hooks are in it, and the plugins it enables, which
   Claude Code installs itself; Koyo's chats, which start it headless, ask it to install them
@@ -412,9 +414,12 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   (ties broken by device), and a removal is a record too, so it holds; a device removed from
   the pool takes its records with it. A record goes only to devices that keep records (not a
   phone). A file's contents are fetched by their hash from the device that passed the record
-  on, on a connection of their own between the two, since a control frame holds 1 MiB at most;
-  a record is held and passed on once its contents are there. Each device's gateway watches the listed files on its
-  own machine, records what changed there, and writes what other devices changed, whole,
+  on, on a connection of their own between the two, several asked ahead, since a control frame
+  holds 1 MiB at most; a record is held and passed on once its contents are there. Each
+  device's gateway keeps the records in its folder, a file per kind. It watches the listed
+  files on its own machine, each by its own path and each listed folder whole, records what
+  changed there, reading again only the names a change touched, and the whole list only when
+  a folder or a link on it came or went, and writes what other devices changed, whole,
   splicing `mcpServers` into `~/.claude.json` under Claude Code's own lock. The records are a
   change to the gateways' wire, so a gateway behind the pool takes none until it is brought
   up to date, as with any such change.
@@ -424,11 +429,12 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   Settings → Accounts of a device with a window asks for it, with the command to run, and the
   accounts panel shows whether each account has one and until when. Koyo can't check which
   account a token is: it can read inference only, and Claude Code doesn't say. Each device's
-  gateway keeps a file of the account in use and its token in its data folder (0600), and the
-  device's terminal daemon and agent host read it whenever they start a process: where the machine's own Claude login is that account (this Mac, once it has
-  switched), they leave the login to serve, as a token would take its place and it can't do
-  all a login does; anywhere else they give that account's token to the CLI, chats and
-  terminals alike. Minting it is the person's act, once a year per account, on a device with
+  gateway decides what a process started on its machine is given, and keeps it in a file in
+  its data folder (0600): where the machine's own Claude login is the account in use (this
+  Mac, once it has switched), nothing, leaving the login to serve, as a token would take its
+  place and it can't do all a login does; anywhere else that account's token. The device's
+  terminal daemon and agent host read the file whenever they start a process and give what it
+  says to the CLI, chats and terminals alike. Minting it is the person's act, once a year per account, on a device with
   a browser. It doesn't need the
   Keychain, which answers `docs/remote.md` 7.7's open point for a Mac host reached over SSH. A
   Mac's own rotating login (`koyo-accounts`, `docs/claude-accounts.md`) is never copied: two

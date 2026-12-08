@@ -30,7 +30,6 @@ import {
 import { type Env, loginEnvironment } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
-import type { SignIn } from "./account";
 import {
   commands,
   defaultModel,
@@ -49,6 +48,7 @@ import {
   writeClaudeFiles,
 } from "./cli";
 import { claudeConversations } from "./conversations";
+import type { Given } from "./given";
 import { once } from "./once";
 import { filesOptions, modeOf, sessionInstructions, titleOptions } from "./options";
 import { ClaudeSession, type Launch, type Start } from "./session";
@@ -68,12 +68,12 @@ export interface ClaudeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
   /**
-   * What a process started now signs in with under the login environment `env` (`claudeSignIn`,
-   * docs/hosts.md 5.2): the pool's account in use's token, where this machine's own login is
-   * another account, and that login. Read at every start, and never put in the environment read
-   * once, so a switch reaches the next process.
+   * What a process started now is given of the pool's account in use, as the gateway decides it
+   * (`readGiven`, docs/hosts.md 5.2): the variables over the login environment, and the account
+   * it then runs as. Read at every start, and never put in the environment read once, so a switch
+   * reaches the next process.
    */
-  readonly account: (env: Env) => Promise<SignIn>;
+  readonly given: () => Promise<Given>;
   readonly start: Start;
   /** Where `claude` is and its version, under the login environment `env` (`Harnesses`). */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
@@ -97,7 +97,7 @@ const NO_RECORD_OF_FILES = "Claude has no record of the files from that message.
 const NOT_IN_CONVERSATION = "Claude's conversation doesn't have that message: it may have been "
   + "compacted away, or never reached it.";
 
-const DEFAULTS: Omit<ClaudeDeps, "account" | "harness"> = {
+const DEFAULTS: Omit<ClaudeDeps, "given" | "harness"> = {
   environment: async () => await loginEnvironment(),
   start: (params) => query(params),
   settings: settingsOf,
@@ -109,10 +109,10 @@ const DEFAULTS: Omit<ClaudeDeps, "account" | "harness"> = {
 interface Found {
   readonly executable: string;
   readonly version: string | null;
-  /** The login environment, with the pool's token over it when there's one to give. */
+  /** The login environment, with what the gateway gives over it. */
   readonly env: Env;
-  /** What the environment signs in with, which the CLI's answers about its account follow. */
-  readonly signIn: SignIn;
+  /** What the gateway gives, which the CLI's answers about its account follow. */
+  readonly given: Given;
 }
 
 export class ClaudeProvider implements Provider, ChatView {
@@ -137,7 +137,7 @@ export class ClaudeProvider implements Provider, ChatView {
   /** The conversations found to have turns, which they keep: transcripts only grow. */
   readonly #resumable = new Set<string>();
 
-  constructor(deps: Partial<ClaudeDeps> & Pick<ClaudeDeps, "account" | "harness">) {
+  constructor(deps: Partial<ClaudeDeps> & Pick<ClaudeDeps, "given" | "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
   }
@@ -238,7 +238,7 @@ export class ClaudeProvider implements Provider, ChatView {
   open(spec: SessionSpec, sink: SessionSink): ProviderSession {
     return new ClaudeSession(spec, sink, {
       launch: async (opening) => await this.#launch(opening),
-      token: async () => (await this.#deps.account(await this.#env)).token,
+      given: async () => givenText(await this.#deps.given()),
       start: this.#deps.start,
       commands: (cwd, list) => {
         this.#commands.set(cwd, commands(list));
@@ -278,17 +278,16 @@ export class ClaudeProvider implements Provider, ChatView {
     });
   }
 
-  /** Where `claude` is and what it's started with now, the pool's account in use's token read. */
+  /** Where `claude` is and what it's started with now, what the gateway gives read. */
   async #found(): Promise<Found | undefined> {
     const login = await this.#env;
     const harness = await this.#deps.harness(login);
     if (harness === undefined) {
       return undefined;
     }
-    const signIn = await this.#deps.account(login);
-    const { token } = signIn;
-    const env = token === null ? login : { ...login, CLAUDE_CODE_OAUTH_TOKEN: token };
-    return { executable: harness.executable, version: harness.version, env, signIn };
+    const given = await this.#deps.given();
+    const env = { ...login, ...given.vars };
+    return { executable: harness.executable, version: harness.version, env, given };
   }
 
   async #launch(spec: SessionSpec): Promise<Launch> {
@@ -300,7 +299,7 @@ export class ClaudeProvider implements Provider, ChatView {
       executable: found.executable,
       env: found.env,
       resumable,
-      token: found.signIn.token,
+      given: givenText(found.given),
     };
   }
 
@@ -403,11 +402,16 @@ export class ClaudeProvider implements Provider, ChatView {
 
 /**
  * What a CLI's initialize answer is kept by: all that decides it, the account it tells included,
- * which the token it's given and the machine's own login decide.
+ * which the gateway says.
  */
 function key(found: Found): string {
-  const { token, login } = found.signIn;
-  return JSON.stringify([found.executable, found.version, token, login]);
+  const { vars, account } = found.given;
+  return JSON.stringify([found.executable, found.version, vars, account]);
+}
+
+/** The variables a process is given, as a text to tell a change by. */
+function givenText(given: Given): string {
+  return JSON.stringify(given.vars);
 }
 
 function modeOrNull(mode: PermissionMode | undefined): ReturnType<typeof modeOf> {

@@ -31,7 +31,6 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three() {
         "chats=/data/koyo/agents/host.sock",
         "--service",
         "workspace=/data/koyo/workspace/workspace.sock",
-        "--harnesses",
     ];
     assert_eq!(daemon.dir(), &dir);
     assert_eq!(daemon.command(), command(&arguments));
