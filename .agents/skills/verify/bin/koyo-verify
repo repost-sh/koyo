@@ -510,6 +510,23 @@ cmd_stop() {
     if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid"; fi
     echo "stopped the test Koyo, pid $pid"
   fi
+  # The instance's own launchd jobs (the terminal daemon, the workspace service, the agent host,
+  # the gateway once remote access is on): launchd starts a killed job's daemon again, from a
+  # bundle the next prepare replaces and with a data folder this removes. Each is unregistered
+  # as Koyo unregisters its own (koyo-daemon service/launchd.rs `unregister_own`): its list
+  # deleted, then booted out of the domain it runs in. Only lists naming this data folder.
+  local list label domain
+  for list in "$HOME"/Library/LaunchAgents/codes.koyo.desktop.*.plist; do
+    [ -f "$list" ] || continue
+    [ "$(plutil -extract EnvironmentVariables.KOYO_DATA_DIR raw -o - "$list" 2>/dev/null)" = "$D" ] ||
+      continue
+    label=$(basename "$list" .plist)
+    rm -f "$list"
+    for domain in "gui/$(id -u)" "user/$(id -u)"; do
+      launchctl bootout "$domain/$label" 2>/dev/null || true
+    done
+    echo "unregistered the launchd job $label"
+  done
   # What it started that outlives it: only processes carrying this instance's data folder.
   local left
   for left in $(ours); do
