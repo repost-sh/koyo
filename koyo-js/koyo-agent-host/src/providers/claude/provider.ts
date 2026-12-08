@@ -19,6 +19,7 @@ import {
   type Capabilities,
   type ChatView,
   type Config,
+  type Conversations,
   DEFAULT_CONFIG,
   type FileChanges,
   type Provider,
@@ -28,6 +29,7 @@ import {
   type SessionSpec,
 } from "../provider";
 import { type Env, loginEnvironment } from "../shared/environment";
+import { type Given, givenOver } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
 import {
@@ -47,8 +49,7 @@ import {
   claudeReport,
   writeClaudeFiles,
 } from "./cli";
-import { claudeConversations } from "./conversations";
-import type { Given } from "./given";
+import { claudeConversations, claudeHome } from "./conversations";
 import { once } from "./once";
 import { filesOptions, modeOf, sessionInstructions, titleOptions } from "./options";
 import { ClaudeSession, type Launch, type Start } from "./session";
@@ -68,12 +69,12 @@ export interface ClaudeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
   /**
-   * What a process started now is given of the pool's account in use, as the gateway decides it
-   * (`readGiven`, docs/hosts.md 5.2): the variables over the login environment, and the account
-   * it then runs as. Read at every start, and never put in the environment read once, so a switch
-   * reaches the next process.
+   * What a process started now is given, as the gateway decides it (`readGiven`, docs/hosts.md
+   * 5.2): the variables over the login environment, among them on a host Koyo's copy's folder,
+   * and the account it then runs as. Read at every start, and never put in the environment read
+   * once, so a switch reaches the next process.
    */
-  readonly given: () => Promise<Given>;
+  readonly given: () => Given;
   readonly start: Start;
   /** Where `claude` is and its version, under the login environment `env` (`Harnesses`). */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
@@ -122,7 +123,7 @@ export class ClaudeProvider implements Provider, ChatView {
   readonly capabilities: Capabilities = ALL_CAPABILITIES;
   readonly clientMintsSessionId = true;
   /** Its conversations' files, the chat view's and its own CLI's alike. */
-  readonly conversations = claudeConversations;
+  readonly conversations: Conversations;
 
   readonly #deps: ClaudeDeps;
   readonly #env: Promise<Env>;
@@ -140,6 +141,16 @@ export class ClaudeProvider implements Provider, ChatView {
   constructor(deps: Partial<ClaudeDeps> & Pick<ClaudeDeps, "given" | "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
+    this.conversations = claudeConversations(this.#deps.given);
+  }
+
+  /**
+   * `read` of Claude's own files through the Agent SDK in this process, which reads them in
+   * Claude's configuration folder as it is now (`claudeHome`).
+   */
+  async #inHome<T>(read: () => Promise<T>): Promise<T> {
+    claudeHome(this.#deps.given());
+    return await read();
   }
 
   setConfig(config: Config): void {
@@ -186,7 +197,9 @@ export class ClaudeProvider implements Provider, ChatView {
     const files = claudeFiles(chat.files);
     const { conversation } = chat;
     const [resumes] = await Promise.all([
-      conversation === null ? false : this.#deps.resumable(conversation, chat.cwd),
+      conversation === null
+        ? false
+        : this.#inHome(async () => await this.#deps.resumable(conversation, chat.cwd)),
       writeClaudeFiles(files, chat.koyo),
     ]);
     return {
@@ -217,7 +230,10 @@ export class ClaudeProvider implements Provider, ChatView {
    * login shell's. Without `withCommands`, no probe runs in a folder no session ran in.
    */
   async catalog(cwd: string, withCommands = true): Promise<Catalog> {
-    const [settings, found] = await Promise.all([this.#deps.settings(cwd), this.#found()]);
+    const [settings, found] = await Promise.all([
+      this.#inHome(async () => await this.#deps.settings(cwd)),
+      this.#found(),
+    ]);
     const defaultMode = modeOrNull(settings.mode);
     if (found === undefined) {
       return { models: [], commands: [], defaultMode, defaultModel: null };
@@ -238,7 +254,7 @@ export class ClaudeProvider implements Provider, ChatView {
   open(spec: SessionSpec, sink: SessionSink): ProviderSession {
     return new ClaudeSession(spec, sink, {
       launch: async (opening) => await this.#launch(opening),
-      given: async () => givenText(await this.#deps.given()),
+      given: () => givenText(this.#deps.given()),
       start: this.#deps.start,
       commands: (cwd, list) => {
         this.#commands.set(cwd, commands(list));
@@ -285,8 +301,8 @@ export class ClaudeProvider implements Provider, ChatView {
     if (harness === undefined) {
       return undefined;
     }
-    const given = await this.#deps.given();
-    const env = { ...login, ...given.vars };
+    const given = this.#deps.given();
+    const env = givenOver(login, given);
     return { executable: harness.executable, version: harness.version, env, given };
   }
 
@@ -304,7 +320,7 @@ export class ClaudeProvider implements Provider, ChatView {
   }
 
   async entryBefore(sessionId: string, cwd: string, promptId: string): Promise<string | null> {
-    const ids = await this.#deps.conversation(sessionId, cwd);
+    const ids = await this.#inHome(async () => await this.#deps.conversation(sessionId, cwd));
     const at = ids.indexOf(promptId);
     if (at < 0) {
       throw new HostError("conflict", NOT_IN_CONVERSATION);
@@ -365,7 +381,8 @@ export class ClaudeProvider implements Provider, ChatView {
     if (this.#resumable.has(spec.sessionId)) {
       return true;
     }
-    const has = await this.#deps.resumable(spec.sessionId, spec.cwd);
+    const { sessionId, cwd } = spec;
+    const has = await this.#inHome(async () => await this.#deps.resumable(sessionId, cwd));
     if (has) {
       this.#resumable.add(spec.sessionId);
     }

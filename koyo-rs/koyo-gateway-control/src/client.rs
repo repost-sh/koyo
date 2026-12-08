@@ -138,13 +138,25 @@ impl Client {
         self.request(&Request::Status)
     }
 
-    pub fn mint_code(&mut self, lifetime: Duration) -> Result<Code, ClientError> {
-        self.request(&Request::MintCode { lifetime })
+    /// A code good for `lifetime`; this device a main machine from then on if `records`, as
+    /// for a code Koyo's window shows.
+    pub fn mint_code(&mut self, lifetime: Duration, records: bool) -> Result<Code, ClientError> {
+        self.request(&Request::MintCode { lifetime, records })
     }
 
-    /// Joins the pool of the gateway at `address` with the code it showed.
-    pub fn join(&mut self, address: SocketAddr, code: Secret) -> Result<Joined, ClientError> {
-        self.request(&Request::Join { address, code })
+    /// Joins the pool of the gateway at `address` with the code it showed; following it as this
+    /// device's main machine if `follows`.
+    pub fn join(
+        &mut self,
+        address: SocketAddr,
+        code: Secret,
+        follows: bool,
+    ) -> Result<Joined, ClientError> {
+        self.request(&Request::Join {
+            address,
+            code,
+            follows,
+        })
     }
 
     pub fn pool(&mut self) -> Result<Vec<Member>, ClientError> {

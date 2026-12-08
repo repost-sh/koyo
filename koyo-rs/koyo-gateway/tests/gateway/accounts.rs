@@ -2,7 +2,8 @@
 //! token written on one device reach the other, and each gateway keeps what a process started
 //! there is given, in the file its daemons read: the account in use's token where the machine's
 //! own login is another account, nothing where it's that one, decided again as the login
-//! changes. Each device has a home of its own, with its own Claude login.
+//! changes; on a host, the token always, with its copies' folders. Each device has a home of its
+//! own, with its own Claude login.
 
 use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount};
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME};
@@ -113,4 +114,23 @@ fn the_account_in_use_and_its_token_reach_the_other_devices_daemons() {
         !beta.dir.start_environment().exists(),
         "a gateway that stopped gives nothing"
     );
+}
+
+#[test]
+fn a_host_gives_the_account_in_uses_token_whoever_its_login_is_to_koyos_copies() {
+    let alpha = Host::start("alpha");
+    let beta = Host::start("beta");
+    beta.follow(&alpha);
+    alpha.linked(&beta);
+    beta.sign_in("ana@example.com");
+    alpha.record_account("ana@example.com", Some(ANA_TOKEN));
+    alpha.switch_to("ana@example.com");
+
+    wait_until("beta, whose own login is ana, gives ana's token", || {
+        beta.started().as_deref() == Some(ANA_TOKEN)
+    });
+    let environment = StartEnvironment::read(&beta.dir).unwrap();
+    let config = environment.vars().find(|(name, _)| *name == "CLAUDE_CONFIG_DIR");
+    let copy = beta.data().join("harnesses/.claude").display().to_string();
+    assert_eq!(config.map(|(_, value)| value), Some(copy.as_str()));
 }

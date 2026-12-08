@@ -9,6 +9,7 @@ import {
   GeminiCliProvider,
   type GeminiDeps,
 } from "../../src/providers/gemini/provider";
+import { NOTHING } from "../../src/providers/shared/given";
 import { acpSpec, MockAcpPeer, type RpcPacket } from "../acp/support";
 import { harnessAt, nowhere } from "../support/harness";
 import { ENV, Sink, turnOf } from "../support/provider";
@@ -69,6 +70,7 @@ function makeProvider(
 ): GeminiCliProvider {
   return new GeminiCliProvider({
     environment: async () => await Promise.resolve(ENV),
+    given: () => NOTHING,
     harness: harnessAt("/opt/homebrew/bin/gemini", "0.9.1"),
     transport: (launch, cwd) => peerFactory(launch, cwd).transport,
     stopMs: 200,

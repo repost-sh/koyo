@@ -681,36 +681,67 @@ Beyond compiling:
 
 ### 7.7 Agents on a host
 
-- **The harnesses.** Each device's gateway keeps the harnesses the pool uses at the pool's
-  versions (`docs/hosts.md` 5.2). It records the version of each harness the device has, a
-  record of kind `harness` named `<device>/<harness>`, again whenever it changes, an update in
-  place among it; the pool's version of a harness is the newest any device records. A device
-  that lacks a harness, or has an older version, runs that harness's own installer at the
-  pool's version, unattended, as the person, in their login environment: one install at a time,
-  at the gateway's start and as the pool's versions change, and a failed one again after a
-  wait that doubles from 5 seconds to an hour. Claude Code's `install.sh` takes the version,
-  as `bash -s <version>`; OpenCode's (`opencode.ai/v2/install`) takes `--version <version>`;
-  Gemini CLI installs with `npm install -g @google/gemini-cli@<version>`, so a device without
-  npm records that it needs it; Antigravity's `install.sh` installs only its latest, so a device
-  behind records that it can't be brought to a version. Where it stops, it says why, for the
-  window to say (10.2), and goes on with the other harnesses.
+- **The harnesses.** A host is an extension of its main machine, the Mac it was added from
+  (`docs/hosts.md` H14, 5.2), and keeps the harnesses that Mac has at its versions, in copies of
+  Koyo's own under `<data>/harnesses/`, apart from anything the person has on the host. What a
+  device is to the harnesses, its gateway keeps in `<data>/gateway/harness-role.json`, and the
+  last act holds:
+  - a main machine, once Koyo's window on it has shown a code for another device to join with
+    (Add Host's enrolment, a code in Settings), as only then can a host follow it;
+  - a host, following the device whose code it joined with from its command line
+    (`koyo remote join`, which Add Host's script runs);
+  - neither, as every device starts: it records nothing and installs nothing, and finds a
+    harness and gives a process what a main machine does.
+
+  A join in the window, or a code `koyo remote code` shows, leaves a device as it was. A host
+  whose window then shows a code is a main machine, following no one; a main machine that joins
+  from its command line is a host, what it recorded before recorded removed. A main
+  machine and a host record the version of each harness they have, a record of kind `harness`
+  named `<device>/<harness>`, again whenever it changes; a host, of its copies. So a host
+  switched on and joined from its command line (`koyo remote on`, then `join`) never records a
+  harness or a file of the person's there. A host whose copy is missing or at another version
+  than its main machine's runs that harness's own installer at that version, unattended, with
+  `HOME` the copies' folder so all it writes lands there, and removes the programs of a copy
+  whose harness the main machine no longer has, keeping its configuration folder: one install
+  at a time, at the gateway's start and as the main machine's versions change, and a failed one
+  again after a wait that doubles from 5 seconds to an hour. Claude Code's `install.sh` takes
+  the version, as `bash -s <version>`; OpenCode's (`opencode.ai/v2/install`) takes
+  `--version <version>`. Antigravity's `install.sh` installs only its latest, and nothing keeps
+  Gemini CLI from updating itself, so neither is put on a host: its record there says why. Where
+  it stops, it says why, for the window to say (10.2), and goes on with the other harnesses. A
+  main machine installs nothing.
+- **The harnesses' files.** A main machine records the listed files of its harnesses. A host
+  takes its main machine's records of them alone, into its copies' folders, never the person's
+  own; Claude Code's `mcpServers` into the copy's `.claude/.claude.json`. It records no files of
+  its own, and a change made there stays until the main machine's next change of that file. A
+  file the main machine removes is removed on its hosts. A device that is neither reads and
+  records none.
 - **Finding a harness.** One rule, `koyo-rs/koyo-daemon/src/harnesses.rs`, which the gateway
-  calls and the agent host runs as `koyo harnesses <harness> --data <folder>`: Koyo's path
-  setting in the agent host's `machine.json`, else the first program of its name on the login
-  `PATH`, else where its own installer puts it under the home (`~/.local/bin/claude`,
-  `~/.opencode/bin/opencode`, `~/.local/bin/agy`; Gemini's npm folder is on the `PATH`). Its
-  version is what `--version` prints, read again whenever the file it leads to changes; the
-  agent host keeps an answer until then, and one for a harness it didn't find until a place it
-  was looked for changes.
+  calls and the agent host runs as `koyo harnesses <harness> --data <folder>`: on a host, Koyo's
+  own copy alone (`<data>/harnesses/.local/bin/claude`, `<data>/harnesses/.opencode/bin/opencode`);
+  on any other device, Koyo's path setting in the agent host's `machine.json`, else the first
+  program of its name on the login `PATH`, else where its own installer puts it under the home
+  (`~/.local/bin/claude`, `~/.opencode/bin/opencode`, `~/.local/bin/agy`; Gemini's npm folder is
+  on the `PATH`). Its version is what `--version` prints, read again whenever the file it leads
+  to changes; the agent host keeps an answer until then, or until `machine.json` or the role the
+  gateway keeps changes, and one for a harness it didn't find until a place it was looked for
+  changes.
 - **Plugins in a chat.** A chat's Claude Code session starts with
   `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`, so it installs the plugins the person's `settings.json`
   enables before its first turn: started headless, it otherwise skips one not installed yet.
   A chat's start waits for that only while an enabled plugin isn't installed on that device,
   for as long as adding its marketplace and installing it take, with no limit of Koyo's.
-- **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2): the
-  host's terminal daemon and agent host give it that
-  account's token for hosts, read from the gateway's `claude-environment.json` at each start,
-  unless the host is signed in to that account itself.
+- **What a harness is given.** The gateway decides it and keeps it in
+  `<data>/gateway/start-environment.json`; the terminal daemon and the agent host give it to every
+  process they start, at each start, over the login environment. On a host: Koyo's copies' program
+  folders first on the `PATH`; each copy's own folders by its own variables, `CLAUDE_CONFIG_DIR`
+  for Claude Code, `OPENCODE_CONFIG_DIR` and `OPENCODE_DB` for OpenCode; its auto-update off,
+  `DISABLE_AUTOUPDATER=1` and `OPENCODE_DISABLE_AUTOUPDATE=1`; and the account in use's token for
+  hosts. The agent host keeps and reads Claude's transcripts in the `CLAUDE_CONFIG_DIR` its
+  Claude is given, else `~/.claude`.
+- **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2): on a host
+  always by that account's token for hosts, as Koyo's copy has no login of its own; on any other
+  device by the token too, unless its own login is that account.
   Every other agent, and Claude Code where the account in use has no token, is signed in on
   the host: the host reports missing and signed out (`host/providers/claude/catalog.ts:109`);
   the client shows the command to run in a terminal on that host, where today it shows a
@@ -761,7 +792,7 @@ connection. Koyo keeps the destination as typed, to offer the same command again
 | 5 | Install, run it once, mark it complete | It won't run |
 | 6 | Set it to keep running (8.4, 8.5), asking for `sudo` where it must | No rights to |
 | 7 | Join: the host's gateway calls this Mac with the code, and the two pools merge | The host can't reach this Mac on the tailnet |
-| 8 | Agents: the host's gateway installs each harness the pool uses at the pool's version (7.7), and its chats and terminals run as the account in use with that account's token (`docs/hosts.md` 5.2) | A harness whose installer can't take the version or needs what the host lacks, or fails, which the Agents step names |
+| 8 | Agents: the host's gateway installs Koyo's own copy of each harness its main machine has, at that machine's version (7.7), and its chats and terminals run as the account in use with that account's token (`docs/hosts.md` 5.2) | A harness Koyo doesn't put on a host, as its installer can't take the version or nothing keeps it from updating itself; one whose installer needs what the host lacks, or fails; which the Agents step names |
 
 - Steps 2 to 7 are the script, and what goes wrong it says in the terminal.
 - The hash travels on the authenticated connection, so fetching on the host is as good as
@@ -886,7 +917,7 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 | No git, where it can't be installed | "Koyo needs git on buildbox, and there's no package manager here it knows. Install git, then run this again." / "Koyo needs git on buildbox, and apt-get didn't install it." The script stops |
 | No git, on a Mac | "Koyo needs git on mini, and macOS installs it only at the Mac's screen: run xcode-select --install there, then run this again." The script stops: Apple's developer tools, which have git, install only through a window there |
 | Waiting | "Waiting for buildbox to join…" |
-| Agents | Each harness the pool uses, as it stands on buildbox: "Claude Code 2.1.3 is installed on buildbox." / "Installing Claude Code 2.1.3 on buildbox…" / "Checking Claude Code on buildbox…" until it says / "Gemini CLI isn't installed on buildbox: its installer needs npm, which buildbox doesn't have." / "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the latest." / "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo tries again." No **Sign In**: Claude Code runs on the account's token for hosts (`docs/hosts.md` 5.2) |
+| Agents | Each harness this Mac has, as Koyo's copy of it stands on buildbox: "Claude Code 2.1.3 is installed on buildbox." / "Installing Claude Code 2.1.3 on buildbox…" / "Checking Claude Code on buildbox…" until it says / "OpenCode isn't installed on buildbox: its installer needs tar, which buildbox doesn't have." / "Gemini CLI isn't installed on buildbox: Koyo can't keep it from updating itself." / "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the latest." / "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo tries again." No **Sign In**: Claude Code runs on the account's token for hosts (`docs/hosts.md` 5.2) |
 | Done | "buildbox is ready.", once no harness is being installed or checked there, with the line of each that isn't installed |
 | A Mac with no screen | "After a restart, buildbox stays offline until you log in to it over SSH." |
 

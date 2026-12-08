@@ -186,11 +186,11 @@ fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
     );
     let code = Client::connect(&host)
         .unwrap()
-        .mint_code(Duration::from_secs(60))
+        .mint_code(Duration::from_secs(60), false)
         .unwrap();
     let joined = Client::connect(&caller)
         .unwrap()
-        .join(code.address, code.secret);
+        .join(code.address, code.secret, false);
     assert!(joined.is_ok(), "{joined:?}");
     let beta = Client::connect(&host).unwrap().status().unwrap();
     assert!(matches!(beta.listening, Listening::At(_)));

@@ -54,9 +54,15 @@ fn requests(gateway: &Arc<Gateway>, stream: &UnixStream) -> Result<(), FrameErro
         }
         match request {
             Request::Status => reply(stream, &Ok(gateway.status()))?,
-            Request::MintCode { lifetime } => reply(stream, &gateway.mint(lifetime))?,
-            Request::Join { address, code } => {
-                reply(stream, &dialer::join(gateway, address, code))?;
+            Request::MintCode { lifetime, records } => {
+                reply(stream, &gateway.mint(lifetime, records))?;
+            }
+            Request::Join {
+                address,
+                code,
+                follows,
+            } => {
+                reply(stream, &dialer::join(gateway, address, code, follows))?;
             }
             Request::Pool => reply(stream, &Ok(gateway.members()))?,
             Request::Remove { device } if device == gateway.device() => {

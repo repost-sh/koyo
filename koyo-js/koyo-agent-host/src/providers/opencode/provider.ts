@@ -8,6 +8,7 @@ import {
   providerReport,
 } from "../provider";
 import { type Env, loginEnvironment } from "../shared/environment";
+import { type Given, givenOver } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
 import {
@@ -34,11 +35,16 @@ const UNREADABLE_CONFIG = `The ${CONFIG_ENV} your settings give OpenCode isn't J
 export interface OpencodeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
+  /**
+   * What a process started now is given over the login environment (`readGiven`): on a host,
+   * Koyo's copy first on the `PATH`, with its own folders.
+   */
+  readonly given: () => Given;
   /** Where `opencode` is and its version, under the login environment `env` (`Harnesses`). */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
 }
 
-const DEFAULTS: Omit<OpencodeDeps, "harness"> = {
+const DEFAULTS: Omit<OpencodeDeps, "given" | "harness"> = {
   environment: async () => await loginEnvironment(),
 };
 
@@ -64,7 +70,7 @@ export class OpencodeProvider implements Provider {
   readonly #env: Promise<Env>;
   #config: Config = DEFAULT_CONFIG;
 
-  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "harness">) {
+  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "given" | "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
   }
@@ -129,9 +135,12 @@ export class OpencodeProvider implements Provider {
     };
   }
 
+  /** Where `opencode` is, and what it's started with, what's given over the login environment. */
   async #found(): Promise<Found | undefined> {
-    const env = await this.#env;
-    const harness = await this.#deps.harness(env);
-    return harness === undefined ? undefined : { ...harness, env };
+    const login = await this.#env;
+    const harness = await this.#deps.harness(login);
+    return harness === undefined
+      ? undefined
+      : { ...harness, env: givenOver(login, this.#deps.given()) };
   }
 }

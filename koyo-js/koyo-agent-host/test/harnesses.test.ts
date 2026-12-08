@@ -10,6 +10,11 @@ afterEach(removeScratch);
 
 const ENV = { PATH: "/usr/bin:/bin" };
 
+/** The files of the rule in `dir`: its `machine.json`, and its gateway's role. */
+function rule(dir: string): { machine: string; harnessRole: string } {
+  return { machine: join(dir, "machine.json"), harnessRole: join(dir, "harness-role.json") };
+}
+
 /** Puts a program that runs `body` at `path` whole, as an installer puts a new version. */
 function program(path: string, body: string): string {
   writeFileSync(`${path}.new`, `#!/bin/sh\n${body}\n`);
@@ -35,13 +40,12 @@ function koyo(dir: string): { program: string; answer: string; asked: () => stri
 }
 
 describe("a harness's lookup", () => {
-  test("asks Koyo's program, and asks again only once the executable or the machine changes",
+  test("asks Koyo's program, and asks again only once the executable or the rule changes",
     async () => {
       const dir = scratch();
       const stand = koyo(dir);
       const claude = program(join(dir, "claude"), "echo 2.1.0");
-      const machine = join(dir, "machine.json");
-      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), machine);
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
       writeFileSync(stand.answer, found(claude, "2.1.0"));
 
       expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.0" });
@@ -54,17 +58,34 @@ describe("a harness's lookup", () => {
       expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.4" });
       expect(stand.asked()).toHaveLength(2);
 
-      writeFileSync(machine, JSON.stringify({ claudePath: claude }));
+      writeFileSync(rule(dir).machine, JSON.stringify({ claudePath: claude }));
       await harnesses.find("claude", ENV);
       expect(stand.asked()).toHaveLength(3);
     });
 
-  test("keeps a harness found nowhere until a place it was looked for or the machine changes",
+  test("asks again once the machine follows a main machine, and then finds Koyo's copy alone",
     async () => {
       const dir = scratch();
       const stand = koyo(dir);
-      const machine = join(dir, "machine.json");
-      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), machine);
+      const persons = program(join(dir, "claude"), "echo 2.1.0");
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
+      writeFileSync(stand.answer, found(persons, "2.1.0"));
+      const theirs = { executable: persons, version: "2.1.0" };
+      expect(await harnesses.find("claude", ENV)).toEqual(theirs);
+
+      const copy = join(dir, "data", "harnesses", ".local", "bin", "claude");
+      writeFileSync(stand.answer, JSON.stringify({ found: null, sought: [copy] }));
+      const follows = { is: "follows", main: "a".repeat(64) };
+      writeFileSync(rule(dir).harnessRole, JSON.stringify(follows));
+      expect(await harnesses.find("claude", ENV)).toBeUndefined();
+      expect(stand.asked()).toHaveLength(2);
+    });
+
+  test("keeps a harness found nowhere until a place it was looked for or the rule changes",
+    async () => {
+      const dir = scratch();
+      const stand = koyo(dir);
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
       const sought = join(dir, "gemini");
       writeFileSync(stand.answer, JSON.stringify({ found: null, sought: [sought] }));
       expect(await harnesses.find("gemini", ENV)).toBeUndefined();
@@ -82,7 +103,7 @@ describe("a harness's lookup", () => {
       const dir = scratch();
       const stand = koyo(dir);
       const claude = program(join(dir, "claude"), "echo 2.1.0");
-      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), join(dir, "machine.json"));
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
       writeFileSync(stand.answer, found(claude, "2.1.0"));
       const both = await Promise.all([
         harnesses.find("claude", ENV),
@@ -98,7 +119,7 @@ describe("a harness's lookup", () => {
   test("asks again after Koyo couldn't look", async () => {
     const dir = scratch();
     const stand = koyo(dir);
-    const harnesses = koyoHarnesses(stand.program, join(dir, "data"), join(dir, "machine.json"));
+    const harnesses = koyoHarnesses(stand.program, join(dir, "data"), rule(dir));
     program(stand.program, `echo x >> '${join(dir, "asked")}'
 exit 1`);
     expect(await harnesses.find("gemini", ENV)).toBeUndefined();

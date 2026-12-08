@@ -24,6 +24,7 @@ import {
   type SessionSpec,
 } from "../provider";
 import { type Env, loginEnvironment, output } from "../shared/environment";
+import { type Given, givenOver } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { catalogFromAcp } from "./mapping";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
@@ -41,6 +42,8 @@ type CatalogBody = Omit<Catalog, "commands">;
 /** External dependencies injectable into any `AcpProvider` for unit tests or host sharing. */
 export interface AcpProviderDeps {
   readonly environment?: () => Promise<Env>;
+  /** What a process started now is given over the login environment (`readGiven`). */
+  readonly given: () => Given;
   /** Where its CLI is and its version, under the login environment `env` (`Harnesses`). */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
   /** Runs the CLI's own command with `args` and gives what it prints, as its setup does. */
@@ -144,6 +147,7 @@ export class AcpProvider implements Provider, ChatView {
 
   readonly #spec: AcpProviderSpec;
   readonly #envFn: () => Promise<Env>;
+  readonly #given: () => Given;
   readonly #harnessFn: (env: Env) => Promise<Harness | undefined>;
   readonly #runFn: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
@@ -161,6 +165,7 @@ export class AcpProvider implements Provider, ChatView {
     this.capabilities = spec.capabilities;
     this.#spec = spec;
     this.#envFn = deps.environment ?? loginEnvironment;
+    this.#given = deps.given;
     this.#harnessFn = deps.harness;
     this.#runFn = deps.run
       ?? (async (exe, args, env) => await output(exe, args, { env, timeoutMs: SETUP_MS }));
@@ -331,15 +336,18 @@ export class AcpProvider implements Provider, ChatView {
     return await this.#env;
   }
 
-  /** Where its CLI is now; what it said is forgotten when that's another than before. */
+  /**
+   * Where its CLI is now, and what it's started with, what's given over the login environment;
+   * what it said is forgotten when that's another than before.
+   */
   async #find(): Promise<FoundBin | undefined> {
-    const env = await this.#environment();
-    const harness = await this.#harnessFn(env);
+    const login = await this.#environment();
+    const harness = await this.#harnessFn(login);
     if (harness?.executable !== this.#executable) {
       this.#executable = harness?.executable;
       this.#forget();
     }
-    return harness === undefined ? undefined : { ...harness, env };
+    return harness === undefined ? undefined : { ...harness, env: givenOver(login, this.#given()) };
   }
 
   #cacheKey(found: FoundBin): string {

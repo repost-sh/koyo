@@ -1,17 +1,24 @@
-//! The harnesses' versions across the pool (`docs/hosts.md` 5.2): each device records each
-//! harness it has and its version, found by the one rule (`koyo_daemon::harnesses`), a record of
-//! kind `harness` named `<device>/<harness>` (`record`), and records it again when it changes. The
-//! pool's version of a harness is the newest any device records. A device that lacks a harness
-//! the pool has, or has an older version, runs that harness's own installer at the pool's
-//! version (`install`); where the installer can't take a version, or needs a program the login
-//! `PATH` lacks, it records why instead and goes on with the others.
+//! The harnesses' versions (`docs/hosts.md` 5.2): a main machine, one whose window has shown a
+//! code, and a host each record each harness they have and its version, found by the one rule
+//! (`koyo_daemon::harnesses`), a record of kind `harness` named `<device>/<harness>` (`record`),
+//! and record it again when it changes: a main machine the person's own, where Koyo installs and
+//! changes nothing; a host Koyo's copies. A device that is neither records, installs and watches
+//! nothing (`koyo_gateway_control::harness_role`).
 //!
-//! One thread does it all, so one installer runs at a time: at the gateway's start, as the pool's
-//! records change, and as a harness, or a program an installer needs, comes, goes or changes on
-//! this machine (`watch`). Every harness behind the pool's version is recorded as being brought
-//! to it, or why it can't be, before any installer runs. A failed install is tried again after a
-//! wait that doubles from [`FIRST_WAIT`] to [`MOST_WAIT`] (`koyo_daemon::backoff`), and at once
-//! when the pool's version changes.
+//! A host keeps a copy of each harness its main machine records, at exactly that version, up or
+//! down: one missing, or at another version, it installs with the harness's own installer at that
+//! version, run in Koyo's folder (`install`); of one its main machine records it no longer has, it
+//! removes the copy's programs and keeps its configuration folder; one Koyo never puts on a host,
+//! or whose installer needs a program the login `PATH` lacks, it records why instead and goes on
+//! with the others. With no record of a harness from its main machine, as when that machine left
+//! the pool, it changes nothing of it.
+//!
+//! One thread does it all, so one installer runs at a time: at the gateway's start, as the main
+//! machine or its records change, and as a harness, or a program an installer needs, comes, goes
+//! or changes on this machine (`watch`). Every copy to bring is recorded as being brought to its
+//! version, or why it can't be, before any installer runs. A failed install is tried again after
+//! a wait that doubles from [`FIRST_WAIT`] to [`MOST_WAIT`] (`koyo_daemon::backoff`), and at once
+//! when the main machine's version changes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -22,8 +29,9 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, select};
 use koyo_daemon::agent_host;
 use koyo_daemon::backoff::Backoff;
-use koyo_daemon::harnesses::record::{self, Bringing, Had, Installed, behind, pool_version};
-use koyo_daemon::harnesses::{Found, Harness, Installer, Versions, home, on_path, path_dirs};
+use koyo_daemon::harnesses::record::{self, Bringing, Had, Installed};
+use koyo_daemon::harnesses::{Copies, Found, Harness, Installer, Role, Versions, on_path, path_dirs};
+use koyo_gateway_control::harness_role::HarnessRole;
 use koyo_gateway_control::kinds::HARNESS;
 use koyo_gateway_control::{Bytes, Followed, Key, Record, Value};
 
@@ -56,28 +64,42 @@ struct Retry {
     at: Instant,
 }
 
-/// Keeps this device's harnesses at the pool's versions and records them, on a thread of its
-/// own, in the login environment `login`, for as long as the gateway runs.
+/// What a main machine's record says of a harness, as a host keeps its copy.
+enum Target {
+    /// No record: the copy stays as it is.
+    Unknown,
+    /// It has none: the copy's programs go.
+    None,
+    /// It has it at this version, or of none it printed.
+    At(Option<String>),
+}
+
+/// Keeps this device's harnesses as its role says and records them, on a thread of its own, in
+/// the login environment `login`, for as long as the gateway runs.
 pub fn start(gateway: Arc<Gateway>, login: Vec<(OsString, OsString)>) -> Result<(), String> {
     let root = gateway.config.dir.root().to_owned();
     let data = root.parent().unwrap_or(&root).to_owned();
     let (changes, seen) = crossbeam_channel::unbounded();
     let watch = Watch::new(changes).map_err(|error| format!("couldn't watch: {error}"))?;
     let (held, heard) = HeldRecords::follow(&gateway, &[HARNESS]);
+    let (role, roles) = gateway.role.hear();
     let keeping = Keeping {
         device: gateway.device().to_string(),
         gateway,
-        home: home(&login),
+        copies: Copies::in_data(&data),
         data,
         login,
+        role,
         versions: Versions::default(),
         held,
         bringing: BTreeMap::new(),
         retries: BTreeMap::new(),
         watch,
     };
-    koyo_daemon::spawn("gateway-harness-versions", move || keeping.run(&heard, &seen))
-        .map_err(|error| error.to_string())
+    koyo_daemon::spawn("gateway-harness-versions", move || {
+        keeping.run(&heard, &seen, &roles);
+    })
+    .map_err(|error| error.to_string())
 }
 
 /// The thread that keeps the harnesses' versions.
@@ -86,21 +108,29 @@ struct Keeping {
     /// This device, as the names of its records start.
     device: String,
     /// The data folder, whose agent host's `machine.json` says where Koyo's settings put a
-    /// harness.
+    /// harness on a main machine, and whose copies a host keeps.
     data: PathBuf,
-    home: PathBuf,
+    copies: Copies,
     login: Vec<(OsString, OsString)>,
+    /// What the device is to the pool's harnesses: whether it records them, and the main
+    /// machine a host follows.
+    role: HarnessRole,
     versions: Versions,
     /// The pool's records of the harnesses, as the gateway holds them.
     held: HeldRecords,
-    /// Bringing each harness to the pool's version here, under way or stopped.
+    /// Bringing each copy to its main machine's version, under way or stopped.
     bringing: BTreeMap<Harness, Bringing>,
     retries: BTreeMap<Harness, Retry>,
     watch: Watch,
 }
 
 impl Keeping {
-    fn run(mut self, heard: &Receiver<Followed>, seen: &Receiver<Changed>) {
+    fn run(
+        mut self,
+        heard: &Receiver<Followed>,
+        seen: &Receiver<Changed>,
+        roles: &Receiver<HarnessRole>,
+    ) {
         self.step();
         loop {
             let retry = (self.retries.values().map(|retry| retry.at).min())
@@ -118,6 +148,12 @@ impl Keeping {
                     };
                     settle(first, seen);
                 }
+                recv(roles) -> role => {
+                    let Ok(role) = role else {
+                        break;
+                    };
+                    self.role = role;
+                }
                 recv(retry) -> _ => {}
             }
             self.step();
@@ -125,11 +161,18 @@ impl Keeping {
         log::warn!("stopped keeping the harnesses' versions");
     }
 
-    /// Looks at each harness here, records what changed, and installs each the pool has a newer
-    /// version of that can be installed now, one after another; then watches where they are.
+    /// Removes the copies the main machine no longer has, looks at each harness here, records
+    /// what changed, and installs each copy not at its main machine's version that can be
+    /// installed now, one after another; then watches where they are. Nothing on a device that
+    /// is neither a main machine nor a host.
     fn step(&mut self) {
+        let Some(role) = self.role.keeps() else {
+            self.watch.arm(&BTreeSet::new(), &BTreeSet::new());
+            return;
+        };
         let here = loop {
-            let here = self.look();
+            self.remove_dropped();
+            let here = self.look(role);
             let next = self.decide(&here);
             self.record(&here);
             let Some(next) = next else {
@@ -137,56 +180,73 @@ impl Keeping {
             };
             self.install(next);
         };
-        self.arm(&here);
+        self.arm(role, &here);
     }
 
-    fn look(&mut self) -> Here {
+    fn look(&mut self, role: Role) -> Here {
         (Harness::ALL.into_iter())
             .map(|harness| {
-                let found = harness.found(&self.data, &self.login, &mut self.versions);
+                let found = harness.found(&self.data, role, &self.login, &mut self.versions);
                 (harness, found)
             })
             .collect()
     }
 
-    /// The pool's version of each harness: the newest its devices record, this one as it is
-    /// `here`.
-    fn pool(&self, here: &Here) -> BTreeMap<Harness, String> {
-        let mine = format!("{}/", self.device);
-        let theirs = (self.held.of_kind(&HARNESS))
-            .filter(|(name, _)| !name.starts_with(&mine))
-            .filter_map(|(name, held)| Some((name.to_owned(), Had::of(held.value().bytes()?)?)));
-        let ours = here.iter().map(|(harness, found)| {
-            let installed = installed(found.as_ref());
-            let had = Had {
-                installed,
-                bringing: None,
-            };
-            (record::name(&self.device, *harness), had)
-        });
-        let records: Vec<(String, Had)> = theirs.chain(ours).collect();
-        let records = || records.iter().map(|(name, had)| (name.as_str(), had));
-        (Harness::ALL.into_iter())
-            .filter_map(|harness| Some((harness, pool_version(records(), harness)?.to_owned())))
-            .collect()
+    /// What the main machine's record says of `harness`; none on a main machine.
+    fn target(&self, harness: Harness) -> Option<Target> {
+        let main = self.role.main()?;
+        let Some(held) = self.held.get(&HARNESS, &record::name(&main, harness)) else {
+            return Some(Target::Unknown);
+        };
+        let had = held.value().bytes().and_then(Had::of).unwrap_or_default();
+        Some(match had.installed {
+            None => Target::None,
+            Some(installed) => Target::At(installed.version),
+        })
     }
 
-    /// Where bringing each harness to the pool's version stands now, for every one behind it:
-    /// installing, why it can't be, or a failed install waiting to be tried again. The first
-    /// install to run now.
+    /// Removes the programs of each copy whose harness the main machine records it no longer
+    /// has, its configuration folder kept.
+    fn remove_dropped(&mut self) {
+        for harness in Harness::ON_HOSTS {
+            if !matches!(self.target(harness), Some(Target::None)) {
+                continue;
+            }
+            for path in self.copies.programs(harness) {
+                let removed = match std::fs::symlink_metadata(&path) {
+                    Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&path),
+                    Ok(_) => std::fs::remove_file(&path),
+                    Err(_) => continue,
+                };
+                let path = path.display();
+                match removed {
+                    Ok(()) => log::info!("removed {path}: its main machine has no {harness}"),
+                    Err(error) => log::warn!("couldn't remove {path}: {error}"),
+                }
+            }
+        }
+    }
+
+    /// Where bringing each copy to its main machine's version stands now, for every one not at
+    /// it: installing, why it can't be, or a failed install waiting to be tried again. The first
+    /// install to run now. Nothing on a main machine.
     fn decide(&mut self, here: &Here) -> Option<Next> {
-        let pool = self.pool(here);
         let now = Instant::now();
         let mut next = None;
         for harness in Harness::ALL {
-            let has = here.get(&harness).and_then(Option::as_ref);
-            let Some(to) = pool.get(&harness).filter(|to| behind(installed(has).as_ref(), to))
-            else {
+            let Some(Target::At(Some(to))) = self.target(harness) else {
                 self.bringing.remove(&harness);
                 self.retries.remove(&harness);
                 continue;
             };
-            let installer = match self.installer(harness, to) {
+            let has = here.get(&harness).and_then(Option::as_ref);
+            let at = has.and_then(|found| found.version.as_deref()) == Some(to.as_str());
+            let installer = match self.installer(harness, &to) {
+                Ok(_) if at => {
+                    self.bringing.remove(&harness);
+                    self.retries.remove(&harness);
+                    continue;
+                }
                 Ok(installer) => installer,
                 Err(why) => {
                     self.bringing.insert(harness, why);
@@ -195,7 +255,7 @@ impl Keeping {
                 }
             };
             let waits = (self.retries.get(&harness))
-                .is_some_and(|retry| retry.to == *to && retry.at > now);
+                .is_some_and(|retry| retry.to == to && retry.at > now);
             if waits {
                 continue;
             }
@@ -204,7 +264,7 @@ impl Keeping {
             if next.is_none() {
                 next = Some(Next {
                     harness,
-                    to: to.clone(),
+                    to,
                     installer,
                 });
             }
@@ -212,13 +272,12 @@ impl Keeping {
         next
     }
 
-    /// The installer that brings `harness` to `to` here; else why it can't: it takes no
-    /// version, or needs a program the login `PATH` lacks.
+    /// The installer that brings `harness`'s copy to `to`; else why it can't: Koyo never puts it
+    /// on a host, or it needs a program the login `PATH` lacks.
     fn installer(&self, harness: Harness, to: &str) -> Result<Installer, Bringing> {
         let to = to.to_owned();
-        let Some(installer) = harness.installer(&to) else {
-            return Err(Bringing::NoVersion { to });
-        };
+        let installer = (harness.installer(&to))
+            .map_err(|why| Bringing::not_on_hosts(why, to.clone()))?;
         match (harness.needs().iter()).find(|program| on_path(program, &self.login).is_none()) {
             Some(lacks) => Err(Bringing::Needs {
                 to,
@@ -228,8 +287,8 @@ impl Keeping {
         }
     }
 
-    /// Runs the install `next`, which was recorded as under way: then its harness is at the
-    /// version it installs, or it failed, why recorded, and is tried again later.
+    /// Runs the install `next`, which was recorded as under way: then its copy is at the version
+    /// it installs, or it failed, why recorded, and is tried again later.
     fn install(&mut self, next: Next) {
         let Next {
             harness,
@@ -237,16 +296,18 @@ impl Keeping {
             installer,
         } = next;
         log::info!("installing {harness} {to}");
-        let ran = install::run(&installer, &self.login, &self.home);
-        let now = harness.found(&self.data, &self.login, &mut self.versions);
+        let ran = install::run(&installer, &self.login, &self.copies);
+        let now = harness.found(&self.data, Role::Host, &self.login, &mut self.versions);
         let error = match (ran, &now) {
             (Err(error), _) => Some(error),
             (Ok(()), None) => Some(format!("it ran, but no {harness} is found")),
-            (Ok(()), Some(found)) if behind(installed(Some(found)).as_ref(), &to) => Some(format!(
-                "it ran, but the {harness} found first, {}, is {}",
-                found.executable.display(),
-                found.version.as_deref().unwrap_or("of no version"),
-            )),
+            (Ok(()), Some(found)) if found.version.as_deref() != Some(to.as_str()) => {
+                Some(format!(
+                    "it ran, but {} is {}",
+                    found.executable.display(),
+                    found.version.as_deref().unwrap_or("of no version"),
+                ))
+            }
             (Ok(()), Some(_)) => None,
         };
         let Some(error) = error else {
@@ -317,15 +378,19 @@ impl Keeping {
         }
     }
 
-    /// Watches where each harness may be, Koyo's settings of where, each program an installer
-    /// needs, and the file each harness found `here` leads to.
-    fn arm(&mut self, here: &Here) {
-        let machine = agent_host::machine_file(&agent_host::dir(&self.data));
-        let mut paths = BTreeSet::from([machine]);
+    /// Watches where each harness may be, the file each harness found `here` leads to, and on a
+    /// main machine Koyo's settings of where, on a host each program an installer needs.
+    fn arm(&mut self, role: Role, here: &Here) {
+        let mut paths = BTreeSet::new();
+        if role == Role::Main {
+            paths.insert(agent_host::machine_file(&agent_host::dir(&self.data)));
+        }
         for harness in Harness::ALL {
-            paths.extend(harness.sought(&self.data, &self.login));
-            for program in harness.needs() {
-                paths.extend(path_dirs(&self.login).map(|dir| dir.join(program)));
+            paths.extend(harness.sought(&self.data, role, &self.login));
+            if role == Role::Host {
+                for program in harness.needs() {
+                    paths.extend(path_dirs(&self.login).map(|dir| dir.join(program)));
+                }
             }
         }
         for found in here.values().flatten() {

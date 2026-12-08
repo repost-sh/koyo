@@ -212,7 +212,7 @@ fn a_join_that_fails_says_why_in_plain_words() {
         address: alpha.address(),
         secret: "0000 0000".parse().unwrap(),
     };
-    let off = beta.access().join(wrong, Blocking::lent());
+    let off = beta.access().join(wrong, true, Blocking::lent());
     assert_eq!(off, Err(NotJoined::Failed(OFF.to_owned())));
     let (address, _) = alpha.code();
     let (said, why) = beta.refused(&["join", &address, "0000", "0000"]);

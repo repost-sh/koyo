@@ -1,19 +1,22 @@
-//! The harnesses' files across gateways (`docs/hosts.md` 5.2), each gateway run on a home of its
-//! own under its folder: a skill added on one device appears on the other, changed there comes
-//! back, removed is removed with the folder it leaves empty; a removal made while the other was
-//! stopped holds when it returns, and of a file changed on both sides meanwhile the later change
-//! wins; `mcpServers` reaches the other's global config with every other key of it untouched; a
-//! linked skill is carried and a change from another device written through the link; a script
-//! arrives executable; the folders are where the login shell says; thousands of files sync at once;
-//! and nothing off the list is carried.
+//! The harnesses' files across gateways, one way from a host's main machine (`docs/hosts.md`
+//! 5.2), each gateway run on a home of its own under its folder, the host's copies' folders in its
+//! data folder: a skill added on the main machine reaches the host's copy, changed there changes
+//! there, removed is removed with the folder it leaves empty, and a change made on the host stays
+//! there and never reaches the main machine, until the main machine's next change of it; a removal
+//! made while the host was stopped holds when it returns; `mcpServers` reaches the copy's global
+//! config with every other key of it untouched; a linked skill is carried as its files; a script
+//! arrives executable; the folders are where the main machine's login shell says; thousands of
+//! files sync at once; nothing off the list is carried; two main machines never write each
+//! other's files; the person's own folders on the host are never written; and a host records no
+//! files, what it recorded as a main machine, before it followed, recorded removed.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Instant;
 
 use koyo_gateway_control::kinds::FILE;
-use koyo_gateway_control::{Record, Sha256};
+use koyo_gateway_control::{Record, Sha256, Value as Recorded};
 use serde_json::{Value, json};
 
 use super::{Host, wait_until};
@@ -48,23 +51,43 @@ impl Device {
         self.host.launch(port);
     }
 
+    /// `path` in its home.
     fn at(&self, path: &str) -> PathBuf {
         self.home.join(path)
+    }
+
+    /// `path` in Koyo's folder of copies, as a copy's home.
+    fn copy(&self, path: &str) -> PathBuf {
+        self.host.data().join("harnesses").join(path)
     }
 
     fn records(&self) -> Vec<Record> {
         self.host.client().records(FILE).unwrap()
     }
 
-    /// The names of the files' records its gateway holds.
-    fn recorded(&self) -> Vec<String> {
+    /// The names of the files' records `of` wrote that its gateway holds, without `of`'s.
+    fn recorded(&self, of: &Device) -> Vec<String> {
+        let device = format!("{}/", of.host.device());
         (self.records().into_iter())
-            .map(|record| record.key().name.as_str().to_owned())
+            .filter(|record| *record.value() != Recorded::Removed)
+            .filter_map(|record| {
+                let name = record.key().name.as_str().strip_prefix(&device)?.to_owned();
+                Some(name)
+            })
             .collect()
     }
 
-    /// Whether the record of `name` it holds names `text`.
-    fn records_as(&self, name: &str, text: &str) -> bool {
+    /// Whether it holds `of`'s record of `name` as removed.
+    fn records_removed(&self, of: &Device, name: &str) -> bool {
+        let name = format!("{}/{name}", of.host.device());
+        (self.records().into_iter()).any(|record| {
+            record.key().name.as_str() == name && *record.value() == Recorded::Removed
+        })
+    }
+
+    /// Whether `of`'s record of `name` it holds names `text`.
+    fn records_as(&self, of: &Device, name: &str, text: &str) -> bool {
+        let name = format!("{}/{name}", of.host.device());
         (self.records().into_iter()).any(|record| {
             record.key().name.as_str() == name
                 && record.value().contents() == Some(Sha256::of(text.as_bytes()))
@@ -72,10 +95,10 @@ impl Device {
     }
 }
 
-/// `one` and `other` in one pool, linked.
-fn paired(one: &Device, other: &Device) {
-    other.host.join(&one.host);
-    one.host.linked(&other.host);
+/// `host` in `main`'s pool, linked, following it as its main machine.
+fn follows(host: &Device, main: &Device) {
+    host.host.follow(&main.host);
+    main.host.linked(&host.host);
 }
 
 fn put(path: &Path, text: &str) {
@@ -87,132 +110,122 @@ fn read(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
-/// Sets `path`'s modification time to `at`.
-fn modified(path: &Path, at: SystemTime) {
-    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
-    file.set_modified(at).unwrap();
-}
-
 fn holds(path: &Path, text: &str) -> bool {
     read(path).as_deref() == Some(text)
 }
 
-fn global_config(device: &Device) -> Value {
-    serde_json::from_str(&read(&device.at(GLOBAL_CONFIG)).unwrap_or_default()).unwrap_or_default()
+fn json_at(path: &Path) -> Value {
+    serde_json::from_str(&read(path).unwrap_or_default()).unwrap_or_default()
+}
+
+/// Waits for the host to hold the main machine's record of `name` naming `text`.
+fn settled(main: &Device, host: &Device, name: &str, text: &str) {
+    wait_until("the host holds the main machine's record", || {
+        host.records_as(main, name, text)
+    });
 }
 
 #[test]
-fn a_skill_added_changed_and_removed_on_one_device_is_so_on_the_other() {
+fn a_skill_added_and_changed_on_the_main_machine_reaches_the_hosts_copy_and_never_comes_back() {
     let (alpha, beta) = (Device::start("alpha"), Device::start("beta"));
-    paired(&alpha, &beta);
-    let skill = ".claude/skills/x/SKILL.md";
-    let script = ".claude/skills/x/scripts/run.sh";
-    put(&alpha.at(skill), "---\nname: x\n---\none\n");
-    put(&alpha.at(script), "echo x\n");
-    wait_until("beta has the skill", || {
-        holds(&beta.at(skill), "---\nname: x\n---\none\n") && holds(&beta.at(script), "echo x\n")
+    follows(&beta, &alpha);
+    let skill = "skills/x/SKILL.md";
+    let script = "skills/x/scripts/run.sh";
+    put(&alpha.at(&format!(".claude/{skill}")), "one\n");
+    put(&alpha.at(&format!(".claude/{script}")), "echo x\n");
+    let copied = |path: &str| beta.copy(&format!(".claude/{path}"));
+    wait_until("beta's copy has the skill", || {
+        holds(&copied(skill), "one\n") && holds(&copied(script), "echo x\n")
     });
+    assert!(!beta.at(".claude/skills").exists(), "the person's folder on beta was written");
 
-    put(&beta.at(skill), "---\nname: x\n---\ntwo\n");
-    wait_until("alpha has beta's change", || {
-        holds(&alpha.at(skill), "---\nname: x\n---\ntwo\n")
+    put(&alpha.at(&format!(".claude/{skill}")), "two\n");
+    wait_until("beta's copy has alpha's change", || holds(&copied(skill), "two\n"));
+
+    put(&copied(skill), "changed on beta\n");
+    put(&alpha.at(".claude/CLAUDE.md"), "later\n");
+    settled(&alpha, &beta, "claude/CLAUDE.md", "later\n");
+    wait_until("beta's copy has alpha's next file", || {
+        holds(&beta.copy(".claude/CLAUDE.md"), "later\n")
     });
+    assert!(holds(&copied(skill), "changed on beta\n"), "beta's change was overwritten");
+    assert!(holds(&alpha.at(&format!(".claude/{skill}")), "two\n"), "beta's change came back");
+    assert!(beta.recorded(&beta).is_empty(), "beta recorded files");
 
+    put(&alpha.at(&format!(".claude/{skill}")), "three\n");
+    wait_until("alpha's next change replaces beta's", || holds(&copied(skill), "three\n"));
     fs::remove_dir_all(alpha.at(".claude/skills/x")).unwrap();
     wait_until("beta's skill is gone, its folder with it", || {
-        !beta.at(".claude/skills/x").exists()
+        !beta.copy(".claude/skills/x").exists()
     });
-    assert!(beta.at(".claude/skills").is_dir(), "the listed folder went too");
+    assert!(beta.copy(".claude/skills").is_dir(), "the listed folder went too");
 }
 
 #[test]
-fn a_removal_and_a_later_change_made_while_a_device_was_stopped_hold_when_it_returns() {
+fn a_removal_made_while_the_host_was_stopped_holds_when_it_returns() {
     let (alpha, beta) = (Device::start("alpha"), Device::start("beta"));
-    paired(&alpha, &beta);
-    let (gone, later, earlier) = (
-        ".claude/skills/gone/SKILL.md",
-        ".claude/skills/later/SKILL.md",
-        ".claude/settings.json",
-    );
-    for path in [gone, later, earlier] {
-        put(&alpha.at(path), "first");
-    }
+    follows(&beta, &alpha);
+    let (gone, changed) = (".claude/skills/gone/SKILL.md", ".claude/settings.json");
+    put(&alpha.at(gone), "first");
+    put(&alpha.at(changed), "first");
     wait_until("beta has alpha's files", || {
-        [gone, later, earlier].iter().all(|path| holds(&beta.at(path), "first"))
+        holds(&beta.copy(gone), "first") && holds(&beta.copy(changed), "first")
     });
 
     let port = beta.host.address().port();
     beta.host.stop();
-    put(&alpha.at(later), "alpha's, earlier");
-    put(&alpha.at(earlier), "alpha's, later");
-    fs::remove_dir_all(beta.at(".claude/skills/gone")).unwrap();
-    put(&beta.at(later), "beta's, later");
-    modified(&beta.at(later), SystemTime::now() + Duration::from_secs(60));
-    put(&beta.at(earlier), "beta's, earlier");
-    modified(&beta.at(earlier), SystemTime::now() - Duration::from_secs(3600));
+    fs::remove_dir_all(alpha.at(".claude/skills/gone")).unwrap();
+    put(&alpha.at(changed), "second");
     wait_until("alpha recorded its changes", || {
-        alpha.records_as("claude/skills/later/SKILL.md", "alpha's, earlier")
-            && alpha.records_as("claude/settings.json", "alpha's, later")
+        alpha.records_as(&alpha, "claude/settings.json", "second")
+            && !alpha.recorded(&alpha).contains(&"claude/skills/gone/SKILL.md".to_owned())
     });
     beta.launch(port);
     beta.host.linked(&alpha.host);
 
-    wait_until("the removal made while away holds on alpha", || {
-        !alpha.at(".claude/skills/gone").exists()
+    wait_until("the removal made while away holds on beta", || {
+        !beta.copy(".claude/skills/gone").exists()
     });
-    wait_until("beta's later change wins on alpha", || {
-        holds(&alpha.at(later), "beta's, later")
-    });
-    wait_until("alpha's later change wins on beta", || {
-        holds(&beta.at(earlier), "alpha's, later")
-    });
-    assert!(holds(&beta.at(later), "beta's, later"));
-    assert!(holds(&alpha.at(earlier), "alpha's, later"));
-    assert!(!beta.at(".claude/skills/gone").exists());
+    wait_until("the change made while away is on beta", || holds(&beta.copy(changed), "second"));
 }
 
 #[test]
-fn mcp_servers_reach_the_other_global_config_with_every_other_key_untouched() {
+fn mcp_servers_reach_the_copys_global_config_with_every_other_key_untouched() {
     let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
-    let alpha_own = json!({
+    let mut alpha_config = json!({
         "oauthAccount": {"emailAddress": "alpha@example.com"},
         "projects": {"/work": {"hasTrustDialogAccepted": true}},
     });
-    let beta_own = json!({
-        "oauthAccount": {"emailAddress": "beta@example.com"},
-        "numStartups": 3,
-    });
-    let mut alpha_config = alpha_own.clone();
     alpha_config["mcpServers"] = json!({"one": {"command": "one", "args": ["--x"]}});
+    let copy_own = json!({"numStartups": 3});
+    let persons = json!({"oauthAccount": {"emailAddress": "beta@example.com"}});
     put(&alpha.at(GLOBAL_CONFIG), &alpha_config.to_string());
-    put(&beta.at(GLOBAL_CONFIG), &beta_own.to_string());
+    put(&beta.copy(GLOBAL_CONFIG), &copy_own.to_string());
+    put(&beta.at(GLOBAL_CONFIG), &persons.to_string());
     alpha.launch(0);
     beta.launch(0);
-    paired(&alpha, &beta);
+    follows(&beta, &alpha);
 
-    let mut beta_expected = beta_own;
-    beta_expected["mcpServers"] = alpha_config["mcpServers"].clone();
-    wait_until("beta's config has alpha's mcpServers", || {
-        global_config(&beta) == beta_expected
+    let mut expected = copy_own;
+    expected["mcpServers"] = alpha_config["mcpServers"].clone();
+    wait_until("the copy's config has alpha's mcpServers", || {
+        json_at(&beta.copy(GLOBAL_CONFIG)) == expected
     });
+    assert_eq!(json_at(&beta.at(GLOBAL_CONFIG)), persons, "the person's config on beta changed");
 
-    let mut beta_config = global_config(&beta);
-    beta_config["mcpServers"] = json!({"two": {"type": "http", "url": "http://127.0.0.1:1"}});
-    put(&beta.at(GLOBAL_CONFIG), &beta_config.to_string());
-    let mut alpha_expected = alpha_own;
-    alpha_expected["mcpServers"] = beta_config["mcpServers"].clone();
-    wait_until("alpha's config has beta's mcpServers", || {
-        global_config(&alpha) == alpha_expected
+    let mut changed = json_at(&beta.copy(GLOBAL_CONFIG));
+    changed["mcpServers"] = json!({"two": {"type": "http", "url": "http://127.0.0.1:1"}});
+    put(&beta.copy(GLOBAL_CONFIG), &changed.to_string());
+    put(&alpha.at(".claude/CLAUDE.md"), "later\n");
+    settled(&alpha, &beta, "claude/CLAUDE.md", "later\n");
+    wait_until("beta's copy has alpha's next file", || {
+        holds(&beta.copy(".claude/CLAUDE.md"), "later\n")
     });
-    let keys: Vec<String> = (global_config(&alpha).as_object().unwrap().keys())
-        .cloned()
-        .collect();
-    assert_eq!(keys, ["oauthAccount", "projects", "mcpServers"]);
-    assert_eq!(global_config(&beta), beta_config);
+    assert_eq!(json_at(&alpha.at(GLOBAL_CONFIG)), alpha_config, "beta's change came back");
 }
 
 #[test]
-fn a_linked_skill_is_carried_and_a_change_from_another_device_is_written_through_the_link() {
+fn a_linked_skill_is_carried_as_its_files() {
     let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
     let kept = alpha.at("elsewhere/linked");
     put(&kept.join("SKILL.md"), "linked one");
@@ -227,27 +240,15 @@ fn a_linked_skill_is_carried_and_a_change_from_another_device_is_written_through
     .unwrap();
     alpha.launch(0);
     beta.launch(0);
-    paired(&alpha, &beta);
+    follows(&beta, &alpha);
 
     let skill = ".claude/skills/linked/SKILL.md";
-    wait_until("beta has the linked skill", || holds(&beta.at(skill), "linked one"));
+    wait_until("beta has the linked skill", || holds(&beta.copy(skill), "linked one"));
     wait_until("beta has the linked settings", || {
-        holds(&beta.at(".claude/settings.json"), "{\"theme\": \"dark\"}")
+        holds(&beta.copy(".claude/settings.json"), "{\"theme\": \"dark\"}")
     });
-    put(&beta.at(skill), "changed on beta");
-    put(&beta.at(".claude/settings.json"), "{\"theme\": \"light\"}");
-    wait_until("beta's change is written through alpha's link", || {
-        holds(&kept.join("SKILL.md"), "changed on beta")
-    });
-    wait_until("beta's settings are written through alpha's link", || {
-        holds(&alpha.at("dotfiles/settings.json"), "{\"theme\": \"light\"}")
-    });
-    for link in [".claude/skills/linked", ".claude/settings.json"] {
-        let meta = fs::symlink_metadata(alpha.at(link)).unwrap();
-        assert!(meta.file_type().is_symlink(), "{link} is no longer a link");
-    }
-    assert!(fs::symlink_metadata(beta.at(".claude/skills/dangling")).is_err());
-    assert!(!alpha.recorded().iter().any(|name| name.contains("dangling")));
+    assert!(fs::symlink_metadata(beta.copy(".claude/skills/dangling")).is_err());
+    assert!(!alpha.recorded(&alpha).iter().any(|name| name.contains("dangling")));
 }
 
 #[test]
@@ -275,14 +276,13 @@ fn nothing_off_the_list_is_carried() {
     put(&alpha.at(".gemini/settings.json"), "{}");
     alpha.launch(0);
     beta.launch(0);
-    paired(&alpha, &beta);
+    follows(&beta, &alpha);
 
-    wait_until("beta has what's on the list", || {
-        holds(&beta.at(".claude/skills/y/SKILL.md"), "carried")
-            && holds(&beta.at(".config/opencode/opencode.json"), "{}")
-            && holds(&beta.at(".gemini/settings.json"), "{}")
+    wait_until("beta has what's on the list, of the harnesses a host has", || {
+        holds(&beta.copy(".claude/skills/y/SKILL.md"), "carried")
+            && holds(&beta.copy(".config/opencode/opencode.json"), "{}")
     });
-    let mut recorded = beta.recorded();
+    let mut recorded = beta.recorded(&alpha);
     recorded.sort();
     assert_eq!(
         recorded,
@@ -292,8 +292,9 @@ fn nothing_off_the_list_is_carried() {
             "opencode/opencode.json",
         ]
     );
+    assert!(!beta.copy(".gemini").exists(), "Gemini CLI's settings reached a host");
     for path in off {
-        assert!(!beta.at(path).exists(), "{path} was carried");
+        assert!(!beta.copy(path).exists(), "{path} was carried");
     }
 }
 
@@ -315,38 +316,72 @@ fn a_skills_script_arrives_executable_and_a_change_of_mode_is_carried() {
     put(&alpha.at(skill), "x");
     alpha.launch(0);
     beta.launch(0);
-    paired(&alpha, &beta);
+    follows(&beta, &alpha);
 
     wait_until("beta has the skill", || {
-        holds(&beta.at(script), "#!/bin/sh\necho x\n") && holds(&beta.at(skill), "x")
+        holds(&beta.copy(script), "#!/bin/sh\necho x\n") && holds(&beta.copy(skill), "x")
     });
-    wait_until("beta's script runs", || executable(&beta.at(script)));
-    assert!(!executable(&beta.at(skill)), "the skill's text was made a program");
+    wait_until("beta's script runs", || executable(&beta.copy(script)));
+    assert!(!executable(&beta.copy(skill)), "the skill's text was made a program");
 
-    chmod(&beta.at(script), 0o644);
-    wait_until("alpha's script no longer runs", || !executable(&alpha.at(script)));
     chmod(&alpha.at(skill), 0o755);
-    wait_until("beta's skill text runs", || executable(&beta.at(skill)));
+    wait_until("beta's skill text runs", || executable(&beta.copy(skill)));
 }
 
 #[test]
-fn the_folders_are_where_the_login_shell_says() {
+fn the_main_machines_folders_are_where_its_login_shell_says() {
     let (mut alpha, beta) = (Device::new("alpha"), Device::new("beta"));
-    alpha.host.profile = "CLAUDE_CONFIG_DIR=\"$HOME/elsewhere\"\nexport CLAUDE_CONFIG_DIR\n".to_owned();
+    alpha.host.profile =
+        "CLAUDE_CONFIG_DIR=\"$HOME/elsewhere\"\nexport CLAUDE_CONFIG_DIR\n".to_owned();
     put(&alpha.at("elsewhere/skills/x/SKILL.md"), "from elsewhere");
     put(&alpha.at(".claude/skills/y/SKILL.md"), "not where the shell says");
     alpha.launch(0);
     beta.launch(0);
-    paired(&alpha, &beta);
+    follows(&beta, &alpha);
 
     wait_until("beta has the skill the login shell's folder holds", || {
-        holds(&beta.at(".claude/skills/x/SKILL.md"), "from elsewhere")
+        holds(&beta.copy(".claude/skills/x/SKILL.md"), "from elsewhere")
     });
-    put(&beta.at(".claude/skills/x/SKILL.md"), "changed on beta");
-    wait_until("alpha's login folder has beta's change", || {
-        holds(&alpha.at("elsewhere/skills/x/SKILL.md"), "changed on beta")
+    assert!(!beta.copy(".claude/skills/y").exists(), "a folder the shell doesn't name was carried");
+}
+
+#[test]
+fn two_main_machines_never_write_each_others_files() {
+    let (alpha, beta) = (Device::start("alpha"), Device::start("beta"));
+    beta.host.join(&alpha.host);
+    beta.host.code();
+    alpha.host.linked(&beta.host);
+    put(&alpha.at(".claude/CLAUDE.md"), "alpha's\n");
+    put(&beta.at(".claude/CLAUDE.md"), "beta's\n");
+    wait_until("each holds the other's record", || {
+        alpha.records_as(&beta, "claude/CLAUDE.md", "beta's\n")
+            && beta.records_as(&alpha, "claude/CLAUDE.md", "alpha's\n")
     });
-    assert!(!beta.at(".claude/skills/y").exists(), "a folder the shell doesn't name was carried");
+    assert!(holds(&alpha.at(".claude/CLAUDE.md"), "alpha's\n"));
+    assert!(holds(&beta.at(".claude/CLAUDE.md"), "beta's\n"));
+    assert!(!beta.copy(".claude").exists() && !alpha.copy(".claude").exists());
+}
+
+#[test]
+fn a_host_records_removed_the_files_it_recorded_before_it_followed() {
+    let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
+    put(&beta.at(".claude/CLAUDE.md"), "the person's, on beta\n");
+    alpha.launch(0);
+    beta.launch(0);
+    beta.host.code();
+    wait_until("beta, a main machine once its window showed a code, records its file", || {
+        beta.records_as(&beta, "claude/CLAUDE.md", "the person's, on beta\n")
+    });
+    follows(&beta, &alpha);
+
+    wait_until("beta records its file removed", || {
+        beta.records_removed(&beta, "claude/CLAUDE.md")
+    });
+    wait_until("alpha holds beta's removal", || {
+        alpha.records_removed(&beta, "claude/CLAUDE.md")
+    });
+    assert!(holds(&beta.at(".claude/CLAUDE.md"), "the person's, on beta\n"));
+    assert!(!alpha.copy(".claude").exists(), "alpha wrote beta's file");
 }
 
 /// How many files there are under `folder`, all the way down.
@@ -377,12 +412,12 @@ fn a_first_sync_of_thousands_of_files_takes_seconds() {
     let started = Instant::now();
     alpha.launch(0);
     beta.launch(0);
-    paired(&alpha, &beta);
+    follows(&beta, &alpha);
 
-    let skills = beta.at(".claude/skills");
+    let skills = beta.copy(".claude/skills");
     wait_until("beta has every file", || files_under(&skills) == SKILLS * FILES);
     let took = started.elapsed();
     eprintln!("a first sync of {} files took {took:?}", SKILLS * FILES);
-    assert_eq!(beta.records().len(), SKILLS * FILES);
-    assert!(holds(&beta.at(".claude/skills/s29/f99.md"), "skill 29, file 99"));
+    assert_eq!(beta.recorded(&alpha).len(), SKILLS * FILES);
+    assert!(holds(&beta.copy(".claude/skills/s29/f99.md"), "skill 29, file 99"));
 }

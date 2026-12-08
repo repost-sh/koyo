@@ -28,6 +28,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
+use koyo_gateway_control::harness_role::HarnessRole;
 use koyo_gateway_control::{
     Behind, Code, DeviceId, Entry, Failure, KeyPair, Listening, Member, Pool, Records, Refusal,
     Service, Signer as _, Snapshot, Status,
@@ -44,6 +45,7 @@ use crate::following::Following;
 use crate::forward::{Ends, Forwards};
 use crate::links::{Link, Links};
 use crate::net::Network;
+use crate::role::KeptRole;
 use crate::updating::Updater;
 
 /// What the daemon's main loop hears of.
@@ -57,11 +59,12 @@ pub enum Event {
 }
 
 /// What the gateway keeps in its folder, as it was loaded: the pool, the records of the pool's
-/// members, and the contents they name.
+/// members, the contents they name, and what the device is to the pool's harnesses.
 pub struct Kept {
     pub pool: Pool,
     pub records: Records,
     pub contents: Store,
+    pub role: HarnessRole,
 }
 
 /// What the gateway may do to the machine it runs on, beyond its network.
@@ -85,6 +88,8 @@ pub struct Gateway {
     pub contents: Store,
     /// The local clients following records.
     pub following: Following,
+    /// What the device is to the pool's harnesses.
+    pub role: KeptRole,
     pub machine: Machine,
     /// Whether an update is under way: one at a time.
     pub updating: Arc<AtomicBool>,
@@ -127,7 +132,9 @@ impl Gateway {
             pool,
             records,
             contents,
+            role,
         } = kept;
+        let role = KeptRole::new(&config.dir, role);
         let own = pool
             .entry(&key.device())
             .cloned()
@@ -142,6 +149,7 @@ impl Gateway {
             feed: Feed::default(),
             contents,
             following: Following::default(),
+            role,
             machine,
             updating: Arc::default(),
             held: Mutex::new(Held {
@@ -249,8 +257,10 @@ impl Gateway {
         Ok(())
     }
 
-    /// A code for this gateway's address, good for `lifetime`.
-    pub fn mint(&self, lifetime: Duration) -> Result<Code, Failure> {
+    /// A code for this gateway's address, good for `lifetime`. One the window shows `records`:
+    /// the device is a main machine from then on, which records its harnesses for the hosts
+    /// that join with it.
+    pub fn mint(&self, lifetime: Duration, records: bool) -> Result<Code, Failure> {
         let address = match &*self.listening.lock() {
             Listening::At(addresses) => addresses.first().copied(),
             Listening::Absent => None,
@@ -266,6 +276,10 @@ impl Gateway {
             .lock()
             .mint(lifetime, Instant::now())
             .map_err(|error| Failure::Failed(error.to_string()))?;
+        if records {
+            (self.role.set(HarnessRole::Records))
+                .map_err(|error| Failure::Failed(format!("couldn't keep its role: {error}")))?;
+        }
         Ok(Code {
             address,
             secret,

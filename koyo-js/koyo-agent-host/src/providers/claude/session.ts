@@ -66,7 +66,7 @@ export interface SessionDeps {
    * turn: when they aren't the ones the process was started with, the Claude account in use
    * switched, and the process restarts as it before the turn (docs/hosts.md 5.2, Tokens).
    */
-  readonly given: () => Promise<string>;
+  readonly given: () => string;
   readonly start: Start;
   /** Tells the catalog what slash commands the session's folder has. */
   readonly commands: (cwd: string, commands: readonly SlashCommand[]) => void;
@@ -137,7 +137,7 @@ export class ClaudeSession implements ProviderSession {
     this.#turns.start(promptId, turn.compact);
     this.#then(async () => {
       await this.#opening;
-      const why = await this.#restartFor();
+      const why = this.#restartFor();
       if (why !== null) {
         await this.#restart(why);
       }
@@ -293,14 +293,14 @@ export class ClaudeSession implements ProviderSession {
    * use switched since it started; `null` when it runs on. A turn under way is never cut for
    * either: it finishes in the process it began in.
    */
-  async #restartFor(): Promise<string | null> {
+  #restartFor(): string | null {
     if (this.#stale) {
       return "Claude's process didn't take a settings change";
     }
     if (this.#conversation === undefined) {
       return null;
     }
-    const switched = await this.#deps.given() !== this.#given;
+    const switched = this.#deps.given() !== this.#given;
     return switched ? "The Claude account in use switched since Claude's process started" : null;
   }
 

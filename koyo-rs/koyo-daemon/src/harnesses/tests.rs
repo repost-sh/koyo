@@ -1,4 +1,3 @@
-use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -71,27 +70,124 @@ fn a_harness_is_the_first_of_its_places_that_is_a_program_koyos_setting_first() 
         (Harness::Opencode, ".opencode/bin/opencode"),
     ];
     for (harness, place) in installed {
-        assert_eq!(harness.find(&data, &login(&home, &path)), None, "{harness}");
+        assert_eq!(harness.find(&data, Role::Main, &login(&home, &path)), None, "{harness}");
         let installed = program(&home.join(place), "");
-        assert_eq!(harness.find(&data, &login(&home, &path)), Some(installed));
+        assert_eq!(harness.find(&data, Role::Main, &login(&home, &path)), Some(installed));
     }
     let first = program(&on_path.join("agy"), "");
     assert_eq!(
-        Harness::Antigravity.find(&data, &login(&home, &path)),
+        Harness::Antigravity.find(&data, Role::Main, &login(&home, &path)),
         Some(first)
     );
     let mine = program(&root.join("mine/agy"), "");
     let machine = data.join("agents/machine.json");
     std::fs::write(&machine, format!(r#"{{"antigravityPath":"{}"}}"#, mine.display())).unwrap();
     assert_eq!(
-        Harness::Antigravity.find(&data, &login(&home, &path)),
+        Harness::Antigravity.find(&data, Role::Main, &login(&home, &path)),
         Some(mine)
     );
     std::fs::write(&machine, r#"{"antigravityPath":"/nowhere/agy"}"#).unwrap();
     assert_eq!(
-        Harness::Antigravity.find(&data, &login(&home, &path)),
+        Harness::Antigravity.find(&data, Role::Main, &login(&home, &path)),
         Some(on_path.join("agy"))
     );
+}
+
+#[test]
+fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
+    let root = scratch("host");
+    let (home, data) = (root.join("home"), root.join("data"));
+    let on_path = root.join("bin");
+    let path = on_path.display().to_string();
+    let theirs = [
+        program(&on_path.join("claude"), "echo '2.0.0 (Claude Code)'"),
+        program(&home.join(".local/bin/claude"), "echo '2.0.1 (Claude Code)'"),
+        program(&home.join(".opencode/bin/opencode"), "echo 1.0.0"),
+        program(&on_path.join("gemini"), "echo 0.20.0"),
+        program(&on_path.join("agy"), "echo 'agy 1.2.0'"),
+    ];
+    let mine = program(&root.join("mine/claude"), "echo '2.0.2 (Claude Code)'");
+    std::fs::create_dir_all(data.join("agents")).unwrap();
+    let machine = format!(r#"{{"claudePath":"{}"}}"#, mine.display());
+    std::fs::write(data.join("agents/machine.json"), machine).unwrap();
+    let login = login(&home, &path);
+    for harness in Harness::ALL {
+        assert!(harness.find(&data, Role::Main, &login).is_some(), "{harness}");
+        assert_eq!(harness.find(&data, Role::Host, &login), None, "{harness}");
+    }
+
+    let copies = Copies::in_data(&data);
+    let copy = program(
+        &data.join("harnesses/.local/bin/claude"),
+        r#"echo "2.1.3 (Claude Code) $CLAUDE_CONFIG_DIR $DISABLE_AUTOUPDATER""#,
+    );
+    let mut versions = Versions::default();
+    let looked = Harness::Claude.look(&data, Role::Host, &login, &mut versions);
+    let config = data.join("harnesses/.claude");
+    assert_eq!(
+        looked,
+        Lookup {
+            found: Some(Found {
+                executable: copy.clone(),
+                version: Some("2.1.3".to_owned()),
+            }),
+            sought: vec![copy.clone()],
+        }
+    );
+    let said = Command::new(&copy)
+        .env_clear()
+        .envs(copies.environment(&login))
+        .output()
+        .unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    assert_eq!(said, format!("2.1.3 (Claude Code) {} 1\n", config.display()));
+    for harness in [Harness::Antigravity, Harness::Gemini] {
+        assert_eq!(harness.sought(&data, Role::Host, &login), Vec::<PathBuf>::new());
+    }
+    for path in theirs.iter().chain([&mine]) {
+        assert!(path.exists(), "{} went", path.display());
+    }
+}
+
+#[test]
+fn a_copy_runs_with_its_programs_first_its_own_folder_and_no_update_and_installs_in_the_folder() {
+    let copies = Copies::in_data(Path::new("/d"));
+    let login: Vec<(OsString, OsString)> = vec![
+        ("HOME".into(), "/home/ana".into()),
+        ("PATH".into(), "/usr/bin:/bin".into()),
+        ("CLAUDE_CONFIG_DIR".into(), "/home/ana/.claude-work".into()),
+        ("XDG_DATA_HOME".into(), "/home/ana/.data".into()),
+    ];
+    let get = |environment: &[(OsString, OsString)], name: &str| {
+        let values: Vec<&OsString> = (environment.iter())
+            .filter(|(key, _)| key == name)
+            .map(|(_, value)| value)
+            .collect();
+        assert!(values.len() <= 1, "{name} is set twice");
+        values.first().map(|value| value.to_string_lossy().into_owned())
+    };
+    let running = copies.environment(&login);
+    for (name, value) in [
+        ("PATH", Some("/d/harnesses/.local/bin:/d/harnesses/.opencode/bin:/usr/bin:/bin")),
+        ("HOME", Some("/home/ana")),
+        ("CLAUDE_CONFIG_DIR", Some("/d/harnesses/.claude")),
+        ("DISABLE_AUTOUPDATER", Some("1")),
+        ("OPENCODE_CONFIG_DIR", Some("/d/harnesses/.config/opencode")),
+        ("OPENCODE_DB", Some("/d/harnesses/.local/share/opencode/opencode.db")),
+        ("OPENCODE_DISABLE_AUTOUPDATE", Some("1")),
+        ("XDG_DATA_HOME", Some("/home/ana/.data")),
+    ] {
+        assert_eq!(get(&running, name).as_deref(), value, "{name}");
+    }
+    let installing = copies.installing(&login);
+    for (name, value) in [
+        ("PATH", Some("/usr/bin:/bin")),
+        ("HOME", Some("/d/harnesses")),
+        ("CLAUDE_CONFIG_DIR", Some("/d/harnesses/.claude")),
+        ("XDG_DATA_HOME", None),
+    ] {
+        assert_eq!(get(&installing, name).as_deref(), value, "{name}");
+    }
 }
 
 #[test]
@@ -127,16 +223,6 @@ fn a_version_is_the_first_number_of_three_parts_a_program_prints() {
 }
 
 #[test]
-fn versions_are_ordered_by_their_numbers_a_pre_release_before_its_release() {
-    assert_eq!(compare("2.1.10", "2.1.9"), Some(Ordering::Greater));
-    assert_eq!(compare("2.1.3", "2.1.3"), Some(Ordering::Equal));
-    assert_eq!(compare("1.0.0-beta.1", "1.0.0"), Some(Ordering::Less));
-    assert_eq!(compare("nightly", "1.0.0"), None);
-    assert_eq!(newest(["0.9.1", "nightly", "0.10.0", "0.9.9"]), Some("0.10.0"));
-    assert_eq!(newest(["nightly"]), None);
-}
-
-#[test]
 fn a_record_names_its_device_and_harness_and_says_what_it_has() {
     let name = record::name(&"d1", Harness::Opencode);
     assert_eq!(name, "d1/opencode");
@@ -148,13 +234,13 @@ fn a_record_names_its_device_and_harness_and_says_what_it_has() {
         }),
         bringing: Some(record::Bringing::Needs {
             to: "2.1.3".into(),
-            program: "npm".into(),
+            program: "curl".into(),
         }),
     };
     assert_eq!(record::Had::of(&had.value()), Some(had.clone()));
     assert_eq!(had.version(), Some("2.1.0"));
     assert_eq!(
         String::from_utf8(had.value()).unwrap(),
-        r#"{"installed":{"version":"2.1.0"},"bringing":{"state":"needs","to":"2.1.3","program":"npm"}}"#
+        r#"{"installed":{"version":"2.1.0"},"bringing":{"state":"needs","to":"2.1.3","program":"curl"}}"#
     );
 }

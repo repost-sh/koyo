@@ -23,6 +23,7 @@ mod forwarding;
 mod harnesses;
 mod heartbeat;
 mod keys;
+mod listening;
 mod phone;
 mod pool;
 mod records;
@@ -221,14 +222,29 @@ impl Host {
         });
     }
 
+    /// A code its window shows, which makes it a main machine from then on.
     fn code(&self) -> Code {
-        self.client().mint_code(Duration::from_secs(60)).unwrap()
+        self.client().mint_code(Duration::from_secs(60), true).unwrap()
     }
 
-    /// Joins `other`'s pool with a code it shows.
+    /// Joins `other`'s pool with a code its window shows, as Koyo's window joins: following no
+    /// main machine.
     fn join(&self, other: &Host) -> Joined {
         let code = other.code();
-        self.client().join(code.address, code.secret).unwrap()
+        self.client().join(code.address, code.secret, false).unwrap()
+    }
+
+    /// Joins `other`'s pool with a code its window shows, as a host's command line joins:
+    /// following `other` as its main machine.
+    fn follow(&self, other: &Host) -> Joined {
+        let code = other.code();
+        self.client().join(code.address, code.secret, true).unwrap()
+    }
+
+    /// Its data folder, whose `gateway` is the gateway's folder and whose `harnesses` Koyo's
+    /// copies of the harnesses, on a host.
+    fn data(&self) -> &Path {
+        &self.root
     }
 }
 
@@ -445,55 +461,4 @@ fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
         );
         std::thread::park_timeout(Duration::from_millis(20));
     }
-}
-
-#[test]
-fn a_gateway_listens_on_loopback_and_is_a_pool_of_one() {
-    let alpha = Host::start("alpha");
-    let client = alpha.client();
-    assert_eq!(
-        client.welcome().version,
-        koyo_gateway_control::DAEMON_VERSION
-    );
-    assert_eq!(client.welcome().release, env!("CARGO_PKG_VERSION"));
-    let status = alpha.status();
-    assert_eq!(status.name, "alpha");
-    assert!(alpha.address().ip().is_loopback());
-    assert_eq!(
-        alpha.members(),
-        vec![Member {
-            device: status.device,
-            name: "alpha".into(),
-            address: Some(alpha.address()),
-            connected: false,
-            this_device: true,
-            behind: None,
-        }]
-    );
-    let key = std::fs::metadata(alpha.dir.key()).unwrap();
-    assert_eq!(
-        std::os::unix::fs::PermissionsExt::mode(&key.permissions()) & 0o777,
-        0o600
-    );
-}
-
-#[test]
-fn a_gateway_whose_port_is_taken_says_so_and_shows_no_code() {
-    let alpha = Host::start("alpha");
-    let beside = Host::new("beside");
-    beside.launch(alpha.address().port());
-    assert!(
-        matches!(beside.status().listening, Listening::Failed(_)),
-        "a second gateway on a taken port claims to listen"
-    );
-    let minted = beside.client().mint_code(Duration::from_secs(60));
-    assert!(
-        matches!(
-            &minted,
-            Err(koyo_gateway_control::ClientError::Failed(
-                koyo_gateway_control::Failure::Failed(_)
-            ))
-        ),
-        "a gateway that listens nowhere minted {minted:?}"
-    );
 }

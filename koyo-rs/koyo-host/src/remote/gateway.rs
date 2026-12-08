@@ -63,13 +63,28 @@ pub struct Listed {
 
 impl<M: Manager> Remote<'_, M> {
     /// A code for a device to join with, good for `lifetime`: [`CODE_LIFETIME`] for one shown.
-    pub fn mint_code(&self, lifetime: Duration, may: Blocking<'_>) -> Result<Code, String> {
-        (self.gateway_client(may)?.mint_code(lifetime)).map_err(|error| told(error, "make a code"))
+    /// One that `records`, as Koyo's window shows and `koyo remote code` doesn't, makes this
+    /// device a main machine, which records its harnesses for the hosts that join with it.
+    pub fn mint_code(
+        &self,
+        lifetime: Duration,
+        records: bool,
+        may: Blocking<'_>,
+    ) -> Result<Code, String> {
+        (self.gateway_client(may)?.mint_code(lifetime, records))
+            .map_err(|error| told(error, "make a code"))
     }
 
-    /// Joins the pool of the host that showed `code`, with remote access on.
-    pub fn join(&self, code: JoinCode, may: Blocking<'_>) -> Result<Joined, NotJoined> {
-        let joined = self.gateway_client(may)?.join(code.address, code.secret);
+    /// Joins the pool of the host that showed `code`, with remote access on, the device that
+    /// showed it this one's main machine from then on if `follows`: as `koyo remote join` joins,
+    /// which Add Host runs on a host, and not as the window joins.
+    pub fn join(
+        &self,
+        code: JoinCode,
+        follows: bool,
+        may: Blocking<'_>,
+    ) -> Result<Joined, NotJoined> {
+        let joined = (self.gateway_client(may)?).join(code.address, code.secret, follows);
         joined.map_err(|error| match error {
             ClientError::Failed(Failure::Refused(Refusal::CodeRefused)) => NotJoined::Code,
             ClientError::Failed(Failure::Unreachable { address, .. }) => {

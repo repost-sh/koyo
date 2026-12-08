@@ -9,12 +9,12 @@
 //! An enrolment waits from the command on until a host joins the pool, which the gateway's feed
 //! says: the script says the rest in the terminal, and Koyo reads nothing from it. The first
 //! host to join meanwhile is the one added; then the host is asked whether its daemons wait for
-//! a login after a restart, and each harness the pool uses is shown as it stands there, as the
-//! pool's records of the harnesses say ([`agents`]): installed, being installed at the pool's
-//! version, or why it can't be, which the host's gateway records as it installs them
-//! (`koyo_daemon::harnesses::record`). No agent is signed in here: Claude Code runs on the
-//! account's token for hosts, which reaches the host by itself (`docs/hosts.md` 5.2). Nothing
-//! here draws.
+//! a login after a restart, and each harness this Mac has, the host's main machine, is shown as
+//! Koyo's copy of it stands there, as the pool's records of the harnesses say ([`agents`]):
+//! installed at this Mac's version, being installed, or why it can't be, which the host's gateway
+//! records as it installs them (`koyo_daemon::harnesses::record`). No agent is signed in here:
+//! Claude Code runs on the account's token for hosts, which reaches the host by itself
+//! (`docs/hosts.md` 5.2). Nothing here draws.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -145,27 +145,28 @@ pub fn host_of(destination: &str) -> &str {
     destination.rsplit_once('@').map_or(destination, |(_, host)| host)
 }
 
-/// A harness the pool uses, as it stands on the host added.
+/// A harness this Mac has, as Koyo's copy of it stands on the host added.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agent {
     pub harness: Harness,
-    /// The version it's brought to: the pool's, or the one the host is bringing it to.
+    /// This Mac's version of it, which the host brings its copy to.
     pub version: String,
     pub stands: Stands,
 }
 
-/// Where a harness stands on the host added.
+/// Where Koyo's copy of a harness stands on the host added.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stands {
-    /// It's installed there at the pool's version or a later one, this one, `None` when it
-    /// prints none.
-    Installed(Option<String>),
+    /// It's installed there at this Mac's version.
+    Installed,
     /// Its installer runs there.
     Installing,
     /// The host hasn't said yet.
     Checking,
-    /// Its installer can't be given a version.
+    /// Its installer can't be given a version: Koyo doesn't put it on a host.
     NoVersion,
+    /// Nothing keeps it from updating itself: Koyo doesn't put it on a host.
+    UpdatesItself,
     /// Its installer needs this program, which the host hasn't.
     Needs(String),
     /// Its installer failed, saying this; the host tries again.
@@ -184,15 +185,15 @@ impl Agent {
             harness, version, ..
         } = self;
         match &self.stands {
-            Stands::Installed(Some(installed)) => {
-                format!("{harness} {installed} is installed on {host}.")
-            }
-            Stands::Installed(None) => format!("{harness} is installed on {host}."),
+            Stands::Installed => format!("{harness} {version} is installed on {host}."),
             Stands::Installing => format!("Installing {harness} {version} on {host}…"),
             Stands::Checking => format!("Checking {harness} on {host}…"),
             Stands::NoVersion => format!(
                 "{harness} isn't installed on {host}: its installer can't install {version}, only \
                  the latest."
+            ),
+            Stands::UpdatesItself => format!(
+                "{harness} isn't installed on {host}: Koyo can't keep it from updating itself."
             ),
             Stands::Needs(program) => format!(
                 "{harness} isn't installed on {host}: its installer needs {program}, which {host} \
@@ -205,50 +206,37 @@ impl Agent {
     }
 }
 
-/// Each harness the pool's records of the harnesses, `harnesses` by name, say the pool uses, as
-/// it stands on `device`: at the pool's version (`record::pool_version`), and where the device is
-/// with it as its own record says.
-pub fn agents(harnesses: &BTreeMap<String, Had>, device: DeviceId) -> Vec<Agent> {
-    let device = device.to_string();
-    let records = || (harnesses.iter()).map(|(name, had)| (name.as_str(), had));
+/// Each harness this Mac, `this_mac`, records it has at a version, of the pool's records of the
+/// harnesses, `harnesses` by name, as Koyo's copy of it stands on `host`: as the host's own record
+/// of it says for that version, else yet to be said.
+pub fn agents(harnesses: &BTreeMap<String, Had>, this_mac: DeviceId, host: DeviceId) -> Vec<Agent> {
     (Harness::ALL.into_iter())
         .filter_map(|harness| {
-            let pool = record::pool_version(records(), harness)?.to_owned();
-            let had = harnesses.get(&record::name(&device, harness));
-            Some(match had.and_then(|had| had.bringing.as_ref()) {
-                Some(bringing) => Agent {
-                    harness,
-                    version: bringing.to().to_owned(),
-                    stands: bringing_stands(bringing),
-                },
-                None => Agent {
-                    harness,
-                    stands: had.map_or(Stands::Checking, |had| installed(had, &pool)),
-                    version: pool,
-                },
+            let version = harnesses.get(&record::name(&this_mac, harness))?.version()?;
+            let there = harnesses.get(&record::name(&host, harness));
+            let bringing = there.and_then(|had| had.bringing.as_ref());
+            let stands = match bringing.filter(|bringing| bringing.to() == version) {
+                Some(bringing) => bringing_stands(bringing),
+                None if there.and_then(Had::version) == Some(version) => Stands::Installed,
+                None => Stands::Checking,
+            };
+            Some(Agent {
+                harness,
+                version: version.to_owned(),
+                stands,
             })
         })
         .collect()
 }
 
-/// Where a harness stands on a device that's `bringing` it to a version.
+/// Where a copy stands on a host that's `bringing` it to a version.
 fn bringing_stands(bringing: &Bringing) -> Stands {
     match bringing {
         Bringing::Installing { .. } => Stands::Installing,
         Bringing::NoVersion { .. } => Stands::NoVersion,
+        Bringing::UpdatesItself { .. } => Stands::UpdatesItself,
         Bringing::Needs { program, .. } => Stands::Needs(program.clone()),
         Bringing::Failed { error, .. } => Stands::Failed(error.clone()),
-    }
-}
-
-/// Where a harness stands on a device that `had` it, bringing it nowhere, against the pool's
-/// version `pool`: installed, unless it's [`record::behind`], which the device is yet to say it
-/// brings up.
-fn installed(had: &Had, pool: &str) -> Stands {
-    if record::behind(had.installed.as_ref(), pool) {
-        Stands::Checking
-    } else {
-        Stands::Installed(had.version().map(str::to_owned))
     }
 }
 
@@ -262,14 +250,15 @@ pub enum Stage {
     Waiting { host: String, running: bool },
     /// The host `device`, called `name`, joined, and is asked about itself.
     Joined { device: DeviceId, name: String },
-    /// The harnesses the pool uses, `agents`, are being brought to it.
+    /// This Mac's harnesses, `agents`, are being brought to it.
     Agents {
         device: DeviceId,
         name: String,
         agents: Vec<Agent>,
         waits_for_login: bool,
     },
-    /// It's ready: each harness the pool uses is installed there, or it's said why not.
+    /// It's ready: Koyo's copy of each harness this Mac has is installed there, or it's said
+    /// why not.
     Ready {
         device: DeviceId,
         name: String,
@@ -305,7 +294,7 @@ impl Stage {
         }
     }
 
-    /// The host that joined, which the pool's harnesses stand on as `agents` say, says whether
+    /// The host that joined, which this Mac's harnesses stand on as `agents` say, says whether
     /// its daemons wait for a login after a restart.
     pub fn heard(&mut self, waits_for_login: bool, agents: Vec<Agent>) {
         if let Stage::Joined { device, name } = self {
@@ -313,7 +302,7 @@ impl Stage {
         }
     }
 
-    /// The pool's harnesses stand on the host that joined as `agents` say now: once none is
+    /// This Mac's harnesses stand on the host that joined as `agents` say now: once none is
     /// under way, it's ready, and stays so.
     pub fn agents(&mut self, agents: Vec<Agent>) {
         match self {
@@ -328,7 +317,7 @@ impl Stage {
         }
     }
 
-    /// The host that joined, with the pool's harnesses as `agents` say: ready once none is
+    /// The host that joined, with this Mac's harnesses as `agents` say: ready once none is
     /// under way.
     fn settled(device: DeviceId, name: String, agents: Vec<Agent>, waits_for_login: bool) -> Stage {
         if agents.iter().any(Agent::under_way) {
@@ -359,7 +348,7 @@ impl Stage {
     }
 
     /// What the stage says, a line each (`docs/remote.md` 10.2): what's waited for, how each
-    /// harness the pool uses stands on the host, that it's ready with why any of them isn't
+    /// harness this Mac has stands on the host, that it's ready with why any of them isn't
     /// installed, and, for a Mac with nobody at its screen, that it's offline after a restart
     /// until someone logs in to it over SSH.
     pub fn said(&self) -> Vec<String> {
@@ -389,7 +378,7 @@ impl Stage {
             } => std::iter::once(format!("{name} is ready."))
                 .chain(
                     (agents.iter())
-                        .filter(|agent| !matches!(agent.stands, Stands::Installed(_)))
+                        .filter(|agent| agent.stands != Stands::Installed)
                         .map(|agent| agent.said(name)),
                 )
                 .chain(waits(name, *waits_for_login))

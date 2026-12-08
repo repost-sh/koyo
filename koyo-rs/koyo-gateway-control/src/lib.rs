@@ -1,6 +1,6 @@
 //! The gateway's local half (`docs/remote.md` 5.1): its folder, what it keeps there for the
-//! machine's other daemons (`start`), the local protocol on its Unix socket, and that protocol's
-//! blocking client, on top of the wire every device speaks
+//! machine's other daemons (`start`, `harness_role`), the local protocol on its Unix socket, and
+//! that protocol's blocking client, on top of the wire every device speaks
 //! (`koyo_gateway_wire`), which is re-exported here whole, so the gateway and its local callers
 //! name both from one crate.
 //!
@@ -10,6 +10,7 @@
 //! change to the records it follows. Its frames are the wire's (`framing`).
 
 pub mod client;
+pub mod harness_role;
 pub mod paths;
 pub mod protocol;
 pub mod start;

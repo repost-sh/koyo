@@ -22,6 +22,7 @@ mod program;
 #[cfg(target_os = "linux")]
 #[path = "../support/release.rs"]
 mod release;
+mod roles;
 #[path = "../support/scratch.rs"]
 mod scratch;
 #[path = "../support/terminals.rs"]

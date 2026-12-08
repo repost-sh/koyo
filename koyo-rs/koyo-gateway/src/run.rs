@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use crossbeam_channel::{Receiver, Sender, select};
 use koyo_daemon::Stopping;
 use koyo_daemon::spawn;
+use koyo_gateway_control::harness_role::{self, HarnessRole};
 use koyo_gateway_control::{ControlMessage, Listening, Pool, Records, Signer as _, kept};
 
 use crate::Ended;
@@ -47,12 +48,13 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     );
     let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-gateway")?;
     let (key, made) = key::load_or_make(&config.dir.key())?;
-    let (pool, mut records) = if made {
+    let (pool, mut records, role) = if made {
         log::info!("made this device's key: {}", key.device());
-        (Pool::default(), Records::default())
+        (Pool::default(), Records::default(), HarnessRole::Neither)
     } else {
         let pool: Pool = kept::load(&config.dir.pool())?;
-        (pool, record_files::load(&config.dir.records())?)
+        let records = record_files::load(&config.dir.records())?;
+        (pool, records, harness_role::read(&config.dir)?)
     };
     records.keep(&|device| pool.is_member(device));
     let contents = Store::open(config.dir.contents(), &records)?;
@@ -76,6 +78,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
             pool,
             records,
             contents,
+            role,
         },
         Machine {
             stay_awake,

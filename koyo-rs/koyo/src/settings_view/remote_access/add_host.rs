@@ -208,13 +208,13 @@ impl AddHost {
         self.follow_host(cx);
     }
 
-    /// Follows the host that joined: how the pool's harnesses stand there, as remote access
+    /// Follows the host that joined: how this Mac's harnesses stand there, as remote access
     /// holds their records, and, until it answers, whether it waits for a login after a restart.
     fn follow_host(&mut self, cx: &mut Context<Self>) {
         let Some(device) = self.stage.host() else {
             return;
         };
-        self.stage.agents(enrolment::agents(remote_access(cx).read(cx).harnesses(), device));
+        self.stage.agents(remote_access(cx).read(cx).agents_on(device));
         if matches!(self.stage, Stage::Joined { .. }) {
             self.ask_host(device, cx);
         }
@@ -241,7 +241,7 @@ impl AddHost {
                 this.asking = false;
                 match heard {
                     Ok(facts) => {
-                        let agents = enrolment::agents(remote_access(cx).read(cx).harnesses(), device);
+                        let agents = remote_access(cx).read(cx).agents_on(device);
                         this.stage.heard(facts.waits_for_login, agents);
                     }
                     Err(why) => log::info!("remote access: the host that joined didn't answer yet: {why}"),

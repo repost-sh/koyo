@@ -1,50 +1,56 @@
-//! Each harness's own installer, as its documentation gives it, and whether it takes a version:
-//! Claude Code's `curl -fsSL https://claude.ai/install.sh | bash -s <version>`; `OpenCode`'s
+//! Each harness's own installer, as its documentation gives it, which a host runs to put Koyo's
+//! copy of it at its main machine's version: Claude Code's
+//! `curl -fsSL https://claude.ai/install.sh | bash -s <version>`; `OpenCode`'s
 //! `curl -fsSL https://opencode.ai/v2/install | bash -s -- --version <version>`, the installer of
-//! its 2 releases; Gemini's `npm install -g @google/gemini-cli@<version>`, with npm's own syntax
-//! for a version. Antigravity's `curl -fsSL https://antigravity.google/cli/install.sh | bash`
-//! takes none: it installs the latest, and does nothing where `agy` is already.
+//! its 2 releases. The other two are never put on a host ([`NotOnHosts`]): Antigravity's
+//! `curl -fsSL https://antigravity.google/cli/install.sh | bash` takes no version, it installs the
+//! latest; and Gemini CLI updates itself, as its settings alone can stop it doing, with no
+//! variable a process can be given, so a copy of it would leave its main machine's version, and
+//! update with the person's own npm.
 
 use super::Harness;
 
-/// How a harness's installer installs a version of it.
+/// A harness's installer, installing a version of it: a script fetched from `url` and run by
+/// `bash -s`, given `args`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Installer {
-    /// A script fetched from `url` and run by `bash -s`, given `args`.
-    Script {
-        url: &'static str,
-        args: Vec<String>,
-    },
-    /// `npm install -g <package>`.
-    Npm { package: String },
+pub struct Installer {
+    pub url: &'static str,
+    pub args: Vec<String>,
+}
+
+/// Why Koyo never puts a harness on a host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotOnHosts {
+    /// Its installer installs only its latest version, never one named.
+    NoVersion,
+    /// Nothing a process can be given keeps it from updating itself.
+    UpdatesItself,
 }
 
 impl Harness {
-    /// Its own installer, installing `version`; `None` for one that can't be given a version.
-    pub fn installer(self, version: &str) -> Option<Installer> {
+    /// Its own installer, installing `version`; why it's never put on a host instead.
+    pub fn installer(self, version: &str) -> Result<Installer, NotOnHosts> {
         match self {
-            Harness::Claude => Some(Installer::Script {
+            Harness::Claude => Ok(Installer {
                 url: "https://claude.ai/install.sh",
                 args: vec![version.to_owned()],
             }),
-            Harness::Opencode => Some(Installer::Script {
+            Harness::Opencode => Ok(Installer {
                 url: "https://opencode.ai/v2/install",
                 args: vec!["--".to_owned(), "--version".to_owned(), version.to_owned()],
             }),
-            Harness::Gemini => Some(Installer::Npm {
-                package: format!("@google/gemini-cli@{version}"),
-            }),
-            Harness::Antigravity => None,
+            Harness::Antigravity => Err(NotOnHosts::NoVersion),
+            Harness::Gemini => Err(NotOnHosts::UpdatesItself),
         }
     }
 
-    /// The programs its installer runs, which the login `PATH` must have: `curl` and `bash` for
-    /// a script, and `tar`, which `OpenCode`'s unpacks its download with; `npm` for Gemini.
+    /// The programs its installer runs, which the login `PATH` must have: `curl` and `bash`, and
+    /// `tar`, which `OpenCode`'s unpacks its download with; none for one never installed.
     pub fn needs(self) -> &'static [&'static str] {
         match self {
-            Harness::Claude | Harness::Antigravity => &["curl", "bash"],
+            Harness::Claude => &["curl", "bash"],
             Harness::Opencode => &["curl", "bash", "tar"],
-            Harness::Gemini => &["npm"],
+            Harness::Antigravity | Harness::Gemini => &[],
         }
     }
 }

@@ -244,7 +244,7 @@ export class Bench {
         given: this.given,
         ...launch,
       }),
-      given: async () => await Promise.resolve(this.given),
+      given: () => this.given,
       start: (params) => {
         const query = new FakeQuery(params, (prompt) => {
           this.#sending.get(prompt.uuid ?? "")?.(query);

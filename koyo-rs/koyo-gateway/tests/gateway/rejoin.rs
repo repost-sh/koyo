@@ -79,7 +79,7 @@ fn joins_again(lower: bool) {
         let mut other_feed = Feed::of(other);
         let members = other.members().len();
         let code = other.code();
-        let joined = joining.client().join(code.address, code.secret).unwrap();
+        let joined = joining.client().join(code.address, code.secret, false).unwrap();
         assert_eq!(joined.members, members);
         never_dropped(
             other,

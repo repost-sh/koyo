@@ -39,28 +39,30 @@ interface Kept {
    */
   readonly files: readonly string[];
   readonly stamps: readonly (string | undefined)[];
-  readonly machine: string | undefined;
+  /** The files of the rule, as they were. */
+  readonly rule: readonly (string | undefined)[];
 }
 
 /**
  * Where each harness is and its version, as Koyo's program finds them (`koyo harnesses`, the
  * rule in `koyo_daemon::harnesses`, which the gateway that installs them follows too:
- * docs/hosts.md 5.2). An answer is kept until a file it stands on changes, or Koyo's setting of
- * where the harness is, in `machine.json`: for a harness found, the file its executable leads to,
- * as an update in place changes it; for one found nowhere, every place it was looked for, as an
- * install puts it at one. One lookup of a harness runs at a time, which every caller meanwhile
- * waits on.
+ * docs/hosts.md 5.2): on a host, Koyo's own copy alone; on any other device, the person's. An
+ * answer is kept until a file it stands on changes, or a file of the rule: Koyo's setting of where
+ * the harness is, in `machine.json`, and the role the gateway keeps, with which this machine is a
+ * host. For a harness found, it stands on the file its executable leads to, as an update in
+ * place changes it; for one found nowhere, on every place it was looked for, as an install puts
+ * it at one. One lookup of a harness runs at a time, which every caller meanwhile waits on.
  */
 export class Harnesses {
   readonly #ask: Ask;
-  readonly #machine: string;
+  readonly #rule: readonly string[];
   readonly #kept = new Map<HarnessId, Kept>();
   readonly #running = new Map<HarnessId, Promise<Harness | undefined>>();
 
-  /** Asks with `ask`; `machine` is the `machine.json` whose settings Koyo's program reads. */
-  constructor(ask: Ask, machine: string) {
+  /** Asks with `ask`; `rule` are the files Koyo's program reads the rule from. */
+  constructor(ask: Ask, rule: readonly string[]) {
     this.#ask = ask;
-    this.#machine = machine;
+    this.#rule = rule;
   }
 
   /** Where `id` is, under the login environment `env`; nothing where it's nowhere. */
@@ -79,14 +81,14 @@ export class Harnesses {
     return await lookup;
   }
 
-  /** Whether `kept` still stands: `machine.json` and every file it stands on as they were. */
+  /** Whether `kept` still stands: the rule's files and every file it stands on as they were. */
   #holds(kept: Kept): boolean {
-    return kept.machine === stampOf(this.#machine)
+    return this.#rule.every((file, at) => stampOf(file) === kept.rule[at])
       && kept.files.every((file, at) => stampOf(file) === kept.stamps[at]);
   }
 
   async #look(id: HarnessId, env: Env): Promise<Harness | undefined> {
-    const machine = stampOf(this.#machine);
+    const rule = this.#rule.map(stampOf);
     let printed: z.infer<typeof Printed>;
     try {
       printed = Printed.parse(JSON.parse(await this.#ask(id, env)));
@@ -98,20 +100,27 @@ export class Harnesses {
     const files = harness === undefined ? printed.sought : [harness.executable];
     const stamps = files.map(stampOf);
     if (harness === undefined || stamps[0] !== undefined) {
-      this.#kept.set(id, { harness, files, stamps, machine });
+      this.#kept.set(id, { harness, files, stamps, rule });
     }
     return harness;
   }
 }
 
-/** The lookups of Koyo's program `koyo`, for the data folder `data`. */
-export function koyoHarnesses(koyo: string, data: string, machine: string): Harnesses {
+/**
+ * The lookups of Koyo's program `koyo`, for the data folder `data`, whose `machine.json` is
+ * `machine` and whose gateway keeps its role in `harnessRole`.
+ */
+export function koyoHarnesses(
+  koyo: string,
+  data: string,
+  { machine, harnessRole }: { readonly machine: string; readonly harnessRole: string },
+): Harnesses {
   return new Harnesses(
     async (id, env) => await output(koyo, ["harnesses", id, "--data", data], {
       env,
       timeoutMs: LOOKUP_MS,
     }),
-    machine,
+    [machine, harnessRole],
   );
 }
 

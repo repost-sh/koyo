@@ -1,7 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ModelInfo, RewindFilesResult } from "@anthropic-ai/claude-agent-sdk";
+import {
+  getSessionMessages,
+  type ModelInfo,
+  type RewindFilesResult,
+} from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Catalog, Model } from "../../src/protocol/methods";
@@ -13,10 +18,10 @@ import {
   defaultModel,
   models,
 } from "../../src/providers/claude/catalog";
-import { type Given, NOTHING, readGiven } from "../../src/providers/claude/given";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Env } from "../../src/providers/shared/environment";
+import { type Given, NOTHING, readGiven } from "../../src/providers/shared/given";
 import { failed, success } from "../fixtures/claude/frames";
 import { harnessAt, nowhere } from "../support/harness";
 import { removeScratch, scratch } from "../support/scratch";
@@ -33,7 +38,7 @@ function provider(deps: Partial<ClaudeDeps> = {}): {
   const queries: FakeQuery[] = [];
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
-    given: async () => await Promise.resolve(NOTHING),
+    given: () => NOTHING,
     start: (params) => {
       const query = new FakeQuery(params);
       queries.push(query);
@@ -85,7 +90,7 @@ describe("Claude's status", () => {
       { vars: {}, account: "bo@example.com/org-acme" },
     ];
     let given = NOTHING;
-    const { claude, queries } = provider({ given: async () => await Promise.resolve(given) });
+    const { claude, queries } = provider({ given: () => given });
     for (const next of givens) {
       given = next;
       await claude.status(false);
@@ -249,18 +254,53 @@ describe("a session", () => {
     }));
   });
 
+  test("resumes a conversation from the configuration folder Claude is given, not the host's "
+    + "own", async () => {
+    const dir = scratch();
+    const configDir = process.env["CLAUDE_CONFIG_DIR"];
+    process.env["CLAUDE_CONFIG_DIR"] = join(dir, "persons");
+    const copy = join(dir, "data", "harnesses", ".claude");
+    const { claude, queries } = provider({
+      given: () => ({ vars: { CLAUDE_CONFIG_DIR: copy }, account: null }),
+      resumable: async (sessionId, cwd) => {
+        return (await getSessionMessages(sessionId, { dir: cwd, limit: 1 })).length > 0;
+      },
+    });
+    const cwd = join(dir, "work");
+    mkdirSync(cwd);
+    const resumed = spec({ cwd, resume: true });
+    const folder = claude.conversations.folder(cwd);
+    expect(folder.startsWith(join(copy, "projects"))).toBe(true);
+    mkdirSync(folder, { recursive: true });
+    const { sessionId } = resumed;
+    const said = { type: "user", message: { role: "user", content: "Where is it?" } };
+    const entry = { ...said, parentUuid: null, uuid: randomUUID(), sessionId, cwd };
+    writeFileSync(join(folder, `${sessionId}.jsonl`), `${JSON.stringify(entry)}\n`);
+
+    const session = claude.open(resumed, new Sink());
+    expect(await until(() => queries.length > 0, 2000)).toBe(true);
+    expect(queries[0]?.options.resume).toBe(sessionId);
+    expect(queries[0]?.options.env?.["CLAUDE_CONFIG_DIR"]).toBe(copy);
+    await session.close();
+    if (configDir === undefined) {
+      delete process.env["CLAUDE_CONFIG_DIR"];
+    } else {
+      process.env["CLAUDE_CONFIG_DIR"] = configDir;
+    }
+  });
+
   test.each<[string, string | undefined]>([
     ["the pool's token", POOL_TOKEN],
     ["nothing", undefined],
   ])("starts with what the gateway gives over the login environment: %s", async (_, token) => {
     const data = scratch();
     mkdirSync(join(data, "gateway"));
-    const path = join(data, "gateway", "claude-environment.json");
+    const path = join(data, "gateway", "start-environment.json");
     if (token !== undefined) {
       const vars = { CLAUDE_CODE_OAUTH_TOKEN: token };
       writeFileSync(path, JSON.stringify({ vars, account: "ana@example.com/org-acme" }));
     }
-    const { claude, queries } = provider({ given: async () => await readGiven(path) });
+    const { claude, queries } = provider({ given: () => readGiven(path) });
     const session = claude.open(spec(), new Sink());
     expect(await until(() => queries.length > 0, 2000)).toBe(true);
     expect(queries[0]?.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBe(token);

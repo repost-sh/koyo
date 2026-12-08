@@ -1,18 +1,20 @@
-//! The harnesses on this machine: the agents' command lines Koyo starts and keeps installed
-//! (`docs/hosts.md` 5.2), Claude Code, Antigravity, Gemini and `OpenCode`, each found and its
-//! version read by one rule, here, which the gateway, as it installs them, and the agent host,
-//! as it starts them, both follow. The gateway calls it; the agent host runs `koyo harnesses`
+//! The harnesses on a machine: the agents' command lines Koyo starts (`docs/hosts.md` 5.2),
+//! Claude Code, Antigravity, Gemini and `OpenCode`, each found and its version read by one rule,
+//! here, which the gateway, as it records and installs them, and the agent host, as it starts
+//! them, both follow. The gateway calls it; the agent host runs `koyo harnesses`
 //! (`koyo_host::Command::Harnesses`), which prints what it finds and where it looked
 //! ([`Lookup`]). The app names each, and shows its icon, by the same [`Harness`].
 //!
-//! A harness is where Koyo's setting for it says, in what the agent host's folder says the
+//! On a host a harness is Koyo's own copy and nothing else ([`Copies`]). On a main machine
+//! ([`Role`]) it is where Koyo's setting for it says, in what the agent host's folder says the
 //! machine runs (`crate::agent_host::machine_file`), when that's a program; else the first
 //! program of its name on the login `PATH` ([`crate::login`]); else where its own installer puts
 //! it under the home. Its version is the first `x.y.z` its `--version` prints (`version`), read
-//! again whenever its file changes. Its own installer, and what that needs, is `installer`; what
-//! a device records of each harness it has, of bringing one to the pool's version, and what the
-//! pool's version is, `record`.
+//! again whenever its file changes, a copy's run as a process started on the host is. Its own
+//! installer, and what that needs, is `installer`; what a device records of each harness it has,
+//! and of bringing a host's copy to its main machine's version, `record`.
 
+mod copies;
 mod installer;
 pub mod record;
 mod version;
@@ -28,8 +30,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_host;
 
-pub use installer::Installer;
-pub use version::{Stamp, Versions, compare, newest, version_in};
+pub use copies::{Copies, Role};
+pub use installer::{Installer, NotOnHosts};
+pub use version::{Stamp, Versions, version_in};
 
 /// A harness Koyo runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -119,17 +122,24 @@ impl Harness {
         candidates
     }
 
-    /// Where it may be on the machine of the data folder `data`, its login environment `login`,
-    /// in the order it's looked for, Koyo's setting in that folder first.
-    pub fn sought(self, data: &Path, login: &[(OsString, OsString)]) -> Vec<PathBuf> {
-        self.candidates(self.setting_in(data).as_deref(), login)
+    /// Where it may be on the machine of the data folder `data`, which is `role` to the harnesses,
+    /// its login environment `login`, in the order it's looked for: on a host, Koyo's copy alone;
+    /// on a main machine, Koyo's setting in that folder first.
+    pub fn sought(self, data: &Path, role: Role, login: &[(OsString, OsString)]) -> Vec<PathBuf> {
+        match role {
+            Role::Main => self.candidates(self.setting_in(data).as_deref(), login),
+            Role::Host => Copies::in_data(data).program(self).into_iter().collect(),
+        }
     }
 
-    /// Where it is on the machine of the data folder `data`, its login environment `login`: the
-    /// first of its candidates that's a program.
-    pub fn find(self, data: &Path, login: &[(OsString, OsString)]) -> Option<PathBuf> {
-        let setting = self.setting_in(data);
-        let found = (self.candidates(setting.as_deref(), login).into_iter()).find(|path| runs(path));
+    /// Where it is on the machine of the data folder `data`, which is `role` to the harnesses,
+    /// its login environment `login`: the first of the places it's sought that's a program.
+    pub fn find(self, data: &Path, role: Role, login: &[(OsString, OsString)]) -> Option<PathBuf> {
+        let found = (self.sought(data, role, login).into_iter()).find(|path| runs(path));
+        let setting = match role {
+            Role::Main => self.setting_in(data),
+            Role::Host => None,
+        };
         if let Some(setting) = setting.filter(|setting| found.as_ref() != Some(setting)) {
             log::warn!(
                 "Koyo's {self} path {} isn't a program; looking where its installer puts it",
@@ -139,29 +149,36 @@ impl Harness {
         found
     }
 
-    /// Where it is on the machine of the data folder `data`, its login environment `login`, and
-    /// its version as `versions` keeps it; with where it was looked for.
+    /// Where it is on the machine of the data folder `data`, which is `role` to the harnesses,
+    /// its login environment `login`, and its version as `versions` keeps it; with where it was
+    /// looked for.
     pub fn look(
         self,
         data: &Path,
+        role: Role,
         login: &[(OsString, OsString)],
         versions: &mut Versions,
     ) -> Lookup {
         Lookup {
-            found: self.found(data, login, versions),
-            sought: self.sought(data, login),
+            found: self.found(data, role, login, versions),
+            sought: self.sought(data, role, login),
         }
     }
 
-    /// Where it is and its version, as `versions` keeps it.
+    /// Where it is and its version, as `versions` keeps it: a copy's read as a process started
+    /// on the host runs it.
     pub fn found(
         self,
         data: &Path,
+        role: Role,
         login: &[(OsString, OsString)],
         versions: &mut Versions,
     ) -> Option<Found> {
-        let executable = self.find(data, login)?;
-        let version = versions.of(&executable, login);
+        let executable = self.find(data, role, login)?;
+        let version = match role {
+            Role::Main => versions.of(&executable, login),
+            Role::Host => versions.of(&executable, &Copies::in_data(data).environment(login)),
+        };
         Some(Found {
             executable,
             version,

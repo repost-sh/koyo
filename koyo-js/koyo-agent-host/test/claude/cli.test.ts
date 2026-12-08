@@ -5,10 +5,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Launch } from "../../src/protocol/cli";
 import { claudeReport } from "../../src/providers/claude/cli";
-import { NOTHING } from "../../src/providers/claude/given";
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import type { CliReport } from "../../src/providers/cli";
 import type { Config } from "../../src/providers/provider";
+import { NOTHING } from "../../src/providers/shared/given";
 import {
   KOYO_PROMPT,
   KOYO_READS,
@@ -30,7 +30,7 @@ const settings = koyoSettings;
 function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvider {
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
-    given: async () => await Promise.resolve(NOTHING),
+    given: () => NOTHING,
     harness: harnessAt(CLAUDE, "2.1.333"),
     resumable: async () => await Promise.resolve(false),
     ...deps,

@@ -16,7 +16,7 @@ use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
 fn given(data: &Path, token: Option<&str>) {
     let gateway = GatewayDir::in_data(data);
     std::fs::create_dir_all(gateway.root()).unwrap();
-    StartEnvironment::of(token, None).save(&gateway).unwrap();
+    StartEnvironment::on_main(token, None).save(&gateway).unwrap();
 }
 
 #[test]

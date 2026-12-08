@@ -15,6 +15,7 @@ import {
   AntigravityProvider,
 } from "../../src/providers/antigravity/provider";
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
+import { NOTHING } from "../../src/providers/shared/given";
 import { acpSpec, MockAcpPeer, type RpcPacket } from "../acp/support";
 import { harnessAt, nowhere } from "../support/harness";
 import { ENV, Sink, turnOf } from "../support/provider";
@@ -167,6 +168,7 @@ function makeProvider(
 ): AntigravityProvider {
   return new AntigravityProvider({
     environment: async () => await Promise.resolve(ENV),
+    given: () => NOTHING,
     harness: harnessAt("/usr/local/bin/agy", "1.5.19"),
     prepareProfile: async () => {
       await Promise.resolve();

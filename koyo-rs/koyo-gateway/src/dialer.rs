@@ -14,6 +14,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
+use koyo_gateway_control::harness_role::HarnessRole;
 use koyo_gateway_control::update::{self, Call, CallError, Request};
 use koyo_gateway_control::{
     Admission, Behind, DeviceId, Dial, DialError, Dialed, Failure, Greeting, Intent, Joined,
@@ -137,22 +138,39 @@ fn connect(address: SocketAddr) -> Result<TcpStream, Failure> {
     })
 }
 
-/// Joins the pool of the gateway at `address` with the code it showed. The host's pool comes
-/// with its verdict and is merged here before this returns; this pool reaches the host as the
-/// control connection this call opens does, which stays, unless a call to the host is already
-/// out, which then carries it. A host whose pool this device is in already admits it as a
-/// member: the connection isn't the link, and ends (`links`), and this gateway calls the hosts it
-/// has no link to, so a link that was down comes back now and one that was up stays as it was.
-pub fn join(gateway: &Arc<Gateway>, address: SocketAddr, code: Secret) -> Result<Joined, Failure> {
+/// Joins the pool of the gateway at `address` with the code it showed, and, if the join
+/// `follows`, is a host following that gateway's device from now on (`role`), once its pool is
+/// merged. The host's pool comes with its verdict and is merged here before this
+/// returns; this pool reaches the host as the control connection this call opens does, which
+/// stays, unless a call to the host is already out, which then carries it. A host whose pool this
+/// device is in already admits it as a member: the connection isn't the link, and ends
+/// (`links`), and this gateway calls the hosts it has no link to, so a link that was down comes
+/// back now and one that was up stays as it was; a join that follows makes it the device followed
+/// all the same, as running Add Host again does.
+pub fn join(
+    gateway: &Arc<Gateway>,
+    address: SocketAddr,
+    code: Secret,
+    follows: bool,
+) -> Result<Joined, Failure> {
     let (stream, dialed) = call(gateway, address, CONTROL, None, Some(code))?;
     let host = dialed.host;
     let calling =
         matches!(dialed.admission, Admission::Joined(_)) && gateway.links.start_dialing(host);
-    if let Err(error) = gateway.take_in(host, dialed.admission) {
+    let taken = (gateway.take_in(host, dialed.admission))
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            if !follows {
+                return Ok(());
+            }
+            (gateway.role.set(HarnessRole::Follows { main: host }))
+                .map_err(|error| format!("couldn't keep its role: {error}"))
+        });
+    if let Err(error) = taken {
         if calling {
             gateway.done_dialing(host);
         }
-        return Err(Failure::Failed(error.to_string()));
+        return Err(Failure::Failed(error));
     }
     if calling {
         let linking = Arc::clone(gateway);

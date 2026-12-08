@@ -1,19 +1,20 @@
-//! Running a harness's own installer (`koyo_daemon::harnesses::Installer`), unattended, as the
-//! person: in their login environment, in their home, with nothing to read on its input but the
-//! script it runs, so it asks nothing. A script is fetched by `curl -fsSL` whole first, then run
-//! by `bash -s`, as `curl | bash` runs it, so a failed fetch is said as one. Each program runs
-//! in a process group of its own, killed if it takes longer than its limit; what it said last is
-//! why it failed.
+//! Running a harness's own installer (`koyo_daemon::harnesses::Installer`), unattended, to put
+//! Koyo's copy of it on a host: in the environment a process started there is given, its home
+//! Koyo's folder of copies, so all it writes lands there (`Copies::installing`), in that folder,
+//! with nothing to read on its input but the script it runs, so it asks nothing. The script is
+//! fetched by `curl -fsSL` whole first, then run by `bash -s`, as `curl | bash` runs it, so a
+//! failed fetch is said as one; both are found on the login `PATH`. Each program runs in a process
+//! group of its own, killed if it takes longer than its limit; what it said last is why it failed.
 
 use std::ffi::OsString;
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use koyo_daemon::harnesses::{Installer, on_path};
+use koyo_daemon::harnesses::{Copies, Installer, on_path};
 use koyo_daemon::login;
 
 /// How long fetching an installer's script may take.
@@ -25,52 +26,47 @@ const TAIL: usize = 4096;
 /// The most of it a record says.
 const SAID: usize = 300;
 
-/// Runs `installer` as the login environment `login` has it, in `home`; why it failed, a
+/// Runs `installer` for `copies` on the host whose login environment is `login`; why it failed, a
 /// sentence.
-pub fn run(installer: &Installer, login: &[(OsString, OsString)], home: &Path) -> Result<(), String> {
-    match installer {
-        Installer::Script { url, args } => {
-            let curl = program("curl", login)?;
-            let mut fetch = Command::new(curl);
-            fetch.args(["-fsSL", url]);
-            let script = login::output(placed(fetch, login, home), FETCH_LIMIT)
-                .map_err(|error| format!("couldn't fetch {url}: {error}"))?;
-            let mut bash = Command::new(program("bash", login)?);
-            bash.arg("-s").args(args);
-            said(placed(bash, login, home), Some(script), INSTALL_LIMIT)
-                .map_err(|error| format!("{url} failed: {error}"))
-        }
-        Installer::Npm { package } => {
-            let mut npm = Command::new(program("npm", login)?);
-            npm.args(["install", "-g", package]);
-            said(placed(npm, login, home), None, INSTALL_LIMIT)
-                .map_err(|error| format!("npm install -g {package} failed: {error}"))
-        }
-    }
+pub fn run(
+    installer: &Installer,
+    login: &[(OsString, OsString)],
+    copies: &Copies,
+) -> Result<(), String> {
+    let Installer { url, args } = installer;
+    std::fs::create_dir_all(copies.root())
+        .map_err(|error| format!("couldn't make {}: {error}", copies.root().display()))?;
+    let environment = copies.installing(login);
+    let placed = |program: PathBuf| {
+        let mut command = Command::new(program);
+        command
+            .env_clear()
+            .envs(environment.iter().map(|(name, value)| (name, value)))
+            .current_dir(copies.root());
+        command
+    };
+    let mut fetch = placed(program("curl", login)?);
+    fetch.args(["-fsSL", url]);
+    let script = login::output(fetch, FETCH_LIMIT)
+        .map_err(|error| format!("couldn't fetch {url}: {error}"))?;
+    let mut bash = placed(program("bash", login)?);
+    bash.arg("-s").args(args);
+    said(bash, script, INSTALL_LIMIT).map_err(|error| format!("{url} failed: {error}"))
 }
 
 /// Where `name` is on the login `PATH`.
-fn program(name: &str, login: &[(OsString, OsString)]) -> Result<std::path::PathBuf, String> {
+fn program(name: &str, login: &[(OsString, OsString)]) -> Result<PathBuf, String> {
     on_path(name, login).ok_or_else(|| format!("there's no {name} on the PATH"))
 }
 
-/// `command` in the login environment `login`, in `home`.
-fn placed(mut command: Command, login: &[(OsString, OsString)], home: &Path) -> Command {
-    command
-        .env_clear()
-        .envs(login.iter().map(|(name, value)| (name, value)))
-        .current_dir(home);
-    command
-}
-
-/// Runs `command`, given `input` on its input, or nothing, within `limit`, in a group of its own
-/// that's killed if it takes longer; what it said last, its output and errors together, when it
-/// ends with an error.
-fn said(mut command: Command, input: Option<Vec<u8>>, limit: Duration) -> Result<(), String> {
+/// Runs `command`, given `input` on its input, within `limit`, in a group of its own that's
+/// killed if it takes longer; what it said last, its output and errors together, when it ends
+/// with an error.
+fn said(mut command: Command, input: Vec<u8>, limit: Duration) -> Result<(), String> {
     let (mut reading, writing) = io::pipe().map_err(|error| error.to_string())?;
     let errors = writing.try_clone().map_err(|error| error.to_string())?;
     command
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdin(Stdio::piped())
         .stdout(writing)
         .stderr(errors)
         .process_group(0);
@@ -78,7 +74,7 @@ fn said(mut command: Command, input: Option<Vec<u8>>, limit: Duration) -> Result
     drop(command);
     let mut child = spawned.map_err(|error| error.to_string())?;
     let pid = child.id();
-    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+    if let Some(mut stdin) = child.stdin.take() {
         let fed = std::thread::Builder::new()
             .name("gateway-installer-input".into())
             .spawn(move || {

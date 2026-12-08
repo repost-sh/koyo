@@ -14,6 +14,7 @@ import {
   OpencodeProvider,
 } from "../../src/providers/opencode/provider";
 import { type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
+import { NOTHING } from "../../src/providers/shared/given";
 import { KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
@@ -34,6 +35,7 @@ const settings = koyoSettings;
 function provider(config: Config, deps: Partial<OpencodeDeps> = {}): OpencodeProvider {
   const opencode = new OpencodeProvider({
     environment: async () => await Promise.resolve(ENV),
+    given: () => NOTHING,
     harness: harnessAt(OPENCODE, "2.4.3"),
     ...deps,
   });

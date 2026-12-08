@@ -1,18 +1,18 @@
 //! The pool's records of the harnesses as remote access keeps them (`docs/hosts.md` 5.2): each
-//! device's record of each harness it has, with its version and bringing it to the pool's
-//! (`koyo_daemon::harnesses::record`), followed through the gateway as `crate::pool_records`
-//! follows them, for as long as the app runs. Add Host shows by them how the pool's harnesses
-//! stand on the host it adds (`enrolment::agents`).
+//! device's record of each harness it has, with its version, and a host's of bringing Koyo's
+//! copy to its main machine's (`koyo_daemon::harnesses::record`), followed through the gateway as
+//! `crate::pool_records` follows them, for as long as the app runs. Add Host shows by them how
+//! this Mac's harnesses stand on the host it adds (`enrolment::agents`).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use futures::StreamExt as _;
 use gpui_kit::{App, Context};
 use koyo_daemon::harnesses::record::Had;
-use koyo_gateway_control::{GatewayDir, kinds};
+use koyo_gateway_control::{DeviceId, GatewayDir, kinds};
 
-use super::{RemoteAccess, looks, remote_access};
+use super::enrolment::{self, Agent};
+use super::{RemoteAccess, Shown, looks, remote_access};
 use crate::pool_records::{self, Heard, Said};
 
 /// Follows the pool's records of the harnesses through the gateway of the data folder `data`,
@@ -35,9 +35,13 @@ pub fn follow(data: &Path, cx: &mut App) {
 }
 
 impl RemoteAccess {
-    /// The pool's records of the harnesses, by name.
-    pub fn harnesses(&self) -> &BTreeMap<String, Had> {
-        &self.harnesses
+    /// Each harness this Mac has, as Koyo's copy of it stands on `host`, as the pool's records
+    /// of the harnesses say; none while remote access isn't on.
+    pub fn agents_on(&self, host: DeviceId) -> Vec<Agent> {
+        let Shown::On { status, .. } = &self.shown else {
+            return Vec::new();
+        };
+        enrolment::agents(&self.harnesses, status.device, host)
     }
 
     /// Takes in what a follower of the pool's records of the harnesses heard: all of them, those

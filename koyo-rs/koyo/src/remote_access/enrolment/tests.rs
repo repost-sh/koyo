@@ -134,7 +134,7 @@ fn agent(harness: Harness, version: &str, stands: Stands) -> Agent {
 }
 
 #[test]
-fn each_harness_the_pool_uses_stands_on_the_host_as_its_own_record_says() {
+fn each_harness_this_mac_has_stands_on_the_host_as_its_record_of_koyos_copy_says() {
     let failed = Bringing::Failed {
         to: "1.4.0".to_owned(),
         error: "it ended with exit status: 1".to_owned(),
@@ -142,56 +142,63 @@ fn each_harness_the_pool_uses_stands_on_the_host_as_its_own_record_says() {
     let no_version = Bringing::NoVersion {
         to: "1.2.0".to_owned(),
     };
+    let updates_itself = Bringing::UpdatesItself {
+        to: "0.20.0".to_owned(),
+    };
     let pool = records(vec![
         (MAC, Harness::Claude, had(Some("2.1.3"), None)),
         (BUILDBOX, Harness::Claude, had(Some("2.1.0"), None)),
         (MAC, Harness::Antigravity, had(Some("1.2.0"), None)),
         (BUILDBOX, Harness::Antigravity, had(None, Some(no_version))),
+        (MAC, Harness::Gemini, had(Some("0.20.0"), None)),
+        (BUILDBOX, Harness::Gemini, had(None, Some(updates_itself))),
         (MAC, Harness::Opencode, had(Some("1.4.0"), None)),
         (BUILDBOX, Harness::Opencode, had(Some("1.3.9"), Some(failed))),
     ]);
     assert_eq!(
-        agents(&pool, BUILDBOX),
+        agents(&pool, MAC, BUILDBOX),
         [
             agent(Harness::Claude, "2.1.3", Stands::Checking),
             agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
+            agent(Harness::Gemini, "0.20.0", Stands::UpdatesItself),
             agent(
                 Harness::Opencode,
                 "1.4.0",
                 Stands::Failed("it ended with exit status: 1".to_owned())
             ),
-        ],
-        "Gemini, which no device has, isn't the pool's"
+        ]
     );
 
     let installing = Bringing::Installing { to: "2.1.3".to_owned() };
-    let needs = Bringing::Needs {
-        to: "0.20.0".to_owned(),
-        program: "npm".to_owned(),
-    };
+    let earlier = Bringing::Installing { to: "1.4.0".to_owned() };
     let pool = records(vec![
         (MAC, Harness::Claude, had(Some("2.1.3"), None)),
         (BUILDBOX, Harness::Claude, had(None, Some(installing))),
-        (MAC, Harness::Gemini, had(Some("0.20.0"), None)),
-        (BUILDBOX, Harness::Gemini, had(None, Some(needs))),
-        (BUILDBOX, Harness::Opencode, had(Some("1.4.1"), None)),
+        (MAC, Harness::Opencode, had(Some("1.4.1"), None)),
+        (BUILDBOX, Harness::Opencode, had(Some("1.3.9"), Some(earlier))),
+        (BUILDBOX, Harness::Gemini, had(Some("0.21.0"), None)),
     ]);
     assert_eq!(
-        agents(&pool, BUILDBOX),
+        agents(&pool, MAC, BUILDBOX),
         [
             agent(Harness::Claude, "2.1.3", Stands::Installing),
-            agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
-            agent(Harness::Opencode, "1.4.1", Stands::Installed(Some("1.4.1".to_owned()))),
-        ]
+            agent(Harness::Opencode, "1.4.1", Stands::Checking),
+        ],
+        "a copy brought to a version this Mac had before is yet to be said; a harness of the \
+         host's own and not this Mac's isn't shown"
     );
+    let pool = records(vec![
+        (MAC, Harness::Claude, had(Some("2.1.3"), None)),
+        (BUILDBOX, Harness::Claude, had(Some("2.1.3"), None)),
+    ]);
     assert_eq!(
-        agents(&pool, MAC)[1],
-        agent(Harness::Gemini, "0.20.0", Stands::Installed(Some("0.20.0".to_owned())))
+        agents(&pool, MAC, BUILDBOX),
+        [agent(Harness::Claude, "2.1.3", Stands::Installed)]
     );
 }
 
 #[test]
-fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_none_is_under_way() {
+fn an_enrolment_waits_for_the_host_then_shows_this_macs_harnesses_there_until_none_is_under_way() {
     let mut stage = Stage::started("felipe@buildbox", true);
     assert_eq!(stage.said(), ["Waiting for buildbox to join…"]);
     let phone = DeviceId::from_bytes([2; 32]);
@@ -203,13 +210,13 @@ fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_no
 
     let checking = vec![
         agent(Harness::Claude, "2.1.3", Stands::Checking),
-        agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
+        agent(Harness::Opencode, "1.4.1", Stands::Needs("tar".to_owned())),
     ];
     stage.agents(checking.clone());
     assert_eq!(stage.said(), ["buildbox joined your devices."], "the host hasn't answered");
     stage.heard(true, checking);
     let restart = "After a restart, buildbox stays offline until you log in to it over SSH.";
-    let needs = "Gemini CLI isn't installed on buildbox: its installer needs npm, which buildbox \
+    let needs = "OpenCode isn't installed on buildbox: its installer needs tar, which buildbox \
                  doesn't have.";
     assert_eq!(
         stage.said(),
@@ -218,7 +225,7 @@ fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_no
 
     stage.agents(vec![
         agent(Harness::Claude, "2.1.3", Stands::Installing),
-        agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
+        agent(Harness::Opencode, "1.4.1", Stands::Needs("tar".to_owned())),
     ]);
     assert_eq!(
         stage.said(),
@@ -228,6 +235,7 @@ fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_no
     stage.agents(vec![
         agent(Harness::Claude, "2.1.3", Stands::Failed("it ended with exit status: 1".to_owned())),
         agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
+        agent(Harness::Gemini, "0.20.0", Stands::UpdatesItself),
     ]);
     assert_eq!(
         stage.said(),
@@ -237,14 +245,11 @@ fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_no
              tries again.",
             "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, \
              only the latest.",
+            "Gemini CLI isn't installed on buildbox: Koyo can't keep it from updating itself.",
             restart,
         ]
     );
-    stage.agents(vec![agent(
-        Harness::Claude,
-        "2.1.3",
-        Stands::Installed(Some("2.1.3".to_owned())),
-    )]);
+    stage.agents(vec![agent(Harness::Claude, "2.1.3", Stands::Installed)]);
     assert_eq!(stage.said(), ["buildbox is ready.", restart], "it stays ready");
 }
 
@@ -252,8 +257,7 @@ fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_no
 fn a_host_where_every_harness_is_installed_is_ready_as_it_answers() {
     let mut stage = Stage::started("felipe@buildbox", true);
     stage.joined(BUILDBOX, "buildbox", true);
-    let installed = Stands::Installed(Some("2.1.3".to_owned()));
-    stage.heard(false, vec![agent(Harness::Claude, "2.1.3", installed)]);
+    stage.heard(false, vec![agent(Harness::Claude, "2.1.3", Stands::Installed)]);
     assert_eq!(stage.said(), ["buildbox is ready."]);
 }
 

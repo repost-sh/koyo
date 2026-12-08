@@ -64,11 +64,17 @@ impl GatewayDir {
         self.root.join("records")
     }
 
-    /// What a Claude Code or a terminal started on this machine is given of the pool's account
-    /// in use, JSON, which the gateway's process keeps and the other daemons read
-    /// (`crate::start`).
+    /// What a process the terminal daemon or the agent host starts on this machine is given,
+    /// JSON, which the gateway's process keeps and the other daemons read (`crate::start`).
     pub fn start_environment(&self) -> PathBuf {
-        self.root.join("claude-environment.json")
+        self.root.join("start-environment.json")
+    }
+
+    /// What the device is to the pool's harnesses, JSON, which the gateway keeps as Koyo's window
+    /// shows a code and as a command line joins, and whatever finds a harness on the machine
+    /// reads (`crate::harness_role`).
+    pub fn harness_role(&self) -> PathBuf {
+        self.root.join("harness-role.json")
     }
 
     /// The folder of the contents the records name, a file each, named by its SHA-256 in hex

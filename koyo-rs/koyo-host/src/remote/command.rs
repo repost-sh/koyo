@@ -50,7 +50,7 @@ impl<M: Manager> Remote<'_, M> {
                 Ok(Done::Kept)
             }
             Asked::Code => {
-                let code = self.mint_code(CODE_LIFETIME, may)?;
+                let code = self.mint_code(CODE_LIFETIME, false, may)?;
                 let modules = qr::modules(&code.join_code())
                     .map_err(|error| format!("Koyo couldn't draw the code: {error}."))?;
                 let _ = writeln!(out, "{}", qr::drawn(&modules));
@@ -67,7 +67,7 @@ impl<M: Manager> Remote<'_, M> {
                 } else {
                     self.say_on(end_terminals, out, may)?
                 };
-                let joined = self.join(code, may).map_err(|why| why.to_string())?;
+                let joined = self.join(code, true, may).map_err(|why| why.to_string())?;
                 let _ = writeln!(out, "Joined. {} devices.", joined.members);
                 Ok(done)
             }

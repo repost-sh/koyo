@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { Conversations } from "../provider";
 import { followed, linesOf, parsedJson } from "../shared/files";
+import type { Given } from "../shared/given";
 
 /** The longest name Claude gives a folder of conversations before it shortens it. */
 const LONGEST = 200;
@@ -13,33 +14,58 @@ const LONGEST = 200;
 /** What an entry of a transcript says of the folder it was written in. */
 const Placed = z.object({ cwd: z.string().min(1) });
 
+/** The `CLAUDE_CONFIG_DIR` the host was started with, which a main machine's Claude keeps to. */
+const STARTED_WITH = process.env["CLAUDE_CONFIG_DIR"];
+
 /**
- * Where Claude keeps a conversation: `<session>.jsonl`, its transcript, and the folder
- * `<session>/` beside it, which holds its subagents' transcripts and the tool results too long
- * for the transcript, in the folder Claude keeps the conversations of the session's working
- * folder in (`deleteSession` of the Agent SDK removes these two). Its file checkpoints stay
- * where they are, as rewinding files to before a move isn't offered (docs/hosts.md 5.1).
+ * Where Claude keeps a conversation, under the configuration folder a Claude process is given
+ * now (`claudeHome`): `<session>.jsonl`, its transcript, and the folder `<session>/` beside it,
+ * which holds its subagents' transcripts and the tool results too long for the transcript, in
+ * the folder Claude keeps the conversations of the session's working folder in (`deleteSession`
+ * of the Agent SDK removes these two). Its file checkpoints stay where they are, as rewinding
+ * files to before a move isn't offered (docs/hosts.md 5.1).
  */
-export const claudeConversations: Conversations = {
-  folder: (cwd) => folderOf(cwd),
-  files: (id, cwd) => {
-    const folder = folderOf(cwd);
-    const transcript = `${id}.jsonl`;
-    const beside = filesUnder(folder, id);
-    return existsSync(join(folder, transcript)) ? [transcript, ...beside] : beside;
-  },
-  owns: (id, path) => {
-    const [first, ...rest] = path.split("/");
-    return isPlainName(id) && (rest.length === 0
-      ? first === `${id}.jsonl`
-      : first === id && rest.every(isPlainName));
-  },
-  remove: (id, cwd) => {
-    const folder = folderOf(cwd);
-    rmSync(join(folder, `${id}.jsonl`), { force: true });
-    rmSync(join(folder, id), { recursive: true, force: true });
-  },
-};
+export function claudeConversations(given: () => Given): Conversations {
+  const folderOf = (cwd: string): string => join(claudeHome(given()), "projects", projectName(cwd));
+  return {
+    folder: folderOf,
+    files: (id, cwd) => {
+      const folder = folderOf(cwd);
+      const transcript = `${id}.jsonl`;
+      const beside = filesUnder(folder, id);
+      return existsSync(join(folder, transcript)) ? [transcript, ...beside] : beside;
+    },
+    owns: (id, path) => {
+      const [first, ...rest] = path.split("/");
+      return isPlainName(id) && (rest.length === 0
+        ? first === `${id}.jsonl`
+        : first === id && rest.every(isPlainName));
+    },
+    remove: (id, cwd) => {
+      const folder = folderOf(cwd);
+      rmSync(join(folder, `${id}.jsonl`), { force: true });
+      rmSync(join(folder, id), { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * Claude's configuration folder, where it keeps its conversations and its settings: the
+ * `CLAUDE_CONFIG_DIR` a Claude process is `given` (on a host, Koyo's copy's: docs/hosts.md 5.2),
+ * else the one the host was started with, else `.claude` in the home folder. The Agent SDK in
+ * this process reads Claude's files where this process's `CLAUDE_CONFIG_DIR` says, the one
+ * setting it takes for it, so that's made the folder given too, or the one the host was started
+ * with where none is.
+ */
+export function claudeHome(given: Given): string {
+  const folder = given.vars["CLAUDE_CONFIG_DIR"] ?? STARTED_WITH;
+  if (folder === undefined) {
+    delete process.env["CLAUDE_CONFIG_DIR"];
+  } else {
+    process.env["CLAUDE_CONFIG_DIR"] = folder;
+  }
+  return (folder ?? join(homedir(), ".claude")).normalize("NFC");
+}
 
 /**
  * What finds the folder Claude Code started a conversation in, among the folders Claude keeps
@@ -49,7 +75,7 @@ export const claudeConversations: Conversations = {
  * `null` when Claude keeps no transcript of it.
  */
 export function claudeStartedIn(): (session: string) => string | null {
-  const projects = join(configHome(), "projects");
+  const projects = join(startedHome(), "projects");
   const folders = existsSync(projects) ? readdirSync(projects) : [];
   return (session) => {
     const transcript = `${session}.jsonl`;
@@ -70,16 +96,11 @@ function firstCwd(path: string): string | null {
 }
 
 /**
- * Claude's configuration folder, as the Agent SDK in this process finds it: `CLAUDE_CONFIG_DIR`,
- * or `.claude` in the home folder.
+ * Claude's configuration folder as the host's own environment says, where an earlier build's
+ * Claude kept its conversations: `CLAUDE_CONFIG_DIR`, or `.claude` in the home folder.
  */
-function configHome(): string {
+function startedHome(): string {
   return (process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude")).normalize("NFC");
-}
-
-/** The folder Claude keeps the conversations of `cwd` in. */
-function folderOf(cwd: string): string {
-  return join(configHome(), "projects", projectName(cwd));
 }
 
 /**

@@ -39,6 +39,7 @@ mod local;
 mod net;
 mod outbound;
 mod record_files;
+mod role;
 mod run;
 mod settings;
 mod updating;

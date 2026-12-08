@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { PROGRESS_TOOL } from "../../src/progress/prompt";
-import { NOTHING } from "../../src/providers/claude/given";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
+import { NOTHING } from "../../src/providers/shared/given";
 import { removeScratch, scratch } from "../support/scratch";
 import { Sink, spec, turnOf } from "./support";
 
@@ -15,7 +15,7 @@ const TURN_MS = 120_000;
  * `claude` the test's own `PATH` names.
  */
 const LOGIN = {
-  given: async () => await Promise.resolve(NOTHING),
+  given: () => NOTHING,
   harness: async () => {
     const executable = Bun.which("claude");
     return await Promise.resolve(executable === null ? undefined : { executable, version: null });

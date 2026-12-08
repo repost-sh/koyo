@@ -170,11 +170,11 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let agents = vec![
         agent(Harness::Claude, "2.1.3", Stands::Installing),
         agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
-        agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
-        agent(Harness::Opencode, "2.4.3", Stands::Installed(Some("2.4.3".to_owned()))),
+        agent(Harness::Gemini, "0.20.0", Stands::UpdatesItself),
+        agent(Harness::Opencode, "2.4.3", Stands::Installed),
     ];
     let mut ready = agents.clone();
-    ready[0].stands = Stands::Installed(Some("2.1.3".to_owned()));
+    ready[0].stands = Stands::Installed;
     let stages = [
         (Stage::started("felipe@buildbox", true), "add-host-waiting.png"),
         (

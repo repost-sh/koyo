@@ -156,7 +156,7 @@ impl Host {
 
     /// A code this host shows, as a phone scans it, good for `lifetime`.
     pub fn code(&self, lifetime: Duration) -> Result<String, Failed> {
-        let code = Client::connect(&self.gateway_dir())?.mint_code(lifetime)?;
+        let code = Client::connect(&self.gateway_dir())?.mint_code(lifetime, false)?;
         Ok(format!("{:#}", code.join_code()))
     }
 

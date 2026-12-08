@@ -113,9 +113,10 @@ fn each_command_reaches_its_daemon_which_answers_its_usage() {
 }
 
 /// `koyo harnesses` prints where a harness is in the program's home and its version, as the
-/// agent host reads them, or `null` for one that's nowhere, with where it looked.
+/// agent host reads them, or `null` for one that's nowhere, with where it looked; and on a host,
+/// whose gateway keeps a main machine, Koyo's copy alone.
 #[test]
-fn a_harness_is_printed_with_its_version_or_as_nowhere() {
+fn a_harness_is_printed_with_its_version_or_as_nowhere_and_on_a_host_as_koyos_copy() {
     let scratch = Scratch::new("harnesses");
     let claude = scratch.root.join("h/.local/bin/claude");
     std::fs::create_dir_all(claude.parent().unwrap()).unwrap();
@@ -145,6 +146,16 @@ fn a_harness_is_printed_with_its_version_or_as_nowhere() {
     let nowhere = asked("antigravity");
     assert_eq!(nowhere["found"], serde_json::Value::Null);
     assert!(!sought(&nowhere).is_empty(), "{nowhere}");
+
+    let gateway = koyo_gateway_control::GatewayDir::in_data(&data);
+    std::fs::create_dir_all(gateway.root()).unwrap();
+    let main = koyo_gateway_control::DeviceId::from_bytes([7; 32]);
+    let follows = koyo_gateway_control::harness_role::HarnessRole::Follows { main };
+    koyo_gateway_control::harness_role::save(&gateway, follows).unwrap();
+    let copy = data.join("harnesses/.local/bin/claude");
+    let on_a_host = asked("claude");
+    assert_eq!(on_a_host["found"], serde_json::Value::Null, "the person's Claude Code was found");
+    assert_eq!(sought(&on_a_host), [serde_json::json!(copy)]);
 }
 
 /// A Linux host's program installs only a version it was unpacked as, and updates only from an

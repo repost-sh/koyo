@@ -1,10 +1,8 @@
 //! A harness's version: the first `x.y.z` and what follows it up to a space that its
 //! `--version` prints (`2.1.3 (Claude Code)` is `2.1.3`), or all it prints when that has none;
 //! read again whenever the file the executable leads to changes ([`Stamp`]), as an update in
-//! place changes it, and never kept when it couldn't be read. Two versions are ordered by their
-//! numbers, a pre-release before its release ([`compare`]).
+//! place changes it, and never kept when it couldn't be read.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt as _;
@@ -107,35 +105,4 @@ fn triple_at(bytes: &[u8], start: usize) -> Option<usize> {
         at += digits;
     }
     Some(at)
-}
-
-/// A version as it's ordered: its numbers, and what follows them after a `-`, a pre-release.
-fn parts(version: &str) -> Option<(Vec<u64>, Option<&str>)> {
-    let (numbers, pre) = match version.split_once('-') {
-        Some((numbers, pre)) => (numbers, Some(pre)),
-        None => (version, None),
-    };
-    let numbers = (numbers.split('.'))
-        .map(|number| number.parse().ok())
-        .collect::<Option<Vec<u64>>>()?;
-    Some((numbers, pre))
-}
-
-/// How version `a` is ordered against `b`: by their numbers, then a pre-release before the
-/// release; `None` when either isn't a version of numbers.
-pub fn compare(a: &str, b: &str) -> Option<Ordering> {
-    let ((a_numbers, a_pre), (b_numbers, b_pre)) = (parts(a)?, parts(b)?);
-    Some(a_numbers.cmp(&b_numbers).then(match (a_pre, b_pre) {
-        (None, None) => Ordering::Equal,
-        (None, Some(_)) => Ordering::Greater,
-        (Some(_), None) => Ordering::Less,
-        (Some(a_pre), Some(b_pre)) => a_pre.cmp(b_pre),
-    }))
-}
-
-/// The newest of `versions`, those that aren't versions of numbers left out.
-pub fn newest<'a>(versions: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    (versions.into_iter())
-        .filter(|version| parts(version).is_some())
-        .max_by(|a, b| compare(a, b).unwrap_or(Ordering::Equal))
 }

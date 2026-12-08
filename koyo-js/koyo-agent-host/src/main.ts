@@ -4,13 +4,13 @@ import { run } from "./daemon/daemon";
 import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
 import { AntigravityProvider } from "./providers/antigravity/provider";
-import { readGiven } from "./providers/claude/given";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
 import { GeminiCliProvider } from "./providers/gemini/provider";
 import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
 import { type Env, loginEnvironment } from "./providers/shared/environment";
+import { type Given, readGiven } from "./providers/shared/given";
 import { koyoHarnesses } from "./providers/shared/harnesses";
 
 const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service]";
@@ -60,26 +60,30 @@ const environment = async (): Promise<Env> => {
   sharedEnv ??= loginEnvironment();
   return await sharedEnv;
 };
-const { claudeGiven, data, machine } = folder(given.dir);
-const harnesses = koyoHarnesses(given.koyo, data, machine);
+const { data, given: givenFile, machine, harnessRole } = folder(given.dir);
+const harnesses = koyoHarnesses(given.koyo, data, { machine, harnessRole });
+const givenNow = (): Given => readGiven(givenFile);
 const providers: Provider[] = fake
   ? [new FakeProvider({ onStart: answer })]
   : [
       new ClaudeProvider({
         environment,
-        given: async () => await readGiven(claudeGiven),
+        given: givenNow,
         harness: async (env) => await harnesses.find("claude", env),
       }),
       new AntigravityProvider({
         environment,
+        given: givenNow,
         harness: async (env) => await harnesses.find("antigravity", env),
       }),
       new GeminiCliProvider({
         environment,
+        given: givenNow,
         harness: async (env) => await harnesses.find("gemini", env),
       }),
       new OpencodeProvider({
         environment,
+        given: givenNow,
         harness: async (env) => await harnesses.find("opencode", env),
       }),
     ];

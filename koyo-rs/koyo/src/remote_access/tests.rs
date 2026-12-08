@@ -205,13 +205,13 @@ fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_
         access.update(cx, |access, cx| access.heard_harnesses(heard, cx));
     };
     let names = |cx: &mut TestAppContext| -> Vec<String> {
-        access.read_with(cx, |access, _| access.harnesses().keys().cloned().collect())
+        access.read_with(cx, |access, _| access.harnesses.keys().cloned().collect())
     };
     heard(Heard::Held(held), cx);
     assert_eq!(names(cx), ["aa/claude", "bb/gemini"]);
     heard(Heard::Taken(vec![said("aa/claude", Some(&had("2.1.3"))), said("bb/gemini", None)]), cx);
     assert_eq!(
-        access.read_with(cx, |access, _| access.harnesses().clone()),
+        access.read_with(cx, |access, _| access.harnesses.clone()),
         BTreeMap::from([("aa/claude".to_owned(), had("2.1.3"))]),
         "a removed record, or one gone with its device, is none"
     );
