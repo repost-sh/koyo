@@ -58,6 +58,7 @@ class Agy {
 function provider(config: Config = DEFAULT_CONFIG, env: Env = ENV, agy = new Agy()): ProviderCli {
   const antigravity = new AntigravityProvider({
     environment: async () => await Promise.resolve(env),
+    onHost: false,
     harness: harnessAt(AGY),
     run: agy.run,
   });
@@ -326,6 +327,7 @@ describe("a provider with no CLI of its own", () => {
   test("has none to start a chat in", () => {
     const gemini = new GeminiCliProvider({
       environment: async () => await Promise.resolve(ENV),
+      onHost: false,
       harness: harnessAt("/usr/local/bin/gemini"),
     });
     expect(gemini.cli).toBeUndefined();

@@ -9,6 +9,7 @@ import type { Command, Model } from "../../protocol/methods";
 import { type ProviderReport, providerReport } from "../provider";
 import type { Env } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
+import { type ByWhose, whose } from "../shared/whose";
 import { once } from "./once";
 import { type Place, probeOptions } from "./options";
 import type { Start } from "./session";
@@ -25,15 +26,15 @@ const CLAUDE_STATUS = {
 } as const;
 
 /** How Claude Code comes to be installed, by whose copy runs (docs/hosts.md 5.2). */
-const INSTALL = {
+const INSTALL: ByWhose<string> = {
   /** The person's own, which they install. */
   person: "Install Claude Code.",
   /** Koyo's copy, on a host: Koyo puts it there, at the version its main machine has. */
   copy: "Koyo puts Claude Code here itself, at the version on the Mac this host was added from.",
-} as const;
+};
 
 /** How Claude Code is signed in, by whose copy runs (docs/hosts.md 5.2). */
-const SIGN_IN = {
+const SIGN_IN: ByWhose<string> = {
   /** The person's own: with Claude's command, in a terminal where it runs. */
   person: "Sign in to Claude.",
   /**
@@ -42,7 +43,7 @@ const SIGN_IN = {
    */
   copy: "Claude Code here runs on your Claude account's token for hosts. Give the account one in "
     + "Settings → Accounts on a computer with Koyo's window.",
-} as const;
+};
 
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
@@ -139,7 +140,7 @@ export function readyStatus(
     account: signed
       ? { email: account.email ?? null, plan: account.subscriptionType ?? null }
       : null,
-    message: signed ? null : SIGN_IN[onHost ? "copy" : "person"],
+    message: signed ? null : SIGN_IN[whose(onHost)],
     authMethod: method,
   });
 }
@@ -164,6 +165,6 @@ export function missingStatus(onHost: boolean): ProviderReport {
   return providerReport({
     ...CLAUDE_STATUS,
     state: "missing",
-    message: INSTALL[onHost ? "copy" : "person"],
+    message: INSTALL[whose(onHost)],
   });
 }

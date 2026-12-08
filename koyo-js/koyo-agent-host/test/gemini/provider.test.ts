@@ -69,6 +69,7 @@ function makeProvider(
 ): GeminiCliProvider {
   return new GeminiCliProvider({
     environment: async () => await Promise.resolve(ENV),
+    onHost: false,
     harness: harnessAt("/opt/homebrew/bin/gemini", "0.9.1"),
     transport: (launch, cwd) => peerFactory(launch, cwd).transport,
     stopMs: 200,
@@ -110,6 +111,22 @@ describe("GeminiCliProvider", () => {
     expect(cat.defaultModel).toBe("gemini-2.5-pro");
     expect(cat.models.map((model) => model.id)).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
   });
+
+  test("on a host is missing, and fails a turn, in words that say Koyo doesn't put it there",
+    async () => {
+      const gemini = makeProvider(() => makeGeminiPeer(), { onHost: true, harness: nowhere });
+      expect(await gemini.status(false)).toMatchObject({
+        state: "missing",
+        message: "Koyo doesn't put Gemini CLI on hosts: it can't keep it from updating itself.",
+      });
+      const sink = new Sink();
+      gemini.open(acpSpec(), sink).start(turnOf("hi"));
+      await sink.finished;
+      expect(sink.of("turn.finished")[0]?.failure).toMatchObject({
+        message: "Gemini CLI isn't installed here. Koyo doesn't put it on hosts: it can't keep it "
+          + "from updating itself.",
+      });
+    });
 
   test("runs session with --acp and koyo mcp, probes again once gemini is elsewhere", async () => {
     const packets: RpcPacket[] = [];

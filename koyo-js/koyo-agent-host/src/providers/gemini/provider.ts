@@ -23,8 +23,15 @@ export class GeminiCliProvider extends AcpProvider {
       capabilities: GEMINI_CAPABILITIES,
       installCommand: GEMINI_INSTALL,
       signInCommand: GEMINI_SIGN_IN,
-      missingLaunchMessage: "Gemini CLI isn't installed. "
-        + "Install `@google/gemini-cli`, then try again.",
+      missing: {
+        person: "Gemini CLI isn't installed.",
+        copy: "Koyo doesn't put Gemini CLI on hosts: it can't keep it from updating itself.",
+      },
+      missingLaunchMessage: {
+        person: "Gemini CLI isn't installed. Install `@google/gemini-cli`, then try again.",
+        copy: "Gemini CLI isn't installed here. Koyo doesn't put it on hosts: it can't keep it "
+          + "from updating itself.",
+      },
       suspendedUrl: null,
       args: () => ["--acp"],
     }, deps);

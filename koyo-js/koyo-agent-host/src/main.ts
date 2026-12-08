@@ -89,14 +89,17 @@ const providers: Provider[] = fake
       }),
       new AntigravityProvider({
         environment,
+        onHost,
         harness: async (env) => await harnesses.find("antigravity", env),
       }),
       new GeminiCliProvider({
         environment,
+        onHost,
         harness: async (env) => await harnesses.find("gemini", env),
       }),
       new OpencodeProvider({
         environment,
+        onHost,
         harness: async (env) => await harnesses.find("opencode", env),
       }),
     ];

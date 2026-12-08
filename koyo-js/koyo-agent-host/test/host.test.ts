@@ -383,6 +383,7 @@ describe("a provider's status", () => {
     async () => {
       const opencode = new OpencodeProvider({
         environment: async () => await Promise.resolve({}),
+        onHost: true,
         harness: nowhere,
       });
       const app = await client(host([opencode], true));

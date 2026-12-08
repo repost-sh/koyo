@@ -10,6 +10,7 @@ import {
 import { type Env, loginEnvironment } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
+import { type ByWhose, whose } from "../shared/whose";
 import {
   CONFIG_ENV,
   newSession,
@@ -26,7 +27,19 @@ import {
 export const OPENCODE_NAME = "OpenCode";
 export const OPENCODE_INSTALL = "brew install opencode";
 export const OPENCODE_SIGN_IN = "opencode auth login";
-const MISSING_CLI_CHAT = "OpenCode isn't installed. Install it, then open the chat again.";
+/** How OpenCode comes to be installed, by whose copy runs (docs/hosts.md 5.2). */
+const INSTALL: ByWhose<string> = {
+  /** The person's own, which they install. */
+  person: "Install OpenCode.",
+  /** Koyo's copy, on a host: Koyo puts it there, at the version its main machine has. */
+  copy: "Koyo puts OpenCode here itself, at the version on the Mac this host was added from.",
+};
+/** What a chat is refused with while OpenCode is missing, by whose copy runs. */
+const MISSING_CLI_CHAT: ByWhose<string> = {
+  person: "OpenCode isn't installed. Install it, then open the chat again.",
+  copy: "OpenCode isn't installed. Koyo puts it here itself, at the version on the Mac this host "
+    + "was added from: open the chat again once it's here.",
+};
 const UNREADABLE_CONFIG = `The ${CONFIG_ENV} your settings give OpenCode isn't JSON Koyo can add `
   + "its own to. Fix it in Settings > Chat, then open the chat again.";
 
@@ -35,6 +48,11 @@ export interface OpencodeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
   /**
+   * Whether this device is a host, where the OpenCode found is Koyo's copy, which Koyo puts there
+   * (docs/hosts.md 5.2).
+   */
+  readonly onHost: boolean;
+  /**
    * Where `opencode` is, its version and the environment it runs in now, under the login
    * environment `env` (`Harnesses`): on a host, Koyo's copy first on the `PATH`, with its own
    * folders.
@@ -42,7 +60,7 @@ export interface OpencodeDeps {
   readonly harness: (env: Env) => Promise<Harness | undefined>;
 }
 
-const DEFAULTS: Omit<OpencodeDeps, "harness"> = {
+const DEFAULTS: Omit<OpencodeDeps, "onHost" | "harness"> = {
   environment: async () => await loginEnvironment(),
 };
 
@@ -64,7 +82,7 @@ export class OpencodeProvider implements Provider {
   readonly #env: Promise<Env>;
   #config: Config = DEFAULT_CONFIG;
 
-  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "harness">) {
+  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "onHost" | "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
   }
@@ -82,7 +100,8 @@ export class OpencodeProvider implements Provider {
       signInCommand: OPENCODE_SIGN_IN,
     };
     if (found === undefined) {
-      return providerReport({ ...named, state: "missing", message: "Install OpenCode." });
+      const message = INSTALL[whose(this.#deps.onHost)];
+      return providerReport({ ...named, state: "missing", message });
     }
     const { executable, version } = found;
     return providerReport({ ...named, state: "ready", executable, version });
@@ -111,7 +130,7 @@ export class OpencodeProvider implements Provider {
   async #launchCli(chat: CliChat): Promise<Launch> {
     const found = await this.#found();
     if (found === undefined) {
-      return refused(MISSING_CLI_CHAT);
+      return refused(MISSING_CLI_CHAT[whose(this.#deps.onHost)]);
     }
     const config = this.#config;
     const files = opencodeFiles(chat.files);

@@ -91,7 +91,17 @@ export class AntigravityProvider extends AcpProvider {
       capabilities: ANTIGRAVITY_CAPABILITIES,
       installCommand: ANTIGRAVITY_INSTALL,
       signInCommand: ANTIGRAVITY_SIGN_IN,
-      missingLaunchMessage: "Google Antigravity isn't installed. Install `agy`, then try again.",
+      missing: {
+        person: "Google Antigravity isn't installed.",
+        copy: "Koyo doesn't put Google Antigravity on hosts: its installer can't install the "
+          + "version on the Mac this host was added from, only the latest.",
+      },
+      missingLaunchMessage: {
+        person: "Google Antigravity isn't installed. Install `agy`, then try again.",
+        copy: "Google Antigravity isn't installed here. Koyo doesn't put it on hosts: its "
+          + "installer can't install the version on the Mac this host was added from, only the "
+          + "latest.",
+      },
       suspendedUrl: ANTIGRAVITY_APPEAL_URL,
       args: () => antigravityArgs(state.profile),
       authMethodId: () => antigravityAuthMethodId(state.profile?.authMethod),

@@ -403,6 +403,16 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   host offers a command to run there, to install it or sign in to it. A chat on a host whose
   copy of Claude Code isn't there yet says so under "Claude Code isn't installed": "Koyo puts
   Claude Code here itself, at the version on the Mac this host was added from." `[proposed]`
+  One whose copy of OpenCode isn't there yet says so under "OpenCode isn't installed": "Koyo
+  puts OpenCode here itself, at the version on the Mac this host was added from."
+  `[proposed]` One of Gemini CLI or Google Antigravity says why there is none, under "Gemini
+  CLI isn't installed": "Koyo doesn't put Gemini CLI on hosts: it can't keep it from updating
+  itself.", and under "Google Antigravity isn't installed": "Koyo doesn't put Google
+  Antigravity on hosts: its installer can't install the version on the Mac this host was added
+  from, only the latest." `[proposed]` A chat refused for it says so in full: "OpenCode isn't installed. Koyo puts it here itself, at the
+  version on the Mac this host was added from: open the chat again once it's here.", "Gemini
+  CLI isn't installed here. Koyo doesn't put it on hosts: it can't keep it from updating
+  itself.", and Claude Code's and Google Antigravity's alike. `[proposed]`
 - **Finding a harness.** One rule, in Rust (`koyo-daemon`), finds each harness and its
   version: on a host, Koyo's own copy and nothing else; on a main machine, Koyo's path
   setting, then the login `PATH`, then where the harness's own installer puts it. A version is

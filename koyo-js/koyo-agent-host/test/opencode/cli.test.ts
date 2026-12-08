@@ -34,6 +34,7 @@ const settings = koyoSettings;
 function provider(config: Config, deps: Partial<OpencodeDeps> = {}): OpencodeProvider {
   const opencode = new OpencodeProvider({
     environment: async () => await Promise.resolve(ENV),
+    onHost: false,
     harness: harnessAt(OPENCODE, "2.4.3"),
     ...deps,
   });
@@ -82,6 +83,21 @@ describe("OpenCode's status", () => {
       message: "OpenCode isn't installed. Install it, then open the chat again.",
     });
   });
+
+  test("on a host is missing, and refuses a chat, in words that say Koyo puts it there",
+    async () => {
+      const opencode = provider(settings(), { onHost: true, harness: nowhere });
+      expect(await opencode.status(false)).toMatchObject({
+        state: "missing",
+        message: "Koyo puts OpenCode here itself, at the version on the Mac this host was added "
+          + "from.",
+      });
+      expect(await opencode.cli.launch(chat())).toStrictEqual({
+        state: "refused",
+        message: "OpenCode isn't installed. Koyo puts it here itself, at the version on the Mac "
+          + "this host was added from: open the chat again once it's here.",
+      });
+    });
 
   test("says its chats start a server of their own, the person's arguments after", async () => {
     const config = settings({

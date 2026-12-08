@@ -167,6 +167,7 @@ function makeProvider(
 ): AntigravityProvider {
   return new AntigravityProvider({
     environment: async () => await Promise.resolve(ENV),
+    onHost: false,
     harness: harnessAt("/usr/local/bin/agy", "1.5.19"),
     prepareProfile: async () => {
       await Promise.resolve();
@@ -196,6 +197,22 @@ describe("AntigravityProvider", () => {
       defaultModel: null,
     });
   });
+
+  test("on a host is missing, and fails a turn, in words that say Koyo doesn't put it there",
+    async () => {
+      const provider = makeProvider(() => makePeer(), { onHost: true, harness: nowhere });
+      const notOnHosts = "Koyo doesn't put Google Antigravity on hosts: its installer can't "
+        + "install the version on the Mac this host was added from, only the latest.";
+      expect(await provider.status(false)).toMatchObject({ state: "missing", message: notOnHosts });
+      const sink = new Sink();
+      provider.open(acpSpec(), sink).start(turnOf("hi"));
+      await sink.finished;
+      expect(sink.of("turn.finished")[0]?.failure).toMatchObject({
+        message: "Google Antigravity isn't installed here. Koyo doesn't put it on hosts: its "
+          + "installer can't install the version on the Mac this host was added from, only the "
+          + "latest.",
+      });
+    });
 
   test("caches zero-inference probe, surfaces tier/email and warns < 1.5.1", async () => {
     let probes = 0;

@@ -25,6 +25,7 @@ import {
 } from "../provider";
 import { type Env, loginEnvironment, output } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
+import { type ByWhose, whose } from "../shared/whose";
 import { catalogFromAcp } from "./mapping";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
 import type { AcpTransport } from "./rpc";
@@ -41,6 +42,11 @@ type CatalogBody = Omit<Catalog, "commands">;
 /** External dependencies injectable into any `AcpProvider` for unit tests or host sharing. */
 export interface AcpProviderDeps {
   readonly environment?: () => Promise<Env>;
+  /**
+   * Whether this device is a host, where a CLI found is Koyo's copy, and where Koyo puts none it
+   * can't keep at a version (docs/hosts.md 5.2).
+   */
+  readonly onHost: boolean;
   /**
    * Where its CLI is, its version and the environment it runs in now, under the login
    * environment `env` (`Harnesses`).
@@ -97,7 +103,10 @@ export interface AcpProviderSpec {
   readonly capabilities: Capabilities;
   readonly installCommand: string;
   readonly signInCommand: string;
-  readonly missingLaunchMessage: string;
+  /** What its status says while its CLI is missing, by whose copy runs (docs/hosts.md 5.2). */
+  readonly missing: ByWhose<string>;
+  /** What a chat is refused with while its CLI is missing, likewise. */
+  readonly missingLaunchMessage: ByWhose<string>;
   readonly suspendedUrl: string | null;
   readonly args: () => readonly string[];
   readonly authMethodId?: () => string | null;
@@ -142,6 +151,7 @@ export class AcpProvider implements Provider, ChatView {
   readonly #spec: AcpProviderSpec;
   readonly #envFn: () => Promise<Env>;
   readonly #harnessFn: (env: Env) => Promise<Harness | undefined>;
+  readonly #onHost: boolean;
   readonly #runFn: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
   readonly #stopMs: number;
@@ -159,6 +169,7 @@ export class AcpProvider implements Provider, ChatView {
     this.#spec = spec;
     this.#envFn = deps.environment ?? loginEnvironment;
     this.#harnessFn = deps.harness;
+    this.#onHost = deps.onHost;
     this.#runFn = deps.run
       ?? (async (exe, args, env) => await output(exe, args, { env, timeoutMs: SETUP_MS }));
     this.#transport = deps.transport;
@@ -186,7 +197,7 @@ export class AcpProvider implements Provider, ChatView {
   async status(refresh: boolean): Promise<ProviderReport> {
     const found = await this.#find();
     if (found === undefined) {
-      return this.#report("missing", { message: `${this.#spec.name} isn't installed.` });
+      return this.#report("missing", { message: this.#spec.missing[whose(this.#onHost)] });
     }
     try {
       const outcome = await this.#probe(found, process.cwd(), refresh);
@@ -271,7 +282,7 @@ export class AcpProvider implements Provider, ChatView {
   #cliOf(cli: AcpCli): ProviderCli {
     const found = async (): Promise<CliBin | string> => {
       const bin = cli.refusal(this.#config) ?? await this.#find()
-        ?? this.#spec.missingLaunchMessage;
+        ?? this.#spec.missingLaunchMessage[whose(this.#onHost)];
       return typeof bin === "string"
         ? bin
         : { ...bin, run: async (args) => await this.#runFn(bin.executable, args, bin.env) };
@@ -370,7 +381,7 @@ export class AcpProvider implements Provider, ChatView {
   async #launchForSession(spec: SessionSpec): Promise<AcpLaunch> {
     const found = await this.#find();
     if (found === undefined) {
-      throw new Error(this.#spec.missingLaunchMessage);
+      throw new Error(this.#spec.missingLaunchMessage[whose(this.#onHost)]);
     }
     return await this.#buildLaunch(found, spec.cwd, koyoMcpServers(spec));
   }

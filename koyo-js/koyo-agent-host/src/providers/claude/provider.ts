@@ -32,6 +32,7 @@ import { type Env, loginEnvironment } from "../shared/environment";
 import type { Given } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
+import { type ByWhose, whose } from "../shared/whose";
 import {
   commands,
   defaultModel,
@@ -101,17 +102,17 @@ const TITLE_MS = 60_000;
 /** How long the CLI may take over a conversation's files. */
 const FILES_MS = 30_000;
 /** What a message is refused with while Claude Code is missing, by whose copy runs. */
-const MISSING_CLI = {
+const MISSING_CLI: ByWhose<string> = {
   person: "Claude Code isn't installed. Install it, then send the message again.",
   copy: "Claude Code isn't installed. Koyo puts it here itself, at the version on the Mac this "
     + "host was added from: send the message again once it's here.",
-} as const;
+};
 /** What a chat in Claude's own CLI is refused with while Claude Code is missing, likewise. */
-const MISSING_CLI_CHAT = {
+const MISSING_CLI_CHAT: ByWhose<string> = {
   person: "Claude Code isn't installed. Install it, then open the chat again.",
   copy: "Claude Code isn't installed. Koyo puts it here itself, at the version on the Mac this "
     + "host was added from: open the chat again once it's here.",
-} as const;
+};
 const NO_RECORD_OF_FILES = "Claude has no record of the files from that message.";
 const NOT_IN_CONVERSATION = "Claude's conversation doesn't have that message: it may have been "
   + "compacted away, or never reached it.";
@@ -199,7 +200,7 @@ export class ClaudeProvider implements Provider, ChatView {
   async #launchCli(chat: CliChat): Promise<CliLaunch> {
     const found = await this.#found();
     if (found === undefined) {
-      return refused(MISSING_CLI_CHAT[this.#deps.onHost ? "copy" : "person"]);
+      return refused(MISSING_CLI_CHAT[whose(this.#deps.onHost)]);
     }
     const config = this.#config;
     const files = claudeFiles(chat.files);
@@ -314,7 +315,7 @@ export class ClaudeProvider implements Provider, ChatView {
   async #launch(spec: SessionSpec): Promise<Launch> {
     const [found, resumable] = await Promise.all([this.#found(), this.#hasTurns(spec)]);
     if (found === undefined) {
-      throw new Error(MISSING_CLI[this.#deps.onHost ? "copy" : "person"]);
+      throw new Error(MISSING_CLI[whose(this.#deps.onHost)]);
     }
     return {
       executable: found.executable,
@@ -363,7 +364,7 @@ export class ClaudeProvider implements Provider, ChatView {
   ): Promise<RewindFilesResult> {
     const found = await this.#found();
     if (found === undefined) {
-      throw new HostError("conflict", MISSING_CLI[this.#deps.onHost ? "copy" : "person"]);
+      throw new HostError("conflict", MISSING_CLI[whose(this.#deps.onHost)]);
     }
     return await once(this.#deps.start, {
       label: "Claude's run over a conversation's files",
