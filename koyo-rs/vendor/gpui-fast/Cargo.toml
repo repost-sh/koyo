@@ -101,6 +101,11 @@ name = "native_surfaces"
 path = "tests/native_surfaces.rs"
 required-features = ["test-support"]
 
+[[test]]
+name = "truncation"
+path = "tests/truncation.rs"
+required-features = ["test-support"]
+
 [dependencies.accesskit]
 version = "0.24.0"
 features = ["enumn"]

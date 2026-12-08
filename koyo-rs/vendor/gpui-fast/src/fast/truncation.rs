@@ -33,7 +33,8 @@ pub(crate) enum Room {
 
 /// `truncated`, which the line wrapper cut from `text` and `runs` with
 /// `affix`, if it fits in `room` once shaped; otherwise `text` cut further,
-/// keeping as many characters as fit.
+/// keeping as many characters as fit, or no text at all when not even
+/// `affix` alone fits.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fit<'a>(
     text: &SharedString,
@@ -49,8 +50,17 @@ pub(crate) fn fit<'a>(
         return truncated;
     }
 
-    // Keeping as many characters as the line wrapper did overflows; keeping
-    // none leaves the affix alone, which is as short as truncation gets.
+    // Koyo: keeping none of the characters leaves the affix alone, which is
+    // as short as truncation gets. When even that overflows, as an ellipsis
+    // does in a box narrower than itself, the box would clip it to a stray
+    // dot or two, so no text is left at all.
+    let (affix_alone, affix_runs) = keep(text, runs, 0, affix, truncate_from);
+    if !fits(&affix_alone, &affix_runs, room, font_size, window) {
+        return (SharedString::default(), Cow::Borrowed(&[]));
+    }
+
+    // Keeping as many characters as the line wrapper did overflows, and
+    // keeping none fits.
     let mut overflows = if truncated.0 == *text {
         text.chars().count()
     } else {
