@@ -27,7 +27,7 @@ export function mapped(compact = false): Mapped {
     } else {
       events.push(event);
     }
-  }, 1000);
+  }, 1000, false);
   frames.begin("turn-1", compact);
   return {
     frames,

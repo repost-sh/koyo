@@ -25,6 +25,7 @@ import type { Env } from "../../src/providers/shared/environment";
 import { type Given, NOTHING } from "../../src/providers/shared/given";
 import { failed, success } from "../fixtures/claude/frames";
 import { harnessGiven, nowhere } from "../support/harness";
+import { turnOf } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
 import { settle, until } from "../support/wait";
 import { ENV, FakeQuery, INITIALIZED, Sink, spec } from "./support";
@@ -282,6 +283,23 @@ describe("a session", () => {
         + "this host was added from: send the message again once it's here.",
     }]);
   });
+
+  test("on a host, whose token Claude refuses, fails its turn saying where a new one is given",
+    async () => {
+      const { claude, queries } = provider({ onHost: true });
+      const sink = new Sink();
+      const promptId = randomUUID();
+      claude.open(spec(), sink).start(turnOf("Hi.", promptId));
+      await settle();
+      queries[0]?.send(success([promptId], { isError: true, apiStatus: 401, text: "Invalid" }));
+      await settle();
+      expect(sink.of("turn.finished")[0]?.failure).toMatchObject({
+        kind: "auth",
+        message: "Claude refused your Claude account's token for hosts, which Claude Code here "
+          + "runs on. Give the account a new one in Settings → Accounts on a computer with "
+          + "Koyo's window.",
+      });
+    });
 
   test("resumed asks for a conversation's turns only until it's found to have them", async () => {
     const asked: string[] = [];

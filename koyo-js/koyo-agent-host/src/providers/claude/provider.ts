@@ -270,6 +270,7 @@ export class ClaudeProvider implements Provider, ChatView {
         this.#commands.set(cwd, commands(list));
       },
       stopMs: this.#deps.stopMs,
+      onHost: this.#deps.onHost,
     });
   }
 

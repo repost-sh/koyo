@@ -13,13 +13,14 @@ const QUIET: Signs = { authFailed: false, overloaded: false, limited: null, inte
 
 describe("a result", () => {
   test("that completed completes the turn", () => {
-    expect(classify(success(["p1"]), QUIET)).toEqual({ outcome: "completed", failure: null });
+    expect(classify(success(["p1"]), QUIET, false))
+      .toEqual({ outcome: "completed", failure: null });
   });
 
   test("of subtype success with is_error fails it, whatever its subtype says", () => {
     const text = "API Error: 400 bad request";
     const result = success(["p1"], { isError: true, text });
-    expect(classify(result, QUIET)).toEqual({
+    expect(classify(result, QUIET, false)).toEqual({
       outcome: "failed",
       failure: {
         kind: "api",
@@ -33,7 +34,7 @@ describe("a result", () => {
   test("with an API status of 429 is a usage limit, with the time a rate-limit event gave", () => {
     const result = success(["p1"], { apiStatus: 429, text: "Rate limited" });
     const retryAt = "2026-11-05T08:00:00.000Z";
-    expect(classify(result, { ...QUIET, limited: { retryAt } })).toEqual({
+    expect(classify(result, { ...QUIET, limited: { retryAt } }, false)).toEqual({
       outcome: "failed",
       failure: {
         kind: "usage_limit",
@@ -45,11 +46,13 @@ describe("a result", () => {
   });
 
   test("with an API status of 529 is Claude overloaded", () => {
-    expect(classify(success(["p1"], { apiStatus: 529 }), QUIET).failure?.kind).toBe("overloaded");
+    expect(classify(success(["p1"], { apiStatus: 529 }), QUIET, false).failure?.kind)
+      .toBe("overloaded");
   });
 
   test("of an error terminal reason fails, even when nothing else says so", () => {
-    expect(classify(success(["p1"], { terminal: "prompt_too_long", text: "" }), QUIET)).toEqual({
+    const tooLong = success(["p1"], { terminal: "prompt_too_long", text: "" });
+    expect(classify(tooLong, QUIET, false)).toEqual({
       outcome: "failed",
       failure: {
         kind: "api",
@@ -58,13 +61,13 @@ describe("a result", () => {
         actionUrl: null,
       },
     });
-    expect(classify(success(["p1"], { terminal: "blocking_limit" }), QUIET).failure?.kind)
+    expect(classify(success(["p1"], { terminal: "blocking_limit" }), QUIET, false).failure?.kind)
       .toBe("usage_limit");
   });
 
   test("after a login failure reads Sign in to Claude again", () => {
     const result = success(["p1"], { isError: true, text: "Invalid API key" });
-    expect(classify(result, { ...QUIET, authFailed: true }).failure).toEqual({
+    expect(classify(result, { ...QUIET, authFailed: true }, false).failure).toEqual({
       kind: "auth",
       message: "Sign in to Claude again.",
       retryAt: null,
@@ -74,18 +77,19 @@ describe("a result", () => {
 
   test("aborted while streaming or running tools interrupts the turn", () => {
     const streaming = failed(["p1"], ["[ede_diagnostic] result_type=user"], "aborted_streaming");
-    expect(classify(streaming, QUIET)).toEqual({ outcome: "interrupted", failure: null });
-    expect(classify(failed(["p1"], [], "aborted_tools"), QUIET).outcome).toBe("interrupted");
+    expect(classify(streaming, QUIET, false)).toEqual({ outcome: "interrupted", failure: null });
+    expect(classify(failed(["p1"], [], "aborted_tools"), QUIET, false).outcome).toBe("interrupted");
   });
 
   test("of an error during a stop the person asked for interrupts the turn", () => {
-    expect(classify(failed(["p1"], ["Request was aborted."]), { ...QUIET, interrupted: true }))
+    const aborted = failed(["p1"], ["Request was aborted."]);
+    expect(classify(aborted, { ...QUIET, interrupted: true }, false))
       .toEqual({ outcome: "interrupted", failure: null });
   });
 
   test("of an error says what went wrong, without the CLI's diagnostic lines", () => {
     const result = failed(["p1"], ["[ede_diagnostic] result_type=user", "The tool crashed."]);
-    expect(classify(result, QUIET).failure).toEqual({
+    expect(classify(result, QUIET, false).failure).toEqual({
       kind: "api",
       message: "The tool crashed.",
       retryAt: null,

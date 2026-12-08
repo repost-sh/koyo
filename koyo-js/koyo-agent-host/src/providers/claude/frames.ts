@@ -53,9 +53,12 @@ export class Frames {
   #overloaded = false;
   #limited: { retryAt: string | null } | null = null;
   #retried = false;
+  /** Whether this device is a host, whose Claude Code runs on the account's token for hosts. */
+  readonly #onHost: boolean;
 
-  constructor(emit: (event: DriverEvent) => void, stopMs: number) {
+  constructor(emit: (event: DriverEvent) => void, stopMs: number, onHost: boolean) {
     this.#emit = emit;
+    this.#onHost = onHost;
     this.subagents = new Subagents(emit, stopMs);
     this.background = new Background(emit);
     this.#steps = new Steps(emit, this.subagents, null);
@@ -118,7 +121,7 @@ export class Frames {
   result(result: SDKResultMessage, interrupted: boolean): { ending: Ending; usage: Usage } {
     this.#meter.learn(result);
     const usage = resultUsage(result, this.#meter.context());
-    const ending = classify(result, this.signs(interrupted));
+    const ending = classify(result, this.signs(interrupted), this.#onHost);
     if (this.#compact && !this.compacted && result.subtype === "success" && !result.is_error) {
       this.#notice("info", result.result.trim());
     }

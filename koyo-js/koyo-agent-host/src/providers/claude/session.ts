@@ -72,6 +72,11 @@ export interface SessionDeps {
   readonly commands: (cwd: string, commands: readonly SlashCommand[]) => void;
   /** How long a stopped turn has to end before its process is closed. */
   readonly stopMs: number;
+  /**
+   * Whether this device is a host, whose Claude Code runs on the account's token for hosts,
+   * which a turn's failure to sign in then names (docs/hosts.md 5.2).
+   */
+  readonly onHost: boolean;
 }
 
 /** How much of stderr is kept until the first frame. */
@@ -117,7 +122,7 @@ export class ClaudeSession implements ProviderSession {
     this.#deps = deps;
     this.#frames = new Frames((event) => {
       sink.event(event);
-    }, deps.stopMs);
+    }, deps.stopMs, deps.onHost);
     this.#turns = new Turns((event) => {
       if (event.type === "turn.started") {
         this.#spec = { ...this.#spec, resumeAt: null };

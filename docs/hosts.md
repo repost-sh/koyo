@@ -480,7 +480,10 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   accounts panel shows whether each account has one and until when. A chat on a host whose
   Claude Code has no token says so under "Sign in to Claude Code", with no command to run on
   the host: "Claude Code here runs on your Claude account's token for hosts. Give the account
-  one in Settings → Accounts on a computer with Koyo's window." `[proposed]` Koyo can't check
+  one in Settings → Accounts on a computer with Koyo's window." `[proposed]` A turn there whose
+  token Claude refuses, as one past its year, fails saying: "Claude refused your Claude
+  account's token for hosts, which Claude Code here runs on. Give the account a new one in
+  Settings → Accounts on a computer with Koyo's window." `[proposed]` Koyo can't check
   which account a token is: it can read inference only, and Claude Code doesn't say. Each device's
   gateway decides what a process started on its machine is given, and keeps it in a file in
   its data folder (0600): on a main machine whose own Claude login is the account in use (this
