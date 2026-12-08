@@ -6,9 +6,10 @@
 //!
 //! The store keeps the move from before it waits for the chats until the destination has
 //! answered, each step written before it's taken. A move cancelled while it waits is let go of
-//! here, and one that fails before the destination was asked to receive it is undone here alone:
-//! its snapshot forgotten, the terminals it stopped left stopped, its hold of the chats released.
-//! From there on the destination's answer to `moves.settle` decides (`settling`).
+//! by the cancel, and one that fails before the destination was asked to receive it is undone
+//! here alone: its snapshot forgotten, the terminals it stopped left stopped, its hold of the
+//! chats released. From there on the destination's answer to `moves.settle` decides
+//! (`settling`).
 
 use std::io;
 use std::path::PathBuf;
@@ -22,7 +23,7 @@ use koyo_workspace_control::{
 
 use super::parked::parked_hosts;
 use super::reach::{self, Names};
-use super::settling::{ASKING, let_go, settle, undone_here};
+use super::settling::{ASKING, settle, undone_here};
 use super::{Found, Movable, Stop, chats, failed, pipe};
 use crate::agents::Hold;
 use crate::service::{Service, not_listed};
@@ -125,10 +126,7 @@ impl Departure {
     fn run(self, hold: &Hold) {
         let made = match self.wait(hold) {
             Ok(true) => self.go(hold),
-            Ok(false) => {
-                let_go(&self.service, &self.leaving);
-                return;
-            }
+            Ok(false) => return,
             Err(reason) => Err(undone_here(&self.service, &self.leaving, reason)),
         };
         let id = &self.leaving.id;
@@ -141,8 +139,8 @@ impl Departure {
 
     /// Steps 1 and 2: waits until none of the worktree's chats is at work, the project's
     /// followers told how many are as they finish, and holds them so no turn starts until the
-    /// move ends, at once when none is; then goes on unless the move was cancelled meanwhile.
-    /// Whether it goes on.
+    /// move ends, at once when none is; then goes on unless the move was cancelled meanwhile,
+    /// which let go of it. Whether it goes on.
     fn wait(&self, hold: &Hold) -> Result<bool, Reason> {
         let (worktree, id) = (&self.leaving.worktree, &self.leaving.id);
         let waits = |chats| {

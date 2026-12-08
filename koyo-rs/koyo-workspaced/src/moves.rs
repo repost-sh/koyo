@@ -329,36 +329,39 @@ impl Service {
         Ok(Started { id })
     }
 
-    /// Cancels the move of the worktree `worktree` of `project` while it waits: its hold of the
-    /// chats is released, which ends its wait, and its thread lets go of it, nothing else done.
-    /// Refused once it's under way.
+    /// Cancels the move of the worktree `worktree` of `project` while it waits, which it holds
+    /// still meanwhile, so that it doesn't go on: its hold of the chats is released, which ends
+    /// its wait, the store lets go of it, and only then is it no longer under way and do the
+    /// project's followers hear so. Its thread, woken, has nothing left to do. Refused once it's
+    /// under way, and when the hold can't be released or the store can't let go of it.
     pub(crate) fn cancel_move(&self, project: &Path, worktree: &WorktreeId) -> Result<(), Failure> {
         let mut leaving = self.moves.leaving.lock();
-        match leaving.get(worktree).map(|underway| &underway.state) {
-            Some(MoveState::Waiting { .. }) => {
-                let cancelled = leaving.remove(worktree);
-                drop(leaving);
-                if let Some(underway) = cancelled
-                    && let Err(failure) = self.agents.release(&underway.id)
-                {
-                    log::info!(
-                        "the cancelled move {} waits on: {}",
-                        underway.id,
-                        failure.message
-                    );
-                }
-                self.follows.changed(project);
-                Ok(())
+        let id = match leaving.get(worktree).map(|underway| (&underway.id, &underway.state)) {
+            Some((id, MoveState::Waiting { .. })) => id.clone(),
+            Some((_, MoveState::Moving)) => {
+                return Err(Failure::new(
+                    Code::Refused,
+                    "The move is under way, past the point it could be cancelled.",
+                ));
             }
-            Some(MoveState::Moving) => Err(Failure::new(
-                Code::Refused,
-                "The move is under way, past the point it could be cancelled.",
-            )),
-            Some(MoveState::Failed { .. }) | None => Err(Failure::new(
-                Code::NotFound,
-                format!("No move of the worktree {worktree} waits."),
-            )),
-        }
+            Some((_, MoveState::Failed { .. })) | None => {
+                return Err(Failure::new(
+                    Code::NotFound,
+                    format!("No move of the worktree {worktree} waits."),
+                ));
+            }
+        };
+        self.agents.release(&id)?;
+        self.store
+            .lock()
+            .settled_leaving(&id)
+            .map_err(|error| {
+                Failure::new(Code::Internal, format!("Couldn't let go of the move: {error}"))
+            })?;
+        leaving.remove(worktree);
+        drop(leaving);
+        self.follows.changed(project);
+        Ok(())
     }
 
     /// Refuses with [`Code::Moving`] what can't be done to the worktree `worktree` while a move

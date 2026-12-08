@@ -7,9 +7,10 @@
 //!
 //! So settling reaches each agent host from the service on its own host: the source's here, the
 //! destination's in `moves.settle`. Every way a move from here ends releases its hold or forgets
-//! the chats, asked until the agent host answers, before the store lets go of the move: the hold
-//! is the move's, kept by the agent host through any restart of either, so that no turn starts
-//! until then. A move the store kept unsettled when the service started is settled the same way.
+//! the chats before the store lets go of the move, asked until the agent host answers, or, for a
+//! cancel, refused when it doesn't: the hold is the move's, kept by the agent host through any
+//! restart of either, so that no turn starts until then. A move the store kept unsettled when the
+//! service started is settled the same way.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -142,7 +143,7 @@ pub(super) fn undone_here(service: &Service, leaving: &Leaving, unmade: Reason) 
 
 /// Lets go of the move `leaving` here: its snapshot forgotten, its hold of the worktree's chats
 /// released, asked until the agent host answers, and the store's record of it with them.
-pub(super) fn let_go(service: &Service, leaving: &Leaving) {
+fn let_go(service: &Service, leaving: &Leaving) {
     let forgotten = Repo::open(&leaving.project).and_then(|repo| repo.forget_move(&leaving.id.0));
     if let Err(error) = forgotten {
         log::warn!("couldn't forget the move {}: {}", leaving.id, error.message);
