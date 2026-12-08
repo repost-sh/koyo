@@ -123,7 +123,11 @@ without `/dev/kvm`), Incus 6.0.4 from Debian. Evidence: `.artifacts/cloud/m0/` (
   and a share under `/root` can't be reached by a container's user.
 - **The server's programs run inside** when every library they link is in the container (F14).
   A server's socket reaches into a container through a proxy device (F09), and so does a port
-  (F10). `incus file push` sets owner and mode (F15).
+  (F10). Incus's API gives a file the owner and mode it is sent with when it makes the file;
+  one written over keeps its own (`incus file push` sets them over one too, through SFTP, F15).
+  Koyo needs no more: what it writes into a container is either new there (the `.env` files in
+  a new container, a move's carried files, never over one that is there) or its own, rewritten
+  (its terminal resources, its record).
 - **Memory protection needs root.** A system unit can lower its kill order; a user unit of a user
   that isn't root is silently refused it (F13). A user in `incus-admin` drives Incus without
   `sudo`; Incus's per-user socket forbids snapshots and proxies (F17).
@@ -236,11 +240,13 @@ beside every folder on three wires, which says what the folder already says.
   its four services run as its user units, as `docs/remote.md` 8.4 says of any user.
 - **Incus**, from the system's package manager (`incus-base` where there is one, else `incus`,
   with `btrfs-progs`), and `lxcfs` running.
-- **Koyo's Incus objects**, beside anything the person has made, in Incus's project `koyo`: the
-  pool `koyo` (btrfs, on a file sized to the free disk less 20 GB when it is made), the network
-  `koyobr0` (a bridge with NAT, each container's port isolated from the others'), the profile
-  `koyo` (3.4, and the shares of 3.3). The workspace service makes them as the user `koyo`, and
-  never changes an Incus object outside its project but these.
+- **Koyo's Incus objects**, beside anything the person has made: the pool `koyo` (btrfs, on a
+  file sized to the free disk less 20 GB when it is made) and the network `koyobr0` (a bridge
+  with NAT, each container's port isolated from the others'), which Incus keeps outside its
+  projects, as a bridge can't be in one; the projects `koyo` and `koyo-environments`, which use
+  that network and keep profiles of their own; and in each, the profile `koyo` (3.4, and the
+  shares of 3.3). The workspace service makes them as the user `koyo`, and never changes an
+  Incus object but these.
 - **The base** `base-<recipe>`, a stopped container's snapshot in the project
   `koyo-environments` (copied from in a second, F05): Debian 13 with Nix (flakes on), git, `sudo`
   and a locale, and the user `koyo` (uid 1000, home `/home/koyo`, bash, `sudo` with no password by

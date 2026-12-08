@@ -5892,6 +5892,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "koyo-incus"
+version = "0.1.0"
+dependencies = [
+ "httparse",
+ "libc",
+ "parking_lot",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tungstenite 0.26.2",
+]
+
+[[package]]
 name = "koyo-lsp"
 version = "0.1.0"
 dependencies = [

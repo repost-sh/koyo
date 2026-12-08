@@ -1,0 +1,26 @@
+[package]
+name = "koyo-incus"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Koyo's one client of Incus's REST API, on its unix socket (docs/cloud.md C9): projects, pools, networks, profiles, instances, snapshots, files and exec."
+
+[dependencies]
+# The status line and headers of Incus's answers: the version tungstenite's handshake already
+# builds.
+httparse = "1.10"
+# Waiting on an exec's sockets (`poll`), as the browser host's DevTools bridge waits on its own.
+libc = "0.2"
+# An exec's sockets, each read and written under locks of their own.
+parking_lot = "0.12"
+# Names and file paths in a request's address: the version the terminal already builds.
+percent-encoding = "2.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# An exec's websockets over the socket's own connections, their frames and their handshake's
+# key: the version and features the browser host's DevTools bridge builds.
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+
+[lints]
+workspace = true
