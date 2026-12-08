@@ -3,9 +3,10 @@
 //! Claude login (`accounts`). Each path is watched alone, by its own path,
 //! where it's there and not a link; a folder whose every file counts, whole; a path that isn't
 //! there yet, or a link, by the nearest folder on the way to it that's there, alone, so the path
-//! made there, or the link changed, is seen. notify watches no path that isn't there: its macOS
-//! backend refuses one (`append_path`), though `FSEvents` itself would watch it; and it follows a
-//! link to what it leads to, which the watch's user names too where it counts.
+//! made there, or the link changed, is seen; and what a link leads to as a path too, so a change
+//! through it is. notify watches no path that isn't there: its macOS backend refuses one
+//! (`append_path`), though `FSEvents` itself would watch it; and it follows a link to what it
+//! leads to, so a link is never watched by its own path.
 //!
 //! Only a change to a path, to one under a folder watched whole, or to a folder on the way to a
 //! path, counts; a read counts nothing. What counts is sent the paths changed; a change the
@@ -59,7 +60,7 @@ impl Burst {
 #[derive(Default)]
 struct Shared {
     /// The paths: a change to one, or on the way to one, counts.
-    paths: Vec<PathBuf>,
+    paths: BTreeSet<PathBuf>,
     /// The folders watched whole: a change under one counts.
     whole: Vec<PathBuf>,
     /// What's watched now.
@@ -120,8 +121,9 @@ impl Watch {
         })
     }
 
-    /// Watches `paths`, each alone, and `whole`, each folder with all under it, as they are
-    /// now; a folder of `whole` that isn't there is watched as a path, till it is.
+    /// Watches `paths`, each alone, a link as itself and as what it leads to, and `whole`, each
+    /// folder with all under it, as they are now; a folder of `whole` that isn't there is watched
+    /// as a path, till it is.
     pub fn arm(&mut self, paths: &BTreeSet<PathBuf>, whole: &BTreeSet<PathBuf>) {
         let mut watches: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
         let mut shared = Shared::default();
@@ -130,10 +132,11 @@ impl Watch {
                 watches.insert(dir.clone(), RecursiveMode::Recursive);
                 shared.whole.push(dir);
             } else {
-                shared.paths.push(dir);
+                shared.paths.insert(dir);
             }
         }
-        shared.paths.extend(paths.iter().map(|path| canonical(path)));
+        let both = |path: &PathBuf| [itself(path), canonical(path)];
+        shared.paths.extend(paths.iter().flat_map(both));
         for path in &shared.paths {
             let linked = path.symlink_metadata().is_ok_and(|meta| meta.is_symlink());
             let there = (!linked && path.exists()).then_some(path.as_path());
@@ -183,8 +186,18 @@ pub fn settle(first: Changed, changes: &Receiver<Changed>) -> Burst {
     burst
 }
 
-/// `path` with its links resolved as far as it exists, the rest as written, so it reads as a
-/// file system watch says the paths it reports.
+/// `path` itself, a link as the link: the folders on the way to it with their links resolved
+/// ([`canonical`]), its own name as written, so it reads as a file system watch says a change to
+/// it.
+fn itself(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) => canonical(parent).join(name),
+        _ => canonical(path),
+    }
+}
+
+/// `path` with its links resolved as far as it exists, the rest as written: what it leads to, so
+/// it reads as a file system watch says a change there.
 pub fn canonical(path: &Path) -> PathBuf {
     let mut rest = Vec::new();
     let mut existing = path;
@@ -198,6 +211,44 @@ pub fn canonical(path: &Path) -> PathBuf {
                 existing = parent;
             }
             _ => return path.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn a_link_moved_to_another_target_counts() {
+        let dir = Path::new(env!("KOYO_TARGET_DIR"))
+            .join("test-watch")
+            .join(std::process::id().to_string());
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::create_dir_all(dir.join("versions")).unwrap();
+        for version in ["1", "2"] {
+            fs::write(dir.join("versions").join(version), version).unwrap();
+        }
+        let link = dir.join("bin/claude");
+        symlink(dir.join("versions/1"), &link).unwrap();
+        let (changes, seen) = crossbeam_channel::unbounded();
+        let mut watch = Watch::new(changes).unwrap();
+        watch.arm(&BTreeSet::from([link.clone()]), &BTreeSet::new());
+
+        let moving = dir.join("bin/claude.moving");
+        symlink(dir.join("versions/2"), &moving).unwrap();
+        fs::rename(&moving, &link).unwrap();
+        let link = canonical(&dir.join("bin")).join("claude");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let said = seen.recv_deadline(deadline).expect("the moved link didn't count");
+            if matches!(said, Changed::At(paths) if paths.contains(&link)) {
+                break;
+            }
         }
     }
 }

@@ -399,9 +399,8 @@ impl Keeping {
         }
     }
 
-    /// Watches what this device is as a host, where each harness was looked for `here` and the
-    /// file each harness found leads to, and on a main machine Koyo's settings of where, on a
-    /// host each program an installer needs.
+    /// Watches what this device is as a host, where each harness was looked for `here`, and on
+    /// a main machine Koyo's settings of where, on a host each program an installer needs.
     fn arm(&mut self, role: Role<'_>, here: &Here) {
         let mut paths = BTreeSet::from([self.gateway.config.dir.as_host()]);
         match role {
@@ -417,9 +416,6 @@ impl Keeping {
         }
         for lookup in here.values() {
             paths.extend(lookup.sought.iter().cloned());
-            if let Some(found) = &lookup.found {
-                paths.extend(std::fs::canonicalize(&found.executable));
-            }
         }
         self.watch.arm(&paths, &BTreeSet::new());
     }

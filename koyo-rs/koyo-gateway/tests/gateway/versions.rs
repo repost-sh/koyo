@@ -8,15 +8,17 @@
 //! device's home.
 //!
 //! A host that joined from its command line follows the main machine and one that joined as the
-//! window joins doesn't, until it joins from its command line, and records nothing; a device
-//! stops recording once the last host following it follows another or leaves; a host gets the
-//! main machine's version installed with its home in Koyo's folder, brought up and down with it;
-//! a harness the main machine drops loses its programs on the host and keeps its configuration
-//! folder; the main machine installs nothing, even below the host; a Claude Code of the person's
-//! on the host is never run or changed; Antigravity and Gemini CLI get no record on a host, a
-//! copy whose installer needs a program the host lacks is recorded as needing it and one already
-//! at its version as having it; an installer that fails is said and tried again; and every copy
-//! to bring says it's installing while they install one after another.
+//! window joins doesn't, until it joins from its command line, and records nothing; a device stops
+//! recording once the last host following it follows another or leaves; a host gets the main
+//! machine's version installed with its home in Koyo's folder, brought up and down with it, and
+//! back to it when the copy's link is moved; a harness the main machine drops loses its programs on
+//! the host and keeps its configuration folder; the main machine installs nothing, even below the
+//! host; a Claude Code of the person's on the host is never run or changed; Antigravity and Gemini
+//! CLI get no record on a host, a copy whose installer needs a program the host lacks is recorded
+//! as needing it and one already at its version as having it; an installer that fails is said and
+//! tried again; and every copy to bring says it's installing while they install one after another.
+
+mod stand_ins;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,61 +29,8 @@ use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{FOLLOWS, HARNESS};
 use koyo_gateway_control::{DeviceId, Value};
 
+use self::stand_ins::{BASH, CLAUDE_INSTALLER, CURL, HELD_BASH, OPENCODE_INSTALLER, PERSONS_CLAUDE};
 use super::{Host, follows, wait_until};
-
-/// Claude Code's installer as a stand-in, run in the home it's given: puts a `claude` printing
-/// the version it's given among its versions, and links it in place, as the real one does.
-const CLAUDE_INSTALLER: &str = r#"version="$1"
-/bin/mkdir -p "$HOME/.local/bin" "$HOME/.local/share/claude/versions"
-at="$HOME/.local/share/claude/versions/$version"
-printf '#!/bin/sh\necho "%s (Claude Code)"\n' "$version" > "$at"
-/bin/chmod 755 "$at"
-/bin/ln -sfn "$at" "$HOME/.local/bin/claude"
-"#;
-
-/// `OpenCode`'s installer as a stand-in, given `--version <version>`: puts an `opencode` printing
-/// it where the real one does.
-const OPENCODE_INSTALLER: &str = r#"version="$2"
-/bin/mkdir -p "$HOME/.opencode/bin"
-printf '#!/bin/sh\necho "%s"\n' "$version" > "$HOME/.opencode/bin/opencode.$$"
-/bin/chmod 755 "$HOME/.opencode/bin/opencode.$$"
-/bin/mv "$HOME/.opencode/bin/opencode.$$" "$HOME/.opencode/bin/opencode"
-"#;
-
-/// A stand-in for `curl -fsSL <url>` of the device whose home is `{home}`: says what it was
-/// asked, then prints the installer of that URL.
-const CURL: &str = r#"echo "$*" >> '{home}/curl.log'
-case "$2" in
-  *claude.ai*) /bin/cat '{home}/claude-install.sh' ;;
-  *opencode.ai*) /bin/cat '{home}/opencode-install.sh' ;;
-esac"#;
-
-/// A stand-in for `bash -s <arguments>`: says what it was asked and in which home, fails while
-/// the device's `fails` counts down, then runs what it's given with the arguments.
-const BASH: &str = r#"echo "$* HOME=$HOME" >> '{home}/bash.log'
-if [ -s '{home}/fails' ]; then
-  left=$(/bin/cat '{home}/fails')
-  echo $((left - 1)) > '{home}/fails'
-  if [ "$left" -gt 0 ]; then
-    echo "Downloading..."
-    echo "error: the download failed" >&2
-    exit 1
-  fi
-fi
-exec /bin/sh "$@""#;
-
-/// A stand-in for `bash -s <arguments>` that holds every install until the device's `go` is
-/// there, and says when it ended.
-const HELD_BASH: &str = r#"echo "$* HOME=$HOME" >> '{home}/bash.log'
-while [ ! -e '{home}/go' ]; do /bin/sleep 0.05; done
-/bin/sh "$@"
-ended=$?
-echo ended >> '{home}/bash.log'
-exit $ended"#;
-
-/// A Claude Code of the person's on a host, which says it ran.
-const PERSONS_CLAUDE: &str = r"echo ran >> '{home}/persons.log'
-echo '2.0.0 (Claude Code)'";
 
 /// A device: a gateway keeping the harnesses of a home of its own, with stand-ins for `curl`,
 /// `bash` and `tar` on its login `PATH`.
@@ -314,6 +263,28 @@ fn the_main_machines_version_going_up_and_down_brings_the_hosts_copy_there() {
     let asked = ["2.1.0", "2.1.4", "2.0.9"].map(|version| beta.installing(version));
     assert_eq!(beta.asked("bash"), asked);
     assert!(alpha.asked("bash").is_empty(), "alpha ran an installer");
+}
+
+#[test]
+fn a_copy_whose_link_is_moved_to_another_version_is_brought_back_to_the_main_machines() {
+    let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
+    let copy_at = |version: &str| {
+        let mut installer = Command::new("/bin/sh");
+        installer.arg(beta.home.join("claude-install.sh")).arg(version);
+        assert!(installer.env("HOME", beta.copies()).status().unwrap().success());
+    };
+    alpha.claude("2.1.0");
+    copy_at("2.1.0");
+    alpha.launch();
+    beta.launch();
+    follows(&beta.host, &alpha.host);
+    wait_until("beta has Claude Code 2.1.0, and holds alpha's", || {
+        beta.has("claude", "2.1.0") && beta.had(&alpha, "claude") == Some(installed("2.1.0"))
+    });
+    copy_at("2.0.9");
+    wait_until("beta's copy is brought back to 2.1.0", || {
+        beta.asked("bash") == [beta.installing("2.1.0")] && beta.has("claude", "2.1.0")
+    });
 }
 
 #[test]
