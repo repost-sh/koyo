@@ -43,6 +43,11 @@ export interface Options {
    * client, when one next asks. The gateway's stops and starts leave it as it is.
    */
   readonly followed: string | undefined;
+  /**
+   * Whether this device is a host, as the file of what it is as a host said at the host's start
+   * (`readAsHost`): Koyo puts each harness there itself (docs/hosts.md 5.2, H14).
+   */
+  readonly onHost: boolean;
   readonly providers: readonly Provider[];
   /** Says the host listens: the `ready` line on stdout its starter waits for. */
   readonly ready: () => void;
@@ -104,6 +109,7 @@ export async function run(options: Options): Promise<Served> {
     shutdown: () => {
       stop("a client asked");
     },
+    onHost: options.onHost,
   }));
   const onSignal = (signal: NodeJS.Signals): void => {
     stop(signal);

@@ -9,6 +9,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { reportHere } from "../../src/host";
 import type { Catalog, Model } from "../../src/protocol/methods";
 import { HostError } from "../../src/protocol/wire";
 import {
@@ -40,6 +41,7 @@ function provider(deps: Partial<ClaudeDeps> = {}): {
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
     given,
+    onHost: false,
     start: (params) => {
       const query = new FakeQuery(params);
       queries.push(query);
@@ -121,16 +123,38 @@ describe("Claude's status", () => {
 
   test("on a host is signed out with no command to run there, and says where its account "
     + "is given a token for hosts", async () => {
-    const host = { main: "a".repeat(64), given: { path: [], vars: {} } };
-    const { claude } = provider({
-      harness: harnessGiven("/data/harnesses/.local/bin/claude", "2.1.317", () => NOTHING, host),
-      start: signedOut,
-    });
-    expect(await claude.status(false)).toMatchObject({
+    const { claude } = provider({ onHost: true, start: signedOut });
+    expect(reportHere(await claude.status(false), true)).toMatchObject({
       state: "signed_out",
       account: null,
       message: "Claude Code here runs on your Claude account's token for hosts. Give the account "
         + "one in Settings → Accounts on a computer with Koyo's window.",
+      signInCommand: null,
+    });
+  });
+
+  test("on a host is missing with no command to run there, and says Koyo puts it there",
+    async () => {
+      const { claude } = provider({ onHost: true, harness: nowhere });
+      expect(reportHere(await claude.status(false), true)).toMatchObject({
+        state: "missing",
+        message: "Koyo puts Claude Code here itself, at the version on the Mac this host was "
+          + "added from.",
+        installCommand: null,
+        signInCommand: null,
+      });
+    });
+
+  test("is in error, with no command to sign in, when its probe fails", async () => {
+    const { claude } = provider({
+      start: () => {
+        throw new Error("claude exited with code 1");
+      },
+    });
+    expect(await claude.status(false)).toMatchObject({
+      state: "error",
+      message: "claude exited with code 1",
+      installCommand: CLAUDE_INSTALL,
       signInCommand: null,
     });
   });
@@ -244,6 +268,18 @@ describe("a session", () => {
     expect(sink.of("session.ended")).toEqual([{
       type: "session.ended",
       error: "Claude Code isn't installed. Install it, then send the message again.",
+    }]);
+  });
+
+  test("on a host, with no claude to run, ends saying Koyo puts it there", async () => {
+    const { claude } = provider({ onHost: true, harness: nowhere });
+    const sink = new Sink();
+    claude.open(spec(), sink);
+    await settle();
+    expect(sink.of("session.ended")).toEqual([{
+      type: "session.ended",
+      error: "Claude Code isn't installed. Koyo puts it here itself, at the version on the Mac "
+        + "this host was added from: send the message again once it's here.",
     }]);
   });
 

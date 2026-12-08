@@ -17,10 +17,11 @@ const TURN_MS = 120_000;
  */
 const LOGIN = {
   given: () => NOTHING,
+  onHost: false,
   harness: async (env: Env) => {
     const executable = Bun.which("claude");
     return await Promise.resolve(
-      executable === null ? undefined : { executable, version: null, env, copy: false },
+      executable === null ? undefined : { executable, version: null, env },
     );
   },
 };

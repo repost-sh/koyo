@@ -81,6 +81,7 @@ async function started(root: string): Promise<Started> {
     uploads: Uploads.open(dir.uploads, dir.attachments),
     moves: new Moves({ store, threads, cli, providers, attachments: dir.attachments }),
     shutdown: ignore,
+    onHost: false,
   }));
   let running = true;
   const host: Started = {

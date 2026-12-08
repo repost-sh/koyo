@@ -21,27 +21,28 @@ const CLAUDE_STATUS = {
   provider: "claude",
   name: CLAUDE_NAME,
   installCommand: CLAUDE_INSTALL,
+  signInCommand: CLAUDE_SIGN_IN,
+} as const;
+
+/** How Claude Code comes to be installed, by whose copy runs (docs/hosts.md 5.2). */
+const INSTALL = {
+  /** The person's own, which they install. */
+  person: "Install Claude Code.",
+  /** Koyo's copy, on a host: Koyo puts it there, at the version its main machine has. */
+  copy: "Koyo puts Claude Code here itself, at the version on the Mac this host was added from.",
 } as const;
 
 /** How Claude Code is signed in, by whose copy runs (docs/hosts.md 5.2). */
 const SIGN_IN = {
   /** The person's own: with Claude's command, in a terminal where it runs. */
-  person: { signInCommand: CLAUDE_SIGN_IN, signedOut: "Sign in to Claude." },
+  person: "Sign in to Claude.",
   /**
    * Koyo's copy, on a host: by the account's token for hosts alone, which Settings → Accounts on
-   * a device with Koyo's window takes, so with nothing to run where it runs.
+   * a device with Koyo's window takes.
    */
-  copy: {
-    signInCommand: null,
-    signedOut: "Claude Code here runs on your Claude account's token for hosts. Give the account "
-      + "one in Settings → Accounts on a computer with Koyo's window.",
-  },
+  copy: "Claude Code here runs on your Claude account's token for hosts. Give the account one in "
+    + "Settings → Accounts on a computer with Koyo's window.",
 } as const;
-
-/** How the Claude Code found is signed in: Koyo's copy's way, or the person's own. */
-function signIn(found: Harness): (typeof SIGN_IN)[keyof typeof SIGN_IN] {
-  return found.copy ? SIGN_IN.copy : SIGN_IN.person;
-}
 
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
@@ -121,31 +122,36 @@ function authMethod(account: AccountInfo, env: Env): string | null {
   return null;
 }
 
-/** The status of a CLI that answered its probe. */
-export function readyStatus(found: Harness, init: SDKControlInitializeResponse): ProviderReport {
+/** The status of a CLI that answered its probe, on a host if `onHost`. */
+export function readyStatus(
+  found: Harness,
+  init: SDKControlInitializeResponse,
+  onHost: boolean,
+): ProviderReport {
   const { account } = init;
   const method = authMethod(account, found.env);
   const signed = method !== null || account.tokenSource !== "none" || account.email !== undefined;
-  const { signInCommand, signedOut } = signIn(found);
   return providerReport({
     ...CLAUDE_STATUS,
-    signInCommand,
     state: signed ? "ready" : "signed_out",
     executable: found.executable,
     version: found.version ?? init.claude_code_version ?? null,
     account: signed
       ? { email: account.email ?? null, plan: account.subscriptionType ?? null }
       : null,
-    message: signed ? null : signedOut,
+    message: signed ? null : SIGN_IN[onHost ? "copy" : "person"],
     authMethod: method,
   });
 }
 
-/** The status when the CLI was found but probing it failed. */
+/**
+ * The status when the CLI was found but probing it failed: with no command to sign in, as the
+ * window shows none for an error.
+ */
 export function errorStatus(found: Harness, message: string): ProviderReport {
   return providerReport({
     ...CLAUDE_STATUS,
-    signInCommand: signIn(found).signInCommand,
+    signInCommand: null,
     state: "error",
     executable: found.executable,
     version: found.version,
@@ -153,10 +159,11 @@ export function errorStatus(found: Harness, message: string): ProviderReport {
   });
 }
 
-/** The status when no CLI was found. */
-export const MISSING: ProviderReport = providerReport({
-  ...CLAUDE_STATUS,
-  signInCommand: CLAUDE_SIGN_IN,
-  state: "missing",
-  message: "Install Claude Code.",
-});
+/** The status when no CLI was found, on a host if `onHost`. */
+export function missingStatus(onHost: boolean): ProviderReport {
+  return providerReport({
+    ...CLAUDE_STATUS,
+    state: "missing",
+    message: INSTALL[onHost ? "copy" : "person"],
+  });
+}

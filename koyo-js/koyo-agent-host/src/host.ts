@@ -2,7 +2,7 @@ import type { CliChats } from "./cli/chats";
 import type { Moves } from "./move/moves";
 import type { ChatViewStatus } from "./protocol/methods";
 import { eventLine, type Handlers, HOST_VERSION, PROTOCOL, RELEASE } from "./protocol/wire";
-import type { ChatView, Provider } from "./providers/provider";
+import type { ChatView, Provider, ProviderReport } from "./providers/provider";
 import type { Client } from "./server/client";
 import { checkMessage, readPiece, type Uploads } from "./threads/attachments";
 import type { Threads } from "./threads/threads";
@@ -20,6 +20,11 @@ export interface Host {
   readonly moves: Moves;
   /** Stops the host: its reply goes first, as the stop starts after the step that asks. */
   readonly shutdown: () => void;
+  /**
+   * Whether this device is a host, which follows a main machine (docs/hosts.md 5.2): Koyo puts
+   * each harness there itself, and the person installs and signs in to none (H14).
+   */
+  readonly onHost: boolean;
 }
 
 /** What `providers.status` says of a provider's chats in Koyo's chat view; `null` without one. */
@@ -27,6 +32,15 @@ function chatViewStatus(chatView: ChatView | null): ChatViewStatus | null {
   return chatView === null
     ? null
     : { capabilities: chatView.capabilities, instructions: chatView.instructions() };
+}
+
+/**
+ * What `providers.status` says of a provider's report on this device: on a host, no command to
+ * install its harness or sign in to it, as Koyo puts each harness there itself, and Claude Code
+ * there runs on the account's token for hosts (docs/hosts.md 5.2, H14).
+ */
+export function reportHere(report: ProviderReport, onHost: boolean): ProviderReport {
+  return onHost ? { ...report, installCommand: null, signInCommand: null } : report;
 }
 
 export function handlers(host: Host): Handlers<Client> {
@@ -65,7 +79,8 @@ export function handlers(host: Host): Handlers<Client> {
     "providers.status": async ({ refresh }) =>
       await Promise.all(host.providers.map(async (provider) => {
         const [status, own] = await Promise.all([provider.status(refresh), cli.status(provider)]);
-        return { ...status, chatView: chatViewStatus(provider.chatView), cli: own };
+        const report = reportHere(status, host.onHost);
+        return { ...report, chatView: chatViewStatus(provider.chatView), cli: own };
       })),
     "catalog": async ({ provider, cwd, commands }) => {
       const catalog = await threads.hosted(provider).chatView.catalog(cwd, commands);

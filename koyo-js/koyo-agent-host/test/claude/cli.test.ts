@@ -31,6 +31,7 @@ function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvide
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
     given: () => NOTHING,
+    onHost: false,
     harness: harnessAt(CLAUDE, "2.1.333"),
     resumable: async () => await Promise.resolve(false),
     ...deps,
@@ -160,6 +161,16 @@ describe("starting Claude Code as a chat", () => {
     expect(launch).toStrictEqual({
       state: "refused",
       message: "Claude Code isn't installed. Install it, then open the chat again.",
+    });
+  });
+
+  test("is refused on a host, in words that say Koyo puts Claude Code there", async () => {
+    const onHost = provider(settings(), { onHost: true, harness: nowhere });
+    const launch = await onHost.cli.launch(chat());
+    expect(launch).toStrictEqual({
+      state: "refused",
+      message: "Claude Code isn't installed. Koyo puts it here itself, at the version on the Mac "
+        + "this host was added from: open the chat again once it's here.",
     });
   });
 });

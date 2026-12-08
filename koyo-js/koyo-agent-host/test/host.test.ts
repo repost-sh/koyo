@@ -10,6 +10,8 @@ import { Moves } from "../src/move/moves";
 import { newId, RunId } from "../src/protocol/ids";
 import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
+import { OpencodeProvider } from "../src/providers/opencode/provider";
+import type { Provider } from "../src/providers/provider";
 import { serve, type Server } from "../src/server/server";
 import { Store } from "../src/store/store";
 import { Uploads } from "../src/threads/attachments";
@@ -17,6 +19,7 @@ import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
 import { running } from "./support/chat";
 import { ignore } from "./support/handlers";
+import { nowhere } from "./support/harness";
 import { createdThread, LineClient, type Received } from "./support/line-client";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
@@ -48,7 +51,8 @@ afterEach(() => {
 /** The `koyo` the hosts here are started with. */
 const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
 
-function host(extraProviders: readonly FakeProvider[] = []): Running {
+/** A host serving a scratch folder, `extraProviders` after its fake one, on a host if `onHost`. */
+function host(extraProviders: readonly Provider[] = [], onHost = false): Running {
   const dir = scratch();
   const { socket, attachments, database } = folder(dir);
   mkdirSync(attachments);
@@ -73,6 +77,7 @@ function host(extraProviders: readonly FakeProvider[] = []): Running {
     uploads: Uploads.open(folder(dir).uploads, attachments),
     moves: new Moves({ store, threads, cli, providers, attachments }),
     shutdown: ignore,
+    onHost,
   }));
   const started = { server, store, threads, provider, dir, socket, attachments, clients: [] };
   hosts.push(started);
@@ -371,6 +376,28 @@ describe("the host", () => {
     expect(agy.session.spec.sessionId).toBeNull();
     expect(chats.provider.sessions).toHaveLength(0);
   });
+});
+
+describe("a provider's status", () => {
+  test("on a host offers no command to install or sign in, as Koyo puts each harness there",
+    async () => {
+      const opencode = new OpencodeProvider({
+        environment: async () => await Promise.resolve({}),
+        harness: nowhere,
+      });
+      const app = await client(host([opencode], true));
+      app.request(1, "providers.status", { refresh: false });
+      const offersNone = { installCommand: null, signInCommand: null };
+      expect(await app.next()).toMatchObject({
+        line: {
+          id: 1,
+          result: [
+            { provider: "fake", ...offersNone },
+            { provider: "opencode", state: "missing", ...offersNone },
+          ],
+        },
+      });
+    });
 });
 
 describe("attachments", () => {

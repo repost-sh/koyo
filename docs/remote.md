@@ -756,10 +756,12 @@ Beyond compiling:
 - **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2): on a host
   always by that account's token for hosts, as Koyo's copy has no login of its own; on any other
   device by the token too, unless its own login is that account.
-  On a host, Claude Code where the account in use has no token reports signed out with no
-  command to run there, and says to give the account one in Settings → Accounts on a computer
-  with Koyo's window (`docs/hosts.md` 5.2) `[proposed]`.
-  Every other agent, and Claude Code on any other device where the account in use has no
+  On a host, no agent's status offers a command to run there, as Koyo puts each harness there
+  itself (`docs/hosts.md` H14): Claude Code where the account in use has no token reports
+  signed out and says to give the account one in Settings → Accounts on a computer with Koyo's
+  window, and Claude Code not there yet reports missing and says Koyo puts it there at the
+  version on the Mac the host was added from (`docs/hosts.md` 5.2) `[proposed]`.
+  On any other device, every other agent, and Claude Code where the account in use has no
   token, is signed in on the machine it runs on: that machine reports missing and signed out
   (`host/providers/claude/catalog.ts:109`); the client shows the command to run in a terminal
   there, where today it shows a command to copy (`app/chat/composer/notes.rs:29`).

@@ -65,6 +65,7 @@ const environment = async (): Promise<Env> => {
 const dir = folder(given.dir);
 const followed = stampOf(dir.asHost);
 const host = readAsHost(dir.asHost);
+const onHost = host !== undefined;
 const claudeFolder = host?.given.vars["CLAUDE_CONFIG_DIR"];
 if (claudeFolder !== undefined) {
   process.env["CLAUDE_CONFIG_DIR"] = claudeFolder;
@@ -83,6 +84,7 @@ const providers: Provider[] = fake
       new ClaudeProvider({
         environment,
         given: givenNow,
+        onHost,
         harness: async (env) => await harnesses.find("claude", env),
       }),
       new AntigravityProvider({
@@ -104,6 +106,7 @@ await run({
   foreground: given.foreground,
   service: given.service,
   followed,
+  onHost,
   providers,
   ready: () => {
     process.stdout.write("ready\n");

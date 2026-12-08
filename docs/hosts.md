@@ -399,7 +399,10 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   gateway, and tries a failed one again later; its record of each it isn't at yet says it's
   installing, the ones waiting their turn too, or why it can't be: no client tells a host
   which programs to run (`docs/remote.md` 4), the host reads it from its main machine's
-  records. Enrolment's Agents step (`docs/remote.md` 10.2) shows this.
+  records. Enrolment's Agents step (`docs/remote.md` 10.2) shows this. No agent's status on a
+  host offers a command to run there, to install it or sign in to it. A chat on a host whose
+  copy of Claude Code isn't there yet says so under "Claude Code isn't installed": "Koyo puts
+  Claude Code here itself, at the version on the Mac this host was added from." `[proposed]`
 - **Finding a harness.** One rule, in Rust (`koyo-daemon`), finds each harness and its
   version: on a host, Koyo's own copy and nothing else; on a main machine, Koyo's path
   setting, then the login `PATH`, then where the harness's own installer puts it. A version is

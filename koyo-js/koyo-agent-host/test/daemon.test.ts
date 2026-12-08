@@ -26,6 +26,7 @@ async function bare(root: string, service: boolean): ReturnType<typeof run> {
     foreground: true,
     service,
     followed: undefined,
+    onHost: false,
     providers: [],
     ready: ignore,
   });
@@ -45,6 +46,7 @@ async function started(provider = new FakeProvider()): Promise<{
     foreground: true,
     service: false,
     followed: undefined,
+    onHost: false,
     providers: [provider],
     ready: () => {
       ready.resolve(undefined);
@@ -109,6 +111,7 @@ test("sweeps what no message names before it serves, and nothing a client sends 
       foreground: true,
       service: false,
       followed: undefined,
+      onHost: false,
       providers: [],
       ready: () => {
         ready.resolve(readdirSync(attachments));
