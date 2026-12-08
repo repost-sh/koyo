@@ -168,6 +168,10 @@ cmd_prepare() {
     echo "binary $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$source/Contents/MacOS/koyo")"
     echo "assembled $(date '+%Y-%m-%d %H:%M:%S')"
   } > "$APP/Contents/Resources/verify-stamp"
+  # A bundle script/bundle --dev made is sealed over its Info.plist and resources, and macOS
+  # won't launch it once they change: the instance, its own app, carries its own seal, ad hoc as
+  # a dev bundle's.
+  codesign --force --timestamp=none --sign - "$APP"
 
   # A fresh instance.
   rm -rf "$D" "$C" "$L" "$P" "$T" "$S" "$FIX" "$V/downloads"
