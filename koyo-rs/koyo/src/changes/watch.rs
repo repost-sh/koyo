@@ -123,6 +123,20 @@ mod tests {
         (project, written)
     }
 
+    /// The repository at `root` followed as `follow` follows it, opened once the platform has
+    /// told what was written to make it. A checkout is told a little of what was written just
+    /// before it opened (`koyo_project`'s watcher), and what `git init` writes is told as
+    /// everything; so a first follower stages what's there and waits to be told the index
+    /// moved, which the platform tells after everything written before it.
+    fn follow_made(root: &Path) -> (Arc<Project>, Subscription) {
+        let (made, written) = follow(root);
+        git(root, &["add", "--all"]);
+        let staged = reported(&written, |update| update.git.index || made.stats().lost > 0);
+        assert!(staged, "staging what made the repository was never told");
+        drop(made);
+        follow(root)
+    }
+
     /// Whether the watcher reported until `wanted` says it reported enough, within half a minute.
     fn reported(updates: &Subscription, wanted: impl FnMut(&Update) -> bool) -> bool {
         updates.until(Instant::now() + Duration::from_secs(30), wanted)
@@ -159,7 +173,7 @@ mod tests {
         let root = repository("ignored");
         std::fs::create_dir_all(root.join("node_modules")).unwrap();
         std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
-        let (project, written) = follow(&root);
+        let (project, written) = follow_made(&root);
         std::fs::write(root.join("before"), "").unwrap();
         let before = Touched::File("before".into());
         says(&written, &before);

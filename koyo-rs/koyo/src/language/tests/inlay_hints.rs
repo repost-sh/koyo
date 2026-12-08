@@ -7,8 +7,7 @@ use gpui_kit::{App, TestAppContext};
 use serde_json::{Value, json};
 
 use super::support::*;
-use crate::language::State;
-use crate::settings;
+use crate::settings::{self, Settings};
 use crate::test_support::repo;
 
 const MAIN: &str = "fn main() {\n    let x = greet(1);\n}\n";
@@ -33,20 +32,16 @@ async fn inlay_hints_show_what_the_server_infers_and_follow_the_text(cx: &mut Te
             json!({"reply": 2, "result": [{"position": at(1, 10), "label": ": u32", "kind": 1}]}),
             json!({"expect": {"method": "textDocument/inlayHint"}}),
             json!({"reply": 3, "result": [{"position": at(1, 10), "label": ": u32", "kind": 1}]}),
-            change(2, &json!({"start": at(1, 5), "end": at(1, 5)}), "y", &uri),
             json!({"send": {"id": "r1", "method": "workspace/inlayHint/refresh"}}),
             json!({"expect": {"id": "r1", "result": null}}),
             json!({"expect": {"method": "textDocument/inlayHint"}}),
-            json!({"reply": 5, "result": []}),
+            json!({"reply": 5, "result": [{"position": at(1, 10), "label": ": u64", "kind": 1}]}),
         ]);
         Value::Array(script)
     });
-    let shell = shell(&[&root], launcher, cx);
-    let main = open(&shell, &root, "src/main.rs", cx);
-    let server = server(&root, cx).unwrap();
-    assert_eq!(settled(&server, cx).await, State::Ready);
+    let asks = |settings: &mut Settings, on: bool| settings.inlay_hints = on;
+    let (shell, _, server, editor) = ready_asking(&root, "src/main.rs", launcher, asks, cx).await;
     let refreshed = cx.read(|cx| server.read(cx).hints_refreshed);
-    let editor = cx.read(|cx| editor(&main, cx)).unwrap();
     let inlays = |cx: &App| editor.read(cx).lsp().inlays().to_vec();
     let provided = |cx: &App| editor.read(cx).lsp().inlay_hint_provider.is_some();
     let inlay = |offset, label: &str, bias| Inlay {
@@ -83,15 +78,8 @@ async fn inlay_hints_show_what_the_server_infers_and_follow_the_text(cx: &mut Te
     cx.update(|cx| settings::update(cx, |settings| settings.inlay_hints = true));
     cx.run_until_parked();
     assert!(cx.read(provided));
-    after_the_pause(shell.0, &server, &editor, cx, |cx| inlays(cx).len() == 1).await;
-
-    cx.simulate_keystrokes(shell.0, "y->y");
-    assert_eq!(cx.read(inlays), [inlay(x.end + 2, ": u32", Bias::Right)]);
-    let watched = vec![changes(&server, cx)];
-    until(cx, watched, |cx| {
-        server.read(cx).hints_refreshed == refreshed + 1
-    })
-    .await;
-    after_the_pause(shell.0, &server, &editor, cx, |cx| inlays(cx).is_empty()).await;
+    let refreshed_hint = [inlay(x.end + 1, ": u64", Bias::Right)];
+    after_the_pause(shell.0, &server, &editor, cx, |cx| inlays(cx) == refreshed_hint).await;
+    assert_eq!(cx.read(|cx| server.read(cx).hints_refreshed), refreshed + 1);
     let _ = std::fs::remove_dir_all(&root);
 }

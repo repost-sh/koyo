@@ -1,16 +1,22 @@
 //! Where the socket goes, the fallback for deep data folders, and how the listener claims
 //! the socket: private folder and file, a stale socket replaced, a live one left alone.
+//!
+//! Where a data folder's socket goes depends on how long its path is, and the checkout's path
+//! can be any length, so no test's outcome hangs on it: a short data folder is named outright,
+//! a deep one is too deep wherever the checkout is, and a fallback folder is made where the app
+//! makes it, in the system's temporary folder. The listener's own tests bind in the checkout's
+//! `target/tmp`, which the listener reaches however deep it is (`koyo_daemon::bind`).
 
 #![cfg(unix)]
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
 use koyo_app_control::transport::{BindError, Connection, Listener};
 use koyo_app_control::{
-    Endpoint, ErrorCode, FALLBACK_SOCKET_FILE, MAX_SOCKET_PATH, fallback_dir,
+    Endpoint, ErrorCode, FALLBACK_SOCKET_FILE, MAX_SOCKET_PATH, SOCKET_DIR, SOCKET_FILE,
+    fallback_dir,
 };
 
 /// A fresh, empty folder of the build's own (`target/tmp`).
@@ -35,11 +41,26 @@ fn deep_data_dir(root: &Path) -> PathBuf {
     deep
 }
 
+/// The socket in the control folder of the data folder `data` in `root`, as the app names it,
+/// for the listener's tests: they bind it whatever its path's length.
+fn control_socket(root: &Path) -> Endpoint {
+    Endpoint::at(root.join("data").join(SOCKET_DIR).join(SOCKET_FILE))
+}
+
+/// A fallback folder in the system's temporary folder, removed when dropped: a test that makes
+/// one leaves none behind, whatever its outcome.
+struct Fallback(PathBuf);
+
+impl Drop for Fallback {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn a_short_data_folder_keeps_its_socket_in_its_control_folder() {
-    let root = temp_dir("short");
-    let data = root.join("data");
-    let endpoint = Endpoint::for_data_dir_in(&data, &root.join("tmp")).unwrap();
+    let data = Path::new("/Users/someone/Library/Application Support/codes.koyo.desktop");
+    let endpoint = Endpoint::for_data_dir_in(data, Path::new("/tmp")).unwrap();
     assert_eq!(
         endpoint.path(),
         data.join("control").join("koyo-control.sock")
@@ -49,11 +70,12 @@ fn a_short_data_folder_keeps_its_socket_in_its_control_folder() {
 #[test]
 fn a_deep_data_folder_gets_a_private_folder_under_the_temporary_one() {
     let root = temp_dir("deep");
-    let temp = root.join("t");
+    let temp = std::env::temp_dir();
     let data = deep_data_dir(&root);
-    let endpoint = Endpoint::for_data_dir_in(&data, &temp).unwrap();
+    let fallback = Fallback(fallback_dir(&data, &temp));
+    let endpoint = Endpoint::for_data_dir(&data).unwrap();
     let folder = endpoint.path().parent().unwrap();
-    assert_eq!(folder, fallback_dir(&data, &temp));
+    assert_eq!(folder, fallback.0);
     assert_eq!(endpoint.path().file_name().unwrap(), FALLBACK_SOCKET_FILE);
     assert!(endpoint.path().as_os_str().len() <= MAX_SOCKET_PATH);
     let name = folder.file_name().unwrap().to_str().unwrap();
@@ -67,7 +89,6 @@ fn a_deep_data_folder_gets_a_private_folder_under_the_temporary_one() {
     assert_eq!(fallback_dir(Path::new(&slashed), &temp), folder);
     assert_ne!(fallback_dir(&data.join("other"), &temp), folder);
 
-    fs::create_dir_all(&temp).unwrap();
     let listener = Listener::bind(&endpoint).unwrap();
     assert_eq!(mode(folder), 0o700);
     assert_eq!(mode(endpoint.path()), 0o600);
@@ -78,16 +99,17 @@ fn a_deep_data_folder_gets_a_private_folder_under_the_temporary_one() {
 #[test]
 fn a_fallback_folder_others_may_enter_is_refused() {
     let root = temp_dir("open");
-    let temp = root.join("t");
+    let temp = std::env::temp_dir();
     let data = deep_data_dir(&root);
-    let folder = fallback_dir(&data, &temp);
-    fs::create_dir_all(&folder).unwrap();
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-    let error = Endpoint::for_data_dir_in(&data, &temp).unwrap_err();
+    let fallback = Fallback(fallback_dir(&data, &temp));
+    let folder = &fallback.0;
+    fs::create_dir_all(folder).unwrap();
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let error = Endpoint::for_data_dir(&data).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidInput);
     assert!(error.message.contains("mode 755"), "{}", error.message);
-    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(Endpoint::for_data_dir_in(&data, &temp).is_ok());
+    fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(Endpoint::for_data_dir(&data).is_ok());
 }
 
 #[test]
@@ -101,10 +123,9 @@ fn a_fallback_path_too_long_as_well_is_refused() {
 #[test]
 fn the_listener_makes_its_folder_and_socket_private() {
     let root = temp_dir("bind");
-    let data = root.join("data");
-    let endpoint = Endpoint::for_data_dir_in(&data, &root).unwrap();
+    let endpoint = control_socket(&root);
     let listener = Listener::bind(&endpoint).unwrap();
-    assert_eq!(mode(&data.join("control")), 0o700);
+    assert_eq!(mode(&root.join("data").join("control")), 0o700);
     assert_eq!(mode(endpoint.path()), 0o600);
     assert_eq!(listener.path(), endpoint.path());
     assert!(Connection::connect(&endpoint).is_ok());
@@ -113,7 +134,7 @@ fn the_listener_makes_its_folder_and_socket_private() {
 #[test]
 fn a_live_socket_is_left_to_its_app() {
     let root = temp_dir("live");
-    let endpoint = Endpoint::for_data_dir_in(&root.join("data"), &root).unwrap();
+    let endpoint = control_socket(&root);
     let first = Listener::bind(&endpoint).unwrap();
     assert!(matches!(
         Listener::bind(&endpoint),
@@ -127,9 +148,9 @@ fn a_live_socket_is_left_to_its_app() {
 #[test]
 fn a_stale_socket_is_replaced() {
     let root = temp_dir("stale");
-    let endpoint = Endpoint::for_data_dir_in(&root.join("data"), &root).unwrap();
+    let endpoint = control_socket(&root);
     fs::create_dir_all(endpoint.path().parent().unwrap()).unwrap();
-    drop(UnixListener::bind(endpoint.path()).unwrap());
+    drop(koyo_daemon::bind(endpoint.path()).unwrap());
     assert!(endpoint.path().exists());
     let _listener = Listener::bind(&endpoint).unwrap();
     assert!(Connection::connect(&endpoint).is_ok());
@@ -138,7 +159,7 @@ fn a_stale_socket_is_replaced() {
 #[test]
 fn a_file_that_isnt_a_socket_is_never_removed() {
     let root = temp_dir("file");
-    let endpoint = Endpoint::for_data_dir_in(&root.join("data"), &root).unwrap();
+    let endpoint = control_socket(&root);
     fs::create_dir_all(endpoint.path().parent().unwrap()).unwrap();
     fs::write(endpoint.path(), "keep me").unwrap();
     assert!(matches!(Listener::bind(&endpoint), Err(BindError::Io(_))));

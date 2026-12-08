@@ -67,30 +67,54 @@ fn open_with<'a>(
     (view, cx, scratch)
 }
 
-/// Puts the address bar in the page, as [`open_with`]'s setup, for a test of what the page's own
-/// toolbar shows or takes.
-fn address_in_page(cx: &mut gpui_kit::App) {
+/// A page opening `url` in a browser tab of the app's shell, over a checkout of its own
+/// (`test_support::shell_on`), with the address bar in the page. A page's toolbar is drawn in
+/// its pane's header, which the shell draws (`shell/pane_header.rs`), so a test of what that
+/// toolbar shows or takes opens its page here. On a host of its own, as [`open`]'s, with its
+/// profiles in a scratch folder that goes with `finish`; the checkout is the test's to remove.
+fn open_in_tab<'a>(
+    test: &str,
+    url: &str,
+    cx: &'a mut TestAppContext,
+) -> (Entity<BrowserView>, &'a mut VisualTestContext, PathBuf, PathBuf) {
     use crate::settings::{self, AddressBar};
-    settings::update(cx, |settings| settings.address_bar = AddressBar::Page);
+    use crate::test_support::{open_page_view, shell_on};
+
+    let (window, shell, checkout) = shell_on(&format!("browser-{test}-checkout"), cx);
+    let scratch = crate::test_support::scratch(&format!("browser-{test}"));
+    let launch = packaged_engine(&scratch);
+    cx.update(|cx| {
+        cx.set_global(launch);
+        settings::update(cx, |settings| settings.address_bar = AddressBar::Page);
+    });
+    let view = open_page_view(window, &shell, url, cx);
+    let cx = VisualTestContext::from_window(window, cx).into_mut();
+    (view, cx, scratch, checkout)
 }
 
 /// Has the test's panes start their host on the packaged engine, with profiles in a
 /// scratch folder of the test's own, which it returns.
 fn prepare(test: &str, cx: &mut TestAppContext) -> PathBuf {
     cx.executor().allow_parking();
+    let scratch = crate::test_support::scratch(&format!("browser-{test}"));
+    let launch = packaged_engine(&scratch);
+    cx.update(|cx| {
+        crate::test_support::init(cx);
+        cx.set_global(launch);
+    });
+    scratch
+}
+
+/// The packaged engine, for a test's panes to start their host on, with profiles in its
+/// `scratch` folder.
+fn packaged_engine(scratch: &Path) -> TestLaunch {
     let executable = super::engine::packaged::host()
         .expect("an engine packaged in the checkout: run script/browser-engine");
-    let scratch = crate::test_support::scratch(&format!("browser-{test}"));
-    let launch = Launch {
+    TestLaunch(Launch {
         executable,
         profiles: scratch.join("profiles"),
         passkeys: false,
-    };
-    cx.update(|cx| {
-        crate::test_support::init(cx);
-        cx.set_global(TestLaunch(launch));
-    });
-    scratch
+    })
 }
 
 /// Draws and runs the window until `done` holds, [`PATIENCE`] at most: whether it did.

@@ -230,6 +230,7 @@ async fn code_actions_list_what_the_server_offers_and_the_chosen_one_edits_the_f
         cx.read(|cx| editor.read(cx).value().to_string()),
         format!("use other::greet;\n{CALL}")
     );
+    cx.run_until_parked();
     assert_eq!(
         std::fs::read_to_string(root.join("src/other.rs")).unwrap(),
         format!("// used\n{OTHER_FN}")

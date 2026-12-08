@@ -7,7 +7,7 @@ use koyo_lsp::lsp_types::{Position, Range};
 use serde_json::{Value, json};
 
 use super::support::*;
-use crate::settings;
+use crate::settings::{self, Settings};
 use crate::test_support::repo;
 
 #[gpui_kit::test]
@@ -41,7 +41,8 @@ async fn the_server_s_tokens_colour_the_text_and_follow_the_setting_a_refresh_an
         ]);
         Value::Array(script)
     });
-    let (shell, _, server, editor) = ready(&root, "src/lib.rs", launcher, cx).await;
+    let asks = |settings: &mut Settings, on: bool| settings.semantic_colouring = on;
+    let (shell, _, server, editor) = ready_asking(&root, "src/lib.rs", launcher, asks, cx).await;
     let tokens = |cx: &App| editor.read(cx).lsp().semantic_tokens().to_vec();
     let provided = |cx: &App| editor.read(cx).lsp().semantic_tokens_provider.is_some();
     let token = |line, start, end, name: &str| {

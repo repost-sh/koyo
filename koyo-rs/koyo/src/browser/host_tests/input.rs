@@ -5,7 +5,7 @@ use gpui_kit::TestAppContext;
 use serde_json::json;
 
 use super::super::agent::Answer;
-use super::{BrowserView, address_in_page, finish, open, open_with, run, serve, wait_for_title};
+use super::{BrowserView, finish, open, open_in_tab, run, serve, wait_for, wait_for_title};
 
 /// Two pages, served locally.
 fn site(name: &str) -> Option<String> {
@@ -25,8 +25,9 @@ fn the_keys_take_the_page_back_and_forward(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
         view.navigate(format!("http://127.0.0.1:{port}/two"), cx);
     });
-    wait_for_title(cx, &view, "two");
-    view.read_with(cx, |view, _| assert!(view.page.can_go_back));
+    wait_for(cx, &view, "the second page, the first behind it", |view| {
+        view.page.can_go_back && view.page.title == "two"
+    });
 
     cx.update(|window, cx| {
         let focus = view.read(cx).focus.clone();
@@ -44,7 +45,7 @@ fn the_keys_take_the_page_back_and_forward(cx: &mut TestAppContext) {
 fn an_address_typed_into_the_bar_opens_and_the_page_takes_the_keys(cx: &mut TestAppContext) {
     let port = serve(site);
     let one = format!("http://127.0.0.1:{port}/one");
-    let (view, cx, scratch) = open_with("address", &one, address_in_page, cx);
+    let (view, cx, scratch, checkout) = open_in_tab("address", &one, cx);
     wait_for_title(cx, &view, "one");
     cx.update(|window, cx| {
         let intent = crate::keyboard::Intent::Address;
@@ -59,6 +60,7 @@ fn an_address_typed_into_the_bar_opens_and_the_page_takes_the_keys(cx: &mut Test
         "the page has the keys once its address is entered"
     );
     finish(cx, scratch);
+    let _ = std::fs::remove_dir_all(checkout);
 }
 
 /// A page's full screen: the page asks for it, as a click on its button would, the app gives

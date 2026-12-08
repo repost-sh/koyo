@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::files::{FileEditor, Place};
 use crate::language::server::Server;
 use crate::language::*;
+use crate::settings::{self, Settings};
 use crate::shell::Shell;
 use crate::test_support::{select, shell_with};
 
@@ -181,10 +182,29 @@ pub(super) async fn ready(
     launcher: Launcher,
     cx: &mut TestAppContext,
 ) -> Ready {
+    ready_asking(root, path, launcher, |_, _| {}, cx).await
+}
+
+/// As [`ready`], with what the editor asks the server by itself, which `asks` turns on and
+/// off, off until the server is ready and then on, so the editor asks once. Left on, it asks
+/// once or twice, as long as the fake took: once the file is open on the initialized server,
+/// a frame asks after the editor's pause (150 ms), on the test scheduler's clock, which moves
+/// with real time while `settled` parks for the fake's messages; so it asks before the server
+/// is ready only when the fake took that long to say so; and the server's first being ready
+/// asks again. The fake's script names each question it expects, in order.
+pub(super) async fn ready_asking(
+    root: &Path,
+    path: &str,
+    launcher: Launcher,
+    asks: fn(&mut Settings, bool),
+    cx: &mut TestAppContext,
+) -> Ready {
     let shell = shell(&[root], launcher, cx);
+    cx.update(|cx| settings::update(cx, |settings| asks(settings, false)));
     let view = open(&shell, root, path, cx);
     let server = server(root, cx).unwrap();
     assert_eq!(settled(&server, cx).await, State::Ready);
+    cx.update(|cx| settings::update(cx, |settings| asks(settings, true)));
     let editor = cx.read(|cx| editor(&view, cx)).unwrap();
     (shell, view, server, editor)
 }
