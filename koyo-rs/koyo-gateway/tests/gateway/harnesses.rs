@@ -4,11 +4,11 @@
 //! there, removed is removed with the folder it leaves empty, and a change made on the host stays
 //! there and never reaches the main machine, until the main machine's next change of it; a removal
 //! made while the host was stopped holds when it returns; `mcpServers` reaches the copy's global
-//! config with every other key of it untouched; a linked skill is carried as its files; a script
-//! arrives executable; the folders are where the main machine's login shell says; thousands of
-//! files sync at once; nothing off the list is carried; two main machines never write each
-//! other's files; the person's own folders on the host are never written; and a host records no
-//! files.
+//! config with every other key of it untouched; a linked skill is carried as its files, and a
+//! listed link moved to another as what it leads to now; a script arrives executable; the folders
+//! are where the main machine's login shell says; thousands of files sync at once; nothing off the
+//! list is carried; two main machines never write each other's files; the person's own folders on
+//! the host are never written; and a host records no files.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -235,6 +235,44 @@ fn a_linked_skill_is_carried_as_its_files() {
     });
     assert!(fs::symlink_metadata(beta.copy(".claude/skills/dangling")).is_err());
     assert!(!alpha.recorded(&alpha).iter().any(|name| name.contains("dangling")));
+}
+
+#[test]
+fn a_listed_link_moved_to_another_target_is_recorded_as_what_it_leads_to_now() {
+    let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
+    let says = |side: &str| json!({"mcp": {"command": side}});
+    for side in ["one", "two"] {
+        let dotfiles = alpha.at(&format!("dotfiles/{side}"));
+        put(&dotfiles.join("settings.json"), &says(side).to_string());
+        put(&dotfiles.join("skills/x/SKILL.md"), &says(side).to_string());
+        put(&dotfiles.join("claude.json"), &json!({"mcpServers": says(side)}).to_string());
+    }
+    let links = [
+        ("settings.json", "settings.json", "claude/settings.json"),
+        ("skills", "skills", "claude/skills/x/SKILL.md"),
+        ("claude.json", ".claude.json", "claude/mcpServers"),
+    ];
+    let link = |side: &str, target: &str, at: &str| {
+        let moving = alpha.at(&format!(".claude/{at}.moving"));
+        let target = alpha.at(&format!("dotfiles/{side}/{target}"));
+        std::os::unix::fs::symlink(target, &moving).unwrap();
+        fs::rename(&moving, alpha.at(&format!(".claude/{at}"))).unwrap();
+    };
+    fs::create_dir_all(alpha.at(".claude")).unwrap();
+    for (target, at, _) in links {
+        link("one", target, at);
+    }
+    alpha.launch(0);
+    beta.launch(0);
+    follows(&beta.host, &alpha.host);
+    for (_, _, name) in links {
+        settled(&alpha, &beta, name, &says("one").to_string());
+    }
+
+    for (target, at, name) in links {
+        link("two", target, at);
+        settled(&alpha, &beta, name, &says("two").to_string());
+    }
 }
 
 #[test]

@@ -59,13 +59,12 @@ impl KeyedFile {
         }
     }
 
-    /// Everywhere it may be in `env`, which a watch watches, so a move from one to another is
-    /// seen.
+    /// Everywhere it may be in `env`, as written, which a watch watches, so a move from one to
+    /// another, or of a link there, is seen.
     pub fn sought(self, env: &Env) -> Vec<PathBuf> {
         match self {
             KeyedFile::ClaudeGlobalConfig => {
-                let sought = paths::global_config_sought_in(&env.home, &env.vars);
-                sought.iter().map(|path| canonical(path)).collect()
+                paths::global_config_sought_in(&env.home, &env.vars).into()
             }
         }
     }

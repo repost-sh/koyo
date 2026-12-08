@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use koyo_daemon::harnesses::Harness;
 use koyo_gateway_control::kinds::FILE;
@@ -24,7 +24,7 @@ use super::list::{Home, Is, Place};
 use super::scan::{Found, Holds, Led, Local, Scanner, Seen, copy_hashing, keyed, says};
 use super::{Shared, named};
 use crate::gateway::{Over, Writing};
-use crate::watch::{Burst, canonical};
+use crate::watch::{Burst, reported_at};
 
 /// What a changed path is on the list.
 enum Named {
@@ -74,22 +74,18 @@ impl Recording {
         self.arm(shared);
     }
 
-    /// What the changed `path` is on the list.
+    /// What the changed `path` is on the list, each place on it matched where the watch says a
+    /// change of it is ([`reported_at`]).
     fn named(&self, shared: &Shared, path: &Path) -> Named {
         for entry in self.home.list.entries() {
             let named = match &entry.is {
-                Is::File(file) => named_file(path, &canonical(file), &entry.name),
+                Is::File(file) => named_file(path, &reported_at(file), &entry.name),
                 Is::Key(file, _) => {
                     let sought = file.sought(&self.home.env);
-                    if sought.iter().any(|place| place == path) {
-                        Named::Names(vec![entry.name])
-                    } else if sought.iter().any(|place| place.starts_with(path)) {
-                        Named::Shape
-                    } else {
-                        Named::Nothing
-                    }
+                    let at: Vec<PathBuf> = sought.iter().flat_map(|at| reported_at(at)).collect();
+                    named_file(path, &at, &entry.name)
                 }
-                Is::Folder(dir, _) => self.named_under(shared, path, &canonical(dir), &entry.name),
+                Is::Folder(dir, _) => self.named_under(shared, path, dir, &entry.name),
             };
             if !matches!(named, Named::Nothing) {
                 return named;
@@ -97,7 +93,7 @@ impl Recording {
         }
         for (target, led) in &self.found.led_to {
             let named = match led {
-                Led::File(name) => named_file(path, target, name),
+                Led::File(name) => named_file(path, &reported_at(target), name),
                 Led::Folder(start) => self.named_under(shared, path, target, start),
             };
             if !matches!(named, Named::Nothing) {
@@ -107,12 +103,16 @@ impl Recording {
         Named::Nothing
     }
 
-    /// What the changed `path` is in the folder `dir`, whose files' names start with `start`.
+    /// What the changed `path` is in the folder `dir`, whose files' names start with `start`: a
+    /// change at the folder, a link as itself or at what it leads to, or on the way to it, is the
+    /// list's shape.
     fn named_under(&self, shared: &Shared, path: &Path, dir: &Path, start: &str) -> Named {
-        if dir.starts_with(path) {
+        let at = reported_at(dir);
+        if at.iter().any(|at| at.starts_with(path)) {
             return Named::Shape;
         }
-        let Some(within) = path.strip_prefix(dir).ok().and_then(Path::to_str) else {
+        let within = at.iter().find_map(|at| path.strip_prefix(at).ok());
+        let Some(within) = within.and_then(Path::to_str) else {
             return Named::Nothing;
         };
         let name = format!("{start}/{within}");
@@ -269,11 +269,12 @@ impl Recording {
     }
 }
 
-/// What the changed `path` is to the listed file `file`, whose name is `name`.
-fn named_file(path: &Path, file: &Path, name: &str) -> Named {
-    if file == path {
+/// What the changed `path` is to the listed file named `name`, a change of which is said at
+/// `at`: a change there names it, one on the way to there is the list's shape.
+fn named_file(path: &Path, at: &[PathBuf], name: &str) -> Named {
+    if at.iter().any(|at| at == path) {
         Named::Names(vec![name.to_owned()])
-    } else if file.starts_with(path) {
+    } else if at.iter().any(|at| at.starts_with(path)) {
         Named::Shape
     } else {
         Named::Nothing

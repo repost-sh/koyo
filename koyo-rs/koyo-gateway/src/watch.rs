@@ -3,17 +3,18 @@
 //! Claude login (`accounts`). Each path is watched alone, by its own path,
 //! where it's there and not a link; a folder whose every file counts, whole; a path that isn't
 //! there yet, or a link, by the nearest folder on the way to it that's there, alone, so the path
-//! made there, or the link changed, is seen; and what a link leads to as a path too, so a change
-//! through it is. notify watches no path that isn't there: its macOS backend refuses one
-//! (`append_path`), though `FSEvents` itself would watch it; and it follows a link to what it
-//! leads to, so a link is never watched by its own path.
+//! made there, or the link changed, is seen; and what a link leads to too, alone or whole as the
+//! link is, so a change through it is. notify watches no path that isn't there: its macOS backend
+//! refuses one (`append_path`), though `FSEvents` itself would watch it; and it follows a link to
+//! what it leads to, so a link is never watched by its own path.
 //!
 //! Only a change to a path, to one under a folder watched whole, or to a folder on the way to a
-//! path, counts; a read counts nothing. What counts is sent the paths changed; a change the
-//! system couldn't say, as when it dropped events, is sent as unknown. A path whose watch went
-//! with what it watched, removed or replaced, as a write through a new file and a rename
-//! replaces it on Linux, is watched again as the watch is next armed, which its user does after
-//! each look, as files, folders and links come and go.
+//! path, counts; a read counts nothing. What counts is sent the paths changed, as the system says
+//! them, a watched path at itself or at what it leads to ([`reported_at`]); a change the system
+//! couldn't say, as when it dropped events, is sent as unknown. A path whose watch went with what
+//! it watched, removed or replaced, as a write through a new file and a rename replaces it on
+//! Linux, is watched again as the watch is next armed, which its user does after each look, as
+//! files, folders and links come and go.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -121,13 +122,14 @@ impl Watch {
         })
     }
 
-    /// Watches `paths`, each alone, a link as itself and as what it leads to, and `whole`, each
-    /// folder with all under it, as they are now; a folder of `whole` that isn't there is watched
-    /// as a path, till it is.
+    /// Watches `paths`, each alone, and `whole`, each folder with all under it, as they are now,
+    /// a link as itself and as what it leads to ([`reported_at`]); a folder of `whole` that isn't
+    /// there is watched as a path, till it is.
     pub fn arm(&mut self, paths: &BTreeSet<PathBuf>, whole: &BTreeSet<PathBuf>) {
         let mut watches: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
         let mut shared = Shared::default();
-        for dir in whole.iter().map(|dir| canonical(dir)) {
+        for [itself, dir] in whole.iter().map(|dir| reported_at(dir)) {
+            shared.paths.insert(itself);
             if dir.is_dir() {
                 watches.insert(dir.clone(), RecursiveMode::Recursive);
                 shared.whole.push(dir);
@@ -135,8 +137,7 @@ impl Watch {
                 shared.paths.insert(dir);
             }
         }
-        let both = |path: &PathBuf| [itself(path), canonical(path)];
-        shared.paths.extend(paths.iter().flat_map(both));
+        shared.paths.extend(paths.iter().flat_map(|path| reported_at(path)));
         for path in &shared.paths {
             let linked = path.symlink_metadata().is_ok_and(|meta| meta.is_symlink());
             let there = (!linked && path.exists()).then_some(path.as_path());
@@ -184,6 +185,12 @@ pub fn settle(first: Changed, changes: &Receiver<Changed>) -> Burst {
         }
     }
     burst
+}
+
+/// Where a file system watch says a change of `path` is: at `path` itself, a link as the link
+/// ([`itself`]), and at what it leads to ([`canonical`]); the one place twice where it's no link.
+pub fn reported_at(path: &Path) -> [PathBuf; 2] {
+    [itself(path), canonical(path)]
 }
 
 /// `path` itself, a link as the link: the folders on the way to it with their links resolved
@@ -242,7 +249,7 @@ mod tests {
         let moving = dir.join("bin/claude.moving");
         symlink(dir.join("versions/2"), &moving).unwrap();
         fs::rename(&moving, &link).unwrap();
-        let link = canonical(&dir.join("bin")).join("claude");
+        let link = itself(&link);
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let said = seen.recv_deadline(deadline).expect("the moved link didn't count");
