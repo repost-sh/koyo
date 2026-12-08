@@ -5,13 +5,14 @@ import type {
   SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import type { Place } from "../../place/place";
 import type { Command, Model } from "../../protocol/methods";
 import { type ProviderReport, providerReport } from "../provider";
 import type { Env } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
 import { type ByWhose, whose } from "../shared/whose";
 import { once } from "./once";
-import { type Place, probeOptions } from "./options";
+import { type Invocation, probeOptions } from "./options";
 import type { Start } from "./session";
 
 export const CLAUDE_NAME = "Claude Code";
@@ -48,14 +49,17 @@ const SIGN_IN: ByWhose<string> = {
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
 
-/** The CLI's initialize answer, for a place it runs in. */
-export async function probe(start: Start, place: Omit<Place, "spawn">): Promise<
-  SDKControlInitializeResponse
-> {
+/** The CLI's initialize answer, for the folder it's started in, in that folder's `place`. */
+export async function probe(
+  start: Start,
+  place: Place,
+  invocation: Omit<Invocation, "spawn">,
+): Promise<SDKControlInitializeResponse> {
   return await once(start, {
     label: "Claude's probe",
     ms: PROBE_MS,
-    options: (spawn) => probeOptions({ ...place, spawn }),
+    place,
+    options: (spawn) => probeOptions({ ...invocation, spawn }),
   }, async (conversation) => await conversation.initializationResult());
 }
 

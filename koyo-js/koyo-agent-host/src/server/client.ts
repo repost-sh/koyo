@@ -11,6 +11,10 @@ const encoder = new TextEncoder();
 /** How much may wait for a client before it's cut off: a few of the largest lines. */
 const MAX_WAITING = 4 * MAX_LINE_BYTES;
 
+/** What a client on a container's socket may ask: a hello, then its CLI chats' reports. */
+const REPORTING: ReadonlySet<Method> = new Set(["hello", "cli.report"]);
+const ONLY_REPORTS = "A container's socket takes its CLI chats' reports alone.";
+
 /**
  * Where the client's hello left it: not said yet, of this protocol, or of another, with what each
  * of its requests but `shutdown` is told.
@@ -31,6 +35,11 @@ function mismatch(protocol: number, release: string): string {
 }
 
 export class Client {
+  /**
+   * The container whose socket the client came in on, which it may only report the CLI chats of
+   * that container's on; `null` for a client of the host's own socket.
+   */
+  readonly container: string | null;
   readonly #socket: Socket<Client>;
   readonly #reader = new LineReader(MAX_LINE_BYTES);
   readonly #outbox = new Outbox();
@@ -40,8 +49,9 @@ export class Client {
   #closed = false;
   readonly #onClose: (() => void)[] = [];
 
-  constructor(socket: Socket<Client>) {
+  constructor(socket: Socket<Client>, container: string | null) {
     this.#socket = socket;
+    this.container = container;
   }
 
   receive(chunk: Uint8Array): Lines {
@@ -57,6 +67,9 @@ export class Client {
 
   /** Why `method` isn't answered for this client now, if it isn't. */
   refusal(method: Method): string | undefined {
+    if (this.container !== null && !REPORTING.has(method)) {
+      return ONLY_REPORTS;
+    }
     if (method === "hello") {
       return undefined;
     }

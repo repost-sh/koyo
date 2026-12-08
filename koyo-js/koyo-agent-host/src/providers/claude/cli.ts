@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { z } from "zod";
 
+import type { Place } from "../../place/place";
 import type { Beside } from "../../protocol/model";
 import { opening } from "../../threads/records";
 import {
@@ -14,7 +15,7 @@ import {
   reporter,
 } from "../cli";
 import type { Config } from "../provider";
-import { keepFile, settingsJson } from "../shared/files";
+import { settingsJson } from "../shared/files";
 import { KOYO_TOOLS_PROMPT } from "../shared/prompts";
 import { koyoTools, PERMISSION } from "./options";
 
@@ -112,12 +113,16 @@ function toolArgs(koyo: string, instructed: boolean, files: ClaudeFiles): string
 }
 
 /**
- * Writes the files `claudeArgs` names, for a Claude Code that `koyo` started: the server
- * entry that starts `koyo mcp` on the data folder that Koyo serves, Koyo's instructions, and
- * the reporter's plugin. Each start writes them, and they read the same until Koyo moves.
+ * Writes the files `claudeArgs` names, for a Claude Code that `koyo` started in `place`, where
+ * it reads them: the server entry that starts `koyo mcp` on the data folder that Koyo serves,
+ * none in a place without Koyo's tools, Koyo's instructions, and the reporter's plugin. Each
+ * start writes them, and they read the same until Koyo moves.
  */
-export async function writeClaudeFiles(files: ClaudeFiles, koyo: Koyo): Promise<void> {
-  const { mcpServers } = koyoTools(koyo.program, { KOYO_DATA_DIR: koyo.dataDir });
+export async function writeClaudeFiles(
+  files: ClaudeFiles,
+  koyo: Koyo,
+  place: Place,
+): Promise<void> {
   const manifest = {
     name: "koyo-chat",
     description: "Tells Koyo what this chat is doing, for the chat's row in Koyo's sidebar.",
@@ -130,11 +135,19 @@ export async function writeClaudeFiles(files: ClaudeFiles, koyo: Koyo): Promise<
     }],
   }]]));
   await Promise.all([
-    keepFile(files.mcp, settingsJson({ mcpServers })),
-    keepFile(files.instructions, `${KOYO_TOOLS_PROMPT}\n`),
-    keepFile(join(files.plugin, ".claude-plugin", "plugin.json"), settingsJson(manifest)),
-    keepFile(join(files.plugin, "hooks", "hooks.json"), settingsJson({ hooks })),
+    ...(place.koyoTools ? toolFiles(files, koyo, place) : []),
+    place.write(join(files.plugin, ".claude-plugin", "plugin.json"), settingsJson(manifest)),
+    place.write(join(files.plugin, "hooks", "hooks.json"), settingsJson({ hooks })),
   ]);
+}
+
+/** The files Koyo's tools need, its MCP file and its instructions: in a place that has them. */
+function toolFiles(files: ClaudeFiles, koyo: Koyo, place: Place): Promise<void>[] {
+  const { mcpServers } = koyoTools(koyo.program, { KOYO_DATA_DIR: koyo.dataDir });
+  return [
+    place.write(files.mcp, settingsJson({ mcpServers })),
+    place.write(files.instructions, `${KOYO_TOOLS_PROMPT}\n`),
+  ];
 }
 
 /** What a hook is given, of what says something of the chat. */

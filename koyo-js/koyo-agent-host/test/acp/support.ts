@@ -5,6 +5,7 @@ import { AcpSession, type AcpSessionDeps } from "../../src/providers/acp/session
 import { antigravitySupportsSteering } from "../../src/providers/antigravity/meta";
 import type { SessionSink, SessionSpec } from "../../src/providers/provider";
 import type { ExitStatus } from "../../src/providers/shared/spawn";
+import { PLACES } from "../support/places";
 import { ENV } from "../support/provider";
 
 const PacketSchema = z.object({
@@ -151,11 +152,13 @@ export function agySession(
   sink: SessionSink,
   change: { readonly spec?: SessionSpec; readonly deps?: Partial<AcpSessionDeps> } = {},
 ): AcpSession {
-  return new AcpSession(change.spec ?? acpSpec(), sink, {
+  const opened = change.spec ?? acpSpec();
+  return new AcpSession(opened, sink, {
     providerId: "antigravity",
     providerName: "Google Antigravity",
     suspendedUrl: null,
     stopMs: 1_000,
+    place: PLACES.of(opened.cwd),
     supportsSteering: antigravitySupportsSteering,
     launch: async () => await Promise.resolve({
       command: "agy",

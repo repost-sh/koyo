@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { CliChats } from "../src/cli/chats";
+import { Reports } from "../src/cli/reports";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { Moves } from "../src/move/moves";
@@ -21,6 +22,7 @@ import { Uploads } from "../src/threads/attachments";
 import { Threads } from "../src/threads/threads";
 import { ignore } from "./support/handlers";
 import { LineClient, type Received } from "./support/line-client";
+import { PLACES } from "./support/places";
 import { removeScratch, scratch } from "./support/scratch";
 
 interface Started {
@@ -68,6 +70,7 @@ async function started(root: string): Promise<Started> {
     attachments: dir.attachments,
     koyo: KOYO,
     machine: dir.machine,
+    places: PLACES,
     now: () => new Date().toISOString(),
   });
   const koyo = { program: KOYO, dataDir: dir.data };
@@ -76,6 +79,7 @@ async function started(root: string): Promise<Started> {
   const server = serve(dir.socket, handlers({
     threads,
     cli,
+    reports: new Reports({ folder: dir.containers, places: PLACES, store }),
     providers,
     attachments: dir.attachments,
     uploads: Uploads.open(dir.uploads, dir.attachments),

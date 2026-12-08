@@ -36,6 +36,7 @@ const CliChatRow = z.object({ provider: ProviderId, conversation: z.string().nul
 export type CliChatRow = z.infer<typeof CliChatRow>;
 const CliChatInRow = CliChatRow.extend({ id: CliChatId });
 export type CliChatInRow = z.infer<typeof CliChatInRow>;
+const CliChatFolderRow = z.object({ id: CliChatId, cwd: z.string() });
 const MoveHoldRow = z.object({ cwd: z.string(), move: z.string(), held: z.int() });
 
 /** A move's hold of the chats of folder `cwd`, and whether it's taken. */
@@ -391,6 +392,12 @@ export class Store {
   takeCliChat(chat: CliChatInRow, cwd: string): void {
     const sql = "INSERT INTO cli_chats (id, provider, conversation, cwd) VALUES (?, ?, ?, ?)";
     this.#db.query(sql).run(chat.id, chat.provider, chat.conversation, cwd);
+  }
+
+  /** The folder each CLI chat's CLI last started in, by the chat, of those a folder is kept of. */
+  cliChatFolders(): Map<CliChatId, string> {
+    const rows = this.#db.query("SELECT id, cwd FROM cli_chats WHERE cwd IS NOT NULL").all();
+    return new Map(rows.map((row) => CliChatFolderRow.parse(row)).map(({ id, cwd }) => [id, cwd]));
   }
 
   /** CLI chat `id` is in `conversation` now. */

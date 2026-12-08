@@ -1,4 +1,5 @@
 import { errorMessage, log } from "../../log";
+import type { Place, Places } from "../../place/place";
 import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
 import type { Mode, ProviderId } from "../../protocol/model";
 import { HostError } from "../../protocol/wire";
@@ -52,6 +53,8 @@ export interface AcpProviderDeps {
    * environment `env` (`Harnesses`).
    */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
+  /** The place of each folder, where its CLI runs for a chat there. */
+  readonly places: Places;
   /** Runs the CLI's own command with `args` and gives what it prints, as its setup does. */
   readonly run?: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly transport?: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
@@ -152,6 +155,7 @@ export class AcpProvider implements Provider, ChatView {
   readonly #envFn: () => Promise<Env>;
   readonly #harnessFn: (env: Env) => Promise<Harness | undefined>;
   readonly #onHost: boolean;
+  readonly #places: Places;
   readonly #runFn: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
   readonly #stopMs: number;
@@ -170,6 +174,7 @@ export class AcpProvider implements Provider, ChatView {
     this.#envFn = deps.environment ?? loginEnvironment;
     this.#harnessFn = deps.harness;
     this.#onHost = deps.onHost;
+    this.#places = deps.places;
     this.#runFn = deps.run
       ?? (async (exe, args, env) => await output(exe, args, { env, timeoutMs: SETUP_MS }));
     this.#transport = deps.transport;
@@ -239,12 +244,14 @@ export class AcpProvider implements Provider, ChatView {
   }
 
   open(spec: SessionSpec, sink: SessionSink): ProviderSession {
+    const place = this.#places.of(spec.cwd);
     return new AcpSession(spec, sink, {
       providerId: this.id,
       providerName: this.#spec.name,
       suspendedUrl: this.#spec.suspendedUrl,
       stopMs: this.#stopMs,
-      launch: async (opening) => await this.#launchForSession(opening),
+      place,
+      launch: async (opening) => await this.#launchForSession(opening, place),
       ...this.#spec.sessionHooks,
       onCatalog: (cwd, catalog) => {
         const { commands: _ignored, ...body } = catalog;
@@ -367,9 +374,11 @@ export class AcpProvider implements Provider, ChatView {
   }
 
   async #runProbe(found: Harness, cwd: string): Promise<AcpProbeOutcome> {
-    const launch = await this.#buildLaunch(found, cwd, []);
+    const place = this.#places.of(cwd);
+    const launch = await this.#buildLaunch(found, { cwd, place }, []);
     const outcome = await probeAcp(launch, cwd, {
       label: this.#spec.name,
+      place,
       onMeta: this.#spec.onMeta,
     });
     if (outcome.kind === "ready") {
@@ -378,24 +387,27 @@ export class AcpProvider implements Provider, ChatView {
     return outcome;
   }
 
-  async #launchForSession(spec: SessionSpec): Promise<AcpLaunch> {
+  /** How a session of `spec`'s, in `place`, starts its CLI now. */
+  async #launchForSession(spec: SessionSpec, place: Place): Promise<AcpLaunch> {
     const found = await this.#find();
     if (found === undefined) {
       throw new Error(this.#spec.missingLaunchMessage[whose(this.#onHost)]);
     }
-    return await this.#buildLaunch(found, spec.cwd, koyoMcpServers(spec));
+    return await this.#buildLaunch(found, { cwd: spec.cwd, place }, koyoMcpServers(spec));
   }
 
+  /** How its CLI starts in folder `at.cwd`, whose place is `at.place`. */
   async #buildLaunch(
     found: Harness,
-    cwd: string,
+    at: { readonly cwd: string; readonly place: Place },
     mcpServers: readonly AcpMcpServer[],
   ): Promise<AcpLaunch> {
+    const { cwd, place } = at;
     await this.#spec.prepare?.(found.env);
     const base: AcpLaunch = {
       command: found.executable,
       args: this.#spec.args(),
-      env: found.env,
+      env: place.environment(found.env),
       authMethodId: this.#spec.authMethodId?.() ?? null,
       mcpServers,
     };

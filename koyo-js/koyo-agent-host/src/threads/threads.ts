@@ -1,6 +1,7 @@
 import { type Machine, readMachine } from "../daemon/machine";
 import { log } from "../log";
 import { Holds } from "../move/holds";
+import { configIn, type Places } from "../place/place";
 import type { RunId, ThreadId } from "../protocol/ids";
 import { type FilesBack, type Params, Preferences } from "../protocol/methods";
 import {
@@ -25,7 +26,7 @@ import { ThreadActor } from "./actor";
 import { removeAttachments, sweepAttachments } from "./attachments";
 import type { Context } from "./context";
 import { newThread, opening } from "./records";
-import { filesBack, rewind } from "./rewind";
+import { type Checkout, filesBack, rewind } from "./rewind";
 import { summary } from "./rules";
 import type { Subscriber } from "./state";
 
@@ -41,6 +42,8 @@ export interface Options {
   readonly koyo: string;
   /** The machine's settings, `machine.json` in the host's folder. */
   readonly machine: string;
+  /** The place of each folder, where a chat there runs and its checkout's files are. */
+  readonly places: Places;
   readonly now: () => string;
 }
 
@@ -233,9 +236,8 @@ export class Threads {
    */
   async filesBack(id: ThreadId, runId: RunId): Promise<FilesBack | null> {
     const actor = this.actor(id);
-    const othersAtWork = (): boolean => this.#othersAtWork(actor);
     try {
-      return await filesBack(actor, this.#chatViewOf(actor.thread), runId, othersAtWork);
+      return await filesBack(actor, this.#chatViewOf(actor.thread), runId, this.#checkout(actor));
     } catch (error) {
       log.warn("Couldn't find out what going back would do to the files", error);
       return null;
@@ -250,14 +252,22 @@ export class Threads {
     const actor = this.actor(id);
     this.holds.refuse(actor.thread.cwd);
     const prompt = await rewind(actor, this.#chatViewOf(actor.thread), runId, {
+      ...this.#checkout(actor),
       restoreFiles,
-      othersAtWork: () => this.#othersAtWork(actor),
       now: () => this.#options.now(),
     });
     for (const child of this.#options.store.orphans(id)) {
       this.delete(child);
     }
     return prompt;
+  }
+
+  /** The checkout `actor`'s chat works in. */
+  #checkout(actor: ThreadActor): Checkout {
+    return {
+      place: this.#options.places.of(actor.thread.cwd),
+      othersAtWork: () => this.#othersAtWork(actor),
+    };
   }
 
   /** Whether another chat is at work in the checkout of `actor`'s. */
@@ -315,10 +325,11 @@ export class Threads {
   }
 
   #context(thread: Thread): Context {
+    const place = this.#options.places.of(thread.cwd);
     return {
       store: this.#options.store,
       chatView: this.#chatViewOf(thread),
-      config: () => this.config,
+      config: () => configIn(this.config, place),
       attachments: this.#options.attachments,
       now: this.#options.now,
       summarized: (shown) => {

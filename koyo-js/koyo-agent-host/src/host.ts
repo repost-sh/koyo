@@ -1,4 +1,5 @@
 import type { CliChats } from "./cli/chats";
+import type { Reports } from "./cli/reports";
 import type { Moves } from "./move/moves";
 import type { ChatViewStatus } from "./protocol/methods";
 import { eventLine, type Handlers, HOST_VERSION, PROTOCOL, RELEASE } from "./protocol/wire";
@@ -11,6 +12,8 @@ export interface Host {
   readonly threads: Threads;
   /** The chats that run in a provider's own CLI. */
   readonly cli: CliChats;
+  /** The sockets the CLI chats of each container report on. */
+  readonly reports: Reports;
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
@@ -44,9 +47,9 @@ export function reportHere(report: ProviderReport, onHost: boolean): ProviderRep
 }
 
 export function handlers(host: Host): Handlers<Client> {
-  const { threads, cli, uploads, moves } = host;
+  const { threads, cli, reports, uploads, moves } = host;
   const greeted = new Set<Client>();
-  return {
+  const answers: Handlers<Client> = {
     "hello": ({ protocol, release }, client) => {
       client.greet(protocol, release);
       greeted.add(client);
@@ -156,8 +159,17 @@ export function handlers(host: Host): Handlers<Client> {
       attachment: uploads.write(client, uploadId, Buffer.from(data, "base64"), end),
     }),
     "attachments.read": ({ file, offset }) => readPiece(host.attachments, file, offset),
-    "cli.launch": async (params) => await cli.launch(params),
-    "cli.report": (params) => cli.report(params),
+    "cli.launch": async (params) => {
+      const launch = await cli.launch(params);
+      if (launch.state === "ready") {
+        reports.open(params.cwd, answers);
+      }
+      return launch;
+    },
+    "cli.report": (params, client) => {
+      reports.check(params.chat, client.container);
+      return cli.report(params);
+    },
     "cli.ask": (params) => {
       cli.ask(params);
       return {};
@@ -188,4 +200,5 @@ export function handlers(host: Host): Handlers<Client> {
       return {};
     },
   };
+  return answers;
 }

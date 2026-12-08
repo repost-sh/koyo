@@ -1,6 +1,6 @@
-import { statSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 
+import type { Place } from "../place/place";
 import type { RunId } from "../protocol/ids";
 import type { FilesBack } from "../protocol/methods";
 import type { Prompt, Thread } from "../protocol/model";
@@ -9,12 +9,18 @@ import type { ChatView } from "../providers/provider";
 import type { ThreadActor } from "./actor";
 import { moved } from "./records";
 
+/** The checkout a chat goes back in. */
+export interface Checkout {
+  /** Where its files are. */
+  readonly place: Place;
+  /** Whether another chat is at work in it. */
+  readonly othersAtWork: () => boolean;
+}
+
 /** How a chat goes back. */
-interface Going {
+interface Going extends Checkout {
   /** Whether the files go back too. */
   readonly restoreFiles: boolean;
-  /** Whether another chat is at work in the same checkout. */
-  readonly othersAtWork: () => boolean;
   readonly now: () => string;
 }
 
@@ -27,8 +33,9 @@ export async function rewind(
   actor: ThreadActor,
   provider: ChatView,
   runId: RunId,
-  { restoreFiles, othersAtWork, now }: Going,
+  going: Going,
 ): Promise<Prompt> {
+  const { restoreFiles, now } = going;
   if (!provider.capabilities.rewind) {
     throw new HostError("conflict", "This chat's agent can't go back to an earlier message.");
   }
@@ -45,7 +52,7 @@ export async function rewind(
     const runs = state.fromRun(runId);
     actor.closeSession();
     if (restoreFiles) {
-      await putFilesBack(actor, provider, runId, othersAtWork);
+      await putFilesBack(actor, provider, runId, going);
     }
     const at = now();
     state.commit({
@@ -66,7 +73,7 @@ export async function filesBack(
   actor: ThreadActor,
   provider: ChatView,
   runId: RunId,
-  othersAtWork: () => boolean,
+  checkout: Checkout,
 ): Promise<FilesBack | null> {
   if (!provider.capabilities.rewind || !provider.capabilities.restoreFiles) {
     return null;
@@ -82,9 +89,9 @@ export async function filesBack(
     return null;
   }
   const files = changes.files.map((file) => relative(cwd, resolve(cwd, file)));
-  const blockedBy = othersAtWork()
+  const blockedBy = checkout.othersAtWork()
     ? "Another chat is at work in this checkout."
-    : changedSince(cwd, files, actor.thread.filesSettledAt);
+    : await changedSince(checkout.place, files, actor.thread.filesSettledAt);
   return { ...changes, files, blocked: blockedBy };
 }
 
@@ -93,9 +100,9 @@ async function putFilesBack(
   actor: ThreadActor,
   provider: ChatView,
   runId: RunId,
-  othersAtWork: () => boolean,
+  checkout: Checkout,
 ): Promise<void> {
-  const back = await filesBack(actor, provider, runId, othersAtWork);
+  const back = await filesBack(actor, provider, runId, checkout);
   const { sessionId, cwd } = actor.thread;
   if (back === null || sessionId === null) {
     throw new HostError("conflict", "There are no files to put back.");
@@ -107,15 +114,19 @@ async function putFilesBack(
 }
 
 /**
- * What's written later than `since`, as a person reads it, by name as the line may be cut short.
- * Not knowing when takes everything for someone else's. A file that isn't there has nothing to
- * lose, whoever took it away.
+ * What's written later than `since`, of `files` in the checkout's `place`, as a person reads it,
+ * by name as the line may be cut short. Not knowing when takes everything for someone else's. A
+ * file that isn't there has nothing to lose, whoever took it away.
  */
-function changedSince(cwd: string, files: readonly string[], since: string | null): string | null {
+async function changedSince(
+  place: Place,
+  files: readonly string[],
+  since: string | null,
+): Promise<string | null> {
   const settled = since === null ? 0 : Date.parse(since);
-  const [first, ...more] = files.filter((file) => {
-    const written = statSync(resolve(cwd, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
-    return Math.trunc(written) > settled;
+  const written = await place.written(files);
+  const [first, ...more] = written.filter(([, at]) => Math.trunc(at) > settled).map(([file]) => {
+    return file;
   });
   if (first === undefined) {
     return null;

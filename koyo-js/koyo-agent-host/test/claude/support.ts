@@ -22,6 +22,7 @@ import {
 } from "../../src/providers/claude/session";
 import type { SessionSpec } from "../../src/providers/provider";
 import { Queue } from "../../src/queue";
+import { PLACES } from "../support/places";
 import { ENV, Sink, turnOf } from "../support/provider";
 import { settle } from "../support/wait";
 
@@ -237,6 +238,7 @@ export class Bench {
 
   constructor(opened: SessionSpec = spec(), launch: Partial<Launch> = {}, stopMs = 50) {
     const deps: SessionDeps = {
+      place: PLACES.of(opened.cwd),
       launch: async () => await Promise.resolve({
         executable: "/opt/homebrew/bin/claude",
         env: ENV,

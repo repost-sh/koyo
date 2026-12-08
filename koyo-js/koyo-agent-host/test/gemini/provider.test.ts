@@ -11,6 +11,7 @@ import {
 } from "../../src/providers/gemini/provider";
 import { acpSpec, MockAcpPeer, type RpcPacket } from "../acp/support";
 import { harnessAt, nowhere } from "../support/harness";
+import { PLACES } from "../support/places";
 import { ENV, Sink, turnOf } from "../support/provider";
 import { removeScratch } from "../support/scratch";
 
@@ -71,6 +72,7 @@ function makeProvider(
     environment: async () => await Promise.resolve(ENV),
     onHost: false,
     harness: harnessAt("/opt/homebrew/bin/gemini", "0.9.1"),
+    places: PLACES,
     transport: (launch, cwd) => peerFactory(launch, cwd).transport,
     stopMs: 200,
     ...overrides,

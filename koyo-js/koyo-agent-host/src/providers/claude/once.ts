@@ -5,6 +5,7 @@ import type {
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 
+import type { Place } from "../../place/place";
 import { Queue } from "../../queue";
 import { Groups } from "../shared/spawn";
 import type { Conversation, Start } from "./session";
@@ -17,6 +18,8 @@ export interface OneRun {
   readonly ms: number;
   /** What it's told, if anything. */
   readonly prompt?: string | AsyncIterable<SDKUserMessage>;
+  /** Where it runs: the place of the folder it's run for. */
+  readonly place: Place;
   readonly options: (spawn: (options: SpawnOptions) => SpawnedProcess) => Options;
 }
 
@@ -27,7 +30,7 @@ export async function once<T>(
   use: (conversation: Conversation) => Promise<T>,
 ): Promise<T> {
   const nothing = new Queue<SDKUserMessage>();
-  const groups = new Groups(run.label);
+  const groups = new Groups(run.place, run.label);
   const conversation = start({
     prompt: run.prompt ?? nothing,
     options: run.options(groups.spawn),

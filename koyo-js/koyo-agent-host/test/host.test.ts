@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { CliChats } from "../src/cli/chats";
+import { Reports } from "../src/cli/reports";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
 import { Moves } from "../src/move/moves";
@@ -21,6 +22,7 @@ import { running } from "./support/chat";
 import { ignore } from "./support/handlers";
 import { nowhere } from "./support/harness";
 import { createdThread, LineClient, type Received } from "./support/line-client";
+import { PLACES } from "./support/places";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 import { settle, until as eventually } from "./support/wait";
@@ -65,6 +67,7 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
     attachments,
     koyo: KOYO,
     machine: folder(dir).machine,
+    places: PLACES,
     now: () => new Date().toISOString(),
   });
   const koyo = { program: KOYO, dataDir: folder(dir).data };
@@ -72,6 +75,7 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
   const server = serve(socket, handlers({
     threads,
     cli,
+    reports: new Reports({ folder: folder(dir).containers, places: PLACES, store }),
     providers,
     attachments,
     uploads: Uploads.open(folder(dir).uploads, attachments),

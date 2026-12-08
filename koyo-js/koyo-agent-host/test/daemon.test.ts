@@ -10,6 +10,7 @@ import { Store } from "../src/store/store";
 import { prompt } from "./support/actor";
 import { ignore } from "./support/handlers";
 import { createdThread, LineClient } from "./support/line-client";
+import { PLACES } from "./support/places";
 import { CREATE } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 
@@ -28,6 +29,7 @@ async function bare(root: string, service: boolean): ReturnType<typeof run> {
     followed: undefined,
     onHost: false,
     providers: [],
+    places: PLACES,
     ready: ignore,
   });
 }
@@ -48,6 +50,7 @@ async function started(provider = new FakeProvider()): Promise<{
     followed: undefined,
     onHost: false,
     providers: [provider],
+    places: PLACES,
     ready: () => {
       ready.resolve(undefined);
     },
@@ -113,6 +116,7 @@ test("sweeps what no message names before it serves, and nothing a client sends 
       followed: undefined,
       onHost: false,
       providers: [],
+      places: PLACES,
       ready: () => {
         ready.resolve(readdirSync(attachments));
       },

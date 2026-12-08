@@ -1,15 +1,14 @@
 import {
-  getSessionMessages,
-  type GetSessionMessagesOptions,
   type PermissionMode,
   query,
   resolveSettings,
   type RewindFilesResult,
   type SDKControlInitializeResponse,
-  type SessionMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
+import { configIn, type Place, type Places } from "../../place/place";
+import { hasTurns, messageIds } from "../../place/transcripts";
 import type { CliStatus, Launch as CliLaunch } from "../../protocol/cli";
 import type { Catalog, Command } from "../../protocol/methods";
 import { HostError } from "../../protocol/wire";
@@ -89,9 +88,11 @@ export interface ClaudeDeps {
   readonly harness: (env: Env) => Promise<Harness | undefined>;
   /** What Claude's own settings choose for `cwd`. */
   readonly settings: (cwd: string) => Promise<ClaudeSettings>;
-  /** Whether a conversation has turns on disk to resume. */
+  /** The place of each folder, where Claude runs for a chat there and keeps its conversations. */
+  readonly places: Places;
+  /** Whether a conversation has turns in its place to resume. */
   readonly resumable: (sessionId: string, cwd: string) => Promise<boolean>;
-  /** The ids of a conversation's messages on disk, in order; none when it can't be read. */
+  /** The ids of a conversation's messages in its place, in order; none when it can't be read. */
   readonly conversation: (sessionId: string, cwd: string) => Promise<readonly string[]>;
   /** How long a stopped turn has to end before its process is closed. */
   readonly stopMs: number;
@@ -117,12 +118,14 @@ const NO_RECORD_OF_FILES = "Claude has no record of the files from that message.
 const NOT_IN_CONVERSATION = "Claude's conversation doesn't have that message: it may have been "
   + "compacted away, or never reached it.";
 
-const DEFAULTS: Omit<ClaudeDeps, "given" | "onHost" | "harness"> = {
+/** What Claude needs that the host gives it. */
+type FromHost = Pick<ClaudeDeps, "given" | "onHost" | "harness" | "places">;
+
+/** What Claude needs that has a default the same for every host. */
+const DEFAULTS: Omit<ClaudeDeps, keyof FromHost | "resumable" | "conversation"> = {
   environment: async () => await loginEnvironment(),
   start: (params) => query(params),
   settings: settingsOf,
-  resumable: hasTurns,
-  conversation: messageIds,
   stopMs: 10_000,
 };
 
@@ -156,8 +159,14 @@ export class ClaudeProvider implements Provider, ChatView {
   /** The conversations found to have turns, which they keep: transcripts only grow. */
   readonly #resumable = new Set<string>();
 
-  constructor(deps: Partial<ClaudeDeps> & Pick<ClaudeDeps, "given" | "onHost" | "harness">) {
-    this.#deps = { ...DEFAULTS, ...deps };
+  constructor(deps: Partial<ClaudeDeps> & FromHost) {
+    const { places } = deps;
+    this.#deps = {
+      ...DEFAULTS,
+      resumable: async (sessionId, cwd) => await hasTurns(places.of(cwd), sessionId),
+      conversation: async (sessionId, cwd) => await messageIds(places.of(cwd), sessionId),
+      ...deps,
+    };
     this.#env = this.#deps.environment();
     this.conversations = claudeConversations();
   }
@@ -202,20 +211,21 @@ export class ClaudeProvider implements Provider, ChatView {
     if (found === undefined) {
       return refused(MISSING_CLI_CHAT[whose(this.#deps.onHost)]);
     }
-    const config = this.#config;
-    const files = claudeFiles(chat.files);
+    const place = this.#deps.places.of(chat.cwd);
+    const config = configIn(this.#config, place);
+    const files = claudeFiles(place.cliFiles(chat.files));
     const { conversation } = chat;
     const [resumes] = await Promise.all([
       conversation === null
         ? false
         : this.#deps.resumable(conversation, chat.cwd),
-      writeClaudeFiles(files, chat.koyo),
+      writeClaudeFiles(files, chat.koyo, place),
     ]);
     return {
       state: "ready",
       program: found.executable,
       args: claudeArgs(resumes ? conversation : null, config, files, chat.ask),
-      env: cliEnv(found.env, config, this.id),
+      env: cliEnv(place.environment(found.env), config, this.id),
     };
   }
 
@@ -252,7 +262,8 @@ export class ClaudeProvider implements Provider, ChatView {
       ? await this.#init(found, cwd, false)
       : await this.#probe(found, cwd);
     const listed = models(init.models);
-    const named = settings.envModel ?? found.env["ANTHROPIC_MODEL"] ?? settings.model;
+    const env = this.#deps.places.of(cwd).environment(found.env);
+    const named = settings.envModel ?? env["ANTHROPIC_MODEL"] ?? settings.model;
     return {
       models: listed,
       commands: this.#commands.get(cwd) ?? [],
@@ -262,8 +273,10 @@ export class ClaudeProvider implements Provider, ChatView {
   }
 
   open(spec: SessionSpec, sink: SessionSink): ProviderSession {
+    const place = this.#deps.places.of(spec.cwd);
     return new ClaudeSession(spec, sink, {
-      launch: async (opening) => await this.#launch(opening),
+      place,
+      launch: async (opening) => await this.#launch(opening, place),
       given: () => givenText(this.#deps.given()),
       start: this.#deps.start,
       commands: (cwd, list) => {
@@ -283,13 +296,15 @@ export class ClaudeProvider implements Provider, ChatView {
     if (found === undefined) {
       return undefined;
     }
+    const place = this.#deps.places.of(cwd);
     return await once(this.#deps.start, {
       label: "Claude's title run",
       ms: TITLE_MS,
       prompt: titlePrompt(prompt),
+      place,
       options: (spawn) => titleOptions({
         executable: found.executable,
-        env: found.env,
+        env: place.environment(found.env),
         cwd,
         spawn,
       }),
@@ -313,14 +328,15 @@ export class ClaudeProvider implements Provider, ChatView {
     return harness === undefined ? undefined : { ...harness, given };
   }
 
-  async #launch(spec: SessionSpec): Promise<Launch> {
+  /** How a session of `spec`'s, in `place`, starts its CLI now. */
+  async #launch(spec: SessionSpec, place: Place): Promise<Launch> {
     const [found, resumable] = await Promise.all([this.#found(), this.#hasTurns(spec)]);
     if (found === undefined) {
       throw new Error(MISSING_CLI[whose(this.#deps.onHost)]);
     }
     return {
       executable: found.executable,
-      env: found.env,
+      env: place.environment(found.env),
       resumable,
       given: givenText(found.given),
     };
@@ -367,11 +383,13 @@ export class ClaudeProvider implements Provider, ChatView {
     if (found === undefined) {
       throw new HostError("conflict", MISSING_CLI[whose(this.#deps.onHost)]);
     }
+    const place = this.#deps.places.of(cwd);
     return await once(this.#deps.start, {
       label: "Claude's run over a conversation's files",
       ms: FILES_MS,
+      place,
       options: (spawn) => filesOptions(
-        { executable: found.executable, env: found.env, cwd, spawn },
+        { executable: found.executable, env: place.environment(found.env), cwd, spawn },
         sessionId,
       ),
     }, async (conversation) => {
@@ -408,7 +426,12 @@ export class ClaudeProvider implements Provider, ChatView {
     if (running !== undefined) {
       return await running;
     }
-    const probing = probe(this.#deps.start, { executable: found.executable, env: found.env, cwd });
+    const place = this.#deps.places.of(cwd);
+    const probing = probe(this.#deps.start, place, {
+      executable: found.executable,
+      env: place.environment(found.env),
+      cwd,
+    });
     this.#probes.set(cwd, probing);
     this.#inits.set(key(found), probing);
     try {
@@ -465,27 +488,5 @@ async function settingsOf(cwd: string): Promise<ClaudeSettings> {
   } catch (error) {
     log.debug("Claude's settings couldn't be read", error);
     return {};
-  }
-}
-
-async function messageIds(sessionId: string, cwd: string): Promise<readonly string[]> {
-  return (await messages(sessionId, { dir: cwd })).map((message) => message.uuid);
-}
-
-/** Whether the conversation's transcript has a turn in it, which resuming needs. */
-async function hasTurns(sessionId: string, cwd: string): Promise<boolean> {
-  return (await messages(sessionId, { dir: cwd, limit: 1 })).length > 0;
-}
-
-/** What the conversation's transcript has, none if it can't be read. */
-async function messages(
-  sessionId: string,
-  options: GetSessionMessagesOptions,
-): Promise<SessionMessage[]> {
-  try {
-    return await getSessionMessages(sessionId, options);
-  } catch (error) {
-    log.debug(`Claude's conversation ${sessionId} couldn't be read`, error);
-    return [];
   }
 }

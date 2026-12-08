@@ -454,10 +454,12 @@ base.
   Everything the agent host does with a chat's files goes through it: starting the harness,
   reading and writing Claude's transcripts (resuming, rewinding, a move's hand-over and take-in),
   reading and checking the worktree's files before a rewind. A container's place does each
-  through Incus; its transcripts are the container's, under its `/home/koyo/.claude`. The agent
-  host reads a transcript's bytes itself, through the place, for every chat, and the SDK builds
-  the conversation from them (`getSessionMessages` with a session store that loads those bytes):
-  the SDK's own reading reads only this machine's disk.
+  through Incus; its transcripts are the container's, under its `/home/koyo/.claude`. Each place
+  reads a conversation its own way: this machine's through the SDK's own reading of its disk
+  (`getSessionMessages`), a container's by reading the transcript's bytes through Incus and
+  having the SDK build the conversation from them (a session store that loads those bytes), as
+  the SDK's own reading reads only this machine's disk. A CLI chat's files of Koyo's (its
+  reporter plugin, its instructions) are the container's own, under `/home/koyo`.
 - **A terminal** is a login shell of `koyo`'s in the container, in the checkout, or the program it
   was asked for. `claude` typed there runs Koyo's copy, as on a host today.
 - Claude Code refuses full access as root, so nothing of a worktree runs as root in its
@@ -516,8 +518,10 @@ The **Environment** panel:
 
 ### 6.5 Settings → Remote Access
 
-- **Add Host over SSH…** reads **Add Server over SSH…**, with "A Linux server for Koyo's cloud."
-- A server's row says what Cloud has: "Ready for Cloud", "Preparing for Cloud…", or why not.
+- **Add Host over SSH…** reads **Add Server over SSH…**, with "A Linux server for Koyo's cloud.",
+  and the section's title, "Hosts over SSH", reads "Servers over SSH".
+- A server's row says what Cloud has: "Ready for Cloud", "Preparing for Cloud…", or why not, with
+  **Try Again** when it isn't ready (but on a Mac), as the sheet has it.
 
 ### 6.6 Add Server over SSH
 

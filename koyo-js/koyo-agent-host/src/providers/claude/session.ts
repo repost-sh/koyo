@@ -10,6 +10,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
+import type { Place } from "../../place/place";
 import { Queue } from "../../queue";
 import {
   processFailure,
@@ -20,6 +21,7 @@ import {
   type TurnInput,
 } from "../provider";
 import type { Env } from "../shared/environment";
+import { carryAttachments } from "../shared/prompts";
 import { Groups } from "../shared/spawn";
 import { answerTool, type Asking } from "./approvals";
 import { apply, applying, type Opened, target } from "./changes";
@@ -60,6 +62,11 @@ export interface Launch {
 }
 
 export interface SessionDeps {
+  /**
+   * Where the session's folder is, which its CLI runs in and the files its messages name by path
+   * are put in.
+   */
+  readonly place: Place;
   readonly launch: (spec: SessionSpec) => Promise<Launch>;
   /**
    * The variables a process started now is given, as `Launch.given` tells them, read before each
@@ -151,6 +158,7 @@ export class ClaudeSession implements ProviderSession {
         return;
       }
       await this.#leavePlan(conversation);
+      await carryAttachments(this.#deps.place, turn, true);
       const message = await userMessage(turn);
       if (this.#turns.runs(promptId)) {
         this.#turns.sent(promptId);
@@ -168,6 +176,7 @@ export class ClaudeSession implements ProviderSession {
       return false;
     }
     this.#then(async () => {
+      await carryAttachments(this.#deps.place, turn, true);
       this.#prompts.push(await userMessage(turn, "next"));
     }, (error) => {
       log.warn("A message couldn't join the turn", error);
@@ -272,7 +281,7 @@ export class ClaudeSession implements ProviderSession {
     if (resume && !launch.resumable) {
       this.#sink.event({ type: "notice", level: "warning", text: FRESH });
     }
-    const groups = new Groups("Claude's session", (text) => {
+    const groups = new Groups(this.#deps.place, "Claude's session", (text) => {
       this.#heardStderr(text);
     });
     this.#groups = groups;

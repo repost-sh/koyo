@@ -1,0 +1,114 @@
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { Places } from "../../src/place/place";
+import type { Given } from "../../src/providers/shared/given";
+import { scratch } from "./scratch";
+
+/** What the server's `koyo` was asked to run: its arguments, and the environment it ran with. */
+export interface Run {
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+}
+
+/**
+ * A server whose containers' folders are this machine's own, in a scratch folder, and whose
+ * `koyo container exec` runs the program it's given there, plainly: in the folder `--cwd`
+ * names, with its own environment the program's, as the helper does in a container. What
+ * each exec was asked is kept, for a test to read. `stat` there is GNU's, as a container's is.
+ */
+export interface Server {
+  readonly places: Places;
+  /** The folder of the server's worktrees, a folder each container. */
+  readonly work: string;
+  /** The home folder of every container's user. */
+  readonly home: string;
+  /** Claude's folder in every container, in the home folder. */
+  readonly claudeHome: string;
+  /** Koyo's data folder on the server. */
+  readonly data: string;
+  /** What `koyo` was asked, in the order it ran. */
+  readonly runs: () => Run[];
+}
+
+/** The server's `koyo`, which keeps what it's asked in the folder `LOG` and runs it. */
+const KOYO = `#!/bin/sh
+log='LOG'
+stamp=$(/bin/date +%s)-$$
+printf '%s\\n' "$@" >"$log/$stamp.argv"
+/usr/bin/env >"$log/$stamp.env"
+[ "$1" = container ] && [ "$2" = exec ] || exit 2
+shift 2
+while :; do
+  case "$1" in
+    --terminal|--plain) shift ;;
+    --cwd) cwd=$2; shift 2 ;;
+    --) shift; break ;;
+    *) exit 2 ;;
+  esac
+done
+cd "$cwd" || exit 125
+PATH='BIN':/usr/bin:/bin exec "$@"
+`;
+
+/** GNU's `stat` as a container's base has it, for what Koyo asks of it. */
+const STAT = `#!/bin/sh
+if /usr/bin/stat --version >/dev/null 2>&1; then exec /usr/bin/stat "$@"; fi
+[ $# = 5 ] && [ "$1" = -L ] && [ "$2" = -c ] && [ "$3" = %.3Y ] && [ "$4" = -- ] || exit 2
+exec /usr/bin/stat -L -f %Fm -- "$5"
+`;
+
+/** A server whose processes are given `given`. */
+export function server(given: () => Given): Server {
+  const root = scratch();
+  const made = (name: string): string => {
+    const dir = join(root, name);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+  const [log, bin, work, home, data] = [made("log"), made("bin"), made("work"), made("home"),
+    made("data")];
+  const claudeHome = join(home, ".claude");
+  const koyo = join(root, "koyo");
+  script(koyo, KOYO.replace("LOG", log).replace("BIN", bin));
+  script(join(bin, "stat"), STAT);
+  return {
+    places: new Places({ koyo, work, home, data, given }),
+    work,
+    home,
+    claudeHome,
+    data,
+    runs: () => runsIn(log),
+  };
+}
+
+/** The folder `repo` of container `name`, made. */
+export function checkout(on: Server, name: string, repo = "repo"): string {
+  const folder = join(on.work, name, repo);
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+function script(path: string, text: string): void {
+  writeFileSync(path, text);
+  chmodSync(path, 0o755);
+}
+
+/** The runs kept in `log`, in the order they ran. */
+function runsIn(log: string): Run[] {
+  const argvs = readdirSync(log).filter((name) => name.endsWith(".argv"));
+  const ordered = argvs.toSorted((a, b) => {
+    return statSync(join(log, a)).mtimeMs - statSync(join(log, b)).mtimeMs;
+  });
+  return ordered.map((name) => {
+    const stem = name.slice(0, -".argv".length);
+    const argv = readFileSync(join(log, name), "utf8").split("\n").slice(0, -1);
+    const env = Object.fromEntries(readFileSync(join(log, `${stem}.env`), "utf8")
+      .split("\n")
+      .flatMap((line) => {
+        const at = line.indexOf("=");
+        return at < 0 ? [] : [[line.slice(0, at), line.slice(at + 1)]];
+      }));
+    return { argv, env };
+  });
+}

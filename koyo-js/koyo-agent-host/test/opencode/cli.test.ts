@@ -19,6 +19,7 @@ import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
 import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
 import { harnessAt, nowhere } from "../support/harness";
+import { PLACES } from "../support/places";
 import { ENV } from "../support/provider";
 import { CREATE } from "../support/records";
 import { removeScratch, scratch } from "../support/scratch";
@@ -260,6 +261,7 @@ describe("a provider whose chats run in its own CLI only", () => {
       attachments: scratch(),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      places: PLACES,
       now: () => new Date().toISOString(),
     });
   }

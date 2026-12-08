@@ -59,8 +59,11 @@ export function asks(plan: boolean, mode: Mode | null): boolean {
   return plan || mode !== "full_access";
 }
 
-/** Where a query runs, and the program that runs it. */
-export interface Place {
+/**
+ * How a query's CLI is started: the program, the environment and the folder it runs in, and
+ * what spawns it in the chat's place.
+ */
+export interface Invocation {
   readonly executable: string;
   readonly env: Env;
   readonly cwd: string;
@@ -75,15 +78,15 @@ const ALONE = {
 } satisfies Options;
 
 /** Where every query runs, and how its CLI is started. */
-function placed(place: Place): Pick<
+function invoked(invocation: Invocation): Pick<
   Options,
   "pathToClaudeCodeExecutable" | "cwd" | "env" | "spawnClaudeCodeProcess"
 > {
   return {
-    pathToClaudeCodeExecutable: place.executable,
-    cwd: place.cwd,
-    env: place.env,
-    spawnClaudeCodeProcess: place.spawn,
+    pathToClaudeCodeExecutable: invocation.executable,
+    cwd: invocation.cwd,
+    env: invocation.env,
+    spawnClaudeCodeProcess: invocation.spawn,
   };
 }
 
@@ -188,7 +191,11 @@ const PLUGINS: Env = { CLAUDE_CODE_SYNC_PLUGIN_INSTALL: "1" };
  * on for someone who has it off), and a permission mode only when the chat or Koyo names one,
  * so Claude's own settings choose otherwise (C12), and the enabled plugins installed first.
  */
-export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening): Options {
+export function sessionOptions(
+  spec: SessionSpec,
+  invocation: Invocation,
+  opening: Opening,
+): Options {
   const mode = spec.permission;
   const permissionMode = requested(spec.plan, mode);
   const koyo = spec.koyoTools;
@@ -199,8 +206,8 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
     ...(progress === null ? [] : [planTools(progress)]),
   ];
   return {
-    ...placed(place),
-    env: { ...place.env, ...PLUGINS },
+    ...invoked(invocation),
+    env: { ...invocation.env, ...PLUGINS },
     ...sessionArg(spec, opening.resume),
     systemPrompt: spec.instructions
       ? { type: "preset", preset: "claude_code", append }
@@ -225,26 +232,26 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
  * The options of a session opened only to ask about a conversation's files: no hooks, no MCP
  * servers and nothing said, so the CLI makes no API call and the transcript doesn't grow.
  */
-export function filesOptions(place: Place, sessionId: string): Options {
-  return { ...placed(place), ...ALONE, resume: sessionId, enableFileCheckpointing: true };
+export function filesOptions(invocation: Invocation, sessionId: string): Options {
+  return { ...invoked(invocation), ...ALONE, resume: sessionId, enableFileCheckpointing: true };
 }
 
 /**
  * The initialization-only probe's options: no transcript, no hooks, no MCP servers, so the
  * CLI only starts, answers its initialize request and is closed, with no API call.
  */
-export function probeOptions(place: Place): Options {
+export function probeOptions(invocation: Invocation): Options {
   return {
-    ...placed(place),
+    ...invoked(invocation),
     ...ALONE,
     persistSession: false,
   };
 }
 
 /** The title query's options: the smallest model, one turn, no tools, settings or transcript. */
-export function titleOptions(place: Place): Options {
+export function titleOptions(invocation: Invocation): Options {
   return {
-    ...placed(place),
+    ...invoked(invocation),
     model: "haiku",
     tools: [],
     settingSources: [],

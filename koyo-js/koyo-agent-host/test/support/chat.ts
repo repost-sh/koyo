@@ -1,3 +1,4 @@
+import type { Places } from "../../src/place/place";
 import type { RunId } from "../../src/protocol/ids";
 import type { Thread } from "../../src/protocol/model";
 import { FakeProvider } from "../../src/providers/fake";
@@ -5,6 +6,7 @@ import type { Capabilities } from "../../src/providers/provider";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
 import { prompt } from "./actor";
+import { PLACES } from "./places";
 import { CREATE } from "./records";
 import { scratch } from "./scratch";
 import { settle } from "./wait";
@@ -18,8 +20,15 @@ export interface Chat {
 
 const opened: Store[] = [];
 
-/** A chat in `cwd`, whose store `closeChats`, which a test file runs after each test, closes. */
-export function chat(cwd = "/work", capabilities: Partial<Capabilities> = {}): Chat {
+/**
+ * A chat in `cwd`, of the place `places` say, whose store `closeChats`, which a test file runs
+ * after each test, closes.
+ */
+export function chat(
+  cwd = "/work",
+  capabilities: Partial<Capabilities> = {},
+  places: Places = PLACES,
+): Chat {
   const store = Store.open(":memory:");
   opened.push(store);
   const provider = new FakeProvider({ capabilities });
@@ -29,6 +38,7 @@ export function chat(cwd = "/work", capabilities: Partial<Capabilities> = {}): C
     attachments: scratch(),
     koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
     machine: "/not/here/machine.json",
+    places,
     now: () => new Date().toISOString(),
   });
   return { store, provider, threads, thread: threads.create({ ...CREATE, cwd }) };

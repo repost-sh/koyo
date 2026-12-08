@@ -6,6 +6,7 @@ import type { ItemBody } from "../src/providers/provider";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { closeHarnesses, type Harness, harness, prompt } from "./support/actor";
+import { PLACES } from "./support/places";
 import { removeScratch, scratch } from "./support/scratch";
 
 /** How long a session waits for its next turn before it's closed (4.1). */
@@ -152,6 +153,7 @@ describe("the host's sessions", () => {
       attachments: scratch(),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      places: PLACES,
       now: () => new Date().toISOString(),
     });
   }

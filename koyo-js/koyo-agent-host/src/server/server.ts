@@ -23,12 +23,33 @@ export interface Server {
 
 /** Listens at `path`, for this user only, answering with `handlers`. */
 export function serve(path: string, handlers: Handlers<Client>): Server {
+  return listen(path, handlers, null);
+}
+
+/**
+ * Listens at `path`, for this user only, for the CLI chats of container `container`, which the
+ * container's proxy device of Incus's reaches (docs/cloud.md 5): `handlers` answer its clients'
+ * hellos and the reports of its chats alone (`Client.refusal`, `Reports.check`).
+ */
+export function serveContainer(
+  path: string,
+  handlers: Handlers<Client>,
+  container: string,
+): Server {
+  return listen(path, handlers, container);
+}
+
+/**
+ * Listens at `path`, for this user only, answering with `handlers`, for clients of `container`'s
+ * socket, or of the host's own for `null`.
+ */
+function listen(path: string, handlers: Handlers<Client>, container: string | null): Server {
   const clients = new Set<Client>();
   const listener = Bun.listen<Client>({
     unix: socketAddress(path),
     socket: {
       open(socket) {
-        socket.data = new Client(socket);
+        socket.data = new Client(socket, container);
         clients.add(socket.data);
       },
       data(socket, chunk) {

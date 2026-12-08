@@ -3,8 +3,9 @@ import { parseArgs } from "node:util";
 import { run } from "./daemon/daemon";
 import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
+import { claudeHome } from "./place/here";
+import { CONTAINER_HOME, Places, WORK } from "./place/place";
 import { AntigravityProvider } from "./providers/antigravity/provider";
-import { claudeHome } from "./providers/claude/conversations";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
 import { GeminiCliProvider } from "./providers/gemini/provider";
@@ -78,6 +79,13 @@ const harnesses = koyoHarnesses(given.koyo, dir.data, {
   host,
   given: givenNow,
 });
+const places = new Places({
+  koyo: given.koyo,
+  work: WORK,
+  home: CONTAINER_HOME,
+  data: dir.data,
+  given: givenNow,
+});
 const providers: Provider[] = fake
   ? [new FakeProvider({ onStart: answer })]
   : [
@@ -86,16 +94,19 @@ const providers: Provider[] = fake
         given: givenNow,
         onHost,
         harness: async (env) => await harnesses.find("claude", env),
+        places,
       }),
       new AntigravityProvider({
         environment,
         onHost,
         harness: async (env) => await harnesses.find("antigravity", env),
+        places,
       }),
       new GeminiCliProvider({
         environment,
         onHost,
         harness: async (env) => await harnesses.find("gemini", env),
+        places,
       }),
       new OpencodeProvider({
         environment,
@@ -111,6 +122,7 @@ await run({
   followed,
   onHost,
   providers,
+  places,
   ready: () => {
     process.stdout.write("ready\n");
   },

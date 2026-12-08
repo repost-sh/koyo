@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { Place } from "../../place/place";
 import type { Command } from "../../protocol/methods";
 import {
   type AcpLaunch,
@@ -39,14 +40,22 @@ export type AcpProbeOutcome =
     readonly init: InitializeResult;
   };
 
+/** How a probe runs, and what it tells. */
+export interface ProbeOptions {
+  readonly label: string;
+  /** The place of the folder it runs in. */
+  readonly place: Place;
+  readonly onMeta?: ((meta: Meta) => void) | undefined;
+}
+
 /** Runs a zero-inference ACP probe to discover version, auth state, models and commands. */
 export async function probeAcp(
   launch: AcpLaunch,
   cwd: string,
-  options: { readonly label: string; readonly onMeta?: ((meta: Meta) => void) | undefined },
+  options: ProbeOptions,
 ): Promise<AcpProbeOutcome> {
   let commands: Command[] = [];
-  const rpc = new AcpRpc(openTransport(launch, cwd, options.label), {
+  const rpc = new AcpRpc(openTransport(launch, options.place, cwd, options.label), {
     onNotification: (method, params) => {
       if (method !== "session/update") {
         return;

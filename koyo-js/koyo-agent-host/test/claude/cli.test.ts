@@ -16,6 +16,7 @@ import {
 } from "../../src/providers/shared/prompts";
 import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
 import { harnessAt, nowhere } from "../support/harness";
+import { PLACES } from "../support/places";
 import { ENV } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
 
@@ -33,6 +34,7 @@ function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvide
     given: () => NOTHING,
     onHost: false,
     harness: harnessAt(CLAUDE, "2.1.333"),
+    places: PLACES,
     resumable: async () => await Promise.resolve(false),
     ...deps,
   });

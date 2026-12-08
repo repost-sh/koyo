@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { log } from "../../log";
+import type { Place } from "../../place/place";
 import type { Mode } from "../../protocol/model";
 import { HOST_VERSION } from "../../protocol/wire";
 import type { SessionChange } from "../provider";
@@ -33,10 +34,19 @@ export interface AcpLaunch {
   readonly transport?: (() => AcpTransport) | undefined;
 }
 
-/** Opens `launch`'s injected test transport or spawns the ACP subprocess transport. */
-export function openTransport(launch: AcpLaunch, cwd: string, label: string): AcpTransport {
+/**
+ * Opens `launch`'s injected test transport or spawns the ACP subprocess transport, in `cwd` of
+ * `place`, the folder's place.
+ */
+export function openTransport(
+  launch: AcpLaunch,
+  place: Place,
+  cwd: string,
+  label: string,
+): AcpTransport {
+  const { command, args, env } = launch;
   return launch.transport === undefined
-    ? spawnTransport({ command: launch.command, args: launch.args, cwd, env: launch.env }, label)
+    ? spawnTransport(place.process({ command, args, cwd, env }), label)
     : launch.transport();
 }
 

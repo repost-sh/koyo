@@ -12,6 +12,7 @@ import {
   Uploads,
 } from "../src/threads/attachments";
 import { Threads } from "../src/threads/threads";
+import { PLACES } from "./support/places";
 import { run, thread } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 
@@ -56,6 +57,7 @@ describe("sweeping the attachments", () => {
       attachments: folder,
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      places: PLACES,
       now,
     }).recover();
 

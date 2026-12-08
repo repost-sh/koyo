@@ -1,14 +1,12 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { z } from "zod";
 
+import { claudeHome, realPathHere } from "../../place/here";
+import { projectName } from "../../place/transcripts";
 import type { Conversations } from "../provider";
-import { followed, linesOf, parsedJson } from "../shared/files";
-
-/** The longest name Claude gives a folder of conversations before it shortens it. */
-const LONGEST = 200;
+import { linesOf, parsedJson } from "../shared/files";
 
 /** What an entry of a transcript says of the folder it was written in. */
 const Placed = z.object({ cwd: z.string().min(1) });
@@ -22,7 +20,9 @@ const Placed = z.object({ cwd: z.string().min(1) });
  * files to before a move isn't offered (docs/hosts.md 5.1).
  */
 export function claudeConversations(): Conversations {
-  const folderOf = (cwd: string): string => join(claudeHome(), "projects", projectName(cwd));
+  const folderOf = (cwd: string): string => {
+    return join(claudeHome(), "projects", projectName(realPathHere(cwd)));
+  };
   return {
     folder: folderOf,
     files: (id, cwd) => {
@@ -43,16 +43,6 @@ export function claudeConversations(): Conversations {
       rmSync(join(folder, id), { recursive: true, force: true });
     },
   };
-}
-
-/**
- * Claude's configuration folder, where it keeps its conversations and its settings: this
- * process's `CLAUDE_CONFIG_DIR`, which the Agent SDK in it reads Claude's files by, else `.claude`
- * in the home folder. The host sets it once as it starts, to what the gateway gives a process
- * then (on a host, Koyo's copy's: docs/hosts.md 5.2), and starts again when that changes.
- */
-export function claudeHome(): string {
-  return (process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude")).normalize("NFC");
 }
 
 /**
@@ -81,37 +71,6 @@ function firstCwd(path: string): string | null {
     }
   }
   return null;
-}
-
-/**
- * The name of the folder Claude keeps the conversations of `cwd` in, as the Agent SDK names it:
- * the folder's real path with every character but a letter or a digit made `-`, and past 200
- * characters, the first 200 and a hash of the path.
- */
-function projectName(cwd: string): string {
-  const path = realPath(cwd);
-  const name = path.replaceAll(/[^a-zA-Z0-9]/gu, "-");
-  return name.length <= LONGEST
-    ? name
-    : `${name.slice(0, LONGEST)}-${Math.abs(pathHash(path)).toString(36)}`;
-}
-
-/** `cwd` as the SDK names a folder after it: its real path, composed on a Mac. */
-function realPath(cwd: string): string {
-  const real = followed(resolve(cwd));
-  return process.platform === "darwin" ? real.normalize("NFC") : real;
-}
-
-/**
- * The SDK's hash of a path it shortens: over its UTF-16 code units, 31 times the hash so far and
- * the unit, wrapped to 32 bits as JavaScript's integer arithmetic wraps it.
- */
-function pathHash(path: string): number {
-  let hash = 0;
-  for (let index = 0; index < path.length; index += 1) {
-    hash = Math.imul(Math.imul(hash, 31) + path.charCodeAt(index), 1);
-  }
-  return hash;
 }
 
 /** The files under `folder`/`name`, by their paths from `folder`, in order; none without it. */

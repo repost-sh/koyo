@@ -2,6 +2,7 @@ import { type ChildProcessByStdio, spawn } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 
 import { log } from "../../log";
+import type { Place } from "../../place/place";
 
 /** How long a group has to end on SIGTERM before it's killed. */
 const KILL_MS = 5_000;
@@ -178,22 +179,24 @@ export class Group {
 }
 
 /**
- * The groups one session started, each a CLI process, ended together. What they write on
- * stderr is logged at debug as `label`'s, and handed to `heard` too.
+ * The groups one session started in its chat's place, each a CLI process, ended together. What
+ * they write on stderr is logged at debug as `label`'s, and handed to `heard` too.
  */
 export class Groups {
+  readonly #place: Place;
   readonly #label: string;
   readonly #heard: ((text: string) => void) | undefined;
   readonly #groups: Group[] = [];
 
-  constructor(label: string, heard?: (text: string) => void) {
+  constructor(place: Place, label: string, heard?: (text: string) => void) {
+    this.#place = place;
     this.#label = label;
     this.#heard = heard;
   }
 
-  /** Starts a process in its own group and returns its handle. */
+  /** Starts a process in the place, in its own group, and returns its handle. */
   readonly spawn = (options: ProcessOptions): ManagedProcess => {
-    const group = Group.start(options, (text) => {
+    const group = Group.start(this.#place.process(options), (text) => {
       log.debug(`${this.#label} printed: ${text.trim()}`);
       this.#heard?.(text);
     }, this.#label);

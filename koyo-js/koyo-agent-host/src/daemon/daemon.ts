@@ -1,9 +1,11 @@
 import { mkdirSync, rmSync } from "node:fs";
 
 import { CliChats } from "../cli/chats";
+import { Reports } from "../cli/reports";
 import { handlers } from "../host";
 import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
+import type { Places } from "../place/place";
 import { HOST_VERSION } from "../protocol/wire";
 import type { Provider } from "../providers/provider";
 import { stampOf } from "../providers/shared/files";
@@ -49,6 +51,8 @@ export interface Options {
    */
   readonly onHost: boolean;
   readonly providers: readonly Provider[];
+  /** The place of each folder, where a chat there runs and its files are. */
+  readonly places: Places;
   /** Says the host listens: the `ready` line on stdout its starter waits for. */
   readonly ready: () => void;
 }
@@ -76,6 +80,7 @@ export async function run(options: Options): Promise<Served> {
     attachments: dir.attachments,
     koyo: options.koyo,
     machine: dir.machine,
+    places: options.places,
     now: () => new Date().toISOString(),
   });
   threads.recover();
@@ -99,9 +104,11 @@ export async function run(options: Options): Promise<Served> {
     log.info(`Stopping: ${why}.`);
     stopped.resolve(undefined);
   };
-  const server = serve(dir.socket, handlers({
+  const reports = new Reports({ folder: dir.containers, places: options.places, store });
+  const answers = handlers({
     threads,
     cli,
+    reports,
     providers: options.providers,
     attachments: dir.attachments,
     uploads,
@@ -110,7 +117,9 @@ export async function run(options: Options): Promise<Served> {
       stop("a client asked");
     },
     onHost: options.onHost,
-  }));
+  });
+  const server = serve(dir.socket, answers);
+  reports.recover(answers);
   const onSignal = (signal: NodeJS.Signals): void => {
     stop(signal);
   };
@@ -135,6 +144,7 @@ export async function run(options: Options): Promise<Served> {
   process.off("SIGTERM", onSignal);
   process.off("SIGINT", onSignal);
   server.stop();
+  reports.stop();
   await threads.shutdown();
   store.close();
   rmSync(dir.socket, { force: true });

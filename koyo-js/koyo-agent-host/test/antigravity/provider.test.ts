@@ -17,6 +17,7 @@ import {
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import { acpSpec, MockAcpPeer, type RpcPacket } from "../acp/support";
 import { harnessAt, nowhere } from "../support/harness";
+import { PLACES } from "../support/places";
 import { ENV, Sink, turnOf } from "../support/provider";
 
 const SAMPLE_OPTIONS = [
@@ -169,6 +170,7 @@ function makeProvider(
     environment: async () => await Promise.resolve(ENV),
     onHost: false,
     harness: harnessAt("/usr/local/bin/agy", "1.5.19"),
+    places: PLACES,
     prepareProfile: async () => {
       await Promise.resolve();
     },

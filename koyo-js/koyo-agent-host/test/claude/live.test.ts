@@ -6,6 +6,7 @@ import { PROGRESS_TOOL } from "../../src/progress/prompt";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
 import type { Env } from "../../src/providers/shared/environment";
 import { NOTHING } from "../../src/providers/shared/given";
+import { PLACES } from "../support/places";
 import { removeScratch, scratch } from "../support/scratch";
 import { Sink, spec, turnOf } from "./support";
 
@@ -18,6 +19,7 @@ const TURN_MS = 120_000;
 const LOGIN = {
   given: () => NOTHING,
   onHost: false,
+  places: PLACES,
   harness: async (env: Env) => {
     const executable = Bun.which("claude");
     return await Promise.resolve(

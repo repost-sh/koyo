@@ -20,6 +20,8 @@ export interface Folder {
   readonly machine: string;
   /** The files a provider's own CLI is started with as a chat, one folder each. */
   readonly cli: string;
+  /** The sockets each container's CLI chats report on, one a container (`Reports`). */
+  readonly containers: string;
   /**
    * What every process started now is given of the pool's account in use, which the gateway's
    * process keeps in Koyo's data folder (docs/hosts.md 5.2; `readGiven`); no file while it
@@ -48,6 +50,7 @@ export function folder(root: string): Folder {
     uploads: join(root, "uploads"),
     machine: join(root, "machine.json"),
     cli: join(root, "cli"),
+    containers: join(root, "containers"),
     given: join(dirname(root), "gateway", "start-environment.json"),
     asHost: join(dirname(root), "gateway", "as-host.json"),
   };

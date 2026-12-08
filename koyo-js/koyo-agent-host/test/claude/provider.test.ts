@@ -25,6 +25,7 @@ import type { Env } from "../../src/providers/shared/environment";
 import { type Given, NOTHING } from "../../src/providers/shared/given";
 import { failed, success } from "../fixtures/claude/frames";
 import { harnessGiven, nowhere } from "../support/harness";
+import { PLACES } from "../support/places";
 import { turnOf } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
 import { settle, until } from "../support/wait";
@@ -49,6 +50,7 @@ function provider(deps: Partial<ClaudeDeps> = {}): {
       return query;
     },
     harness: harnessGiven("/opt/homebrew/bin/claude", "2.1.317", given),
+    places: PLACES,
     settings: async () => await Promise.resolve({ mode: "acceptEdits" }),
     resumable: async () => await Promise.resolve(false),
     conversation: async () => await Promise.resolve([]),

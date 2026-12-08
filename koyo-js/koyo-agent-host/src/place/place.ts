@@ -1,0 +1,113 @@
+import { isAbsolute, relative, resolve, sep } from "node:path";
+
+import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
+
+import type { Config } from "../providers/provider";
+import type { Env } from "../providers/shared/environment";
+import type { Given } from "../providers/shared/given";
+import type { ProcessOptions } from "../providers/shared/spawn";
+import { container } from "./container";
+import { here } from "./here";
+
+/**
+ * The folder of a server's worktrees, each in the container named as its folder here: a folder
+ * under `<WORK>/<name>` is in container `<name>` (docs/cloud.md C11, 3.2).
+ */
+export const WORK = "/var/lib/koyo/work";
+
+/**
+ * The home folder of a container's user, `koyo`, which holds what the container keeps of its
+ * own: Claude's configuration folder, `.claude` (docs/cloud.md 3.3), and the files its chats'
+ * CLIs are started with.
+ */
+export const CONTAINER_HOME = "/home/koyo";
+
+/**
+ * Where a chat's provider runs it, for a folder of the chat's: this machine, or the container the
+ * folder is in (docs/cloud.md 5). Everything the host does with the chat's processes and files
+ * goes through it.
+ */
+export interface Place {
+  /**
+   * What starts `o` in the place's folder: `o` itself on this machine; in a container,
+   * `koyo container exec` of it there, its environment the helper's own, never its arguments.
+   */
+  readonly process: (o: ProcessOptions) => ProcessOptions;
+  /** Puts `text` in the file at `path` in the place, in the folders it's in, made if need be. */
+  readonly write: (path: string, text: string) => Promise<void>;
+  /**
+   * Puts this machine's file at `path` at the same path in the place, for a program there to
+   * read: nothing to do on this machine.
+   */
+  readonly carry: (path: string) => Promise<void>;
+  /**
+   * Each of `files`, by its path from the place's folder, in order, with when it was last
+   * written, in milliseconds since the epoch; 0 for one that isn't there.
+   */
+  readonly written: (files: readonly string[]) => Promise<readonly Written[]>;
+  /**
+   * The messages of Claude's conversation `sessionId` of the place's folder, at most `limit`
+   * of them, as the Agent SDK reads them: on this machine from its own disk, as it finds them;
+   * in a container from the transcript's bytes, read through the place (docs/cloud.md 5).
+   */
+  readonly conversation: (sessionId: string, limit?: number) => Promise<SessionMessage[]>;
+  /**
+   * The folder in the place for the files a chat's CLI is started with, of those this machine
+   * keeps in the folder `files`: that folder on this machine; in a container, one of the
+   * container's own, in its user's home folder.
+   */
+  readonly cliFiles: (files: string) => string;
+  /**
+   * The environment a harness's process starts with in the place, of `here`, the one it starts
+   * with on this machine: that one here; in a container, Koyo's additions alone (docs/cloud.md
+   * 3.3).
+   */
+  readonly environment: (here: Env) => Env;
+  /**
+   * Whether a chat in the place has Koyo's tools: they drive Koyo's window and the person's
+   * other machines, which an agent in a container shouldn't reach (docs/cloud.md 3.3).
+   */
+  readonly koyoTools: boolean;
+}
+
+/** A file, and when it was last written. */
+export type Written = readonly [file: string, at: number];
+
+export interface PlacesOptions {
+  /** Koyo's own program on this machine, whose `koyo container exec` runs in a container. */
+  readonly koyo: string;
+  /** The folder of the server's worktrees (`WORK`). */
+  readonly work: string;
+  /** The home folder of a container's user (`CONTAINER_HOME`). */
+  readonly home: string;
+  /** Koyo's data folder, which the helper runs in on this machine. */
+  readonly data: string;
+  /** What a process started now is given of the account in use (`readGiven`). */
+  readonly given: () => Given;
+}
+
+/** The place of each folder: the container it's in, under the work folder, else this machine. */
+export class Places {
+  readonly #options: PlacesOptions;
+
+  constructor(options: PlacesOptions) {
+    this.#options = options;
+  }
+
+  /** Where `cwd` is. */
+  of(cwd: string): Place {
+    return this.containerOf(cwd) === null ? here(cwd) : container(this.#options, cwd);
+  }
+
+  /** The name of the container `cwd` is in; `null` for a folder of this machine's. */
+  containerOf(cwd: string): string | null {
+    const from = relative(this.#options.work, resolve(cwd));
+    const [name = ""] = from.split(sep);
+    return name === "" || name === ".." || isAbsolute(from) ? null : name;
+  }
+}
+
+/** What Koyo's settings come to for a chat in `place`: without Koyo's tools where it has none. */
+export function configIn(config: Config, place: Place): Config {
+  return place.koyoTools ? config : { ...config, koyoTools: null };
+}

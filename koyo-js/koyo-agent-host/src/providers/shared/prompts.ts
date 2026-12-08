@@ -1,3 +1,4 @@
+import type { Place } from "../../place/place";
 import type { Mode } from "../../protocol/model";
 import type { Config, TurnInput } from "../provider";
 
@@ -147,7 +148,7 @@ export async function preparePrompt(
   const pictures: { readonly path: string; readonly mime: ImageMime }[] = [];
   const otherFiles: string[] = [];
   for (const attachment of turn.attachments) {
-    const mime = supportsImages ? imageMime(attachment.mime) : undefined;
+    const mime = inlineMime(attachment.mime, supportsImages);
     if (mime === undefined) {
       otherFiles.push(`\n[Attached file: ${attachment.path}]`);
     } else {
@@ -159,4 +160,26 @@ export async function preparePrompt(
     return { mime, data };
   }));
   return { images, text: `${turn.text}${otherFiles.join("")}`.trim() };
+}
+
+/**
+ * Puts the files `turn` names by path, every attachment `preparePrompt` doesn't hold inline, at
+ * the same paths in `place`, where the agent that's told them reads them.
+ */
+export async function carryAttachments(
+  place: Place,
+  turn: TurnInput,
+  supportsImages: boolean,
+): Promise<void> {
+  const named = turn.attachments.filter((attachment) => {
+    return inlineMime(attachment.mime, supportsImages) === undefined;
+  });
+  await Promise.all(named.map(async ({ path }) => {
+    await place.carry(path);
+  }));
+}
+
+/** The type an attachment of type `mime` goes inline as; none for one named by its path. */
+function inlineMime(mime: string, supportsImages: boolean): ImageMime | undefined {
+  return supportsImages ? imageMime(mime) : undefined;
 }

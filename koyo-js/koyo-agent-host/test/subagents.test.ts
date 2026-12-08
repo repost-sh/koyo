@@ -6,6 +6,7 @@ import type { ItemBody, ItemEvent, SubagentEvent } from "../src/providers/provid
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { closeHarnesses, type Harness, harness, prompt } from "./support/actor";
+import { PLACES } from "./support/places";
 import { removeScratch, scratch } from "./support/scratch";
 import { CALL, ended, started } from "./support/subagents";
 import { settle } from "./support/wait";
@@ -378,6 +379,7 @@ describe("the host's threads", () => {
       attachments: scratch(),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      places: PLACES,
       now: NOW,
     });
   }

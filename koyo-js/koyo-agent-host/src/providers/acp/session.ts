@@ -1,4 +1,5 @@
 import { errorMessage, log } from "../../log";
+import type { Place } from "../../place/place";
 import type { Catalog, Command } from "../../protocol/methods";
 import type { AccountLimits, ProviderId } from "../../protocol/model";
 import {
@@ -9,7 +10,7 @@ import {
   type SessionSpec,
   type TurnInput,
 } from "../provider";
-import { preparePrompt } from "../shared/prompts";
+import { carryAttachments, preparePrompt } from "../shared/prompts";
 import {
   type AcpLaunch,
   applyAcpChange,
@@ -47,6 +48,11 @@ export interface AcpSessionDeps {
   readonly providerName: string;
   readonly suspendedUrl: string | null;
   readonly stopMs: number;
+  /**
+   * Where the session's folder is, which its CLI runs in and the files its messages name by path
+   * are put in.
+   */
+  readonly place: Place;
   readonly launch: (spec: SessionSpec) => Promise<AcpLaunch>;
   readonly supportsSteering?: ((init: InitializeResult) => boolean) | undefined;
   readonly sessionMeta?: ((init: InitializeResult, spec: SessionSpec) => Meta | undefined)
@@ -199,6 +205,7 @@ export class AcpSession implements ProviderSession {
   }
 
   async #blocks(input: TurnInput): Promise<ContentBlock[]> {
+    await carryAttachments(this.#deps.place, input, this.#supportsImages);
     return promptBlocks(await preparePrompt(input, this.#supportsImages));
   }
 
@@ -236,7 +243,12 @@ export class AcpSession implements ProviderSession {
     }
     const launch = await this.#deps.launch(this.#spec);
     stopped.throwIfAborted();
-    const transport = openTransport(launch, this.#spec.cwd, this.#deps.providerName);
+    const transport = openTransport(
+      launch,
+      this.#deps.place,
+      this.#spec.cwd,
+      this.#deps.providerName,
+    );
     const rpc = new AcpRpc(transport, {
       onNotification: (method, params) => {
         this.#onNotification(method, params);

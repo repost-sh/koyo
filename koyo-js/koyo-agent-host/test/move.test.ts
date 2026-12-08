@@ -17,6 +17,7 @@ import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
+import { PLACES } from "./support/places";
 import { APPROVAL, CREATE, thread as record } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 import { settle } from "./support/wait";
@@ -70,13 +71,10 @@ function over(store: Store, attachments: string): Side {
   const dir = join(attachments, "..");
   const provider = new FakeProvider();
   const providers = [provider];
+  const machine = join(dir, "machine.json");
+  const now = (): string => new Date().toISOString();
   const threads = new Threads({
-    store,
-    providers,
-    attachments,
-    koyo: KOYO,
-    machine: join(dir, "machine.json"),
-    now: () => new Date().toISOString(),
+    store, providers, attachments, koyo: KOYO, machine, now, places: PLACES,
   });
   const koyo = { program: KOYO, dataDir: dir };
   const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo });
