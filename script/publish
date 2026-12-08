@@ -26,10 +26,12 @@
 # github: a GitHub release on the version's tag, the image and the feed its files and its
 # changelog its notes (script/changelog). A Koyo whose feed is
 # https://github.com/<repository>/releases/latest/download/feed.json reads the newest
-# release's feed there and finds the image beside it. The release is made as a draft, which
-# nobody is shown, given both files, and only then published. The tag, v<version>, has to be
-# on GitHub already: this never tags a commit. A draft a run that failed left for the tag is
-# removed and made again.
+# release's feed there, and the image in that version's own release,
+# https://github.com/<repository>/releases/download/v<version>/Koyo-<version>.dmg, which stays
+# there once a newer release is the newest (koyo-rs/koyo/src/updates/feed.rs). The release is
+# made as a draft, which nobody is shown, given both files, and only then published. The tag,
+# v<version>, has to be on GitHub already: this never tags a commit. A draft a run that failed
+# left for the tag is removed and made again.
 #
 #   GITHUB_REPOSITORY        the repository, as repost-sh/koyo
 #   GITHUB_TOKEN             a token that may write its releases

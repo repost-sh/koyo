@@ -1,6 +1,6 @@
 //! What the release pipeline publishes, as the app reads it (`docs/updates.md` 2): where a
-//! bundle's feed is, the feed's three fields, and the image beside it. The whole published
-//! layout is known here and nowhere else in the app.
+//! bundle's feed is, the feed's three fields, and where each release's image is. The whole
+//! published layout is known here and nowhere else in the app.
 
 use serde::Deserialize;
 
@@ -17,13 +17,27 @@ const HEAVIEST: u64 = 8 * 1024 * 1024 * 1024;
 
 /// Where a bundle's releases are published: the address of its feed file, which
 /// `script/bundle --feed` writes into the bundle's `Info.plist` and the signature seals. Made
-/// only of an `https://` address of a file, so nothing is ever read over anything else, and
-/// the image is always a file in the feed's own folder.
+/// only of an `https://` address of a file, so nothing is ever read over anything else.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Feed {
     address: String,
-    /// Where the feed file's name starts in `address`: what comes before is its folder.
-    name: usize,
+    images: Images,
+}
+
+/// Where the images of the releases a feed offers are, each at an address that holds that
+/// release's image for as long as the release is published: a release found in the feed is
+/// downloaded later, by when the feed may offer the next one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Images {
+    /// In the feed's own folder, which keeps every release's image (`script/publish bucket`):
+    /// the folder's address, its closing `/` included.
+    Beside(String),
+    /// Each in its release's own folder on GitHub, named by its tag `v<version>`, in this
+    /// repository, `<owner>/<name>` (`script/publish github`). The feed is read at GitHub's
+    /// address of the newest release's file, which moves on to the next release the moment that
+    /// one is published, so an image looked for beside the feed would be looked for in a release
+    /// that hasn't it.
+    Tagged(String),
 }
 
 impl Feed {
@@ -38,7 +52,7 @@ impl Feed {
         let plain = !rest.contains(['?', '#']) && !rest.contains(char::is_whitespace);
         (plain && !folder.is_empty() && !folder.starts_with('/') && !name.is_empty()).then(|| Feed {
             address: address.to_owned(),
-            name: address.len() - name.len(),
+            images: Images::of(&address[..address.len() - name.len()]),
         })
     }
 
@@ -46,10 +60,31 @@ impl Feed {
         &self.address
     }
 
-    /// Where the image of release `version` is: `Koyo-<version>.dmg`, beside the feed. Both
-    /// sides derive the name from the version, so the feed carries no file name and no URL.
+    /// Where the image of release `version` is: `Koyo-<version>.dmg`, in the folder that
+    /// holds that release's files. Both sides derive the name and the folder from the version,
+    /// so the feed carries no file name and no URL.
     pub(super) fn image(&self, version: Version) -> String {
-        format!("{}Koyo-{version}.dmg", &self.address[..self.name])
+        match &self.images {
+            Images::Beside(folder) => format!("{folder}Koyo-{version}.dmg"),
+            Images::Tagged(repository) => format!(
+                "https://github.com/{repository}/releases/download/v{version}/Koyo-{version}.dmg"
+            ),
+        }
+    }
+}
+
+impl Images {
+    /// Where the images are for a feed in `folder`, its closing `/` included: in the folder of
+    /// each release's tag if that's GitHub's folder of a repository's newest release, and in
+    /// `folder` itself otherwise.
+    fn of(folder: &str) -> Images {
+        let repository = folder
+            .strip_prefix("https://github.com/")
+            .and_then(|rest| rest.strip_suffix("/releases/latest/download/"));
+        match repository {
+            Some(repository) => Images::Tagged(repository.to_owned()),
+            None => Images::Beside(folder.to_owned()),
+        }
     }
 }
 
@@ -166,6 +201,26 @@ mod tests {
         );
         let feed = Feed::at("https://dl.koyo.codes/feed.json").unwrap();
         assert_eq!(feed.image(version("1.0.0")), "https://dl.koyo.codes/Koyo-1.0.0.dmg");
+    }
+
+    #[test]
+    fn on_github_the_image_is_in_its_own_release_and_not_the_newest() {
+        for (address, image) in [
+            (
+                "https://github.com/repost-sh/koyo/releases/latest/download/feed.json",
+                "https://github.com/repost-sh/koyo/releases/download/v1.0.0/Koyo-1.0.0.dmg",
+            ),
+            (
+                "https://github.com/repost-sh/koyo/releases/download/v0.1.20/feed.json",
+                "https://github.com/repost-sh/koyo/releases/download/v0.1.20/Koyo-1.0.0.dmg",
+            ),
+            (
+                "https://example.com/repost-sh/koyo/releases/latest/download/feed.json",
+                "https://example.com/repost-sh/koyo/releases/latest/download/Koyo-1.0.0.dmg",
+            ),
+        ] {
+            assert_eq!(Feed::at(address).unwrap().image(version("1.0.0")), image, "{address}");
+        }
     }
 
     #[test]
