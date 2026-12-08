@@ -36,6 +36,12 @@ fn login(home: &Path, path: &str) -> Vec<(OsString, OsString)> {
     ]
 }
 
+/// Where `harness` is found on the machine of `data`, which is `role`, its login `login`.
+fn found(harness: Harness, data: &Path, role: Role<'_>, login: &[(OsString, OsString)]) -> Option<PathBuf> {
+    let lookup = harness.find(data, role, login, &mut Versions::default());
+    lookup.found.map(|found| found.executable)
+}
+
 #[test]
 fn a_harness_is_looked_for_in_koyos_setting_the_login_path_then_where_its_installer_puts_it() {
     let candidates = Harness::Claude.candidates(
@@ -70,25 +76,25 @@ fn a_harness_is_the_first_of_its_places_that_is_a_program_koyos_setting_first() 
         (Harness::Opencode, ".opencode/bin/opencode"),
     ];
     for (harness, place) in installed {
-        assert_eq!(harness.find(&data, Role::Main, &login(&home, &path)), None, "{harness}");
+        assert_eq!(found(harness, &data, Role::Main, &login(&home, &path)), None, "{harness}");
         let installed = program(&home.join(place), "");
-        assert_eq!(harness.find(&data, Role::Main, &login(&home, &path)), Some(installed));
+        assert_eq!(found(harness, &data, Role::Main, &login(&home, &path)), Some(installed));
     }
     let first = program(&on_path.join("agy"), "");
     assert_eq!(
-        Harness::Antigravity.find(&data, Role::Main, &login(&home, &path)),
+        found(Harness::Antigravity, &data, Role::Main, &login(&home, &path)),
         Some(first)
     );
     let mine = program(&root.join("mine/agy"), "");
     let machine = data.join("agents/machine.json");
     std::fs::write(&machine, format!(r#"{{"antigravityPath":"{}"}}"#, mine.display())).unwrap();
     assert_eq!(
-        Harness::Antigravity.find(&data, Role::Main, &login(&home, &path)),
+        found(Harness::Antigravity, &data, Role::Main, &login(&home, &path)),
         Some(mine)
     );
     std::fs::write(&machine, r#"{"antigravityPath":"/nowhere/agy"}"#).unwrap();
     assert_eq!(
-        Harness::Antigravity.find(&data, Role::Main, &login(&home, &path)),
+        found(Harness::Antigravity, &data, Role::Main, &login(&home, &path)),
         Some(on_path.join("agy"))
     );
 }
@@ -111,18 +117,22 @@ fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
     let machine = format!(r#"{{"claudePath":"{}"}}"#, mine.display());
     std::fs::write(data.join("agents/machine.json"), machine).unwrap();
     let login = login(&home, &path);
+    let copies = Copies::in_data(&data);
+    let environment = copies.given().over(&login);
+    let host = Role::Host {
+        environment: &environment,
+    };
     for harness in Harness::ALL {
-        assert!(harness.find(&data, Role::Main, &login).is_some(), "{harness}");
-        assert_eq!(harness.find(&data, Role::Host, &login), None, "{harness}");
+        assert!(found(harness, &data, Role::Main, &login).is_some(), "{harness}");
+        assert_eq!(found(harness, &data, host, &login), None, "{harness}");
     }
 
-    let copies = Copies::in_data(&data);
     let copy = program(
         &data.join("harnesses/.local/bin/claude"),
         r#"echo "2.1.3 (Claude Code) $CLAUDE_CONFIG_DIR $DISABLE_AUTOUPDATER""#,
     );
     let mut versions = Versions::default();
-    let looked = Harness::Claude.look(&data, Role::Host, &login, &mut versions);
+    let looked = Harness::Claude.find(&data, host, &login, &mut versions);
     let config = data.join("harnesses/.claude");
     assert_eq!(
         looked,
@@ -136,13 +146,14 @@ fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
     );
     let said = Command::new(&copy)
         .env_clear()
-        .envs(copies.environment(&login))
+        .envs(environment.iter().cloned())
         .output()
         .unwrap();
     let said = String::from_utf8(said.stdout).unwrap();
     assert_eq!(said, format!("2.1.3 (Claude Code) {} 1\n", config.display()));
     for harness in [Harness::Antigravity, Harness::Gemini] {
-        assert_eq!(harness.sought(&data, Role::Host, &login), Vec::<PathBuf>::new());
+        let sought = harness.find(&data, host, &login, &mut versions).sought;
+        assert_eq!(sought, Vec::<PathBuf>::new());
     }
     for path in theirs.iter().chain([&mine]) {
         assert!(path.exists(), "{} went", path.display());
@@ -166,7 +177,7 @@ fn a_copy_runs_with_its_programs_first_its_own_folder_and_no_update_and_installs
         assert!(values.len() <= 1, "{name} is set twice");
         values.first().map(|value| value.to_string_lossy().into_owned())
     };
-    let running = copies.environment(&login);
+    let running = copies.given().over(&login);
     for (name, value) in [
         ("PATH", Some("/d/harnesses/.local/bin:/d/harnesses/.opencode/bin:/usr/bin:/bin")),
         ("HOME", Some("/home/ana")),

@@ -222,20 +222,20 @@ impl Host {
         });
     }
 
-    /// A code its window shows, which makes it a main machine from then on.
+    /// A code for another device to join with.
     fn code(&self) -> Code {
-        self.client().mint_code(Duration::from_secs(60), true).unwrap()
+        self.client().mint_code(Duration::from_secs(60)).unwrap()
     }
 
-    /// Joins `other`'s pool with a code its window shows, as Koyo's window joins: following no
-    /// main machine.
+    /// Joins `other`'s pool with a code it shows, as Koyo's window joins: following no main
+    /// machine.
     fn join(&self, other: &Host) -> Joined {
         let code = other.code();
         self.client().join(code.address, code.secret, false).unwrap()
     }
 
-    /// Joins `other`'s pool with a code its window shows, as a host's command line joins:
-    /// following `other` as its main machine.
+    /// Joins `other`'s pool with a code it shows, as a host's command line joins: following
+    /// `other` as its main machine.
     fn follow(&self, other: &Host) -> Joined {
         let code = other.code();
         self.client().join(code.address, code.secret, true).unwrap()
@@ -246,6 +246,12 @@ impl Host {
     fn data(&self) -> &Path {
         &self.root
     }
+}
+
+/// `host` in `main`'s pool, linked, following it as its main machine.
+fn follows(host: &Host, main: &Host) {
+    host.follow(main);
+    main.linked(host);
 }
 
 /// Makes `home` one whose login shell's `PATH` is its own `bin`, where a test puts the programs

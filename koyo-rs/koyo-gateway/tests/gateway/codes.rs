@@ -54,7 +54,7 @@ fn a_wrong_code_is_refused_and_a_few_end_the_code() {
 fn an_expired_code_is_refused() {
     let alpha = Host::start("alpha");
     let beta = Host::start("beta");
-    let code = alpha.client().mint_code(Duration::ZERO, false).unwrap();
+    let code = alpha.client().mint_code(Duration::ZERO).unwrap();
     let late = join(&mut beta.client(), &code, code.secret);
     assert!(refused(&late), "an expired code worked: {late:?}");
 }

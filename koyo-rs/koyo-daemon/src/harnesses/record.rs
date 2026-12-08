@@ -3,14 +3,15 @@
 //! value is a JSON object ([`Had`]): the harness as the device has it, with its version, a main
 //! machine of its own and a host of Koyo's copy; and on a host, bringing its copy to its main
 //! machine's version, under way or stopped and why. A device that no longer has a harness records
-//! it removed. The device's gateway writes its own records, a host's reading its main machine's,
-//! and every window reads them all.
+//! it removed, and a host none of a harness Koyo never puts on one (`super::NotOnHosts`), which
+//! the window says of the harness itself. The device's gateway writes its own records, a host's
+//! reading its main machine's, and every window reads them all.
 
 use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Harness, NotOnHosts};
+use super::Harness;
 
 /// The name of `device`'s record of `harness`.
 pub fn name(device: &impl Display, harness: Harness) -> String {
@@ -49,10 +50,6 @@ pub struct Installed {
 pub enum Bringing {
     /// Its installer runs.
     Installing { to: String },
-    /// Its installer installs only its latest version, never one named: it isn't put on a host.
-    NoVersion { to: String },
-    /// Nothing keeps it from updating itself: it isn't put on a host.
-    UpdatesItself { to: String },
     /// Its installer needs `program`, which the host's login `PATH` lacks.
     Needs { to: String, program: String },
     /// Its installer failed, saying `error`; it's run again later.
@@ -64,18 +61,8 @@ impl Bringing {
     pub fn to(&self) -> &str {
         match self {
             Bringing::Installing { to }
-            | Bringing::NoVersion { to }
-            | Bringing::UpdatesItself { to }
             | Bringing::Needs { to, .. }
             | Bringing::Failed { to, .. } => to,
-        }
-    }
-
-    /// Why a harness at `to` isn't put on a host, as a host records it.
-    pub fn not_on_hosts(why: NotOnHosts, to: String) -> Bringing {
-        match why {
-            NotOnHosts::NoVersion => Bringing::NoVersion { to },
-            NotOnHosts::UpdatesItself => Bringing::UpdatesItself { to },
         }
     }
 }

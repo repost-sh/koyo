@@ -303,7 +303,7 @@ fn pair() -> (Host, Host) {
 /// `a` and `b`, `b`'s gateway joined to `a`'s pool.
 fn joined(a: Host, b: Host) -> (Host, Host) {
     let code = koyo_gateway_control::Client::connect(&a.gateway_dir())
-        .and_then(|mut gateway| gateway.mint_code(WAIT, false))
+        .and_then(|mut gateway| gateway.mint_code(WAIT))
         .unwrap();
     koyo_gateway_control::Client::connect(&b.gateway_dir())
         .and_then(|mut gateway| gateway.join(code.address, code.secret, false))

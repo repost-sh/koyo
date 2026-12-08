@@ -10,7 +10,8 @@
 //! says: the script says the rest in the terminal, and Koyo reads nothing from it. The first
 //! host to join meanwhile is the one added; then the host is asked whether its daemons wait for
 //! a login after a restart, and each harness this Mac has, the host's main machine, is shown as
-//! Koyo's copy of it stands there, as the pool's records of the harnesses say ([`agents`]):
+//! Koyo's copy of it stands there ([`agents`]): never put on a host, as the harness says
+//! (`koyo_daemon::harnesses::NotOnHosts`); else as the pool's records of the harnesses say,
 //! installed at this Mac's version, being installed, or why it can't be, which the host's gateway
 //! records as it installs them (`koyo_daemon::harnesses::record`). No agent is signed in here:
 //! Claude Code runs on the account's token for hosts, which reaches the host by itself
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use koyo_daemon::harnesses::record::{self, Bringing, Had};
-use koyo_daemon::harnesses::Harness;
+use koyo_daemon::harnesses::{Harness, NotOnHosts};
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Facts};
 use koyo_term_control::{Naming, OpenRequest, Place, Program};
@@ -163,10 +164,8 @@ pub enum Stands {
     Installing,
     /// The host hasn't said yet.
     Checking,
-    /// Its installer can't be given a version: Koyo doesn't put it on a host.
-    NoVersion,
-    /// Nothing keeps it from updating itself: Koyo doesn't put it on a host.
-    UpdatesItself,
+    /// Koyo never puts it on a host, for this reason.
+    NotOnHosts(NotOnHosts),
     /// Its installer needs this program, which the host hasn't.
     Needs(String),
     /// Its installer failed, saying this; the host tries again.
@@ -188,11 +187,11 @@ impl Agent {
             Stands::Installed => format!("{harness} {version} is installed on {host}."),
             Stands::Installing => format!("Installing {harness} {version} on {host}…"),
             Stands::Checking => format!("Checking {harness} on {host}…"),
-            Stands::NoVersion => format!(
+            Stands::NotOnHosts(NotOnHosts::NoVersion) => format!(
                 "{harness} isn't installed on {host}: its installer can't install {version}, only \
                  the latest."
             ),
-            Stands::UpdatesItself => format!(
+            Stands::NotOnHosts(NotOnHosts::UpdatesItself) => format!(
                 "{harness} isn't installed on {host}: Koyo can't keep it from updating itself."
             ),
             Stands::Needs(program) => format!(
@@ -207,18 +206,20 @@ impl Agent {
 }
 
 /// Each harness this Mac, `this_mac`, records it has at a version, of the pool's records of the
-/// harnesses, `harnesses` by name, as Koyo's copy of it stands on `host`: as the host's own record
-/// of it says for that version, else yet to be said.
+/// harnesses, `harnesses` by name, as Koyo's copy of it stands on `host`: never put there, for
+/// the harness's reason; else as the host's own record of it says for that version, else yet to be
+/// said.
 pub fn agents(harnesses: &BTreeMap<String, Had>, this_mac: DeviceId, host: DeviceId) -> Vec<Agent> {
     (Harness::ALL.into_iter())
         .filter_map(|harness| {
             let version = harnesses.get(&record::name(&this_mac, harness))?.version()?;
             let there = harnesses.get(&record::name(&host, harness));
             let bringing = there.and_then(|had| had.bringing.as_ref());
-            let stands = match bringing.filter(|bringing| bringing.to() == version) {
-                Some(bringing) => bringing_stands(bringing),
-                None if there.and_then(Had::version) == Some(version) => Stands::Installed,
-                None => Stands::Checking,
+            let stands = match (harness.copy(), bringing) {
+                (Err(why), _) => Stands::NotOnHosts(why),
+                (Ok(_), Some(bringing)) if bringing.to() == version => bringing_stands(bringing),
+                (Ok(_), _) if there.and_then(Had::version) == Some(version) => Stands::Installed,
+                (Ok(_), _) => Stands::Checking,
             };
             Some(Agent {
                 harness,
@@ -233,8 +234,6 @@ pub fn agents(harnesses: &BTreeMap<String, Had>, this_mac: DeviceId, host: Devic
 fn bringing_stands(bringing: &Bringing) -> Stands {
     match bringing {
         Bringing::Installing { .. } => Stands::Installing,
-        Bringing::NoVersion { .. } => Stands::NoVersion,
-        Bringing::UpdatesItself { .. } => Stands::UpdatesItself,
         Bringing::Needs { program, .. } => Stands::Needs(program.clone()),
         Bringing::Failed { error, .. } => Stands::Failed(error.clone()),
     }

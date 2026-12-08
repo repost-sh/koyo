@@ -1,19 +1,21 @@
 //! `koyo harnesses <harness> --data <folder>`: where the harness is on this machine and its
 //! version, as `koyo_daemon::harnesses` finds them for the data folder `folder`, with where it was
 //! looked for, printed as JSON, `{"found":{"executable":"…","version":"…"},"sought":["…"]}`, or
-//! `"found":null` where it's nowhere (`docs/hosts.md` 5.2). On a host, the device whose gateway
-//! keeps that it follows a main machine (`koyo_gateway_control::harness_role`), that's Koyo's copy
-//! alone; on any other device, the person's. The agent host runs it to start a harness, as the gateway calls
-//! the same rule to install one, so the two never disagree on which program runs. The
-//! environment it's started in is the login environment it looks in: the agent host starts it in
-//! the login shell's. The version is asked of the harness now.
+//! `"found":null` where it's nowhere (`docs/hosts.md` 5.2). On a host, the device whose file
+//! says it follows a main machine (`koyo_gateway_control::as_host`), that's Koyo's copy alone,
+//! asked its version in the environment that file gives Koyo's copies, whether the gateway runs
+//! or not; on any other device, the person's. The agent host runs it to start a harness, as the gateway calls the same rule to
+//! install one, so the two never disagree on which program runs. The environment it's started in
+//! is the login environment it looks in: the agent host starts it in the login shell's. The
+//! version is asked of the harness now.
 
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use koyo_daemon::harnesses::{Harness, Versions};
-use koyo_gateway_control::{GatewayDir, harness_role};
+use koyo_daemon::harnesses::{Harness, Role, Versions};
+use koyo_gateway_control::GatewayDir;
+use koyo_gateway_control::as_host::AsHost;
 
 use crate::blocking::Blocking;
 
@@ -48,12 +50,16 @@ pub fn main(args: impl Iterator<Item = String>, may: Blocking<'_>) -> ExitCode {
 /// What `asked` finds, and where it looked, as JSON.
 fn found(asked: &Asked, _may: Blocking<'_>) -> Result<String, String> {
     let gateway = GatewayDir::in_data(&asked.data);
-    let role = harness_role::read(&gateway).map_err(|error| {
+    let as_host = AsHost::read(&gateway).map_err(|error| {
         format!("Koyo couldn't read which machine this one follows: {error}")
     })?;
     let login: Vec<_> = std::env::vars_os().collect();
-    let lookup =
-        (asked.harness).look(&asked.data, role.finding(), &login, &mut Versions::default());
+    let host = as_host.map(|host| host.given.over(&login));
+    let role = match &host {
+        Some(environment) => Role::Host { environment },
+        None => Role::Main,
+    };
+    let lookup = (asked.harness).find(&asked.data, role, &login, &mut Versions::default());
     serde_json::to_string(&lookup).map_err(|error| error.to_string())
 }
 

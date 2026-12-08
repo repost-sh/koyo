@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -9,6 +9,19 @@ import { LineReader } from "../../server/lines";
 
 /** How much of a file `linesOf` reads at a time. */
 const CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * What tells the file `path` leads to from another, and from itself changed: its device and
+ * inode, its size and its modification time; nothing where there's none.
+ */
+export function stampOf(path: string): string | undefined {
+  try {
+    const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true });
+    return [dev, ino, size, mtimeNs].map(String).join(":");
+  } catch {
+    return undefined;
+  }
+}
 
 /** The text of the file at `path`; `null` when it can't be read. */
 export async function readText(path: string): Promise<string | null> {

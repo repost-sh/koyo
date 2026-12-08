@@ -20,7 +20,15 @@ const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
 
 /** A host of no providers in `root`, which a service manager keeps if `service`. */
 async function bare(root: string, service: boolean): ReturnType<typeof run> {
-  return await run({ root, koyo: KOYO, foreground: true, service, providers: [], ready: ignore });
+  return await run({
+    root,
+    koyo: KOYO,
+    foreground: true,
+    service,
+    followed: undefined,
+    providers: [],
+    ready: ignore,
+  });
 }
 
 /** A host serving a scratch folder, once it said it's ready. */
@@ -36,6 +44,7 @@ async function started(provider = new FakeProvider()): Promise<{
     koyo: KOYO,
     foreground: true,
     service: false,
+    followed: undefined,
     providers: [provider],
     ready: () => {
       ready.resolve(undefined);
@@ -99,6 +108,7 @@ test("sweeps what no message names before it serves, and nothing a client sends 
       koyo: KOYO,
       foreground: true,
       service: false,
+      followed: undefined,
       providers: [],
       ready: () => {
         ready.resolve(readdirSync(attachments));

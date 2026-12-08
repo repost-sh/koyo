@@ -50,7 +50,7 @@ impl<M: Manager> Remote<'_, M> {
                 Ok(Done::Kept)
             }
             Asked::Code => {
-                let code = self.mint_code(CODE_LIFETIME, false, may)?;
+                let code = self.mint_code(CODE_LIFETIME, may)?;
                 let modules = qr::modules(&code.join_code())
                     .map_err(|error| format!("Koyo couldn't draw the code: {error}."))?;
                 let _ = writeln!(out, "{}", qr::drawn(&modules));

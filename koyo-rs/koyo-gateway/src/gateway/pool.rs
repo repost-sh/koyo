@@ -204,10 +204,11 @@ impl Gateway {
     }
 
     /// Deletes the key first: a crash after it leaves no key, and a key made anew starts a
-    /// pool of its own, with no records, no contents and no role, whatever files are left.
+    /// pool of its own, with no records and no contents, whatever files are left. A device that
+    /// leaves the pool follows no one: what it was as a host goes too.
     fn wipe(&self) {
         let dir = &self.config.dir;
-        for path in [dir.key(), dir.pool(), dir.harness_role()] {
+        for path in [dir.key(), dir.pool(), dir.harness_files(), dir.as_host()] {
             if let Err(error) = std::fs::remove_file(&path)
                 && error.kind() != io::ErrorKind::NotFound
             {

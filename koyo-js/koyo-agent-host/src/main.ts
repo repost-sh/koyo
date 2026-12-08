@@ -4,13 +4,15 @@ import { run } from "./daemon/daemon";
 import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
 import { AntigravityProvider } from "./providers/antigravity/provider";
+import { claudeHome } from "./providers/claude/conversations";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
 import { GeminiCliProvider } from "./providers/gemini/provider";
 import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
 import { type Env, loginEnvironment } from "./providers/shared/environment";
-import { type Given, readGiven } from "./providers/shared/given";
+import { stampOf } from "./providers/shared/files";
+import { readAsHost, readGiven } from "./providers/shared/given";
 import { koyoHarnesses } from "./providers/shared/harnesses";
 
 const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service]";
@@ -60,9 +62,21 @@ const environment = async (): Promise<Env> => {
   sharedEnv ??= loginEnvironment();
   return await sharedEnv;
 };
-const { data, given: givenFile, machine, harnessRole } = folder(given.dir);
-const harnesses = koyoHarnesses(given.koyo, data, { machine, harnessRole });
-const givenNow = (): Given => readGiven(givenFile);
+const dir = folder(given.dir);
+const followed = stampOf(dir.asHost);
+const host = readAsHost(dir.asHost);
+const claudeFolder = host?.given.vars["CLAUDE_CONFIG_DIR"];
+if (claudeFolder !== undefined) {
+  process.env["CLAUDE_CONFIG_DIR"] = claudeFolder;
+}
+log.info(`Claude's folder is ${claudeHome()}.`);
+const givenNow = readGiven(dir.given);
+const harnesses = koyoHarnesses(given.koyo, dir.data, {
+  machine: dir.machine,
+  asHost: dir.asHost,
+  host,
+  given: givenNow,
+});
 const providers: Provider[] = fake
   ? [new FakeProvider({ onStart: answer })]
   : [
@@ -73,17 +87,14 @@ const providers: Provider[] = fake
       }),
       new AntigravityProvider({
         environment,
-        given: givenNow,
         harness: async (env) => await harnesses.find("antigravity", env),
       }),
       new GeminiCliProvider({
         environment,
-        given: givenNow,
         harness: async (env) => await harnesses.find("gemini", env),
       }),
       new OpencodeProvider({
         environment,
-        given: givenNow,
         harness: async (env) => await harnesses.find("opencode", env),
       }),
     ];
@@ -92,6 +103,7 @@ await run({
   koyo: given.koyo,
   foreground: given.foreground,
   service: given.service,
+  followed,
   providers,
   ready: () => {
     process.stdout.write("ready\n");

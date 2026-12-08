@@ -175,7 +175,7 @@ pub(crate) fn stop_workspace(data: &Path, said: &mut Vec<String>) {
 
 /// `two`'s gateway joins `one`'s pool with a code `one`'s mints.
 pub(crate) fn join(one: &Folder, two: &Folder, said: &mut Vec<String>) -> Result<()> {
-    let code = (Client::connect(&one.gateway).and_then(|mut client| client.mint_code(CODE, false)))
+    let code = (Client::connect(&one.gateway).and_then(|mut client| client.mint_code(CODE)))
         .map_err(|error| format!("{}'s gateway minted no code: {error}", one.name))?;
     (Client::connect(&two.gateway).and_then(|mut client| client.join(code.address, code.secret, false)))
         .map_err(|error| format!("{} didn't join: {error}", two.name))?;

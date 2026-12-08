@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { getSessionMessages, listSubagents } from "@anthropic-ai/claude-agent-sdk";
@@ -64,15 +64,12 @@ function kept(dir: string, conversations: Conversations): Kept {
 }
 
 test("a Claude conversation taken in under another folder is found there by the SDK, its "
-  + "subagents' too, and removed from where it was, all in the configuration folder Claude is "
-  + "given", async () => {
+  + "subagents' too, and removed from where it was, all in the Claude folder the host runs "
+  + "in", async () => {
   const dir = scratch();
-  process.env["CLAUDE_CONFIG_DIR"] = join(dir, "persons");
   const copy = join(dir, "data", "harnesses", ".claude");
-  const conversations = claudeConversations(() => ({
-    vars: { CLAUDE_CONFIG_DIR: copy },
-    account: null,
-  }));
+  process.env["CLAUDE_CONFIG_DIR"] = copy;
+  const conversations = claudeConversations();
   const was = join(dir, "mac", "ledger");
   const is = join(dir, "buildbox", `fix-login-${"long".repeat(60)}`);
   mkdirSync(was, { recursive: true });
@@ -106,5 +103,4 @@ test("a Claude conversation taken in under another folder is found there by the 
   conversations.remove(SESSION, was);
   expect(readdirSync(filed)).toStrictEqual([]);
   expect(await getSessionMessages(SESSION, { dir: is })).toHaveLength(2);
-  expect(existsSync(join(dir, "persons"))).toBe(false);
 });

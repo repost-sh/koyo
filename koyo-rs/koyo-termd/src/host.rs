@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use koyo_daemon::login;
 use koyo_gateway_control::GatewayDir;
+use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_term_control::terminal::name_after;
 use koyo_term_control::{CliChat, Program};
@@ -104,6 +105,19 @@ impl Host {
         StartEnvironment::read(&gateway).unwrap_or_else(|error| {
             log::warn!("what the gateway gives a program started now can't be read: {error}");
             StartEnvironment::default()
+        })
+    }
+
+    /// What this machine is as a host (`koyo_gateway_control::as_host`): the main machine it
+    /// follows, and what a program started now is given of Koyo's copies. Read at each start, as
+    /// the account's file is; it stays while the device follows its main machine, the gateway
+    /// stopped or not. None on any other device, or from a file that can't be read, which is
+    /// logged.
+    pub fn as_host(&self) -> Option<AsHost> {
+        let gateway = GatewayDir::in_data(&self.data_dir);
+        AsHost::read(&gateway).unwrap_or_else(|error| {
+            log::warn!("what this machine is as a host can't be read: {error}");
+            None
         })
     }
 

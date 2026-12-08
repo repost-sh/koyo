@@ -21,30 +21,31 @@ import {
 import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Env } from "../../src/providers/shared/environment";
-import { type Given, NOTHING, readGiven } from "../../src/providers/shared/given";
+import { type Given, NOTHING } from "../../src/providers/shared/given";
 import { failed, success } from "../fixtures/claude/frames";
-import { harnessAt, nowhere } from "../support/harness";
+import { harnessGiven, nowhere } from "../support/harness";
 import { removeScratch, scratch } from "../support/scratch";
 import { settle, until } from "../support/wait";
 import { ENV, FakeQuery, INITIALIZED, Sink, spec } from "./support";
 
 afterEach(removeScratch);
 
-/** A provider on fake queries. */
+/** A provider on fake queries, its `claude` run with what `given` gives, nothing by default. */
 function provider(deps: Partial<ClaudeDeps> = {}): {
   claude: ClaudeProvider;
   queries: FakeQuery[];
 } {
   const queries: FakeQuery[] = [];
+  const given = deps.given ?? ((): Given => NOTHING);
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
-    given: () => NOTHING,
+    given,
     start: (params) => {
       const query = new FakeQuery(params);
       queries.push(query);
       return query;
     },
-    harness: harnessAt("/opt/homebrew/bin/claude", "2.1.317"),
+    harness: harnessGiven("/opt/homebrew/bin/claude", "2.1.317", given),
     settings: async () => await Promise.resolve({ mode: "acceptEdits" }),
     resumable: async () => await Promise.resolve(false),
     conversation: async () => await Promise.resolve([]),
@@ -254,14 +255,15 @@ describe("a session", () => {
     }));
   });
 
-  test("resumes a conversation from the configuration folder Claude is given, not the host's "
-    + "own", async () => {
+  test("resumes a conversation from the Claude folder the host runs in, as it's "
+    + "given", async () => {
     const dir = scratch();
     const configDir = process.env["CLAUDE_CONFIG_DIR"];
-    process.env["CLAUDE_CONFIG_DIR"] = join(dir, "persons");
     const copy = join(dir, "data", "harnesses", ".claude");
+    process.env["CLAUDE_CONFIG_DIR"] = copy;
+    const host = { main: "a".repeat(64), given: { path: [], vars: { CLAUDE_CONFIG_DIR: copy } } };
     const { claude, queries } = provider({
-      given: () => ({ vars: { CLAUDE_CONFIG_DIR: copy }, account: null }),
+      harness: harnessGiven("/opt/homebrew/bin/claude", "2.1.317", () => NOTHING, host),
       resumable: async (sessionId, cwd) => {
         return (await getSessionMessages(sessionId, { dir: cwd, limit: 1 })).length > 0;
       },
@@ -287,25 +289,6 @@ describe("a session", () => {
     } else {
       process.env["CLAUDE_CONFIG_DIR"] = configDir;
     }
-  });
-
-  test.each<[string, string | undefined]>([
-    ["the pool's token", POOL_TOKEN],
-    ["nothing", undefined],
-  ])("starts with what the gateway gives over the login environment: %s", async (_, token) => {
-    const data = scratch();
-    mkdirSync(join(data, "gateway"));
-    const path = join(data, "gateway", "start-environment.json");
-    if (token !== undefined) {
-      const vars = { CLAUDE_CODE_OAUTH_TOKEN: token };
-      writeFileSync(path, JSON.stringify({ vars, account: "ana@example.com/org-acme" }));
-    }
-    const { claude, queries } = provider({ given: () => readGiven(path) });
-    const session = claude.open(spec(), new Sink());
-    expect(await until(() => queries.length > 0, 2000)).toBe(true);
-    expect(queries[0]?.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBe(token);
-    expect(queries[0]?.options.env?.["HOME"]).toBe(ENV.HOME);
-    await session.close();
   });
 });
 

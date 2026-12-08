@@ -14,13 +14,13 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use koyo_gateway_control::harness_role::HarnessRole;
 use koyo_gateway_control::update::{self, Call, CallError, Request};
 use koyo_gateway_control::{
     Admission, Behind, DeviceId, Dial, DialError, Dialed, Failure, Greeting, Intent, Joined,
     Refusal, Secret, dial,
 };
 
+use crate::follows;
 use crate::gateway::Gateway;
 use crate::links::{self, Opened};
 use crate::updating;
@@ -139,8 +139,8 @@ fn connect(address: SocketAddr) -> Result<TcpStream, Failure> {
 }
 
 /// Joins the pool of the gateway at `address` with the code it showed, and, if the join
-/// `follows`, is a host following that gateway's device from now on (`role`), once its pool is
-/// merged. The host's pool comes with its verdict and is merged here before this
+/// `follows`, is a host following that gateway's device from now on, as it records once its
+/// pool is merged (`follows`). The host's pool comes with its verdict and is merged here before this
 /// returns; this pool reaches the host as the control connection this call opens does, which
 /// stays, unless a call to the host is already out, which then carries it. A host whose pool this
 /// device is in already admits it as a member: the connection isn't the link, and ends
@@ -163,8 +163,10 @@ pub fn join(
             if !follows {
                 return Ok(());
             }
-            (gateway.role.set(HarnessRole::Follows { main: host }))
-                .map_err(|error| format!("couldn't keep its role: {error}"))
+            let writing = follows::writing(gateway.device(), host)?;
+            (gateway.write_records(vec![writing]))
+                .map(drop)
+                .map_err(|failure| format!("couldn't record that it follows {host}: {failure}"))
         });
     if let Err(error) = taken {
         if calling {

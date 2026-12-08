@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { afterEach, expect, test } from "bun:test";
 import { z } from "zod";
@@ -14,6 +15,12 @@ import { removeScratch, scratch } from "./support/scratch";
 afterEach(removeScratch);
 
 const MAIN = join(import.meta.dir, "../src/main.ts");
+
+/**
+ * How long a gateway's stop or start is left before the host is looked at: past its look at whom
+ * the device follows, each second.
+ */
+const GATEWAY_STEP_MS = 1_200;
 
 const Changed = z.object({ event: z.literal("thread.changed"), params: events["thread.changed"] });
 
@@ -65,6 +72,46 @@ test("starts in its folder, answers a message and exits once asked to stop", asy
 
   client.request(4, "shutdown", {});
   expect(await host.exited).toBe(0);
+});
+
+test("runs in its Claude folder as a host, across its gateway's stop and start, and exits once "
+  + "its device follows another", async () => {
+  const data = scratch();
+  const root = join(data, "agents");
+  const { given, asHost } = folder(root);
+  mkdirSync(dirname(given), { recursive: true });
+  const copy = join(data, "harnesses", ".claude");
+  const host = (main: string): string => JSON.stringify({
+    main: main.repeat(64),
+    given: { path: [join(data, "harnesses", ".local", "bin")], vars: { CLAUDE_CONFIG_DIR: copy } },
+  });
+  const token = JSON.stringify({ vars: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, account: null });
+  writeFileSync(asHost, host("a"));
+  writeFileSync(given, token);
+  const koyo = "/Applications/Koyo.app/Contents/MacOS/koyo";
+  const command = [process.execPath, MAIN, "--dir", root, "--koyo", koyo, "--foreground"];
+  const agents = Bun.spawn([...command, "--service"], {
+    cwd: data,
+    env: { ...process.env, KOYO_AGENT_PROVIDER: "fake" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const said = new Response(agents.stderr).text();
+  expect(await firstLine(agents.stdout)).toBe("ready");
+  const serving = async (): Promise<unknown> =>
+    await Promise.race([agents.exited, Bun.sleep(GATEWAY_STEP_MS).then(() => "serving")]);
+
+  rmSync(given);
+  expect(await serving()).toBe("serving");
+  writeFileSync(given, token);
+  expect(await serving()).toBe("serving");
+
+  writeFileSync(asHost, host("b"));
+  expect(await agents.exited).toBe(0);
+  const lines = (await said).split("\n");
+  expect(lines.filter((line) => line.includes("Claude's folder is"))).toHaveLength(1);
+  expect(await said).toContain(`Claude's folder is ${copy}.`);
+  expect(await said).toContain("Stopping: the main machine this device follows changed.");
 });
 
 test("refuses a command line without its folder or its Koyo", async () => {

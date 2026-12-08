@@ -3,33 +3,30 @@
 //! folders of Koyo's copies on the host, as what a process started there is given finds them
 //! (`koyo_daemon::harnesses::Copies`), never the person's: a file at its place, a removal removing
 //! it, and `mcpServers` spliced into the Claude Code copy's `.claude.json` under Claude Code's own
-//! lock. It writes a record only when it isn't what it last wrote of it (`reconcile`), so a change
-//! the copies make on the host stays until the main machine's next change of the file. A record
-//! dropped, as its device leaves the pool, changes nothing. A host records no files: what it
-//! recorded before it followed a main machine, it records removed.
+//! lock. It writes a record only when it isn't what it last wrote of it ([`Synced`], a file in the
+//! gateway's folder), so a change the copies make on the host stays until the main machine's next
+//! change of the file. What it wrote counts only at the place it wrote it: once a copy's folder
+//! moves, its files there are new. A record dropped, as its device leaves the pool, changes
+//! nothing. A host records no files.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
-use std::io::Read as _;
-use std::path::Path;
+use std::io::{self, Read as _};
+use std::path::{Path, PathBuf};
 
 use koyo_daemon::harnesses::{Copies, Harness};
 use koyo_gateway_control::kinds::FILE;
-use koyo_gateway_control::{DeviceId, Key, Record, Sha256, Value};
+use koyo_gateway_control::{DeviceId, GatewayDir, Sha256, kept};
+use serde::{Deserialize, Serialize};
 
 use super::list::{Home, Place};
-use super::reconcile::{Synced, says};
-use super::scan::Holds;
+use super::scan::{Holds, says};
 use super::{Shared, named, write};
-use crate::gateway::{Over, Writing};
-
-/// What a host last wrote, in the gateway's folder.
-const SYNCED_FILE: &str = "harness-files.json";
 
 /// Writing a main machine's files into Koyo's copies on a host.
 pub struct Taking {
     /// The main machine, whose records alone are taken.
-    main: DeviceId,
+    pub main: DeviceId,
     /// The copies' folders.
     home: Home,
     synced: Synced,
@@ -38,29 +35,28 @@ pub struct Taking {
 impl Taking {
     /// The files of `main`, written into the copies of the data folder `data` as a process
     /// started on the host with the login environment `login` finds them, with what was last
-    /// written in the gateway's folder `root`.
+    /// written kept in the gateway's folder `dir`.
     pub fn new(
         main: DeviceId,
         data: &Path,
-        root: &Path,
+        dir: &GatewayDir,
         login: &[(OsString, OsString)],
     ) -> Result<Taking, String> {
-        let environment = Copies::in_data(data).environment(login);
-        let synced = Synced::load(root.join(SYNCED_FILE))
+        let environment = Copies::in_data(data).given().over(login);
+        let synced = Synced::load(dir.harness_files())
             .map_err(|error| format!("couldn't read what was written: {error}"))?;
+        let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
         Ok(Taking {
             main,
-            home: Home::of(data, &environment, &Harness::ON_HOSTS)?,
+            home: Home::of(data, &environment, &on_hosts)?,
             synced,
         })
     }
 
-    /// Records removed each file this device recorded, then writes each of the main machine's
-    /// records not written yet.
+    /// Writes each of the main machine's records not written yet.
     pub fn everything(&mut self, shared: &mut Shared) {
         shared.watch.arm(&BTreeSet::new(), &BTreeSet::new());
-        withdraw(shared);
-        let main = format!("{}/", self.main);
+        let main = named(&self.main, "");
         let names: Vec<String> = (shared.held.of_kind(&FILE))
             .filter(|(name, _)| name.starts_with(&main))
             .map(|(name, _)| name.to_owned())
@@ -70,7 +66,7 @@ impl Taking {
 
     /// Writes what each record named `names` says, those of the main machine still held.
     pub fn take_all(&mut self, shared: &Shared, names: impl IntoIterator<Item = String>) {
-        let main = format!("{}/", self.main);
+        let main = named(&self.main, "");
         for name in names {
             let Some(listed) = name.strip_prefix(&main) else {
                 continue;
@@ -127,31 +123,83 @@ fn contents(shared: &Shared, sha256: Sha256) -> Result<Vec<u8>, String> {
     Ok(contents)
 }
 
-/// Records removed, together, each file this device's records say it has.
-fn withdraw(shared: &Shared) {
-    let mine = named(&shared.device, "");
-    let writings: Vec<Writing> = (shared.held.of_kind(&FILE))
-        .filter(|(name, record)| name.starts_with(&mine) && *record.value() != Value::Removed)
-        .filter_map(|(name, record)| {
-            let key = Key {
-                kind: FILE,
-                name: name.parse().ok()?,
-            };
-            Some(Writing {
-                key,
-                value: Value::Removed,
-                contents: None,
-                changed: None,
-                over: Over::Seen(Some(Record::clone(record))),
-            })
+/// What a host last wrote of each listed file, by name: where it was and what it held; a name it
+/// doesn't have isn't listed. Kept in a file in the gateway's folder
+/// (`GatewayDir::harness_files`).
+struct Synced {
+    path: PathBuf,
+    names: BTreeMap<String, Was>,
+    changed: bool,
+}
+
+/// What a host last wrote of a file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Was {
+    path: PathBuf,
+    holds: Holds,
+}
+
+impl Synced {
+    /// What the file at `path` says; nothing synced when there's none.
+    fn load(path: PathBuf) -> io::Result<Synced> {
+        let names = kept::load(&path)?;
+        Ok(Synced {
+            path,
+            names,
+            changed: false,
         })
-        .collect();
-    if writings.is_empty() {
-        return;
     }
-    let count = writings.len();
-    match shared.gateway.write_records(writings) {
-        Ok(_) => log::info!("recorded removed {count} files this host recorded as a main machine"),
-        Err(failure) => log::warn!("couldn't record this host's files removed: {failure}"),
+
+    /// What was last written of `name` at `path`; `None` for none, or for one written elsewhere.
+    fn get(&self, name: &str, path: &Path) -> Option<Holds> {
+        (self.names.get(name))
+            .filter(|was| was.path == path)
+            .map(|was| was.holds)
+    }
+
+    /// `name` was written at `path`, holding `holds`, or `None`: removed.
+    fn set(&mut self, name: &str, path: &Path, holds: Option<Holds>) {
+        let now = holds.map(|holds| Was {
+            path: path.to_owned(),
+            holds,
+        });
+        let was = match now.clone() {
+            Some(now) => self.names.insert(name.to_owned(), now),
+            None => self.names.remove(name),
+        };
+        self.changed |= was != now;
+    }
+
+    /// Saves what changed since the last save.
+    fn save(&mut self) {
+        if !self.changed {
+            return;
+        }
+        match kept::save(&self.path, &self.names) {
+            Ok(()) => self.changed = false,
+            Err(error) => log::error!("couldn't save {}: {error}", self.path.display()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_written_counts_only_where_it_was_written() {
+        let mut synced = Synced {
+            path: PathBuf::from("unsaved.json"),
+            names: BTreeMap::new(),
+            changed: false,
+        };
+        let holds = Holds {
+            sha256: Sha256::from_bytes([1; 32]),
+            executable: false,
+        };
+        let (old, new) = (Path::new("/h/.claude/CLAUDE.md"), Path::new("/h/c/CLAUDE.md"));
+        synced.set("claude/CLAUDE.md", old, Some(holds));
+        assert_eq!(synced.get("claude/CLAUDE.md", old), Some(holds));
+        assert_eq!(synced.get("claude/CLAUDE.md", new), None);
     }
 }

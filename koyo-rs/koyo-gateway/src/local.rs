@@ -54,9 +54,7 @@ fn requests(gateway: &Arc<Gateway>, stream: &UnixStream) -> Result<(), FrameErro
         }
         match request {
             Request::Status => reply(stream, &Ok(gateway.status()))?,
-            Request::MintCode { lifetime, records } => {
-                reply(stream, &gateway.mint(lifetime, records))?;
-            }
+            Request::MintCode { lifetime } => reply(stream, &gateway.mint(lifetime))?,
             Request::Join {
                 address,
                 code,

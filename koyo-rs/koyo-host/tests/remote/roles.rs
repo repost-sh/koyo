@@ -1,16 +1,16 @@
 //! What a device records of its harnesses (`docs/hosts.md` 5.2): a host switched on and joined
 //! from its command line, as Add Host's command does, never records a harness's version or a
 //! file of the person's on it, nor runs their harness, so its main machine holds nothing of
-//! them; a code its command line shows makes a device nothing; and a code Koyo's window shows
-//! makes it a main machine, which records its harnesses from then on.
+//! them; and a device records its harnesses once a host joins from its command line with a code
+//! it showed, its command line's as much as its window's, and not before.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::time::Instant;
 
-use koyo_gateway_control::harness_role::{self, HarnessRole};
+use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{FILE, HARNESS};
-use koyo_gateway_control::{Code, Kind, Record, Sha256};
+use koyo_gateway_control::{DeviceId, GatewayDir, Kind, Record, Sha256};
 use koyo_host::blocking::Blocking;
 use koyo_host::remote::CODE_LIFETIME;
 
@@ -33,7 +33,8 @@ fn a_host_switched_on_and_joined_from_its_command_line_never_records_the_persons
         beta.daemons.gateway_dir().start_environment().exists()
     });
 
-    let code = shown_in_window(&alpha).to_string();
+    let code = alpha.access().mint_code(CODE_LIFETIME, Blocking::lent());
+    let code = code.unwrap().to_string();
     let (address, secret) = code.split_once(" · ").unwrap();
     beta.said(&["join", address, secret]);
     let copy = beta.root.join("d/harnesses/.claude/CLAUDE.md");
@@ -41,9 +42,9 @@ fn a_host_switched_on_and_joined_from_its_command_line_never_records_the_persons
         std::fs::read_to_string(&copy).is_ok_and(|text| text == "alpha's\n")
     });
 
-    let main = alpha.device();
-    let follows = HarnessRole::Follows { main };
-    assert_eq!(harness_role::read(&beta.daemons.gateway_dir()).unwrap(), follows);
+    until("beta's gateway says it follows alpha", || {
+        main_of(&beta.daemons.gateway_dir()) == Some(alpha.device())
+    });
     for host in [&alpha, &beta] {
         for kind in [FILE, HARNESS] {
             assert_eq!(own(host, &beta, &kind), Vec::<Record>::new(), "{kind:?}");
@@ -57,21 +58,18 @@ fn a_host_switched_on_and_joined_from_its_command_line_never_records_the_persons
 }
 
 #[test]
-fn a_code_the_window_shows_starts_recording_and_one_the_command_line_shows_doesnt() {
-    let alpha = Host::new("alpha");
+fn a_device_records_its_harnesses_once_a_host_joins_with_the_code_its_command_line_shows() {
+    let (alpha, beta) = (Host::new("alpha"), Host::new("beta"));
     persons(&alpha);
     alpha.said(&["on"]);
+    beta.said(&["on"]);
     until("alpha's gateway read its login", || {
         alpha.daemons.gateway_dir().start_environment().exists()
     });
-
     alpha.code();
-    let role = || harness_role::read(&alpha.daemons.gateway_dir()).unwrap();
-    assert_eq!(role(), HarnessRole::Neither);
     assert_eq!(own(&alpha, &alpha, &FILE), Vec::<Record>::new());
 
-    shown_in_window(&alpha);
-    assert_eq!(role(), HarnessRole::Records);
+    beta.join(&alpha);
     until("alpha records its files and its Claude Code", || {
         let files = own(&alpha, &alpha, &FILE);
         let contents = |text: &str| Some(Sha256::of(text.as_bytes()));
@@ -79,12 +77,18 @@ fn a_code_the_window_shows_starts_recording_and_one_the_command_line_shows_doesn
             (files.iter()).any(|record| record.value().contents() == contents(text))
         }) && own(&alpha, &alpha, &HARNESS).len() == 1
     });
+    until("beta's copy has alpha's files", || {
+        (PERSONS.iter()).all(|(path, text)| {
+            let copy = beta.root.join("d/harnesses").join(path);
+            std::fs::read_to_string(copy).is_ok_and(|held| held == *text)
+        })
+    });
+    assert_eq!(main_of(&alpha.daemons.gateway_dir()), None);
 }
 
-/// A code Koyo's window on `host` shows, as Add Host's enrolment and Settings make one.
-fn shown_in_window(host: &Host) -> Code {
-    let code = host.access().mint_code(CODE_LIFETIME, true, Blocking::lent());
-    code.unwrap()
+/// The main machine the device of the gateway's folder `dir` follows, as its file says.
+fn main_of(dir: &GatewayDir) -> Option<DeviceId> {
+    AsHost::read(dir).unwrap().map(|host| host.main)
 }
 
 /// Puts the person's own files in `host`'s home, and a Claude Code of theirs on its login

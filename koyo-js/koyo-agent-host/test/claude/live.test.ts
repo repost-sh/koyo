@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { PROGRESS_TOOL } from "../../src/progress/prompt";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
+import type { Env } from "../../src/providers/shared/environment";
 import { NOTHING } from "../../src/providers/shared/given";
 import { removeScratch, scratch } from "../support/scratch";
 import { Sink, spec, turnOf } from "./support";
@@ -16,9 +17,11 @@ const TURN_MS = 120_000;
  */
 const LOGIN = {
   given: () => NOTHING,
-  harness: async () => {
+  harness: async (env: Env) => {
     const executable = Bun.which("claude");
-    return await Promise.resolve(executable === null ? undefined : { executable, version: null });
+    return await Promise.resolve(
+      executable === null ? undefined : { executable, version: null, env },
+    );
   },
 };
 

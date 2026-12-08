@@ -8,28 +8,26 @@
 //! device's home.
 //!
 //! A host that joined from its command line follows the main machine and one that joined as the
-//! window joins doesn't, until it joins from its command line, and records nothing; a host whose
-//! window then shows a code is a main machine again, following no one; a host gets the main
-//! machine's
-//! version installed with its home in Koyo's folder, brought up and down with it; a harness the
-//! main machine drops loses its programs on the host and keeps its configuration folder; the main
-//! machine installs nothing, even below the host; a Claude Code of the person's on the host is
-//! never run or changed; Antigravity and Gemini CLI are recorded as never put on a host, and a
-//! copy whose installer needs a program the host lacks as needing it, while the others go on; an
-//! installer that fails is said and tried again; and every copy to bring says it's installing
-//! while they install one after another.
+//! window joins doesn't, until it joins from its command line, and records nothing; a device
+//! stops recording once the last host following it follows another or leaves; a host gets the
+//! main machine's version installed with its home in Koyo's folder, brought up and down with it;
+//! a harness the main machine drops loses its programs on the host and keeps its configuration
+//! folder; the main machine installs nothing, even below the host; a Claude Code of the person's
+//! on the host is never run or changed; Antigravity and Gemini CLI get no record on a host, a
+//! copy whose installer needs a program the host lacks is recorded as needing it and one already
+//! at its version as having it; an installer that fails is said and tried again; and every copy
+//! to bring says it's installing while they install one after another.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use koyo_daemon::harnesses::record::{Bringing, Had, Installed};
-use koyo_gateway_control::Value;
-use koyo_gateway_control::harness_role::{self, HarnessRole};
-use koyo_gateway_control::kinds::HARNESS;
-use koyo_gateway_control::start::StartEnvironment;
+use koyo_gateway_control::as_host::AsHost;
+use koyo_gateway_control::kinds::{FOLLOWS, HARNESS};
+use koyo_gateway_control::{DeviceId, Value};
 
-use super::{Host, wait_until};
+use super::{Host, follows, wait_until};
 
 /// Claude Code's installer as a stand-in, run in the home it's given: puts a `claude` printing
 /// the version it's given among its versions, and links it in place, as the real one does.
@@ -159,6 +157,19 @@ impl Device {
         self.had(self, harness).and_then(|had| had.bringing)
     }
 
+    /// Whom its gateway holds that `host` follows.
+    fn holds_following(&self, host: &Device) -> Option<DeviceId> {
+        let name = host.host.device().to_string();
+        let records = self.host.client().records(FOLLOWS).unwrap();
+        let held = records.into_iter().find(|held| held.key().name.as_str() == name)?;
+        std::str::from_utf8(held.value().bytes()?).ok()?.parse().ok()
+    }
+
+    /// The main machine its gateway says it follows, in the file of what it is as a host.
+    fn main_machine(&self) -> Option<DeviceId> {
+        AsHost::read(&self.host.dir).unwrap().map(|host| host.main)
+    }
+
     /// What its stand-in for `program` was asked, a line each.
     fn asked(&self, program: &str) -> Vec<String> {
         let log = fs::read_to_string(self.home.join(format!("{program}.log"))).unwrap_or_default();
@@ -169,12 +180,6 @@ impl Device {
     fn installing(&self, args: &str) -> String {
         format!("-s {args} HOME={}", self.copies().display())
     }
-}
-
-/// `host` in `main`'s pool, linked, following it as its main machine.
-fn follows(host: &Device, main: &Device) {
-    host.host.follow(&main.host);
-    main.host.linked(&host.host);
 }
 
 fn installed(version: &str) -> Had {
@@ -208,36 +213,68 @@ fn a_host_joined_on_its_command_line_follows_and_one_joined_in_the_window_doesnt
     for device in [&alpha, &beta, &gamma] {
         device.launch();
     }
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
     gamma.host.join(&alpha.host);
     alpha.host.linked(&gamma.host);
-    let follows_alpha = HarnessRole::Follows {
-        main: alpha.host.device(),
-    };
 
     wait_until("beta has Claude Code 2.1.0", || beta.has("claude", "2.1.0"));
-    assert_eq!(harness_role::read(&beta.host.dir).unwrap(), follows_alpha);
+    wait_until("beta's gateway says it follows alpha", || {
+        beta.main_machine() == Some(alpha.host.device())
+    });
     wait_until("gamma holds alpha's record", || {
         gamma.had(&alpha, "claude") == Some(installed("2.1.0"))
     });
-    assert_eq!(harness_role::read(&gamma.host.dir).unwrap(), HarnessRole::Neither);
+    assert_eq!(gamma.main_machine(), None);
     assert_eq!(gamma.had(&gamma, "claude"), None, "gamma recorded its Claude Code");
     assert!(gamma.asked("bash").is_empty(), "gamma ran an installer");
 
     gamma.host.follow(&alpha.host);
-    assert_eq!(harness_role::read(&gamma.host.dir).unwrap(), follows_alpha);
     wait_until("gamma, joined again from its command line, has Claude Code 2.1.0", || {
         gamma.has("claude", "2.1.0")
     });
-    beta.host.follow(&alpha.host);
-    assert_eq!(harness_role::read(&beta.host.dir).unwrap(), follows_alpha);
-
-    beta.claude("2.0.0");
-    beta.host.code();
-    assert_eq!(harness_role::read(&beta.host.dir).unwrap(), HarnessRole::Records);
-    wait_until("alpha holds beta's own Claude Code, not its copy", || {
-        alpha.had(&beta, "claude") == Some(installed("2.0.0"))
+    wait_until("gamma's gateway says it follows alpha", || {
+        gamma.main_machine() == Some(alpha.host.device())
     });
+}
+
+#[test]
+fn a_device_stops_recording_once_the_last_host_following_it_follows_another_or_leaves() {
+    let [alpha, beta, gamma, delta] = ["alpha", "beta", "gamma", "delta"].map(Device::new);
+    alpha.claude("2.1.0");
+    gamma.claude("3.0.0");
+    for device in [&alpha, &beta, &gamma, &delta] {
+        device.launch();
+    }
+    follows(&beta.host, &alpha.host);
+    follows(&delta.host, &gamma.host);
+    wait_until("beta has alpha's Claude Code", || beta.has("claude", "2.1.0"));
+    wait_until("delta has gamma's Claude Code", || delta.has("claude", "3.0.0"));
+
+    follows(&beta.host, &gamma.host);
+    wait_until("alpha holds that beta follows gamma", || {
+        alpha.holds_following(&beta) == Some(gamma.host.device())
+    });
+    alpha.claude("2.1.4");
+    gamma.claude("3.0.1");
+    wait_until("beta and delta have gamma's Claude Code, changed after alpha's", || {
+        beta.has("claude", "3.0.1") && delta.has("claude", "3.0.1")
+    });
+    assert!(alpha.has("claude", "2.1.0"), "alpha recorded, followed by no one");
+
+    follows(&beta.host, &alpha.host);
+    wait_until("beta, following alpha again, has its Claude Code", || {
+        beta.has("claude", "2.1.4")
+    });
+    alpha.host.client().remove(beta.host.device()).unwrap();
+    wait_until("alpha holds no host following it", || {
+        alpha.holds_following(&beta).is_none()
+    });
+    alpha.claude("2.1.5");
+    gamma.claude("3.0.2");
+    wait_until("delta has gamma's Claude Code, changed after alpha's", || {
+        delta.has("claude", "3.0.2")
+    });
+    assert!(alpha.has("claude", "2.1.4"), "alpha recorded once beta left");
 }
 
 #[test]
@@ -246,11 +283,7 @@ fn a_host_gets_its_main_machines_version_installed_with_its_home_in_koyos_folder
     alpha.claude("2.1.0");
     alpha.launch();
     beta.launch();
-    alpha.host.code();
-    wait_until("alpha, its window showing a code, records its Claude Code", || {
-        alpha.has("claude", "2.1.0")
-    });
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     wait_until("beta has Claude Code 2.1.0", || beta.has("claude", "2.1.0"));
     assert_eq!(beta.copy_says(".local/bin/claude"), "2.1.0 (Claude Code)\n");
@@ -269,7 +302,7 @@ fn the_main_machines_version_going_up_and_down_brings_the_hosts_copy_there() {
     alpha.claude("2.1.0");
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
     wait_until("beta has Claude Code 2.1.0", || beta.has("claude", "2.1.0"));
 
     alpha.claude("2.1.4");
@@ -290,7 +323,7 @@ fn a_harness_the_main_machine_drops_loses_its_programs_on_the_host_and_keeps_its
     alpha.opencode("1.4.0");
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
     wait_until("beta has both copies", || {
         beta.has("claude", "2.1.0") && beta.has("opencode", "1.4.0")
     });
@@ -320,7 +353,7 @@ fn the_main_machine_installs_nothing_even_when_the_host_has_a_newer_one() {
     );
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     wait_until("beta's copy is brought down to 2.1.0", || beta.has("claude", "2.1.0"));
     assert_eq!(beta.asked("bash"), [beta.installing("2.1.0")]);
@@ -341,7 +374,7 @@ fn a_claude_code_of_the_persons_on_a_host_is_never_run_or_changed() {
     alpha.claude("2.1.0");
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
     wait_until("beta has Claude Code 2.1.0", || beta.has("claude", "2.1.0"));
     beta.stand_in("bin/claude", PERSONS_CLAUDE);
     beta.stand_in(".local/bin/claude", PERSONS_CLAUDE);
@@ -361,37 +394,41 @@ fn a_claude_code_of_the_persons_on_a_host_is_never_run_or_changed() {
 
     assert!(beta.asked("persons").is_empty(), "the person's Claude Code ran");
     assert_eq!(persons(), theirs, "the person's Claude Code changed");
-    let given = StartEnvironment::read(&beta.host.dir).unwrap();
-    let path = given.vars().find(|(name, _)| *name == "PATH").unwrap().1.to_owned();
-    let copies = beta.copies().join(".local/bin").display().to_string();
-    assert!(path.starts_with(&copies), "Koyo's copies aren't first on the PATH: {path}");
+    let given = AsHost::read(&beta.host.dir).unwrap().unwrap().given;
+    let copies = beta.copies().join(".local/bin");
+    assert_eq!(given.path.first(), Some(&copies), "Koyo's copies aren't first on the PATH");
 }
 
 #[test]
-fn antigravity_and_gemini_are_recorded_as_never_put_on_a_host_and_a_lacking_program_as_needed() {
+fn antigravity_and_gemini_get_no_host_record_and_a_lacking_program_is_needed_unless_at_its_version()
+{
     let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
     alpha.claude("2.1.0");
     alpha.opencode("1.4.0");
     program(&alpha.home.join("bin/gemini"), "echo 0.20.0");
     program(&alpha.home.join(".local/bin/agy"), "echo 'agy 1.2.0'");
-    fs::remove_file(beta.home.join("bin/tar")).unwrap();
+    program(
+        &beta.copies().join(".local/bin/claude"),
+        "echo '2.1.0 (Claude Code)'",
+    );
+    fs::remove_file(beta.home.join("bin/curl")).unwrap();
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
-    wait_until("beta has Claude Code 2.1.0", || beta.has("claude", "2.1.0"));
-    let why = [
-        ("antigravity", Bringing::NoVersion { to: "1.2.0".to_owned() }),
-        ("gemini", Bringing::UpdatesItself { to: "0.20.0".to_owned() }),
-        ("opencode", Bringing::Needs { to: "1.4.0".to_owned(), program: "tar".to_owned() }),
-    ];
-    wait_until("beta says why it hasn't Antigravity, Gemini or OpenCode", || {
-        why.iter().all(|(harness, why)| beta.bringing(harness).as_ref() == Some(why))
+    let needs = Bringing::Needs {
+        to: "1.4.0".to_owned(),
+        program: "curl".to_owned(),
+    };
+    wait_until("beta says OpenCode needs curl", || {
+        beta.bringing("opencode") == Some(needs.clone())
     });
-    for (harness, _) in &why {
-        assert_eq!(beta.had(&beta, harness).unwrap().installed, None, "{harness}");
+    assert_eq!(beta.had(&beta, "opencode").unwrap().installed, None);
+    assert!(beta.has("claude", "2.1.0"), "its copy at its version needs curl");
+    for harness in ["antigravity", "gemini"] {
+        assert_eq!(beta.had(&beta, harness), None, "beta recorded {harness}");
     }
-    assert_eq!(beta.asked("curl"), ["-fsSL https://claude.ai/install.sh"]);
+    assert!(beta.asked("bash").is_empty(), "beta ran an installer");
     assert!(alpha.has("gemini", "0.20.0") && alpha.has("antigravity", "1.2.0"));
 }
 
@@ -402,7 +439,7 @@ fn an_installer_that_fails_is_said_and_tried_again() {
     fs::write(beta.home.join("fails"), "1").unwrap();
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     let failed = Bringing::Failed {
         to: "2.1.0".to_owned(),
@@ -425,7 +462,7 @@ fn every_copy_to_bring_says_it_is_installing_while_they_install_one_after_anothe
     beta.stand_in("bin/bash", HELD_BASH);
     alpha.launch();
     beta.launch();
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     let installing = |to: &str| Some(Bringing::Installing { to: to.to_owned() });
     wait_until("beta says it installs both, Claude Code's installer running", || {

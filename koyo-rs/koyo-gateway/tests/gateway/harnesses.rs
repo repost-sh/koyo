@@ -8,7 +8,7 @@
 //! arrives executable; the folders are where the main machine's login shell says; thousands of
 //! files sync at once; nothing off the list is carried; two main machines never write each
 //! other's files; the person's own folders on the host are never written; and a host records no
-//! files, what it recorded as a main machine, before it followed, recorded removed.
+//! files.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -19,7 +19,7 @@ use koyo_gateway_control::kinds::FILE;
 use koyo_gateway_control::{Record, Sha256, Value as Recorded};
 use serde_json::{Value, json};
 
-use super::{Host, wait_until};
+use super::{Host, follows, wait_until};
 
 /// Claude Code's global config in a device's home: in its `CLAUDE_CONFIG_DIR`, which is set.
 const GLOBAL_CONFIG: &str = ".claude/.claude.json";
@@ -77,14 +77,6 @@ impl Device {
             .collect()
     }
 
-    /// Whether it holds `of`'s record of `name` as removed.
-    fn records_removed(&self, of: &Device, name: &str) -> bool {
-        let name = format!("{}/{name}", of.host.device());
-        (self.records().into_iter()).any(|record| {
-            record.key().name.as_str() == name && *record.value() == Recorded::Removed
-        })
-    }
-
     /// Whether `of`'s record of `name` it holds names `text`.
     fn records_as(&self, of: &Device, name: &str, text: &str) -> bool {
         let name = format!("{}/{name}", of.host.device());
@@ -93,12 +85,6 @@ impl Device {
                 && record.value().contents() == Some(Sha256::of(text.as_bytes()))
         })
     }
-}
-
-/// `host` in `main`'s pool, linked, following it as its main machine.
-fn follows(host: &Device, main: &Device) {
-    host.host.follow(&main.host);
-    main.host.linked(&host.host);
 }
 
 fn put(path: &Path, text: &str) {
@@ -128,7 +114,7 @@ fn settled(main: &Device, host: &Device, name: &str, text: &str) {
 #[test]
 fn a_skill_added_and_changed_on_the_main_machine_reaches_the_hosts_copy_and_never_comes_back() {
     let (alpha, beta) = (Device::start("alpha"), Device::start("beta"));
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
     let skill = "skills/x/SKILL.md";
     let script = "skills/x/scripts/run.sh";
     put(&alpha.at(&format!(".claude/{skill}")), "one\n");
@@ -164,7 +150,7 @@ fn a_skill_added_and_changed_on_the_main_machine_reaches_the_hosts_copy_and_neve
 #[test]
 fn a_removal_made_while_the_host_was_stopped_holds_when_it_returns() {
     let (alpha, beta) = (Device::start("alpha"), Device::start("beta"));
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
     let (gone, changed) = (".claude/skills/gone/SKILL.md", ".claude/settings.json");
     put(&alpha.at(gone), "first");
     put(&alpha.at(changed), "first");
@@ -204,7 +190,7 @@ fn mcp_servers_reach_the_copys_global_config_with_every_other_key_untouched() {
     put(&beta.at(GLOBAL_CONFIG), &persons.to_string());
     alpha.launch(0);
     beta.launch(0);
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     let mut expected = copy_own;
     expected["mcpServers"] = alpha_config["mcpServers"].clone();
@@ -240,7 +226,7 @@ fn a_linked_skill_is_carried_as_its_files() {
     .unwrap();
     alpha.launch(0);
     beta.launch(0);
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     let skill = ".claude/skills/linked/SKILL.md";
     wait_until("beta has the linked skill", || holds(&beta.copy(skill), "linked one"));
@@ -276,7 +262,7 @@ fn nothing_off_the_list_is_carried() {
     put(&alpha.at(".gemini/settings.json"), "{}");
     alpha.launch(0);
     beta.launch(0);
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     wait_until("beta has what's on the list, of the harnesses a host has", || {
         holds(&beta.copy(".claude/skills/y/SKILL.md"), "carried")
@@ -316,7 +302,7 @@ fn a_skills_script_arrives_executable_and_a_change_of_mode_is_carried() {
     put(&alpha.at(skill), "x");
     alpha.launch(0);
     beta.launch(0);
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     wait_until("beta has the skill", || {
         holds(&beta.copy(script), "#!/bin/sh\necho x\n") && holds(&beta.copy(skill), "x")
@@ -337,7 +323,7 @@ fn the_main_machines_folders_are_where_its_login_shell_says() {
     put(&alpha.at(".claude/skills/y/SKILL.md"), "not where the shell says");
     alpha.launch(0);
     beta.launch(0);
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     wait_until("beta has the skill the login shell's folder holds", || {
         holds(&beta.copy(".claude/skills/x/SKILL.md"), "from elsewhere")
@@ -347,41 +333,24 @@ fn the_main_machines_folders_are_where_its_login_shell_says() {
 
 #[test]
 fn two_main_machines_never_write_each_others_files() {
-    let (alpha, beta) = (Device::start("alpha"), Device::start("beta"));
+    let [alpha, beta, gamma, delta] = ["alpha", "beta", "gamma", "delta"].map(Device::start);
     beta.host.join(&alpha.host);
-    beta.host.code();
     alpha.host.linked(&beta.host);
+    follows(&gamma.host, &alpha.host);
+    follows(&delta.host, &beta.host);
     put(&alpha.at(".claude/CLAUDE.md"), "alpha's\n");
     put(&beta.at(".claude/CLAUDE.md"), "beta's\n");
     wait_until("each holds the other's record", || {
         alpha.records_as(&beta, "claude/CLAUDE.md", "beta's\n")
             && beta.records_as(&alpha, "claude/CLAUDE.md", "alpha's\n")
     });
+    wait_until("each host has its own main machine's file", || {
+        holds(&gamma.copy(".claude/CLAUDE.md"), "alpha's\n")
+            && holds(&delta.copy(".claude/CLAUDE.md"), "beta's\n")
+    });
     assert!(holds(&alpha.at(".claude/CLAUDE.md"), "alpha's\n"));
     assert!(holds(&beta.at(".claude/CLAUDE.md"), "beta's\n"));
     assert!(!beta.copy(".claude").exists() && !alpha.copy(".claude").exists());
-}
-
-#[test]
-fn a_host_records_removed_the_files_it_recorded_before_it_followed() {
-    let (alpha, beta) = (Device::new("alpha"), Device::new("beta"));
-    put(&beta.at(".claude/CLAUDE.md"), "the person's, on beta\n");
-    alpha.launch(0);
-    beta.launch(0);
-    beta.host.code();
-    wait_until("beta, a main machine once its window showed a code, records its file", || {
-        beta.records_as(&beta, "claude/CLAUDE.md", "the person's, on beta\n")
-    });
-    follows(&beta, &alpha);
-
-    wait_until("beta records its file removed", || {
-        beta.records_removed(&beta, "claude/CLAUDE.md")
-    });
-    wait_until("alpha holds beta's removal", || {
-        alpha.records_removed(&beta, "claude/CLAUDE.md")
-    });
-    assert!(holds(&beta.at(".claude/CLAUDE.md"), "the person's, on beta\n"));
-    assert!(!alpha.copy(".claude").exists(), "alpha wrote beta's file");
 }
 
 /// How many files there are under `folder`, all the way down.
@@ -412,7 +381,7 @@ fn a_first_sync_of_thousands_of_files_takes_seconds() {
     let started = Instant::now();
     alpha.launch(0);
     beta.launch(0);
-    follows(&beta, &alpha);
+    follows(&beta.host, &alpha.host);
 
     let skills = beta.copy(".claude/skills");
     wait_until("beta has every file", || files_under(&skills) == SKILLS * FILES);

@@ -1,14 +1,19 @@
 //! What a process the terminal daemon or the agent host starts on this machine is given
-//! (`docs/hosts.md` 5.2; `koyo_gateway_control::start`). The gateway's process follows its role
-//! (`role`), the pool's account in use and the accounts' records (`following`), and on
-//! a main machine watches the machine's own Claude login, the global config Claude Code reads in
-//! the login environment's home (`watch`); as any changes, it decides what a process started now
-//! is given: on a main machine the account in use's token unless that login is the account
-//! (`koyo_accounts::pool::token_for_start`); on a host Koyo's copies of the harnesses and the
-//! account in use's token always, the person's login there never looked at. It keeps that in its
-//! folder, readable by its user alone. The terminal daemon and the agent host merge it into
-//! whatever they start. The file goes as the gateway stops: a machine whose gateway doesn't run is
-//! in no pool, and its own login serves.
+//! (`docs/hosts.md` 5.2): of the account (`koyo_gateway_control::start`), and on a host of Koyo's
+//! copies (`koyo_gateway_control::as_host`). The gateway's process follows the pool's records of
+//! whom this device follows (`follows`), of the account in use and of the accounts, and on a
+//! device that follows no one watches the machine's own Claude login, the global config Claude
+//! Code reads in the login environment's home (`watch`); as any changes, it decides both. Of the
+//! account: on a device that follows no one the account in use's token unless that login is the
+//! account (`koyo_accounts::pool::token_for_start`); on a host the account in use's token always,
+//! the person's login there never looked at. Of the copies: on a host, their programs first on
+//! the `PATH` and each copy's variables, which follow from whom it follows alone. It keeps each
+//! in its file in its folder, readable by its user alone, writing one only as what it says
+//! changes. The account's goes as the gateway stops: a machine whose gateway doesn't run is in no
+//! pool, and its own login serves. The copies' stays as long as the device follows its main
+//! machine, across the gateway's stops, starts and updates, so a process started meanwhile still
+//! runs Koyo's copies in their own folders, and the agent host, which starts again as it
+//! changes, runs on. The terminal daemon and the agent host merge both into whatever they start.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -19,17 +24,18 @@ use std::sync::Arc;
 use crossbeam_channel::{Receiver, select};
 use koyo_accounts::pool::{AccountKey, PoolView, machine_login, token_for_start};
 use koyo_accounts::{Vars, paths};
-use koyo_daemon::harnesses::{Copies, Role};
-use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
+use koyo_daemon::harnesses::Copies;
+use koyo_gateway_control::as_host::AsHost;
+use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, FOLLOWS};
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_gateway_control::harness_role::HarnessRole;
-use koyo_gateway_control::{Followed, GatewayDir};
+use koyo_gateway_control::{DeviceId, Followed, GatewayDir};
 use parking_lot::Mutex;
 
+use crate::follows;
 use crate::gateway::Gateway;
 use crate::watch::{Changed, Watch, settle};
 
-/// The file, and what it last said.
+/// The files, and what they last said.
 pub struct InUse {
     dir: GatewayDir,
     state: Mutex<State>,
@@ -37,26 +43,28 @@ pub struct InUse {
 
 #[derive(Default)]
 struct State {
-    /// What the file says as this gateway last wrote it: nothing yet, so one left by a gateway
-    /// that didn't stop is made right with the first decision.
-    written: Option<StartEnvironment>,
+    /// What the account's file says as this gateway last wrote it: nothing yet, so a file left
+    /// by a gateway that didn't stop is made right with the first decision.
+    given: Option<StartEnvironment>,
+    /// What the copies' file says as this gateway last knew it, read as it starts: a gateway
+    /// started again writes it only where it says otherwise.
+    host: Option<AsHost>,
     stopped: bool,
 }
 
-/// The machine's login environment, and its own Claude login as that finds it.
+/// The machine's own Claude login, as its login environment finds it.
 struct Login {
-    environment: Vec<(OsString, OsString)>,
     home: PathBuf,
     vars: Vars,
 }
 
 impl Login {
-    /// Where its global config may be, which a watch on a main machine watches; nowhere on a
-    /// host.
-    fn sought(&self, role: Role) -> BTreeSet<PathBuf> {
-        match role {
-            Role::Main => paths::global_config_sought_in(&self.home, &self.vars).into(),
-            Role::Host => BTreeSet::new(),
+    /// Where its global config may be, which a watch on a device that follows no one watches;
+    /// nowhere on a host, following `main`.
+    fn sought(&self, main: Option<DeviceId>) -> BTreeSet<PathBuf> {
+        match main {
+            None => paths::global_config_sought_in(&self.home, &self.vars).into(),
+            Some(_) => BTreeSet::new(),
         }
     }
 }
@@ -66,31 +74,64 @@ struct Following {
     pool: PoolView,
     login: Login,
     copies: Copies,
-    role: HarnessRole,
+    /// This device, and the main machine it follows, if any.
+    device: DeviceId,
+    main: Option<DeviceId>,
 }
 
 impl Following {
-    /// What a process started now is given.
+    /// What a process started now is given of the account.
     fn given(&self) -> StartEnvironment {
         let pool = &self.pool;
-        match self.role.finding() {
-            Role::Main => {
-                let own = machine_login(&self.login.home, &self.login.vars);
-                let token = token_for_start(pool, own.as_ref());
-                let runs_as = if token.is_some() { pool.in_use.as_ref() } else { own.as_ref() };
-                StartEnvironment::on_main(token, runs_as.map(AccountKey::name))
+        if self.main.is_some() {
+            let token = token_for_start(pool, None);
+            let runs_as = token.and(pool.in_use.as_ref()).map(AccountKey::name);
+            return StartEnvironment::new(token, runs_as);
+        }
+        let own = machine_login(&self.login.home, &self.login.vars);
+        let token = token_for_start(pool, own.as_ref());
+        let runs_as = if token.is_some() { pool.in_use.as_ref() } else { own.as_ref() };
+        StartEnvironment::new(token, runs_as.map(AccountKey::name))
+    }
+
+    /// What this device is as a host: the main machine it follows, and what a process started
+    /// here is given of Koyo's copies; none on a device that follows none.
+    fn as_host(&self) -> Option<AsHost> {
+        let given = self.copies.given();
+        self.main.map(|main| AsHost { main, given })
+    }
+
+    /// Takes `change` in, and every other change heard meanwhile on `heard`.
+    fn take(&mut self, change: Followed, heard: &Receiver<Followed>) {
+        let device = self.device.to_string();
+        let mut next = Some(change);
+        while let Some(change) = next {
+            match change {
+                Followed::Taken(records) => {
+                    for record in &records {
+                        let key = record.key();
+                        if key.kind == FOLLOWS && key.name.as_str() == device {
+                            self.main = follows::main_in(record);
+                        }
+                        self.pool.take(key, record.value().bytes());
+                    }
+                }
+                Followed::Dropped(keys) => {
+                    for key in &keys {
+                        if key.kind == FOLLOWS && key.name.as_str() == device {
+                            self.main = None;
+                        }
+                        self.pool.take(key, None);
+                    }
+                }
             }
-            Role::Host => {
-                let token = token_for_start(pool, None);
-                let runs_as = token.and(pool.in_use.as_ref()).map(AccountKey::name);
-                StartEnvironment::on_host(&self.copies, &self.login.environment, token, runs_as)
-            }
+            next = heard.try_recv().ok();
         }
     }
 }
 
 impl InUse {
-    /// The file in the gateway's folder `dir`.
+    /// The files in the gateway's folder `dir`.
     pub fn new(dir: &GatewayDir) -> Arc<InUse> {
         Arc::new(InUse {
             dir: dir.clone(),
@@ -98,76 +139,77 @@ impl InUse {
         })
     }
 
-    /// Keeps the file as the role, the pool's account in use, the accounts' records, and
-    /// the machine's own login in the login environment `login` say, on a thread of its own, for
-    /// as long as the daemon runs.
+    /// Reads what the copies' file holds, then keeps the files as the main machine this device
+    /// follows, the pool's account in use, the accounts' records, and the machine's own login in
+    /// the login environment `login` say, on a thread of its own, for as long as the daemon runs.
     pub fn follow(
         self: &Arc<Self>,
         gateway: &Gateway,
         login: &[(OsString, OsString)],
     ) -> io::Result<()> {
+        self.state.lock().host = AsHost::read(&self.dir).unwrap_or_else(|error| {
+            log::warn!("couldn't read what this device is as a host: {error}");
+            None
+        });
         let root = gateway.config.dir.root();
-        let (role, roles) = gateway.role.hear();
         let mut following = Following {
             pool: PoolView::default(),
             login: Login {
-                environment: login.to_vec(),
                 home: koyo_daemon::harnesses::home(login),
                 vars: Vars::of_login(login),
             },
             copies: Copies::in_data(root.parent().unwrap_or(root)),
-            role,
+            device: gateway.device(),
+            main: None,
         };
+        let kinds = BTreeSet::from([ACCOUNT_IN_USE, ACCOUNT, FOLLOWS]);
+        let (now, heard) = gateway.follow_records(kinds);
+        following.take(Followed::Taken(now), &crossbeam_channel::never());
         let (changes, seen) = crossbeam_channel::unbounded();
         let mut watch = Watch::new(changes).map_err(io::Error::other)?;
-        watch.arm(&following.login.sought(role.finding()), &BTreeSet::new());
-        let (now, heard) = gateway.follow_records(BTreeSet::from([ACCOUNT_IN_USE, ACCOUNT]));
-        for record in &now {
-            following.pool.take(record.key(), record.value().bytes());
-        }
+        watch.arm(&following.login.sought(following.main), &BTreeSet::new());
         let this = Arc::clone(self);
         koyo_daemon::spawn("gateway-start-environment", move || {
-            this.keep(&mut following, &mut watch, &heard, &seen, &roles);
+            this.keep(&mut following, &mut watch, &heard, &seen);
         })
     }
 
-    /// Writes the file as `following` says, and again each time what it follows changes.
+    /// Writes the files as `following` says, and again each time what it follows changes; the
+    /// watch armed again as the machine's files or the main machine change.
     fn keep(
         &self,
         following: &mut Following,
         watch: &mut Watch,
         heard: &Receiver<Followed>,
         seen: &Receiver<Changed>,
-        roles: &Receiver<HarnessRole>,
     ) {
         loop {
-            self.write(&following.given());
+            self.write(following.given(), following.as_host());
             select! {
                 recv(heard) -> change => {
                     let Ok(change) = change else {
                         break;
                     };
-                    take(&mut following.pool, change, heard);
+                    let was = following.main;
+                    following.take(change, heard);
+                    if following.main != was {
+                        watch.arm(&following.login.sought(following.main), &BTreeSet::new());
+                    }
                 }
                 recv(seen) -> first => {
                     let Ok(first) = first else {
                         break;
                     };
                     settle(first, seen);
-                }
-                recv(roles) -> role => {
-                    let Ok(role) = role else {
-                        break;
-                    };
-                    following.role = role;
+                    watch.arm(&following.login.sought(following.main), &BTreeSet::new());
                 }
             }
-            watch.arm(&following.login.sought(following.role.finding()), &BTreeSet::new());
         }
         log::warn!("stopped deciding what a process started here is given");
     }
 
-    /// The gateway stops: the file goes, and nothing writes it again.
+    /// The gateway stops: the account's file goes, the copies' stays, and nothing writes them
+    /// again.
     pub fn stop(&self) {
         let mut state = self.state.lock();
         state.stopped = true;
@@ -179,37 +221,28 @@ impl InUse {
         }
     }
 
-    /// Keeps `environment` in the file, unless it says it already or the gateway stopped.
-    fn write(&self, environment: &StartEnvironment) {
+    /// Keeps `host` in the copies' file, then `environment` in the account's, each unless it
+    /// says it already or the gateway stopped.
+    fn write(&self, environment: StartEnvironment, host: Option<AsHost>) {
         let mut state = self.state.lock();
-        if state.stopped || state.written.as_ref() == Some(environment) {
+        if state.stopped {
             return;
         }
-        if let Err(error) = environment.save(&self.dir) {
-            let path = self.dir.start_environment();
-            return log::error!("couldn't write {}: {error}", path.display());
-        }
-        log::info!("a process started here is given {environment:?}");
-        state.written = Some(environment.clone());
-    }
-}
-
-/// Takes `change` into `pool`, and every other change heard meanwhile on `heard`.
-fn take(pool: &mut PoolView, change: Followed, heard: &Receiver<Followed>) {
-    let mut next = Some(change);
-    while let Some(change) = next {
-        match change {
-            Followed::Taken(records) => {
-                for record in &records {
-                    pool.take(record.key(), record.value().bytes());
-                }
+        if state.host != host {
+            if let Err(error) = AsHost::save(&self.dir, host.as_ref()) {
+                let path = self.dir.as_host();
+                return log::error!("couldn't write {}: {error}", path.display());
             }
-            Followed::Dropped(keys) => {
-                for key in &keys {
-                    pool.take(key, None);
-                }
-            }
+            log::info!("this device follows {:?}", host.as_ref().map(|host| host.main));
+            state.host = host;
         }
-        next = heard.try_recv().ok();
+        if state.given.as_ref() != Some(&environment) {
+            if let Err(error) = environment.save(&self.dir) {
+                let path = self.dir.start_environment();
+                return log::error!("couldn't write {}: {error}", path.display());
+            }
+            log::info!("a process started here is given {environment:?}");
+            state.given = Some(environment);
+        }
     }
 }

@@ -6,6 +6,7 @@ import { log, logTo } from "../log";
 import { Moves } from "../move/moves";
 import { HOST_VERSION } from "../protocol/wire";
 import type { Provider } from "../providers/provider";
+import { stampOf } from "../providers/shared/files";
 import { serve } from "../server/server";
 import { Store } from "../store/store";
 import { Uploads } from "../threads/attachments";
@@ -16,6 +17,8 @@ import { claim, folder } from "./folder";
 const IDLE_MS = 10 * 60_000;
 /** How often it looks. */
 const IDLE_CHECK_MS = 60_000;
+/** How often it looks at whom the device follows. */
+const FOLLOWED_CHECK_MS = 1_000;
 
 export interface Options {
   /** The host's folder, `settings::data_dir()/agents`. */
@@ -32,6 +35,14 @@ export interface Options {
    * it's stopped, never exiting for having nothing to do.
    */
   readonly service: boolean;
+  /**
+   * What told the file of what this device is as a host (`Folder.asHost`, `stampOf`) as it was
+   * when the host read it, at its start. Once it's another, as a join from the command line
+   * makes it, the host stops, for whoever keeps it to start it again in the Claude folder then
+   * given (docs/hosts.md 5.2): its service manager, which starts it again as it exits, or its
+   * client, when one next asks. The gateway's stops and starts leave it as it is.
+   */
+  readonly followed: string | undefined;
   readonly providers: readonly Provider[];
   /** Says the host listens: the `ready` line on stdout its starter waits for. */
   readonly ready: () => void;
@@ -104,11 +115,17 @@ export async function run(options: Options): Promise<Served> {
     stop("nothing to do for ten minutes");
   };
   const idle = options.service ? undefined : watchIdle(isIdle, stopIdle);
+  const following = setInterval(() => {
+    if (stampOf(dir.asHost) !== options.followed) {
+      stop("the main machine this device follows changed");
+    }
+  }, FOLLOWED_CHECK_MS);
   log.info(`Host ${String(HOST_VERSION)} (pid ${String(process.pid)}) serves ${dir.socket}.`);
   options.ready();
 
   await stopped.promise;
   clearInterval(idle);
+  clearInterval(following);
   process.off("SIGTERM", onSignal);
   process.off("SIGINT", onSignal);
   server.stop();

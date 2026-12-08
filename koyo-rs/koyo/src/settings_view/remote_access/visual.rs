@@ -21,7 +21,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use gpui_kit::{Action, AnyWindowHandle};
-use koyo_daemon::harnesses::Harness;
+use koyo_daemon::harnesses::{Harness, NotOnHosts};
 use koyo_gateway_control::update::{Step, Terminal};
 use koyo_gateway_control::{Code, DeviceId, Snapshot};
 use koyo_host::remote::{Held, NotJoined};
@@ -169,8 +169,8 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     };
     let agents = vec![
         agent(Harness::Claude, "2.1.3", Stands::Installing),
-        agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
-        agent(Harness::Gemini, "0.20.0", Stands::UpdatesItself),
+        agent(Harness::Antigravity, "1.2.0", Stands::NotOnHosts(NotOnHosts::NoVersion)),
+        agent(Harness::Gemini, "0.20.0", Stands::NotOnHosts(NotOnHosts::UpdatesItself)),
         agent(Harness::Opencode, "2.4.3", Stands::Installed),
     ];
     let mut ready = agents.clone();

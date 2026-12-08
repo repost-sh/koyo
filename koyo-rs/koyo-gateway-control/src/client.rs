@@ -138,10 +138,9 @@ impl Client {
         self.request(&Request::Status)
     }
 
-    /// A code good for `lifetime`; this device a main machine from then on if `records`, as
-    /// for a code Koyo's window shows.
-    pub fn mint_code(&mut self, lifetime: Duration, records: bool) -> Result<Code, ClientError> {
-        self.request(&Request::MintCode { lifetime, records })
+    /// A code good for `lifetime`.
+    pub fn mint_code(&mut self, lifetime: Duration) -> Result<Code, ClientError> {
+        self.request(&Request::MintCode { lifetime })
     }
 
     /// Joins the pool of the gateway at `address` with the code it showed; following it as this

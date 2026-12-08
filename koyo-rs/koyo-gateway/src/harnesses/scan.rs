@@ -16,8 +16,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use koyo_gateway_control::Sha256;
 use koyo_gateway_control::contents::Hashing;
+use koyo_gateway_control::{Record, Sha256, Value};
 use serde::{Deserialize, Serialize};
 
 use super::list::{Entry, Home, Is, KeyedFile, Place, carried};
@@ -28,6 +28,22 @@ use crate::watch::canonical;
 pub struct Holds {
     pub sha256: Sha256,
     pub executable: bool,
+}
+
+/// What a record says a file holds, or `None` for removed; an error for a value that isn't a
+/// file's.
+pub fn says(record: &Record) -> Result<Option<Holds>, String> {
+    match *record.value() {
+        Value::Removed => Ok(None),
+        Value::Contents {
+            sha256, executable, ..
+        } => Ok(Some(Holds { sha256, executable })),
+        Value::Bytes(_) => Err(format!(
+            "{} by {} isn't a file's record",
+            record.key(),
+            record.device()
+        )),
+    }
 }
 
 /// A listed file here.

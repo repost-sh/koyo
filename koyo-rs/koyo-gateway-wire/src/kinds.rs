@@ -11,6 +11,10 @@ pub const FILE: Kind = Kind::declared("file");
 /// named `<device>/<harness>`.
 pub const HARNESS: Kind = Kind::declared("harness");
 
+/// The main machine each host follows: one record each, named `<host>`, whose value is the main
+/// machine's device id, as its text.
+pub const FOLLOWS: Kind = Kind::declared("follows");
+
 /// The Claude accounts the pool knows: one record each, named `<email>/<organization>`.
 pub const ACCOUNT: Kind = Kind::declared("account");
 

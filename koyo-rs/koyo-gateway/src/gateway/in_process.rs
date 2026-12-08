@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use koyo_gateway_control::harness_role::HarnessRole;
 use koyo_gateway_control::{KeyPair, Pool, Records};
 
 use super::{Gateway, Kept, Machine};
@@ -30,7 +29,6 @@ impl Gateway {
             pool: Pool::default(),
             contents: Store::open(config.dir.contents(), &records).unwrap(),
             records,
-            role: HarnessRole::Neither,
         };
         let machine = Machine {
             stay_awake: None,

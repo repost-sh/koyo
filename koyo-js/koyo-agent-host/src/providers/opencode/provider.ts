@@ -8,7 +8,6 @@ import {
   providerReport,
 } from "../provider";
 import { type Env, loginEnvironment } from "../shared/environment";
-import { type Given, givenOver } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
 import {
@@ -36,21 +35,16 @@ export interface OpencodeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
   /**
-   * What a process started now is given over the login environment (`readGiven`): on a host,
-   * Koyo's copy first on the `PATH`, with its own folders.
+   * Where `opencode` is, its version and the environment it runs in now, under the login
+   * environment `env` (`Harnesses`): on a host, Koyo's copy first on the `PATH`, with its own
+   * folders.
    */
-  readonly given: () => Given;
-  /** Where `opencode` is and its version, under the login environment `env` (`Harnesses`). */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
 }
 
-const DEFAULTS: Omit<OpencodeDeps, "given" | "harness"> = {
+const DEFAULTS: Omit<OpencodeDeps, "harness"> = {
   environment: async () => await loginEnvironment(),
 };
-
-interface Found extends Harness {
-  readonly env: Env;
-}
 
 /**
  * OpenCode, whose chats run in its own CLI only, in one of Koyo's terminals: Koyo has no chat
@@ -70,7 +64,7 @@ export class OpencodeProvider implements Provider {
   readonly #env: Promise<Env>;
   #config: Config = DEFAULT_CONFIG;
 
-  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "given" | "harness">) {
+  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
   }
@@ -135,12 +129,8 @@ export class OpencodeProvider implements Provider {
     };
   }
 
-  /** Where `opencode` is, and what it's started with, what's given over the login environment. */
-  async #found(): Promise<Found | undefined> {
-    const login = await this.#env;
-    const harness = await this.#deps.harness(login);
-    return harness === undefined
-      ? undefined
-      : { ...harness, env: givenOver(login, this.#deps.given()) };
+  /** Where `opencode` is, and what it's started with. */
+  async #found(): Promise<Harness | undefined> {
+    return await this.#deps.harness(await this.#env);
   }
 }

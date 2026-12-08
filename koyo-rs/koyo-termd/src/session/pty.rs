@@ -223,9 +223,12 @@ fn inherits(key: &str) -> bool {
 /// Code's `[Image #1]` among them, a link to the picture only where links are said to work.
 /// Node's `supports-hyperlinks` takes it before asking whether its output is a terminal, so
 /// such a program writes links into a pipe or a file too: the price until they know Koyo.
-/// What the gateway gives a program started now of the pool's account in use
-/// ([`Host::start_environment`]), the account's token where the machine's own login is another
-/// account, so a Claude Code started in the terminal runs as the account the pool uses.
+/// On a host, what its file gives a program started now of Koyo's copies ([`Host::as_host`]):
+/// their folder first on `base`'s `PATH`, and each copy's variables, so a `claude` typed there
+/// runs Koyo's copy in its own folders, whether the gateway runs or not. Then what the gateway
+/// gives it of the pool's account in use ([`Host::start_environment`]), the account's token
+/// where the machine's own login is another account, so a Claude Code started in the terminal
+/// runs as the account the pool uses.
 fn environment(
     start: &Start<'_>,
     argv: &[String],
@@ -270,6 +273,11 @@ fn environment(
             "KOYO_WORKTREE".into(),
             worktree.path.to_string_lossy().into_owned(),
         ));
+    }
+    if let Some(as_host) = host.as_host() {
+        let copies = as_host.given.set_over(base).into_iter();
+        let lossy = |text: OsString| text.to_string_lossy().into_owned();
+        env.extend(copies.map(|(name, value)| (lossy(name), lossy(value))));
     }
     let given = host.start_environment();
     env.extend(given.vars().map(|(name, value)| (name.to_owned(), value.to_owned())));

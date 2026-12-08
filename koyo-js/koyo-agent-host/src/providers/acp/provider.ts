@@ -24,7 +24,6 @@ import {
   type SessionSpec,
 } from "../provider";
 import { type Env, loginEnvironment, output } from "../shared/environment";
-import { type Given, givenOver } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { catalogFromAcp } from "./mapping";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
@@ -42,9 +41,10 @@ type CatalogBody = Omit<Catalog, "commands">;
 /** External dependencies injectable into any `AcpProvider` for unit tests or host sharing. */
 export interface AcpProviderDeps {
   readonly environment?: () => Promise<Env>;
-  /** What a process started now is given over the login environment (`readGiven`). */
-  readonly given: () => Given;
-  /** Where its CLI is and its version, under the login environment `env` (`Harnesses`). */
+  /**
+   * Where its CLI is, its version and the environment it runs in now, under the login
+   * environment `env` (`Harnesses`).
+   */
   readonly harness: (env: Env) => Promise<Harness | undefined>;
   /** Runs the CLI's own command with `args` and gives what it prints, as its setup does. */
   readonly run?: (executable: string, args: readonly string[], env: Env) => Promise<string>;
@@ -117,12 +117,6 @@ export interface AcpProviderSpec {
   readonly cli?: AcpCli;
 }
 
-interface FoundBin {
-  readonly executable: string;
-  readonly version: string | null;
-  readonly env: Env;
-}
-
 /** Builds the stdio `koyo mcp` server entry when Koyo tools are enabled for `spec`. */
 export function koyoMcpServers(spec: SessionSpec): AcpMcpServer[] {
   if (spec.koyoTools === null) {
@@ -147,7 +141,6 @@ export class AcpProvider implements Provider, ChatView {
 
   readonly #spec: AcpProviderSpec;
   readonly #envFn: () => Promise<Env>;
-  readonly #given: () => Given;
   readonly #harnessFn: (env: Env) => Promise<Harness | undefined>;
   readonly #runFn: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
@@ -165,7 +158,6 @@ export class AcpProvider implements Provider, ChatView {
     this.capabilities = spec.capabilities;
     this.#spec = spec;
     this.#envFn = deps.environment ?? loginEnvironment;
-    this.#given = deps.given;
     this.#harnessFn = deps.harness;
     this.#runFn = deps.run
       ?? (async (exe, args, env) => await output(exe, args, { env, timeoutMs: SETUP_MS }));
@@ -337,25 +329,24 @@ export class AcpProvider implements Provider, ChatView {
   }
 
   /**
-   * Where its CLI is now, and what it's started with, what's given over the login environment;
-   * what it said is forgotten when that's another than before.
+   * Where its CLI is now, and what it's started with; what it said is forgotten when that's
+   * another than before.
    */
-  async #find(): Promise<FoundBin | undefined> {
-    const login = await this.#environment();
-    const harness = await this.#harnessFn(login);
+  async #find(): Promise<Harness | undefined> {
+    const harness = await this.#harnessFn(await this.#environment());
     if (harness?.executable !== this.#executable) {
       this.#executable = harness?.executable;
       this.#forget();
     }
-    return harness === undefined ? undefined : { ...harness, env: givenOver(login, this.#given()) };
+    return harness;
   }
 
-  #cacheKey(found: FoundBin): string {
+  #cacheKey(found: Harness): string {
     const scope = this.#spec.cacheScope?.() ?? "";
     return `${found.executable}\0${scope}`;
   }
 
-  async #probe(found: FoundBin, cwd: string, refresh: boolean): Promise<AcpProbeOutcome> {
+  async #probe(found: Harness, cwd: string, refresh: boolean): Promise<AcpProbeOutcome> {
     return await this.#probes.get(
       this.#cacheKey(found),
       cwd,
@@ -364,7 +355,7 @@ export class AcpProvider implements Provider, ChatView {
     );
   }
 
-  async #runProbe(found: FoundBin, cwd: string): Promise<AcpProbeOutcome> {
+  async #runProbe(found: Harness, cwd: string): Promise<AcpProbeOutcome> {
     const launch = await this.#buildLaunch(found, cwd, []);
     const outcome = await probeAcp(launch, cwd, {
       label: this.#spec.name,
@@ -385,7 +376,7 @@ export class AcpProvider implements Provider, ChatView {
   }
 
   async #buildLaunch(
-    found: FoundBin,
+    found: Harness,
     cwd: string,
     mcpServers: readonly AcpMcpServer[],
   ): Promise<AcpLaunch> {
@@ -401,7 +392,7 @@ export class AcpProvider implements Provider, ChatView {
     return factory === undefined ? base : { ...base, transport: () => factory(base, cwd) };
   }
 
-  #reportOf(found: FoundBin, outcome: AcpProbeOutcome): ProviderReport {
+  #reportOf(found: Harness, outcome: AcpProbeOutcome): ProviderReport {
     const version = outcome.init.agentInfo?.version ?? found.version;
     const authMethod = this.#spec.authMethodId?.() ?? outcome.init.authMethods?.[0]?.id ?? null;
     if (outcome.kind === "signed_out") {

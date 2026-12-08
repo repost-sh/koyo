@@ -1,17 +1,26 @@
-import { statSync } from "node:fs";
-
 import { z } from "zod";
 
 import { errorMessage, log } from "../../log";
 import { type Env, output } from "./environment";
+import { stampOf } from "./files";
+import { type AsHost, type Given, givenOver } from "./given";
 
 /** A harness Koyo's program finds, by the word it goes by there and here (`Harness::word`). */
 export type HarnessId = "claude" | "antigravity" | "gemini" | "opencode";
 
 /** A harness where Koyo's program found it, and its version, `null` when it printed none. */
-export interface Harness {
+interface Found {
   readonly executable: string;
   readonly version: string | null;
+}
+
+/** A harness found, and the environment a process of it started now runs in. */
+export interface Harness extends Found {
+  /**
+   * The login environment, with what a process started now is given over it: of Koyo's copies on
+   * a host, and of the account in use.
+   */
+  readonly env: Env;
 }
 
 /** What `koyo harnesses` prints: the harness, `null` where it's nowhere, and where it looked. */
@@ -32,7 +41,7 @@ export type Ask = (id: HarnessId, env: Env) => Promise<string>;
 /** An answer, and the files it was made of, as they were. */
 interface Kept {
   /** The harness, or nothing where it's nowhere. */
-  readonly harness: Harness | undefined;
+  readonly harness: Found | undefined;
   /**
    * The files the answer stands on: the one the harness's executable leads to, or every place it
    * was looked for where it's nowhere.
@@ -46,27 +55,52 @@ interface Kept {
 /**
  * Where each harness is and its version, as Koyo's program finds them (`koyo harnesses`, the
  * rule in `koyo_daemon::harnesses`, which the gateway that installs them follows too:
- * docs/hosts.md 5.2): on a host, Koyo's own copy alone; on any other device, the person's. An
- * answer is kept until a file it stands on changes, or a file of the rule: Koyo's setting of where
- * the harness is, in `machine.json`, and the role the gateway keeps, with which this machine is a
- * host. For a harness found, it stands on the file its executable leads to, as an update in
- * place changes it; for one found nowhere, on every place it was looked for, as an install puts
- * it at one. One lookup of a harness runs at a time, which every caller meanwhile waits on.
+ * docs/hosts.md 5.2): on a host, Koyo's own copy alone; on any other device, the person's; and
+ * the environment a process of it started now runs in, the one place what a process is given is
+ * set over the login environment. An answer is kept until a file it stands on changes, or a file
+ * of the rule: Koyo's setting of where the harness is, in `machine.json`, and what this device is
+ * as a host, the file Koyo's program reads that from too, whether the gateway runs or not. For a
+ * harness found, it stands on the file its executable leads to, as an update in place changes
+ * it; for one found nowhere, on every place it was looked for, as an install puts it at one.
+ * One lookup of a harness runs at a time, which every caller meanwhile waits on.
  */
 export class Harnesses {
   readonly #ask: Ask;
   readonly #rule: readonly string[];
+  readonly #host: AsHost | undefined;
+  readonly #given: () => Given;
   readonly #kept = new Map<HarnessId, Kept>();
-  readonly #running = new Map<HarnessId, Promise<Harness | undefined>>();
+  readonly #running = new Map<HarnessId, Promise<Found | undefined>>();
 
-  /** Asks with `ask`; `rule` are the files Koyo's program reads the rule from. */
-  constructor(ask: Ask, rule: readonly string[]) {
+  /**
+   * Asks with `ask`; `rule` are the files Koyo's program reads the rule from, `host` what this
+   * device is as a host as the host started (`readAsHost`), and `given` what a process started
+   * now is given of the account (`readGiven`).
+   */
+  constructor(
+    ask: Ask,
+    rule: readonly string[],
+    host: AsHost | undefined,
+    given: () => Given,
+  ) {
     this.#ask = ask;
     this.#rule = rule;
+    this.#host = host;
+    this.#given = given;
   }
 
-  /** Where `id` is, under the login environment `env`; nothing where it's nowhere. */
-  async find(id: HarnessId, env: Env): Promise<Harness | undefined> {
+  /**
+   * Where `id` is, under the login environment `login`, and the environment it runs in now;
+   * nothing where it's nowhere.
+   */
+  async find(id: HarnessId, login: Env): Promise<Harness | undefined> {
+    const found = await this.#found(id, login);
+    return found === undefined
+      ? undefined
+      : { ...found, env: givenOver(login, this.#host, this.#given()) };
+  }
+
+  async #found(id: HarnessId, login: Env): Promise<Found | undefined> {
     const kept = this.#kept.get(id);
     if (kept !== undefined && this.#holds(kept)) {
       return kept.harness;
@@ -76,7 +110,7 @@ export class Harnesses {
     if (running !== undefined) {
       return await running;
     }
-    const lookup = this.#look(id, env).finally(() => this.#running.delete(id));
+    const lookup = this.#look(id, login).finally(() => this.#running.delete(id));
     this.#running.set(id, lookup);
     return await lookup;
   }
@@ -87,7 +121,7 @@ export class Harnesses {
       && kept.files.every((file, at) => stampOf(file) === kept.stamps[at]);
   }
 
-  async #look(id: HarnessId, env: Env): Promise<Harness | undefined> {
+  async #look(id: HarnessId, env: Env): Promise<Found | undefined> {
     const rule = this.#rule.map(stampOf);
     let printed: z.infer<typeof Printed>;
     try {
@@ -106,33 +140,31 @@ export class Harnesses {
   }
 }
 
-/**
- * The lookups of Koyo's program `koyo`, for the data folder `data`, whose `machine.json` is
- * `machine` and whose gateway keeps its role in `harnessRole`.
- */
+/** The files a lookup stands on and reads, of the host's folder and the gateway's. */
+export interface HarnessFiles {
+  /** Koyo's setting of where each harness is (`machine.json`). */
+  readonly machine: string;
+  /** What this device is as a host (`Folder.asHost`). */
+  readonly asHost: string;
+  /** What that file said as the host started (`readAsHost`). */
+  readonly host: AsHost | undefined;
+  /** What a process started now is given of the account (`readGiven`). */
+  readonly given: () => Given;
+}
+
+/** The lookups of Koyo's program `koyo`, for the data folder `data`. */
 export function koyoHarnesses(
   koyo: string,
   data: string,
-  { machine, harnessRole }: { readonly machine: string; readonly harnessRole: string },
+  { machine, asHost, host, given }: HarnessFiles,
 ): Harnesses {
   return new Harnesses(
     async (id, env) => await output(koyo, ["harnesses", id, "--data", data], {
       env,
       timeoutMs: LOOKUP_MS,
     }),
-    [machine, harnessRole],
+    [machine, asHost],
+    host,
+    given,
   );
-}
-
-/**
- * What tells the file `path` leads to from another, and from itself changed: its device and
- * inode, its size and its modification time; nothing where there's none.
- */
-function stampOf(path: string): string | undefined {
-  try {
-    const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true });
-    return [dev, ino, size, mtimeNs].map(String).join(":");
-  } catch {
-    return undefined;
-  }
 }

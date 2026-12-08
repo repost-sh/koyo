@@ -70,11 +70,18 @@ impl GatewayDir {
         self.root.join("start-environment.json")
     }
 
-    /// What the device is to the pool's harnesses, JSON, which the gateway keeps as Koyo's window
-    /// shows a code and as a command line joins, and whatever finds a harness on the machine
-    /// reads (`crate::harness_role`).
-    pub fn harness_role(&self) -> PathBuf {
-        self.root.join("harness-role.json")
+    /// What this device is as a host, JSON: the main machine it follows and what a process
+    /// started on it is given of Koyo's copies, which the gateway keeps from the pool's record of
+    /// whom it follows, and whatever finds a harness on the machine and starts a process reads
+    /// (`crate::as_host`).
+    pub fn as_host(&self) -> PathBuf {
+        self.root.join("as-host.json")
+    }
+
+    /// What a host last wrote of each of its main machine's listed files into Koyo's copies'
+    /// folders, JSON, which only its gateway reads.
+    pub fn harness_files(&self) -> PathBuf {
+        self.root.join("harness-files.json")
     }
 
     /// The folder of the contents the records name, a file each, named by its SHA-256 in hex

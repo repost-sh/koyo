@@ -150,8 +150,9 @@ fn a_harness_is_printed_with_its_version_or_as_nowhere_and_on_a_host_as_koyos_co
     let gateway = koyo_gateway_control::GatewayDir::in_data(&data);
     std::fs::create_dir_all(gateway.root()).unwrap();
     let main = koyo_gateway_control::DeviceId::from_bytes([7; 32]);
-    let follows = koyo_gateway_control::harness_role::HarnessRole::Follows { main };
-    koyo_gateway_control::harness_role::save(&gateway, follows).unwrap();
+    let given = koyo_daemon::harnesses::Copies::in_data(&data).given();
+    let host = koyo_gateway_control::as_host::AsHost { main, given };
+    koyo_gateway_control::as_host::AsHost::save(&gateway, Some(&host)).unwrap();
     let copy = data.join("harnesses/.local/bin/claude");
     let on_a_host = asked("claude");
     assert_eq!(on_a_host["found"], serde_json::Value::Null, "the person's Claude Code was found");

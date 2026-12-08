@@ -47,15 +47,12 @@ pub struct Welcome {
 pub enum Request {
     /// Replies [`Status`].
     Status,
-    /// A code that admits one device once, for `lifetime`. A code minted to be shown in Koyo's
-    /// window `records`: this device is a main machine from then on, which records its harnesses
-    /// for the hosts that join with its codes to follow (`crate::harness_role`); one a command
-    /// line shows doesn't. Replies [`Code`].
-    MintCode { lifetime: Duration, records: bool },
+    /// A code that admits one device once, for `lifetime`. Replies [`Code`].
+    MintCode { lifetime: Duration },
     /// Presents `code` to the gateway at `address`, which showed it; the two pools merge. A join
-    /// that `follows` makes this device a host following the device that showed the code
-    /// (`crate::harness_role`): a host's command line joins so, Koyo's window doesn't. Replies
-    /// [`Joined`].
+    /// that `follows` makes this device a host following the device that showed the code, which
+    /// it records (`koyo_gateway_wire::kinds::FOLLOWS`): a host's command line joins so, Koyo's
+    /// window doesn't. Replies [`Joined`].
     Join {
         address: SocketAddr,
         code: Secret,

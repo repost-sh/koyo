@@ -139,19 +139,11 @@ fn each_harness_this_mac_has_stands_on_the_host_as_its_record_of_koyos_copy_says
         to: "1.4.0".to_owned(),
         error: "it ended with exit status: 1".to_owned(),
     };
-    let no_version = Bringing::NoVersion {
-        to: "1.2.0".to_owned(),
-    };
-    let updates_itself = Bringing::UpdatesItself {
-        to: "0.20.0".to_owned(),
-    };
     let pool = records(vec![
         (MAC, Harness::Claude, had(Some("2.1.3"), None)),
         (BUILDBOX, Harness::Claude, had(Some("2.1.0"), None)),
         (MAC, Harness::Antigravity, had(Some("1.2.0"), None)),
-        (BUILDBOX, Harness::Antigravity, had(None, Some(no_version))),
         (MAC, Harness::Gemini, had(Some("0.20.0"), None)),
-        (BUILDBOX, Harness::Gemini, had(None, Some(updates_itself))),
         (MAC, Harness::Opencode, had(Some("1.4.0"), None)),
         (BUILDBOX, Harness::Opencode, had(Some("1.3.9"), Some(failed))),
     ]);
@@ -159,8 +151,8 @@ fn each_harness_this_mac_has_stands_on_the_host_as_its_record_of_koyos_copy_says
         agents(&pool, MAC, BUILDBOX),
         [
             agent(Harness::Claude, "2.1.3", Stands::Checking),
-            agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
-            agent(Harness::Gemini, "0.20.0", Stands::UpdatesItself),
+            agent(Harness::Antigravity, "1.2.0", Stands::NotOnHosts(NotOnHosts::NoVersion)),
+            agent(Harness::Gemini, "0.20.0", Stands::NotOnHosts(NotOnHosts::UpdatesItself)),
             agent(
                 Harness::Opencode,
                 "1.4.0",
@@ -234,8 +226,8 @@ fn an_enrolment_waits_for_the_host_then_shows_this_macs_harnesses_there_until_no
 
     stage.agents(vec![
         agent(Harness::Claude, "2.1.3", Stands::Failed("it ended with exit status: 1".to_owned())),
-        agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
-        agent(Harness::Gemini, "0.20.0", Stands::UpdatesItself),
+        agent(Harness::Antigravity, "1.2.0", Stands::NotOnHosts(NotOnHosts::NoVersion)),
+        agent(Harness::Gemini, "0.20.0", Stands::NotOnHosts(NotOnHosts::UpdatesItself)),
     ]);
     assert_eq!(
         stage.said(),

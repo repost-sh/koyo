@@ -184,12 +184,12 @@ impl RemoteAccess {
     }
 
     /// The command that enrols a host in this Mac's pool, with a code made for it
-    /// (`enrolment`), which makes this Mac a main machine as the window shows it; why there's
-    /// none, a sentence.
+    /// (`enrolment`), which the host joins with from its command line, following this Mac as its
+    /// main machine; why there's none, a sentence.
     pub fn enrolment_command(&self, cx: &App) -> Task<Result<String, String>> {
         work(cx, |remote, may| {
             let for_hosts = updates::for_hosts(may);
-            let code = remote.mint_code(enrolment::CODE_LIFETIME, true, may)?;
+            let code = remote.mint_code(enrolment::CODE_LIFETIME, may)?;
             enrolment::command(RELEASE, &for_hosts, code.join_code())
         })
     }
@@ -299,14 +299,12 @@ impl RemoteAccess {
         })
     }
 
-    /// A code for a device to join with, shown in the window, which makes this Mac a main
-    /// machine; why there's none is [`said`](Self::said).
+    /// A code for a device to join with, shown in the window; why there's none is
+    /// [`said`](Self::said).
     pub fn mint_code(&mut self, cx: &mut Context<Self>) -> Task<Option<Code>> {
         self.said = None;
         cx.notify();
-        let minting = work(cx, |remote, may| {
-            remote.mint_code(remote::CODE_LIFETIME, true, may)
-        });
+        let minting = work(cx, |remote, may| remote.mint_code(remote::CODE_LIFETIME, may));
         cx.spawn(async move |this, cx| match minting.await {
             Ok(code) => Some(code),
             Err(why) => {

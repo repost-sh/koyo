@@ -21,16 +21,19 @@ export interface Folder {
   /** The files a provider's own CLI is started with as a chat, one folder each. */
   readonly cli: string;
   /**
-   * What every process started now is given, which the gateway's process keeps in Koyo's data
-   * folder (docs/hosts.md 5.2; `readGiven`); no file while it doesn't run.
+   * What every process started now is given of the pool's account in use, which the gateway's
+   * process keeps in Koyo's data folder (docs/hosts.md 5.2; `readGiven`); no file while it
+   * doesn't run.
    */
   readonly given: string;
   /**
-   * What the gateway keeps this device is to the pool's harnesses: a host following a main
-   * machine runs Koyo's copies of the harnesses alone (`koyo_gateway_control::harness_role`),
-   * which a lookup of a harness stands on.
+   * What this device is as a host, which the gateway's process keeps in Koyo's data folder from
+   * its join from the command line until it stops following, across the gateway's stops and
+   * starts (`readAsHost`); no file on a device that follows none. A host runs Koyo's copies of
+   * the harnesses alone, in Claude's folder of Koyo's copy: a lookup of a harness stands on it,
+   * and the host starts again when it changes, at a join and never at a gateway's stop or start.
    */
-  readonly harnessRole: string;
+  readonly asHost: string;
 }
 
 export function folder(root: string): Folder {
@@ -46,7 +49,7 @@ export function folder(root: string): Folder {
     machine: join(root, "machine.json"),
     cli: join(root, "cli"),
     given: join(dirname(root), "gateway", "start-environment.json"),
-    harnessRole: join(dirname(root), "gateway", "harness-role.json"),
+    asHost: join(dirname(root), "gateway", "as-host.json"),
   };
 }
 

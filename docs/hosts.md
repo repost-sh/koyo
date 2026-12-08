@@ -379,14 +379,12 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
 
 - **A host's main machine.** Each host follows one Mac, its main machine: the device whose code
   it joined the pool with from its command line (`koyo remote join`, which Add Host's enrolment
-  runs). Its gateway keeps it in its own folder from the join on, while the host is in the
-  pool; no other device needs it. Every other device follows none: it is a main machine, where
-  the person keeps and runs their own harnesses, and Koyo installs and changes nothing. A main
-  machine records its harnesses and files (below) once Koyo's window on it has shown a code for
-  another device to join with, as only then can a host follow it; a device switched on from its
-  command line that hasn't joined yet records nothing, so the files of a machine about to
-  become a host never leave it. The last of these acts holds: a host whose window shows a code
-  follows no one from then on, and a main machine that joins from its command line follows.
+  runs), which it records as it joins, a record of the pool's (below); joining so again, with
+  another device's code, makes that device its main machine. Every other device follows none:
+  it is a main machine, where the person keeps and runs their own harnesses, and Koyo installs
+  and changes nothing. A device records its harnesses and files (below) while a host of the
+  pool follows it, and only then, so the files of a machine about to become a host, which
+  none follows, never leave it.
 - **A host has its main machine's harnesses, at its versions.** Exactly the harnesses the main
   machine has, each at the version it has there, up or down, and no other. Koyo installs them
   in a folder of its own on the host (`<data>/harnesses/`), apart from anything the person
@@ -394,9 +392,9 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   as its home so that all it writes lands there: Claude Code's `install.sh` and OpenCode's
   installer take a version. Two can't be kept at a version, so Koyo puts neither on a host:
   Antigravity's installer takes none, and Gemini updates itself unless its own settings say not
-  to, with no variable for it. A host records why, and the window says it (8). The programs of a copy whose harness the main
+  to, with no variable for it. The window says so (8). The programs of a copy whose harness the main
   machine no longer has are removed; its configuration folder, where its chats' transcripts
-  are, stays. A main machine records the version of each harness it has (below), a host of its
+  are, stays. A device a host follows records the version of each harness it has (below), a host of its
   own copies, and a device that is neither records none; a host runs the installers itself, unattended, one at a time, from its own
   gateway, and tries a failed one again later; its record of each it isn't at yet says it's
   installing, the ones waiting their turn too, or why it can't be: no client tells a host
@@ -415,9 +413,12 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   its own under Koyo's harness folder, named by the harness's own variables (`CLAUDE_CONFIG_DIR`;
   OpenCode's `OPENCODE_CONFIG_DIR` and `OPENCODE_DB`, where its sign-ins are), its own
   auto-update off (`DISABLE_AUTOUPDATER`, `OPENCODE_DISABLE_AUTOUPDATE`), and Koyo's folder of
-  their programs first on the `PATH`. The gateway decides it, with the account's token (Tokens, below), and
-  keeps it in one file; the terminal daemon and the agent host give it to every process they
-  start, so a chat and `claude` typed in a Koyo terminal on a host both run Koyo's copy. Nothing
+  their programs first on the `PATH`. The gateway keeps this with whom the device follows, from
+  the join until it leaves the pool or follows another, through its own stops and updates; the
+  account's token (Tokens, below) it keeps apart, while it runs. The terminal daemon and the
+  agent host give both to every process they start, so a chat and `claude` typed in a Koyo
+  terminal on a host both run Koyo's copy; the agent host takes the copy's Claude folder at its
+  own start, and starts again when whom the device follows changes. Nothing
   the person has on the host is read, changed or run by them.
 - **What is synced: a fixed list per harness.** For Claude Code, under the person's Claude
   folder on the main machine, and under its copy's on a host: `CLAUDE.md`, `settings.json` (hooks are in it, and the plugins it enables, which
@@ -430,8 +431,8 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   skill that is a link to a folder elsewhere is carried as the files it leads to. For the others, their equivalents as their
   documentation names them: OpenCode's `~/.config/opencode/opencode.json` (or `.jsonc`),
   Antigravity's `~/.gemini/antigravity-cli/settings.json`
-  and `~/.gemini/config/mcp_config.json`, Gemini's `~/.gemini/settings.json`. A main machine
-  records all four harnesses' files; a host writes only Claude Code's and OpenCode's, the two
+  and `~/.gemini/config/mcp_config.json`, Gemini's `~/.gemini/settings.json`. A device a host
+  follows records all four harnesses' files; a host writes only Claude Code's and OpenCode's, the two
   it has copies of, into their folders.
 - **One way, from the main machine.** A file added, changed or removed on a main machine
   reaches each host that follows it when the two are in touch, through the gateways, and
@@ -441,8 +442,9 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   machines in one pool never write each other's files, as each host follows its own.
 - **The pool's records** carry all of it. Beside the pool, the gateways keep records any
   device may write: each synced file by the main machine it is on, harness and path (its
-  contents' hash, or removed), which only a main machine records, the harness versions each
-  main machine and host has, the accounts with their tokens for hosts and their
+  contents' hash, or removed), which only a device a host follows records, the harness versions each
+  main machine and host has, the main machine each host follows, the accounts with their
+  tokens for hosts and their
   last usage reading, and the account in use. A record is signed by the device that wrote it
   and carries its time (a file's, its modification time). Two of one name are merged like the pool's entries, the later winning
   (ties broken by device), and a removal is a record too, so it holds; a device removed from
@@ -450,7 +452,7 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   phone). A file's contents are fetched by their hash from the device that passed the record
   on, on a connection of their own between the two, several asked ahead, since a control frame
   holds 1 MiB at most; a record is held and passed on once its contents are there. Each
-  device's gateway keeps the records in its folder, a file per kind. A main machine's watches
+  device's gateway keeps the records in its folder, a file per kind. A followed device's watches
   the listed files on its machine, each by its own path and each listed folder whole, and
   records what changed there, reading again only the names a change touched, and the whole
   list only when a folder or a link on it came or went. A host's writes what its main machine
@@ -574,9 +576,9 @@ In the voice of the existing sidebar and sheets. Draft wording.
 | `koyo-host`'s enrolment | git installed when the host has none (H13): on Linux with the system's package manager (apt-get, dnf, zypper, pacman) through `sudo`, in the terminal where the person answers its prompts; on a Mac the script says to run `xcode-select --install` at its screen and stops, as macOS installs git no other documented way. The Agents step shows each harness this Mac has, as Koyo's copy of it stands on the host, and why Antigravity and Gemini CLI aren't put there (5.2). |
 | `koyo-daemon`, `koyo harnesses` | One reader of the login environment, used by the gateway, the terminal daemon and the app. One rule for finding a harness and its version (on a host Koyo's copy, on a main machine the person's), which the agent host asks through `koyo harnesses`. |
 | A host's facts | Whether the host has git, and its version, read at each `host.facts`; a host without it refuses to make a worktree or take an arrival. |
-| The gateway | The pool's records beside the pool (5.2): the harnesses' files, their versions on each device, the accounts with their tokens and usage, the account in use; merged as the pool is, file contents fetched on a connection of their own; a new wire number. A host's main machine, recorded as it joins. On a main machine, watching the listed files and recording its harnesses; on a host, installing its main machine's harnesses at its versions in Koyo's own folder, writing its files there, and what a harness started there is given. |
+| The gateway | The pool's records beside the pool (5.2): the harnesses' files, their versions on each device, the accounts with their tokens and usage, the account in use; merged as the pool is, file contents fetched on a connection of their own; a new wire number. The main machine each host follows, a record it writes as it joins. On a device a host follows, watching the listed files and recording its harnesses; on a host, installing its main machine's harnesses at its versions in Koyo's own folder, writing its files there, and what a harness started there is given. |
 | `koyo-accounts`, the accounts panel | The accounts and the one in use become the pool's records, with each account's token for hosts, which the panel asks for, and its usage reading; a switch, by hand or by auto-switch, writes the pool's choice (H15). |
-| `koyo-js/koyo-agent-host`, the terminal daemon | What the gateway says a harness is given (the account's token, and on a host Koyo's copies first on the `PATH` with their own folders) in the environment of every agent and terminal they start, read at each start; a chat's CLI started again at its next turn after a switch; a Claude chat's transcript where its Claude is given its folder. |
+| `koyo-js/koyo-agent-host`, the terminal daemon | What the gateway says a harness is given (the account's token, and on a host Koyo's copies first on the `PATH` with their own folders) in the environment of every agent and terminal they start, read at each start; a chat's CLI started again at its next turn after a switch; the agent host in the Claude folder given at its start, starting again when whom the device follows changes, a Claude chat's transcript there. |
 | The phone | 6.6 |
 | `docs/remote.md` | 6.1, 7.2, 7.7 and 10.5 rewritten to point here, with the Agents step of 10.2; 6.9's line on a host's limits goes; 12's limits brought up to date. |
 

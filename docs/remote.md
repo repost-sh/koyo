@@ -683,62 +683,76 @@ Beyond compiling:
 
 - **The harnesses.** A host is an extension of its main machine, the Mac it was added from
   (`docs/hosts.md` H14, 5.2), and keeps the harnesses that Mac has at its versions, in copies of
-  Koyo's own under `<data>/harnesses/`, apart from anything the person has on the host. What a
-  device is to the harnesses, its gateway keeps in `<data>/gateway/harness-role.json`, and the
-  last act holds:
-  - a main machine, once Koyo's window on it has shown a code for another device to join with
-    (Add Host's enrolment, a code in Settings), as only then can a host follow it;
-  - a host, following the device whose code it joined with from its command line
-    (`koyo remote join`, which Add Host's script runs);
-  - neither, as every device starts: it records nothing and installs nothing, and finds a
-    harness and gives a process what a main machine does.
-
-  A join in the window, or a code `koyo remote code` shows, leaves a device as it was. A host
-  whose window then shows a code is a main machine, following no one; a main machine that joins
-  from its command line is a host, what it recorded before recorded removed. A main
-  machine and a host record the version of each harness they have, a record of kind `harness`
-  named `<device>/<harness>`, again whenever it changes; a host, of its copies. So a host
-  switched on and joined from its command line (`koyo remote on`, then `join`) never records a
-  harness or a file of the person's there. A host whose copy is missing or at another version
-  than its main machine's runs that harness's own installer at that version, unattended, with
-  `HOME` the copies' folder so all it writes lands there, and removes the programs of a copy
-  whose harness the main machine no longer has, keeping its configuration folder: one install
-  at a time, at the gateway's start and as the main machine's versions change, and a failed one
-  again after a wait that doubles from 5 seconds to an hour. Claude Code's `install.sh` takes
-  the version, as `bash -s <version>`; OpenCode's (`opencode.ai/v2/install`) takes
-  `--version <version>`. Antigravity's `install.sh` installs only its latest, and nothing keeps
-  Gemini CLI from updating itself, so neither is put on a host: its record there says why. Where
-  it stops, it says why, for the window to say (10.2), and goes on with the other harnesses. A
-  main machine installs nothing.
-- **The harnesses' files.** A main machine records the listed files of its harnesses. A host
-  takes its main machine's records of them alone, into its copies' folders, never the person's
-  own; Claude Code's `mcpServers` into the copy's `.claude/.claude.json`. It records no files of
-  its own, and a change made there stays until the main machine's next change of that file. A
-  file the main machine removes is removed on its hosts. A device that is neither reads and
-  records none.
+  Koyo's own under `<data>/harnesses/`, apart from anything the person has on the host. A host
+  follows the device whose code it joined with from its command line (`koyo remote join`, which
+  Add Host's script runs): it records so as it joins, a record of kind `follows` named after the
+  host whose value is that device's id, and joining so again with another device's code
+  rewrites it. A join in the window follows no one. Its gateway writes what the device is as a
+  host in `<data>/gateway/as-host.json`: the main machine it follows, and what a process is
+  given of Koyo's copies (below). It writes it as the device joins from its command line or
+  follows another, and removes it only as the device stops following or leaves the pool; the
+  gateway's stops, starts and updates leave it as it is, and a gateway started again writes it
+  only where it says otherwise. No file on a device that follows none. A device records the version of each harness it has, a record of kind
+  `harness` named `<device>/<harness>`, again whenever it changes, while a host of the pool
+  follows it, and only then; a host records its copies'. A device no host follows that follows
+  none records nothing and installs nothing, so a host switched on and joined from its command
+  line (`koyo remote on`, then `join`) never records a harness or a file of the person's there.
+  A host's record goes with it as it leaves the pool, so the device it followed stops recording
+  once the last host following it leaves or follows another; what it recorded stays, read by no
+  one. A host whose copy is missing or at another version than its main machine's runs that
+  harness's own installer at that version, unattended, with `HOME` the copies' folder so all it
+  writes lands there, and removes the programs of a copy whose harness the main machine no
+  longer has, keeping its configuration folder: one install at a time, at the gateway's start
+  and as whom it follows or its main machine's versions change, and a failed one again after a
+  wait that doubles from 5 seconds to an hour. A copy already at its version is left as it is,
+  whatever its installer would need. Claude Code's `install.sh` takes the version, as
+  `bash -s <version>`; OpenCode's (`opencode.ai/v2/install`) takes `--version <version>`.
+  Antigravity's `install.sh` installs only its latest, and nothing keeps Gemini CLI from
+  updating itself, so neither is put on a host, and a host records nothing of either: the window
+  says why from the harness itself (10.2). Where an install stops, the host's record says why,
+  for the window to say, and it goes on with the other harnesses. A main machine installs
+  nothing.
+- **The harnesses' files.** A device a host follows records the listed files of its harnesses.
+  A host takes its main machine's records of them alone, into its copies' folders, never the
+  person's own; Claude Code's `mcpServers` into the copy's `.claude/.claude.json`. It records no
+  files of its own, and a change made there stays until the main machine's next change of that
+  file. A file the main machine removes is removed on its hosts. A device that is neither reads
+  and records none.
 - **Finding a harness.** One rule, `koyo-rs/koyo-daemon/src/harnesses.rs`, which the gateway
-  calls and the agent host runs as `koyo harnesses <harness> --data <folder>`: on a host, Koyo's
-  own copy alone (`<data>/harnesses/.local/bin/claude`, `<data>/harnesses/.opencode/bin/opencode`);
-  on any other device, Koyo's path setting in the agent host's `machine.json`, else the first
-  program of its name on the login `PATH`, else where its own installer puts it under the home
-  (`~/.local/bin/claude`, `~/.opencode/bin/opencode`, `~/.local/bin/agy`; Gemini's npm folder is
-  on the `PATH`). Its version is what `--version` prints, read again whenever the file it leads
-  to changes; the agent host keeps an answer until then, or until `machine.json` or the role the
-  gateway keeps changes, and one for a harness it didn't find until a place it was looked for
-  changes.
+  calls and the agent host runs as `koyo harnesses <harness> --data <folder>`: on a host, the
+  device whose `as-host.json` says it follows a main machine, Koyo's own copy alone
+  (`<data>/harnesses/.local/bin/claude`, `<data>/harnesses/.opencode/bin/opencode`), asked its
+  version in the environment that file gives Koyo's copies, so finding and what a process is
+  given agree, the gateway down too; on any other device, Koyo's
+  path setting in the agent host's `machine.json`, else the first program of its name on the
+  login `PATH`, else where its own installer puts it under the home (`~/.local/bin/claude`,
+  `~/.opencode/bin/opencode`, `~/.local/bin/agy`; Gemini's npm folder is on the `PATH`). Its
+  version is what `--version` prints, read again whenever the file it leads to changes; the
+  agent host keeps an answer until then, or until `machine.json` or `as-host.json` changes,
+  and one for a harness it didn't find until a place it was looked for changes.
 - **Plugins in a chat.** A chat's Claude Code session starts with
   `CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1`, so it installs the plugins the person's `settings.json`
   enables before its first turn: started headless, it otherwise skips one not installed yet.
   A chat's start waits for that only while an enabled plugin isn't installed on that device,
   for as long as adding its marketplace and installing it take, with no limit of Koyo's.
-- **What a harness is given.** The gateway decides it and keeps it in
-  `<data>/gateway/start-environment.json`; the terminal daemon and the agent host give it to every
-  process they start, at each start, over the login environment. On a host: Koyo's copies' program
-  folders first on the `PATH`; each copy's own folders by its own variables, `CLAUDE_CONFIG_DIR`
-  for Claude Code, `OPENCODE_CONFIG_DIR` and `OPENCODE_DB` for OpenCode; its auto-update off,
-  `DISABLE_AUTOUPDATER=1` and `OPENCODE_DISABLE_AUTOUPDATE=1`; and the account in use's token for
-  hosts. The agent host keeps and reads Claude's transcripts in the `CLAUDE_CONFIG_DIR` its
-  Claude is given, else `~/.claude`.
+- **What a harness is given.** Two parts, which the gateway decides and keeps in two files, of
+  two lifetimes; the terminal daemon and the agent host give both to every process they start,
+  at each start, over the login environment, Koyo's copies' first. Of Koyo's copies, on a host
+  alone, in `as-host.json`, which follows from whom the device follows and stays while it
+  follows: the copies' program folders, put first on the `PATH` of the login environment the
+  terminal daemon or the agent host has; each copy's own folders by its own variables,
+  `CLAUDE_CONFIG_DIR` for Claude Code, `OPENCODE_CONFIG_DIR` and `OPENCODE_DB` for OpenCode;
+  and its auto-update off, `DISABLE_AUTOUPDATER=1` and `OPENCODE_DISABLE_AUTOUPDATE=1`. A
+  process started while the gateway doesn't run still runs Koyo's copy in its own folders. Of
+  the account in use, in `start-environment.json`, which goes as the gateway stops: its token
+  (Signing in). The agent host's lookup of a harness gives both over the login environment,
+  the account's file read again only once it changed. The agent host runs in the Claude folder
+  of `as-host.json` as it starts: it sets its own `CLAUDE_CONFIG_DIR` to that one, where there
+  is one, before anything reads Claude's files, and keeps and reads Claude's transcripts and
+  settings there, else in `~/.claude`. Once `as-host.json` changes, at a join and never at a
+  gateway's stop or start, it exits, and its service manager starts it again (launchd's
+  `KeepAlive`, systemd's `Restart=always`), or its client as the app next asks, in the folder
+  then given; a chat turn in flight there runs on across the gateway's updates.
 - **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2): on a host
   always by that account's token for hosts, as Koyo's copy has no login of its own; on any other
   device by the token too, unless its own login is that account.

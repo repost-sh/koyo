@@ -1,7 +1,8 @@
-//! A main machine's files (`docs/hosts.md` 5.2, One way, from the main machine): the gateway
-//! watches the listed files of the person's home on its own machine, as their login shell finds
-//! them, and records what changed there, each file a record named after this device, which only
-//! it writes, and writes nothing on its machine.
+//! A main machine's files (`docs/hosts.md` 5.2, One way, from the main machine), while a host
+//! follows it: the gateway watches the listed files of the person's home on its own machine, as
+//! their login shell finds them, and records what changed there, each file a record named after
+//! this device, which only it writes, whenever what it holds there isn't what that record says
+//! ([`recorded`]), and writes nothing on its machine.
 //!
 //! On start the whole list is read (`scan`) and every name decided; after each burst of changes
 //! here only the names changed are decided, and the whole list is read again only when a folder
@@ -17,11 +18,10 @@ use std::path::Path;
 
 use koyo_daemon::harnesses::Harness;
 use koyo_gateway_control::kinds::FILE;
-use koyo_gateway_control::{Key, Value};
+use koyo_gateway_control::{Key, Record, Value};
 
 use super::list::{Home, Is, Place};
-use super::reconcile::recorded;
-use super::scan::{Found, Led, Local, Scanner, Seen, copy_hashing, keyed};
+use super::scan::{Found, Holds, Led, Local, Scanner, Seen, copy_hashing, keyed, says};
 use super::{Shared, named};
 use crate::gateway::{Over, Writing};
 use crate::watch::{Burst, canonical};
@@ -146,8 +146,11 @@ impl Recording {
         self.decide_all(shared, seeing);
     }
 
-    /// Reads the whole list again and decides every name here or recorded by this device.
+    /// Reads the whole list again and decides every name here or recorded by this device. The
+    /// list is watched before it's read, so a change made while it's read is seen after, and
+    /// again with what the links found lead to.
     pub fn everything(&mut self, shared: &mut Shared) {
+        self.arm(shared);
         self.found = self.scanner.scan(&self.home);
         let names: BTreeSet<String> = self.known(shared).map(str::to_owned).collect();
         let seeing = (names.into_iter())
@@ -274,5 +277,61 @@ fn named_file(path: &Path, file: &Path, name: &str) -> Named {
         Named::Shape
     } else {
         Named::Nothing
+    }
+}
+
+/// Whether a main machine records a file that holds `here` (`None`: none here), of which its own
+/// record is `own`: when there's none and the file is, or when the record says otherwise. A record
+/// that isn't a file's is left as it is.
+fn recorded(here: Option<Holds>, own: Option<&Record>) -> bool {
+    match own.map(says) {
+        None => here.is_some(),
+        Some(Ok(said)) => said != here,
+        Some(Err(_)) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use koyo_gateway_control::{KeyPair, Sha256};
+
+    use super::*;
+
+    /// What a file holds: the contents `n`, a program to run when `n` is 100 or more.
+    fn holds(n: u8) -> Holds {
+        Holds {
+            sha256: Sha256::from_bytes([n % 100; 32]),
+            executable: n >= 100,
+        }
+    }
+
+    fn record(value: Option<u8>) -> Record {
+        let key = Key {
+            kind: FILE,
+            name: "d/claude/settings.json".parse().unwrap(),
+        };
+        let value = value.map_or(Value::Removed, |n| Value::Contents {
+            sha256: holds(n).sha256,
+            size: 1,
+            executable: holds(n).executable,
+        });
+        Record::signed(&KeyPair::from_seed(&[1; 32]).unwrap(), key, value, 9)
+    }
+
+    #[test]
+    fn a_main_machine_records_a_file_whenever_its_own_record_says_otherwise() {
+        let cases: [(&str, Option<u8>, Option<Record>, bool); 8] = [
+            ("nothing anywhere", None, None, false),
+            ("new, no record", Some(1), None, true),
+            ("as recorded", Some(1), Some(record(Some(1))), false),
+            ("changed", Some(2), Some(record(Some(1))), true),
+            ("now a program", Some(101), Some(record(Some(1))), true),
+            ("removed", None, Some(record(Some(1))), true),
+            ("removal recorded", None, Some(record(None)), false),
+            ("back after its removal", Some(1), Some(record(None)), true),
+        ];
+        for (case, here, own, records) in cases {
+            assert_eq!(recorded(here.map(holds), own.as_ref()), records, "{case}");
+        }
     }
 }

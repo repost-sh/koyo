@@ -63,16 +63,8 @@ pub struct Listed {
 
 impl<M: Manager> Remote<'_, M> {
     /// A code for a device to join with, good for `lifetime`: [`CODE_LIFETIME`] for one shown.
-    /// One that `records`, as Koyo's window shows and `koyo remote code` doesn't, makes this
-    /// device a main machine, which records its harnesses for the hosts that join with it.
-    pub fn mint_code(
-        &self,
-        lifetime: Duration,
-        records: bool,
-        may: Blocking<'_>,
-    ) -> Result<Code, String> {
-        (self.gateway_client(may)?.mint_code(lifetime, records))
-            .map_err(|error| told(error, "make a code"))
+    pub fn mint_code(&self, lifetime: Duration, may: Blocking<'_>) -> Result<Code, String> {
+        (self.gateway_client(may)?.mint_code(lifetime)).map_err(|error| told(error, "make a code"))
     }
 
     /// Joins the pool of the host that showed `code`, with remote access on, the device that

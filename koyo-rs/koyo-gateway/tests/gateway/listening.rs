@@ -1,10 +1,8 @@
 //! A gateway alone (`docs/remote.md` 5.1): one on loopback is a pool of one, its key kept to its
-//! user; one whose port is taken says so and shows no code, and isn't a main machine for one it
-//! couldn't show.
+//! user; one whose port is taken says so and shows no code.
 
 use std::time::Duration;
 
-use koyo_gateway_control::harness_role::{self, HarnessRole};
 use koyo_gateway_control::{Listening, Member};
 
 use super::Host;
@@ -48,7 +46,7 @@ fn a_gateway_whose_port_is_taken_says_so_and_shows_no_code() {
         matches!(beside.status().listening, Listening::Failed(_)),
         "a second gateway on a taken port claims to listen"
     );
-    let minted = beside.client().mint_code(Duration::from_secs(60), true);
+    let minted = beside.client().mint_code(Duration::from_secs(60));
     assert!(
         matches!(
             &minted,
@@ -58,5 +56,4 @@ fn a_gateway_whose_port_is_taken_says_so_and_shows_no_code() {
         ),
         "a gateway that listens nowhere minted {minted:?}"
     );
-    assert_eq!(harness_role::read(&beside.dir).unwrap(), HarnessRole::Neither);
 }

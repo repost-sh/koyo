@@ -210,26 +210,27 @@ impl HeldRecords {
     }
 
     /// Takes in `change`, and every other change heard meanwhile on `changes`: the keys of the
-    /// records taken, in the order taken.
+    /// records taken and dropped, in the order heard.
     pub fn take(&mut self, change: Followed, changes: &Receiver<Followed>) -> Vec<Key> {
-        let mut taken = Vec::new();
+        let mut keys = Vec::new();
         let mut next = Some(change);
         while let Some(change) = next {
             match change {
                 Followed::Taken(records) => {
-                    taken.extend(records.iter().map(|record| record.key().clone()));
+                    keys.extend(records.iter().map(|record| record.key().clone()));
                     self.hold(records);
                 }
-                Followed::Dropped(keys) => {
-                    for key in keys {
+                Followed::Dropped(dropped) => {
+                    for key in &dropped {
                         (self.by_kind.get_mut(&key.kind))
                             .map(|named| named.remove(key.name.as_str()));
                     }
+                    keys.extend(dropped);
                 }
             }
             next = changes.try_recv().ok();
         }
-        taken
+        keys
     }
 
     /// Holds `records`, as the gateway does.

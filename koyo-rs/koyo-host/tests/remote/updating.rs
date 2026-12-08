@@ -186,7 +186,7 @@ fn a_linux_host_asked_by_a_member_fetches_checks_and_installs_the_release() {
     );
     let code = Client::connect(&host)
         .unwrap()
-        .mint_code(Duration::from_secs(60), false)
+        .mint_code(Duration::from_secs(60))
         .unwrap();
     let joined = Client::connect(&caller)
         .unwrap()
