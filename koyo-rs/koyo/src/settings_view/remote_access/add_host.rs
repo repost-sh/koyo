@@ -1,14 +1,18 @@
-//! Add Host over SSH (`docs/remote.md` 8, 10.2): one sheet over Settings, through its steps. Ask
-//! takes the destination as `ssh` takes it, kept for the next time, with Copy Command for a shell
-//! the person has on the host already; Add runs the enrolment command over SSH in a terminal of
-//! this Mac's shown in the sheet (`terminal`), where SSH and the script ask what they ask; then
-//! the sheet waits for the host to join, shows each harness the pool uses as it stands there,
-//! installed, being installed at the pool's version or why it can't be, as remote access follows
-//! the pool's records of them, and says it's ready once none is under way: a green check over
-//! the terminal that got it there, so the end reads as the success it is. What each step says is
+//! Add Server over SSH (`docs/remote.md` 8, 10.2; `docs/cloud.md` 6.6): one sheet over Settings,
+//! through its steps. Ask takes the destination as `ssh` takes it, kept for the next time, with
+//! Copy Command for a shell the person has on the server already; Add runs the enrolment command
+//! over SSH in a terminal of this Mac's shown in the sheet (`terminal`), where SSH and the script
+//! ask what they ask; then the sheet waits for the server to join, shows each harness the pool
+//! uses as it stands there, installed, being installed at the pool's version or why it can't be,
+//! as remote access follows the pool's records of them, and Cloud there as the app follows it
+//! (`workspace_service::cloud`): being prepared and at what, or why it isn't ready, with the
+//! lines that let its containers through a firewall, Copy, and Try Again. It says it's ready for
+//! Cloud once it is and no harness is under way: a green check over the terminal that got it
+//! there, so the end reads as the success it is. What each step says is
 //! `crate::remote_access::enrolment`'s. The sheet is held: only its own Close closes it, which
 //! asks first while a terminal's program runs, and ending it ends that terminal.
 
+mod cloud;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -21,6 +25,7 @@ use gpui_kit::{
     Styled as _, Subscription, Window, div, px,
 };
 use koyo_gateway_control::{DeviceId, Member};
+use koyo_workspace_control::Readiness;
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
@@ -31,6 +36,7 @@ use crate::remote_access::{Event, remote_access};
 use crate::settings;
 use crate::shell::icon;
 use crate::theme::{self, Palette};
+use crate::workspace_service;
 use terminal::Held;
 
 const WIDTH: f32 = 720.;
@@ -45,7 +51,7 @@ const RUNNING: f32 = 560.;
 /// How large the check is that says the host is ready.
 const CHECK: f32 = 36.;
 
-/// Opens Add Host over SSH over `window`.
+/// Opens Add Server over SSH over `window`.
 pub(super) fn open(window: &mut Window, cx: &mut App) {
     modal::open_held(WIDTH, ASKING, window, cx, AddHost::new);
 }
@@ -63,7 +69,7 @@ pub(super) struct AddHost {
     making: bool,
     /// Why the last act failed.
     pub(super) said: Option<SharedString>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl AddHost {
@@ -95,7 +101,7 @@ impl AddHost {
             closing: false,
             making: false,
             said: None,
-            _subscriptions: [entered, joined, changed],
+            _subscriptions: [entered, joined, changed, workspace_service::observe(cx)],
         }
     }
 
@@ -279,10 +285,14 @@ impl AddHost {
 impl Render for AddHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
+        let cloud = self.cloud(cx).cloned();
+        let cloud = cloud.as_ref();
+        let said = self.stage.said(cloud);
+        let done = self.stage.done(cloud);
         let body = match (&self.stage, &self.terminal) {
             (Stage::Ask, _) => self.asking_for_destination(cx).into_any_element(),
-            (Stage::Ready { .. }, Some(terminal)) => terminal.element(Some(self.ready(p)), p),
-            (Stage::Ready { .. }, None) => div().flex_1().child(self.ready(p)).into_any_element(),
+            (_, Some(terminal)) if done => terminal.element(Some(ready(said, p)), p),
+            (_, None) if done => div().flex_1().child(ready(said, p)).into_any_element(),
             (_, Some(terminal)) => div()
                 .flex_1()
                 .min_h_0()
@@ -290,9 +300,9 @@ impl Render for AddHost {
                 .flex_col()
                 .gap(px(GAP))
                 .child(terminal.element(None, p))
-                .child(self.lines(cx))
+                .child(lines(said, cloud, p))
                 .into_any_element(),
-            (_, None) => div().flex_1().child(self.lines(cx)).into_any_element(),
+            (_, None) => div().flex_1().child(lines(said, cloud, p)).into_any_element(),
         };
         div()
             .size_full()
@@ -304,9 +314,9 @@ impl Render for AddHost {
                     this.close(window, cx);
                 }
             }))
-            .child(modal::heading("Add Host over SSH"))
+            .child(modal::heading("Add Server over SSH"))
             .child(body)
-            .child(self.footer(cx))
+            .child(self.footer(cloud, done, cx))
     }
 }
 
@@ -325,41 +335,15 @@ impl AddHost {
             .child(div().text_xs().text_color(p.muted).child(adds))
     }
 
-    /// The host is ready, said as the success it is: a green check, that it's ready under it,
-    /// and under that whatever else the stage says. It covers the terminal that got it there,
-    /// or, the command copied and no terminal shown, stands where the terminal would.
-    fn ready(&self, p: Palette) -> Div {
-        let mut said = self.stage.said().into_iter();
-        div()
-            .debug_selector(|| "remote-access-add-host-ready".into())
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(4.))
-            .child(icon(IconName::CircleCheck, CHECK).text_color(p.added))
-            .children(said.next().map(|ready| {
-                div()
-                    .pt(px(4.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(p.text)
-                    .child(ready)
-            }))
-            .children(said.map(|line| div().text_sm().text_color(p.muted).child(line)))
-    }
-
-    /// What the stage says, a line each.
-    fn lines(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = theme::palette(cx);
-        div().flex().flex_col().gap(px(4.)).children(
-            (self.stage.said().into_iter())
-                .map(|line| div().text_sm().text_color(p.text).child(line)),
-        )
-    }
-
-    /// The footer: Ask's buttons; Close, or, asked whether to close, the question.
-    fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The footer: Ask's buttons; once the server joined, Copy while Cloud there, `cloud`, wants
+    /// its firewall's lines and Try Again while it isn't ready, and Close, or Done once the
+    /// sheet is `done`; or, asked whether to close, the question.
+    fn footer(
+        &self,
+        cloud: Option<&Readiness>,
+        done: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = theme::palette(cx);
         if self.closing {
             let running = (self.terminal.as_ref()).map_or_else(String::new, |held| held.name(cx));
@@ -380,11 +364,13 @@ impl AddHost {
         }
         let footer = modal::footer(self.said.clone(), p);
         if !matches!(self.stage, Stage::Ask) {
-            let done = if matches!(self.stage, Stage::Ready { .. }) { "Done" } else { "Close" };
-            return footer.child(
-                Button::new("remote-access-add-host-close", done, Tone::Plain)
-                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
-            );
+            let closes = if done { "Done" } else { "Close" };
+            return footer
+                .children(self.cloud_buttons(cloud, cx))
+                .child(
+                    Button::new("remote-access-add-host-close", closes, Tone::Plain)
+                        .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                );
         }
         let adds = remote_access(cx).read(cx).adds().adds_any();
         footer
@@ -401,4 +387,39 @@ impl AddHost {
                     .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
             )
     }
+}
+
+/// The server is ready for Cloud, said as the success it is: a green check, that it's ready
+/// under it, and under that whatever else the sheet says, `said`. It covers the terminal that got
+/// it there, or, the command copied and no terminal shown, stands where the terminal would.
+fn ready(said: Vec<String>, p: Palette) -> Div {
+    let mut said = said.into_iter();
+    div()
+        .debug_selector(|| "remote-access-add-host-ready".into())
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(4.))
+        .child(icon(IconName::CircleCheck, CHECK).text_color(p.added))
+        .children(said.next().map(|ready| {
+            div()
+                .pt(px(4.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.text)
+                .child(ready)
+        }))
+        .children(said.map(|line| div().text_sm().text_color(p.muted).child(line)))
+}
+
+/// What the sheet says, `said`, a line each; and under them, while Cloud on the server that
+/// joined, `cloud`, wants them, the lines that let its containers through its firewall.
+fn lines(said: Vec<String>, cloud: Option<&Readiness>, p: Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .children(said.into_iter().map(|line| div().text_sm().text_color(p.text).child(line)))
+        .children(cloud::rules(cloud, p))
 }

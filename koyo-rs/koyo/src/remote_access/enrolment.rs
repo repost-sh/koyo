@@ -1,10 +1,10 @@
-//! Adding a host over SSH (`docs/remote.md` 8, 10.2), as Settings → Remote access does it: what
-//! this Koyo can add, the command that enrols a host, and where an enrolment stands. The command
-//! is the enrolment script with this release's facts and a code of this Mac's made for it
-//! (`koyo_host::enrol`), run as `ssh -t -- <destination> <command>` by the system's `ssh` in a
-//! terminal of this Mac's daemon of no worktree, so SSH's questions and the script's are the
-//! person's to answer there; Koyo passes no option of its own. The same command
-//! without SSH is Copy Command's.
+//! Adding a server over SSH (`docs/remote.md` 8, 10.2; `docs/cloud.md` 6.6), as Settings → Remote
+//! access does it: what this Koyo can add, the command that enrols a host, and where an
+//! enrolment stands. The command is the enrolment script with this release's facts and a code
+//! of this Mac's made for it (`koyo_host::enrol`), run as `ssh -t -- <destination> <command>` by
+//! the system's `ssh` in a terminal of this Mac's daemon of no worktree, so SSH's questions and
+//! the script's are the person's to answer there; Koyo passes no option of its own. The same
+//! command without SSH is Copy Command's.
 //!
 //! An enrolment waits from the command on until a host joins the pool, which the gateway's feed
 //! says: the script says the rest in the terminal, and Koyo reads nothing from it. The first
@@ -13,9 +13,11 @@
 //! Koyo's copy of it stands there ([`agents`]): never put on a host, as the harness says
 //! (`koyo_daemon::harnesses::NotOnHosts`); else as the pool's records of the harnesses say,
 //! installed at this Mac's version, being installed, or why it can't be, which the host's gateway
-//! records as it installs them (`koyo_daemon::harnesses::record`). No agent is signed in here:
-//! Claude Code runs on the account's token for hosts, which reaches the host by itself
-//! (`docs/hosts.md` 5.2). Nothing here draws.
+//! records as it installs them (`koyo_daemon::harnesses::record`); and Cloud on it, as the app
+//! follows it: being prepared and at what, ready, or why not, in the wire's words
+//! (`koyo_workspace_control::words`). It's done once Cloud is ready there and no harness is under
+//! way. No agent is signed in here: Claude Code runs on the account's token for hosts, which
+//! reaches the host by itself (`docs/hosts.md` 5.2). Nothing here draws.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -26,8 +28,9 @@ use koyo_daemon::harnesses::{Harness, NotOnHosts};
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Facts};
 use koyo_term_control::{Naming, OpenRequest, Place, Program};
+use koyo_workspace_control::{Readiness, Step, Unready};
 
-use crate::updates::{ForHosts, Unreleased};
+use crate::updates::ForHosts;
 
 /// How long the code an enrolment carries works: as long as the person may take with SSH's
 /// questions and the script's, and the host to fetch Koyo, a Mac's image on a slow line among
@@ -40,55 +43,40 @@ const SSH: &str = "/usr/bin/ssh";
 /// What the daemon labels an enrolment's terminals with.
 pub const LABEL: &str = "koyo-enrolment";
 
-/// What adding a host over SSH can add, as this Koyo's build says.
+/// What adding a server over SSH can add, as this Koyo's build says: a Linux server, never a
+/// Mac, where the enrolment stops (`docs/cloud.md` C2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Adds {
     /// Not read yet.
     Reading,
-    /// A Mac or a Linux computer.
-    Any,
-    /// A Mac alone: the build carries no Linux artifacts.
-    Macs,
-    /// A Linux computer alone: the build wasn't released, and why.
-    Linux(Unreleased),
-    /// None: the build wasn't released, and why, and carries no Linux artifacts.
-    None(Unreleased),
+    /// A Linux server.
+    Servers,
+    /// None: the build carries no Koyo for Linux.
+    None,
 }
 
 impl Adds {
     /// What `for_hosts`, this Koyo's word on what it gives a host, lets it add.
     pub fn of(for_hosts: &ForHosts) -> Adds {
-        match (&for_hosts.mac, &for_hosts.linux) {
-            (Ok(_), Some(_)) => Adds::Any,
-            (Ok(_), None) => Adds::Macs,
-            (Err(why), Some(_)) => Adds::Linux(why.clone()),
-            (Err(why), None) => Adds::None(why.clone()),
+        if for_hosts.linux.is_some() {
+            Adds::Servers
+        } else {
+            Adds::None
         }
     }
 
-    /// What Settings says of it.
-    pub fn said(&self) -> String {
+    /// What Settings says of it (`docs/cloud.md` 6.5).
+    pub fn said(&self) -> &'static str {
         match self {
-            Adds::Reading => "Checking…".to_owned(),
-            Adds::Any => "Installs Koyo on a Mac or a Linux computer you reach over SSH, and adds \
-                          it to your devices."
-                .to_owned(),
-            Adds::Macs => "Installs Koyo on a Mac you reach over SSH, and adds it to your \
-                           devices. This build carries no Koyo for Linux, so it can't add a \
-                           Linux computer."
-                .to_owned(),
-            Adds::Linux(why) => format!(
-                "Installs Koyo on a Linux computer you reach over SSH, and adds it to your \
-                 devices. This build can't add a Mac: {}",
-                why.why()
-            ),
-            Adds::None(why) => format!("This build can't add hosts: {}", why.why()),
+            Adds::Reading => "Checking…",
+            Adds::Servers => "A Linux server for Koyo's cloud.",
+            Adds::None => "This build carries no Koyo for Linux, so it can't add a server.",
         }
     }
 
-    /// Whether there is a host it can add.
+    /// Whether there is a server it can add.
     pub fn adds_any(&self) -> bool {
-        matches!(self, Adds::Any | Adds::Macs | Adds::Linux(_))
+        matches!(self, Adds::Servers)
     }
 }
 
@@ -256,8 +244,8 @@ pub enum Stage {
         agents: Vec<Agent>,
         waits_for_login: bool,
     },
-    /// It's ready: Koyo's copy of each harness this Mac has is installed there, or it's said
-    /// why not.
+    /// No harness is under way there: Koyo's copy of each harness this Mac has is installed
+    /// there, or it's said why not. It's done once Cloud is ready there too ([`Stage::done`]).
     Ready {
         device: DeviceId,
         name: String,
@@ -346,11 +334,18 @@ impl Stage {
         }
     }
 
-    /// What the stage says, a line each (`docs/remote.md` 10.2): what's waited for, how each
-    /// harness this Mac has stands on the host, that it's ready with why any of them isn't
-    /// installed, and, for a Mac with nobody at its screen, that it's offline after a restart
-    /// until someone logs in to it over SSH.
-    pub fn said(&self) -> Vec<String> {
+    /// Whether the enrolment is done: no harness is under way on the host that joined, and
+    /// it's ready for Cloud, as `cloud` says of it.
+    pub fn done(&self, cloud: Option<&Readiness>) -> bool {
+        matches!(self, Stage::Ready { .. }) && cloud == Some(&Readiness::Ready)
+    }
+
+    /// What the stage says, a line each (`docs/remote.md` 10.2, `docs/cloud.md` 6.6), Cloud on
+    /// the host that joined being `cloud` once it's heard: what's waited for, how each harness
+    /// this Mac has stands on the host, and how Cloud stands there; once it's done, that it's
+    /// ready for Cloud, with why any harness isn't installed. For a Mac with nobody at its
+    /// screen, that it's offline after a restart until someone logs in to it over SSH.
+    pub fn said(&self, cloud: Option<&Readiness>) -> Vec<String> {
         let waits = |name: &str, waits: bool| {
             waits.then(|| {
                 format!("After a restart, {name} stays offline until you log in to it over SSH.")
@@ -359,7 +354,9 @@ impl Stage {
         match self {
             Stage::Ask | Stage::Waiting { running: false, .. } => Vec::new(),
             Stage::Waiting { host, running: true } => vec![format!("Waiting for {host} to join…")],
-            Stage::Joined { name, .. } => vec![format!("{name} joined your devices.")],
+            Stage::Joined { name, .. } => std::iter::once(format!("{name} joined your devices."))
+                .chain(of_cloud(name, cloud))
+                .collect(),
             Stage::Agents {
                 name,
                 agents,
@@ -368,22 +365,54 @@ impl Stage {
             } => (agents.iter())
                 .map(|agent| agent.said(name))
                 .chain(waits(name, *waits_for_login))
+                .chain(of_cloud(name, cloud))
                 .collect(),
             Stage::Ready {
                 name,
                 agents,
                 waits_for_login,
                 ..
-            } => std::iter::once(format!("{name} is ready."))
-                .chain(
-                    (agents.iter())
-                        .filter(|agent| agent.stands != Stands::Installed)
-                        .map(|agent| agent.said(name)),
-                )
-                .chain(waits(name, *waits_for_login))
-                .collect(),
+            } => {
+                let left = (agents.iter())
+                    .filter(|agent| agent.stands != Stands::Installed)
+                    .map(|agent| agent.said(name))
+                    .chain(waits(name, *waits_for_login));
+                if self.done(cloud) {
+                    of_cloud(name, cloud).into_iter().chain(left).collect()
+                } else {
+                    left.chain(of_cloud(name, cloud)).collect()
+                }
+            }
         }
     }
+}
+
+/// What the sheet says of Cloud on the host `name`, as `cloud` says once it's heard: that it's
+/// being prepared, with the step it's at; that it's ready; or why it isn't.
+fn of_cloud(name: &str, cloud: Option<&Readiness>) -> Vec<String> {
+    let Some(cloud) = cloud else {
+        return Vec::new();
+    };
+    let step = match cloud {
+        Readiness::Preparing { step } => step.as_ref().map(Step::sentence),
+        Readiness::Ready | Readiness::NotReady { .. } => None,
+    };
+    std::iter::once(cloud.sentence(name)).chain(step).collect()
+}
+
+/// The lines for the host's nftables that let its containers through, while Cloud there wants
+/// them (`docs/cloud.md` 6.6).
+pub fn rules(cloud: &Readiness) -> Option<[String; 2]> {
+    match cloud {
+        Readiness::NotReady { reason } => reason.nftables(),
+        Readiness::Ready | Readiness::Preparing { .. } => None,
+    }
+}
+
+/// Whether Try Again is offered: Cloud isn't ready on the host, a Linux server, where preparing
+/// it again from its start may make it so.
+pub fn tries_again(cloud: &Readiness) -> bool {
+    matches!(cloud, Readiness::NotReady { reason } if *reason != Unready::NotLinux)
 }
 
 #[cfg(test)]

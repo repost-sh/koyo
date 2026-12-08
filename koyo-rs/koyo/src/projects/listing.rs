@@ -5,7 +5,9 @@
 //! longer while it can't be reached and none longer than until it's back (`hosts::Retry`). How each attempt went is told to the hosts registry, which
 //! says how the host's link stands (`docs/remote.md` 10.5). Until the host answers, nothing of its
 //! projects goes: the window holds each on every host it was on (`model::Project::parts`), with
-//! its space and its tabs, until that host lists its projects without it.
+//! its space and its tabs, until that host lists its projects without it. Cloud on the host
+//! (`docs/cloud.md` 3.1) is followed with them, on the same connection, and kept as the app's
+//! (`workspace_service::cloud`).
 
 #[cfg(any(test, feature = "visual-check"))]
 use std::path::Path;
@@ -17,7 +19,9 @@ use gpui_kit::{AsyncApp, Context, SharedString, WeakEntity};
 use koyo_gateway_control::Service;
 #[cfg(any(test, feature = "visual-check"))]
 use koyo_git::Worktree;
-use koyo_workspace_control::{Client, ClientError, Facts, Listing, Notice, OwnWorkspace, Project};
+use koyo_workspace_control::{
+    Client, ClientError, Cloud, Facts, Listing, Notice, OwnWorkspace, Project,
+};
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{self, Host, Hosts, REACHING, Retry};
@@ -79,10 +83,11 @@ pub fn read_worktrees(path: &Path) -> WorktreeRead {
 }
 
 /// What the host said as the window first asked: its projects, by their main checkouts in its
-/// order, and its facts.
+/// order, its facts, and Cloud on it.
 struct Heard {
     projects: Vec<Project>,
     facts: Facts,
+    cloud: Cloud,
 }
 
 /// How asking the host went.
@@ -99,10 +104,10 @@ impl Shell {
         self.follow_projects_on(HostId::This, cx);
     }
 
-    /// Has the window follow `host`'s projects while the host is known: their list and each
-    /// project's worktrees followed from now on, and all asked for again a second after the
-    /// service's connection ends, each wait longer while it can't be reached. With no service to reach, as
-    /// in a test, nothing is asked.
+    /// Has the window follow `host`'s projects while the host is known: their list, each
+    /// project's worktrees and Cloud on the host followed from now on, and all asked for again a
+    /// second after the service's connection ends, each wait longer while it can't be reached.
+    /// With no service to reach, as in a test, nothing is asked.
     pub(crate) fn follow_projects_on(&mut self, host: HostId, cx: &mut Context<Self>) {
         let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
             return;
@@ -148,7 +153,10 @@ impl Shell {
                             });
                             break;
                         }
-                        Some(Notice::Cloud(_)) => Ok(()),
+                        Some(Notice::Cloud(cloud)) => {
+                            cx.update(|cx| workspace_service::told_cloud(host, cloud, cx));
+                            Ok(())
+                        }
                         None => return,
                     };
                     if taken.is_err() {
@@ -340,9 +348,9 @@ fn shows(project: &model::Project, host: HostId, read: &WorktreeRead) -> bool {
     }
 }
 
-/// Follows `host`'s projects through its service, which `client` reaches, and asks its facts,
-/// this machine's own made this build's first (`own`); has the window take them in and follow
-/// each project's worktrees.
+/// Follows `host`'s projects and Cloud on it through its service, which `client` reaches, and
+/// asks its facts, this machine's own made this build's first (`own`); has the window take them
+/// in and follow each project's worktrees.
 async fn ask(
     this: &WeakEntity<Shell>,
     host: HostId,
@@ -367,6 +375,7 @@ async fn ask(
     let taken = this.update(cx, |this, cx| {
         hosts::heard(cx, &host, Service::Workspace, hosts::Heard::Up);
         workspace_service::told_facts(host, heard.facts, cx);
+        workspace_service::told_cloud(host, heard.cloud, cx);
         let seats: Vec<Seat> = (heard.projects.iter())
             .map(|project| Seat { host, path: project.path.clone() })
             .collect();
@@ -382,8 +391,8 @@ async fn ask(
     }
 }
 
-/// The host's projects, followed from now on, and its facts, its own service made this build's
-/// first.
+/// The host's projects, followed from now on, its facts, and Cloud on it, followed from now on;
+/// its own service made this build's first.
 fn listing(
     client: &Client,
     own: Option<&OwnWorkspace>,
@@ -395,5 +404,6 @@ fn listing(
     Ok(Heard {
         projects: client.follow_projects()?,
         facts: client.facts()?,
+        cloud: client.follow_cloud()?,
     })
 }

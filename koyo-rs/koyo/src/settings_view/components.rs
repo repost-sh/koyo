@@ -11,12 +11,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Div, ElementId, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
+    StatefulInteractiveElement as _, Styled, Window, div, point, px,
 };
 
 use super::SettingsPage;
 pub use super::row::SettingRow;
 use super::native_slider::NativeSlider;
+use crate::modal;
 use crate::shell::{icon, noted};
 use crate::theme::{self, Palette};
 
@@ -193,6 +194,7 @@ pub struct PillButton {
     id: ElementId,
     label: SharedString,
     disabled: bool,
+    busy: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -202,12 +204,20 @@ impl PillButton {
             id: id.into(),
             label: label.into(),
             disabled: false,
+            busy: false,
             on_click: None,
         }
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Spins in place of the label while its action runs, taking no clicks, as a dialog's
+    /// button does (`modal::Button::busy`).
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
         self
     }
 
@@ -226,10 +236,12 @@ impl RenderOnce for PillButton {
         let named = format!("pill-{}", self.id);
         let pill = pill(self.id.clone(), self.disabled, p)
             .debug_selector(|| self.id.to_string())
-            .when_some(self.on_click.filter(|_| !self.disabled), |pill, handler| {
+            .when_some(self.on_click.filter(|_| !self.disabled && !self.busy), |pill, handler| {
                 pill.on_click(move |event, window, cx| handler(event, window, cx))
             })
-            .child(self.label);
+            .relative()
+            .child(div().when(self.busy, Styled::invisible).child(self.label))
+            .when(self.busy, |pill| pill.child(modal::spinner(p.text)));
         noted(pill, || named)
     }
 }

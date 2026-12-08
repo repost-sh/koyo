@@ -1,5 +1,5 @@
-//! A terminal Add Host over SSH shows (`docs/remote.md` 10.2): one the sheet opens in its host's
-//! daemon, of no worktree, so no tab ever adopts it (`terminals/restore.rs` gives tabs to a
+//! A terminal Add Server over SSH shows (`docs/remote.md` 10.2): one the sheet opens in its
+//! host's daemon, of no worktree, so no tab ever adopts it (`terminals/restore.rs` gives tabs to a
 //! host's terminals of a checkout alone), and shows with the view and the look the panes use.
 //! The sheet holds it from the open on; let go of, it's closed in its daemon, its program ended,
 //! so none is left running unseen. An open the sheet let go of before its daemon answered is

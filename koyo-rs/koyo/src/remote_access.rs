@@ -10,7 +10,7 @@
 //! back on this Koyo's wire number. Read as on before the feed listed its devices, it says so
 //! ([`Event::On`]), and the gateway's followers reach it then, not at their next attempt
 //! ([`looks`]). It
-//! follows the pool's records of the harnesses too, which Add Host shows the host it adds by
+//! follows the pool's records of the harnesses too, which Add Server shows the server it adds by
 //! (`harnesses`). Who says these to the person is the crate root's affair: this module draws
 //! nothing and asks nothing.
 
@@ -97,7 +97,7 @@ pub struct RemoteAccess {
     /// The other devices asked to update, until the feed shows each back on this Koyo's wire
     /// number.
     updating: HashMap<DeviceId, Updating>,
-    /// What adding a host over SSH can add, as this Koyo's release says (`enrolment`).
+    /// What adding a server over SSH can add, as this Koyo's release says (`enrolment`).
     adds: Adds,
     /// The pool's records of the harnesses, by name, as the gateway gave them: each device's of
     /// each harness it has (`koyo_daemon::harnesses::record`).
@@ -178,7 +178,7 @@ impl RemoteAccess {
         self.switching
     }
 
-    /// What adding a host over SSH can add.
+    /// What adding a server over SSH can add.
     pub fn adds(&self) -> &Adds {
         &self.adds
     }

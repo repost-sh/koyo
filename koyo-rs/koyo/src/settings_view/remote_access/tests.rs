@@ -2,12 +2,17 @@ use gpui_kit::TestAppContext;
 use koyo_gateway_control::update::{Daemon, Step, Terminal};
 use koyo_gateway_control::{Behind, JoinCode, Snapshot};
 use koyo_host::remote::{Held, Running};
+use koyo_workspace_control::{Check, Request, Unready};
 
 use super::super::SettingsPage;
 use super::join::typed;
 use super::*;
 use crate::remote_access::stand_in::{self, alone, among_three, member, no_tailscale};
+use crate::hosts;
 use crate::remote_access::{Updating, took as feed};
+use crate::test_support::{click, draw, drawn, shell_on};
+use crate::workspace_service::stand_in::{StandIn, cloud, keeping, until};
+use crate::workspace_service::{told_cloud, try_again, trying};
 
 /// What the page says: each section's title, and each of its rows' title and what it says.
 fn said(cx: &mut TestAppContext) -> Vec<String> {
@@ -33,7 +38,7 @@ fn the_page_says_how_remote_access_stands_and_lists_your_devices_as_the_feed_say
                them, over Tailscale.";
     assert_eq!(said(cx), [switch, off]);
 
-    let (devices, hosts) = ("Your devices:", "Hosts over SSH: Checking…");
+    let (devices, hosts) = ("Your devices:", "Servers over SSH: Checking…");
     let this_mac = "koyo-macbook: Only this Mac so far.";
     let no_tailscale_here = "Remote access: Tailscale isn't running on this Mac.";
     assert_eq!(
@@ -153,6 +158,79 @@ fn a_device_updating_says_where_it_stands_in_its_row(cx: &mut TestAppContext) {
         cx.update(|cx| stand_in::updating(&access, studio, updating, cx));
         assert_eq!(row_of("koyo-studio", cx), Some(says));
     }
+}
+
+/// A server's row says how Cloud stands there after how it stands, once the server said: ready,
+/// being prepared, or why it isn't ready.
+#[gpui_kit::test]
+fn a_servers_row_says_how_cloud_stands_there(cx: &mut TestAppContext) {
+    cx.update(crate::test_support::init);
+    let buildbox = member(1, "buildbox", true, None);
+    let host = HostId::Member(buildbox.device);
+    let listening = alone().status.listening;
+    fed(&stand_in::snapshot(listening, vec![stand_in::this_mac(), buildbox]), cx);
+    assert_eq!(row_of("buildbox", cx).as_deref(), Some("Connected"), "nothing until it's heard");
+    let cut_off = Readiness::NotReady {
+        reason: Unready::NoNetwork {
+            bridge: "koyobr0".to_owned(),
+            failed: Check::Name,
+        },
+    };
+    let preparing = Readiness::Preparing {
+        step: Some(koyo_workspace_control::Step::Base),
+    };
+    for (readiness, says) in [
+        (Readiness::Ready, "Connected · Ready for Cloud"),
+        (preparing, "Connected · Preparing for Cloud…"),
+        (
+            cut_off,
+            "Connected · Koyo's containers on buildbox get no network: something drops their \
+             requests to buildbox on koyobr0, as a firewall does. Let them through, then choose \
+             Try Again.",
+        ),
+    ] {
+        cx.update(|cx| told_cloud(host, cloud(readiness), cx));
+        assert_eq!(row_of("buildbox", cx).as_deref(), Some(says));
+    }
+}
+
+/// A server that isn't ready for Cloud has Try Again on its row, which asks it to prepare again,
+/// as the sheet's does, and spins until it answers; once it's ready, the row has none.
+#[gpui_kit::test]
+fn try_again_on_a_servers_row_asks_it_to_prepare_for_cloud_again(cx: &mut TestAppContext) {
+    let (window, shell, _) = shell_on("remote-access-try-again", cx);
+    let buildbox = member(1, "buildbox", true, None);
+    let device = buildbox.device;
+    let (server, workspace) = StandIn::serve(keeping(&[]));
+    let reached = hosts::Member {
+        workspace,
+        ..hosts::Member::unreachable(device, "buildbox")
+    };
+    cx.update(|cx| hosts::set_members(cx, vec![reached]));
+    let listening = alone().status.listening;
+    fed(&stand_in::snapshot(listening, vec![stand_in::this_mac(), buildbox]), cx);
+    shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::RemoteAccess), cx));
+    until(cx, "the row says why the server isn't ready", |cx| {
+        row_of("buildbox", cx).is_some_and(|row| row.ends_with("then choose Try Again."))
+    });
+
+    let button = format!("remote-access-try-again-{device}");
+    draw(window, cx);
+    click(window, &button, cx);
+    until(cx, "the server asked to prepare again", |_| {
+        server.asked().contains(&Request::PrepareCloud)
+    });
+    let host = HostId::Member(device);
+    let asked = cx.update(|cx| try_again(host, cx));
+    assert!(cx.read(|cx| trying(&host, cx)), "it spins while the server is asked");
+    until(cx, "the server's answer", |cx| !cx.read(|cx| trying(&host, cx)));
+    drop(asked);
+
+    server.tell_cloud(cloud(Readiness::Ready));
+    until(cx, "the server ready", |cx| {
+        row_of("buildbox", cx).as_deref() == Some("Connected · Ready for Cloud")
+    });
+    assert!(drawn(window, &button, cx).is_none(), "no Try Again once it's ready");
 }
 
 #[gpui_kit::test]

@@ -1,7 +1,7 @@
 //! Settings → Remote access on a lane (RA-A), for the lane check (`visual::lane`): the page as it
 //! stands, the switch, Add Device with the code another device joins with, Join with the right
 //! code, a wrong one and an address nothing answers on, Remove, Stay awake, the question switching
-//! off asks while a terminal runs, and the row that adds a host over SSH. The switches are the
+//! off asks while a terminal runs, and the row that adds a server over SSH. The switches are the
 //! system's own, so they're flipped as they flip; every other control is pressed where it's drawn.
 
 use gpui_kit::{AnyWindowHandle, Focusable as _};
@@ -265,17 +265,17 @@ fn unreachable(lane: &mut Lane, step: &Step) -> Ran {
     Ok(format!("\"{refused}\"; Why? lists {} lines", words.len()))
 }
 
-/// RA-A-12: the row that adds a host over SSH: the sentence this build says, and its button only
-/// where it can add one.
+/// RA-A-12: the row that adds a server over SSH: the sentence this build says, and its button
+/// only where it can add one.
 fn add_host_row(lane: &mut Lane, step: &Step) -> Ran {
     let words = page(lane)?;
     lane.saw_all("the page", &words);
-    let row = (words.iter()).find(|word| word.starts_with("Hosts over SSH")).cloned();
-    let row = row.ok_or("no Hosts over SSH row")?;
+    let row = (words.iter()).find(|word| word.starts_with("Servers over SSH")).cloned();
+    let row = row.ok_or("no Servers over SSH row")?;
     let adds = lane.drawn.cx.read(|cx| remote_access(cx).read(cx).adds().adds_any());
     let button = crate::visual::noted("pill-remote-access-add-host").is_some();
-    lane.saw(format!("Add Host over SSH… offered: {button}"));
-    lane.expect(button == adds, "the button only where a host can be added")?;
+    lane.saw(format!("Add Server over SSH… offered: {button}"));
+    lane.expect(button == adds, "the button only where a server can be added")?;
     lane.expect_planned(step, &words)?;
-    Ok(format!("\"{row}\"{}", if button { ", with Add Host over SSH…" } else { "" }))
+    Ok(format!("\"{row}\"{}", if button { ", with Add Server over SSH…" } else { "" }))
 }

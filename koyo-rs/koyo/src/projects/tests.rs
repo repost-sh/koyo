@@ -1,6 +1,7 @@
 //! The window's projects fed from a stand-in of their host's workspace service: listed as it
 //! lists them and as it says they change, each one's worktrees followed, added and taken out
-//! through it; and a listing it sends again draws nothing.
+//! through it; and a listing it sends again draws nothing. Cloud on a member is followed with
+//! them.
 
 use std::cell::RefCell;
 use std::io;
@@ -11,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{Client, Followed, Head, Request};
+use koyo_workspace_control::{Client, Followed, Head, Readiness, Request, Step, Unready};
 
 use super::read_worktrees;
 use crate::budget::{Built, built_after, ratchet};
@@ -21,7 +22,7 @@ use crate::settings;
 use crate::shell::Shell;
 use crate::test_support::{repo, shell_on, shell_with};
 use crate::workspace_service::stand_in::{
-    StandIn, checkout, keeping, main_checkout, reach_here, until,
+    StandIn, checkout, cloud, keeping, main_checkout, reach_here, until,
 };
 
 /// A stand-in host that keeps a list of projects, as the service does, starting with
@@ -232,6 +233,46 @@ fn a_members_link_follows_its_workspace_service(cx: &mut TestAppContext) {
     host.hang_up();
     until(cx, "an ended connection says so", |cx| label(member, cx) == Some("Reconnecting…"));
     until(cx, "reached again, nothing", |cx| label(member, cx).is_none());
+}
+
+/// Cloud on a member is followed as its service says it, and followed again once the
+/// connection ended: what the service answers then is taken, and what it tells after.
+#[gpui_kit::test]
+fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
+    cx: &mut TestAppContext,
+) {
+    let (host, workspace) = StandIn::serve(keeping(&[]));
+    let (_, _shell) = shell_with(&[], cx);
+    let key = DeviceId::from_bytes([7; 32]);
+    let member = HostId::Member(key);
+    let buildbox = Member {
+        workspace,
+        ..Member::unreachable(key, "buildbox")
+    };
+    cx.update(|cx| hosts::set_members(cx, vec![buildbox]));
+    let readiness = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let cloud = crate::workspace_service::cloud(&member, cx);
+            cloud.map(|cloud| cloud.readiness.clone())
+        })
+    };
+    let no_incus = Some(Readiness::NotReady {
+        reason: Unready::NoIncus,
+    });
+    until(cx, "Cloud as the follow answered", |cx| readiness(cx) == no_incus);
+
+    host.tell_cloud(cloud(Readiness::Ready));
+    until(cx, "Cloud as the service told", |cx| readiness(cx) == Some(Readiness::Ready));
+
+    host.hang_up();
+    until(cx, "Cloud as the follow answered again", |cx| readiness(cx) == no_incus);
+    let follows = (host.asked().iter()).filter(|asked| **asked == Request::FollowCloud).count();
+    assert_eq!(follows, 2, "followed again on the new connection");
+    let network = Readiness::Preparing {
+        step: Some(Step::Network),
+    };
+    host.tell_cloud(cloud(network.clone()));
+    until(cx, "Cloud as the service told after", |cx| readiness(cx) == Some(network.clone()));
 }
 
 /// A listing the host sends again, the same as the one shown, draws nothing: the shell isn't

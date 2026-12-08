@@ -5,9 +5,10 @@
 //! asked first when it would end the terminals running here, as a quit asks. A device that
 //! needs a newer Koyo says so, with Update beside it (7.6), which asks first when the update
 //! would end its terminals or its chats at work (`update`) and shows each step in its row; this
-//! Mac, when it's the one behind, offers its own update as About does. Add Host over SSH installs
-//! Koyo on another computer and adds it (`add_host`). Nothing here is reachable by
-//! `settings_set`.
+//! Mac, when it's the one behind, offers its own update as About does. Add Server over SSH
+//! installs Koyo on a Linux server and adds it (`add_host`), and a server's row says how Cloud
+//! stands there, as the app follows it, with Try Again while it isn't ready (`docs/cloud.md`
+//! 6.5). Nothing here is reachable by `settings_set`.
 
 mod add_device;
 mod add_host;
@@ -26,13 +27,17 @@ use gpui_kit::{App, ElementId, SharedString, Window};
 use koyo_gateway_control::update::{Daemon, Step};
 use koyo_gateway_control::{Behind, Listening, Member, Status};
 use koyo_host::remote::{self, Listed, Running};
+use koyo_workspace_control::Readiness;
 
 use super::about;
 use super::components::{PillButton, SettingRow, SettingsSection};
 use crate::modal::{self, Confirm, Tone};
+use crate::place::HostId;
+use crate::remote_access::enrolment;
 use crate::remote_access::{Event, RemoteAccess, Shown, Updating, joining, remote_access};
 use crate::toggle::Toggle;
 use crate::updates;
+use crate::workspace_service;
 
 /// What the switch's row says while remote access is off.
 const OFF: &str = "Reach your other computers' chats and terminals, and this one's from them, \
@@ -134,16 +139,16 @@ fn devices(access: &RemoteAccess, members: Option<&[Member]>, cx: &App) -> Setti
         .row(add_host_row(access))
 }
 
-/// Adding a host over SSH (`docs/remote.md` 8): what this Koyo can add, and the button that
-/// does, unless it can add none.
+/// Adding a server over SSH (`docs/remote.md` 8, `docs/cloud.md` 6.5): what this Koyo can add,
+/// and the button that does, unless it can add none.
 fn add_host_row(access: &RemoteAccess) -> SettingRow {
     let adds = access.adds();
-    let row = SettingRow::new("Hosts over SSH").description(adds.said());
+    let row = SettingRow::new("Servers over SSH").description(adds.said());
     if !adds.adds_any() {
         return row;
     }
     row.control(
-        PillButton::new("remote-access-add-host", "Add Host over SSH…")
+        PillButton::new("remote-access-add-host", "Add Server over SSH…")
             .on_click(|_, window, cx| add_host::open(window, cx)),
     )
 }
@@ -167,18 +172,31 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
                     .on_click(|_, window, cx| join::open(window, cx)),
             );
     }
+    let host = HostId::Member(member.device);
+    let cloud = workspace_service::cloud(&host, cx).map(|cloud| &cloud.readiness);
+    let tries = cloud.is_some_and(enrolment::tries_again);
+    let cloud = cloud.map(|readiness| of_cloud(readiness, &member.name));
+    let said = |stands: String| match &cloud {
+        Some(cloud) => format!("{stands} · {cloud}"),
+        None => stands,
+    };
     let row = match (updating, &member.behind) {
         (Some(failed @ Updating::Failed(_)), _) => row
-            .description(updating_words(failed))
+            .description(said(updating_words(failed)))
             .control(update_button(&member)),
-        (Some(updating), _) => row.description(updating_words(updating)),
+        (Some(updating), _) => row.description(said(updating_words(updating))),
         (None, Some(Behind::ThatDevice { .. })) => {
-            row.description(state).control(update_button(&member))
+            row.description(said(state)).control(update_button(&member))
         }
         (None, Some(Behind::ThisDevice { .. })) => {
-            about::updating(row.description(state), &updates::shown(cx), cx)
+            about::updating(row.description(said(state)), &updates::shown(cx), cx)
         }
-        (None, None) => row.description(state),
+        (None, None) => row.description(said(state)),
+    };
+    let row = if tries {
+        row.control(try_again_button(host, &member, cx))
+    } else {
+        row
     };
     let id = ElementId::Name(SharedString::from(format!(
         "remote-access-remove-{}",
@@ -189,6 +207,40 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
             ask_remove(member.clone(), window, cx);
         }),
     )
+}
+
+/// What a server's row says of Cloud there, `readiness`, after how the server stands
+/// (`docs/cloud.md` 6.5): that it's ready, that it's being prepared, or why it isn't ready, as
+/// Add Server's sheet says it.
+fn of_cloud(readiness: &Readiness, server: &str) -> String {
+    match readiness {
+        Readiness::Ready => "Ready for Cloud".to_owned(),
+        Readiness::Preparing { .. } => "Preparing for Cloud…".to_owned(),
+        Readiness::NotReady { reason } => reason.sentence(server),
+    }
+}
+
+/// Try Again, beside a server that isn't ready for Cloud (`docs/cloud.md` 6.5): has `host`,
+/// the server `member` is, prepare for Cloud again from its start, as Add Server's sheet does,
+/// spinning until it answers.
+fn try_again_button(host: HostId, member: &Member, cx: &App) -> PillButton {
+    let id = ElementId::Name(SharedString::from(format!(
+        "remote-access-try-again-{}",
+        member.device
+    )));
+    let name = member.name.clone();
+    PillButton::new(id, "Try Again")
+        .busy(workspace_service::trying(&host, cx))
+        .on_click(move |_, _, cx| {
+            let trying = workspace_service::try_again(host, cx);
+            let name = name.clone();
+            cx.spawn(async move |_| {
+                if let Err(why) = trying.await {
+                    log::warn!("couldn't ask {name} to prepare for Cloud again: {why}");
+                }
+            })
+            .detach();
+        })
 }
 
 /// Update, beside a device behind this Mac.

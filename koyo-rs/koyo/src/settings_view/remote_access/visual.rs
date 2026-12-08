@@ -2,11 +2,10 @@
 //! (`crate::remote_access::stand_in`): off; on with no Tailscale; on and alone; on among three
 //! devices, one connected, one offline, one that needs a newer Koyo with Update beside it, light
 //! and dark; that one updating, and failed to; the question when its update would end its
-//! terminals and chats; Hosts over SSH in a build that adds Macs alone, one that adds a Linux
-//! computer alone and one that adds none, and Add Host over SSH asking, waiting, with an agent to
-//! sign in and ready, its green check alone and over its terminal; Add Device showing
-//! a code, light and dark; Join with a code that didn't work, and with an address that didn't
-//! answer and why. Saved as PNGs in `.artifacts/qa/remote-access/`:
+//! terminals and chats; Servers over SSH in a build that adds none, and Add Server over SSH
+//! asking, waiting, with an agent to sign in and ready for Cloud, its green check alone and over
+//! its terminal; Add Device showing a code, light and dark; Join with a code that didn't work,
+//! and with an address that didn't answer and why. Saved as PNGs in `.artifacts/qa/remote-access/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/remote-access
@@ -25,6 +24,7 @@ use koyo_daemon::harnesses::{Harness, NotOnHosts};
 use koyo_gateway_control::update::{Step, Terminal};
 use koyo_gateway_control::{Code, DeviceId, Snapshot};
 use koyo_host::remote::{Held, NotJoined};
+use koyo_workspace_control::{Cloud, Readiness};
 
 use super::join::JoinDialog;
 use super::why::Why;
@@ -32,11 +32,12 @@ use super::add_host::{self, AddHost};
 use super::{add_device, join, update, why};
 use crate::modal;
 use crate::navigation::SettingsPage;
+use crate::place::HostId;
 use crate::remote_access::enrolment::{Adds, Agent, Stage, Stands};
 use crate::remote_access::{self, Updating, stand_in};
 use crate::theme::{UseDarkTheme, UseLightTheme};
-use crate::updates::Unreleased;
 use crate::visual::{Drawn, Result};
+use crate::workspace_service;
 
 /// Where the pictures go, relative to the checkout.
 const OUT: &str = ".artifacts/qa/remote-access";
@@ -54,7 +55,7 @@ fn draw() -> Result<Vec<String>> {
     );
     drawn.cx.update(|cx| {
         stand_in::off(&access, cx);
-        stand_in::adds(&access, Adds::Any, cx);
+        stand_in::adds(&access, Adds::Servers, cx);
         shell.update(cx, |shell, cx| {
             shell.open_settings_page(Some(SettingsPage::RemoteAccess), cx);
         });
@@ -131,26 +132,19 @@ fn updating(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     Ok(saved)
 }
 
-/// Hosts over SSH as a build with no Linux release, an unreleased one that carries one, and an
-/// unreleased one that carries none say it; then Add Host over SSH asking for the destination,
-/// waiting for the host to join, with an agent not signed in on a Mac that waits for a login
-/// after a restart, and ready, the command copied and then over the terminal that ran it.
+/// Servers over SSH as a build that carries no Koyo for Linux says it; then Add Server over SSH
+/// asking for the destination, waiting for the server to join, with an agent not signed in on a
+/// Mac that waits for a login after a restart, and ready for Cloud, the command copied and then
+/// over the terminal that ran it.
 fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let access = drawn.cx.update(|cx| remote_access::remote_access(cx));
-    let mut saved = Vec::new();
-    for (adds, name) in [
-        (Adds::Macs, "hosts-macs.png"),
-        (Adds::Linux(Unreleased::NoFeed), "hosts-linux.png"),
-        (Adds::None(Unreleased::NoFeed), "hosts-none.png"),
-    ] {
-        drawn.cx.update(|cx| stand_in::adds(&access, adds, cx));
-        saved.push(drawn.save(name)?);
-    }
-    drawn.cx.update(|cx| stand_in::adds(&access, Adds::Any, cx));
+    drawn.cx.update(|cx| stand_in::adds(&access, Adds::None, cx));
+    let mut saved = vec![drawn.save("servers-none.png")?];
+    drawn.cx.update(|cx| stand_in::adds(&access, Adds::Servers, cx));
     over(drawn, add_host::open)?;
     drawn.draw()?;
-    let sheet = (drawn.cx.read(modal::current::<AddHost>)).ok_or("Add Host didn't open")?;
-    let sheet_window = (drawn.cx.read(modal::window)).ok_or("Add Host has no window")?;
+    let sheet = (drawn.cx.read(modal::current::<AddHost>)).ok_or("Add Server didn't open")?;
+    let sheet_window = (drawn.cx.read(modal::window)).ok_or("Add Server has no window")?;
     (drawn.cx)
         .update_window(sheet_window, |_, window, cx| {
             sheet.update(cx, |sheet, cx| {
@@ -162,6 +156,12 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         .map_err(|error| error.to_string())?;
     saved.push(drawn.save_dialog("add-host.png")?);
     let device = DeviceId::from_bytes([4; 32]);
+    let ready = Cloud {
+        incus: Some("6.0.4".to_owned()),
+        pool: None,
+        readiness: Readiness::Ready,
+    };
+    drawn.cx.update(|cx| workspace_service::told_cloud(HostId::Member(device), ready, cx));
     let agent = |harness, version: &str, stands| Agent {
         harness,
         version: version.to_owned(),

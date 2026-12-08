@@ -2,15 +2,16 @@
 //! the app's own, which it starts when none runs and restarts when another build's runs, kept
 //! with its client among this machine's own daemons (`crate::hosts::Own`), as every host's
 //! client is, the one every project and worktree flow acts through. What the app heard of each
-//! host's facts is kept here, and the projects the window holds, as it last said, for what's
-//! of the app rather than the window (`known_projects`).
+//! host's facts is kept here, and Cloud on each host as the window follows it (`docs/cloud.md`
+//! 3.1), for Settings, Add Server and New Worktree to read; and the projects the window holds,
+//! as it last said, for what's of the app rather than the window (`known_projects`).
 //!
 //! This machine's service is found as the app starts (`init`), what the app kept of the host's
 //! settings before the service did carried into its store first (`carry`). Tests start no service
 //! and read none, as the person's projects aren't theirs: a test that needs one has a stand-in
 //! answer (`crate::hosts::Hosts::use_own_workspace`), and one that only feeds lists does without.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui_kit::{App, Global, Task};
 use koyo_host::daemons::Daemon;
 use koyo_workspace_control::{
-    Client, ClientError, DAEMON_VERSION, Facts, Notice, OwnWorkspace, WorkspaceDir,
+    Client, ClientError, Cloud, DAEMON_VERSION, Facts, Notice, OwnWorkspace, WorkspaceDir,
 };
 
 use crate::blocking::{self, Blocking};
@@ -42,6 +43,11 @@ struct Services {
     projects: Vec<(Key, String)>,
     /// What each host said of itself, last.
     facts: HashMap<HostId, Facts>,
+    /// Cloud on each host, as the window follows it (`cloud.follow`): as it is while the host's
+    /// connection lasts, and as it last was after, until it's followed again.
+    clouds: HashMap<HostId, Cloud>,
+    /// The hosts asked to prepare for Cloud again (`try_again`) that haven't answered yet.
+    trying: HashSet<HostId>,
     /// The projects this launch carried into this machine's service's store (`carry`).
     carried: Vec<PathBuf>,
 }
@@ -166,8 +172,8 @@ pub(crate) fn naming<'a>(
 }
 
 /// What `client` tells besides answers, as it comes, for the main thread to take in: the host's
-/// projects as one is added or removed, each followed project's worktrees as they change, and
-/// word when the connection ends.
+/// projects as one is added or removed, each followed project's worktrees as they change, Cloud
+/// on the host as it changes, and word when the connection ends.
 pub(crate) fn notices(client: &Client) -> Option<UnboundedReceiver<Notice>> {
     let inbox = client.subscribe();
     let (tell, told) = unbounded();
@@ -192,6 +198,38 @@ pub(crate) fn facts<'a>(host: &HostId, cx: &'a App) -> Option<&'a Facts> {
 /// Notes what `host` said of itself.
 pub(crate) fn told_facts(host: HostId, facts: Facts, cx: &mut App) {
     cx.default_global::<Services>().facts.insert(host, facts);
+}
+
+/// Cloud on `host` as the window follows it, once the host said.
+pub(crate) fn cloud<'a>(host: &HostId, cx: &'a App) -> Option<&'a Cloud> {
+    cx.try_global::<Services>()?.clouds.get(host)
+}
+
+/// Notes Cloud on `host` as the host said it, following it.
+pub(crate) fn told_cloud(host: HostId, cloud: Cloud, cx: &mut App) {
+    cx.default_global::<Services>().clouds.insert(host, cloud);
+}
+
+/// Has `host` prepare for Cloud again from its start: Try Again, on Add Server's sheet or a
+/// server's row (`docs/cloud.md` 6.5, 6.6). It's [`trying`] until the host answers; done with why
+/// it couldn't be asked, if it couldn't. How the preparation goes, Cloud there says as it
+/// changes.
+pub(crate) fn try_again(host: HostId, cx: &mut App) -> Task<Result<(), String>> {
+    let asking = on_host(&host, cx, Client::prepare_cloud);
+    cx.default_global::<Services>().trying.insert(host);
+    cx.spawn(async move |cx| {
+        let tried = asking.await;
+        cx.update(|cx| {
+            cx.default_global::<Services>().trying.remove(&host);
+        });
+        tried
+    })
+}
+
+/// Whether `host` was asked to prepare for Cloud again (`try_again`) and hasn't answered yet.
+pub(crate) fn trying(host: &HostId, cx: &App) -> bool {
+    cx.try_global::<Services>()
+        .is_some_and(|services| services.trying.contains(host))
 }
 
 /// `path` as the person reads it on `host`: with `~` for the host's home folder, once the host

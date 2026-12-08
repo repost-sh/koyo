@@ -1,7 +1,7 @@
 //! The pool's records of the harnesses as remote access keeps them (`docs/hosts.md` 5.2): each
 //! device's record of each harness it has, with its version, and a host's of bringing Koyo's
 //! copy to its main machine's (`koyo_daemon::harnesses::record`), followed through the gateway as
-//! `crate::pool_records` follows them, for as long as the app runs. Add Host shows by them how
+//! `crate::pool_records` follows them, for as long as the app runs. Add Server shows by them how
 //! this Mac's harnesses stand on the host it adds (`enrolment::agents`).
 
 use std::path::Path;

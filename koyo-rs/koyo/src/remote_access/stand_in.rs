@@ -89,7 +89,7 @@ pub fn updating(access: &Entity<RemoteAccess>, device: DeviceId, updating: Updat
     });
 }
 
-/// Adding a host over SSH reads as `adds`.
+/// Adding a server over SSH reads as `adds`.
 #[cfg(feature = "visual-check")]
 pub fn adds(access: &Entity<RemoteAccess>, adds: super::enrolment::Adds, cx: &mut App) {
     access.update(cx, |access, cx| {

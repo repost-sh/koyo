@@ -1,9 +1,9 @@
 //! What a test reaches as a host's workspace service: a stand-in that welcomes the client,
 //! answers each call as the test says, remembers what it was asked, in order, and sends the
-//! host's projects or a followed project's worktrees when the test has it, running no git and
-//! keeping nothing; or, for a test that drives what the host does with git, the service itself,
-//! served in the test's process over a store of its own, as this machine's (`serve_here`) or a
-//! member's (`served_member`).
+//! host's projects, a followed project's worktrees or Cloud on the host when the test has it,
+//! running no git and keeping nothing; or, for a test that drives what the host does with git,
+//! the service itself, served in the test's process over a store of its own, as this machine's
+//! (`serve_here`) or a member's (`served_member`).
 
 use std::io::BufReader;
 use std::os::unix::net::UnixStream;
@@ -151,7 +151,8 @@ fn projects_of(paths: &[impl AsRef<Path>]) -> Projects {
 
 /// How a host that keeps a list of projects answers, as the service does, starting with
 /// `projects`: each added by the folder it's given, its only checkout its main one; its home
-/// `/home/me`.
+/// `/home/me`; Cloud on it not ready, as Incus isn't there. Asked to prepare it again, it says
+/// nothing of it until the test does (`StandIn::tell_cloud`).
 pub(crate) fn keeping(
     projects: &[&Path],
 ) -> impl Fn(&Request) -> Result<Value, Failure> + Send + Sync + 'static {
@@ -190,19 +191,31 @@ pub(crate) fn keeping(
                 waits_for_login: false,
                 git: Some("2.47.3".into()),
                 system: "Linux".into(),
-                cloud: Cloud {
-                    incus: None,
-                    pool: None,
-                    readiness: Readiness::NotReady {
-                        reason: Unready::NoIncus,
-                    },
-                },
+                cloud: no_incus(),
             }),
+            Request::FollowCloud => json(no_incus()),
+            Request::PrepareCloud => Value::Object(serde_json::Map::new()),
             other => {
                 let refused = format!("not for this stand-in: {other:?}");
                 return Err(Failure::new(Code::Invalid, refused));
             }
         })
+    }
+}
+
+/// Cloud on a host where Incus isn't installed or isn't running.
+fn no_incus() -> Cloud {
+    cloud(Readiness::NotReady {
+        reason: Unready::NoIncus,
+    })
+}
+
+/// Cloud on a host that's `readiness`, Incus and Koyo's pool not yet read.
+pub(crate) fn cloud(readiness: Readiness) -> Cloud {
+    Cloud {
+        incus: None,
+        pool: None,
+        readiness,
     }
 }
 
@@ -258,6 +271,12 @@ impl StandIn {
     /// now, as another device added or removed one; what the stand-in answers stays as it was.
     pub(crate) fn tell_projects(&self, paths: &[&Path]) {
         self.send(&ServerFrame::Projects(projects_of(paths)));
+    }
+
+    /// Tells every connection Cloud on the host is `cloud` now, as the service tells those that
+    /// follow it.
+    pub(crate) fn tell_cloud(&self, cloud: Cloud) {
+        self.send(&ServerFrame::Cloud(cloud));
     }
 
     /// Ends every connection open now, as a service that went away does.
