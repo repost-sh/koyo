@@ -12,7 +12,9 @@ read that day, on T3 Code read at its source, and on the harnesses' own document
 
 Status marks: `[decided]` (the owner's call), `[proposed]` (designed here, confirmed by
 implementation), `[unverified]` (a fact the design leans on that nobody has tested yet).
-Built so far: M0 (its answers are in 12), M1 and M3 (11).
+Built so far: M0 to M9 (11). M0's answers are in 12, but for H7's Linux half and the rest of
+12's list for M9, which wait on the owner's tokens for hosts (5.2). M10, the real-surface QA,
+is to come.
 
 ---
 

@@ -413,21 +413,12 @@ today, where, and what it needs.
 
 ### 6.1 A host in every identity
 
-- **Projects are local paths.** `settings.projects: Vec<PathBuf>` (`app/settings.rs:133`);
-  a `Project` is its path (`app/model.rs:95`). Needs: the host owns its project list; the
-  client keeps host id plus path.
-- **Chats and terminals are filed by path.** `app/chat/status.rs:22`, `app/chat/tabs.rs:338`,
-  `app/model/chats.rs:44`, `app/model/terminals.rs:31`, `app/terminals/restore.rs:119`. A
-  remote chat would land in a local worktree of the same path. Needs: a worktree identity
-  with its host.
-- **The window remembers paths and ids with no host.** `app/shell/kept.rs:43`,
-  `app/shell/kept/shape.rs:44`. Needs: every kept reference names its host.
-- **Other state keyed by path.** `app/spaces.rs:22`, `app/settings/project_scripts.rs:17`,
-  `app/chat/drafts.rs:36`, `app/history/mod.rs:225`.
-- **One client per kind of daemon.** `app/terminals.rs:100`, `app/chat.rs:114`. Needs: one
-  per host.
-- **Provider status is one table.** `app/chat.rs:127`, `app/providers.rs:124`. Needs: one
-  per host.
+Built as `docs/hosts.md` says (H10, 3): each host's workspace service lists its projects with a
+key, the repository's remote normalised, and its worktrees with an id kept in the checkout's
+own git folder, the same on every host that holds a copy. The window groups every host's
+projects by key into one project. It keeps a project's order, space and scripts by its key,
+and a worktree's tabs, drafts and place in a space by its id. Each host has its own client of
+each daemon and its own providers' status, as before.
 
 ### 6.2 Who calls: unchanged
 
@@ -578,7 +569,7 @@ What the window's flows call today, offered by the host:
 | # | Operation | Replaces |
 |---|---|---|
 | 1 | List projects | `app/settings.rs:133` |
-| 2 | Add a project by path on the host | `app/projects.rs:373` |
+| 2 | Add a project by path, for this Mac's folder picker: another host is given a project by a move or New Worktree (`docs/hosts.md` 3.3, 6.4) | `app/projects.rs:373` |
 | 3 | Remove a project | `app/projects.rs:464` |
 | 4 | List a project's worktrees: path, head, main | `app/projects.rs:197` |
 | 5 | Follow changes to that list | `app/shell.rs:173`, `app/right_panel.rs:250` |
@@ -997,6 +988,7 @@ it.
 - A device that can't reach a host can't tell why (9.3).
 - An agent in a chat on a remote host has the terminal tools only (7.7).
 - A remote chat or terminal lacks what needs files and git on the host (6.9).
+- Where work runs and what moves with it have limits of their own (`docs/hosts.md` 8).
 
 ---
 
