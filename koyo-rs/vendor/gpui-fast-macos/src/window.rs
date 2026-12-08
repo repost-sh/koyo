@@ -1,7 +1,8 @@
 // Modified by Longbridge for gpui-fast.
 use crate::{
-    BoolExt, MacDisplay, MetalFrames, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
-    TISGetInputSourceProperty, WindowFrameSource, events::platform_input_from_native,
+    BoolExt, MacDisplay, NSRange, NSStringExt, TISCopyCurrentKeyboardInputSource,
+    TISGetInputSourceProperty, ViewFrameSource, ViewFrames, WindowFrameSource,
+    events::platform_input_from_native,
     kTISPropertyInputSourceIsASCIICapable, kTISPropertyInputSourceType, kTISTypeKeyboardInputMode,
     ns_string, renderer,
 };
@@ -26,7 +27,6 @@ use core_foundation_sys::number::{CFBooleanGetValue, CFBooleanRef};
 use core_graphics::display::CGDirectDisplayID;
 use ctor::ctor;
 use futures::channel::oneshot;
-use gpui_apple::display_link::MetalFrameSource;
 use gpui_util::ResultExt;
 use objc2::{
     AnyThread, MainThreadMarker, Message, class, msg_send,
@@ -687,8 +687,9 @@ unsafe fn apply_simple_fullscreen_plan(
 /// What paces a window's frames. The choice depends only on the OS version,
 /// so it is made once per window.
 enum FrameSource {
-    /// macOS 14+: a `CAMetalDisplayLink` that hands out each frame's drawable.
-    Metal(Rc<MetalFrames>),
+    /// macOS 14+: Koyo: the view's `CADisplayLink`, with each layer's drawables
+    /// fetched off the main thread ahead of the frame.
+    View(Rc<ViewFrames>),
     /// Earlier systems: the shared `CVDisplayLink` registry, joined on first start.
     DisplayLink(Option<WindowFrameSource>),
 }
@@ -708,6 +709,8 @@ pub(crate) struct MacWindowState {
     pub(crate) renderer: renderer::Renderer,
     // Koyo: which of the frames `renderer` presented are on screen (`fast/shown.rs`).
     pub(crate) frames_shown: Arc<crate::fast::shown::ShownFrames>,
+    // Koyo: the frame the app asked to be drawn at once and not drawn yet (`FrameAtOnce`).
+    asked_at_once: AskedAtOnce,
     request_frame_callback: Option<Box<dyn FnMut(RequestFrameOptions)>>,
     pub(crate) event_callback: Option<Box<dyn FnMut(PlatformInput) -> gpui::DispatchEventResult>>,
     activate_callback: Option<Box<dyn FnMut(bool)>>,
@@ -923,45 +926,52 @@ impl MacWindowState {
         }
     }
 
-    /// `window_state` is the handle this state lives in; a Metal link holds it
-    /// weakly to deliver frames.
+    /// `window_state` is the handle this state lives in; the window's link holds
+    /// it weakly to deliver frames.
+    ///
+    /// Koyo: the window's link is made anew each time, wherever macOS may have
+    /// found the window's display again
+    /// (`fast::composition::link_anew`).
     fn start_display_link(&mut self, window_state: &Rc<Mutex<MacWindowState>>) {
-        self.stop_display_link();
-        if !self
+        let visible = self
             .native_window()
             .occlusionState()
-            .contains(NSWindowOcclusionState::Visible)
-        {
-            return;
-        }
+            .contains(NSWindowOcclusionState::Visible);
+        let display_id = self.display_id();
+        let native_view = self.native_view;
         match &mut self.frame_source {
-            FrameSource::Metal(metal_frames) => {
-                let Some(layer) = self.renderer.layer() else {
-                    return;
-                };
+            FrameSource::View(frames) => {
+                // Koyo: the display the window's frames are shown on from now on
+                // (`fast/shown.rs`).
+                self.frames_shown.on_display(display_id);
                 let main_thread =
                     crate::main_thread_marker().expect("macOS windows require the main thread");
-                // Koyo: the window's layers over its native views get their links with its own.
-                let layer_links = crate::fast::composition::layer_links(window_state);
                 let window_state = Rc::downgrade(window_state);
-                let source = MetalFrameSource::new(layer, main_thread, move |update| {
-                    if let Some(window_state) = window_state.upgrade() {
-                        metal_frame(&window_state, update);
-                    }
-                });
-                if let Some(source) = source {
-                    crate::fast::composition::start_links(
-                        &mut self.renderer,
-                        &mut self.fast_composition,
-                        metal_frames,
-                        source,
-                        layer_links,
-                    );
-                }
+                crate::fast::composition::link_anew(
+                    &mut self.renderer,
+                    &mut self.fast_composition,
+                    frames,
+                    visible,
+                    || {
+                        // SAFETY: the window's view is its `GPUIView`, an `NSView` that lives as
+                        // long as its state.
+                        let view = unsafe { native_view.cast::<NSView>().as_ref() };
+                        ViewFrameSource::new(view, main_thread, move |link| {
+                            if let Some(window_state) = window_state.upgrade() {
+                                view_tick(&window_state, link);
+                            }
+                        })
+                    },
+                );
             }
             FrameSource::DisplayLink(frame_source) => {
-                let screen: *mut AnyObject = unsafe { msg_send![self.native_window, screen] };
-                let Some(display_id) = display_id_for_screen(screen) else {
+                if let Some(frame_source) = frame_source {
+                    frame_source.stop();
+                }
+                if !visible {
+                    return;
+                }
+                let Some(display_id) = display_id else {
                     // AppKit can temporarily report no screen while displays are being reconfigured.
                     return;
                 };
@@ -974,31 +984,58 @@ impl MacWindowState {
         }
     }
 
-    // Koyo: the window's display links, where they pace it (macOS 14 and later).
-    pub(crate) fn metal_frames(&self) -> Option<Rc<MetalFrames>> {
+    // Koyo: the display the window is on, none while `AppKit` says it's on none.
+    fn display_id(&self) -> Option<CGDirectDisplayID> {
+        let screen: *mut AnyObject = unsafe { msg_send![self.native_window, screen] };
+        display_id_for_screen(screen)
+    }
+
+    // Koyo: the window's display link and drawable fetchers, where they pace it (macOS 14 and
+    // later).
+    pub(crate) fn view_frames(&self) -> Option<Rc<ViewFrames>> {
         match &self.frame_source {
-            FrameSource::Metal(metal_frames) => Some(metal_frames.clone()),
+            FrameSource::View(frames) => Some(frames.clone()),
             FrameSource::DisplayLink(_) => None,
         }
     }
 
     fn stop_display_link(&mut self) {
         match &mut self.frame_source {
-            FrameSource::Metal(metal_frames) => {
-                if metal_frames.is_attached() {
-                    // Detach the link rather than pause it, so that a synchronous
-                    // draw can use the layer's `nextDrawable`.
-                    // Koyo: the links of the window's layers over its native views stop with
-                    // its own, and each of those layers asks for its drawables too.
-                    crate::fast::composition::stop_links(
-                        &mut self.renderer,
-                        &mut self.fast_composition,
-                        metal_frames,
-                    );
-                }
-            }
+            // Koyo: every layer's drawable fetcher stops with the link, and each layer, the
+            // window's own and each over a native view, asks for its drawables.
+            FrameSource::View(frames) => crate::fast::composition::stop_links(
+                &mut self.renderer,
+                &mut self.fast_composition,
+                frames,
+            ),
             FrameSource::DisplayLink(Some(frame_source)) => frame_source.stop(),
             FrameSource::DisplayLink(None) => {}
+        }
+    }
+
+    // Koyo: the window's frames rest through a frame drawn at once (`draw_in_transaction`),
+    // whose layers ask Core Animation for their drawables: the view's link is held, and the
+    // `CVDisplayLink` stops, as upstream stopped the window's link.
+    fn hold_frames(&mut self) {
+        match &self.frame_source {
+            FrameSource::View(frames) => crate::fast::composition::hold_frames(
+                &mut self.renderer,
+                &mut self.fast_composition,
+                frames,
+            ),
+            FrameSource::DisplayLink(_) => self.stop_display_link(),
+        }
+    }
+
+    // Koyo: the frame drawn at once is drawn, and the window's frames run again.
+    fn release_frames(&mut self, window_state: &Rc<Mutex<MacWindowState>>) {
+        match &self.frame_source {
+            FrameSource::View(frames) => crate::fast::composition::release_frames(
+                &mut self.renderer,
+                &mut self.fast_composition,
+                frames,
+            ),
+            FrameSource::DisplayLink(_) => self.start_display_link(window_state),
         }
     }
 
@@ -1095,9 +1132,9 @@ impl MacWindowState {
 pub(crate) struct MacWindow(
     Rc<Mutex<MacWindowState>>,
     MainThreadMarker,
-    /// The Metal link's frame waker, kept outside the lock so waking never
+    /// The display link's frame waker, kept outside the lock so waking never
     /// waits on it. `None` when a `CVDisplayLink` paces frames.
-    Option<Rc<MetalFrames>>,
+    Option<Rc<ViewFrames>>,
 );
 
 impl MacWindow {
@@ -1229,7 +1266,10 @@ impl MacWindow {
             let native_view: *mut AnyObject = msg_send![native_view, initWithFrame: content_bounds];
             assert!(!native_view.is_null());
 
-            let metal_frames = MetalFrameSource::is_available().then(Rc::<MetalFrames>::default);
+            let view_frames = renderer
+                .layer()
+                .filter(|_| ViewFrameSource::is_available())
+                .map(ViewFrames::new);
             let state = Rc::new(Mutex::new(MacWindowState {
                 handle,
                 foreground_executor,
@@ -1243,12 +1283,13 @@ impl MacWindow {
                 background_appearance: WindowBackgroundAppearance::Opaque,
                 cursor_style: CursorStyle::Arrow,
                 cursor_visible,
-                frame_source: match &metal_frames {
-                    Some(metal_frames) => FrameSource::Metal(metal_frames.clone()),
+                frame_source: match &view_frames {
+                    Some(frames) => FrameSource::View(frames.clone()),
                     None => FrameSource::DisplayLink(None),
                 },
                 renderer,
                 frames_shown,
+                asked_at_once: AskedAtOnce::default(),
                 request_frame_callback: None,
                 event_callback: None,
                 activate_callback: None,
@@ -1293,7 +1334,7 @@ impl MacWindow {
                 accesskit_adapter: None,
                 sheet_parent: None,
             }));
-            let mut window = Self(state, marker, metal_frames);
+            let mut window = Self(state, marker, view_frames);
 
             (*native_window)
                 .class()
@@ -1547,7 +1588,7 @@ impl Drop for MacWindow {
         let window = this.native_window;
         let sheet_parent = this.sheet_parent.take();
         match &mut this.frame_source {
-            FrameSource::Metal(metal_frames) => metal_frames.replace(None),
+            FrameSource::View(frames) => frames.unlink(),
             FrameSource::DisplayLink(frame_source) => drop(frame_source.take()),
         }
         unsafe {
@@ -1818,8 +1859,7 @@ impl PlatformWindow for MacWindow {
     }
 
     fn display(&self) -> Option<Rc<dyn PlatformDisplay>> {
-        let screen: *mut AnyObject = unsafe { msg_send![self.0.lock().native_window, screen] };
-        let display_id = display_id_for_screen(screen)?;
+        let display_id = self.0.lock().display_id()?;
         Some(Rc::new(MacDisplay(display_id)))
     }
 
@@ -2310,18 +2350,18 @@ impl PlatformWindow for MacWindow {
     }
 
     // GPUI calls this without waking the frame waker when a window only needs
-    // a present, so a paused Metal link must resume here too.
+    // a present, so a paused link must resume here too.
     fn schedule_frame(&self) {
-        if let Some(metal_frames) = &self.2 {
-            metal_frames.wake();
+        if let Some(frames) = &self.2 {
+            frames.wake();
         }
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
-        let metal_frames = Rc::downgrade(self.2.as_ref()?);
+        let frames = Rc::downgrade(self.2.as_ref()?);
         Some(Rc::new(move || {
-            if let Some(metal_frames) = metal_frames.upgrade() {
-                metal_frames.wake();
+            if let Some(frames) = frames.upgrade() {
+                frames.wake();
             }
         }))
     }
@@ -2337,7 +2377,6 @@ impl PlatformWindow for MacWindow {
     fn debug_state(&self) -> serde_json::Value {
         let state = self.0.lock();
         let window = state.native_window();
-        let screen: *mut AnyObject = unsafe { msg_send![state.native_window, screen] };
         let frame = window.frame();
         let layer = state.renderer.layer().map(|layer| {
             let drawable_size = layer.drawableSize();
@@ -2356,11 +2395,11 @@ impl PlatformWindow for MacWindow {
             "is_main_window": window.isMainWindow(),
             "is_miniaturized": window.isMiniaturized(),
             "is_on_active_space": window.isOnActiveSpace(),
-            "screen_display_id": display_id_for_screen(screen),
+            "screen_display_id": state.display_id(),
             "frame": [frame.origin.x, frame.origin.y, frame.size.width, frame.size.height],
             "backing_scale_factor": window.backingScaleFactor(),
             "frame_source": match &state.frame_source {
-                FrameSource::Metal(metal_frames) => metal_frames.debug_state(),
+                FrameSource::View(frames) => frames.debug_state(),
                 FrameSource::DisplayLink(Some(frame_source)) => frame_source.debug_state(),
                 FrameSource::DisplayLink(None) => serde_json::json!({
                     "kind": "CVDisplayLink",
@@ -2368,7 +2407,7 @@ impl PlatformWindow for MacWindow {
                 }),
             },
             "renderer": {
-                "display_link_attached": state.renderer.is_display_link_attached(),
+                "drawables_lent": state.renderer.drawables_lent(),
                 "presents_with_transaction": state.renderer.presents_with_transaction(),
                 "layer": layer,
             },
@@ -3528,10 +3567,11 @@ fn update_window_scale_factor(window_state: &Rc<Mutex<MacWindowState>>) {
 
 extern "C" fn window_did_change_screen(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
-    let mut lock = window_state.as_ref().lock();
-    lock.start_display_link(&window_state);
-    drop(lock);
+    // Koyo: the window's layers take the new screen's scale before its link is made anew, so
+    // the first drawables their fetchers fetch are the size they're drawn at. Upstream made the
+    // link first.
     update_window_scale_factor(&window_state);
+    window_state.as_ref().lock().start_display_link(&window_state);
     report_display_change(&window_state);
 }
 
@@ -3593,7 +3633,7 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
         events.raise();
     }
 
-    // Koyo: a window becoming key draws at its link's next update, as any change does.
+    // Koyo: a window becoming key draws at its link's next tick, as any change does.
     // Upstream drew it at once there, in Core Animation's transaction, against tabs flickering
     // as native tabs are switched; Koyo's windows are never tabbed (they're opened with no
     // tabbing identifier, so `allowsAutomaticWindowTabbing` is off), and that frame, the
@@ -3706,11 +3746,11 @@ extern "C" fn set_frame_size(this: &AnyObject, _: Sel, size: NSSize) {
 // Koyo: AppKit asks the window to draw as its view changes size or is to be drawn again. Only
 // a live resize, a person dragging the window's edge, is drawn at once in Core Animation's
 // transaction; any other ask, as macOS fitting the window to a display that just came back,
-// wakes the window's links, and their next update draws it. Upstream drew every one at once.
+// wakes the window's link, and its next tick draws it. Upstream drew every one at once.
 extern "C" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
     let live_resize: Bool = unsafe { msg_send![this, inLiveResize] };
-    let frames = window_state.lock().metal_frames();
+    let frames = window_state.lock().view_frames();
     if crate::fast::composition::draws_in_transaction(frames.as_deref(), live_resize.as_bool()) {
         draw_in_transaction(&window_state);
     }
@@ -3723,6 +3763,15 @@ extern "C" fn display_layer(this: &AnyObject, _: Sel, _: *mut AnyObject) {
 /// pane's edge dragged along a page: every layer of the window asks Core Animation for a
 /// drawable on the main thread then, which waits for as long as Core Animation holds the
 /// layer's, as it does while the window isn't seen.
+///
+/// A window has at most one such frame asked and not drawn: asked again before it's drawn, it's
+/// drawn once, with the latest frame asked with it ([`Self::draw_framed`]). And each is
+/// committed as it's drawn, in a transaction of its own (`CATransaction::flush`): a layer
+/// presenting in a transaction holds the drawable it presented until the transaction is
+/// committed, so with two frames at once of a window in one, two of each layer's three
+/// drawables were held by it and the third on screen, and a third frame asked the layer for one
+/// on the main thread, which waited for good, as nothing could commit the transaction holding
+/// them. Menus fitted to their content asked for one at each change of it, several in a run.
 pub struct FrameAtOnce(Weak<Mutex<MacWindowState>>);
 
 impl FrameAtOnce {
@@ -3739,12 +3788,79 @@ impl FrameAtOnce {
         Some(Self(Rc::downgrade(&window_state)))
     }
 
-    /// Draws the window now, unless it has closed. Called once the app is free of the update
-    /// that asked for it: GPUI draws the window in an update of its own.
+    /// Has the window drawn at once, unless it closes first, once the app is free of the update
+    /// asking for it: GPUI draws the window in an update of its own.
     pub fn draw(&self) {
-        if let Some(window_state) = self.0.upgrade() {
-            draw_in_transaction(&window_state);
+        self.ask(None);
+    }
+
+    /// Has the window drawn at once as [`Self::draw`] does, with the window's frame set to
+    /// `frame` first, in the transaction the frame is presented in: the window's frame lands
+    /// with what GPUI draws at its size, which `AppKit` tells GPUI of as the frame is set and
+    /// can't be heard mid-update. A frame asked with a frame drawn at once not drawn yet takes
+    /// the place of the one asked before it.
+    pub fn draw_framed(&self, frame: NSRect) {
+        self.ask(Some(frame));
+    }
+
+    fn ask(&self, frame: Option<NSRect>) {
+        let Some(window_state) = self.0.upgrade() else {
+            return;
+        };
+        let mut lock = window_state.lock();
+        if !lock.asked_at_once.ask(frame) {
+            return;
         }
+        let executor = lock.foreground_executor.clone();
+        drop(lock);
+        let window_state = self.0.clone();
+        executor
+            .spawn(async move {
+                let Some(window_state) = window_state.upgrade() else {
+                    return;
+                };
+                let (native_window, closed, frame) = {
+                    let mut lock = window_state.lock();
+                    (lock.native_window, lock.closed.clone(), lock.asked_at_once.take())
+                };
+                if let Some(frame) = frame {
+                    // `AppKit` tells GPUI of the frame set as it happens, which takes the
+                    // window's state: it's set with the state's lock let go of.
+                    if_window_not_closed(closed, || unsafe {
+                        let _: () = msg_send![native_window, setFrame: frame, display: Bool::YES];
+                    });
+                }
+                draw_in_transaction(&window_state);
+                objc2_quartz_core::CATransaction::flush();
+            })
+            .detach();
+    }
+}
+
+/// Koyo: whether a window has a frame drawn at once asked of it and not drawn yet
+/// ([`FrameAtOnce`]), and the window's frame to set before it, the latest asked.
+#[derive(Default)]
+struct AskedAtOnce {
+    asked: bool,
+    frame: Option<NSRect>,
+}
+
+impl AskedAtOnce {
+    /// Asks for the frame drawn at once, with the window's frame set to `frame` first, which
+    /// takes the place of one asked before it, and says whether it wasn't asked already:
+    /// whoever asks first has it drawn.
+    fn ask(&mut self, frame: Option<NSRect>) -> bool {
+        if frame.is_some() {
+            self.frame = frame;
+        }
+        !mem::replace(&mut self.asked, true)
+    }
+
+    /// The frame is being drawn: the window's frame to set first, if one was asked. Asked from
+    /// now on, the frame is asked anew.
+    fn take(&mut self) -> Option<NSRect> {
+        self.asked = false;
+        self.frame.take()
     }
 }
 
@@ -3755,10 +3871,14 @@ fn draw_in_transaction(window_state: &Rc<Mutex<MacWindowState>>) {
     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
     let mut lock = window_state.lock();
     if let Some(mut callback) = lock.request_frame_callback.take() {
-        // Koyo: every link of the window stops before its layers present in the transaction,
-        // so no layer presents a drawable a link handed it there. Upstream set the window's
-        // own layer presenting in the transaction before its link stopped.
-        lock.stop_display_link();
+        // Koyo: the window's link is held and every layer's fetcher stops before its layers
+        // present in the transaction, so no layer presents a drawable fetched ahead of it
+        // there. Each layer asks Core Animation for its drawable here, on the main thread,
+        // which waits until Core Animation has one to hand out; every drawable the fetchers
+        // fetched goes back to its layer without the main thread (`Landing` in
+        // `src/display_link.rs`). Upstream set the window's own layer presenting in the
+        // transaction before its link stopped.
+        lock.hold_frames();
         let state = &mut *lock;
         crate::fast::composition::set_presents_with_transaction(
             &mut state.renderer,
@@ -3780,7 +3900,7 @@ fn draw_in_transaction(window_state: &Rc<Mutex<MacWindowState>>) {
             &mut state.fast_composition,
             false,
         );
-        lock.start_display_link(window_state);
+        lock.release_frames(window_state);
     }
 }
 
@@ -3808,29 +3928,31 @@ extern "C" fn step(view: *mut c_void) {
     }
 }
 
-fn metal_frame(
-    window_state: &Rc<Mutex<MacWindowState>>,
-    update: &objc2_quartz_core::CAMetalDisplayLinkUpdate,
-) {
-    let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
+// Koyo: a tick of the window's link, `link`: each of the window's layers is lent the drawable
+// its fetcher has ready (`fast::composition::begin_frame`), and GPUI draws its frame.
+fn view_tick(window_state: &Rc<Mutex<MacWindowState>>, link: &objc2_quartz_core::CADisplayLink) {
+    let timestamp = link.timestamp();
+    let signal_at = PlatformFrameSignal::capture(|| crate::tick_signal(timestamp));
     let mut lock = window_state.lock();
-    let FrameSource::Metal(metal_frames) = &lock.frame_source else {
+    let FrameSource::View(frames) = &lock.frame_source else {
         return;
     };
-    let metal_frames = metal_frames.clone();
+    let frames = frames.clone();
     let Some(mut callback) = lock.request_frame_callback.take() else {
         return;
     };
-    lock.renderer.set_frame_drawable(Some(update.drawable()));
-    // Koyo: while the app waits to hear that a frame is on screen, the window's layer is
-    // presented again at each update, drawn anew or not, and the links run on for it: Metal
-    // says a frame is on screen only of one presented in a run of them (`fast/shown.rs`).
-    let awaited = lock.frames_shown.awaited();
+    let state = &mut *lock;
+    crate::fast::composition::begin_frame(&mut state.renderer, &mut state.fast_composition, &frames);
+    // Koyo: the window's display showed a frame at the tick's timestamp, by when a frame Metal
+    // handed back with no time is on screen where the display doesn't time what it shows. While
+    // the app waits to hear that a frame is on screen, the window's layer is presented again at
+    // each tick, drawn anew or not, and the link runs on for it: a display that times frames
+    // gives a time only to one presented in a run of them (`fast/shown.rs`).
+    let awaited = lock.frames_shown.refreshed(timestamp);
     if awaited {
         lock.fast_composition.present_again();
     }
     drop(lock);
-    metal_frames.begin_frame();
     callback(RequestFrameOptions {
         signal_at,
         signal_source: FrameRequestSource::NativeCallback,
@@ -3839,14 +3961,10 @@ fn metal_frame(
     });
     let mut lock = window_state.lock();
     lock.request_frame_callback = Some(callback);
-    // Koyo: a scene the window's layer still wants is drawn into the drawable the frame left,
-    // and the links run on while a layer waits for one of its own.
+    // Koyo: a scene a layer still wants is drawn into the drawable the frame left it, and the
+    // link may rest while a layer's drawable is on its way, which wakes it as it lands.
     let state = &mut *lock;
-    crate::fast::composition::end_frame(
-        &mut state.renderer,
-        &mut state.fast_composition,
-        &metal_frames,
-    );
+    crate::fast::composition::end_frame(&mut state.renderer, &mut state.fast_composition, &frames);
 }
 
 extern "C" fn valid_attributes_for_marked_text(_: &AnyObject, _: Sel) -> *mut AnyObject {
@@ -4488,6 +4606,20 @@ extern "C" fn toggle_tab_bar(this: &AnyObject, _sel: Sel, _id: *mut AnyObject) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Koyo: a window's frame drawn at once (`FrameAtOnce`).
+    #[test]
+    fn a_frame_at_once_asked_again_before_it_is_drawn_is_drawn_once_with_the_latest_frame() {
+        let framed = |side: f64| Some(NSRect::new(NSPoint::new(0., 0.), NSSize::new(side, side)));
+        let mut asked = AskedAtOnce::default();
+        assert!(asked.ask(framed(1.)), "the first ask has the frame drawn");
+        assert!(!asked.ask(framed(2.)));
+        assert!(!asked.ask(None), "an ask with no frame keeps the one asked");
+        assert_eq!(asked.take(), framed(2.), "the window takes the latest frame asked");
+
+        assert!(asked.ask(None), "asked as it's drawn, the frame is drawn anew");
+        assert!(asked.take().is_none());
+    }
 
     #[test]
     fn display_id_for_screen_handles_missing_metadata() {

@@ -184,6 +184,7 @@ features = [
     "NSWorkspace",
     "block2",
     "objc2-core-foundation",
+    "objc2-quartz-core",
     "objc2-uniform-type-identifiers",
 ]
 default-features = false
@@ -247,9 +248,12 @@ default-features = false
 version = "0.3.2"
 features = [
     "std",
+    "CABase",
+    "CADisplayLink",
     "CALayer",
-    "CAMetalDisplayLink",
     "CAMetalLayer",
+    "CATransaction",
+    "objc2-core-foundation",
     "objc2-metal",
 ]
 default-features = false

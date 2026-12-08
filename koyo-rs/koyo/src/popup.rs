@@ -361,29 +361,29 @@ pub struct Corner {
 }
 
 /// Fits the floating `window` to `extent`, keeping `corner` where it is.
-pub fn fit(window: &mut Window, extent: Size<Pixels>, corner: Corner, cx: &mut App) {
+pub fn fit(window: &mut Window, extent: Size<Pixels>, corner: Corner) {
     let now = window.bounds().size;
     let close = |a: Pixels, b: Pixels| (a - b).abs() < gpui_kit::px(0.5);
     if close(now.width, extent.width) && close(now.height, extent.height) {
         return;
     }
     #[cfg(target_os = "macos")]
-    if crate::native::window::fit(window, extent, corner, cx) {
+    if crate::native::window::fit(window, extent, corner) {
         return;
     }
-    let _ = (corner, cx);
+    let _ = corner;
     window.resize(extent);
 }
 
 /// Makes the floating `window` `height` high, its top staying where it is, as a list under a
 /// field grows and shrinks.
-pub fn fit_height(height: f32, window: &mut Window, cx: &mut App) {
+pub fn fit_height(height: f32, window: &mut Window) {
     let extent = gpui_kit::size(window.bounds().size.width, gpui_kit::px(height));
     let corner = Corner {
         top: true,
         left: true,
     };
-    fit(window, extent, corner, cx);
+    fit(window, extent, corner);
 }
 
 /// Has a window just opened drawn with its edge as it looks once drawn, not as its first frame

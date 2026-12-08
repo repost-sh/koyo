@@ -13,14 +13,16 @@ use crate::popup::Corner;
 /// Makes `window`'s content `extent`, `corner` staying where it is; false when it has no
 /// `NSWindow`, as a test's window hasn't. The frame changes once the app is free of the update
 /// asking for it: `AppKit` tells GPUI of a resize as it happens, which can't be heard mid-update.
+/// Fitted again before then, as a menu whose content changes several times in an update, the
+/// window takes the latest extent alone.
 ///
 /// The frame GPUI drew last is the old size. GPUI keeps it at the view's top left until its
 /// next frame, which comes late while the app is busy; stretched to the new size, as Core
 /// Animation would have it, a launcher whose rows come and go showed its field squashed. So the
 /// frame is pinned to the kept corner, which a view laid out from that corner shows right, and
 /// drawn again at the new size before the resize reaches the screen, in the same Core Animation
-/// transaction (`gpui_macos::FrameAtOnce`).
-pub fn fit(window: &Window, extent: Size<Pixels>, corner: Corner, cx: &mut App) -> bool {
+/// transaction (`gpui_macos::FrameAtOnce::draw_framed`).
+pub fn fit(window: &Window, extent: Size<Pixels>, corner: Corner) -> bool {
     let Some(view) = gpui_view(window) else {
         return false;
     };
@@ -40,22 +42,18 @@ pub fn fit(window: &Window, extent: Size<Pixels>, corner: Corner, cx: &mut App) 
         f64::from(extent.width.as_f32()),
         f64::from(extent.height.as_f32()),
     );
-    cx.spawn(async move |_: &mut AsyncApp| {
-        let frame = ns_window.frame();
-        let content = ns_window.contentRectForFrameRect(frame);
-        let mut fitted = frame;
-        fitted.size.width = width + frame.size.width - content.size.width;
-        fitted.size.height = height + frame.size.height - content.size.height;
-        if corner.top {
-            fitted.origin.y = frame.origin.y + frame.size.height - fitted.size.height;
-        }
-        if !corner.left {
-            fitted.origin.x = frame.origin.x + frame.size.width - fitted.size.width;
-        }
-        ns_window.setFrame_display(fitted, true);
-        at_once.draw();
-    })
-    .detach();
+    let frame = ns_window.frame();
+    let content = ns_window.contentRectForFrameRect(frame);
+    let mut fitted = frame;
+    fitted.size.width = width + frame.size.width - content.size.width;
+    fitted.size.height = height + frame.size.height - content.size.height;
+    if corner.top {
+        fitted.origin.y = frame.origin.y + frame.size.height - fitted.size.height;
+    }
+    if !corner.left {
+        fitted.origin.x = frame.origin.x + frame.size.width - fitted.size.width;
+    }
+    at_once.draw_framed(fitted);
     true
 }
 
@@ -64,26 +62,14 @@ pub fn fit(window: &Window, extent: Size<Pixels>, corner: Corner, cx: &mut App) 
 /// view's move commits in (`gpui_macos::FrameAtOnce`): what GPUI draws and the view land on
 /// screen together. For a frame that moves a native view against GPUI's own content, as a
 /// pane's edge dragged along a native page, which a person drives; a window drawn at the
-/// screen's refresh presents by itself, a refresh or two apart from the view.
+/// screen's refresh presents by itself, a refresh or two apart from the view. A drag's moves,
+/// and the pages it resizes, come faster than frames, and the window is drawn once for all
+/// those asked before it is.
 #[cfg(not(test))]
-pub fn draw_in_transaction(window: &Window, cx: &mut App) {
-    thread_local! {
-        /// Whether a draw is asked for and not yet made: a drag's moves, and the pages it
-        /// resizes, come faster than frames, and one draw shows them all.
-        static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-    if ASKED.get() {
-        return;
-    }
-    let Some(at_once) = gpui_macos::FrameAtOnce::of(window) else {
-        return;
-    };
-    ASKED.set(true);
-    cx.spawn(async move |_: &mut AsyncApp| {
-        ASKED.set(false);
+pub fn draw_in_transaction(window: &Window) {
+    if let Some(at_once) = gpui_macos::FrameAtOnce::of(window) {
         at_once.draw();
-    })
-    .detach();
+    }
 }
 
 /// Takes the frame macOS gives `window`, a floating one being opened, whose rounded edge and rim

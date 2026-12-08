@@ -167,7 +167,7 @@ impl Element for PageSurface {
                             .is_some_and(super::native::NativePage::resizing)
                     });
                 if resizing {
-                    crate::native::window::draw_in_transaction(window, cx);
+                    crate::native::window::draw_in_transaction(window);
                 }
             });
         }

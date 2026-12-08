@@ -29,11 +29,10 @@ use gpui::{
     PlatformCompositionSurface, PlatformCompositionSurfaceContent, PlatformSurfaceAttachment,
     Point, Scene, Size, px,
 };
-use gpui_apple::display_link::MetalFrameSource;
 use objc2::{
     class, msg_send,
     rc::Retained,
-    runtime::{AnyClass, AnyObject, Bool, ClassBuilder, ProtocolObject, Sel},
+    runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},
     sel,
 };
 use objc2_app_kit::{
@@ -41,11 +40,11 @@ use objc2_app_kit::{
     NSViewLayerContentsRedrawPolicy, NSWindowOrderingMode,
 };
 use objc2_foundation::{NSInteger, NSPoint, NSRect, NSSize};
-use objc2_quartz_core::{CAMetalDisplayLinkUpdate, CAMetalDrawable, CAMetalLayer};
+use objc2_quartz_core::CAMetalLayer;
 use parking_lot::Mutex;
 
 use crate::{
-    FrameLink, MetalFrames,
+    FetchDrawables, FrameTick, ViewFrames,
     renderer::{self, Presented},
     window::{
         MacWindowState, WINDOW_STATE_IVAR, drop_window_state, get_window_state, handle_view_event,
@@ -125,8 +124,8 @@ enum InputLayer {
 struct MacGpuiSurface {
     view: NonNull<AnyObject>,
     renderer: renderer::Renderer,
-    // Koyo: the layer `renderer` draws on, which has a link of its own while the window's
-    // links run ([`link_layer`]).
+    // Koyo: the layer `renderer` draws on, which has a drawable fetcher of its own while it's
+    // in the window ([`add_layer`]).
     metal_layer: Retained<CAMetalLayer>,
     // Koyo: what its layer shows and is still to show ([`LayerState`]).
     layer: LayerState,
@@ -684,14 +683,15 @@ extern "C" fn dealloc_overlay_view(this: &AnyObject, _: Sel) {
 // page, draws that layer alone.
 //
 // `wanted` is the latest scene the layer should show and doesn't yet, for want of a drawable
-// to draw it into. Where display links pace the window, each layer over a native view has its
-// drawables from its own link (`MetalFrames`), and no paced frame asks Core Animation for
-// one: `nextDrawable` waits on the main thread for as long as Core Animation keeps the
-// layer's, which is a second a frame for a layer it doesn't show, as after the display woke
-// or went. A layer with no drawable in hand is left out of the frame, and its link's next
-// update draws what it wants by then (`layer_frame`, and `end_frame` for the window's own
-// layer). A frame drawn at once, in Core Animation's transaction, stops the links and has
-// every layer ask for its drawable (`stop_links`).
+// to draw it into. Where the window's display link paces it, each layer of the window, its own
+// and each over a native view, has its drawables fetched off the main thread by a fetcher of
+// its own (`ViewFrames`), which lends the layer the one it has ready at each tick, and no
+// paced frame asks Core Animation for one: `nextDrawable` waits on the main thread for as long
+// as Core Animation keeps the layer's, which is a second a frame for a layer it doesn't show,
+// as after the display woke or went. A layer with no drawable in hand is left out of the
+// frame, and the tick after its fetcher has one draws what it wants by then (`end_frame`). A
+// frame drawn at once, in Core Animation's transaction, holds the link, stops the fetchers and
+// has every layer ask for its drawable (`hold_frames`).
 #[derive(Default)]
 struct LayerState {
     shown: Option<Drawn>,
@@ -734,39 +734,29 @@ impl LayerScene<'_> {
     }
 }
 
-/// Koyo: the size of the drawables `renderer`'s layer hands out.
-fn drawable_size(renderer: &renderer::Renderer) -> Option<Size<DevicePixels>> {
-    renderer.layer().map(|layer| {
-        let size = layer.drawableSize();
-        gpui::size(
-            DevicePixels(size.width as i32),
-            DevicePixels(size.height as i32),
-        )
-    })
-}
-
 impl LayerState {
     /// Koyo: whether the layer shows `scene` at the drawable size `size` already.
-    fn shows(&self, scene: &Scene, size: Option<Size<DevicePixels>>) -> bool {
+    fn shows(&self, scene: &Scene, size: Size<DevicePixels>) -> bool {
         self.shown
             .as_ref()
-            .is_some_and(|shown| Some(shown.size) == size && scene.draws_like(&shown.scene))
+            .is_some_and(|shown| shown.size == size && scene.draws_like(&shown.scene))
     }
 
-    /// Koyo: draws `scene` into the drawable `renderer` has or, where a link hands its layer
-    /// its drawables and it holds none, keeps the scene as the one the layer wants.
+    /// Koyo: draws `scene` into the drawable `renderer` has or, where its layer's drawables are
+    /// lent to it at each tick and it holds none, keeps the scene as the one the layer wants.
     fn present(&mut self, renderer: &mut renderer::Renderer, scene: LayerScene<'_>) {
-        let size = drawable_size(renderer);
+        let size = renderer.drawable_size();
         match renderer.draw(scene.scene()) {
-            Presented::Drawn(drawn) if Some(drawn) == size => {
+            Presented::Drawn(drawn) if drawn == size => {
                 self.shown = match scene {
                     LayerScene::Replayed(scene) => Some(Drawn { scene, size: drawn }),
                     LayerScene::Whole(_) => None,
                 };
                 self.wanted = None;
             }
-            // A link's drawable is the size the layer had when the link handed it out, which
-            // can be before a resize: the layer shows the scene stretched, and still wants it.
+            // A drawable lent at the tick is the size the layer had when it was fetched, and the
+            // window can be resized in the frame: the layer shows the scene stretched, and still
+            // wants it.
             Presented::Drawn(_) => {
                 self.shown = None;
                 self.want(scene);
@@ -799,31 +789,19 @@ impl LayerState {
     }
 
     /// Koyo: draws the scene the layer wants, if it wants one, into the drawable `renderer`
-    /// has by now.
+    /// was lent at the tick, if GPUI's frame left it: a layer lent its drawable after it waited
+    /// shows what it wants by then.
     fn show_wanted(&mut self, renderer: &mut renderer::Renderer) {
         if let Some(scene) = self.wanted.take() {
             self.present(renderer, LayerScene::Replayed(scene));
         }
-    }
-
-    /// Koyo: the layer's link hands `renderer` `drawable`, in place of the last one if no
-    /// frame drew into that, and the scene the layer wants, if it wants one, is drawn into it.
-    /// A drawable not drawn into is the next paced frame's, so a layer that has one draws in
-    /// the same frame as the window's own.
-    fn drawable_handed(
-        &mut self,
-        renderer: &mut renderer::Renderer,
-        drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-    ) {
-        drop(renderer.set_frame_drawable(Some(drawable)));
-        self.show_wanted(renderer);
     }
 }
 
 /// Draws `scene` with `renderer`, unless the layer shows it already ([`LayerState`]).
 fn draw_layer(renderer: &mut renderer::Renderer, layer: &mut LayerState, scene: LayerScene<'_>) {
     if let LayerScene::Replayed(replayed) = &scene
-        && layer.shows(replayed, drawable_size(renderer))
+        && layer.shows(replayed, renderer.drawable_size())
     {
         layer.wanted = None;
         return;
@@ -849,7 +827,7 @@ impl MacComposition {
     }
 
     /// Koyo: has the window's own layer drawn in the next frame presented, whatever it shows:
-    /// a frame presented again for Metal to say when it's on screen (`metal_frame`).
+    /// a frame presented again for Metal to say when it's on screen (`view_tick`).
     pub(crate) fn present_again(&mut self) {
         self.base_layer.shown = None;
     }
@@ -869,7 +847,7 @@ pub(crate) fn draw_window(state: &mut MacWindowState, scene: &Scene) {
 /// scene with that surface's renderer, or the whole scene on the window's
 /// view until the window composes; a surface whose part is what its layer
 /// shows already isn't drawn again ([`LayerState`]). Koyo: one whose layer has
-/// no drawable is drawn when its link hands it one.
+/// no drawable is drawn at the tick after its fetcher has one.
 pub(crate) fn draw_composed(window_state: &Rc<Mutex<MacWindowState>>, scene: ComposedScene<'_>) {
     let mut lock = window_state.lock();
     let state = &mut *lock;
@@ -909,125 +887,143 @@ pub(crate) fn draw_composed(window_state: &Rc<Mutex<MacWindowState>>, scene: Com
     }
 }
 
-/// Koyo: an update of the link of the layer of `surface`, which hands the layer its next
-/// drawable ([`LayerState::drawable_handed`]).
-fn layer_frame(
-    window_state: &Rc<Mutex<MacWindowState>>,
-    surface: CompositionSurfaceId,
-    update: &CAMetalDisplayLinkUpdate,
-) {
-    window_state
-        .lock()
-        .fast_composition
-        .drawable_handed(surface, update.drawable());
-}
-
-impl MacComposition {
-    // Koyo: the link of the layer of `surface` hands it `drawable`.
-    fn drawable_handed(
-        &mut self,
-        surface: CompositionSurfaceId,
-        drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-    ) {
-        if let Some(surface) = self.gpui_surfaces.get_mut(&surface) {
-            surface.layer.drawable_handed(&mut surface.renderer, drawable);
-        }
-    }
-}
-
-/// Koyo: ends an update of the window's own link (`metal_frame`), whose drawable `base`, the
-/// window's renderer, still has if the frame drew nothing into it: the scene the window's
-/// layer wants is drawn into that. The links then pause, unless GPUI drew or asked for
-/// another frame, or a layer of the window still waits for a drawable from its link
-/// (`MetalFrames::end_frame`); as they pause, each layer over a native view lets go of the
-/// drawable its link handed it and nothing was drawn into, so an idle window holds none.
-pub(crate) fn end_frame<Link: FrameLink>(
+/// Koyo: begins a tick of the window's link (`view_tick`): each renderer of the window, `base`
+/// and the surfaces', is lent the drawable its layer's fetcher has ready, if it has one of the
+/// size the renderer draws at ([`ViewFrames::lend`]), for GPUI's frame to draw into. A layer lent
+/// none is left out of the frame, and what it's given to draw it wants ([`LayerState`]).
+pub(crate) fn begin_frame<Tick: FrameTick, Fetches: FetchDrawables>(
     base: &mut renderer::Renderer,
     composition: &mut MacComposition,
-    frames: &MetalFrames<Link>,
+    frames: &ViewFrames<Tick, Fetches>,
 ) {
-    composition.base_layer.show_wanted(base);
-    let awaiting_drawable = composition.base_layer.wanted.is_some()
-        || composition
-            .gpui_surfaces
-            .values()
-            .any(|surface| surface.layer.wanted.is_some());
-    // A frame with nothing to draw leaves its drawable unused; releasing it
-    // lets the link hand it out again.
-    let used_drawable = base.set_frame_drawable(None).is_none();
-    if frames.end_frame(used_drawable, awaiting_drawable) {
-        for surface in composition.gpui_surfaces.values_mut() {
-            drop(surface.renderer.set_frame_drawable(None));
-        }
-    }
-}
-
-/// Koyo: the window's own link has started as `window_link` (`start_display_link`): `base`,
-/// the window's renderer, draws only into the drawables it hands out, and each layer over a
-/// native view gets a link of its own beside it ([`link_layer`]), which `make_link` makes.
-pub(crate) fn start_links<Link: FrameLink>(
-    base: &mut renderer::Renderer,
-    composition: &mut MacComposition,
-    frames: &MetalFrames<Link>,
-    window_link: Link,
-    make_link: impl Fn(CompositionSurfaceId, &CAMetalLayer) -> Option<Link>,
-) {
-    frames.replace(Some(window_link));
-    base.set_display_link_attached(true);
+    frames.begin_frame();
+    drop(base.set_frame_drawable(frames.lend(None, base.drawable_size())));
     for (id, surface) in &mut composition.gpui_surfaces {
-        link_layer(Some(frames), *id, surface, &make_link);
+        let lent = frames.lend(Some(*id), surface.renderer.drawable_size());
+        drop(surface.renderer.set_frame_drawable(lent));
     }
 }
 
-/// Koyo: stops every link of the window, its own and each of its layers' (`stop_display_link`):
-/// each renderer, `base` and the surfaces', lets go of the drawable a link handed it and asks
-/// its layer for its drawables again, as a frame drawn at once in Core Animation's transaction
-/// does (`display_layer`). Upstream stopped the window's own alone.
-pub(crate) fn stop_links<Link: FrameLink>(
+/// Koyo: ends a tick of the window's link (`view_tick`). Each layer that wants a scene and
+/// still holds the drawable it was lent draws the scene into it, and gives back to its fetcher
+/// the drawable nothing was drawn into, which has it ready for the next tick
+/// ([`ViewFrames::give_back`]). The link then pauses, unless a layer drew or GPUI asked for
+/// another frame (`ViewFrames::end_frame`): a layer that still wants a scene has its drawable
+/// on its way, which wakes the link as it lands. A tick whose window stopped lending its layers
+/// drawables while GPUI drew, as the window was hidden in the frame, has nothing to end: the
+/// renderers hold no drawable, and a layer that drew what it wants here would ask Core
+/// Animation for a drawable on the main thread. What the layers want is drawn once the link
+/// lends them drawables again.
+pub(crate) fn end_frame<Tick: FrameTick, Fetches: FetchDrawables>(
     base: &mut renderer::Renderer,
     composition: &mut MacComposition,
-    frames: &MetalFrames<Link>,
+    frames: &ViewFrames<Tick, Fetches>,
 ) {
-    frames.replace(None);
-    base.set_display_link_attached(false);
+    if !frames.is_lending() {
+        return;
+    }
+    composition.base_layer.show_wanted(base);
+    let mut drew = frames.give_back(
+        None,
+        base.set_frame_drawable(None),
+        composition.base_layer.wanted.is_some(),
+    );
+    for (id, surface) in &mut composition.gpui_surfaces {
+        surface.layer.show_wanted(&mut surface.renderer);
+        let wants = surface.layer.wanted.is_some();
+        drew |= frames.give_back(Some(*id), surface.renderer.set_frame_drawable(None), wants);
+    }
+    frames.end_frame(drew);
+}
+
+/// Koyo: the window's link as the window may be on a display macOS found again
+/// (`start_display_link`): made anew by `link` while the window is `visible`, and stopped while
+/// it isn't. A link made before stays bound to the display macOS had, and never ticks
+/// ([`crate::ViewFrameSource`]), so the link is made anew each time: as the window is seen again
+/// (`window_did_change_occlusion_state`: macOS hides a display's windows while it sleeps or
+/// comes back) and as it goes to another screen (`window_did_change_screen`). Every layer's
+/// fetcher starts anew with it.
+pub(crate) fn link_anew<Tick: FrameTick, Fetches: FetchDrawables>(
+    base: &mut renderer::Renderer,
+    composition: &mut MacComposition,
+    frames: &ViewFrames<Tick, Fetches>,
+    visible: bool,
+    link: impl FnOnce() -> Option<Tick>,
+) {
+    match visible.then(link).flatten() {
+        Some(tick) => frames.link(tick),
+        None => frames.unlink(),
+    }
+    lend_drawables(base, composition, frames);
+}
+
+/// Koyo: stops the window's link and every layer's fetcher, the window's own and each over a
+/// native view (`stop_display_link`): each renderer, `base` and the surfaces', asks its layer
+/// for its drawables again. Upstream stopped the window's own link alone.
+pub(crate) fn stop_links<Tick: FrameTick, Fetches: FetchDrawables>(
+    base: &mut renderer::Renderer,
+    composition: &mut MacComposition,
+    frames: &ViewFrames<Tick, Fetches>,
+) {
+    frames.unlink();
+    lend_drawables(base, composition, frames);
+}
+
+/// Koyo: holds the window's link and stops every layer's fetcher for a frame drawn at once in
+/// Core Animation's transaction (`draw_in_transaction`): each renderer, `base` and the
+/// surfaces', asks its layer for its drawables, until the frames are released
+/// ([`release_frames`]). The link is kept, as nothing has changed the display it's bound to.
+pub(crate) fn hold_frames<Tick: FrameTick, Fetches: FetchDrawables>(
+    base: &mut renderer::Renderer,
+    composition: &mut MacComposition,
+    frames: &ViewFrames<Tick, Fetches>,
+) {
+    frames.hold();
+    lend_drawables(base, composition, frames);
+}
+
+/// Koyo: the frame drawn at once is drawn: the window's link ticks again and lends each layer
+/// its drawables.
+pub(crate) fn release_frames<Tick: FrameTick, Fetches: FetchDrawables>(
+    base: &mut renderer::Renderer,
+    composition: &mut MacComposition,
+    frames: &ViewFrames<Tick, Fetches>,
+) {
+    frames.release();
+    lend_drawables(base, composition, frames);
+}
+
+/// Koyo: has each renderer of the window, `base` and the surfaces', draw only into the drawables
+/// its layer's fetcher lends it while the window's link ticks ([`ViewFrames::is_lending`]), and
+/// ask its layer for its own otherwise. The renderers' way is set here as the frames' changes,
+/// and for each surface as it joins the window ([`add_layer`]), so a renderer never waits for a
+/// drawable no fetcher lends.
+fn lend_drawables<Tick: FrameTick, Fetches: FetchDrawables>(
+    base: &mut renderer::Renderer,
+    composition: &mut MacComposition,
+    frames: &ViewFrames<Tick, Fetches>,
+) {
+    let lending = frames.is_lending();
+    base.set_drawables_lent(lending);
     for surface in composition.gpui_surfaces.values_mut() {
-        surface.renderer.set_display_link_attached(false);
+        surface.renderer.set_drawables_lent(lending);
     }
 }
 
-/// Koyo: gives the layer of `surface`, the GPUI surface `id`, a link of its own while the
-/// window's links run, paused or running as the window's own is ([`MetalFrames::link_layer`]),
-/// and has its renderer draw only into the drawables that link hands it. A layer the window
-/// makes no link for, as its links don't run or it has none (`frames`, which a window paced
-/// by the `CVDisplayLink` hasn't), asks for its drawables itself. The renderer's way and the
-/// link are set together, here for each surface as it joins the window and in
-/// [`stop_links`], so a renderer never waits for a link it hasn't got.
-fn link_layer<Link: FrameLink>(
-    frames: Option<&MetalFrames<Link>>,
+/// Koyo: gives the layer of `surface`, the GPUI surface `id`, a drawable fetcher of its own
+/// ([`ViewFrames::add_layer`]), and has its renderer draw only into the drawables it's lent
+/// while the window lends them. A layer of a window with no `frames`, as one paced by the
+/// `CVDisplayLink`, asks for its drawables itself.
+fn add_layer<Tick: FrameTick, Fetches: FetchDrawables>(
+    frames: Option<&ViewFrames<Tick, Fetches>>,
     id: CompositionSurfaceId,
     surface: &mut MacGpuiSurface,
-    make_link: &impl Fn(CompositionSurfaceId, &CAMetalLayer) -> Option<Link>,
 ) {
-    let linked =
-        frames.is_some_and(|frames| frames.link_layer(id, || make_link(id, &surface.metal_layer)));
-    surface.renderer.set_display_link_attached(linked);
-}
-
-/// Koyo: makes the link of the layer of a GPUI surface of the window in `window_state`, whose
-/// updates hand the layer its drawables ([`layer_frame`]).
-pub(crate) fn layer_links(
-    window_state: &Rc<Mutex<MacWindowState>>,
-) -> impl Fn(CompositionSurfaceId, &CAMetalLayer) -> Option<MetalFrameSource> + use<> {
-    let main_thread = crate::main_thread_marker().expect("macOS windows require the main thread");
-    let window_state = Rc::downgrade(window_state);
-    move |surface, layer| {
-        let window_state = window_state.clone();
-        MetalFrameSource::new(layer, main_thread, move |update| {
-            if let Some(window_state) = window_state.upgrade() {
-                layer_frame(&window_state, surface, update);
-            }
-        })
-    }
+    let lending = frames.is_some_and(|frames| {
+        frames.add_layer(id, &surface.metal_layer);
+        frames.is_lending()
+    });
+    surface.renderer.set_drawables_lent(lending);
 }
 
 /// `present` supplies the current frame's scene after `Frame::finish`.
@@ -1134,7 +1130,7 @@ pub(crate) fn set_composition_order(
     // handles, and the views and renderers of the GPUI surfaces new to the window. An order
     // that fails leaves the window's surfaces as they were, and none half made; upstream kept
     // what it had made, and a surface made without the rest of its order. Each surface made
-    // here joins the window below, and its layer gets its link once its view is in the window.
+    // here joins the window below, and its layer gets its fetcher once its view is in the window.
     let native_views = surfaces
         .iter()
         .filter_map(|surface| match &surface.content {
@@ -1185,9 +1181,9 @@ pub(crate) fn set_composition_order(
         .copied()
         .collect::<Vec<_>>();
     for id in removed_surfaces {
-        // Koyo: a layer that leaves the window has no link.
-        if let Some(frames) = lock.metal_frames() {
-            frames.unlink_layer(id);
+        // Koyo: a layer that leaves the window has no fetcher.
+        if let Some(frames) = lock.view_frames() {
+            frames.remove_layer(id);
         }
         if let Some(surface) = lock.fast_composition.gpui_surfaces.remove(&id) {
             unsafe {
@@ -1304,22 +1300,22 @@ pub(crate) fn set_composition_order(
         }
     }
     // Koyo: the surfaces made above have their views in the window by now, and their layers
-    // get links while the window's run.
-    let (frames, make_link) = (lock.metal_frames(), layer_links(window_state));
+    // get fetchers.
+    let frames = lock.view_frames();
     let new_surfaces = lock
         .fast_composition
         .gpui_surfaces
         .iter_mut()
         .filter(|(id, _)| made.contains(*id));
     for (id, surface) in new_surfaces {
-        link_layer(frames.as_deref(), *id, surface, &make_link);
+        add_layer(frames.as_deref(), *id, surface);
     }
     Ok(())
 }
 
 /// Koyo: the renderer of a GPUI surface over `base`'s, sized for a window whose drawables are
 /// `drawable_size` at `scale_factor`, and the layer it draws on. It asks its layer for its
-/// drawables until the layer has a link ([`link_layer`]).
+/// drawables until the layer has a fetcher ([`add_layer`]).
 fn surface_renderer(
     context: renderer::Context,
     base: &renderer::Renderer,
@@ -1398,12 +1394,12 @@ unsafe fn create_gpui_surface(
 /// once, in Core Animation's transaction: only while a person resizes the window
 /// (`live_resize`), so GPUI's layers land with each size the window's edge is dragged to. Any
 /// other ask, as the view's size changing when macOS fits the window to a display that just
-/// came back, wakes the window's links (`frames`), and their next update draws it: no layer
-/// asks Core Animation for a drawable on the main thread, which waits for as long as Core
-/// Animation holds the layer's. A window paced by the `CVDisplayLink`, which has no `frames`,
-/// draws at its next tick.
-pub(crate) fn draws_in_transaction<Link: FrameLink>(
-    frames: Option<&MetalFrames<Link>>,
+/// came back, wakes the window's link (`frames`), and its next tick draws it: no layer asks
+/// Core Animation for a drawable on the main thread, which waits for as long as Core Animation
+/// holds the layer's. A window paced by the `CVDisplayLink`, which has no `frames`, draws at
+/// its next tick.
+pub(crate) fn draws_in_transaction<Tick: FrameTick, Fetches: FetchDrawables>(
+    frames: Option<&ViewFrames<Tick, Fetches>>,
     live_resize: bool,
 ) -> bool {
     if !live_resize && let Some(frames) = frames {

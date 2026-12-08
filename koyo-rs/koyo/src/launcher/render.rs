@@ -46,7 +46,7 @@ impl Render for Launcher {
         let fits = height(self.rows.len(), tiled);
         if self.seat == Seat::Floating && (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
-            crate::popup::fit_height(fits, window, cx);
+            crate::popup::fit_height(fits, window);
         }
         let p = theme::palette(cx);
         let rows: Vec<AnyElement> = (0..self.rows.len()).map(|at| self.row(at, p, cx)).collect();
