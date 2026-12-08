@@ -1,4 +1,5 @@
-//! The server: which API and which Incus answer, and whether they trust the client.
+//! The server: which API and which Incus answer, whether they trust the client, and the machine
+//! Incus runs on.
 
 use serde::Deserialize;
 
@@ -21,6 +22,26 @@ pub struct Server {
 pub enum Auth {
     Trusted,
     Untrusted,
+}
+
+/// The machine Incus runs on, as Incus counts it (`GET /1.0/resources`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resources {
+    /// Its processor threads, each a CPU a container's `limits.cpu` names by number from 0.
+    pub cores: u32,
+    /// Its memory, in bytes.
+    pub memory: u64,
+}
+
+#[derive(Deserialize)]
+struct Machine {
+    cpu: Total,
+    memory: Total,
+}
+
+#[derive(Deserialize)]
+struct Total {
+    total: u64,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +67,19 @@ impl Client {
             version: answered
                 .environment
                 .map(|environment| environment.server_version),
+        })
+    }
+
+    /// The machine Incus runs on: its processor threads and memory.
+    pub fn resources(&self) -> Result<Resources, IncusError> {
+        let what = "read the server's resources";
+        let machine: Machine = self.read(what, &Target::new(&["resources"]))?;
+        let total = machine.cpu.total;
+        let cores = u32::try_from(total)
+            .map_err(|error| IncusError::answer(what, format!("{total} CPUs: {error}")))?;
+        Ok(Resources {
+            cores,
+            memory: machine.memory.total,
         })
     }
 }

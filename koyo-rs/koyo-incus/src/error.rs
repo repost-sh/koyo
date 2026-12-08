@@ -18,8 +18,10 @@ pub enum Cause {
     /// Incus refused the request, or the operation it started failed: Incus's code (the HTTP
     /// status of a refusal, 400 for a failed operation) and its message.
     Incus { code: u16, message: String },
-    /// Incus's socket couldn't be reached, or the connection to it broke: what the system said.
-    Connection(String),
+    /// Incus's socket couldn't be reached, or the connection to it broke: what kind of failure
+    /// the system said it was, and its words. A socket that isn't there is
+    /// [`io::ErrorKind::NotFound`]; one the user may not open, [`io::ErrorKind::PermissionDenied`].
+    Connection { kind: io::ErrorKind, detail: String },
     /// Incus's answer isn't what was asked for: not as its API describes it, or, for a file
     /// pulled, not a file.
     Answer(String),
@@ -39,7 +41,10 @@ impl IncusError {
     pub(crate) fn connection(operation: &str, error: &io::Error) -> IncusError {
         IncusError {
             operation: operation.to_owned(),
-            cause: Cause::Connection(error.to_string()),
+            cause: Cause::Connection {
+                kind: error.kind(),
+                detail: error.to_string(),
+            },
         }
     }
 
@@ -60,8 +65,8 @@ impl fmt::Display for IncusError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.cause {
             Cause::Incus { message, .. } => write!(f, "{}: {message}", self.operation),
-            Cause::Connection(why) => {
-                write!(f, "{}: Incus couldn't be reached: {why}", self.operation)
+            Cause::Connection { detail, .. } => {
+                write!(f, "{}: Incus couldn't be reached: {detail}", self.operation)
             }
             Cause::Answer(what) => write!(f, "{}: Incus answered {what}", self.operation),
         }

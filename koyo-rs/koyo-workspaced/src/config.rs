@@ -6,7 +6,8 @@ use koyo_gateway_control::GatewayDir;
 use koyo_workspace_control::WorkspaceDir;
 
 pub const USAGE: &str = "usage: koyo-workspaced --terminals <socket> --agents <socket> \
---gateway <folder> [--dir <folder>] [--foreground] | koyo-workspaced pipe <socket> <fetch>";
+--gateway <folder> [--incus <socket>] [--dir <folder>] [--foreground] | koyo-workspaced pipe \
+<socket> <fetch>";
 
 /// The command that runs this program as the service: the program, and the words before the
 /// service's own, as `koyo workspace` in the app and on a host, `koyo-workspaced` alone. The
@@ -27,6 +28,8 @@ pub struct Config {
     pub agents: PathBuf,
     /// The folder of the host's gateway, which reaches the other hosts of its pool.
     pub gateway: GatewayDir,
+    /// The socket Incus listens on, its own unless told another.
+    pub incus: PathBuf,
     /// The command that runs this program as the service.
     pub own: Own,
     /// The release this service came with, said in every welcome.
@@ -37,7 +40,8 @@ pub struct Config {
 
 impl Config {
     /// The configuration `args` give to the service `own` runs, the folder defaulting to the
-    /// app's data folder plus `workspace`.
+    /// app's data folder plus `workspace`, and Incus's socket to its own
+    /// ([`koyo_incus::SOCKET`]).
     pub fn from_args(
         release: &str,
         own: Own,
@@ -48,6 +52,7 @@ impl Config {
         let mut terminals = None;
         let mut agents = None;
         let mut gateway = None;
+        let mut incus = None;
         let mut foreground = false;
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -67,6 +72,10 @@ impl Config {
                     let value = args.next().ok_or("--gateway needs a value")?;
                     gateway = Some(GatewayDir::at(value));
                 }
+                "--incus" => {
+                    let value = args.next().ok_or("--incus needs a value")?;
+                    incus = Some(PathBuf::from(value));
+                }
                 "--foreground" => foreground = true,
                 other => return Err(format!("unknown argument {other}")),
             }
@@ -82,6 +91,7 @@ impl Config {
             terminals,
             agents,
             gateway,
+            incus: incus.unwrap_or_else(|| PathBuf::from(koyo_incus::SOCKET)),
             own,
             release: release.to_owned(),
             foreground,
@@ -107,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn arguments_set_the_folder_the_terminals_the_agents_the_gateway_and_the_foreground() {
+    fn arguments_set_the_folder_the_terminals_the_agents_the_gateway_incus_and_the_foreground() {
         let words = ["--dir", "/data/workspace", "--terminals", "/data/term/daemon.sock"];
         let agents = ["--agents", "/data/agent/daemon.sock"];
         let gateway = ["--gateway", "/data/gateway", "--foreground"];
@@ -119,6 +129,10 @@ mod tests {
         assert_eq!(config.gateway.root(), Path::new("/data/gateway"));
         assert!(config.foreground);
         assert_eq!(config.release, "1.9");
+        assert_eq!(config.incus, Path::new("/var/lib/incus/unix.socket"));
+        let told = [&all[..], &["--incus", "/run/incus.sock"]].concat();
+        let config = Config::from_args("1.9", own(), args(&told)).unwrap();
+        assert_eq!(config.incus, Path::new("/run/incus.sock"));
         assert!(Config::from_args("1.9", own(), args(&["--dir"])).is_err());
         assert!(Config::from_args("1.9", own(), args(&["--port", "1"])).is_err());
         let no_gateway = Config::from_args("1.9", own(), args(&[&words[..], &agents].concat()));

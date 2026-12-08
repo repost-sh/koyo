@@ -1,14 +1,24 @@
 //! Profiles, in the client's project: configuration and devices instances take on.
 
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::http::Body;
-use crate::rest::json;
+use crate::rest::{decode, json};
 use crate::{Client, Config, Devices, IncusError};
 
+#[derive(Deserialize)]
+struct Profile {
+    #[serde(default)]
+    config: Config,
+    #[serde(default)]
+    devices: Devices,
+}
+
 impl Client {
-    /// Makes the profile `name` with `config` and `devices`, or, when it exists, replaces its
-    /// configuration and devices with them. Instances that use it take the change at once.
+    /// Makes the profile `name` with `config` and `devices`, or, when it exists with others,
+    /// replaces its configuration and devices with them. Instances that use it take the change
+    /// at once. A profile that has them already is left as it is.
     pub fn put_profile(
         &self,
         name: &str,
@@ -26,6 +36,10 @@ impl Client {
             }
             Err(error) => return Err(error),
         };
+        let profile: Profile = decode(&what, found.metadata)?;
+        if profile.config == *config && profile.devices == *devices {
+            return Ok(());
+        }
         let headers = found
             .etag
             .map(|etag| vec![("If-Match", etag.0)])

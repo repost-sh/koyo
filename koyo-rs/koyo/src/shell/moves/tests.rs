@@ -11,8 +11,9 @@ use koyo_gateway_control::{Behind, DeviceId, Service};
 use koyo_term_control::Status;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
-    Arriving, Asked, Code, Destination, Facts, Failure, Going, Head, Listing, MoveId, MoveState,
-    Moving, OfferedFile, Reason, Request, Started, Terminal, WorktreeId,
+    Arriving, Asked, Cloud, Code, Destination, Facts, Failure, Going, Head, Listing, MoveId,
+    MoveState, Moving, OfferedFile, Readiness, Reason, Request, Started, Terminal, Unready,
+    WorktreeId,
 };
 use serde_json::Value;
 
@@ -47,6 +48,14 @@ fn facts() -> Facts {
         worktrees_dir_chosen: false,
         waits_for_login: false,
         git: Some("2.47.3".into()),
+        system: "Linux".into(),
+        cloud: Cloud {
+            incus: None,
+            pool: None,
+            readiness: Readiness::NotReady {
+                reason: Unready::NoIncus,
+            },
+        },
     }
 }
 

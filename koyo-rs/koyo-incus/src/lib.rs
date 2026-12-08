@@ -22,6 +22,8 @@ mod rest;
 mod server;
 mod snapshot;
 mod storage;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -32,7 +34,7 @@ pub use file::{Contents, Push};
 pub use instance::{Address, Instance, Interface, NewInstance, Source, State, StateChange};
 pub use network::Network;
 pub use rest::Etag;
-pub use server::{Auth, Server};
+pub use server::{Auth, Resources, Server};
 pub use snapshot::Snapshot;
 pub use storage::Space;
 

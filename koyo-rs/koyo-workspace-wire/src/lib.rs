@@ -10,9 +10,11 @@
 //! projects, and a project's worktrees, each with its move as it stands. A move between hosts is
 //! asked, started and followed here too (`moves`), worded as the person reads it (`words`), and
 //! the pool's one list of a project's worktrees, each on the host its current copy is on
-//! (`current`).
+//! (`current`). Cloud on the host, whether it's ready for worktrees in containers, is said and
+//! followed here too (`cloud`).
 
 pub mod client;
+pub mod cloud;
 pub mod current;
 pub mod model;
 pub mod moves;
@@ -20,6 +22,7 @@ pub mod protocol;
 pub mod words;
 
 pub use client::{Client, ClientError, Connector, Notice, greet};
+pub use cloud::{Check, Cloud, Pool, Readiness, Step, Unready};
 pub use model::{
     Added, Bases, Created, CreatedIn, Facts, Followed, Head, Inspected, Key, Listing, Loss, Prefix,
     Project, Projects, Ref, Removed, Sending, Start, Terminal, Worktree, WorktreeId,

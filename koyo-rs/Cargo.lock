@@ -5896,6 +5896,7 @@ name = "koyo-incus"
 version = "0.1.0"
 dependencies = [
  "httparse",
+ "koyo-incus",
  "libc",
  "parking_lot",
  "percent-encoding",
@@ -6110,13 +6111,16 @@ dependencies = [
  "koyo-frame",
  "koyo-gateway-control",
  "koyo-git",
+ "koyo-incus",
  "koyo-term-control",
  "koyo-workspace-control",
  "log",
  "notify",
  "parking_lot",
+ "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "uuid",
 ]
 

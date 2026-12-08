@@ -1,0 +1,139 @@
+//! Cloud on the host (`docs/cloud.md` 3.1): the host made ready for worktrees in containers,
+//! and how far it got. On Linux the service prepares it as it starts, on a thread of its own,
+//! and again when a client asks (`cloud.prepare`, **Try Again**), one preparation at a time
+//! (`prepare`): Koyo's Incus objects (`objects`), a container's network proved (`check`), and
+//! the base every container is made from (`base`). Each change to Cloud on the host is sent to
+//! every connection that follows it under the lock it's kept with, so the changes go out in
+//! order, and one that ends a preparation is sent as the next can start.
+
+mod base;
+mod check;
+mod objects;
+mod prepare;
+mod run;
+#[cfg(test)]
+mod tests;
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use koyo_workspace_control::{Code, Failure, Readiness, Unready};
+use parking_lot::Mutex;
+
+use crate::follow::Subscriber;
+use crate::service::Service;
+
+/// Cloud on the host, as the service keeps it.
+pub struct Cloud {
+    /// The socket Incus listens on.
+    socket: PathBuf,
+    state: Mutex<State>,
+}
+
+struct State {
+    now: koyo_workspace_control::Cloud,
+    /// Whether a preparation is under way.
+    preparing: bool,
+}
+
+impl Cloud {
+    /// Cloud on a host whose Incus listens on `socket`: a Linux host's is about to be prepared;
+    /// any other isn't ready, and never is.
+    pub fn new(socket: PathBuf) -> Cloud {
+        let readiness = if cfg!(target_os = "linux") {
+            Readiness::Preparing { step: None }
+        } else {
+            Readiness::NotReady {
+                reason: Unready::NotLinux,
+            }
+        };
+        let now = koyo_workspace_control::Cloud {
+            incus: None,
+            pool: None,
+            readiness,
+        };
+        Cloud {
+            socket,
+            state: Mutex::new(State {
+                now,
+                preparing: false,
+            }),
+        }
+    }
+}
+
+impl Service {
+    /// Prepares a Linux host for Cloud from its start, on a thread of its own, unless it's
+    /// being prepared.
+    pub(crate) fn prepare_cloud(self: &Arc<Self>) -> Result<(), Failure> {
+        if !cfg!(target_os = "linux") {
+            return Ok(());
+        }
+        let mut state = self.cloud.state.lock();
+        if state.preparing {
+            return Ok(());
+        }
+        state.preparing = true;
+        let service = Arc::clone(self);
+        let started = std::thread::Builder::new()
+            .name("workspace-cloud".into())
+            .spawn(move || service.run_preparation());
+        if let Err(error) = started {
+            state.preparing = false;
+            return Err(Failure::new(
+                Code::Internal,
+                format!("Couldn't prepare the host for Cloud: {error}"),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Cloud on the host now.
+    pub(crate) fn cloud(&self) -> koyo_workspace_control::Cloud {
+        self.cloud.state.lock().now.clone()
+    }
+
+    /// Follows Cloud on the host for `subscriber`, and says it as it is now.
+    pub(crate) fn follow_cloud(&self, subscriber: Subscriber) -> koyo_workspace_control::Cloud {
+        let state = self.cloud.state.lock();
+        self.follows.follow_cloud(&state.now, subscriber)
+    }
+
+    /// Prepares the host, telling each step to Cloud's followers, then how it ended.
+    fn run_preparation(&self) {
+        let socket = &self.cloud.socket;
+        let free_disk = || free_disk(socket);
+        let incus = prepare::Incus {
+            socket,
+            free_disk: &free_disk,
+        };
+        let before = self.cloud();
+        let ended = prepare::prepare(&incus, before, &|now| self.say_cloud(now, true));
+        log::info!("prepared for Cloud: {:?}", ended.readiness);
+        self.say_cloud(&ended, false);
+    }
+
+    /// Keeps `now` as Cloud on the host, a preparation under way while `preparing`, and sends
+    /// it to every connection that follows it.
+    fn say_cloud(&self, now: &koyo_workspace_control::Cloud, preparing: bool) {
+        let mut state = self.cloud.state.lock();
+        state.now = now.clone();
+        state.preparing = preparing;
+        self.follows.tell_cloud(&state.now);
+    }
+}
+
+/// The space free on the disk Incus keeps its files on, less what the system keeps back for
+/// root, as `df` says it: the disk its socket's folder is on (`/var/lib/incus`), where it makes
+/// a pool's file.
+fn free_disk(socket: &Path) -> io::Result<u64> {
+    let folder = socket.parent().unwrap_or(socket);
+    let disk = rustix::fs::statvfs(folder).map_err(|error| {
+        io::Error::other(format!(
+            "couldn't read the space free on {}: {error}",
+            folder.display()
+        ))
+    })?;
+    Ok(disk.f_bavail.saturating_mul(disk.f_frsize))
+}

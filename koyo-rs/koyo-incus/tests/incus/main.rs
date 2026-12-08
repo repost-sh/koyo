@@ -6,13 +6,11 @@
 mod api;
 mod exec;
 mod files;
-mod standin;
-mod standin_exec;
+mod model;
 
 use koyo_incus::Config;
+use koyo_incus::testing::Standin;
 use serde_json::Value;
-
-use standin::Standin;
 
 pub fn config(pairs: &[(&str, &str)]) -> Config {
     pairs

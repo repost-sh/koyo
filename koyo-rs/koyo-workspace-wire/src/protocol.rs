@@ -7,8 +7,9 @@
 //! keep their form whatever the protocol, so a side that is behind can always be told (5.5).
 //! Then each [`ClientFrame::Call`] is answered by a [`ServerFrame::Result`] or a
 //! [`ServerFrame::Error`] with the call's `id`; the host's projects followed send
-//! [`ServerFrame::Projects`] each time one is added or removed, and a project followed
-//! [`ServerFrame::Worktrees`] each time its list changes, until the connection ends.
+//! [`ServerFrame::Projects`] each time one is added or removed, a project followed
+//! [`ServerFrame::Worktrees`] each time its list changes, and Cloud on the host followed
+//! [`ServerFrame::Cloud`] each time it changes, until the connection ends.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -19,16 +20,17 @@ use koyo_gateway_wire::DeviceId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::cloud::Cloud;
 use crate::model::{Followed, Key, Loss, Prefix, Projects, Start, WorktreeId};
 use crate::moves::{Coming, FetchId, MoveId};
 
 /// The protocol this crate speaks; a service speaks exactly one, and works with a client of the
 /// same. It changes when what's on the wire changes.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 12;
+pub const DAEMON_VERSION: u32 = 13;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -155,9 +157,19 @@ pub enum Request {
         to: DeviceId,
         fetch: FetchId,
     },
-    /// The host's home, shell, data folder and worktrees folder: [`crate::Facts`].
+    /// The host's home, shell, data folder and worktrees folder, its git and system, and Cloud
+    /// on it: [`crate::Facts`].
     #[serde(rename = "host.facts")]
     HostFacts,
+    /// Cloud on the host now, [`crate::Cloud`], then a [`ServerFrame::Cloud`] each time it
+    /// changes, as each step of its preparation does, until the connection ends.
+    #[serde(rename = "cloud.follow")]
+    FollowCloud,
+    /// Prepares the host for Cloud again from its start, as **Try Again** asks
+    /// (`docs/cloud.md` 6.6), unless it's being prepared or isn't Linux. Its followers hear each
+    /// step. Answers `{}`.
+    #[serde(rename = "cloud.prepare")]
+    PrepareCloud,
     /// Puts new worktrees in `dir`, each project's in a folder of its own, or, with none, in
     /// the host's default. Answers `{}`.
     #[serde(rename = "host.setWorktreesDir")]
@@ -304,6 +316,8 @@ pub enum ServerFrame {
     Projects(Projects),
     /// A followed project's worktrees changed.
     Worktrees(Followed),
+    /// Cloud on the host, which the connection follows, changed: it is this now.
+    Cloud(Cloud),
     /// The fetch joined the connection it goes over ([`ClientFrame::Pack`]), asking for this
     /// `GIT_PROTOCOL`: git's own bytes follow.
     Fetching { protocol: Option<String> },

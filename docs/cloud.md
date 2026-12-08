@@ -252,9 +252,10 @@ beside every folder on three wires, which says what the folder already says.
   and a locale, and the user `koyo` (uid 1000, home `/home/koyo`, bash, `sudo` with no password by
   a rule for the user, as `incus exec --user` drops groups). The workspace service builds it from
   Incus's Debian 13 image when it is missing, and names it with its recipe's version.
-- **The containers have a network.** The service proves it with a container of the base: an
-  address, a name resolved, an HTTPS connection out. When it fails, Cloud isn't ready on the
-  server, with the reason (6.6).
+- **The containers have a network.** Before it builds the base, which needs one, the service
+  proves it with a container of Incus's Debian 13 image on `koyobr0`: an address, a name
+  resolved, an HTTPS connection out. When it fails, Cloud isn't ready on the server, with the
+  reason (6.6).
 - **The server's facts** (`host.facts`) say its system, and for Cloud: Incus's version, the
   pool's size and free space, and readiness: ready, being prepared (and what it is doing), or not
   ready (and why).
@@ -290,10 +291,15 @@ beside every folder on three wires, which says what the folder already says.
 ### 3.3 What runs in a container, and how
 
 - Every process the server's Koyo starts for a worktree is an exec through Incus's API (C9) as
-  uid and gid 1000, in the given folder, with the environment the process is given, `HOME`,
-  `USER` and `LOGNAME` among it, running a login shell that loads the project's environment (3.5)
-  and then the program. A terminal's exec has a terminal of its own in the container; the others
-  pass input and output.
+  uid and gid 1000, in the given folder, with the environment Koyo gives it and the container's
+  `HOME`, `USER` and `LOGNAME`, never the server's own environment (its `HOME`, `PATH` and
+  `SHELL` aren't the container's). A terminal's exec has a terminal of its own in the container;
+  the others pass input and output.
+- **The person's programs** (a terminal, a harness) run in a login shell that loads the project's
+  environment (3.5), then the program. What that shell prints goes to the program's error output,
+  so a harness's protocol on its output isn't broken.
+- **Koyo's own git and file reads and writes** run plain, with the base's tools: no program of the
+  project's runs in them (`docs/hosts.md` 12), and none waits on the project's environment.
 - **A signal to a terminal** reaches the foreground job of its terminal in the container, as one
   to a terminal here reaches its process group. Exec's own signal reaches only the process it
   started, the shell (F06), so the terminal's program records its process id in the container as
@@ -438,8 +444,8 @@ base.
 ## 5. Chats and terminals in a container [proposed]
 
 - **A chat** starts its harness in the container (3.3) through `koyo container exec`, which the
-  agent host runs as its spawn: the program and folder as arguments, the environment it would
-  start here as the helper's own environment (never as arguments), sent on to Incus by Koyo's
+  agent host runs as its spawn: the program and folder as arguments, the environment Koyo gives
+  it (3.3) as the helper's own environment (never as arguments), sent on to Incus by Koyo's
   client (C9), input, output and signals passed through. The harness gets what `docs/hosts.md`
   5.2 says it is given, with its configuration folder the container's own (3.3).
 - **A CLI chat** runs `koyo cli-chat run` on the server, which asks the agent host for the CLI's
@@ -449,8 +455,9 @@ base.
   reading and writing Claude's transcripts (resuming, rewinding, a move's hand-over and take-in),
   reading and checking the worktree's files before a rewind. A container's place does each
   through Incus; its transcripts are the container's, under its `/home/koyo/.claude`. The agent
-  host reads transcripts itself, through the place, for every chat: the SDK's
-  `getSessionMessages` reads only this machine's disk, so it is no longer used.
+  host reads a transcript's bytes itself, through the place, for every chat, and the SDK builds
+  the conversation from them (`getSessionMessages` with a session store that loads those bytes):
+  the SDK's own reading reads only this machine's disk.
 - **A terminal** is a login shell of `koyo`'s in the container, in the checkout, or the program it
   was asked for. `claude` typed there runs Koyo's copy, as on a host today.
 - Claude Code refuses full access as root, so nothing of a worktree runs as root in its
@@ -521,7 +528,7 @@ The **Environment** panel:
 | Koyo's user | "Making the user koyo, which Koyo runs as on buildbox…" |
 | No Incus | "Installing Incus with apt-get…", then what the package manager and `sudo` ask |
 | No Incus, where it can't be installed | "Koyo needs Incus on buildbox, and there's no package manager here that has it. Install Incus, then run this again." The script stops |
-| Preparing, in the sheet | "Preparing buildbox for Cloud…" with the step ("Making storage: 260 GB, leaving 20 GB to the system.", "Building the base image…"), then "buildbox is ready for Cloud." |
+| Preparing, in the sheet | "Preparing buildbox for Cloud…" with the step ("Making storage: 260 GB, leaving 20 GB to the system.", "Checking that containers get a network…", "Building the base image…"), then "buildbox is ready for Cloud." |
 | Containers without a network, in the sheet | "Koyo's containers on buildbox get no network: something drops their requests to buildbox on koyobr0, as a firewall does. Let them through, then choose Try Again." With nftables, the two lines that do it, **Copy**, **Try Again** |
 
 ---
@@ -559,6 +566,9 @@ Each daemon whose sources change has its version settled (`script/daemon-version
 - `.env` files are copied when a container is made; a change on this Mac doesn't follow.
 - A change to `.koyo/` reaches a worktree's container when it restarts.
 - Incus caps each container's memory, not all of them together.
+- A program a chat or terminal started that outlives its process being killed outright stays in
+  the container until it ends or the container restarts: Incus kills only the process it started
+  (F06).
 - Hooks and MCP servers synced from the main machine that name its programs or folders don't
   work in a container, as on any host (`docs/hosts.md` 8).
 - Mac hosts are offered nothing new (C2).

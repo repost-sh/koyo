@@ -22,5 +22,14 @@ serde_json = "1"
 # key: the version and features the browser host's DevTools bridge builds.
 tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
 
+[dev-dependencies]
+# Its own stand-in Incus (`testing`), which its tests run against.
+koyo-incus = { path = ".", features = ["testing"] }
+
+[features]
+# The stand-in Incus on a socket and the model of its objects (`testing`), for this crate's
+# tests and those of the crates that drive Incus through it.
+testing = []
+
 [lints]
 workspace = true

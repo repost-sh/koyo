@@ -1,22 +1,29 @@
-//! A stand-in Incus on a unix socket in a test's folder: it records every request, answers each
+//! A stand-in Incus on a unix socket, for this crate's tests and those of the crates that drive
+//! Incus through it; built with the `testing` feature. It records every request, answers each
 //! as the test's route says, as Incus answers (its JSON envelope, operations waited for), and
-//! runs execs whose websockets echo (`standin_exec`).
+//! runs the execs a route starts, each a [`Program`] whose websockets carry what it does
+//! (`exec`). [`Model`] is a route that keeps what it's asked to make, as Incus keeps it.
+
+mod exec;
+mod model;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use koyo_incus::Client;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 
-use super::standin_exec::Execs;
+use crate::Client;
+use exec::Execs;
+pub use exec::{Exec, Program};
+pub use model::{Container, Model};
 
 /// How long a test waits for the stand-in to see what it expects before failing.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -36,6 +43,25 @@ impl Request {
         self.target.split('?').next().unwrap_or_default()
     }
 
+    /// The value of the query's `key`, decoded.
+    pub fn query(&self, key: &str) -> Option<String> {
+        let (_, query) = self.target.split_once('?')?;
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| {
+                percent_encoding::percent_decode_str(value)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
+    }
+
+    /// The project the request names, the default one when it names none.
+    pub fn project(&self) -> String {
+        self.query("project").unwrap_or_else(|| "default".to_owned())
+    }
+
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -43,8 +69,9 @@ impl Request {
             .map(|(_, value)| value.as_str())
     }
 
+    /// The body, as JSON; null for one that isn't.
     pub fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap()
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 }
 
@@ -60,11 +87,13 @@ pub enum Reply {
     Error(u16, &'static str),
     /// A file's contents, of an `X-Incus-type`.
     File(&'static [u8], &'static str),
+    /// An exec started, running `Program` once its websockets are joined.
+    Exec(Program),
 }
 
 type Route = Box<dyn Fn(&Request) -> Reply + Send + Sync>;
 
-pub struct Shared {
+struct Shared {
     route: Route,
     requests: Mutex<Vec<Request>>,
     /// Operations by id, each with its rendering once it has ended.
@@ -73,26 +102,39 @@ pub struct Shared {
     /// What the stand-in saw, in order: "pong control", "control {…}", "killed"…
     events: Mutex<Vec<String>>,
     happened: Condvar,
-    pub execs: Execs,
+    execs: Execs,
 }
 
+/// A stand-in Incus, listening until the test's process ends.
 pub struct Standin {
     pub socket: PathBuf,
     shared: Arc<Shared>,
 }
 
 impl Standin {
-    /// A stand-in in a folder of its own, answering as `route` says.
-    pub fn start(name: &str, route: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> Standin {
+    /// A stand-in in a folder of its own under the build's target folder, named by a few
+    /// digits of a hash of `name`, as a socket's path holds about a hundred bytes; answering as
+    /// `route` says.
+    pub fn start(
+        name: &str,
+        route: impl Fn(&Request) -> Reply + Send + Sync + 'static,
+    ) -> io::Result<Standin> {
         let mut hasher = DefaultHasher::new();
         name.hash(&mut hasher);
         let folder = Path::new(env!("KOYO_TARGET_DIR"))
             .join("ti")
             .join(format!("{:06x}", hasher.finish() & 0xff_ffff));
         let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        let socket = folder.join("incus.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
+        std::fs::create_dir_all(&folder)?;
+        Standin::at(&folder.join("incus.sock"), route)
+    }
+
+    /// A stand-in listening at `socket`, answering as `route` says.
+    pub fn at(
+        socket: &Path,
+        route: impl Fn(&Request) -> Reply + Send + Sync + 'static,
+    ) -> io::Result<Standin> {
+        let listener = UnixListener::bind(socket)?;
         let shared = Arc::new(Shared {
             route: Box::new(route),
             requests: Mutex::new(Vec::new()),
@@ -103,15 +145,23 @@ impl Standin {
             execs: Execs::default(),
         });
         let serving = shared.clone();
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                let shared = serving.clone();
-                thread::spawn(move || serve(&shared, stream.unwrap()));
-            }
-        });
-        Standin { socket, shared }
+        thread::Builder::new()
+            .name("incus-standin".to_owned())
+            .spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let shared = serving.clone();
+                    let _ = thread::Builder::new()
+                        .name("incus-standin-request".to_owned())
+                        .spawn(move || serve(&shared, stream));
+                }
+            })?;
+        Ok(Standin {
+            socket: socket.to_owned(),
+            shared,
+        })
     }
 
+    /// A client of the stand-in, for the project `koyo`.
     pub fn client(&self) -> Client {
         Client::new(&self.socket, "koyo")
     }
@@ -132,6 +182,10 @@ impl Standin {
     }
 
     /// Waits until the stand-in has seen `event`.
+    ///
+    /// # Panics
+    ///
+    /// When it hasn't within a while: the test fails there.
     pub fn wait_for(&self, event: &str) {
         let deadline = Instant::now() + PATIENCE;
         let mut events = self.shared.events.lock();
@@ -143,13 +197,13 @@ impl Standin {
 }
 
 impl Shared {
-    pub fn event(&self, event: impl Into<String>) {
+    fn event(&self, event: impl Into<String>) {
         self.events.lock().push(event.into());
         self.happened.notify_all();
     }
 
     /// A new operation, running; its rendering as `wait` answers it.
-    pub fn operation(&self, metadata: &Value) -> Value {
+    fn operation(&self, metadata: &Value) -> Value {
         let mut operations = self.operations.lock();
         let id = format!("op-{}", operations.len() + 1);
         operations.insert(id.clone(), None);
@@ -157,7 +211,7 @@ impl Shared {
     }
 
     /// Ends the operation `id` as `ended` renders it.
-    pub fn end(&self, id: &str, ended: Value) {
+    fn end(&self, id: &str, ended: Value) {
         self.operations.lock().insert(id.to_owned(), Some(ended));
         self.ended.notify_all();
     }
@@ -175,7 +229,10 @@ impl Shared {
 }
 
 fn serve(shared: &Arc<Shared>, stream: UnixStream) {
-    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let Ok(reading) = stream.try_clone() else {
+        return;
+    };
+    let mut reader = BufReader::new(reading);
     let Some(request) = read_request(&mut reader) else {
         return;
     };
@@ -194,18 +251,18 @@ fn serve(shared: &Arc<Shared>, stream: UnixStream) {
             return shared.execs.join(shared, id, &request, stream);
         }
     }
-    if request.method == "POST" && path.ends_with("/exec") {
-        let started = shared.execs.start(shared, &request);
+    let reply = (shared.route)(&request);
+    if let Reply::Exec(program) = reply {
+        let started = shared.execs.start(shared, &request, program);
         return write_answer(&stream, (202, Vec::new(), async_body(&started), false));
     }
-    let reply = (shared.route)(&request);
     write_answer(&stream, answer(shared, reply));
 }
 
 type Answer = (u16, Vec<(&'static str, String)>, Vec<u8>, bool);
 
 fn async_body(operation: &Value) -> Vec<u8> {
-    let id = operation["id"].as_str().unwrap();
+    let id = operation["id"].as_str().unwrap_or_default();
     let body = json!({
         "type": "async", "status": "Operation created", "status_code": 100,
         "operation": format!("/1.0/operations/{id}"), "error_code": 0, "error": "",
@@ -226,10 +283,13 @@ fn answer(shared: &Shared, reply: Reply) -> Answer {
     match reply {
         Reply::Sync(metadata) => (200, Vec::new(), sync(&metadata), false),
         Reply::Chunked(metadata) => (200, Vec::new(), sync(&metadata), true),
-        Reply::Tagged(metadata, etag) => (200, vec![("ETag", format!("\"{etag}\""))], sync(&metadata), false),
+        Reply::Tagged(metadata, etag) => {
+            let headers = vec![("ETag", format!("\"{etag}\""))];
+            (200, headers, sync(&metadata), false)
+        }
         Reply::Operation(mut ended) => {
             let started = shared.operation(&Value::Null);
-            let id = started["id"].as_str().unwrap().to_owned();
+            let id = started["id"].as_str().unwrap_or_default().to_owned();
             ended["id"] = json!(id);
             shared.end(&id, ended);
             (202, Vec::new(), async_body(&started), false)
@@ -249,70 +309,83 @@ fn answer(shared: &Shared, reply: Reply) -> Answer {
             ];
             (200, headers, contents.to_vec(), false)
         }
+        Reply::Exec(_) => {
+            let body = json!({
+                "type": "error", "status": "", "status_code": 0, "operation": "",
+                "error_code": 400, "error": "An exec answers only an exec", "metadata": null,
+            });
+            (400, Vec::new(), body.to_string().into_bytes(), false)
+        }
     }
 }
 
 fn write_answer(mut stream: &UnixStream, (status, headers, body, chunked): Answer) {
     let mut head = format!("HTTP/1.1 {status} Whatever\r\nContent-Type: application/json\r\n");
     for (name, value) in headers {
-        write!(head, "{name}: {value}\r\n").unwrap();
+        let _ = write!(head, "{name}: {value}\r\n");
     }
-    if chunked {
+    let written = if chunked {
         head.push_str("Transfer-Encoding: chunked\r\n\r\n");
-        stream.write_all(head.as_bytes()).unwrap();
+        let mut bytes = head.into_bytes();
         for chunk in body.chunks(7) {
-            stream.write_all(format!("{:x}\r\n", chunk.len()).as_bytes()).unwrap();
-            stream.write_all(chunk).unwrap();
-            stream.write_all(b"\r\n").unwrap();
+            bytes.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
+            bytes.extend_from_slice(chunk);
+            bytes.extend_from_slice(b"\r\n");
         }
-        stream.write_all(b"0\r\n\r\n").unwrap();
+        bytes.extend_from_slice(b"0\r\n\r\n");
+        stream.write_all(&bytes)
     } else {
-        write!(head, "Content-Length: {}\r\n\r\n", body.len()).unwrap();
-        stream.write_all(head.as_bytes()).unwrap();
-        stream.write_all(&body).unwrap();
-    }
+        let _ = write!(head, "Content-Length: {}\r\n\r\n", body.len());
+        stream
+            .write_all(head.as_bytes())
+            .and_then(|()| stream.write_all(&body))
+    };
+    drop(written);
 }
 
 fn read_request(reader: &mut BufReader<UnixStream>) -> Option<Request> {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
-        if reader.read_until(b'\n', &mut head).unwrap() == 0 {
+        if reader.read_until(b'\n', &mut head).ok()? == 0 {
             return None;
         }
     }
     let mut fields = [httparse::EMPTY_HEADER; 32];
     let mut parsed = httparse::Request::new(&mut fields);
-    parsed.parse(&head).unwrap();
+    parsed.parse(&head).ok()?;
     let headers: Vec<(String, String)> = parsed
         .headers
         .iter()
-        .map(|field| (field.name.to_owned(), String::from_utf8(field.value.to_vec()).unwrap()))
+        .map(|field| {
+            let value = String::from_utf8_lossy(field.value).into_owned();
+            (field.name.to_owned(), value)
+        })
         .collect();
     let mut request = Request {
-        method: parsed.method.unwrap().to_owned(),
-        target: parsed.path.unwrap().to_owned(),
+        method: parsed.method?.to_owned(),
+        target: parsed.path?.to_owned(),
         headers,
         body: Vec::new(),
     };
     if request.header("Transfer-Encoding") == Some("chunked") {
-        request.body = read_chunks(reader);
+        request.body = read_chunks(reader)?;
     } else if let Some(length) = request.header("Content-Length") {
-        request.body = vec![0; length.parse().unwrap()];
-        reader.read_exact(&mut request.body).unwrap();
+        request.body = vec![0; length.parse().ok()?];
+        reader.read_exact(&mut request.body).ok()?;
     }
     Some(request)
 }
 
-fn read_chunks(reader: &mut BufReader<UnixStream>) -> Vec<u8> {
+fn read_chunks(reader: &mut BufReader<UnixStream>) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     loop {
         let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        let size = usize::from_str_radix(line.trim(), 16).unwrap();
+        reader.read_line(&mut line).ok()?;
+        let size = usize::from_str_radix(line.trim(), 16).ok()?;
         let mut chunk = vec![0; size + 2];
-        reader.read_exact(&mut chunk).unwrap();
+        reader.read_exact(&mut chunk).ok()?;
         if size == 0 {
-            return body;
+            return Some(body);
         }
         body.extend_from_slice(&chunk[..size]);
     }

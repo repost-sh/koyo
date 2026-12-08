@@ -4,14 +4,19 @@
 use std::io::{Read, Write as _};
 use std::thread;
 
+use koyo_incus::testing::{Exec, Program, Reply, Standin};
 use koyo_incus::{Cause, Command, IncusError, Output, Piped, Size, Terminal};
 use serde_json::{Value, json};
 
 use super::config;
-use super::standin::{Reply, Standin};
 
+/// A stand-in whose execs run the program their command names ([`Program::named`]).
 fn standin(name: &str) -> Standin {
-    Standin::start(name, |_| Reply::Error(404, "not found"))
+    Standin::start(name, |request| match Exec::of(request) {
+        Some(exec) => Reply::Exec(Program::named(&exec.argv)),
+        None => Reply::Error(404, "not found"),
+    })
+    .unwrap()
 }
 
 fn command(argv: &[&str]) -> Command {

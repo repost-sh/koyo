@@ -21,7 +21,8 @@ use crate::terminals::Terminals;
 /// of the same process: each call of what this gives back opens a connection to it, served on a
 /// thread of its own, as the daemon serves one. Its facts are this process's; its terminals the
 /// daemon listening at `terminals`, if one does; its chats the agent host listening at `agents`;
-/// its gateway the one in `gateway`, if one runs; and the pipe of a fetch to it `own` run again.
+/// its gateway the one in `gateway`, if one runs; its Incus the host's own; and the pipe of a
+/// fetch to it `own` run again.
 /// What a client's tests reach in place of the daemon, which neither claims the folder nor takes
 /// the process's signals or log.
 pub fn in_process(
@@ -37,6 +38,7 @@ pub fn in_process(
         terminals: Terminals::new(terminals, release.to_owned()),
         agents: Agents::new(agents, release.to_owned()),
         gateway,
+        incus: PathBuf::from(koyo_incus::SOCKET),
         own,
     };
     let service = Service::new(release.to_owned(), host, store, reach)?;

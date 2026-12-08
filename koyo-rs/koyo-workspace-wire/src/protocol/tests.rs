@@ -20,6 +20,7 @@ fn call(id: u64, request: Request) -> ClientFrame {
 /// A device's key, as the wire writes it.
 const DEVICE: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
+mod cloud;
 mod hosts;
 
 #[test]

@@ -16,9 +16,9 @@ use gpui_kit::{App, Entity, TestAppContext};
 use koyo_app_control::frame;
 use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
 use koyo_workspace_control::{
-    Added, Client, ClientFrame, Code, Connector, DAEMON_VERSION, Facts, Failure, Followed, Head,
-    Listing, OwnWorkspace, PROTOCOL, Project, Projects, Request, ServerFrame, Welcome,
-    Worktree, WorkspaceDir, WorktreeId,
+    Added, Client, ClientFrame, Cloud, Code, Connector, DAEMON_VERSION, Facts, Failure, Followed,
+    Head, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Readiness, Request, ServerFrame,
+    Unready, Welcome, Worktree, WorkspaceDir, WorktreeId,
 };
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use serde_json::Value;
@@ -189,6 +189,14 @@ pub(crate) fn keeping(
                 worktrees_dir_chosen: false,
                 waits_for_login: false,
                 git: Some("2.47.3".into()),
+                system: "Linux".into(),
+                cloud: Cloud {
+                    incus: None,
+                    pool: None,
+                    readiness: Readiness::NotReady {
+                        reason: Unready::NoIncus,
+                    },
+                },
             }),
             other => {
                 let refused = format!("not for this stand-in: {other:?}");

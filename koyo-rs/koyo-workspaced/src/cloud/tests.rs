@@ -1,0 +1,363 @@
+//! The preparation for Cloud against a stand-in Incus that keeps what it's asked to make
+//! (`koyo_incus::testing::Model`), on a machine of the test's cores, memory and free disk, its
+//! network check and the base's recipe exiting as the test says.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixListener;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+use koyo_incus::testing::{Container, Model, Program, Standin};
+use koyo_incus::{Client, Config, Devices, Resources};
+use koyo_workspace_control::{Check, Cloud, Pool, Readiness, Step, Unready};
+use parking_lot::Mutex;
+use serde_json::json;
+
+use super::check::CHECKER;
+use super::prepare::{self, ENVIRONMENTS, Incus, WORKTREES};
+use super::{base, objects};
+
+const GIB: u64 = 1 << 30;
+const GB: u64 = 1_000_000_000;
+/// `vmi3823688`, as Incus counts it.
+const SERVER: Resources = Resources {
+    cores: 8,
+    memory: 24 * GIB,
+};
+/// The space free on `vmi3823688`'s `/var/lib/incus`, as `df` says it.
+const FREE: u64 = 300_368_371_712;
+
+fn settings(pairs: &[(&str, &str)]) -> Config {
+    (pairs.iter())
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+/// A stand-in Incus, its network check exiting with `network` and the base's recipe with
+/// `recipe`, each saying an error when it fails.
+struct Server {
+    model: Arc<Model>,
+    standin: Standin,
+    network: Arc<AtomicI32>,
+    recipe: Arc<AtomicI32>,
+    free: u64,
+}
+
+impl Server {
+    fn new(name: &str, resources: Resources) -> Server {
+        let network = Arc::new(AtomicI32::new(0));
+        let recipe = Arc::new(AtomicI32::new(0));
+        let (checks, builds) = (network.clone(), recipe.clone());
+        let model = Model::new("6.0.4", resources, move |exec| {
+            let ran = if exec.instance == CHECKER { &checks } else { &builds };
+            let status = ran.load(Ordering::Relaxed);
+            let stderr = if status == 0 { Vec::new() } else { b"E: it broke\n".to_vec() };
+            Program::Exits { status, stdout: b"working\n".to_vec(), stderr }
+        });
+        let standin = Standin::start(name, model.route()).unwrap();
+        Server { model, standin, network, recipe, free: FREE }
+    }
+
+    /// Prepares the host as a service that just started does: how it ended, and each readiness
+    /// said on the way, once in a row.
+    fn prepare(&self) -> (Cloud, Vec<Readiness>) {
+        let free = self.free;
+        self.prepare_with(&move || Ok(free))
+    }
+
+    fn prepare_with(&self, free_disk: &dyn Fn() -> io::Result<u64>) -> (Cloud, Vec<Readiness>) {
+        let said = Mutex::new(Vec::new());
+        let incus = Incus { socket: &self.standin.socket, free_disk };
+        let say = |now: &Cloud| said.lock().push(now.readiness.clone());
+        let ended = prepare::prepare(&incus, started(), &say);
+        let mut said = said.into_inner();
+        said.dedup();
+        (ended, said)
+    }
+
+    /// The requests that changed something, from the `from`th on: method and target.
+    fn changes_from(&self, from: usize) -> Vec<String> {
+        let changed = self.standin.changes().into_iter().filter(|request| request.method != "GET");
+        changed.skip(from).map(|request| format!("{} {}", request.method, request.target)).collect()
+    }
+
+    fn client(&self, project: &str) -> Client {
+        Client::new(&self.standin.socket, project)
+    }
+}
+
+/// Cloud on a host whose service just started.
+fn started() -> Cloud {
+    Cloud { incus: None, pool: None, readiness: preparing(None) }
+}
+
+fn preparing(step: Option<Step>) -> Readiness {
+    Readiness::Preparing { step }
+}
+
+fn not_ready(reason: Unready) -> Readiness {
+    Readiness::NotReady { reason }
+}
+
+/// What making the network check's container, checking and removing it asks of Incus.
+fn checked() -> Vec<String> {
+    let instances = "/1.0/instances?project=koyo-environments";
+    let checker = "/1.0/instances/network-check";
+    vec![
+        format!("POST {instances}"),
+        format!("PUT {checker}/state?project=koyo-environments"),
+        format!("POST {checker}/exec?project=koyo-environments"),
+        format!("PUT {checker}/state?project=koyo-environments"),
+        format!("DELETE {checker}?project=koyo-environments"),
+    ]
+}
+
+#[test]
+fn koyo_s_objects_are_made_once_then_reused_and_the_person_s_are_left_alone() {
+    let server = Server::new("cloud-objects", SERVER);
+    server.model.add_pool("default", "btrfs", 260 * GIB, 0);
+    server.model.add_network("incusbr0", settings(&[("ipv4.nat", "true")]));
+    let theirs = Container {
+        status: "Running".to_owned(),
+        profiles: vec!["default".to_owned()],
+        config: Config::new(),
+        source: json!({ "type": "image", "alias": "debian/13" }),
+        snapshots: Vec::new(),
+    };
+    server.model.add_instance("default", "theirs", theirs.clone());
+
+    let (ended, said) = server.prepare();
+    let pool = Pool { size: FREE - 20 * GB, free: FREE - 20 * GB };
+    let incus = Some("6.0.4".to_owned());
+    let ready = Cloud { incus, pool: Some(pool), readiness: Readiness::Ready };
+    assert_eq!(ended, ready);
+    let storage = Step::Storage { size: FREE - 20 * GB, left: 20 * GB };
+    let steps = [None, Some(storage), Some(Step::Network), Some(Step::Base)].map(preparing);
+    assert_eq!(said, steps);
+    let base = format!("/1.0/instances/{}", base::name());
+    let mut made = vec![
+        "POST /1.0/storage-pools".to_owned(),
+        "POST /1.0/networks?project=default".to_owned(),
+        "POST /1.0/projects".to_owned(),
+        "POST /1.0/profiles?project=koyo".to_owned(),
+        "POST /1.0/projects".to_owned(),
+        "POST /1.0/profiles?project=koyo-environments".to_owned(),
+    ];
+    made.extend(checked());
+    made.extend([
+        "POST /1.0/instances?project=koyo-environments".to_owned(),
+        format!("PUT {base}/state?project=koyo-environments"),
+        format!("POST {base}/exec?project=koyo-environments"),
+        format!("PUT {base}/state?project=koyo-environments"),
+        format!("POST {base}/snapshots?project=koyo-environments"),
+    ]);
+    assert_eq!(server.changes_from(0), made);
+    let features = settings(&[
+        ("features.images", "true"),
+        ("features.networks", "false"),
+        ("features.profiles", "true"),
+    ]);
+    for project in [WORKTREES, ENVIRONMENTS] {
+        assert_eq!(server.model.project(project), Some(features.clone()));
+    }
+    let bridge = settings(&[
+        ("ipv4.address", "auto"),
+        ("ipv4.nat", "true"),
+        ("ipv6.address", "auto"),
+        ("ipv6.nat", "true"),
+    ]);
+    assert_eq!(server.model.network(objects::BRIDGE), Some(bridge));
+
+    let (again, said) = server.prepare();
+    assert_eq!(again, ready);
+    assert_eq!(said, [None, Some(Step::Network)].map(preparing));
+    assert_eq!(server.changes_from(made.len()), checked());
+    assert_eq!(server.model.instances("default"), [("theirs".to_owned(), theirs)].into());
+    let size = settings(&[("size", &(260 * GIB).to_string())]);
+    assert_eq!(server.model.pool("default"), Some(("btrfs".to_owned(), size)));
+    assert_eq!(server.model.profile("default", "default"), Some((Config::new(), Devices::new())));
+}
+
+#[test]
+fn the_profile_gives_containers_every_core_but_the_first_and_the_memory_but_3_gib() {
+    let server = Server::new("cloud-profile", SERVER);
+    assert_eq!(server.prepare().0.readiness, Readiness::Ready);
+    let config = settings(&[
+        ("limits.cpu", "1-7"),
+        ("limits.memory", &(21 * GIB).to_string()),
+        ("limits.memory.enforce", "hard"),
+    ]);
+    let devices = Devices::from([
+        ("root".to_owned(), settings(&[("type", "disk"), ("path", "/"), ("pool", "koyo")])),
+        ("eth0".to_owned(), settings(&[
+            ("type", "nic"),
+            ("name", "eth0"),
+            ("network", "koyobr0"),
+            ("security.port_isolation", "true"),
+        ])),
+    ]);
+    for project in [WORKTREES, ENVIRONMENTS] {
+        assert_eq!(server.model.profile(project, "koyo"), Some((config.clone(), devices.clone())));
+    }
+    let profile = |cores, memory| objects::profile(Resources { cores, memory });
+    let one_core = settings(&[
+        ("limits.memory", &GIB.to_string()),
+        ("limits.memory.enforce", "hard"),
+    ]);
+    assert_eq!(profile(1, 4 * GIB).unwrap().config, one_core);
+    assert_eq!(profile(2, 8 * GIB).unwrap().config["limits.cpu"], "1-1");
+    assert_eq!(profile(4, 3 * GIB), Err(Unready::NoMemory { total: 3 * GIB, keeps: 3 * GIB }));
+}
+
+#[test]
+fn the_profile_follows_the_machine_it_s_on_now() {
+    let server = Server::new("cloud-profile-machine", Resources { cores: 1, memory: 4 * GIB });
+    let stale = objects::profile(SERVER).unwrap();
+    for project in [WORKTREES, ENVIRONMENTS] {
+        let client = server.client(project);
+        client.ensure_project(&settings(&[("features.profiles", "true")])).unwrap();
+        client.put_profile("koyo", &stale.config, &stale.devices).unwrap();
+    }
+    assert_eq!(server.prepare().0.readiness, Readiness::Ready);
+    let now = settings(&[("limits.memory", &GIB.to_string()), ("limits.memory.enforce", "hard")]);
+    for project in [WORKTREES, ENVIRONMENTS] {
+        assert_eq!(server.model.profile(project, "koyo").unwrap().0, now);
+    }
+
+    let small = Server::new("cloud-profile-small", Resources { cores: 2, memory: 3 * GIB });
+    let (ended, _) = small.prepare();
+    assert_eq!(ended.readiness, not_ready(Unready::NoMemory { total: 3 * GIB, keeps: 3 * GIB }));
+    assert_eq!(small.changes_from(0), Vec::<String>::new());
+}
+
+#[test]
+fn the_pool_is_the_free_disk_less_20_gb_made_once() {
+    let server = Server::new("cloud-pool", SERVER);
+    server.prepare();
+    let size = (FREE - 20 * GB).to_string();
+    assert_eq!(server.model.pool("koyo"), Some(("btrfs".to_owned(), settings(&[("size", &size)]))));
+    let (again, said) = server.prepare_with(&|| Err(io::Error::other("not asked")));
+    assert_eq!(again.readiness, Readiness::Ready);
+    let stored = |readiness: &Readiness| {
+        matches!(readiness, Readiness::Preparing { step: Some(Step::Storage { .. }) })
+    };
+    assert!(!said.iter().any(stored));
+
+    let mut small = Server::new("cloud-pool-small", SERVER);
+    small.free = 15 * GB;
+    let (ended, said) = small.prepare();
+    assert_eq!(ended.readiness, not_ready(Unready::NoSpace { free: 15 * GB, keeps: 20 * GB }));
+    assert_eq!(said, [preparing(None)]);
+    assert_eq!(small.model.pool("koyo"), None);
+    assert_eq!(small.changes_from(0), Vec::<String>::new());
+}
+
+#[test]
+fn the_network_check_says_what_containers_lack_and_leaves_none_behind() {
+    let server = Server::new("cloud-network", SERVER);
+    server.model.add_instance(ENVIRONMENTS, CHECKER, Container {
+        status: "Running".to_owned(),
+        profiles: vec!["koyo".to_owned()],
+        config: Config::new(),
+        source: json!(null),
+        snapshots: Vec::new(),
+    });
+    for (status, failed) in [(3, Check::Address), (4, Check::Name), (5, Check::Https)] {
+        server.network.store(status, Ordering::Relaxed);
+        let (ended, said) = server.prepare();
+        let cut_off = Unready::NoNetwork { bridge: "koyobr0".to_owned(), failed };
+        assert_eq!(ended.readiness, not_ready(cut_off));
+        assert_eq!(said.last(), Some(&preparing(Some(Step::Network))));
+        assert_eq!(server.model.instances(ENVIRONMENTS), BTreeMap::new());
+    }
+    server.network.store(7, Ordering::Relaxed);
+    let detail = "The network check exited with 7: E: it broke".to_owned();
+    assert_eq!(server.prepare().0.readiness, not_ready(Unready::Failed { detail }));
+
+    let changes = server.standin.changes();
+    let exec = changes.iter().find(|request| request.path().ends_with("/exec")).unwrap();
+    let asked = exec.json();
+    assert_eq!((&asked["command"][0], &asked["command"][1]), (&json!("sh"), &json!("-c")));
+    assert!(asked["command"][2].as_str().unwrap().contains("https://deb.debian.org/"));
+    assert_eq!((&asked["user"], &asked["group"]), (&json!(0), &json!(0)));
+
+    server.network.store(0, Ordering::Relaxed);
+    assert_eq!(server.prepare().0.readiness, Readiness::Ready);
+    assert_eq!(server.model.instances(ENVIRONMENTS).keys().collect::<Vec<_>>(), [&base::name()]);
+}
+
+#[test]
+fn the_base_is_built_from_debian_once_and_found_again() {
+    let server = Server::new("cloud-base", SERVER);
+    server.recipe.store(100, Ordering::Relaxed);
+    let detail = "The base image's recipe exited with 100: E: it broke".to_owned();
+    let (failed, said) = server.prepare();
+    assert_eq!(failed.readiness, not_ready(Unready::Failed { detail }));
+    assert_eq!(said.last(), Some(&preparing(Some(Step::Base))));
+    assert_eq!(server.model.instances(ENVIRONMENTS), BTreeMap::new());
+
+    server.recipe.store(0, Ordering::Relaxed);
+    assert_eq!(server.prepare().0.readiness, Readiness::Ready);
+    let name = base::name();
+    assert!(name.starts_with("base-") && name.len() == 17, "{name}");
+    let built = &server.model.instances(ENVIRONMENTS)[&name];
+    assert_eq!(built.status, "Stopped");
+    assert_eq!(built.snapshots, ["ready"]);
+    assert_eq!(built.profiles, ["koyo"]);
+    let debian = json!({
+        "type": "image",
+        "server": "https://images.linuxcontainers.org",
+        "protocol": "simplestreams",
+        "alias": "debian/13",
+    });
+    assert_eq!(built.source, debian);
+
+    let exec = format!("/1.0/instances/{name}/exec");
+    let execs = || server.standin.changes().iter().filter(|request| request.path() == exec).count();
+    let before = execs();
+    let (again, said) = server.prepare();
+    assert_eq!(again.readiness, Readiness::Ready);
+    assert_eq!(said, [None, Some(Step::Network)].map(preparing));
+    assert_eq!(execs(), before);
+}
+
+#[test]
+fn a_base_an_earlier_build_left_without_its_snapshot_is_built_again() {
+    let server = Server::new("cloud-base-left", SERVER);
+    server.model.add_instance(ENVIRONMENTS, &base::name(), Container {
+        status: "Running".to_owned(),
+        profiles: vec!["koyo".to_owned()],
+        config: Config::new(),
+        source: json!(null),
+        snapshots: Vec::new(),
+    });
+    let (ended, said) = server.prepare();
+    assert_eq!(ended.readiness, Readiness::Ready);
+    assert_eq!(said.last(), Some(&preparing(Some(Step::Base))));
+    assert_eq!(server.model.instances(ENVIRONMENTS)[&base::name()].snapshots, ["ready"]);
+}
+
+#[test]
+fn incus_out_of_reach_says_why() {
+    let folder = Path::new(env!("KOYO_TARGET_DIR")).join("ti").join("unreached");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let prepare = |socket: &Path| {
+        let incus = Incus { socket, free_disk: &|| Ok(FREE) };
+        prepare::prepare(&incus, started(), &|_| {})
+    };
+    let missing = prepare(&folder.join("missing.sock"));
+    assert_eq!((missing.incus, missing.readiness), (None, not_ready(Unready::NoIncus)));
+
+    let stopped = folder.join("stopped.sock");
+    drop(UnixListener::bind(&stopped).unwrap());
+    assert_eq!(prepare(&stopped).readiness, not_ready(Unready::NoIncus));
+
+    let refused = folder.join("refused.sock");
+    let _listening = UnixListener::bind(&refused).unwrap();
+    std::fs::set_permissions(&refused, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(prepare(&refused).readiness, not_ready(Unready::NotAllowed));
+}

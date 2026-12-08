@@ -148,6 +148,7 @@ impl Shell {
                             });
                             break;
                         }
+                        Some(Notice::Cloud(_)) => Ok(()),
                         None => return,
                     };
                     if taken.is_err() {

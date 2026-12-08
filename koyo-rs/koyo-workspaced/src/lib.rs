@@ -8,20 +8,25 @@
 //! is `koyo_workspace_control`'s; git is `koyo_git`'s; what runs in a worktree is the host's
 //! terminal daemon's, which it only connects to.
 //!
+//! On a Linux host it prepares the host for Cloud, worktrees each in an Incus container, as it
+//! starts and when a client asks again, and says how far it got (`cloud`, `docs/cloud.md` 3.1).
+//!
 //! It also moves a worktree between hosts (`docs/hosts.md` 4, `moves`), with its chats, reaching
 //! the other host's service and agent host through the host's gateway and its own host's agent
 //! host directly (`agents`); makes a worktree whose base another host reads; and has a removed
 //! worktree's parked copies on other hosts removed.
 //!
 //! Run as `koyo-workspaced --terminals <socket> --agents <socket> --gateway <folder>
-//! [--dir <folder>] [--foreground]`. The sockets are where the host's terminal daemon listens
-//! when it runs and where its agent host listens; the gateway's folder is where the host's
-//! gateway listens; the folder defaults to the app's data folder (`KOYO_DATA_DIR`) plus
+//! [--incus <socket>] [--dir <folder>] [--foreground]`. The sockets are where the host's
+//! terminal daemon listens when it runs and where its agent host listens; the gateway's folder
+//! is where the host's gateway listens; Incus's socket is its own unless another is given; the
+//! folder defaults to the app's data folder (`KOYO_DATA_DIR`) plus
 //! `workspace`; `--foreground` logs to stderr, not the file. `koyo-workspaced pipe <socket>
 //! <fetch>` is the pipe a fetch of commits from another host goes through, which the service runs
 //! itself. Threads and blocking sockets throughout, as the other daemons.
 
 mod agents;
+mod cloud;
 mod config;
 mod connection;
 mod follow;

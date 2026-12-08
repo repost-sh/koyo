@@ -1,7 +1,10 @@
 //! What stops a move, in the sentences the person reads (`docs/hosts.md` 4.6): each [`Reason`]
 //! worded with the worktree's branch and the names of the hosts it moves between; and why a
 //! worktree that's moving can't be removed (6.5). The wire carries the reason alone; each client
-//! words it here, naming each host as it calls it: the window this Mac as "this Mac".
+//! words it here, naming each host as it calls it: the window this Mac as "this Mac". A host's
+//! readiness for Cloud is worded here too (`cloud`, `docs/cloud.md` 6.6).
+
+mod cloud;
 
 use koyo_gateway_wire::DeviceId;
 

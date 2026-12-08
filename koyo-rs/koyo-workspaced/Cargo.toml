@@ -29,6 +29,9 @@ koyo-frame = { path = "../koyo-frame" }
 # The host's gateway, through which a move reaches the host it goes to.
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-git = { path = "../koyo-git" }
+# Incus, through its REST API on its socket, which a Linux host is prepared for Cloud with
+# (docs/cloud.md 3.1).
+koyo-incus = { path = "../koyo-incus" }
 # What runs in a worktree, listed and stopped before it's removed, through the host's terminal
 # daemon, which the service only connects to.
 koyo-term-control = { path = "../koyo-term-control" }
@@ -38,10 +41,20 @@ log = "0.4"
 # gpui-component.
 notify = "8.2"
 parking_lot = "0.12"
+# The space free on the disk Incus keeps its files on, which Koyo's storage pool is sized from:
+# the version already in the lockfile.
+rustix = { version = "1", features = ["fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The base's name, after its recipe's digest, so a changed recipe makes a new base: the
+# version already in the lockfile.
+sha2 = "0.10"
 # The keys and ids the host mints, which sort as they were made, as the agent host's ids.
 uuid = { version = "1", features = ["v7"] }
+
+[dev-dependencies]
+# The stand-in Incus the preparation for Cloud is tested against.
+koyo-incus = { path = "../koyo-incus", features = ["testing"] }
 
 [features]
 # The service served in a client's own process (`in_process`), for the app's tests and its

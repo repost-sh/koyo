@@ -1,12 +1,13 @@
-//! Following the host's projects (`projects.follow`) and projects' worktrees
-//! (`worktrees.follow`). The projects change only as a client adds or removes one, and each
-//! change is sent to every connection that follows them as the store takes it. A project's
-//! worktrees have one watch, shared by every connection that follows it, on the folders whose
-//! changes can change its list (`Repo::metadata_dirs`). A burst of changes there is let settle,
-//! the worktrees listed again, and the list sent to every follower when it differs from the one
-//! sent last; when the repository's `config` was among them, the project's key is read again
-//! first (`Service::rekey`). A watch ends when its last follower's connection does, or the
-//! project is removed.
+//! Following the host's projects (`projects.follow`), projects' worktrees (`worktrees.follow`)
+//! and Cloud on the host (`cloud.follow`). The projects change only as a client adds or removes
+//! one, and each change is sent to every connection that follows them as the store takes it. A
+//! project's worktrees have one watch, shared by every connection that follows it, on the
+//! folders whose changes can change its list (`Repo::metadata_dirs`). A burst of changes there
+//! is let settle, the worktrees listed again, and the list sent to every follower when it
+//! differs from the one sent last; when the repository's `config` was among them, the project's
+//! key is read again first (`Service::rekey`). A watch ends when its last follower's connection
+//! does, or the project is removed. Cloud on the host changes as its preparation goes, and each
+//! change is sent to every connection that follows it as the service keeps it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use koyo_git::Repo;
-use koyo_workspace_control::{Code, Failure, Followed, Listing, Projects, ServerFrame};
+use koyo_workspace_control::{Cloud, Code, Failure, Followed, Listing, Projects, ServerFrame};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use parking_lot::Mutex;
 
@@ -40,11 +41,13 @@ pub struct Subscriber {
 
 type Watches = Arc<Mutex<HashMap<PathBuf, Watch>>>;
 
-/// What's followed: the host's projects, and projects' worktrees.
+/// What's followed: the host's projects, projects' worktrees, and Cloud on the host.
 #[derive(Default)]
 pub struct Follows {
     /// The connections that follow the host's projects.
     projects: Mutex<Vec<Subscriber>>,
+    /// The connections that follow Cloud on the host.
+    cloud: Mutex<Vec<Subscriber>>,
     watches: Watches,
     next: AtomicU64,
 }
@@ -86,6 +89,23 @@ impl Follows {
     pub fn tell_projects(&self, store: &Store) {
         let frame = ServerFrame::Projects(wire::projects(store.projects()));
         (self.projects.lock()).retain(|follower| follower.writer.send(&frame).is_ok());
+    }
+
+    /// Follows Cloud on the host for `subscriber`, and says it `now`. The caller holds the lock
+    /// Cloud on the host is kept under, which every change to it is made and sent under, so no
+    /// change between the two goes unsent.
+    pub fn follow_cloud(&self, now: &Cloud, subscriber: Subscriber) -> Cloud {
+        let mut followers = self.cloud.lock();
+        followers.retain(|known| known.connection != subscriber.connection);
+        followers.push(subscriber);
+        now.clone()
+    }
+
+    /// Sends Cloud on the host `now`, just changed, to every connection that follows it, and
+    /// lets go of those whose connection is gone. The caller holds the lock it's kept under.
+    pub fn tell_cloud(&self, now: &Cloud) {
+        let frame = ServerFrame::Cloud(now.clone());
+        (self.cloud.lock()).retain(|follower| follower.writer.send(&frame).is_ok());
     }
 
     /// Follows `project` for `subscriber`, and lists its worktrees: after the watch is armed,
@@ -162,6 +182,7 @@ impl Follows {
     /// Ends what the connection `connection` followed.
     pub fn forget(&self, connection: u64) {
         (self.projects.lock()).retain(|known| known.connection != connection);
+        (self.cloud.lock()).retain(|known| known.connection != connection);
         let mut watches = self.watches.lock();
         for watch in watches.values_mut() {
             watch

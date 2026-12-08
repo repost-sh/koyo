@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use koyo_daemon::service::{self, System};
-use koyo_workspace_control::{Facts, WorkspaceDir};
+use koyo_workspace_control::{Cloud, Facts, WorkspaceDir};
 
 /// The host's home, shell and data folder, and whether its daemons wait for a login after a
 /// restart.
@@ -53,9 +53,9 @@ impl Host {
         self.home.join("koyo").join("workspaces")
     }
 
-    /// The facts, with new worktrees going in `worktrees_dir`, or the default with none, and
-    /// git as the host has it now.
-    pub fn facts(&self, worktrees_dir: Option<&Path>) -> Facts {
+    /// The facts, with new worktrees going in `worktrees_dir`, or the default with none, git
+    /// as the host has it now, and Cloud on it as `cloud` says.
+    pub fn facts(&self, worktrees_dir: Option<&Path>, cloud: Cloud) -> Facts {
         Facts {
             home: self.home.clone(),
             shell: self.shell.clone(),
@@ -65,6 +65,8 @@ impl Host {
             worktrees_dir_chosen: worktrees_dir.is_some(),
             waits_for_login: self.waits_for_login,
             git: koyo_git::version(),
+            system: Host::system().to_owned(),
+            cloud,
         }
     }
 }

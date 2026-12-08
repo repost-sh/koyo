@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use koyo_incus::{
     Address, Auth, Cause, Client, Devices, IncusError, Instance, Interface, Network, NewInstance,
-    Server, Snapshot, Source, Space, State, StateChange,
+    Resources, Server, Snapshot, Source, Space, State, StateChange,
 };
 use serde_json::json;
 
-use super::standin::{Reply, Standin};
+use koyo_incus::testing::{Reply, Standin};
 use super::{change, changes, config};
 
 fn succeeded() -> Reply {
@@ -24,7 +24,7 @@ fn the_server_says_its_versions_and_trust_in_chunks() {
             "api_extensions": ["instances", "projects"],
             "environment": { "server_version": "6.0.4", "kernel": "Linux" },
         }))
-    });
+    }).unwrap();
     let server = standin.client().server().unwrap();
     let expected = Server {
         api_version: "1.0".to_owned(),
@@ -36,12 +36,27 @@ fn the_server_says_its_versions_and_trust_in_chunks() {
 }
 
 #[test]
+fn the_server_says_its_machine_s_cores_and_memory() {
+    let standin = Standin::start("resources", |_| {
+        Reply::Sync(json!({
+            "cpu": { "architecture": "x86_64", "sockets": [{ "name": "AMD EPYC Processor (with IBPB)", "cores": [] }], "total": 8 },
+            "memory": { "hugepages_total": 0, "used": 1153773568, "total": 25769803776_u64 },
+            "storage": { "disks": [], "total": 1 },
+        }))
+    })
+    .unwrap();
+    let resources = standin.client().resources().unwrap();
+    assert_eq!(resources, Resources { cores: 8, memory: 25769803776 });
+    assert_eq!(changes(&standin), [change("GET", "/1.0/resources", json!(null))]);
+}
+
+#[test]
 fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
     let features = config(&[("features.images", "true"), ("features.networks", "false")]);
     let missing = Standin::start("project-missing", |request| match request.method.as_str() {
         "GET" => Reply::Error(404, "Project not found"),
         _ => Reply::Sync(json!({})),
-    });
+    }).unwrap();
     missing.client().ensure_project(&features).unwrap();
     let made = json!({ "name": "koyo", "config": features });
     assert_eq!(
@@ -52,7 +67,7 @@ fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
     let differs = Standin::start("project-differs", |request| match request.method.as_str() {
         "GET" => Reply::Tagged(json!({ "name": "koyo", "config": { "features.images": "false" } }), "p1"),
         _ => Reply::Sync(json!({})),
-    });
+    }).unwrap();
     differs.client().ensure_project(&features).unwrap();
     let patch = &differs.changes()[1];
     assert_eq!((patch.method.as_str(), patch.target.as_str()), ("PATCH", "/1.0/projects/koyo"));
@@ -61,7 +76,7 @@ fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
 
     let same = Standin::start("project-same", |_| {
         Reply::Tagged(json!({ "name": "koyo", "config": { "features.images": "true", "features.networks": "false", "features.profiles": "true" } }), "p1")
-    });
+    }).unwrap();
     same.client().ensure_project(&features).unwrap();
     assert_eq!(changes(&same), [change("GET", "/1.0/projects/koyo", json!(null))]);
 }
@@ -71,7 +86,7 @@ fn a_pool_is_made_with_its_size_and_says_its_space() {
     let standin = Standin::start("pool", |request| match request.method.as_str() {
         "POST" => Reply::Sync(json!(null)),
         _ => Reply::Sync(json!({ "space": { "used": 450797568, "total": 279172874240_u64 }, "inodes": { "used": 0, "total": 0 } })),
-    });
+    }).unwrap();
     let client = standin.client();
     let size = 260 * 1024 * 1024 * 1024;
     client
@@ -100,7 +115,7 @@ fn a_bridge_is_made_in_the_project_and_read_back() {
             "name": "koyobr0", "type": "bridge", "managed": true, "status": "Created",
             "config": { "ipv4.nat": "true" }, "used_by": [], "locations": ["none"], "project": "default",
         }), "n1"),
-    });
+    }).unwrap();
     let client = standin.client();
     let bridge = config(&[("ipv4.address", "auto"), ("ipv4.nat", "true")]);
     client.create_bridge("koyobr0", &bridge).unwrap();
@@ -131,7 +146,7 @@ fn a_profile_is_made_or_replaced() {
     let missing = Standin::start("profile-missing", |request| match request.method.as_str() {
         "GET" => Reply::Error(404, "Profile not found"),
         _ => Reply::Sync(json!(null)),
-    });
+    }).unwrap();
     missing.client().put_profile("koyo", &profile_config, &devices).unwrap();
     let made = json!({ "name": "koyo", "config": profile_config, "devices": devices });
     assert_eq!(
@@ -145,17 +160,22 @@ fn a_profile_is_made_or_replaced() {
     let found = Standin::start("profile-found", |request| match request.method.as_str() {
         "GET" => Reply::Tagged(json!({ "name": "koyo", "config": {}, "devices": {} }), "f1"),
         _ => Reply::Sync(json!(null)),
-    });
+    }).unwrap();
     found.client().put_profile("koyo", &profile_config, &devices).unwrap();
     let put = &found.changes()[1];
     assert_eq!((put.method.as_str(), put.target.as_str()), ("PUT", "/1.0/profiles/koyo?project=koyo"));
     assert_eq!(put.header("If-Match"), Some("\"f1\""));
     assert_eq!(put.json(), json!({ "config": profile_config, "devices": devices }));
+
+    let kept = json!({ "name": "koyo", "config": profile_config, "devices": devices });
+    let same = Standin::start("profile-same", move |_| Reply::Tagged(kept.clone(), "s1")).unwrap();
+    same.client().put_profile("koyo", &profile_config, &devices).unwrap();
+    assert_eq!(changes(&same), [change("GET", "/1.0/profiles/koyo?project=koyo", json!(null))]);
 }
 
 #[test]
 fn an_instance_is_made_from_an_image_or_a_snapshot_and_its_operation_waited_for() {
-    let standin = Standin::start("create", |_| succeeded());
+    let standin = Standin::start("create", |_| succeeded()).unwrap();
     let client = standin.client();
     let instance_config = config(&[("user.koyo.worktree", "w1")]);
     let image = Source::Image {
@@ -191,7 +211,7 @@ fn an_instance_is_made_from_an_image_or_a_snapshot_and_its_operation_waited_for(
 fn a_failed_operation_says_incus_s_message() {
     let standin = Standin::start("create-failed", |_| {
         Reply::Operation(json!({ "status": "Failure", "status_code": 400, "err": "Instance \"web\" already exists", "metadata": null }))
-    });
+    }).unwrap();
     let new = NewInstance {
         name: "web",
         source: Source::Snapshot { instance: "env", snapshot: "ready" },
@@ -220,7 +240,7 @@ fn instances_are_listed_with_their_state_and_configuration() {
             },
             { "name": "old", "status": "Stopped", "profiles": ["koyo"], "config": {}, "state": { "status": "Stopped", "network": null } },
         ]))
-    });
+    }).unwrap();
     let instances = standin.client().instances().unwrap();
     let eth0 = Interface {
         addresses: vec![Address { family: "inet".to_owned(), address: "10.0.0.5".to_owned() }],
@@ -250,7 +270,7 @@ fn an_instance_s_configuration_changes_only_as_it_was_read() {
     let standin = Standin::start("configure", |request| match request.method.as_str() {
         "GET" => Reply::Tagged(json!({ "name": "web", "status": "Running", "config": {}, "profiles": [] }), "e1"),
         _ => Reply::Error(412, "Precondition Failed"),
-    });
+    }).unwrap();
     let client = standin.client();
     let (instance, etag) = client.instance("web").unwrap();
     assert_eq!(instance.name, "web");
@@ -266,7 +286,7 @@ fn an_instance_s_configuration_changes_only_as_it_was_read() {
 
 #[test]
 fn an_instance_starts_stops_and_is_deleted() {
-    let standin = Standin::start("state", |_| succeeded());
+    let standin = Standin::start("state", |_| succeeded()).unwrap();
     let client = standin.client();
     client.change_state("web", StateChange::Start).unwrap();
     client.change_state("web", StateChange::Stop { timeout: Duration::from_secs(30) }).unwrap();
@@ -289,7 +309,7 @@ fn snapshots_are_taken_listed_and_deleted() {
     let standin = Standin::start("snapshots", |request| match request.method.as_str() {
         "GET" => Reply::Sync(json!([{ "name": "ready", "created_at": "2026-12-08T18:00:00Z", "stateful": false, "size": -1 }])),
         _ => succeeded(),
-    });
+    }).unwrap();
     let client = standin.client();
     client.create_snapshot("env-web", "ready").unwrap();
     let snapshots = client.snapshots("env-web").unwrap();
@@ -308,7 +328,7 @@ fn snapshots_are_taken_listed_and_deleted() {
 
 #[test]
 fn a_refusal_names_the_request_and_says_incus_s_message() {
-    let standin = Standin::start("refusal", |_| Reply::Error(404, "Instance not found"));
+    let standin = Standin::start("refusal", |_| Reply::Error(404, "Instance not found")).unwrap();
     let error = standin.client().instance("gone").unwrap_err();
     assert!(error.is_not_found());
     assert_eq!(error.to_string(), "read instance gone: Instance not found");
@@ -316,5 +336,8 @@ fn a_refusal_names_the_request_and_says_incus_s_message() {
     let nowhere = Client::new(standin.socket.with_file_name("nobody.sock"), "koyo");
     let error = nowhere.server().unwrap_err();
     assert_eq!(error.operation, "read the server");
-    assert!(matches!(error.cause, Cause::Connection(_)), "{error:?}");
+    assert!(
+        matches!(error.cause, Cause::Connection { kind: std::io::ErrorKind::NotFound, .. }),
+        "{error:?}"
+    );
 }

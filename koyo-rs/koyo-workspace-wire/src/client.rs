@@ -27,6 +27,7 @@ use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::cloud::Cloud;
 use crate::model::{
     Added, Bases, Created, Facts, Followed, Inspected, Listing, Loss, Prefix, Project, Projects,
     Removed, Start, Worktree, WorktreeId,
@@ -53,6 +54,8 @@ pub enum Notice {
     Projects(Vec<Project>),
     /// A followed project's worktrees changed.
     Worktrees(Followed),
+    /// Cloud on the host, which is followed, changed: it is this now.
+    Cloud(Cloud),
     /// The connection ended: nothing is followed any more until followed again.
     Disconnected,
 }
@@ -267,6 +270,17 @@ impl Client {
         self.call(Request::HostFacts)
     }
 
+    /// Cloud on the host now, and [`Notice::Cloud`] each time it changes, for as long as this
+    /// connection lasts.
+    pub fn follow_cloud(&self) -> Result<Cloud, ClientError> {
+        self.call(Request::FollowCloud)
+    }
+
+    /// Prepares the host for Cloud again from its start: **Try Again**.
+    pub fn prepare_cloud(&self) -> Result<(), ClientError> {
+        self.call_for_effect(Request::PrepareCloud)
+    }
+
     /// Puts new worktrees in `dir`, or in the host's default with none.
     pub fn set_worktrees_dir(&self, dir: Option<&Path>) -> Result<(), ClientError> {
         self.call_for_effect(Request::SetWorktreesDir {
@@ -413,6 +427,7 @@ impl Connection {
                 Ok(Some(ServerFrame::Worktrees(followed))) => {
                     tell(subscribers, &Notice::Worktrees(followed));
                 }
+                Ok(Some(ServerFrame::Cloud(cloud))) => tell(subscribers, &Notice::Cloud(cloud)),
                 Ok(Some(ServerFrame::Error { id: None, error })) => break error.message,
                 Ok(Some(ServerFrame::Welcome(_) | ServerFrame::Behind { .. })) => {
                     break "a second answer to the hello".to_owned();

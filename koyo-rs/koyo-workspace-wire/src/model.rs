@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use koyo_term_wire::Status;
 use serde::{Deserialize, Serialize};
 
+use crate::cloud::Cloud;
 use crate::moves::Moving;
 
 /// One of the host's projects: a repository, by its main checkout.
@@ -258,4 +259,9 @@ pub struct Facts {
     /// no work: no worktree is made there and none arrives (`docs/hosts.md` H13, 4.6). Read as
     /// it's asked, so a git that Add Host, run again, installed is in the next answer.
     pub git: Option<String>,
+    /// The host's system: `macOS` or `Linux`, the two Koyo runs on.
+    pub system: String,
+    /// Cloud on the host (`docs/cloud.md` 3.1): Incus's version, Koyo's storage pool, and
+    /// whether the host is ready for Cloud, as it is when it's asked.
+    pub cloud: Cloud,
 }

@@ -1,11 +1,12 @@
 //! The stand-in's execs, as Incus runs them: an operation whose websockets the client joins, a
-//! ping on each as it joins, and a program that runs once all are joined.
+//! ping on each as it joins, and a [`Program`] that runs once all are joined.
 //!
-//! The program is `echo <status>`: what it reads it writes back, to its standard output or its
-//! terminal; it says "to stderr" on its standard error; it exits with `<status>` once its
-//! standard input ends, or on a ^D in its terminal. A signal on the control socket ends it with
-//! 128 and the signal; the control socket closing first kills it (137). `missing` exits 127 and
-//! `unstartable` never starts, as Incus reports them.
+//! [`Program::Echo`] writes back what it reads, to its standard output or its terminal; it says
+//! "to stderr" on its standard error; it exits with its status once its standard input ends,
+//! or on a ^D in its terminal. [`Program::Exits`] writes its output and exits at once. A signal
+//! on the control socket ends either with 128 and the signal; the control socket closing first
+//! kills it (137). [`Program::Missing`] exits 127 and [`Program::Unstartable`] never starts, as
+//! Incus reports them.
 //!
 //! Each connection is read by one thread, and written by any through a writer of its own, which
 //! sends whole frames.
@@ -20,22 +21,95 @@ use std::thread;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tungstenite::handshake::derive_accept_key;
+use tungstenite::protocol::Role;
 use tungstenite::protocol::frame::Frame;
 use tungstenite::protocol::frame::coding::{Data, OpCode};
-use tungstenite::protocol::Role;
 use tungstenite::{Message, WebSocket};
 
-use super::standin::{Request, Shared};
+use super::{Request, Shared};
+
+/// What an exec runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Program {
+    /// Echoes its input, and exits with `status` once it ends.
+    Echo { status: i32 },
+    /// Writes `stdout` and `stderr` and exits with `status`, its input unread.
+    Exits {
+        status: i32,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+    },
+    /// A program that isn't there: it exits 127.
+    Missing,
+    /// A program Incus can't start, in a folder that isn't there.
+    Unstartable,
+}
+
+impl Program {
+    /// The program `argv` names, as this crate's own tests name them: `missing`,
+    /// `unstartable`, or any other that echoes and exits with the status its first argument
+    /// gives, 0 without one.
+    pub fn named(argv: &[String]) -> Program {
+        match argv.first().map(String::as_str) {
+            Some("missing") => Program::Missing,
+            Some("unstartable") => Program::Unstartable,
+            _ => Program::Echo {
+                status: argv.get(1).and_then(|status| status.parse().ok()).unwrap_or(0),
+            },
+        }
+    }
+
+    /// Exits with `status` at once, saying nothing.
+    pub fn exits(status: i32) -> Program {
+        Program::Exits {
+            status,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        }
+    }
+}
+
+/// An exec a route is asked for: the instance and project it runs in, and what its request
+/// says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exec {
+    pub project: String,
+    pub instance: String,
+    pub argv: Vec<String>,
+    pub user: u32,
+    pub cwd: String,
+}
+
+impl Exec {
+    /// The exec `request` asks for, if it asks for one.
+    pub fn of(request: &Request) -> Option<Exec> {
+        if request.method != "POST" {
+            return None;
+        }
+        let instance = request
+            .path()
+            .strip_prefix("/1.0/instances/")?
+            .strip_suffix("/exec")?;
+        let body = request.json();
+        Some(Exec {
+            project: request.project(),
+            instance: instance.to_owned(),
+            argv: serde_json::from_value(body["command"].clone()).ok()?,
+            user: body["user"].as_u64().and_then(|user| u32::try_from(user).ok())?,
+            cwd: body["cwd"].as_str().unwrap_or_default().to_owned(),
+        })
+    }
+}
 
 #[derive(Default)]
-pub struct Execs {
+pub(super) struct Execs {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
 
 struct Session {
     id: String,
     interactive: bool,
-    argv: Vec<String>,
+    program: Program,
     /// Each websocket's secret, by its fd: "0", "1", "2", "control".
     secrets: BTreeMap<String, String>,
     conns: Mutex<HashMap<String, Arc<Conn>>>,
@@ -58,8 +132,9 @@ struct Conn {
 impl Conn {
     fn send(&self, frame: Frame) {
         let mut bytes = Vec::new();
-        frame.format(&mut bytes).unwrap();
-        let _ = self.writer.lock().write_all(&bytes);
+        if frame.format(&mut bytes).is_ok() {
+            let _ = self.writer.lock().write_all(&bytes);
+        }
     }
 
     fn binary(&self, data: &[u8]) {
@@ -75,16 +150,17 @@ impl Conn {
         let _ = self.writer.lock().shutdown(Shutdown::Both);
     }
 
-    fn reader(&self) -> WebSocket<UnixStream> {
-        self.reader.lock().take().unwrap()
+    fn reader(&self) -> Option<WebSocket<UnixStream>> {
+        self.reader.lock().take()
     }
 }
 
 impl Execs {
-    /// Starts an exec as `request` asks: its operation, running, with a secret for each websocket.
-    pub fn start(&self, shared: &Shared, request: &Request) -> Value {
+    /// Starts an exec as `request` asks, to run `program`: its operation, running, with a
+    /// secret for each websocket.
+    pub fn start(&self, shared: &Shared, request: &Request, program: Program) -> Value {
         let body = request.json();
-        let interactive = body["interactive"].as_bool().unwrap();
+        let interactive = body["interactive"].as_bool().unwrap_or(false);
         let fds: &[&str] = if interactive {
             &["0", "control"]
         } else {
@@ -95,12 +171,11 @@ impl Execs {
             .map(|fd| ((*fd).to_owned(), format!("secret-{fd}")))
             .collect();
         let started = shared.operation(&json!({ "fds": secrets, "interactive": interactive }));
-        let id = started["id"].as_str().unwrap().to_owned();
-        let argv = serde_json::from_value(body["command"].clone()).unwrap();
+        let id = started["id"].as_str().unwrap_or_default().to_owned();
         let session = Session {
             id: id.clone(),
             interactive,
-            argv,
+            program,
             secrets,
             conns: Mutex::new(HashMap::new()),
             progress: Mutex::new(Progress::default()),
@@ -111,21 +186,27 @@ impl Execs {
 
     /// Takes the websocket `request` asks for, and runs the program once all are joined.
     pub fn join(&self, shared: &Arc<Shared>, id: &str, request: &Request, mut stream: UnixStream) {
-        let session = self.sessions.lock()[id].clone();
-        let secret = request.target.split("secret=").nth(1).unwrap().split('&').next().unwrap();
-        let fd = session
-            .secrets
-            .iter()
-            .find(|(_, known)| *known == secret)
+        let Some(session) = self.sessions.lock().get(id).cloned() else {
+            return;
+        };
+        let secret = request.query("secret").unwrap_or_default();
+        let Some(fd) = (session.secrets.iter())
+            .find(|(_, known)| **known == secret)
             .map(|(fd, _)| fd.clone())
-            .unwrap();
-        let key = request.header("Sec-WebSocket-Key").unwrap();
+        else {
+            return;
+        };
+        let Some(key) = request.header("Sec-WebSocket-Key") else {
+            return;
+        };
         let accepted = derive_accept_key(key.as_bytes());
         let head = format!(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accepted}\r\n\r\n"
         );
-        stream.write_all(head.as_bytes()).unwrap();
-        let reading = stream.try_clone().unwrap();
+        let Ok(reading) = stream.write_all(head.as_bytes()).and_then(|()| stream.try_clone())
+        else {
+            return;
+        };
         let conn = Arc::new(Conn {
             writer: Mutex::new(stream),
             reader: Mutex::new(Some(WebSocket::from_raw_socket(reading, Role::Server, None))),
@@ -143,48 +224,84 @@ impl Execs {
 }
 
 fn run(shared: &Arc<Shared>, session: &Arc<Session>) {
-    match session.argv[0].as_str() {
-        "missing" => return finish(shared, session, 127),
-        "unstartable" => return finish(shared, session, -1),
-        _ => {}
+    match &session.program {
+        Program::Missing => finish(shared, session, 127),
+        Program::Unstartable => finish(shared, session, -1),
+        Program::Exits {
+            status,
+            stdout,
+            stderr,
+        } => {
+            take_control(shared, session);
+            if let Some(conn) = session.conn(if session.interactive { "0" } else { "1" }) {
+                conn.binary(stdout);
+            }
+            if let Some(conn) = session.conn("2") {
+                conn.binary(stderr);
+            }
+            finish(shared, session, *status);
+        }
+        Program::Echo { .. } => {
+            take_control(shared, session);
+            if !session.interactive
+                && let Some(conn) = session.conn("2")
+            {
+                conn.binary(b"to stderr\n");
+            }
+            let (shared, session) = (shared.clone(), session.clone());
+            let _ = thread::Builder::new()
+                .name("incus-standin-input".to_owned())
+                .spawn(move || input(&shared, &session));
+        }
     }
-    let (shared_control, session_control) = (shared.clone(), session.clone());
-    thread::spawn(move || control(&shared_control, &session_control));
-    if !session.interactive {
-        session.conn("2").binary(b"to stderr\n");
-    }
+}
+
+/// Reads the session's control channel, on a thread of its own.
+fn take_control(shared: &Arc<Shared>, session: &Arc<Session>) {
     let (shared, session) = (shared.clone(), session.clone());
-    thread::spawn(move || input(&shared, &session));
+    let _ = thread::Builder::new()
+        .name("incus-standin-control".to_owned())
+        .spawn(move || control(&shared, &session));
 }
 
 impl Session {
-    fn conn(&self, fd: &str) -> Arc<Conn> {
-        self.conns.lock()[fd].clone()
+    fn conn(&self, fd: &str) -> Option<Arc<Conn>> {
+        self.conns.lock().get(fd).cloned()
     }
 
     fn status(&self) -> i32 {
-        self.argv.get(1).map_or(0, |status| status.parse().unwrap())
+        match self.program {
+            Program::Echo { status } | Program::Exits { status, .. } => status,
+            Program::Missing => 127,
+            Program::Unstartable => -1,
+        }
     }
 }
 
 /// The control socket: its pongs, signals and window sizes, to its end.
 fn control(shared: &Arc<Shared>, session: &Arc<Session>) {
-    let mut socket = session.conn("control").reader();
+    let Some(mut socket) = session.conn("control").and_then(|conn| conn.reader()) else {
+        return;
+    };
     loop {
         match socket.read() {
             Ok(Message::Pong(_)) => shared.event("pong control"),
             Ok(Message::Text(text)) => {
                 shared.event(format!("control {}", text.as_str()));
-                let message: Value = serde_json::from_str(text.as_str()).unwrap();
-                match message["command"].as_str().unwrap() {
-                    "signal" => {
-                        let signal = message["signal"].as_i64().unwrap() as i32;
+                let message: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
+                match message["command"].as_str() {
+                    Some("signal") => {
+                        let signal = message["signal"].as_i64().unwrap_or(0) as i32;
                         finish(shared, session, 128 + signal);
                     }
-                    "window-resize" if session.interactive => {
+                    Some("window-resize") if session.interactive => {
                         let args = &message["args"];
-                        let said = format!("resized {}x{}\r\n", args["width"].as_str().unwrap(), args["height"].as_str().unwrap());
-                        session.conn("0").binary(said.as_bytes());
+                        let width = args["width"].as_str().unwrap_or_default();
+                        let height = args["height"].as_str().unwrap_or_default();
+                        let said = format!("resized {width}x{height}\r\n");
+                        if let Some(conn) = session.conn("0") {
+                            conn.binary(said.as_bytes());
+                        }
                     }
                     _ => {}
                 }
@@ -203,8 +320,12 @@ fn control(shared: &Arc<Shared>, session: &Arc<Session>) {
 
 /// The program's input: echoed back to its output, to its end, or a ^D in its terminal.
 fn input(shared: &Arc<Shared>, session: &Arc<Session>) {
-    let mut socket = session.conn("0").reader();
-    let output = session.conn(if session.interactive { "0" } else { "1" });
+    let Some(mut socket) = session.conn("0").and_then(|conn| conn.reader()) else {
+        return;
+    };
+    let Some(output) = session.conn(if session.interactive { "0" } else { "1" }) else {
+        return;
+    };
     loop {
         match socket.read() {
             Ok(Message::Binary(data)) if session.interactive && data.contains(&4) => {
@@ -247,10 +368,12 @@ fn finish(shared: &Arc<Shared>, session: &Arc<Session>, status: i32) {
     if status >= 0 {
         let outputs: &[&str] = if session.interactive { &["0"] } else { &["1", "2"] };
         for fd in outputs {
-            session.conn(fd).barrier();
+            if let Some(conn) = session.conn(fd) {
+                conn.barrier();
+            }
         }
     }
-    if let Some(control) = session.conns.lock().get("control") {
+    if let Some(control) = session.conn("control") {
         control.shutdown();
     }
     if ready {
@@ -266,7 +389,7 @@ fn complete(shared: &Shared, session: &Session) {
             return;
         }
         progress.completed = true;
-        progress.status.unwrap()
+        progress.status.unwrap_or(-1)
     };
     let (state, code, err) = match status {
         127 => ("Failure", 400, "Command not found"),

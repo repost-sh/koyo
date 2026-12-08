@@ -32,6 +32,7 @@ pub fn run(config: Config) -> io::Result<()> {
         terminals: Terminals::new(config.terminals, config.release.clone()),
         agents: Agents::new(config.agents, config.release.clone()),
         gateway: config.gateway,
+        incus: config.incus,
         own: config.own,
     };
     let service = Service::new(config.release, host, store, reach)?;

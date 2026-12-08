@@ -3,9 +3,10 @@
 //! and worked through the client, on real repositories made fresh for each test. The daemon
 //! gets a home folder of its own there too, so nothing of the person's is read or written, and
 //! is told the terminal daemon and the agent host listen there, where a test that needs one has
-//! a stand-in listen (`terminals`, `agents`), and that its gateway is in its data folder, where
-//! none runs: a move from it can't reach another host (`moves`; two hosts that reach each other
-//! are `koyo-host`'s tests).
+//! a stand-in listen (`terminals`, `agents`); that Incus listens there too, where a test that
+//! prepares the host for Cloud has a stand-in Incus listen and none listens otherwise (`cloud`);
+//! and that its gateway is in its data folder, where none runs: a move from it can't reach
+//! another host (`moves`; two hosts that reach each other are `koyo-host`'s tests).
 
 #![expect(
     clippy::unwrap_used,
@@ -15,6 +16,7 @@
 
 mod agents;
 mod branches;
+mod cloud;
 mod create;
 mod facts;
 mod follow;
@@ -55,6 +57,8 @@ struct Host {
     terminals: PathBuf,
     /// Where the service is told the host's agent host listens.
     agents: PathBuf,
+    /// Where the service is told Incus listens.
+    incus: PathBuf,
 }
 
 impl Host {
@@ -88,8 +92,9 @@ impl Host {
         }
         let terminals = root.join("t.sock");
         let agents = root.join("a.sock");
+        let incus = root.join("i.sock");
         let dir = WorkspaceDir::at(data.join("workspace"));
-        let told = (terminals.clone(), agents.clone());
+        let told = (terminals.clone(), agents.clone(), incus.clone());
         let own = OwnWorkspace::new(dir, move || {
             let mut command = Command::new(env!("CARGO_BIN_EXE_koyo-workspaced"));
             command
@@ -99,6 +104,8 @@ impl Host {
                 .arg(&told.1)
                 .arg("--gateway")
                 .arg(data.join("gateway"))
+                .arg("--incus")
+                .arg(&told.2)
                 .env("KOYO_DATA_DIR", &data)
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -116,6 +123,7 @@ impl Host {
             client,
             terminals,
             agents,
+            incus,
         }
     }
 
@@ -146,7 +154,7 @@ impl Host {
             let left = deadline.saturating_duration_since(Instant::now());
             match notices.recv_timeout(left) {
                 Ok(Notice::Disconnected) => return,
-                Ok(Notice::Projects(_) | Notice::Worktrees(_)) => {}
+                Ok(Notice::Projects(_) | Notice::Worktrees(_) | Notice::Cloud(_)) => {}
                 Err(error) => panic!("the client never saw its connection end: {error}"),
             }
         }

@@ -4,11 +4,11 @@
 use koyo_incus::{Cause, Contents, Push};
 use serde_json::json;
 
-use super::standin::{Reply, Standin};
+use koyo_incus::testing::{Reply, Standin};
 
 #[test]
 fn a_push_makes_its_folders_then_writes_the_file_with_its_owner_and_mode() {
-    let standin = Standin::start("push", |_| Reply::Sync(json!({})));
+    let standin = Standin::start("push", |_| Reply::Sync(json!({}))).unwrap();
     let push = Push {
         path: "/home/koyo/my project/.env",
         uid: 1000,
@@ -50,7 +50,7 @@ fn a_push_makes_its_folders_then_writes_the_file_with_its_owner_and_mode() {
 
 #[test]
 fn a_push_from_a_reader_streams_it_in_chunks() {
-    let standin = Standin::start("push-reader", |_| Reply::Sync(json!({})));
+    let standin = Standin::start("push-reader", |_| Reply::Sync(json!({}))).unwrap();
     let contents: Vec<u8> = (0..200_000_u32).map(|at| (at % 251) as u8).collect();
     let push = Push {
         path: "/home/koyo/.claude.json",
@@ -78,7 +78,7 @@ fn a_pull_reads_a_file_and_refuses_a_folder() {
         } else {
             Reply::File(b"\x00binary\xff", "file")
         }
-    });
+    }).unwrap();
     let client = standin.client();
     assert_eq!(client.pull_file("web", "/home/koyo/.env").unwrap(), b"\x00binary\xff");
     let error = client.pull_file("web", "/home/koyo").unwrap_err();
@@ -91,7 +91,7 @@ fn a_pull_reads_a_file_and_refuses_a_folder() {
 
 #[test]
 fn a_pull_of_nothing_says_incus_s_message() {
-    let standin = Standin::start("pull-missing", |_| Reply::Error(404, "Not found"));
+    let standin = Standin::start("pull-missing", |_| Reply::Error(404, "Not found")).unwrap();
     let error = standin.client().pull_file("web", "/nothing").unwrap_err();
     assert!(error.is_not_found());
     assert_eq!(error.to_string(), "pull /nothing from instance web: Not found");
@@ -99,7 +99,7 @@ fn a_pull_of_nothing_says_incus_s_message() {
 
 #[test]
 fn a_file_is_deleted() {
-    let standin = Standin::start("delete-file", |_| Reply::Sync(json!({})));
+    let standin = Standin::start("delete-file", |_| Reply::Sync(json!({}))).unwrap();
     standin.client().delete_file("web", "/home/koyo/.env").unwrap();
     let request = &standin.changes()[0];
     assert_eq!(request.method, "DELETE");

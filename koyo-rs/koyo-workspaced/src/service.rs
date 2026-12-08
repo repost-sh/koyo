@@ -16,13 +16,14 @@ use std::sync::Arc;
 use koyo_gateway_control::GatewayDir;
 use koyo_git::{NewWorktree, Repo};
 use koyo_workspace_control::{
-    Added, Bases, Code, Created, Failure, Key, Listing, Prefix, Request, Start, Worktree,
+    Added, Bases, Code, Created, Facts, Failure, Key, Listing, Prefix, Request, Start, Worktree,
 };
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::agents::Agents;
+use crate::cloud::Cloud;
 use crate::config::Own;
 use crate::follow::{Follows, Subscriber};
 use crate::host::Host;
@@ -52,14 +53,17 @@ pub struct Service {
     pub(crate) own: Own,
     /// The moves under way from and to the host.
     pub moves: Moves,
+    /// Cloud on the host, which it's prepared for when it's Linux.
+    pub(crate) cloud: Cloud,
 }
 
-/// What the service reaches besides git: the host's terminal daemon, its agent host and its
-/// gateway, and the command that runs it.
+/// What the service reaches besides git: the host's terminal daemon, its agent host, its
+/// gateway and Incus's socket, and the command that runs it.
 pub struct Reach {
     pub terminals: Terminals,
     pub agents: Agents,
     pub gateway: GatewayDir,
+    pub incus: PathBuf,
     pub own: Own,
 }
 
@@ -67,7 +71,7 @@ impl Service {
     /// The service of `store`, its projects' keys read from git again first, all at once, as
     /// their remotes may have changed while no service ran; a project whose repository can't be
     /// read keeps its key. The moves from the host its store kept unsettled are settled, each
-    /// as soon as its destination answers.
+    /// as soon as its destination answers, and a Linux host is prepared for Cloud.
     pub fn new(
         release: String,
         host: Host,
@@ -102,9 +106,13 @@ impl Service {
             gateway: reach.gateway,
             own: reach.own,
             moves: Moves::default(),
+            cloud: Cloud::new(reach.incus),
         });
         service.settle_unsettled();
         service.follow_removals();
+        service
+            .prepare_cloud()
+            .map_err(|failure| io::Error::other(failure.message))?;
         Ok(service)
     }
 
@@ -165,7 +173,9 @@ impl Service {
             Request::SendProject { key, to, fetch } => {
                 output(&self.send_project(&key, to, &fetch)?)
             }
-            Request::HostFacts => output(&self.host.facts(self.store.lock().worktrees_dir())),
+            Request::HostFacts => output(&self.facts()),
+            Request::FollowCloud => output(&self.follow_cloud(subscriber.clone())),
+            Request::PrepareCloud => done(self.prepare_cloud()),
             Request::AskMove { project, worktree } => {
                 output(&self.ask_move(&project, &worktree)?)
             }
@@ -210,6 +220,12 @@ impl Service {
                 output(&serde_json::Map::new())
             }
         }
+    }
+
+    /// The host's facts, with Cloud on it as it is now.
+    fn facts(&self) -> Facts {
+        let worktrees_dir = self.store.lock().worktrees_dir().map(Path::to_owned);
+        self.host.facts(worktrees_dir.as_deref(), self.cloud())
     }
 
     /// `project`'s worktrees, and the GitHub user its own branches go under.

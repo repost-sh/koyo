@@ -4,6 +4,7 @@ use koyo_workspace_control::{
     Checked, ClientError, Code, Facts, Key, Reason, Ref, Start, WorktreeId,
 };
 
+use crate::cloud::settled;
 use crate::{Host, SHELL, git};
 
 /// The version of the git the tests run, as `git --version` says it after `git version `.
@@ -34,6 +35,8 @@ fn the_facts_are_the_hosts_and_its_worktrees_folder_is_its_own_setting() {
         worktrees_dir_chosen: false,
         waits_for_login: false,
         git: Some(version(&host)),
+        system: if cfg!(target_os = "linux") { "Linux" } else { "macOS" }.to_owned(),
+        cloud: settled(&host),
     };
     assert_eq!(host.client.facts().unwrap(), default);
 
@@ -48,6 +51,7 @@ fn the_facts_are_the_hosts_and_its_worktrees_folder_is_its_own_setting() {
     assert!(matches!(relative, Err(ClientError::Failed(failure)) if failure.code == Code::Invalid));
     assert_eq!(host.client.facts().unwrap().worktrees_dir, folder);
     host.client.set_worktrees_dir(None).unwrap();
+    settled(&host);
     assert_eq!(host.client.facts().unwrap(), default);
 }
 
