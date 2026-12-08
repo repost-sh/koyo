@@ -81,6 +81,17 @@ impl Workspace {
             })
     }
 
+    /// Every chat pane's id, and the checkout it's on.
+    pub fn chat_pane_seats(&self) -> impl Iterator<Item = (u64, Seat)> {
+        (self.projects.iter())
+            .flat_map(|project| &project.branches)
+            .flat_map(|unit| {
+                let seat = unit.seat();
+                (unit.tabs().iter().flat_map(Tab::chat_panes))
+                    .map(move |(pane, _)| (pane, seat.clone()))
+            })
+    }
+
     /// The host of the checkout pane `pane` is on.
     pub fn host_of_pane(&self, pane: u64) -> Option<HostId> {
         (self.projects.iter())
@@ -150,9 +161,13 @@ impl Workspace {
         }
     }
 
-    /// Takes away the panes showing `host`'s thread `id`, out of their splits or with their tabs.
+    /// Takes away the panes showing `host`'s thread `id`, out of their splits or with their tabs,
+    /// but for those of a worktree under way to another host: its host hands its chats to that
+    /// one, and forgets them as the move ends (`docs/hosts.md` 4.3), which the window may hear
+    /// before the host they went to lists the worktree.
     pub fn close_chat_panes(&mut self, host: HostId, id: &ThreadId) {
-        for unit in self.units_mut().filter(|unit| unit.host == host) {
+        let on = |unit: &&mut BranchUnit| unit.host == host && !unit.is_under_way();
+        for unit in self.units_mut().filter(on) {
             let panes: Vec<u64> = (unit.tabs().iter().flat_map(Tab::panes))
                 .filter(|pane| pane.chat() == Some(id))
                 .map(|pane| pane.id)

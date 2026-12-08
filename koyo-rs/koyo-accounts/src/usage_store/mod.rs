@@ -41,7 +41,7 @@ pub use backoff::{
     RETRY_AFTER_MARGIN_S, TRUST_MAX_AGE_S, earliest_reset, failure_backoff_s,
     rate_limited_trust_ok, rejection_backoff_until, rejection_deadline,
 };
-pub use rows::row_eligible;
+pub use rows::{lay_over, row_eligible};
 pub use store::UsageStore;
 
 pub const SCHEMA_VERSION: i64 = 2;

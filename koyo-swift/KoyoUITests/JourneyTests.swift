@@ -7,11 +7,12 @@ import XCTest
 /// device joining and said once, the project's list following chats and terminals made and
 /// closed elsewhere, chats made, answered, kept and closed here and elsewhere,
 /// terminals made, typed into across a lost connection and the app put away, and closed here and
-/// elsewhere, the host's gateway stopped and started again, Your devices, and this phone removed
-/// by the host and by itself, each bringing back the join screen; then the host set up again
-/// under a new key, said so under it, and joined again from Your devices, its new pool alone
-/// listed and none of its devices said to join; and this phone removed with its host stopped,
-/// which still brings back the join screen while the host keeps listing it.
+/// elsewhere, the host's gateway stopped and started again, its worktree's row saying so, Your
+/// devices, and this phone removed by the host and by itself, each bringing back the join screen;
+/// then the host set up again under a new key, said so on its worktree's row, and joined again
+/// from Your devices, its new pool alone listed and none of its devices said to join; and this
+/// phone removed with its host stopped, which still brings back the join screen while the host
+/// keeps listing it.
 /// Each screen is kept in KOYO_SHOTS; the script runs this once light and once dark, KOYO_LOOK.
 @MainActor
 final class JourneyTests: XCTestCase {
@@ -64,10 +65,9 @@ final class JourneyTests: XCTestCase {
         try shoot("03-join-code-refused")
 
         launch(scanning: code)
-        XCTAssertTrue(app.staticTexts["koyo-macbook"].waitForExistence(timeout: wait))
         XCTAssertTrue(app.buttons["koyo"].waitForExistence(timeout: wait))
         XCTAssertFalse(app.staticTexts["notice"].exists, "joining said a device joined")
-        try shoot("04-hosts")
+        try shoot("04-projects")
     }
 
     /// Another device joins while the app is open: said once, then gone.
@@ -80,9 +80,11 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(notice.waitForNonExistence(timeout: wait))
     }
 
-    /// The project's list follows its host while it shows: a chat and a terminal another device
-    /// makes there appear in it, and leave it as that device closes them.
+    /// The project's list follows its host while it shows, its worktree's row naming the host: a
+    /// chat and a terminal another device makes there appear in it, and leave it as that device
+    /// closes them.
     private func follows() throws {
+        XCTAssertTrue(row("koyo-macbook").waitForExistence(timeout: wait), "the worktree's row doesn't name its host")
         XCTAssertTrue(app.buttons["New Chat"].waitForExistence(timeout: wait))
         let thread = try ask("make-chat")
         let chat = app.buttons["chat-\(thread)"]
@@ -199,21 +201,22 @@ final class JourneyTests: XCTestCase {
         XCTAssertTrue(other.waitForNonExistence(timeout: wait), "the terminal closed elsewhere is still listed")
     }
 
-    /// The host's gateway stopped: the host is reconnected to, then offline once a call fails,
-    /// and back once the gateway is.
+    /// The host's gateway stopped while its project shows: the worktree's row says the host is
+    /// reconnected to, then offline once a call fails, the worktree still listed with what's in
+    /// it, and the host back once the gateway is.
     private func reconnects() throws {
-        let beside = { (state: String) in
-            self.app.staticTexts.matching(NSPredicate(format: "label == %@", "koyo-macbook, \(state)")).firstMatch
-        }
+        app.buttons["koyo"].tap()
+        XCTAssertTrue(row("koyo-macbook").waitForExistence(timeout: wait))
         XCTAssertEqual(try ask("stop"), "stopping")
-        XCTAssertTrue(beside("Reconnecting…").waitForExistence(timeout: wait))
+        XCTAssertTrue(row("koyo-macbook · Reconnecting…").waitForExistence(timeout: wait))
         try shoot("11-host-reconnecting")
-        XCTAssertTrue(beside("Offline").waitForExistence(timeout: wait))
-        XCTAssertTrue(app.staticTexts["Can't reach koyo-macbook. Check that Tailscale is connected."].exists)
+        XCTAssertTrue(row("koyo-macbook · Offline").waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["New Terminal"].exists, "the worktree of a host that can't be reached left the list")
         try shoot("12-host-offline")
         XCTAssertEqual(try ask("start"), "started")
-        XCTAssertTrue(app.buttons["koyo"].waitForExistence(timeout: reconnect))
-        XCTAssertTrue(app.staticTexts["koyo-macbook"].exists)
+        XCTAssertTrue(row("koyo-macbook").waitForExistence(timeout: reconnect))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["koyo"].waitForExistence(timeout: wait))
         XCTAssertFalse(app.staticTexts["notice"].exists, "a device was said to join again")
     }
 
@@ -244,27 +247,25 @@ final class JourneyTests: XCTestCase {
         try expectJoinScreenAlone("16-join-after-removal")
     }
 
-    /// The host set up again, a new key at its address: the line under it says so, not that
-    /// Tailscale is off, beside Join…; and Join… in Your devices takes its new code, after which
-    /// the host's new pool is listed and nothing of the one before, the device that joined it
-    /// included, and nothing is said to have joined: this phone joined the pool, not the pool
-    /// this phone.
+    /// The host set up again, a new key at its address: its worktree's row says so, not that
+    /// it's offline; and Join… in Your devices takes its new code, after which the host's new pool
+    /// is listed and nothing of the one before, the device that joined it included, and nothing
+    /// is said to have joined: this phone joined the pool, not the pool this phone.
     private func setUpAgain(_ look: String) throws {
         launch(scanning: try ask("code"))
         XCTAssertTrue(app.buttons["koyo"].waitForExistence(timeout: wait))
+        app.buttons["koyo"].tap()
+        XCTAssertTrue(row("koyo-macbook").waitForExistence(timeout: wait))
         XCTAssertEqual(try ask("replace"), "replaced")
-        let line = app.staticTexts["koyo-macbook was set up again. Scan its code to add it."]
-        XCTAssertTrue(line.waitForExistence(timeout: reconnect))
-        XCTAssertFalse(app.staticTexts["Can't reach koyo-macbook. Check that Tailscale is connected."].exists)
-        XCTAssertTrue(app.buttons["Join…"].exists)
+        XCTAssertTrue(row("koyo-macbook · Set up again").waitForExistence(timeout: reconnect))
         try shoot("17-host-set-up-again")
 
         launch(scanning: try ask("code"))
-        XCTAssertTrue(line.waitForExistence(timeout: reconnect))
+        XCTAssertTrue(app.buttons["devices"].waitForExistence(timeout: wait))
         app.buttons["devices"].tap()
         let before = app.staticTexts["iPad \(look)"]
         XCTAssertTrue(before.waitForExistence(timeout: wait))
-        XCTAssertTrue(app.staticTexts["Set up again"].exists)
+        XCTAssertTrue(app.staticTexts["Set up again"].waitForExistence(timeout: reconnect))
         app.buttons["join"].tap()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: wait))
         let notice = app.staticTexts["notice"]
@@ -300,6 +301,11 @@ final class JourneyTests: XCTestCase {
         try shoot(shot)
         let message = app.staticTexts["join-message"]
         XCTAssertFalse(message.exists, "the join screen says \(message.exists ? message.label : "")")
+    }
+
+    /// The row of the project's main worktree, saying `host` after its branch.
+    private func row(_ host: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@", "main, \(host)")).firstMatch
     }
 
     private func launch(scanning code: String) {

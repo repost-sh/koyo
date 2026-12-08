@@ -15,13 +15,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures::StreamExt as _;
 use gpui_kit::{AsyncApp, Context, SharedString, WeakEntity};
 use koyo_gateway_control::Service;
+#[cfg(any(test, feature = "visual-check"))]
 use koyo_git::Worktree;
 use koyo_workspace_control::{Client, ClientError, Facts, Listing, Notice, OwnWorkspace, Project};
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{self, Backoff, Host, Hosts, Retry};
 use crate::model;
-use crate::place::{HostId, Key, Seat, WorktreeId};
+use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
 use crate::workspace_service::{self, wire};
@@ -30,7 +31,7 @@ use crate::workspace_service::{self, wire};
 /// for or heard, so an older one arriving late is ignored.
 pub struct WorktreeRead {
     number: u64,
-    worktrees: Result<Vec<(WorktreeId, Worktree)>, String>,
+    worktrees: Result<Vec<Listed>, String>,
     /// The GitHub user the person's own branches are prefixed with there, if one's known.
     user: Option<String>,
 }
@@ -66,7 +67,7 @@ impl WorktreeRead {
 pub fn read_worktrees(path: &Path) -> WorktreeRead {
     let number = WorktreeRead::number();
     let repo = koyo_git::Repo::open(path);
-    let named = |worktree: Worktree| (Seat::here(&worktree.path).stand_in_id(), worktree);
+    let named = |worktree: Worktree| Listed::unmoved(Seat::here(&worktree.path).stand_in_id(), worktree);
     WorktreeRead {
         number,
         user: repo.as_ref().ok().and_then(koyo_git::Repo::user_branch_prefix),
@@ -197,7 +198,8 @@ impl Shell {
         for at in (0..self.workspace.projects.len()).rev() {
             let key = &self.workspace.projects[at].key;
             if !projects.iter().any(|listed| listed.key == *key) {
-                self.workspace.let_go(at, &host);
+                let order = settings::get(cx).worktree_order(key).to_vec();
+                self.workspace.let_go(at, &host, &order);
             }
         }
         for listed in projects {
@@ -321,20 +323,17 @@ impl Shell {
 }
 
 /// Whether `project` shows what `read` lists of its worktrees on `host` already: the same
-/// checkouts, each on what it had, under the same user, and no error; or the same error.
+/// worktrees, each on what it had and moving as it was, under the same user, and no error; or the
+/// same error.
 fn shows(project: &model::Project, host: HostId, read: &WorktreeRead) -> bool {
     let Some(part) = project.part(&host) else {
         return false;
     };
-    let units: Vec<_> = project.branches.iter().filter(|unit| unit.host == host).collect();
     match &read.worktrees {
         Ok(worktrees) => {
             part.error.is_none()
                 && part.user.as_deref() == read.user.as_deref()
-                && units.len() == worktrees.len()
-                && (worktrees.iter()).all(|(id, worktree)| {
-                    units.iter().any(|unit| unit.id == *id && unit.worktree == *worktree)
-                })
+                && part.heard.as_ref().is_some_and(|heard| heard.worktrees == *worktrees)
         }
         Err(error) => part.error.as_deref() == Some(error.as_str()),
     }

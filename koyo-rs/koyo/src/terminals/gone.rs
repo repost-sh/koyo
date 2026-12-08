@@ -7,6 +7,7 @@ use gpui_kit::Context;
 use koyo_term_control::Handle;
 
 use super::Terminals;
+use super::moved::Moved;
 use crate::model::Workspace;
 use crate::place::HostId;
 use crate::shell::Shell;
@@ -57,12 +58,17 @@ impl Shell {
         cx.notify();
     }
 
-    /// Lets go of the terminal views of the panes gone, closes the terminals of the chats
-    /// among them, and says how many things it let go of.
+    /// Follows the terminal tabs' checkouts as they move (`moved.rs`), lets go of the terminal
+    /// views of the panes gone, closes the terminals of the chats among them, and says how many
+    /// things it let go of.
     pub(crate) fn let_go_of_terminals_gone(&mut self, cx: &mut Context<Self>) -> usize {
+        let Moved { reopened, left } = self.terminals.follow_moves(&self.workspace);
+        for id in left {
+            self.workspace.close_terminal_pane(id);
+        }
         let LetGo { count, ended } = self.terminals.retain(&self.workspace);
         self.close_on_hosts(ended, cx);
         self.forget_cli_chats_gone(cx);
-        count
+        count + reopened
     }
 }

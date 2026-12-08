@@ -1,8 +1,10 @@
+import { moving } from "../move/holds";
+import { carriesNote } from "../move/note";
 import { updatePlan } from "../progress/tool";
 import type { MessageId, RequestId, RunId } from "../protocol/ids";
 import type { Delivered, Rows, ThreadSnapshot } from "../protocol/methods";
 import {
-  type AccountLimits,
+  type Attachment,
   type Beside,
   type Item,
   type Mode,
@@ -16,6 +18,7 @@ import {
 import { eventLine, HostError } from "../protocol/wire";
 import type { DriverEvent, ItemEvent, PlanAnswer } from "../providers/provider";
 import type { Change, Said, Store } from "../store/store";
+import type { Context } from "./context";
 import {
   lost,
   moved,
@@ -35,6 +38,9 @@ export interface Subscriber {
   readonly send: (line: string) => void;
 }
 
+/** What a thread's state tells beyond its subscribers, and whether a move holds it. */
+export type Told = Pick<Context, "summarized" | "limited" | "changed" | "held">;
+
 /** What's said of a turn or its session that only its rows or limits follow. */
 type Heard =
   | ItemEvent
@@ -47,8 +53,7 @@ export class ThreadState {
   /** Whether the chat is going back to an earlier message, which holds off what would start. */
   goingBack = false;
   readonly #store: Store;
-  readonly #summarized: (summary: ThreadSummary) => void;
-  readonly #limited: (limits: AccountLimits) => void;
+  readonly #told: Told;
   #thread: Thread;
   /** What the agent runs beside its turn, which is its session's, so nothing's kept of it. */
   #beside = NOTHING_BESIDE;
@@ -64,20 +69,14 @@ export class ThreadState {
   /** The mode the provider said its session runs in, for a chat that names none. */
   #mode: Mode | null = null;
   /** The summary watchers were last told. */
-  #told: ThreadSummary | undefined;
+  #shown: ThreadSummary | undefined;
   readonly #subscribers = new Set<Subscriber>();
   /** The turn a session works on, whose items are newer here than in the store. */
   #turn: LiveTurn | undefined;
 
-  constructor(
-    store: Store,
-    summarized: (summary: ThreadSummary) => void,
-    thread: Thread,
-    limited: (limits: AccountLimits) => void,
-  ) {
+  constructor(store: Store, thread: Thread, told: Told) {
     this.#store = store;
-    this.#summarized = summarized;
-    this.#limited = limited;
+    this.#told = told;
     this.#thread = thread;
     const state = store.state(thread.id);
     this.#unsettled = state.unsettled;
@@ -126,12 +125,23 @@ export class ThreadState {
     return this.live() ?? this.#ended;
   }
 
-  /** A new run of `prompt`, unless the chat's going back, which nothing may start under. */
+  /**
+   * A new run of `prompt`, unless the chat's going back or a move holds it, which nothing may
+   * start under.
+   */
   queue(prompt: Prompt, at: string): Run {
     if (this.goingBack) {
       throw new HostError("conflict", "The chat is going back to an earlier message.");
     }
+    this.startable();
     return queuedRun(this.#thread, prompt, at);
+  }
+
+  /** Refuses what would start a turn while a move holds the thread's chats (docs/hosts.md 4.3). */
+  startable(): void {
+    if (this.#told.held()) {
+      throw moving();
+    }
   }
 
   /** The run the queue starts next. */
@@ -196,6 +206,17 @@ export class ThreadState {
     return [run, ...after];
   }
 
+  /** Takes queued run `runId` out of the queue. */
+  removeQueued(runId: RunId): void {
+    this.commit({ runs: [moved(this.queued(runId), "removed")] });
+  }
+
+  /** Queued run `runId` says `text` now, with `attachments`. */
+  editQueued(runId: RunId, text: string, attachments: Attachment[]): void {
+    const run = this.queued(runId);
+    this.commit({ runs: [{ ...run, prompt: { ...run.prompt, text, attachments } }] });
+  }
+
   /** The queued run `runId`, or why there's none to change. */
   queued(runId: RunId): Run {
     const run = this.#unsettled.find((each) => each.id === runId);
@@ -240,7 +261,7 @@ export class ThreadState {
   }
 
   /** Registers `subscriber` and takes the snapshot it starts from, at once (4.3.4). */
-  open(subscriber: Subscriber, sinceSeq: number | null): ThreadSnapshot {
+  open(subscriber: Subscriber, sinceSeq: number | null): Omit<ThreadSnapshot, "held"> {
     this.#subscribers.add(subscriber);
     const id = this.#thread.id;
     const rows = sinceSeq === null
@@ -315,14 +336,18 @@ export class ThreadState {
     this.#summarize();
   }
 
-  /** Tells the watchers what lists show of the thread, if that's new: not a subagent's. */
+  /**
+   * Tells the threads the thread changed, and the watchers what lists show of it, if that's new:
+   * not a subagent's, whose work is its thread's.
+   */
   #summarize(): void {
     if (this.#thread.parent === null) {
       const shown = this.summary();
-      if (!Bun.deepEquals(shown, this.#told)) {
-        this.#told = shown;
-        this.#summarized(shown);
+      if (!Bun.deepEquals(shown, this.#shown)) {
+        this.#shown = shown;
+        this.#told.summarized(shown);
       }
+      this.#told.changed(this.#thread);
     }
   }
 
@@ -346,7 +371,7 @@ export class ThreadState {
   /** What's said of a session, its account limits, or a running turn's rows. */
   heard(event: Heard): void {
     if (event.type === "limits") {
-      this.#limited(event.limits);
+      this.#told.limited(event.limits);
       return;
     }
     if (event.type === "session.ready") {
@@ -361,9 +386,7 @@ export class ThreadState {
     switch (event.type) {
       case "turn.started": {
         if (live.status === "starting" && event.promptId === turn.runId) {
-          const { resumeAt } = this.#thread;
-          const thread = resumeAt === null ? null : { ...this.#thread, resumeAt: null };
-          this.commit({ thread, runs: [moved(live, "running")] });
+          this.commit({ thread: this.#started(live), runs: [moved(live, "running")] });
         }
         return;
       }
@@ -388,6 +411,18 @@ export class ThreadState {
         this.commit({ items: [notice(live, this.place(), event.level, event.text)] });
       }
     }
+  }
+
+  /**
+   * The thread as `live` starting leaves it, if that changes it: resumed where it was going back
+   * to, and its agent told of a move when the turn carried the note.
+   */
+  #started(live: Run): Thread | null {
+    const { resumeAt, arrival } = this.#thread;
+    const told = arrival !== null && carriesNote(live.prompt.text);
+    return resumeAt === null && !told
+      ? null
+      : { ...this.#thread, resumeAt: null, arrival: told ? null : arrival };
   }
 
   #sessionReady(event: Extract<DriverEvent, { type: "session.ready" }>): void {

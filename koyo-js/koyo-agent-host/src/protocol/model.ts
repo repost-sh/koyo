@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { Arrival } from "./arrival";
 import { ItemId, MessageId, RequestId, RunId, ThreadId } from "./ids";
 
 export const Time = z.iso.datetime();
@@ -112,6 +113,13 @@ export const Thread = z.object({
   parent: z.object({ threadId: ThreadId, itemId: ItemId }).nullable().default(null),
   /** The plan the agent keeps with the progress tool, once it declared one. */
   progress: Plan.nullable().default(null),
+  /**
+   * The folders it had as `cwd` before this one, oldest first, none twice: a path an item names
+   * under one of them is the same file under `cwd` (docs/hosts.md 5.1).
+   */
+  folders: z.array(z.string().min(1)).default([]),
+  /** The move its agent is told of with the next turn it takes, until that turn starts. */
+  arrival: Arrival.nullable().default(null),
   createdAt: Time,
   updatedAt: Time,
   readAt: Time.nullable(),

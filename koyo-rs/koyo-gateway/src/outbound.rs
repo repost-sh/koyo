@@ -1,9 +1,13 @@
 //! A control connection's writer (`docs/remote.md` 5.3), as the terminal daemon writes to its
 //! clients (`koyo-termd`'s `outbound`): one thread per connection drains its frames to the
-//! socket, and whoever sends, the heartbeat, a change to the pool, an answer to a request, queues
-//! the frame and goes on at once. So a peer that stops reading holds up only its own writer, and
-//! is let go: its connection is closed once a write has made no progress for the connection's
-//! write timeout, or once what waits for it passes [`LIMIT`].
+//! socket, and whoever sends, the heartbeat, a change to the pool or the records, an answer to a
+//! request, queues the frame and goes on at once. So a peer that stops reading holds up only its
+//! own writer, and is let go: its connection is closed once a write has made no progress for the
+//! connection's write timeout, or once what waits for it passes [`LIMIT`].
+//!
+//! What the connection opens with, the whole pool and the whole set of records, the writer
+//! writes first, as fast as the peer reads it, before the queue: so the records, however many,
+//! never count against the limit, and what's queued meanwhile follows them.
 
 use std::io::Write as _;
 use std::net::{Shutdown, TcpStream};
@@ -51,11 +55,16 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Drains the queue to the socket on a thread of its own, frames queued already first.
-    pub fn start(self) -> std::io::Result<()> {
+    /// Writes `opening` to the socket on a thread of its own, then drains the queue, frames
+    /// queued already first.
+    pub fn start(self, opening: Vec<Frame>) -> std::io::Result<()> {
         std::thread::Builder::new()
             .name("gateway-link-out".into())
-            .spawn(move || drain(&self.shared, &self.frames))
+            .spawn(move || {
+                if open(&self.shared, &opening) {
+                    drain(&self.shared, &self.frames);
+                }
+            })
             .map(drop)
     }
 }
@@ -102,6 +111,19 @@ impl Outbound {
     pub fn close(&self) {
         self.shared.close();
     }
+}
+
+/// Writes `opening`; false, the connection closed, when a write fails.
+fn open(shared: &Shared, opening: &[Frame]) -> bool {
+    let mut stream = &shared.stream;
+    for frame in opening {
+        if let Err(error) = stream.write_all(frame) {
+            log::info!("closing the control connection to {}: {error}", shared.peer);
+            shared.close();
+            return false;
+        }
+    }
+    true
 }
 
 fn drain(shared: &Shared, frames: &Receiver<Frame>) {

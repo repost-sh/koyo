@@ -5721,6 +5721,8 @@ dependencies = [
  "libc",
  "log",
  "plist",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
@@ -5807,11 +5809,13 @@ name = "koyo-gateway"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "koyo-accounts",
  "koyo-daemon",
  "koyo-gateway-control",
  "koyo-phone",
  "libc",
  "log",
+ "notify",
  "parking_lot",
  "ring",
  "serde",
@@ -5856,6 +5860,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "crossbeam-channel",
  "dirs 6.0.0",
  "koyo-agent",
  "koyo-daemon",
@@ -6040,9 +6045,11 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dirs 6.0.0",
+ "koyo-accounts",
  "koyo-app-control",
  "koyo-daemon",
  "koyo-frame",
+ "koyo-gateway-control",
  "koyo-term-control",
  "koyo-term-engine",
  "koyo-term-mcp",
@@ -6068,7 +6075,9 @@ name = "koyo-workspace-wire"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "koyo-agent-wire",
  "koyo-frame",
+ "koyo-gateway-wire",
  "koyo-term-wire",
  "log",
  "parking_lot",
@@ -6082,8 +6091,10 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "dirs 6.0.0",
+ "koyo-agent-wire",
  "koyo-daemon",
  "koyo-frame",
+ "koyo-gateway-control",
  "koyo-git",
  "koyo-term-control",
  "koyo-workspace-control",

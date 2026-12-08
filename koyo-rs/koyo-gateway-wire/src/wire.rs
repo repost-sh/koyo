@@ -12,7 +12,8 @@
 //! keeps: so the side that is behind is always told which release it needs.
 //!
 //! After the verdict, a control connection carries [`ControlMessage`]s both ways; a service
-//! connection carries the service's own bytes, which the gateway doesn't read.
+//! connection carries the service's own bytes, which the gateway doesn't read; a contents
+//! connection carries the contents the caller wants (`contents`).
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -24,12 +25,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::device::{Challenge, DeviceId, Signature};
 use crate::pool::{Entry, Pool};
+use crate::records::Record;
 use crate::secret::Secret;
 use crate::text::Release;
 
 /// The wire's number. It changes when what's on the wire changes, the hello's two first fields
-/// and [`Greeting`] excepted, which never do.
-pub const WIRE: u32 = 1;
+/// and [`Greeting`] excepted, which never do. 2 brought the pool's records and the contents
+/// connection, and the control connection's word on whether its caller keeps the records.
+pub const WIRE: u32 = 2;
 
 /// The port a gateway listens on unless told another.
 pub const DEFAULT_PORT: u16 = 6278;
@@ -143,10 +146,16 @@ impl FromStr for Service {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Intent {
-    /// The one connection a pair keeps: the pool, its changes, the heartbeat.
-    Control,
+    /// The one connection a pair keeps: the pool, its changes, the heartbeat; and the pool's
+    /// records, both ways, only where the caller keeps them, as a gateway does and a phone
+    /// doesn't, which has no use for them and so isn't handed the secrets among them. The host
+    /// keeps them: only a gateway answers a call.
+    Control { keeps_records: bool },
     /// One daemon connection, forwarded to the service's socket.
     Service(Service),
+    /// A caller that keeps the pool's records fetching the contents they name (`contents`):
+    /// one that keeps none is sent no records, and so has none to fetch.
+    Contents,
 }
 
 /// The caller's hello. Its strings are bounded where they're decoded (`text`), so a caller that
@@ -309,12 +318,18 @@ impl Transcript {
 }
 
 /// What a control connection carries, each way. A merge is taken from any member, a phone
-/// included: an entry in it is taken only where its own device signed it (`pool`).
+/// included: an entry in it is taken only where its own device signed it (`pool`). Records go
+/// only on a connection whose caller keeps them ([`Intent::Control`]), and a record is taken
+/// only where its own device signed it and that device is a member (`records`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlMessage {
     /// The sender's whole pool when the connection opens, and each change after.
     Merge(Pool),
+    /// A page of the sender's records, at most [`PAGE`](crate::records::PAGE): its whole set,
+    /// page after page, right after its pool when the connection opens, then each record it
+    /// takes; only where the caller keeps them.
+    Records(Vec<Record>),
     /// I'm here; sent every heartbeat.
     Beat,
     /// A phone's request.

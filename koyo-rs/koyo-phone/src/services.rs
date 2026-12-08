@@ -27,7 +27,6 @@ use crate::chats;
 use crate::error::PhoneError;
 use crate::lists;
 use crate::shared::Shared;
-use crate::update::Update;
 
 /// How a host's service stands from this phone, once something was asked of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,9 +206,9 @@ impl Shared {
     }
 }
 
-/// Hands on each change to what `host`'s workspace client follows, its projects and their
-/// worktrees, on a thread of its own, for as long as the phone lives; when its connection ends,
-/// all of it is followed again.
+/// Takes each change to what `host`'s workspace client follows, its projects and their
+/// worktrees, into the pool's list, on a thread of its own, for as long as the phone lives; when
+/// its connection ends, all of it is followed again.
 fn follow_workspace(
     shared: &Weak<Shared>,
     host: DeviceId,
@@ -226,15 +225,12 @@ fn follow_workspace(
                 };
                 match notice {
                     workspace::Notice::Projects(projects) => {
-                        shared.feed.update(Update::Projects { host, projects });
+                        lists::projects_changed(&shared, host, projects);
                     }
                     workspace::Notice::Worktrees(followed) => {
-                        shared.feed.update(Update::Worktrees { host, followed });
+                        lists::worktrees_changed(&shared, host, followed);
                     }
-                    workspace::Notice::Disconnected => {
-                        lists::relist_projects(&shared, host);
-                        lists::refollow_projects(&shared, host);
-                    }
+                    workspace::Notice::Disconnected => lists::relist_projects(&shared, host),
                 }
             }
         })

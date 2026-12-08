@@ -4,8 +4,8 @@
 //! across versions ([`install`]); a CLI chat's command ([`cli_chat`]); remote access's
 //! ([`remote`]); a Linux host's install and update ([`install`], [`update`]) and the script that
 //! enrols a host over SSH ([`enrol`]), with what fetches a release ([`fetch`]); and the
-//! [`Command`]s the app's executable and the headless host's run the same way. Nothing here
-//! links GPUI.
+//! [`Command`]s the app's executable and the headless host's run the same way, where each
+//! harness is among them ([`harnesses`]). Nothing here links GPUI.
 
 pub mod agent_host;
 pub mod blocking;
@@ -13,6 +13,7 @@ pub mod cli_chat;
 pub mod daemons;
 pub mod enrol;
 pub mod fetch;
+pub mod harnesses;
 pub mod install;
 pub mod logs;
 pub mod remote;
@@ -48,6 +49,9 @@ pub enum Command {
     Workspace,
     /// `koyo gateway`: the gateway (`docs/remote.md` 5).
     Gateway,
+    /// `koyo harnesses`: where a harness is and its version, for the agent host that starts it
+    /// (`docs/hosts.md` 5.2).
+    Harnesses,
     /// `koyo remote`: remote access, on a host of its own (`docs/remote.md` 10.4).
     Remote,
     /// `koyo install`: puts the version it's run from in place, on Linux (`docs/remote.md` 7.5).
@@ -66,6 +70,7 @@ impl Command {
         Command::CliChat,
         Command::Workspace,
         Command::Gateway,
+        Command::Harnesses,
         Command::Remote,
         #[cfg(target_os = "linux")]
         Command::Install,
@@ -86,6 +91,7 @@ impl Command {
             Command::CliChat => cli_chat::CLI_CHAT,
             Command::Workspace => "workspace",
             Command::Gateway => "gateway",
+            Command::Harnesses => harnesses::HARNESSES,
             Command::Remote => remote::REMOTE,
             #[cfg(target_os = "linux")]
             Command::Install => install::INSTALL,
@@ -117,7 +123,16 @@ impl Command {
             Command::CliChat => {
                 at_launch("a CLI chat", |may| cli_chat::run::main(args, release, may))
             }
-            Command::Workspace => koyo_workspaced::main(release, args),
+            Command::Workspace => match install::program() {
+                Ok(koyo) => {
+                    let own = koyo_workspaced::Own {
+                        program: koyo,
+                        words: vec![self.word().to_owned()],
+                    };
+                    koyo_workspaced::main(release, own, args)
+                }
+                Err(error) => fail(self, &format!("can't find its own program: {error}")),
+            },
             Command::Gateway => match koyo_gateway::main(release, updater, args) {
                 Ended::Removed(dir) => {
                     match at_launch("the removed gateway's job", |may| {
@@ -129,6 +144,7 @@ impl Command {
                 }
                 ended => ended.code(),
             },
+            Command::Harnesses => at_launch("a harness's lookup", |may| harnesses::main(args, may)),
             Command::Remote => at_launch("remote access", |may| remote::main(args, release, may)),
             #[cfg(target_os = "linux")]
             Command::Install => at_launch("the install", |may| install::main(args, release, may)),

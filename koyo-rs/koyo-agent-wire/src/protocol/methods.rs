@@ -10,6 +10,7 @@ use super::cli::{
 };
 use super::ids::{RequestId, RunId, ThreadId};
 use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
+use super::moves::{Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,
@@ -95,6 +96,22 @@ methods! {
     "cli.setup" => CliSetup(SetupParams) -> Empty;
     /// A CLI chat that can't come back.
     "cli.forget" => CliForget(ForgetParams) -> Empty;
+    /// Holds a worktree's chats for a move, once none is at work, waits on its person or runs a
+    /// task in the background, saying which it waits for meanwhile (`move.waiting`); no turn of
+    /// them starts until the move ends. A hold is the move's, kept until it's released or the
+    /// chats are forgotten: asked again for the same move, on any connection, it waits for the
+    /// same hold.
+    "move.hold" => MoveHold(Holding) -> Held;
+    /// Ends a move's hold of a worktree's chats, or its wait for one.
+    "move.release" => MoveRelease(OfMove) -> Empty;
+    /// The next piece of the chats a move holds, starting over after the last.
+    "move.handOver" => MoveHandOver(Holding) -> HandedOver;
+    /// Writes a piece another host handed over; refuses a chat this host has.
+    "move.takeIn" => MoveTakeIn(TakeInParams) -> Empty;
+    /// Deletes a worktree's chats, with what they attach and their conversations' files, and ends
+    /// any move's hold of them: the source's after a move, or the destination's, undoing a
+    /// take-in.
+    "move.forget" => MoveForget(Folder) -> Empty;
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,6 +332,8 @@ pub struct ThreadSnapshot {
     pub thread: Thread,
     /// What its agent runs beside its turn.
     pub beside: Beside,
+    /// Whether a move holds its chats, so none of its turns starts (`thread.held`).
+    pub held: bool,
     pub runs: Vec<Run>,
     pub items: Vec<Item>,
     pub requests: Vec<Request>,

@@ -50,4 +50,21 @@ impl WorkspaceDir {
     pub fn settings(&self) -> PathBuf {
         self.root.join("settings.json")
     }
+
+    /// The moves of worktrees from and to this host that aren't settled yet: JSON.
+    pub fn moves(&self) -> PathBuf {
+        self.root.join("moves.json")
+    }
+
+    /// The repositories with no checkout the service makes for projects a worktree first brings
+    /// to the host (`docs/hosts.md` 3.3), each in a folder of its own.
+    pub fn repositories(&self) -> PathBuf {
+        self.root.join("repositories")
+    }
+
+    /// The worktrees removed here whose parked copies the pool's other hosts are still to be
+    /// told to remove (`docs/hosts.md` 6.5): JSON.
+    pub fn removals(&self) -> PathBuf {
+        self.root.join("removals.json")
+    }
 }

@@ -1,9 +1,13 @@
 //! Control connections (`docs/remote.md` 5.3): one per pair of devices, kept open while the two
-//! are in touch. Each opens with the sender's whole pool, then carries each change as it
-//! happens, a beat every heartbeat both ways, and a phone's requests. A peer that sends nothing
+//! are in touch. Each opens with the sender's whole pool, then, where the caller keeps the pool's
+//! records (`docs/hosts.md` 5.2), as a gateway does and a phone doesn't, its whole set of them;
+//! then carries each change to either as it happens, a beat every heartbeat both ways, and a
+//! phone's requests. A link whose caller keeps no records carries none: the gateway sends it
+//! none and lets go any that come on it, so a phone is handed none of the secrets among them
+//! and is never asked for contents. A peer that sends nothing
 //! for three heartbeats (`SILENT_BEATS`) is gone, and its service connections are closed with
 //! it. A merge this gateway can't take, its pool full or the change not saved, closes the
-//! connection it came on.
+//! connection it came on, as do records it can't save.
 //!
 //! What goes out on a connection is queued for its own writer (`outbound`), so no peer that
 //! stops reading holds up the heartbeat, a change, or an answer to anyone else.
@@ -35,7 +39,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use koyo_gateway_control::framing::{self, FrameError};
-use koyo_gateway_control::{ControlMessage, DeviceId, SILENT_BEATS};
+use koyo_gateway_control::records::PAGE;
+use koyo_gateway_control::{ControlMessage, DeviceId, Record, SILENT_BEATS};
 use parking_lot::Mutex;
 
 use crate::gateway::Gateway;
@@ -45,6 +50,8 @@ pub struct Link {
     id: u64,
     /// Who called: of two links to one peer, the lower caller's stays.
     dialer: DeviceId,
+    /// Whether the peer keeps the pool's records, which go on this link only then.
+    keeps_records: bool,
     out: Arc<Outbound>,
     /// It ended while this gateway's call to the peer, which would replace it, was out: it
     /// counts as up until the call settles.
@@ -112,19 +119,34 @@ impl Links {
 
     /// Queues `message` on every link but the one to `except`.
     pub fn send_all(&self, message: &ControlMessage, except: Option<DeviceId>) {
-        let Some(frame) = encoded(message) else {
-            return;
-        };
+        if let Some(frame) = encoded(message) {
+            self.send_where(&[frame], |peer, _| Some(*peer) != except);
+        }
+    }
+
+    /// Queues `records`, a page at a time, on every link whose peer keeps the pool's records
+    /// but the one to `except`.
+    pub fn send_records(&self, records: &[Record], except: Option<DeviceId>) {
+        let frames: Vec<Frame> = pages(records).collect();
+        self.send_where(&frames, |peer, link| {
+            link.keeps_records && Some(*peer) != except
+        });
+    }
+
+    /// Queues `frames`, in order, on every link `to` picks.
+    fn send_where(&self, frames: &[Frame], to: impl Fn(&DeviceId, &Link) -> bool) {
         let outs: Vec<Arc<Outbound>> = self
             .peers
             .lock()
             .up
             .iter()
-            .filter(|(peer, _)| Some(**peer) != except)
+            .filter(|(peer, link)| to(peer, link))
             .map(|(_, link)| Arc::clone(&link.out))
             .collect();
         for out in outs {
-            out.send(&frame);
+            for frame in frames {
+                out.send(frame);
+            }
         }
     }
 
@@ -162,6 +184,9 @@ fn encoded(message: &ControlMessage) -> Option<Frame> {
 pub struct Opened {
     pub peer: DeviceId,
     pub dialer: DeviceId,
+    /// Whether the peer keeps the pool's records: what its call said, or, the peer having
+    /// answered this gateway's call, a gateway, yes.
+    pub keeps_records: bool,
     pub stream: TcpStream,
 }
 
@@ -170,6 +195,7 @@ pub struct Opened {
 pub struct Kept {
     peer: DeviceId,
     id: u64,
+    keeps_records: bool,
     out: Arc<Outbound>,
     writer: Writer,
     stream: TcpStream,
@@ -189,6 +215,7 @@ pub fn keep(gateway: &Arc<Gateway>, opened: Opened) -> Option<Kept> {
     let Opened {
         peer,
         dialer,
+        keeps_records,
         stream,
     } = opened;
     let (out, writer) = match stream.try_clone() {
@@ -203,6 +230,7 @@ pub fn keep(gateway: &Arc<Gateway>, opened: Opened) -> Option<Kept> {
     let link = Link {
         id,
         dialer,
+        keeps_records,
         out: Arc::clone(&out),
         ended: false,
     };
@@ -212,18 +240,20 @@ pub fn keep(gateway: &Arc<Gateway>, opened: Opened) -> Option<Kept> {
     Some(Kept {
         peer,
         id,
+        keeps_records,
         out,
         writer,
         stream,
     })
 }
 
-/// Runs a kept link until it ends: its writer starts, its pool goes first, and what the peer
-/// sends is taken in.
+/// Runs a kept link until it ends: its writer starts, its pool and, if the peer keeps them, its
+/// records go first, and what the peer sends is taken in.
 pub fn run(gateway: &Arc<Gateway>, kept: Kept) {
     let Kept {
         peer,
         id,
+        keeps_records,
         out,
         writer,
         stream,
@@ -233,17 +263,29 @@ pub fn run(gateway: &Arc<Gateway>, kept: Kept) {
         .set_read_timeout(Some(silence))
         .and_then(|()| stream.set_write_timeout(Some(silence)));
     log::info!("control connection to {peer} up");
-    match timed.and_then(|()| writer.start()) {
-        Ok(()) => {
-            if let Some(frame) = encoded(&ControlMessage::Merge(gateway.pool())) {
-                out.send(&frame);
-                listen(gateway, &stream, &out, peer);
-            }
-        }
+    match timed.and_then(|()| writer.start(opening(gateway, keeps_records))) {
+        Ok(()) => listen(gateway, &stream, &out, peer, keeps_records),
         Err(error) => log::warn!("control connection to {peer}: {error}"),
     }
     end(gateway, peer, id, &out);
     log::info!("control connection to {peer} down");
+}
+
+/// What a link opens with: this gateway's whole pool, then, if the peer keeps them, its
+/// records.
+fn opening(gateway: &Gateway, keeps_records: bool) -> Vec<Frame> {
+    let pool = encoded(&ControlMessage::Merge(gateway.pool()));
+    let records = if keeps_records {
+        gateway.records()
+    } else {
+        Vec::new()
+    };
+    pool.into_iter().chain(pages(&records)).collect()
+}
+
+/// `records` as [`ControlMessage::Records`] frames, [`PAGE`] records a frame.
+fn pages(records: &[Record]) -> impl Iterator<Item = Frame> {
+    (records.chunks(PAGE)).filter_map(|page| encoded(&ControlMessage::Records(page.to_vec())))
 }
 
 /// Lets a kept link go without running it, as when its verdict couldn't be written.
@@ -258,8 +300,14 @@ fn end(gateway: &Gateway, peer: DeviceId, id: u64, out: &Outbound) {
     out.close();
 }
 
-/// Takes in what the peer sends until it ends or falls silent.
-fn listen(gateway: &Arc<Gateway>, stream: &TcpStream, out: &Outbound, peer: DeviceId) {
+/// Takes in what the peer sends until it ends or falls silent; records only if it keeps them.
+fn listen(
+    gateway: &Arc<Gateway>,
+    stream: &TcpStream,
+    out: &Outbound,
+    peer: DeviceId,
+    keeps_records: bool,
+) {
     loop {
         match framing::read::<ControlMessage>(stream) {
             Ok(ControlMessage::Merge(pool)) => {
@@ -267,6 +315,15 @@ fn listen(gateway: &Arc<Gateway>, stream: &TcpStream, out: &Outbound, peer: Devi
                     log::warn!("refused a merge from {peer}, closing its connection: {error}");
                     return;
                 }
+            }
+            Ok(ControlMessage::Records(records)) if keeps_records => {
+                if let Err(error) = gateway.take_records(peer, records) {
+                    log::warn!("couldn't save records from {peer}, closing its connection: {error}");
+                    return;
+                }
+            }
+            Ok(ControlMessage::Records(_)) => {
+                log::debug!("{peer} keeps no records and sent some; let them go");
             }
             Ok(ControlMessage::Beat) => {}
             Ok(ControlMessage::Ask { id, ask }) => {

@@ -5,17 +5,28 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { PROGRESS_TOOL } from "../../src/progress/prompt";
 import { ClaudeProvider } from "../../src/providers/claude/provider";
 import { removeScratch, scratch } from "../support/scratch";
-import { Sink, spec, turnOf } from "./support";
+import { SIGNED_IN_TO_NONE, Sink, spec, turnOf } from "./support";
 
 const LIVE = process.env["KOYO_LIVE_CLAUDE"] === "1";
 const TURN_MS = 120_000;
+/**
+ * The machine's own Claude login runs these, no account in use given a token over it, with the
+ * `claude` the test's own `PATH` names.
+ */
+const LOGIN = {
+  account: async () => await Promise.resolve(SIGNED_IN_TO_NONE),
+  harness: async () => {
+    const executable = Bun.which("claude");
+    return await Promise.resolve(executable === null ? undefined : { executable, version: null });
+  },
+};
 
 afterAll(removeScratch);
 
 describe.skipIf(!LIVE)("the real Claude CLI", () => {
   test("is ready, and runs a turn through the driver to its end", async () => {
     const cwd = scratch();
-    const claude = new ClaudeProvider();
+    const claude = new ClaudeProvider(LOGIN);
     expect(await claude.status(false)).toMatchObject({ state: "ready" });
     const sink = new Sink();
     const session = claude.open(spec({ cwd, permission: "ask", model: "haiku" }), sink);
@@ -33,7 +44,7 @@ describe.skipIf(!LIVE)("the real Claude CLI", () => {
 
   test("keeps a plan with the progress tool, its call shown by what it did", async () => {
     const cwd = scratch();
-    const claude = new ClaudeProvider();
+    const claude = new ClaudeProvider(LOGIN);
     const sink = new Sink();
     const opened = spec({ cwd, permission: "ask", model: "haiku", progress: true });
     const session = claude.open(opened, sink);

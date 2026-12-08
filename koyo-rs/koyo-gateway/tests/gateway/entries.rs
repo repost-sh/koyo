@@ -5,7 +5,7 @@ use std::net::{SocketAddr, TcpStream};
 
 use koyo_gateway_control::framing::{self, FrameError};
 use koyo_gateway_control::{
-    ControlMessage, DeviceId, DialError, Intent, MAX_KEYS, Pool, Refusal, Signer as _,
+    ControlMessage, DeviceId, DialError, MAX_KEYS, Pool, Refusal, Signer as _,
 };
 
 use super::by_hand::Device;
@@ -35,7 +35,7 @@ fn an_entry_whose_address_is_off_the_network_is_refused() {
     let alpha = Host::start("alpha");
     let code = alpha.code();
     let outsider = Device::listening_at(elsewhere());
-    let (_stream, refused) = outsider.call(alpha.address(), Intent::Control, Some(code.secret));
+    let (_stream, refused) = outsider.call(alpha.address(), outsider.control(), Some(code.secret));
     assert!(
         matches!(refused, Err(DialError::Refused(Refusal::BadEntry))),
         "a device listening off the network joined: {refused:?}"
@@ -43,7 +43,7 @@ fn an_entry_whose_address_is_off_the_network_is_refused() {
     assert_eq!(alpha.members().len(), 1);
 
     let phone = Device::new();
-    let (control, joined) = phone.call(alpha.address(), Intent::Control, Some(code.secret));
+    let (control, joined) = phone.call(alpha.address(), phone.control(), Some(code.secret));
     assert!(
         joined.is_ok_and(|dialed| joined_by_code(&dialed)),
         "the refused entry spent the code"
@@ -95,7 +95,7 @@ fn a_merge_past_the_most_keys_is_refused_whole_and_its_connection_closed() {
         "alpha took some of a merge too big to take"
     );
 
-    let (control, again) = phone.call(alpha.address(), Intent::Control, None);
+    let (control, again) = phone.call(alpha.address(), phone.control(), None);
     assert!(again.is_ok_and(|dialed| !joined_by_code(&dialed)));
     framing::write(&control, &ControlMessage::Merge(removals(MAX_KEYS - 2))).unwrap();
     wait_until("alpha takes a merge that fills it", || {

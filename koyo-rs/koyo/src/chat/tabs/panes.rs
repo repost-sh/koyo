@@ -10,15 +10,18 @@ use gpui_kit::{
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::ProviderStatus;
+use koyo_workspace_control::MoveState;
 
 use super::super::view::details::Workplace;
 use super::super::view::{ChatView, ChatViewEvent};
 use super::super::Chats;
 use super::{ChatTabs, Made, RECENT_CHATS};
 use crate::files::Place;
+use crate::hosts::Hosts;
 use crate::model::{ChatPane, chat_title};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
+use crate::shell::moves::HostName;
 
 impl Shell {
     /// Makes the views the shown tab's chat panes in `missing` lack, each of the thread its pane
@@ -45,6 +48,31 @@ impl Shell {
             }
         }
         self.tell_chats_where_they_work(cx);
+        self.tell_chats_of_move(cx);
+    }
+
+    /// Tells the shown tab's chats the host their worktree is under way to, while it is, which a
+    /// chat the move holds says (`docs/hosts.md` 6.3).
+    fn tell_chats_of_move(&mut self, cx: &mut Context<Self>) {
+        let Some(unit) = self.workspace.branch() else {
+            return;
+        };
+        let to: Option<SharedString> = (unit.moving.as_ref())
+            .filter(|moving| moving.state == MoveState::Moving)
+            .map(|moving| HostName::of(&Hosts::global(cx).id_of(moving.to), cx).within.into());
+        let Some(tab) = unit.shown_tab() else {
+            return;
+        };
+        for (pane, _) in tab.chat_panes() {
+            let Some(made) = self.chat_tabs.views.get_mut(&pane) else {
+                continue;
+            };
+            if made.moving != to {
+                made.moving.clone_from(&to);
+                let (composer, to) = (made.view.read(cx).composer.clone(), to.clone());
+                composer.update(cx, |composer, cx| composer.set_moving(to, cx));
+            }
+        }
     }
 
     /// Tells the shown tab's chats where they work, once the right panel holds its checkout,
@@ -123,8 +151,10 @@ impl Shell {
         let made = Made {
             view,
             header,
+            seat: seat.clone(),
             place: None,
             seen: Cell::new(true),
+            moving: None,
             _events: events,
         };
         self.chat_tabs.views.insert(pane, made);

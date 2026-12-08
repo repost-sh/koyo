@@ -93,8 +93,9 @@ fn act_on(
         Act::StartWorktree(name) => {
             let held = (place.project.as_ref()).and_then(|key| shell.workspace.project_index(key));
             if let Some(at) = held {
-                let project = shell.workspace.projects[at].first_part().seat.clone();
-                new_worktree::open_named(cx.weak_entity(), project, &name, window, cx);
+                let project = &shell.workspace.projects[at];
+                let held = (project.key.clone(), project.first_part().seat.clone());
+                new_worktree::open_named(cx.weak_entity(), held, &name, window, cx);
             }
         }
         Act::Visit(url) => {

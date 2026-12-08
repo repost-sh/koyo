@@ -74,3 +74,22 @@ fn a_closed_tab_is_still_among_the_tabs(cx: &mut gpui_kit::TestAppContext) {
     cx.update(|cx| workspace.remember_closed(closed, cx));
     assert_ne!(workspace.tabs_shape(), before);
 }
+
+#[test]
+fn a_checkout_with_tabs_moving_to_another_host_changes_the_tabs() {
+    let mut workspace = workspace(&[]);
+    workspace.new_tab(PaneKind::Terminal);
+    let before = workspace.tabs_shape();
+    let to = koyo_gateway_control::DeviceId::from_bytes([2; 32]);
+    let unit = workspace.unit_mut(0, 0).unwrap();
+    unit.moving = Some(koyo_workspace_control::Moving {
+        to,
+        state: koyo_workspace_control::MoveState::Moving,
+    });
+    let moving = workspace.tabs_shape();
+    assert_ne!(moving, before, "its terminals' tabs stay as their terminals end");
+    let unit = workspace.unit_mut(0, 0).unwrap();
+    unit.host = crate::place::HostId::Member(to);
+    unit.moving = None;
+    assert_ne!(workspace.tabs_shape(), moving, "what its panes show is made on its host");
+}

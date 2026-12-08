@@ -1,21 +1,18 @@
-import { join } from "node:path";
-
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { HostError } from "../../src/protocol/wire";
 import type { AcpLaunch } from "../../src/providers/acp/handshake";
 import {
-  findGemini,
   GEMINI_INSTALL,
   GEMINI_NAME,
   GEMINI_SIGN_IN,
   GeminiCliProvider,
   type GeminiDeps,
 } from "../../src/providers/gemini/provider";
-import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import { acpSpec, MockAcpPeer, type RpcPacket } from "../acp/support";
+import { harnessAt, nowhere } from "../support/harness";
 import { ENV, Sink, turnOf } from "../support/provider";
-import { makeExecutable, removeScratch, scratch } from "../support/scratch";
+import { removeScratch } from "../support/scratch";
 
 afterEach(removeScratch);
 
@@ -72,8 +69,7 @@ function makeProvider(
 ): GeminiCliProvider {
   return new GeminiCliProvider({
     environment: async () => await Promise.resolve(ENV),
-    find: () => "/opt/homebrew/bin/gemini",
-    version: async () => await Promise.resolve("0.9.1"),
+    harness: harnessAt("/opt/homebrew/bin/gemini", "0.9.1"),
     transport: (launch, cwd) => peerFactory(launch, cwd).transport,
     stopMs: 200,
     ...overrides,
@@ -81,15 +77,8 @@ function makeProvider(
 }
 
 describe("GeminiCliProvider", () => {
-  test("findGemini discovers binary via setting, PATH, or extra paths", () => {
-    const dir = scratch();
-    const bin = makeExecutable(join(dir, ".local", "bin", "gemini"));
-    expect(findGemini(null, { HOME: dir, PATH: "" })).toBe(bin);
-    expect(findGemini(bin, { HOME: "/nonexistent", PATH: "" })).toBe(bin);
-  });
-
   test("reports missing, signed_out, and ready states with catalog models", async () => {
-    const missing = makeProvider(() => makeGeminiPeer(), { find: () => {} });
+    const missing = makeProvider(() => makeGeminiPeer(), { harness: nowhere });
     expect(await missing.status(false)).toMatchObject({
       provider: "gemini",
       name: GEMINI_NAME,
@@ -122,9 +111,10 @@ describe("GeminiCliProvider", () => {
     expect(cat.models.map((model) => model.id)).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
   });
 
-  test("runs session with --acp and koyo mcp, invalidates cache on geminiPath change", async () => {
+  test("runs session with --acp and koyo mcp, probes again once gemini is elsewhere", async () => {
     const packets: RpcPacket[] = [];
     let probes = 0;
+    let executable = "/opt/homebrew/bin/gemini";
     const provider = makeProvider(() => {
       probes += 1;
       return makeGeminiPeer({
@@ -132,10 +122,11 @@ describe("GeminiCliProvider", () => {
           packets.push(packet);
         },
       });
-    });
+    }, { harness: async () => await Promise.resolve({ executable, version: "0.9.1" }) });
 
     await provider.status(false);
-    provider.setConfig({ ...DEFAULT_CONFIG, geminiPath: "/custom/bin/gemini" });
+    await provider.status(false);
+    executable = "/custom/bin/gemini";
     await provider.status(false);
     expect(probes).toBe(2);
 

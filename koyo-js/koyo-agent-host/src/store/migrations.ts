@@ -1,5 +1,31 @@
-export const MIGRATIONS: readonly string[] = [
-  `
+import type { Database } from "bun:sqlite";
+
+import { placeCliChats } from "./cli-folders";
+
+/** A step that brings the store's schema, and what it holds, one version on. */
+export type Migration = (db: Database) => void;
+
+/** The step that runs `text`. */
+function sql(text: string): Migration {
+  return (db) => {
+    db.run(text);
+  };
+}
+
+/**
+ * Keeps the folder each CLI chat's CLI last started in, which a worktree's chats are moved by,
+ * and gives the chats kept before it the folders their agents' files say.
+ */
+function cliChatFolders(db: Database): void {
+  db.run(`
+  ALTER TABLE cli_chats ADD COLUMN cwd TEXT;
+  CREATE INDEX cli_chats_by_cwd ON cli_chats (cwd);
+  `);
+  placeCliChats(db);
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  sql(`
   CREATE TABLE threads (
     id TEXT PRIMARY KEY,
     cwd TEXT NOT NULL,
@@ -47,15 +73,15 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX requests_pending ON requests (thread_id) WHERE status = 'pending';
   CREATE INDEX requests_by_run ON requests (thread_id, run_id);
   CREATE INDEX requests_by_change ON requests (thread_id, seq);
-  `,
-  `
+  `),
+  sql(`
   CREATE INDEX threads_by_parent ON threads (json_extract(data, '$.parent.threadId'))
     WHERE json_extract(data, '$.parent.threadId') IS NOT NULL;
-  `,
-  `
+  `),
+  sql(`
   CREATE INDEX items_by_ordinal ON items (thread_id, ordinal);
-  `,
-  `
+  `),
+  sql(`
   CREATE TABLE config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     data TEXT NOT NULL
@@ -66,5 +92,13 @@ export const MIGRATIONS: readonly string[] = [
     provider TEXT NOT NULL,
     conversation TEXT
   ) STRICT;
-  `,
+  `),
+  cliChatFolders,
+  sql(`
+  CREATE TABLE move_holds (
+    cwd TEXT PRIMARY KEY,
+    move TEXT NOT NULL,
+    held INTEGER NOT NULL
+  ) STRICT;
+  `),
 ];

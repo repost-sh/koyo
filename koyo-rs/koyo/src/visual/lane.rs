@@ -9,8 +9,8 @@
 //!   KOYO_LANE_OUT=<folder> koyo --visual-check-lane
 //! ```
 //!
-//! The plan (`plan::Plan`) names the other host, a repository and a folder in no repository on
-//! it, and the steps, in order. For each step the check saves under `KOYO_LANE_OUT` a picture of
+//! The plan (`plan::Plan`) names the other host, the repository it holds as a project, and the
+//! steps, in order. For each step the check saves under `KOYO_LANE_OUT` a picture of
 //! the window, `<step>.png`, and of a dialog open then, `<step>-dialog.png`, more where a step
 //! has more to show, the words it relied on, `<step>.txt`, and `<step>.result`: `pass` or
 //! `fail` and one line of why. It ends with the table of them, and exits non-zero when a step

@@ -1,0 +1,75 @@
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { koyoHarnesses } from "../src/providers/shared/harnesses";
+import { removeScratch, scratch } from "./support/scratch";
+
+afterEach(removeScratch);
+
+const ENV = { PATH: "/usr/bin:/bin" };
+
+/** Puts a program that runs `body` at `path` whole, as an installer puts a new version. */
+function program(path: string, body: string): string {
+  writeFileSync(`${path}.new`, `#!/bin/sh\n${body}\n`);
+  chmodSync(`${path}.new`, 0o755);
+  renameSync(`${path}.new`, path);
+  return path;
+}
+
+/**
+ * A stand-in for Koyo's program in `dir`: `koyo harnesses <id> --data <data>` notes what it was
+ * asked in `asked` and prints `answer`, which the test writes.
+ */
+function koyo(dir: string): { program: string; answer: string; asked: () => string[] } {
+  const answer = join(dir, "answer.json");
+  const asked = join(dir, "asked");
+  writeFileSync(asked, "");
+  const stand = program(join(dir, "koyo"), `echo "$*" >> '${asked}'\ncat '${answer}'`);
+  return {
+    program: stand,
+    answer,
+    asked: () => readFileSync(asked, "utf8").split("\n").filter((line) => line !== ""),
+  };
+}
+
+describe("a harness's lookup", () => {
+  test("asks Koyo's program, and asks again only once the executable or the machine changes",
+    async () => {
+      const dir = scratch();
+      const stand = koyo(dir);
+      const claude = program(join(dir, "claude"), "echo 2.1.0");
+      const machine = join(dir, "machine.json");
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), machine);
+      writeFileSync(stand.answer, JSON.stringify({ executable: claude, version: "2.1.0" }));
+
+      expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.0" });
+      expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.0" });
+      expect(stand.asked()).toEqual([`harnesses claude --data ${join(dir, "data")}`]);
+
+      program(claude, "echo 2.1.4");
+      writeFileSync(stand.answer, JSON.stringify({ executable: claude, version: "2.1.4" }));
+      expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.4" });
+      expect(await harnesses.find("claude", ENV)).toEqual({ executable: claude, version: "2.1.4" });
+      expect(stand.asked()).toHaveLength(2);
+
+      writeFileSync(machine, JSON.stringify({ claudePath: claude }));
+      await harnesses.find("claude", ENV);
+      expect(stand.asked()).toHaveLength(3);
+    });
+
+  test("asks at every lookup for a harness found nowhere, or that Koyo couldn't look for",
+    async () => {
+      const dir = scratch();
+      const stand = koyo(dir);
+      const harnesses = koyoHarnesses(stand.program, join(dir, "data"), join(dir, "machine.json"));
+      writeFileSync(stand.answer, "null");
+      expect(await harnesses.find("gemini", ENV)).toBeUndefined();
+      expect(await harnesses.find("gemini", ENV)).toBeUndefined();
+      expect(stand.asked()).toHaveLength(2);
+
+      program(stand.program, "exit 1");
+      expect(await harnesses.find("gemini", ENV)).toBeUndefined();
+    });
+});

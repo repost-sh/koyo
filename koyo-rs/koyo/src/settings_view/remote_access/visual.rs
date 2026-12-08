@@ -21,6 +21,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use gpui_kit::{Action, AnyWindowHandle};
+use koyo_daemon::harnesses::Harness;
 use koyo_gateway_control::update::{Step, Terminal};
 use koyo_gateway_control::{Code, DeviceId, Snapshot};
 use koyo_host::remote::{Held, NotJoined};
@@ -31,7 +32,7 @@ use super::add_host::{self, AddHost};
 use super::{add_device, join, update, why};
 use crate::modal;
 use crate::navigation::SettingsPage;
-use crate::remote_access::enrolment::{Adds, SignIn, Stage};
+use crate::remote_access::enrolment::{Adds, Agent, Stage, Stands};
 use crate::remote_access::{self, Updating, stand_in};
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::updates::Unreleased;
@@ -161,24 +162,35 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         .map_err(|error| error.to_string())?;
     saved.push(drawn.save_dialog("add-host.png")?);
     let device = DeviceId::from_bytes([4; 32]);
-    let sign_in = SignIn {
-        agent: "Claude Code".to_owned(),
-        command: "claude /login".to_owned(),
+    let agent = |harness, version: &str, stands| Agent {
+        harness,
+        version: version.to_owned(),
+        stands,
     };
+    let agents = vec![
+        agent(Harness::Claude, "2.1.3", Stands::Installing),
+        agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
+        agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
+        agent(Harness::Opencode, "2.4.3", Stands::Installed(Some("2.4.3".to_owned()))),
+    ];
+    let mut ready = agents.clone();
+    ready[0].stands = Stands::Installed(Some("2.1.3".to_owned()));
     let stages = [
         (Stage::started("felipe@buildbox", true), "add-host-waiting.png"),
         (
             Stage::Agents {
                 device,
                 name: "buildbox".to_owned(),
-                sign_ins: vec![sign_in],
+                agents,
                 waits_for_login: true,
             },
             "add-host-agents.png",
         ),
         (
             Stage::Ready {
+                device,
                 name: "buildbox".to_owned(),
+                agents: ready,
                 waits_for_login: false,
             },
             "add-host-ready.png",

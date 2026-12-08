@@ -1,6 +1,7 @@
 //! The accounts' panel and their button as the app draws them, for accounts made up to show each
-//! state: the active one near auto-switch's line with a model's window, a team's at the line,
-//! one rate-limited on an old reading, auto-switch on with what it last did; and a Mac's login
+//! state: the active one near auto-switch's line with a model's window, in use for the pool with
+//! a token for hosts, a team's at the line with none, one rate-limited on an old reading, one
+//! the pool keeps on another device, auto-switch on with what it last did; and a Mac's login
 //! Koyo doesn't keep yet, with what went wrong. Saved as PNGs in `.artifacts/qa/accounts/`,
 //! dark and light. The panel is on a menu's fill and the button on a strip like the sidebar's
 //! foot, on its card. The check's own settings keep Koyo off the Mac's login, which it never reads.
@@ -23,7 +24,9 @@ use gpui_kit::{
 
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
 
-use super::model::{AutoSwitch, Bar, FIVE_HOURS, FIVE_HOURS_S, Problem, Provider, Row, View, WEEKLY};
+use super::model::{
+    AutoSwitch, Bar, FIVE_HOURS, FIVE_HOURS_S, Pooled, Problem, Provider, Row, View, WEEKLY,
+};
 use super::panel::AccountsPanel;
 use super::{Accounts, button};
 use crate::menu::MenuBody as _;
@@ -59,7 +62,7 @@ fn draw() -> Result<Vec<String>> {
             cx.notify();
         });
         let window = cx
-            .open_offscreen_window(size(px(380.), px(680.)), |window, cx| {
+            .open_offscreen_window(size(px(380.), px(860.)), |window, cx| {
                 let stage = cx.new(|cx| Stage::new(&accounts, view, cx));
                 cx.new(|cx| Root::new(stage, window, cx))
             })
@@ -181,6 +184,8 @@ fn account(number: &str, email: &str, plan: &str, bars: Vec<Bar>, read_ago: f64,
         bars,
         measured_at: Some(now - read_ago),
         problem: None,
+        key: None,
+        pool: None,
     }
 }
 
@@ -199,6 +204,11 @@ fn kept(now: f64) -> View {
         now,
     );
     active.active = true;
+    active.pool = Some(Pooled {
+        in_use: true,
+        token: Some(now - 30. * DAY),
+        kept: true,
+    });
     let mut team = account(
         "2",
         "bob@acme.dev",
@@ -211,6 +221,25 @@ fn kept(now: f64) -> View {
         now,
     );
     team.organisation = Some("Acme Inc.".into());
+    team.pool = Some(Pooled {
+        in_use: false,
+        token: None,
+        kept: true,
+    });
+    let mut elsewhere = account(
+        "dee@example.com/",
+        "dee@example.com",
+        "Max 5x",
+        vec![window(WEEKLY, Some(12.), 4. * DAY, now)],
+        15. * 60.,
+        now,
+    );
+    elsewhere.plan = None;
+    elsewhere.pool = Some(Pooled {
+        in_use: false,
+        token: Some(now - 200. * DAY),
+        kept: false,
+    });
     let mut limited = account(
         "3",
         "carl@example.com",
@@ -242,7 +271,7 @@ fn kept(now: f64) -> View {
     google.provider = Provider::Google;
     google.active = true;
     View {
-        rows: vec![active, team, limited, google],
+        rows: vec![active, team, limited, elsewhere, google],
         auto_switch: Some(AutoSwitch {
             threshold: 90.,
             said: Some(

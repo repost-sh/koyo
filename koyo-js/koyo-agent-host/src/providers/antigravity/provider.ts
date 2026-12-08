@@ -18,7 +18,6 @@ import {
 import {
   antigravityArgs,
   antigravityAuthMethodId,
-  findAntigravity,
   prepareAntigravityProfile,
 } from "./environment";
 import {
@@ -84,7 +83,7 @@ class AntigravityState {
 
 /** Google Antigravity provider driving unmodified `agy acp` over ACP v1 stdio JSON-RPC. */
 export class AntigravityProvider extends AcpProvider {
-  constructor(deps: AntigravityDeps = {}) {
+  constructor(deps: AntigravityDeps) {
     const state = new AntigravityState(deps.prepareProfile ?? prepareAntigravityProfile);
     super({
       id: "antigravity",
@@ -94,8 +93,6 @@ export class AntigravityProvider extends AcpProvider {
       signInCommand: ANTIGRAVITY_SIGN_IN,
       missingLaunchMessage: "Google Antigravity isn't installed. Install `agy`, then try again.",
       suspendedUrl: ANTIGRAVITY_APPEAL_URL,
-      defaultFind: findAntigravity,
-      configPath: (config) => config.antigravityPath,
       args: () => antigravityArgs(state.profile),
       authMethodId: () => antigravityAuthMethodId(state.profile?.authMethod),
       onConfig: (config) => state.setProfile(config.antigravityProfile),

@@ -234,8 +234,8 @@ fn connected(state: &State, host: DeviceId) -> bool {
         .any(|device| device.key == host && device.state == DeviceState::Connected))
 }
 
-/// The host's projects followed, and the update a project the host's Mac adds brings; a
-/// project's worktrees followed, and the update a new worktree brings.
+/// The host's projects followed, as one list with the worktrees of each, and the update a new
+/// worktree of a project brings, once the project the host's Mac adds is listed with its own.
 fn workspace(
     on: &Host,
     phone: &Recorder,
@@ -249,19 +249,17 @@ fn workspace(
         outcome(&phone.ask(Request::Projects { host })).into_bytes(),
     )?;
     on.project("site")?;
-    let projects = phone.until("the project the host's Mac added", |update| match update {
-        Update::Projects { projects, .. } if projects.len() > 1 => Some(update.clone()),
-        _ => None,
-    })?;
-    put(out, "update-projects.json", serde_json::to_vec(&projects)?)?;
-    let follow = Request::Follow {
-        host,
-        project: project.to_owned(),
-    };
-    put(
-        out,
-        "answer-listing.json",
-        outcome(&phone.ask(follow)).into_bytes(),
+    phone.until(
+        "the project the host's Mac added, with its worktrees",
+        |update| match update {
+            Update::Projects(projects)
+                if projects.len() > 1
+                    && projects.iter().all(|listed| !listed.worktrees.is_empty()) =>
+            {
+                Some(())
+            }
+            _ => None,
+        },
     )?;
     let side = project.with_file_name("koyo-side");
     let side_text = side.display().to_string();
@@ -269,15 +267,13 @@ fn workspace(
         project,
         &["worktree", "add", "-q", "-b", "side", &side_text],
     )?;
-    let worktrees = phone.until("the new worktree", |update| match update {
-        Update::Worktrees { followed, .. } if followed.worktrees.len() > 1 => Some(update.clone()),
+    let projects = phone.until("the new worktree", |update| match update {
+        Update::Projects(projects) if projects.iter().any(|listed| listed.worktrees.len() > 1) => {
+            Some(update.clone())
+        }
         _ => None,
     })?;
-    put(
-        out,
-        "update-worktrees.json",
-        serde_json::to_vec(&worktrees)?,
-    )
+    put(out, "update-projects.json", serde_json::to_vec(&projects)?)
 }
 
 /// A chat made, listed, opened, said something to and shown work, then stopped and closed.

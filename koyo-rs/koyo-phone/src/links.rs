@@ -7,7 +7,8 @@
 //! call failed.
 //!
 //! On a connection the host sends its whole pool first, then each change, and beats; the phone
-//! beats every heartbeat, asks its requests and reads their answers. A host heard from not once
+//! beats every heartbeat, asks its requests and reads their answers. The phone keeps none of the
+//! pool's records and says so as it calls, so the host sends it none. A host heard from not once
 //! in [`SILENT_BEATS`] heartbeats is gone, and its connection closed.
 
 use std::collections::{HashMap, HashSet};
@@ -205,7 +206,9 @@ fn run(
     loop {
         let opened = match first.take() {
             Some(stream) => Ok(stream),
-            None if shared.is_host(host) => calls::reach(shared, host, Intent::Control),
+            None if shared.is_host(host) => {
+                calls::reach(shared, host, Intent::Control { keeps_records: false })
+            }
             None => return true,
         };
         match opened {
@@ -259,7 +262,7 @@ fn listen(shared: &Arc<Shared>, host: DeviceId, stream: &TcpStream, link: &Link)
     loop {
         match framing::read::<ControlMessage>(stream) {
             Ok(ControlMessage::Merge(pool)) => shared.merge(&pool),
-            Ok(ControlMessage::Beat) => {}
+            Ok(ControlMessage::Beat | ControlMessage::Records(_)) => {}
             Ok(ControlMessage::Answer { id, answer }) => link.answered(id, answer),
             Ok(ControlMessage::Ask { id, .. }) => {
                 log::debug!("{host} asked {id} of a phone, which answers nothing");

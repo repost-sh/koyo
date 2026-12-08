@@ -9,17 +9,14 @@ import { ProviderId } from "../protocol/model";
 
 /**
  * What the machine runs, as its `machine.json` in the host's folder says (docs/remote.md 6.5):
- * where each agent's program is, `null` where its installer put it, the Antigravity profile in
- * use, and how each provider's own CLI starts. Only someone on the machine writes it, the Koyo
- * there or a person by hand, as a host never knows which device calls; `machine.reload` has the
- * host read it again.
+ * the Antigravity profile in use, and how each provider's own CLI starts. Only someone on the
+ * machine writes it, the Koyo there or a person by hand, as a host never knows which device
+ * calls; `machine.reload` has the host read it again. Where each agent's program is, which it
+ * says too, Koyo's own program reads as it finds each one (`koyo harnesses`), and the host
+ * follows that (`Harnesses`).
  */
 export const Machine = z.object({
-  claudePath: z.string().min(1).nullable().default(null),
-  antigravityPath: z.string().min(1).nullable().default(null),
   antigravityProfile: AntigravityProfileConfig.nullable().default(null),
-  geminiPath: z.string().min(1).nullable().default(null),
-  opencodePath: z.string().min(1).nullable().default(null),
   cli: z.record(ProviderId, CliMachine).default({}),
 });
 export type Machine = z.infer<typeof Machine>;

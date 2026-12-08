@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The app's one window: first launch until the person says they have Tailscale, then the join
-/// screen while this phone is in no pool, else the hosts, from where **Join…** opens the same
-/// join screen. A phone out of the pool waits while it starts again under a new key, then comes
-/// back to the join screen: a key out of the pool joins nothing, so nothing is scanned until the
-/// new one is.
+/// screen while this phone is in no pool, else the pool's projects, from where Your devices'
+/// **Join…** opens the same join screen. A phone out of the pool waits while it starts again
+/// under a new key, then comes back to the join screen: a key out of the pool joins nothing, so
+/// nothing is scanned until the new one is.
 public struct RootView: View {
     @State private var phone: Phone
     private let scanner: any CodeScanner
@@ -29,7 +29,7 @@ public struct RootView: View {
                 case .alone:
                     JoinView(phone: phone, scanner: scanner)
                 case .member:
-                    HostsView(phone: phone, scanner: scanner)
+                    ProjectsView(phone: phone, scanner: scanner)
                         .overlay(alignment: .bottom) {
                             if let notice = phone.notice {
                                 Text(notice)

@@ -1,7 +1,8 @@
-//! The hosts the window reaches (`docs/remote.md` 6.1, 6.8, 10.5): this machine, whose own
-//! daemons only the app starts, stops and replaces, and the pool's other members, whose daemons it
-//! only connects to, through what the gateway opens to them. Each is known by its `HostId`, with
-//! its name, its terminal client, and for a member how its link stands. A leaf beside `place`:
+//! The hosts the window reaches (`docs/remote.md` 6.1, 6.8; `docs/hosts.md` 6.1): this machine,
+//! whose own daemons only the app starts, stops and replaces, and the pool's other members, whose
+//! daemons it only connects to, through what the gateway opens to them. Each is known by its
+//! `HostId`, with its name, its terminal client, and for a member how its link stands, which the
+//! rows of its worktrees say (`Hosts::on_row`). A leaf beside `place`:
 //! what it needs of the app is given to it, and the app watches it for what changes.
 //!
 //! A host's services join it the same way: this machine's own type of each in `Own`, and in
@@ -15,7 +16,7 @@ use gpui_kit::{App, Global, SharedString};
 use koyo_agent::agent_client::AgentClient;
 use koyo_agent::client::{ClientError, Connected};
 use koyo_agent::own::OwnHost;
-use koyo_gateway_control::{DeviceId, Service};
+use koyo_gateway_control::{Behind, DeviceId, Service};
 use koyo_term::{OwnTerminals, TermClient};
 use koyo_workspace_control::OwnWorkspace;
 
@@ -43,6 +44,9 @@ pub struct Member {
     pub name: String,
     /// Whether this device's gateway has a connection to its gateway.
     pub connected: bool,
+    /// Which of it and this device is behind the other, and the release that one needs, as the
+    /// devices list says it (`docs/remote.md` 5.5).
+    pub behind: Option<Behind>,
     pub terminals: koyo_term::Connector,
     pub chats: ChatConnector,
     pub workspace: koyo_workspace_control::Connector,
@@ -58,11 +62,22 @@ impl Member {
             key,
             name: name.to_owned(),
             connected: false,
+            behind: None,
             terminals: Box::new(move || Err(refused())),
             chats: Box::new(move || Err(ClientError::Io(refused()))),
             workspace: Box::new(move || Err(refused())),
         }
     }
+}
+
+/// What a worktree's row in the sidebar says of its host after its branch (`Hosts::on_row`).
+#[derive(Debug, Default)]
+pub struct OnRow {
+    /// The host's name: none on this machine, nor for a host the pool doesn't list.
+    pub name: Option<SharedString>,
+    /// How its link stands while it isn't online, which the row keeps as it keeps its mark at
+    /// its end, the name giving way first.
+    pub link: Option<&'static str>,
 }
 
 /// How a member's link stands, as the connections to its followed services last went.
@@ -74,8 +89,8 @@ pub enum Link {
 }
 
 impl Link {
-    /// What the sidebar says beside the host's name (`docs/remote.md` 10.5): nothing while it's
-    /// online.
+    /// What a worktree's row in the sidebar says after its host's name (`docs/hosts.md` 6.1):
+    /// nothing while it's online.
     pub fn label(self) -> Option<&'static str> {
         match self {
             Link::Online => None,
@@ -116,6 +131,8 @@ pub struct Through {
     /// Whether the gateway last listed it connected, and its word to those who wait to reach it
     /// that it is again.
     connected: bool,
+    /// Which of it and this device is behind the other, as the devices list says it.
+    behind: Option<Behind>,
     wake: Wake,
     heard: BTreeMap<Service, Heard>,
 }
@@ -131,6 +148,7 @@ impl Through {
                 env!("CARGO_PKG_VERSION"),
             )),
             connected: member.connected,
+            behind: member.behind,
             wake: Wake::default(),
             heard: BTreeMap::new(),
         })
@@ -212,6 +230,15 @@ impl Host {
         }
     }
 
+    /// Which of it and this machine is behind the other, as a member, and the release that one
+    /// needs, as the devices list says it.
+    pub fn behind(&self) -> Option<&Behind> {
+        match &self.reach {
+            Reach::Own(_) => None,
+            Reach::Through(through) => through.behind.as_ref(),
+        }
+    }
+
     /// How its link stands; this machine has none.
     pub fn link(&self) -> Option<Link> {
         match &self.reach {
@@ -221,8 +248,8 @@ impl Host {
     }
 
     /// What a terminal's pane and a chat say while it can't be reached: "Can't reach {host}."
-    /// (`docs/remote.md` 10.3), the details being the log's, and how its link stands the
-    /// sidebar's, beside its name (10.5). None on this machine, whose own daemons are spoken of
+    /// (`docs/remote.md` 10.3), the details being the log's, and how its link stands its
+    /// worktrees' rows' (`Hosts::on_row`). None on this machine, whose own daemons are spoken of
     /// in their own words.
     pub fn unreached(&self) -> Option<SharedString> {
         self.link()?;
@@ -233,6 +260,9 @@ impl Host {
 /// The hosts, this machine first.
 pub struct Hosts {
     this: Host,
+    /// This machine's key in the pool while remote access is on, which a move to it names it by
+    /// (`docs/hosts.md` 4.2).
+    this_key: Option<DeviceId>,
     members: BTreeMap<DeviceId, Host>,
 }
 
@@ -247,6 +277,7 @@ impl Hosts {
                 name: THIS.to_owned(),
                 reach: Reach::Own(own),
             },
+            this_key: None,
             members: BTreeMap::new(),
         }
     }
@@ -287,10 +318,29 @@ impl Hosts {
         self.own()?.workspace.as_ref().map(|(own, _)| own)
     }
 
-    /// This machine is called `name` from now on, as the gateway calls this device while remote
-    /// access is on; with none, it's "This Mac".
-    pub fn name_this(&mut self, name: Option<String>) {
+    /// This machine is the pool's device `this` from now on, by its key and its name, as the
+    /// gateway calls it while remote access is on; with none, it's "This Mac", with no key.
+    pub fn name_this(&mut self, this: Option<(DeviceId, String)>) {
+        let (key, name) = this.unzip();
+        self.this_key = key;
         self.this.name = name.unwrap_or_else(|| THIS.to_owned());
+    }
+
+    /// The pool's key of the host `id`: none for this machine while remote access is off.
+    pub fn key_of(&self, id: &HostId) -> Option<DeviceId> {
+        match id {
+            HostId::This => self.this_key,
+            HostId::Member(key) => Some(*key),
+        }
+    }
+
+    /// The host the pool knows by `key`: this machine by its own.
+    pub fn id_of(&self, key: DeviceId) -> HostId {
+        if self.this_key == Some(key) {
+            HostId::This
+        } else {
+            HostId::Member(key)
+        }
     }
 
     pub fn get(&self, id: &HostId) -> Option<&Host> {
@@ -305,6 +355,21 @@ impl Hosts {
         std::iter::once(&self.this).chain(self.members.values())
     }
 
+    /// What the row of a worktree on host `id` says after its branch (`docs/hosts.md` 6.1):
+    /// nothing on this machine; a member's name, and how its link stands while it isn't online;
+    /// and "Offline" alone for a host the pool doesn't list, as before the gateway first does,
+    /// whose worktrees the window shows as it last knew them.
+    pub fn on_row(&self, id: &HostId) -> OnRow {
+        if id.is_this() {
+            return OnRow::default();
+        }
+        let host = self.get(id);
+        OnRow {
+            name: host.map(|host| host.name().to_owned().into()),
+            link: host.map_or(Some(Link::Offline), Host::link).and_then(Link::label),
+        }
+    }
+
     /// The pool's other members that are hosts are `members` from now on: a member listed again
     /// keeps its clients, with their connections, and its link, as its connectors reach the same
     /// host, and takes its name and how it stands; one no longer listed goes. One the gateway
@@ -316,6 +381,7 @@ impl Hosts {
             let host = if let Some(mut host) = were.remove(&key) {
                 if let Reach::Through(through) = &mut host.reach {
                     let was = std::mem::replace(&mut through.connected, member.connected);
+                    through.behind = member.behind;
                     if member.connected && !was {
                         through.wake.came_back();
                     }
@@ -403,11 +469,12 @@ pub fn set_members(cx: &mut App, members: Vec<Member>) {
     cx.global_mut::<Hosts>().set_members(members);
 }
 
-/// The gateway shows the pool (`crate::gateway_feed`): this machine is called `name`, none while
-/// remote access is off, and the pool's other members that are hosts are `members`.
-pub fn follow_pool(cx: &mut App, name: Option<String>, members: Vec<Member>) {
+/// The gateway shows the pool (`crate::gateway_feed`): this machine is the device `this`, by its
+/// key and its name, none while remote access is off, and the pool's other members that are
+/// hosts are `members`.
+pub fn follow_pool(cx: &mut App, this: Option<(DeviceId, String)>, members: Vec<Member>) {
     let hosts = cx.global_mut::<Hosts>();
-    hosts.name_this(name);
+    hosts.name_this(this);
     hosts.set_members(members);
 }
 

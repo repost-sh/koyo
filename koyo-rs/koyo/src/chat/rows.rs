@@ -2,7 +2,7 @@
 //! thread holds now. What each row can open is kept by the timeline, not here.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -32,7 +32,7 @@ use super::host_files::HostFiles;
 use super::timeline::Timeline;
 use super::work;
 use super::{asks, subagents};
-use crate::files::FileLinks;
+use crate::files::{ChatFolders, FileLinks};
 use crate::pane::tab_button;
 use crate::settings::{ChatWidth, Shows, Verbosity};
 use crate::shell::{ellipsized, icon};
@@ -85,6 +85,8 @@ pub(super) struct Drawing {
     pub(super) running_since: Option<Instant>,
     pub(super) copied: Option<ItemId>,
     pub(super) cwd: Rc<str>,
+    /// The folders the chat worked in before `cwd`, as its worktree moved.
+    pub(super) earlier: Rc<[PathBuf]>,
     /// The queued message being changed where it shows, and what it's being changed to.
     pub(super) queued_edit: Option<(RunId, Entity<TextareaState>)>,
     /// Who an answer to what's asked is said to.
@@ -282,12 +284,20 @@ impl Drawing {
         self.on_timeline(move |timeline, _, cx| timeline.copy(item.clone(), cx))
     }
 
+    /// The folder the chat works in, and those it worked in before.
+    pub(super) fn folders(&self) -> ChatFolders {
+        ChatFolders {
+            now: PathBuf::from(&*self.cwd),
+            earlier: self.earlier.to_vec(),
+        }
+    }
+
     /// What a click on a link in what the chat says does: a file it names opens in a tab, a
     /// page in a browser tab beside the chat's.
     pub(super) fn opens_links(
         &self,
     ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
-        crate::files::chat_opens_links(PathBuf::from(&*self.cwd))
+        crate::files::chat_opens_links(self.folders())
     }
 
     fn answer(&self, id: &ItemId, text: &Entity<TextViewState>, meta: Option<String>) -> Div {
@@ -297,7 +307,7 @@ impl Drawing {
             .flex()
             .flex_col()
             .gap_1()
-            .child(markdown(TextView::new(text), Path::new(&*self.cwd)))
+            .child(markdown(TextView::new(text), self.folders()))
             .child(
                 hover_meta(&group, self.p)
                     .child(self.copy_button(id))
@@ -337,11 +347,17 @@ impl Drawing {
     }
 }
 
-/// `text` drawn as what a chat says is: its links to files read as the tree names them, and open
-/// in a tab on a click, a link to a page in a browser tab beside the chat's.
-pub(super) fn markdown(text: TextView, cwd: &Path) -> TextView {
-    text.plugin(FileLinks::new(cwd.to_owned()))
-        .on_link_click(crate::files::chat_opens_links(cwd.to_owned()))
+/// `text` drawn as what a chat in `folders` says is: its links to files read as the tree names
+/// them, and open in a tab on a click, a link to a page in a browser tab beside the chat's.
+pub(super) fn markdown(text: TextView, folders: ChatFolders) -> TextView {
+    text.plugin(FileLinks::new(folders.clone()))
+        .on_link_click(crate::files::chat_opens_links(folders))
+}
+
+/// The folders `thread` worked in before the one it's in now, as its worktree moved.
+pub(super) fn earlier_folders(thread: &ChatThread) -> Vec<PathBuf> {
+    let folders = thread.replica().map(|replica| replica.thread.folders.as_slice());
+    folders.unwrap_or_default().iter().map(PathBuf::from).collect()
 }
 
 /// The room over the row at `index`: the first's, or a prompt's over its bubble.

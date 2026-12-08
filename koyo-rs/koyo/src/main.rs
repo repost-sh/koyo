@@ -45,6 +45,7 @@ mod new_worktree;
 mod pane;
 mod picker;
 mod place;
+mod pool_records;
 mod popup;
 mod projects;
 mod providers;
@@ -79,13 +80,12 @@ use std::process::ExitCode;
 
 use gpui_kit::base::Root;
 use gpui_kit::{
-    App, AppContext as _, Context, Menu, MenuItem, Styled as _, TitlebarOptions, Window,
+    Action, App, AppContext as _, Context, Menu, MenuItem, Styled as _, TitlebarOptions, Window,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, point, px, size, transparent_black,
 };
 
 use blocking::Blocking;
 use place::before::Naming;
-use shell::sidebar::foot::{NewCommand, NewCommands};
 
 /// What the app sets up before its first window, the visual check's included. This machine's
 /// workspace service is found first, so each kept file the builds before kept by host and path
@@ -130,6 +130,7 @@ fn init<'a>(cx: &mut App, may: Blocking<'a>) -> Naming<'a> {
     hosts::init(cx, own);
     if let Some(data) = settings::data_dir().filter(|_| !cfg!(test)) {
         gateway_feed::follow(&data, cx);
+        remote_access::harnesses::follow(&data, cx);
     }
     terminals::init(cx);
     #[cfg(target_os = "macos")]
@@ -179,25 +180,17 @@ fn check_for_updates(cx: &mut App) {
 /// a command of a page is heard by the page's own view alone and bound in its contexts, so it's
 /// disabled outside a page. Go to File is the one exception: its ⌘P is bound outside a page only
 /// (`!BrowserPage`), and in a page ⌘P is the page's Print, so some binding takes ⌘P wherever the
-/// keyboard is (`docs/native-layer.md` 7, `tests/menu_bar.rs`). New Project… is one for each host
-/// once the pool has another, so the bar is set again as the hosts change (`foot::follow_hosts_in_bar`).
-fn bar(cx: &App) -> Vec<Menu> {
-    let named = |command: NewCommand| MenuItem::Action {
-        name: command.name.into(),
-        action: command.action,
+/// keyboard is (`docs/native-layer.md` 7, `tests/menu_bar.rs`).
+fn bar() -> Vec<Menu> {
+    let named = |(name, action): (&'static str, Box<dyn Action>)| MenuItem::Action {
+        name: name.into(),
+        action,
         os_action: None,
         checked: false,
-        disabled: command.disabled,
+        disabled: false,
     };
     let help = |name, url: &str| MenuItem::action(name, files::OpenLinkedPage { url: url.to_owned() });
-    let NewCommands {
-        worktree,
-        projects,
-        space,
-    } = shell::sidebar::foot::new_commands(cx);
-    let new = std::iter::once(named(worktree))
-        .chain(projects.into_iter().map(named))
-        .chain([named(space)]);
+    let [worktree, project, space] = shell::sidebar::foot::new_commands().map(named);
     let edit = edit_menu::items().into_iter().chain([
         MenuItem::separator(),
         MenuItem::action("Find in Page…", browser::FindInPage),
@@ -211,28 +204,25 @@ fn bar(cx: &App) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Quit Koyo", quitting::Quit),
         ]),
-        Menu::new("File").items(
-            [
-                MenuItem::action("New Tab", launcher::NewTab),
-                MenuItem::action("New Chat", shell::NewChat),
-                MenuItem::action("New Terminal", shell::NewTerminal),
-                MenuItem::separator(),
-            ]
-            .into_iter()
-            .chain(new)
-            .chain([
-                MenuItem::separator(),
-                MenuItem::action("Go to File…", go_to_file::GoToFile),
-                MenuItem::action("Go to Symbol in File…", symbols::DocumentSymbols),
-                MenuItem::action("Go to Symbol in Workspace…", symbols::WorkspaceSymbols),
-                MenuItem::action("Save", files::Save),
-                MenuItem::separator(),
-                MenuItem::action("Close Tab", shell::CloseTab),
-                MenuItem::action("Reopen Closed Tab", shell::ReopenClosedTab),
-                MenuItem::separator(),
-                MenuItem::action("Print…", browser::Print),
-            ]),
-        ),
+        Menu::new("File").items([
+            MenuItem::action("New Tab", launcher::NewTab),
+            MenuItem::action("New Chat", shell::NewChat),
+            MenuItem::action("New Terminal", shell::NewTerminal),
+            MenuItem::separator(),
+            worktree,
+            project,
+            space,
+            MenuItem::separator(),
+            MenuItem::action("Go to File…", go_to_file::GoToFile),
+            MenuItem::action("Go to Symbol in File…", symbols::DocumentSymbols),
+            MenuItem::action("Go to Symbol in Workspace…", symbols::WorkspaceSymbols),
+            MenuItem::action("Save", files::Save),
+            MenuItem::separator(),
+            MenuItem::action("Close Tab", shell::CloseTab),
+            MenuItem::action("Reopen Closed Tab", shell::ReopenClosedTab),
+            MenuItem::separator(),
+            MenuItem::action("Print…", browser::Print),
+        ]),
         Menu::new("Edit").items(edit),
         Menu::new("View").items([
             MenuItem::action("Toggle Sidebar", shell::ToggleSidebar),
@@ -477,7 +467,7 @@ fn launch(links: links::Links, cx: &mut App) {
         let naming = init(cx, may);
         cx.on_action(|_: &updates::CheckForUpdates, cx| cx.defer(check_for_updates));
         language::init(cx);
-        shell::sidebar::foot::follow_hosts_in_bar(bar, cx);
+        cx.set_menus(bar());
         control::start(cx);
         let kept = shell::KeptWindow::read(&naming, may);
         history::read_icons(&kept.addresses(), may, cx);

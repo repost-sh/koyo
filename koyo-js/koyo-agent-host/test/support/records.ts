@@ -29,6 +29,8 @@ export function thread(): Thread {
     queueHeld: false,
     tabOpen: true,
     parent: null,
+    folders: [],
+    arrival: null,
     progress: null,
     createdAt: AT,
     updatedAt: AT,

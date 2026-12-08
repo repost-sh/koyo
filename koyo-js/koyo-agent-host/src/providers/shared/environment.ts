@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter } from "node:path";
 
 import { log } from "../../log";
 import { signalGroup } from "./spawn";
@@ -11,8 +10,6 @@ export type Env = Readonly<Record<string, string>>;
 
 /** How long the login shell may take to print its environment. */
 const LOGIN_MS = 5_000;
-/** How long `<cli> --version` may take. */
-const VERSION_MS = 10_000;
 /** The most a shell may print before it's taken as broken. */
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 
@@ -100,7 +97,7 @@ function fallback(base: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 /** The folders of a `PATH`, in order. */
-export function dirsOf(path: string | undefined): string[] {
+function dirsOf(path: string | undefined): string[] {
   return (path ?? "").split(delimiter).filter((dir) => dir !== "");
 }
 
@@ -115,79 +112,6 @@ function withoutSession(env: Record<string, string>): Env {
 /** The person's home: the login environment's, which is the host's (HOME is never changed). */
 export function homeOf(env: Env): string {
   return env["HOME"] ?? homedir();
-}
-
-/**
- * Where `binary` may be, in the order it's looked for: Koyo's setting, the login PATH, then
- * `extra` standard install paths.
- */
-export function binaryCandidates(
-  binary: string,
-  setting: string | null,
-  env: Env,
-  extra: readonly string[],
-): string[] {
-  const onPath = dirsOf(env["PATH"]).map((dir) => join(dir, binary));
-  return [...new Set([
-    ...(setting === null ? [] : [setting]),
-    ...onPath,
-    ...extra,
-  ])];
-}
-
-/** The first place `binary` is, as an executable file; `undefined` when it's nowhere. */
-export function findExecutable(options: {
-  readonly label: string;
-  readonly binary: string;
-  readonly setting: string | null;
-  readonly env: Env;
-  readonly extra: readonly string[];
-}): string | undefined {
-  const { label, binary, setting, env, extra } = options;
-  const found = binaryCandidates(binary, setting, env, extra).find(isExecutable);
-  if (setting !== null && found !== setting) {
-    log.warn(`Koyo's ${label} path ${setting} isn't a program; looking where installers put it.`);
-  }
-  return found;
-}
-
-/** Whether `path` points to an existing executable regular file. */
-export function isExecutable(path: string): boolean {
-  try {
-    accessSync(path, constants.X_OK);
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/** Each executable's version, read once (`<cli> --version`); a failed read is tried again. */
-export class Versions {
-  readonly #read = new Map<string, Promise<string | null>>();
-
-  async of(path: string, env: Env): Promise<string | null> {
-    const known = this.#read.get(path);
-    if (known !== undefined) {
-      return await known;
-    }
-    const reading = readVersion(path, env);
-    this.#read.set(path, reading);
-    const version = await reading;
-    if (version === null) {
-      this.#read.delete(path);
-    }
-    return version;
-  }
-}
-
-async function readVersion(path: string, env: Env): Promise<string | null> {
-  try {
-    const printed = (await output(path, ["--version"], { env, timeoutMs: VERSION_MS })).trim();
-    return /\d+\.\d+\.\d+\S*/u.exec(printed)?.[0] ?? (printed === "" ? null : printed);
-  } catch (error) {
-    log.warn(`Reading the version of ${path} failed`, error);
-    return null;
-  }
 }
 
 /**

@@ -9,6 +9,7 @@ use super::cli::CliChatSummary;
 use super::ids::{ItemId, ThreadId};
 use super::limits::AccountLimits;
 use super::model::{Beside, Item, NoticeLevel, Run, Thread, ThreadSummary};
+use super::moves::Waiting;
 use super::requests::Request;
 
 macro_rules! events {
@@ -62,6 +63,11 @@ events! {
     /// threads: each one the host has heard from as the watch starts, ahead of the watch's
     /// answer, then each as what it shows changes.
     "cli.summary" => CliSummary(CliChatSummary);
+    /// Whether a move holds a thread's chats, as that changes, to a client that opened it: no
+    /// turn of a held chat starts.
+    "thread.held" => ThreadHeld(ThreadHeld);
+    /// The chats a hold waits for, as they change, to the client that asked for it.
+    "move.waiting" => MoveWaiting(Waiting);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +87,13 @@ pub struct Changed {
     pub runs: Vec<Run>,
     pub items: Vec<Item>,
     pub requests: Vec<Request>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadHeld {
+    pub thread_id: ThreadId,
+    pub held: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

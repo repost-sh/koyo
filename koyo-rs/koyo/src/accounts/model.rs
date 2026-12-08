@@ -5,6 +5,7 @@
 use gpui_kit::SharedString;
 use koyo_accounts::autoswitch::DEFAULT_THRESHOLD;
 use koyo_accounts::pace::{AHEAD_THRESHOLD_PCT, WEEKLY_PERIOD_S};
+use koyo_accounts::pool::AccountKey;
 
 /// One window's bar: a weekly or 5-hour rolling window, or a model's own limit.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +120,24 @@ pub struct Row {
     /// When the bars were measured, in seconds since the epoch; `None` with no reading yet.
     pub measured_at: Option<f64>,
     pub problem: Option<Problem>,
+    /// A Claude account's identity, which the pool's records name it by; `None` for another
+    /// provider's.
+    pub key: Option<AccountKey>,
+    /// What the pool says of it, when this device follows a pool that knows it.
+    pub pool: Option<Pooled>,
+}
+
+/// What the pool says of a Claude account (`docs/hosts.md` 5.2, H15), the same on every device.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pooled {
+    /// Whether it's the account in use, which every device's chats and terminals run as: the
+    /// pool's choice, or the Mac's login while the pool has none.
+    pub in_use: bool,
+    /// When its token for hosts was given, if it has one.
+    pub token: Option<f64>,
+    /// Whether Koyo keeps its login on this Mac. One it doesn't is the pool's alone: a click makes
+    /// it the account in use, and its reading is the one another device recorded.
+    pub kept: bool,
 }
 
 impl Row {
@@ -129,16 +148,37 @@ impl Row {
         }
     }
 
-    /// The line under a Claude account's email: organisation, plan, whether it's the Mac's login,
-    /// and whether it's held out of auto-switch.
+    /// The line under a Claude account's email: organisation, plan, whether it's the account
+    /// in use or the Mac's login, whether it's held out of auto-switch, and whether this Mac
+    /// keeps it.
     pub fn under(&self) -> String {
+        let place = match (
+            self.pool.as_ref().is_some_and(|pool| pool.in_use),
+            self.active,
+        ) {
+            (true, _) => Some("in use"),
+            (false, true) => Some("the Mac's login"),
+            (false, false) => None,
+        };
         let under = [
             self.organisation.as_deref(),
             self.plan.as_deref(),
-            self.active.then_some("the Mac's login"),
+            place,
             self.disabled.then_some("held out of auto-switch"),
+            (!self.kept()).then_some("kept on another device"),
         ];
         under.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    }
+
+    /// Whether it's the account in use: the pool's, or with no pool the Mac's login.
+    pub fn in_use(&self) -> bool {
+        self.pool.as_ref().map_or(self.active, |pool| pool.in_use)
+    }
+
+    /// Whether Koyo keeps its login on this Mac, so it can be switched to, held out or removed
+    /// here.
+    pub fn kept(&self) -> bool {
+        self.pool.as_ref().is_none_or(|pool| pool.kept)
     }
 
     /// The primary window bar shown in the summary button and reset line (weekly first when present).
@@ -195,6 +235,17 @@ impl View {
     /// The active Claude account, if any.
     pub fn active(&self) -> Option<&Row> {
         self.active_for(Provider::Anthropic)
+    }
+
+    /// The Claude account in use, if any: the pool's, or with no pool the Mac's login.
+    pub fn in_use(&self) -> Option<&Row> {
+        self.in_use_for(Provider::Anthropic)
+    }
+
+    /// The account in use for `provider`, if any: Claude's is the pool's, or with no pool the
+    /// Mac's login; another provider's is its active account.
+    pub fn in_use_for(&self, provider: Provider) -> Option<&Row> {
+        self.rows_for(provider).find(|row| row.in_use())
     }
 
     /// The active account for `provider`, if any.

@@ -16,6 +16,7 @@ import { type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Env } from "../../src/providers/shared/environment";
 import { KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { cliChat as chat, cliOf, DATA, KOYO } from "../support/cli";
+import { harnessAt } from "../support/harness";
 import { ENV } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
 
@@ -57,7 +58,7 @@ class Agy {
 function provider(config: Config = DEFAULT_CONFIG, env: Env = ENV, agy = new Agy()): ProviderCli {
   const antigravity = new AntigravityProvider({
     environment: async () => await Promise.resolve(env),
-    find: () => AGY,
+    harness: harnessAt(AGY),
     run: agy.run,
   });
   antigravity.setConfig(config);
@@ -325,7 +326,7 @@ describe("a provider with no CLI of its own", () => {
   test("has none to start a chat in", () => {
     const gemini = new GeminiCliProvider({
       environment: async () => await Promise.resolve(ENV),
-      find: () => "/usr/local/bin/gemini",
+      harness: harnessAt("/usr/local/bin/gemini"),
     });
     expect(gemini.cli).toBeUndefined();
   });

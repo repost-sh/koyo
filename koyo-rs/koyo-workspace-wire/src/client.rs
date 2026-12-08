@@ -35,6 +35,9 @@ use crate::protocol::{
     ClientFrame, Failure, Hello, MAX_CLIENT_FRAME, MAX_SERVER_FRAME, Request, ServerFrame, Welcome,
 };
 
+mod moves;
+mod pool;
+
 /// How long the service may take to answer the hello.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a call may take: creating a worktree may fetch its base first.
@@ -402,6 +405,9 @@ impl Connection {
                 Ok(Some(ServerFrame::Error { id: None, error })) => break error.message,
                 Ok(Some(ServerFrame::Welcome(_) | ServerFrame::Behind { .. })) => {
                     break "a second answer to the hello".to_owned();
+                }
+                Ok(Some(ServerFrame::Fetching { .. } | ServerFrame::Joined)) => {
+                    break "a pipe's answer to a connection of calls".to_owned();
                 }
                 Ok(None) => break "the service hung up".to_owned(),
                 Err(error) => break ClientError::from(error).to_string(),

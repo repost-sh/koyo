@@ -10,8 +10,9 @@ import {
   readSync,
   renameSync,
   rmSync,
+  writeSync,
 } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { randomUUIDv7 } from "bun";
 
@@ -127,12 +128,34 @@ export interface ReadPiece {
 /** Up to `ATTACHMENT_PIECE_BYTES` of the attachment `file` of `folder`, from `offset`. */
 export function readPiece(folder: string, file: string, offset: number): ReadPiece {
   checkFile(folder, file);
-  const fd = openSync(join(folder, file), "r");
+  return readBytes(join(folder, file), offset);
+}
+
+/** Up to `ATTACHMENT_PIECE_BYTES` of the file at `path`, from `offset`. */
+export function readBytes(path: string, offset: number): ReadPiece {
+  const fd = openSync(path, "r");
   try {
     const size = fstatSync(fd).size;
     const piece = Buffer.alloc(Math.max(0, Math.min(ATTACHMENT_PIECE_BYTES, size - offset)));
     const read = readSync(fd, piece, 0, piece.length, offset);
     return { data: piece.subarray(0, read).toString("base64"), end: offset + read >= size };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Writes a piece of the file at `path` at `offset`, base64 `data`: the first piece, at 0, makes
+ * the file, its folders too, and refuses one that's there.
+ */
+export function writeBytes(path: string, offset: number, data: string): void {
+  if (offset === 0) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  }
+  const bytes = Buffer.from(data, "base64");
+  const fd = openSync(path, offset === 0 ? "wx" : "r+", 0o600);
+  try {
+    writeSync(fd, bytes, 0, bytes.length, offset);
   } finally {
     closeSync(fd);
   }
@@ -163,7 +186,7 @@ export function sweepAttachments(folder: string, named: ReadonlySet<string>): vo
   }
 }
 
-function isPlainName(file: string): boolean {
+export function isPlainName(file: string): boolean {
   return file !== "." && file !== ".." && basename(file) === file;
 }
 

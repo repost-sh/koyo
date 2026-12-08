@@ -20,6 +20,11 @@ export interface Folder {
   readonly machine: string;
   /** The files a provider's own CLI is started with as a chat, one folder each. */
   readonly cli: string;
+  /**
+   * The pool's Claude account in use and its token, which the gateway's process keeps in Koyo's
+   * data folder (docs/hosts.md 5.2, Tokens); no file while it doesn't run.
+   */
+  readonly claudeAccount: string;
 }
 
 export function folder(root: string): Folder {
@@ -34,6 +39,7 @@ export function folder(root: string): Folder {
     uploads: join(root, "uploads"),
     machine: join(root, "machine.json"),
     cli: join(root, "cli"),
+    claudeAccount: join(dirname(root), "gateway", "claude-account.json"),
   };
 }
 

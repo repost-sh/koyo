@@ -6,7 +6,7 @@
 //! deleted.
 
 use gpui_kit::{App, Task, WeakEntity};
-use koyo_workspace_control::{ClientError, Inspected, Loss, Removed};
+use koyo_workspace_control::{ClientError, Copies, Inspected, Loss, Removed};
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
@@ -28,6 +28,20 @@ pub(crate) fn inspect(
     };
     blocking::spawn(cx.background_executor(), move |_| {
         (client.inspect_worktree(&project.path, &worktree)).map_err(|error| error.to_string())
+    })
+}
+
+/// Asks the host of the project its host knows by its main checkout at `project`, off the main
+/// thread, which of the pool's other hosts hold a parked copy of its worktree `worktree`, which
+/// deleting it deletes too, and which are offline, and lose theirs when they're back
+/// (`docs/hosts.md` 6.5).
+pub(crate) fn copies(project: Seat, worktree: WorktreeId, cx: &App) -> Task<Result<Copies, String>> {
+    let workspace = Hosts::global(cx).get(&project.host).and_then(Host::workspace);
+    let Some(client) = workspace.cloned() else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    blocking::spawn(cx.background_executor(), move |_| {
+        (client.worktree_copies(&project.path, &worktree)).map_err(|error| error.to_string())
     })
 }
 

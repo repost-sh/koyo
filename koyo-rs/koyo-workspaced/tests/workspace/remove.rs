@@ -110,3 +110,31 @@ fn with_no_terminal_daemon_nothing_runs_in_a_worktree_and_it_is_removed_all_the_
     let gone = host.client.inspect_worktree(&app, &id);
     assert_eq!(failure(gone.unwrap_err()), Code::NotFound, "its id went with it");
 }
+
+#[test]
+fn a_removal_goes_only_once_its_terminals_stopped_and_not_at_all_when_one_wont() {
+    let host = Host::new();
+    let (app, side, id) = with_worktree(&host);
+    let terminals = host.terminal_daemon();
+    terminals.run("server", &side, &app);
+    let loss = host.client.inspect_worktree(&app, &id).unwrap().loss;
+
+    terminals.refuse_closing();
+    let refused = host.client.remove_worktree(&app, &id, loss.clone(), true);
+    assert_eq!(failure(refused.unwrap_err()), Code::Internal);
+    assert!(side.exists(), "nothing removed");
+    assert_eq!(branches(&app), "main\nside\n");
+
+    let held = terminals.hold_closing();
+    let removing = std::thread::spawn({
+        let client = host.client();
+        move || client.remove_worktree(&app, &id, loss, true)
+    });
+    assert_eq!(held.asked.recv().unwrap(), "server");
+    assert!(side.exists(), "still there while its terminal stops");
+    held.go.send(()).unwrap();
+    let removed = removing.join().unwrap().unwrap();
+    assert_eq!(removed, Removed { branch_kept: None });
+    assert_eq!(terminals.closed(), ["server"]);
+    assert!(!side.exists());
+}

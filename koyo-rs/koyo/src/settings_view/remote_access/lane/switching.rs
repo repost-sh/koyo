@@ -7,7 +7,7 @@ use koyo_gateway_control::Listening;
 
 use super::{flip, members, page, page_words, shown, status};
 use crate::modal;
-use crate::place::{HostId, Seat};
+use crate::place::Seat;
 use crate::remote_access::{Shown, remote_access};
 use crate::terminals::visual::lane::{open_terminal, running, start_long};
 use crate::visual::lane::{Lane, Ran, Step};
@@ -139,7 +139,7 @@ pub fn asks(lane: &mut Lane, step: &Step) -> Ran {
     let listed = lane.drawn.cx.read(|cx| shell.read(cx).workspace.project_at(&id).is_some());
     if !listed {
         let adding = lane.drawn.cx.update(|cx| {
-            shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, root.clone(), true, cx))
+            shell.update(cx, |shell, cx| shell.add_project_at(root.clone(), true, cx))
         });
         let mut added = None;
         let patience = lane.plan.patience();

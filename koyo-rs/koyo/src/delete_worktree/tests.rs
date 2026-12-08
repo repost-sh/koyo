@@ -1,14 +1,17 @@
 //! Deleting a worktree through a stand-in of its host: the dialog names what the host said runs
-//! in it and would be lost, and deleting hands the host back what the person was shown.
+//! in it and would be lost, and the copies parked elsewhere that go too, and deleting hands the
+//! host back what the person was shown.
 
 use gpui_kit::{AppContext as _, TestAppContext};
+use koyo_gateway_control::DeviceId;
 use koyo_term_control::Status;
 use koyo_workspace_control::{
-    Code, Failure, Head, Inspected, Listing, Loss, Removed, Request, Terminal,
+    Code, Copies, Failure, Head, Inspected, Listing, Loss, Removed, Request, Terminal,
 };
 use serde_json::Value;
 
 use super::{DeleteWorktreeDialog, open};
+use crate::hosts::{self, Member};
 use crate::modal;
 use crate::test_support::shell_on;
 use crate::workspace_service::stand_in::{StandIn, checkout, main_checkout, reach_here, until};
@@ -31,6 +34,11 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     };
     let listed = vec![main_checkout(&root), checkout(&side, shown.head.clone(), false)];
     let (inspected, worktree) = (shown.clone(), listed[1].id.clone());
+    let (mini, studio) = (DeviceId::from_bytes([2; 32]), DeviceId::from_bytes([3; 32]));
+    cx.update(|cx| {
+        let members = vec![Member::unreachable(mini, "mini"), Member::unreachable(studio, "studio")];
+        hosts::set_members(cx, members);
+    });
     let (host, client) = StandIn::start(move |request| match request {
         Request::InspectWorktree { .. } => Ok(json(Inspected {
             loss: inspected.clone(),
@@ -40,6 +48,10 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
                 reason: "command running".into(),
                 chat: None,
             }],
+        })),
+        Request::WorktreeCopies { .. } => Ok(json(Copies {
+            parked: vec![mini],
+            owed: vec![studio],
         })),
         Request::RemoveWorktree { .. } => Ok(json(Removed { branch_kept: None })),
         Request::ListWorktrees { .. } => Ok(json(Listing {
@@ -56,15 +68,28 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
     let dialog = cx.read(modal::current::<DeleteWorktreeDialog>).unwrap();
     let said = cx.read(|cx| {
         let dialog = dialog.read(cx);
-        (dialog.terminals.clone(), dialog.delete_branch)
+        (dialog.terminals.clone(), dialog.delete_branch, dialog.copies.clone())
     });
     assert_eq!(said.0, ["server (running, command running)"], "what runs in it, as the host said");
     assert!(said.1, "its branch goes along, as nothing goes with it");
-    let asked = Request::InspectWorktree {
+    assert_eq!(
+        said.2,
+        ["Its copy on mini goes too.", "studio is offline. Its copy goes when it's back."],
+        "the copies parked elsewhere, as the host said"
+    );
+    let inspected = Request::InspectWorktree {
         project: root.clone(),
         worktree: worktree.clone(),
     };
-    assert_eq!(host.asked(), [asked], "the worktree named by its id");
+    let copies = Request::WorktreeCopies {
+        project: root.clone(),
+        worktree: worktree.clone(),
+    };
+    let asked = host.asked();
+    assert!(
+        asked.len() == 2 && asked.contains(&inspected) && asked.contains(&copies),
+        "the worktree named by its id: {asked:?}"
+    );
 
     let over = cx.read(modal::window).unwrap();
     (cx.update_window(over, |_, window, cx| {

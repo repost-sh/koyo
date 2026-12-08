@@ -18,6 +18,8 @@ use koyo_agent::replica::Replica;
 pub enum ThreadEvent {
     Changed(Box<Changed>),
     Beside(Beside),
+    /// Whether a move of its worktree holds it.
+    Held(bool),
     Appended(Appended),
 }
 
@@ -114,6 +116,10 @@ impl ChatThread {
                 }
                 ThreadEvent::Beside(beside) => {
                     replica.beside = beside;
+                    structure = true;
+                }
+                ThreadEvent::Held(held) => {
+                    replica.held = held;
                     structure = true;
                 }
                 ThreadEvent::Appended(appended) => {

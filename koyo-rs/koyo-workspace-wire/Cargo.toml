@@ -9,8 +9,12 @@ description = "What the workspace service and every client of it agree on over a
 [dependencies]
 # The client's answers and its notices; the version the terminals use.
 crossbeam-channel = "0.5"
+# The chats of a worktree a move waits for, by the agent host's ids for them.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
 # JSON lines, one frame a line, and the stream a connection runs over.
 koyo-frame = { path = "../koyo-frame" }
+# A host of the pool a worktree moves to, by its device's key.
+koyo-gateway-wire = { path = "../koyo-gateway-wire" }
 # What a terminal that runs in a worktree is doing, in the terminal daemon's words.
 koyo-term-wire = { path = "../koyo-term-wire" }
 log = "0.4"

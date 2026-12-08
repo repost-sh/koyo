@@ -12,7 +12,7 @@ use koyo_app_control::ops::project::{
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use crate::place::{HostId, Key};
+use crate::place::Key;
 use crate::shell::Shell;
 use super::{
     Exec, info, main_shell, output, select, try_update_shell, update_shell, window_closed,
@@ -47,7 +47,7 @@ pub(crate) fn add(
             folder.display()
         )));
     }
-    let adding = update_shell(cx, |shell, _, cx| shell.add_project_at(HostId::This, folder, shown, cx))?;
+    let adding = update_shell(cx, |shell, _, cx| shell.add_project_at(folder, shown, cx))?;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let key = adding.await.map_err(|message| {
             ControlError::invalid_input(format!("That folder isn't in a git repository: {message}"))

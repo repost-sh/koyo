@@ -17,7 +17,7 @@ fn a_parked_copy_is_brought_forward_with_its_ignored_files_untouched() {
 
     hosts
         .mini
-        .bring_forward(&hosts.worktree, "w1", BRANCH, &back)
+        .bring_forward(&hosts.worktree, "w1", BRANCH, BRANCH, &back)
         .unwrap();
 
     assert_eq!(status(&hosts.worktree), at_buildbox);
@@ -30,9 +30,15 @@ fn a_parked_copy_is_brought_forward_with_its_ignored_files_untouched() {
     assert_eq!(still_ignored, ignored);
     assert_eq!(rest, files(there));
 
+    let brought = Arrival {
+        path: hosts.worktree.clone(),
+        branch: BRANCH.to_owned(),
+        tip: back.tip,
+        branch_was: Some(arrival.tip.clone()),
+    };
     hosts
         .mini
-        .put_back(&hosts.worktree, "w1", BRANCH, &back)
+        .put_back(&hosts.worktree, "w1", BRANCH, &brought)
         .unwrap();
     let put_back = seen(&hosts.mini).without_index_bytes();
     assert!(
@@ -58,9 +64,15 @@ fn a_changed_parked_copy_is_refused_and_changes_nothing_until_its_changes_are_di
     let bring_forward = |copy: &str| {
         hosts
             .mini
-            .bring_forward(&hosts.worktree, copy, BRANCH, &back)
+            .bring_forward(&hosts.worktree, copy, BRANCH, BRANCH, &back)
     };
 
+    assert!(
+        !hosts
+            .mini
+            .parked_holds(&hosts.worktree, "w1", BRANCH)
+            .unwrap()
+    );
     let refusal = refused(&[&hosts.mini, &buildbox], || bring_forward("w1"));
     assert_eq!(refusal, Refusal::ParkedChanged);
     let refusal = refused(&[&hosts.mini, &buildbox], || bring_forward("w2"));
@@ -73,6 +85,12 @@ fn a_changed_parked_copy_is_refused_and_changes_nothing_until_its_changes_are_di
     assert_eq!(status(&hosts.worktree), WORK);
     let (ignored, _) = ignored_and_not(files(&hosts.worktree));
     assert_eq!(ignored.len(), IGNORED.len());
+    assert!(
+        hosts
+            .mini
+            .parked_holds(&hosts.worktree, "w1", BRANCH)
+            .unwrap()
+    );
     bring_forward("w1").unwrap();
     assert_eq!(status(&hosts.worktree), status(&arrival.path));
 }

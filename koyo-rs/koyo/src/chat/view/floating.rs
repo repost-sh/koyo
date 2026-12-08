@@ -19,8 +19,10 @@ use super::ChatView;
 use crate::chat::composer::ChatComposer;
 use crate::chat::message::longer_than;
 use crate::chat::rows::{
+    earlier_folders,
     BUBBLE_RADIUS, PROMPT_ROOM, bubble, markdown, message_of, room_over, show_more,
 };
+use crate::files::ChatFolders;
 use crate::pane::tab_button;
 use crate::settings;
 use crate::shell::icon;
@@ -267,7 +269,12 @@ impl ChatView {
         let floating = self.floating.as_ref()?;
         let p = theme::palette(cx);
         let words = TextView::markdown(("chat-floating", floating.at), floating.said.clone());
-        let words = markdown(words, &self.cwd).when(floating.long && !floating.open, |words| {
+        let earlier = self.showing().map(|shown| earlier_folders(shown.thread.read(cx)));
+        let folders = ChatFolders {
+            now: self.cwd.clone(),
+            earlier: earlier.unwrap_or_default(),
+        };
+        let words = markdown(words, folders).when(floating.long && !floating.open, |words| {
             words.max_lines(FLOATING_LINES)
         });
         let more = floating.long.then(|| {

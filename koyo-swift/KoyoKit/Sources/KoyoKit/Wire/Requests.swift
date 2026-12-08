@@ -116,8 +116,8 @@ public enum AgentResponse: Encodable, Hashable, Sendable {
 public enum PhoneRequest: Encodable, Hashable, Sendable {
     case join(code: String)
     case remove(device: DeviceKey)
+    /// Follows a host's projects and the worktrees of each, in the one list of the pool's.
     case projects(host: DeviceKey)
-    case follow(host: DeviceKey, project: String)
     case threads(host: DeviceKey)
     case createThread(host: DeviceKey, cwd: String)
     case openThread(host: DeviceKey, thread: String)
@@ -140,7 +140,7 @@ public enum PhoneRequest: Encodable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case join, remove, projects, follow, threads, send, stop, respond, terminals, terminal
+        case join, remove, projects, threads, send, stop, respond, terminals, terminal
         case createThread = "create_thread"
         case openThread = "open_thread"
         case leaveThread = "leave_thread"

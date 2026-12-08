@@ -48,6 +48,30 @@ fetch() {
 		fail "Can't reach the release."
 }
 
+# Installs git where the host has none (docs/hosts.md H13), with the first the host has of the
+# package managers of the systems Koyo for Linux runs on, as root or else through sudo. It
+# answers nothing for the person, who answers what the package manager and sudo ask.
+linux_git() {
+	git --version >/dev/null 2>&1 && return 0
+	manager=
+	for known in apt-get dnf zypper pacman; do
+		if command -v "$known" >/dev/null 2>&1; then
+			manager=$known
+			break
+		fi
+	done
+	[ -n "$manager" ] ||
+		fail "Koyo needs git on $host, and there's no package manager here it knows. Install git, then run this again."
+	as=
+	[ "$(id -u)" -eq 0 ] || as=sudo
+	say "Installing git with $manager…"
+	case $manager in
+	apt-get) $as apt-get update && $as apt-get install git ;;
+	pacman) $as pacman -S git ;;
+	*) $as "$manager" install git ;;
+	esac || fail "Koyo needs git on $host, and $manager didn't install it."
+}
+
 linux() {
 	[ -n "${artifacts:-}" ] ||
 		fail "The Koyo this came from can't add Linux hosts: it carries no Koyo for Linux."
@@ -77,6 +101,7 @@ linux() {
 	room "$bytes" "$HOME"
 	command -v ip >/dev/null 2>&1 || fail "Koyo needs the ip command on $host to find Tailscale."
 	ip -6 -o address show | grep -q 'inet6 fd7a:115c:a1e0:' || fail "Tailscale isn't running here."
+	linux_git
 
 	root=$HOME/.local/share/koyo
 	versions=$root/versions
@@ -151,6 +176,10 @@ mac() {
 	machine=$(uname -m)
 	[ "$machine" = arm64 ] || fail "Koyo doesn't run on $machine Macs."
 	ifconfig | grep -q 'inet6 fd7a:115c:a1e0:' || fail "Tailscale isn't running here."
+	# A Mac's git comes with Apple's developer tools, which macOS installs only through a window
+	# at its screen (xcode-select --install): nothing Apple documents installs them over SSH.
+	git --version >/dev/null 2>&1 ||
+		fail "Koyo needs git on $host, and macOS installs it only at the Mac's screen: run xcode-select --install there, then run this again."
 
 	app=
 	for place in /Applications "$HOME/Applications"; do

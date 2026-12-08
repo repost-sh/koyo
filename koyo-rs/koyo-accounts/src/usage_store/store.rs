@@ -346,6 +346,34 @@ impl UsageStore {
         Ok(adopted)
     }
 
+    /// Koyo's own: takes the pool's readings of the same accounts (`pool`), slot → `(usage,
+    /// measured_at)`, each measured by the device that recorded it at that time: as
+    /// [`Self::adopt`] with no hold, the reading kept at the time it was measured, so a reading
+    /// taken in is never newer here than in the pool, and this device records nothing back.
+    /// Returns the slots whose `lastGood` was replaced.
+    ///
+    /// # Errors
+    /// The lock's, or the write's.
+    pub fn adopt_measured(
+        &self,
+        readings: &BTreeMap<String, (Value, f64)>,
+        identities: &Identities,
+    ) -> Result<BTreeSet<String>> {
+        let mut adopted = BTreeSet::new();
+        if readings.is_empty() {
+            return Ok(adopted);
+        }
+        let now = self.env.now();
+        let nums: Vec<&str> = readings.keys().map(String::as_str).collect();
+        self.mutate(identities, &nums, |num, row| {
+            let (usage, measured_at) = &readings[num];
+            if adopt_row(row, usage.clone(), *measured_at, now) {
+                adopted.insert(num.to_owned());
+            }
+        })?;
+        Ok(adopted)
+    }
+
     /// Koyo's own: adopts one reading of now for slot `num`, laid over its stored `lastGood`
     /// (`rows::lay_over`) in one locked read-modify-write, so the window it didn't carry and
     /// the reading it is laid over come from the row it replaces. As [`Self::adopt`] with an

@@ -3,9 +3,12 @@
 //! Clicked, the file opens in a tab, as a click in the tree opens it. What a link names is the
 //! terminal's to say, as it says it of the links a program prints. In a chat, such a link is
 //! drawn as the tree draws the file: its icon, and its name. A link to a page in a chat opens in
-//! a browser tab beside the chat's; in a markdown file's preview, in the system's browser.
+//! a browser tab beside the chat's; in a markdown file's preview, in the system's browser. A
+//! chat that moved with its worktree names files under the folders it worked in before, each the
+//! same file under its folder now (`docs/hosts.md` 5.1).
 
-use std::path::PathBuf;
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::component::text::{
     InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
@@ -22,6 +25,57 @@ use crate::theme;
 
 /// What a link to a file is called among the nodes of a markdown document.
 const FILE_LINK: &str = "file-link";
+
+/// The folder a chat works in, and those it worked in before its worktree moved (`docs/hosts.md`
+/// 5.1): a path under an earlier one names the same file under this one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatFolders {
+    pub now: PathBuf,
+    pub earlier: Vec<PathBuf>,
+}
+
+impl ChatFolders {
+    /// Text in `folder`, which never moved.
+    pub fn at(folder: PathBuf) -> Self {
+        ChatFolders {
+            now: folder,
+            earlier: Vec::new(),
+        }
+    }
+
+    /// `path` under the folder now, if it's under an earlier one: the longest that it's under.
+    fn moved(&self, path: &Path) -> Option<PathBuf> {
+        let under = (self.earlier.iter()).filter_map(|earlier| {
+            let rest = path.strip_prefix(earlier).ok()?;
+            Some((earlier.as_os_str().len(), rest))
+        });
+        let (_, rest) = under.max_by_key(|(length, _)| *length)?;
+        Some(self.now.join(rest))
+    }
+
+    /// The file `path` names now: under the folder now when it's under an earlier one.
+    pub fn now_of(&self, path: &Path) -> PathBuf {
+        self.moved(path).unwrap_or_else(|| path.to_owned())
+    }
+
+    /// What `link` links to now: a path, or a `file://` URL, under an earlier folder, under
+    /// the folder now.
+    fn now_of_link<'a>(&self, link: &'a str) -> Cow<'a, str> {
+        let (scheme, path) = match link.strip_prefix("file://") {
+            Some(path) => ("file://", path),
+            None => ("", link),
+        };
+        match self.moved(Path::new(path)) {
+            Some(moved) => Cow::Owned(format!("{scheme}{}", moved.display())),
+            None => Cow::Borrowed(link),
+        }
+    }
+
+    /// The file `link` names, if it's there, looked for under the folder now.
+    fn target(&self, link: &str) -> Option<LinkTarget> {
+        link_target(&self.now_of_link(link), std::slice::from_ref(&self.now))
+    }
+}
 
 /// Opens the file at `path`, absolute, at `at`: what a link to a file asks of the shell.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -50,50 +104,49 @@ pub fn open_linked_page(url: &str, window: &mut Window, cx: &mut App) {
 pub fn opens_links(
     folder: PathBuf,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
-    follows_links(folder, |url, _, cx| cx.open_url(url))
+    follows_links(ChatFolders::at(folder), |url, _, cx| cx.open_url(url))
 }
 
-/// What clicking a link in what a chat in `folder` says does: a file it names opens in a tab, a
-/// page in a browser tab beside the chat's, shown (`OpenLinkedPage`).
+/// What clicking a link in what a chat in `folders` says does: a file it names opens in a tab,
+/// a page in a browser tab beside the chat's, shown (`OpenLinkedPage`).
 pub fn chat_opens_links(
-    folder: PathBuf,
+    folders: ChatFolders,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
-    follows_links(folder, open_linked_page)
+    follows_links(folders, open_linked_page)
 }
 
-/// What clicking a link in text drawn for `folder` does: a file it names opens in a tab, a page
+/// What clicking a link in text drawn for `folders` does: a file it names opens in a tab, a page
 /// as `page` opens it, and a link of another kind, as `mailto:`, in what the system opens it
 /// with. A right click does nothing, as it does to any link.
 fn follows_links(
-    folder: PathBuf,
+    folders: ChatFolders,
     page: impl Fn(&str, &mut Window, &mut App) + Send + Sync + 'static,
 ) -> impl Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static {
-    let folders = [folder];
     move |link, event, window, cx| {
         if event.is_right_click() {
             return;
         }
-        match link_target(link, &folders) {
+        match folders.target(link) {
             Some(LinkTarget::File { path, line, .. }) => {
                 let at = line.map(At::printed_line);
                 window.dispatch_action(OpenLinked { path, at }.boxed_clone(), cx);
             }
             Some(LinkTarget::Url(url)) => page(&url, window, cx),
             None if link.contains("://") || link.starts_with("mailto:") => cx.open_url(link),
-            None => log::info!("{link} names no file in {}", folders[0].display()),
+            None => log::info!("{link} names no file in {}", folders.now.display()),
         }
     }
 }
 
-/// Draws the links in markdown that name a file in `folder`, or anywhere absolute, as the file
-/// tree draws the file. A link to a page, or to a file that isn't there, stays a link.
+/// Draws the links in markdown that name a file in a chat's folders, or anywhere absolute, as
+/// the file tree draws the file. A link to a page, or to a file that isn't there, stays a link.
 pub struct FileLinks {
-    folders: [PathBuf; 1],
+    folders: ChatFolders,
 }
 
 impl FileLinks {
-    pub fn new(folder: PathBuf) -> Self {
-        FileLinks { folders: [folder] }
+    pub fn new(folders: ChatFolders) -> Self {
+        FileLinks { folders }
     }
 }
 
@@ -115,7 +168,7 @@ impl MarkdownPlugin for FileLinks {
         let markdown_ast::Node::Link(link) = node else {
             return None;
         };
-        let Some(LinkTarget::File { path, .. }) = link_target(&link.url, &self.folders) else {
+        let Some(LinkTarget::File { path, .. }) = self.folders.target(&link.url) else {
             return None;
         };
         let name = SharedString::from(file_name(&path));
@@ -155,6 +208,7 @@ mod tests {
 
     use koyo_term::{LinkTarget, link_target};
 
+    use super::ChatFolders;
     use crate::files::At;
     use crate::test_support::scratch;
 
@@ -217,5 +271,33 @@ mod tests {
         assert_eq!(link("missing.rs:12"), None);
         assert_eq!(link(""), None);
         assert_eq!(linked("src", Path::new("/")), None);
+    }
+
+    #[test]
+    fn a_path_under_a_folder_the_chat_worked_in_before_names_the_file_under_its_folder_now() {
+        let now = scratch("chat-links-moved");
+        std::fs::create_dir_all(now.join("src")).unwrap();
+        std::fs::write(now.join("src/a.rs"), "").unwrap();
+        let earlier = PathBuf::from("/home/me/work/app-fix");
+        let folders = ChatFolders {
+            now: now.clone(),
+            earlier: vec![earlier.clone()],
+        };
+        let file = now.join("src/a.rs");
+        let found = |link: &str| match folders.target(link)? {
+            LinkTarget::File { path, line, .. } => Some((path, line.map(At::printed_line))),
+            LinkTarget::Url(_) => None,
+        };
+
+        assert_eq!(
+            found("/home/me/work/app-fix/src/a.rs#L3"),
+            Some((file.clone(), Some(At::Line(2))))
+        );
+        assert_eq!(found("file:///home/me/work/app-fix/src/a.rs"), Some((file.clone(), None)));
+        assert_eq!(found("src/a.rs"), Some((file.clone(), None)));
+        assert_eq!(found("/home/me/work/app-fixed/src/a.rs"), None);
+        assert_eq!(folders.now_of(&earlier.join("src/a.rs")), file);
+        let elsewhere = Path::new("/elsewhere/a.rs");
+        assert_eq!(folders.now_of(elsewhere), elsewhere);
     }
 }

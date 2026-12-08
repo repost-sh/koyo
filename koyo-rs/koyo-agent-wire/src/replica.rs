@@ -16,6 +16,8 @@ pub struct Replica {
     pub thread: Thread,
     /// What its agent runs beside its turn.
     pub beside: Beside,
+    /// Whether a move of its worktree holds it, so none of its turns starts (`thread.held`).
+    pub held: bool,
     /// The runs held, in the order they were sent; older ones come with history.
     pub runs: Vec<Run>,
     /// The timeline's entries held, in their order.
@@ -31,6 +33,7 @@ impl Replica {
         let mut replica = Replica {
             thread: snapshot.thread,
             beside: snapshot.beside,
+            held: snapshot.held,
             runs: Vec::new(),
             items: Vec::new(),
             requests: Vec::new(),
@@ -101,6 +104,7 @@ impl Replica {
         self.seq = self.seq.max(snapshot.thread.seq);
         self.thread = snapshot.thread;
         self.beside = snapshot.beside;
+        self.held = snapshot.held;
         self.merge(snapshot.runs, snapshot.items, snapshot.requests);
     }
 

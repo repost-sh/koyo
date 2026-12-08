@@ -5,10 +5,11 @@
 use std::path::Path;
 
 use koyo_git::Worktree;
+use koyo_workspace_control::{MoveState, Moving};
 
 use super::group::TabGroup;
 use super::{Content, Edge, Pane, Tab};
-use crate::place::{HostId, Seat, WorktreeId};
+use crate::place::{HostId, Listed, Seat, WorktreeId};
 
 /// A checkout or worktree of a project, as its host last reported it; tabs belong to it.
 #[derive(Clone, Debug)]
@@ -18,6 +19,8 @@ pub struct BranchUnit {
     /// The host it's on.
     pub host: HostId,
     pub worktree: Worktree,
+    /// Its move from its host, while there's one to say (`docs/hosts.md` 6.1).
+    pub moving: Option<Moving>,
     /// Its tabs, while it has any.
     group: Option<TabGroup>,
 }
@@ -29,7 +32,16 @@ impl BranchUnit {
             id,
             host,
             worktree,
+            moving: None,
             group: None,
+        }
+    }
+
+    /// The worktree `host` lists as `listed`, with no tab yet.
+    pub(super) fn listed(host: HostId, listed: &Listed) -> Self {
+        BranchUnit {
+            moving: listed.moving.clone(),
+            ..BranchUnit::new(listed.id.clone(), host, listed.worktree.clone())
         }
     }
 
@@ -51,17 +63,32 @@ impl BranchUnit {
         self.host.is_this().then_some(self.worktree.path.as_path())
     }
 
-    /// As it is, its host `host` reporting it now as `worktree`.
-    pub(super) fn reported(self, host: HostId, worktree: Worktree) -> Self {
+    /// As it is, `host` listing it now as `listed`.
+    pub(super) fn reported(self, host: HostId, listed: &Listed) -> Self {
         BranchUnit {
             host,
-            worktree,
+            worktree: listed.worktree.clone(),
+            moving: listed.moving.clone(),
             ..self
         }
     }
 
     pub fn is_main(&self) -> bool {
         self.worktree.is_main
+    }
+
+    /// Whether it's under way to another host: past waiting for its chats, not yet there.
+    pub fn is_under_way(&self) -> bool {
+        (self.moving.as_ref()).is_some_and(|moving| moving.state == MoveState::Moving)
+    }
+
+    /// Whether a move of it waits for its chats or is under way: its terminals' tabs stay as
+    /// their terminals end, each to get a new shell, or its chat's CLI again, where it arrives
+    /// (`docs/hosts.md` H2, 4.1), and its chats in a CLI start nothing.
+    pub fn is_moving(&self) -> bool {
+        (self.moving.as_ref()).is_some_and(|moving| {
+            matches!(moving.state, MoveState::Waiting { .. } | MoveState::Moving)
+        })
     }
 
     /// Its tabs, in order: none while it has none.

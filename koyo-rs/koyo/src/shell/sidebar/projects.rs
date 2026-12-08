@@ -18,18 +18,19 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
 use super::{Look, ROUNDED, pill, shown_on_hover, tab_rows};
 use crate::shell::noted;
+use crate::hosts::Hosts;
 use crate::model::{BranchUnit, Front, Project};
 use crate::place::Key;
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
-use crate::shell::update_prompt;
+use crate::shell::{moves, update_prompt};
 use crate::shell::{
     List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
     on_move, project_error, row_shape, sidebar_menu, with_menu,
@@ -230,8 +231,9 @@ fn project_row(
     noted(row, move || format!("sidebar-project-{project_index}"))
 }
 
-/// A branch's row and, while the tabs are in the sidebar, its tabs' rows under it
-/// (`rows::branch_tabs`), which go with it as it's dragged.
+/// A branch's row, what it says under it while its worktree moves (`moves::lines`), and, while
+/// the tabs are in the sidebar, its tabs' rows under that (`rows::branch_tabs`), which go with it
+/// as it's dragged.
 fn branch_rows(
     shell: &Shell,
     at: (usize, usize, u64),
@@ -246,18 +248,24 @@ fn branch_rows(
         branch_tabs(shell, at, branch.0, drawn, window, cx)
     });
     let tabs = tabs.flatten();
+    let moving = moves::lines(branch.0, (at.0, at.1), shared.look.p, cx);
     let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, cx);
-    match tabs {
-        Some(tabs) => (div().flex().flex_col().child(row).child(tabs)).into_any_element(),
-        None => row.into_any_element(),
+    if tabs.is_none() && moving.is_none() {
+        return row.into_any_element();
     }
+    let rows = div().flex().flex_col().child(row).children(moving);
+    rows.children(tabs).into_any_element()
 }
 
 /// A branch's row, one step in from its project's, the `branch_index`th of its project's and known
 /// by `key` as it moves, `selected` or not, lit as selected unless its tabs are `listed` under it,
 /// where the one shown is, and saying what goes on in it but for what they say, its title leaving off the prefix the person's own
-/// branches carry in its project. Clicked with the tabs on the top rail it's selected; with them
-/// in the sidebar its tabs collapse or come back (`BranchUnit::toggle_collapsed`), kept with the
+/// branches carry in its project. On another host it says after its branch, as quietly as
+/// "checkout", the host's name and how its link stands while it isn't online (`Hosts::on_row`,
+/// `docs/hosts.md` 6.1). Short of room, "checkout" gives way first, then the host's name, which
+/// tells two main checkouts apart, then the branch's name, as how the link stands and its mark at
+/// the end keep their places. Clicked with the tabs on the top rail it's selected; with them in
+/// the sidebar its tabs collapse or come back (`BranchUnit::toggle_collapsed`), kept with the
 /// window for the next launch, and nothing's selected: a tab picked selects its branch
 /// (`docs/layout.md`, Sidebar). A branch with no tab has none to collapse, and is selected
 /// wherever the tabs are.
@@ -285,11 +293,36 @@ fn branch_row(
     let row = {
         let (weak, is_main, at) = (cx.weak_entity(), branch.is_main(), branch.id.clone());
         with_menu(row, move |_, cx| {
-            let terminals = weak.read_with(cx, |shell, _| shell.has_terminals(&seat));
-            worktree_menu((&at, &seat), is_main, terminals.unwrap_or(false))
+            let held = weak.update(cx, |shell, cx| {
+                shell.ask_moves(&at, cx);
+                (shell.has_terminals(&seat), shell.move_to(&at, cx))
+            });
+            let (terminals, move_to) = held.unwrap_or_default();
+            worktree_menu((&at, &seat), is_main, terminals, move_to)
         })
     };
-    let is_main = branch.is_main();
+    let quiet = |words: SharedString| ellipsized(words).text_xs().text_color(p.muted);
+    let title = ellipsized(branch.title(prefix))
+        .debug_selector(move || format!("sidebar-branch-title-{project_index}-{branch_index}"));
+    let host = Hosts::global(cx).on_row(&branch.host);
+    let after_name = host.name.is_some().then_some("·");
+    let checkout = branch.is_main().then(|| {
+        let place = move || format!("sidebar-branch-checkout-{project_index}-{branch_index}");
+        gap_before(quiet("checkout".into()).debug_selector(place))
+    });
+    let name = host.name.map(|name| {
+        let place = move || format!("sidebar-branch-host-{project_index}-{branch_index}");
+        kept(gap_before(quiet(name).debug_selector(place)))
+    });
+    let after = div().flex().items_center().min_w_0().children(checkout).children(name);
+    let words = div().flex().items_center().min_w_0().child(kept(title)).child(after);
+    let link = host.link.map(|link| {
+        let place = move || format!("sidebar-branch-link-{project_index}-{branch_index}");
+        (div().flex().flex_shrink_0().gap_2().text_xs().text_color(p.muted))
+            .children(after_name)
+            .child(link)
+            .debug_selector(place)
+    });
     let row = row
         .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
         .when(!selected, |row| row.text_color(p.muted))
@@ -309,13 +342,24 @@ fn branch_row(
             .flex_shrink_0()
             .child(icon(IconName::GitBranch, 13.)),
     )
-    .child(ellipsized(branch.title(prefix)))
-    .when(is_main, |row| {
-        row.child(div().text_xs().text_color(p.muted).child("checkout"))
-    })
+    .child(words)
+    .children(link)
     .when(waiting > 0, |row| {
         row.child(crate::terminals::waiting_badge(waiting, p))
     })
     .child(div().flex_1())
     .children(mark.map(|mark| end_place().child(mark)))
+}
+
+/// `word`, keeping its room on its line while what's beside it gives way, and ellipsized only when
+/// it alone is wider than the line.
+fn kept(word: Div) -> Div {
+    word.flex_shrink_0().max_w_full()
+}
+
+/// `word` after the gap before it, which goes with it as it gives way.
+fn gap_before(word: Div) -> Div {
+    (div().flex().items_center().min_w_0())
+        .child(div().w_2().flex_shrink_0())
+        .child(word)
 }

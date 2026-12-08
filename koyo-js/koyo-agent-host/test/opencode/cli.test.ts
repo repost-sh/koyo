@@ -18,6 +18,7 @@ import { KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { Store } from "../../src/store/store";
 import { Threads } from "../../src/threads/threads";
 import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
+import { harnessAt, nowhere } from "../support/harness";
 import { ENV } from "../support/provider";
 import { CREATE } from "../support/records";
 import { removeScratch, scratch } from "../support/scratch";
@@ -33,8 +34,7 @@ const settings = koyoSettings;
 function provider(config: Config, deps: Partial<OpencodeDeps> = {}): OpencodeProvider {
   const opencode = new OpencodeProvider({
     environment: async () => await Promise.resolve(ENV),
-    find: (setting) => setting ?? OPENCODE,
-    version: async () => await Promise.resolve("2.4.3"),
+    harness: harnessAt(OPENCODE, "2.4.3"),
     ...deps,
   });
   opencode.setConfig(config);
@@ -70,7 +70,7 @@ describe("OpenCode's status", () => {
   });
 
   test("is missing, and runs no chat, where there's no opencode", async () => {
-    const opencode = provider(settings(), { find: () => {} });
+    const opencode = provider(settings(), { harness: nowhere });
     expect(await opencode.status(false)).toMatchObject({
       state: "missing",
       executable: null,

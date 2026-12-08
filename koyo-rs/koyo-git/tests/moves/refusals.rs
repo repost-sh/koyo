@@ -19,6 +19,10 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
         merging.mini.snapshot(app, "m1")
     });
     assert_eq!(refusal, Refusal::UnderWay(Operation::Merge));
+    let read_only = refused(&[&merging.mini], || {
+        merging.mini.refusal(app)?.map_or(Ok(()), |refusal| Err(MoveError::Refused(refusal)))
+    });
+    assert_eq!(read_only, refusal);
 
     let with_submodule = Hosts::new();
     let app = with_submodule.mini.path();
@@ -45,6 +49,19 @@ fn a_merge_under_way_submodules_and_lfs_files_are_refused_and_change_nothing() {
         with_lfs.mini.snapshot(app, "m1")
     });
     assert_eq!(refusal, Refusal::LfsFiles);
+
+    let with_repository = Hosts::new();
+    let nested = with_repository.worktree.join("vendor/lib");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&nested, &["init", "--quiet"]);
+    git(&nested, &["commit", "--quiet", "--allow-empty", "-m", "lib"]);
+    let refusal = refused(&[&with_repository.mini], || {
+        let worktree = &with_repository.worktree;
+        let read_only = with_repository.mini.refusal(worktree).unwrap();
+        assert_eq!(read_only, Some(Refusal::Submodules));
+        with_repository.mini.snapshot(worktree, "m1")
+    });
+    assert_eq!(refusal, Refusal::Submodules, "a repository not yet staged");
 }
 
 #[test]
@@ -68,6 +85,8 @@ fn a_branch_ahead_or_open_at_the_destination_is_refused_and_changes_nothing() {
     let arrive = || buildbox.arrive(&snapshot, BRANCH, &hosts.arriving());
     let refusal = refused(&[&hosts.mini, &buildbox], arrive);
     assert_eq!(refusal, Refusal::BranchAhead);
+    assert!(!hosts.mini.contains(&snapshot.tip, ahead.trim()).unwrap());
+    assert!(hosts.mini.contains(&snapshot.tip, &format!("{}^", snapshot.tip)).unwrap());
 
     let behind = commit(there, &format!("{}^", snapshot.tip));
     git(there, &["update-ref", "refs/heads/fix-login", &behind]);
@@ -106,6 +125,7 @@ fn undoing_an_arrival_takes_its_worktree_away_and_puts_its_branch_back() {
             .unwrap();
         assert_eq!(arrival.branch_was, was);
         assert_eq!(commit(there, "refs/heads/fix-login"), snapshot.tip);
+        buildbox.undo_arrival(&arrival).unwrap();
         buildbox.undo_arrival(&arrival).unwrap();
         assert!(
             seen(&buildbox) == before,

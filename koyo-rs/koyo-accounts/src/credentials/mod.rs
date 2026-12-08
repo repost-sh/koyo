@@ -49,6 +49,7 @@ mod successor;
 
 #[cfg(test)]
 pub(crate) use backup::backup_username;
+pub(crate) use global_config::parse_oauth_account;
 pub use shared::{looks_like_api_key, merge_shared_credential_fields, shared_credential_fields};
 pub use stash::ManifestVerdict;
 pub use successor::{StashMeta, StashReason};

@@ -47,6 +47,7 @@ impl Host {
         let bin = root.join("bin");
         let (release, app) = (root.join("release"), root.join("app/Koyo.app"));
         stand_ins::write(&bin, state, &calls, &release, &app, shell);
+        stand_ins::system(&root.join("system"));
         Host {
             root,
             shell,
@@ -78,7 +79,8 @@ impl Host {
         }
     }
 
-    /// Runs the script with `facts` as `ssh` has the host's login shell run its command.
+    /// Runs the script with `facts` as `ssh` has the host's login shell run its command, its
+    /// stand-ins first on the `PATH`, then the system's own programs it has.
     pub fn run(&self, facts: &Facts) -> Ran {
         let command = enrol::command(&enrol::script(facts).unwrap());
         let mut run = if cfg!(target_os = "macos") {
@@ -89,8 +91,9 @@ impl Host {
             Command::new(self.shell)
         };
         let path = format!(
-            "{}:/usr/bin:/bin:/usr/sbin:/sbin",
-            self.root.join("bin").display()
+            "{}:{}",
+            self.root.join("bin").display(),
+            self.root.join("system").display()
         );
         let ran = run
             .arg("-c")

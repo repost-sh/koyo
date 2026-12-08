@@ -11,10 +11,12 @@ use crate::refusal::{MoveError, Refusal};
 use crate::remove::parse_count;
 use crate::{Ref, Repo, Snapshot, real_path};
 
-/// What a first arrival made, for [`Repo::undo_arrival`] to take away again.
+/// What an arrival did, for [`Repo::undo_arrival`] or [`Repo::put_back`] to take away again: the
+/// checkout a first arrival made, or the parked copy one brought forward, and the branch it
+/// took.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arrival {
-    /// The checkout made, as git spells its folder.
+    /// The checkout, as git spells its folder.
     pub path: PathBuf,
     /// The branch it has checked out.
     pub branch: String,
@@ -59,29 +61,12 @@ impl Repo {
         folder: &Path,
     ) -> std::result::Result<Arrival, MoveError> {
         let hookless = Hookless::read(&self.path)?;
-        let branch_ref = Ref::Local(branch.to_owned());
-        let (full, was) = (branch_ref.full(), self.tip(&branch_ref)?);
-        if let Some(was) = &was {
-            let ahead = hookless
-                .git(&self.path)
-                .args(["rev-list", "--count", &format!("{}..{was}", snapshot.tip)])
-                .read()?;
-            if parse_count(&ahead)? > 0 {
-                return Err(MoveError::Refused(Refusal::BranchAhead));
-            }
-        }
-        let open = self.worktrees()?;
-        if open
-            .iter()
-            .any(|worktree| worktree.head.branch() == Some(branch))
-        {
-            return Err(MoveError::Refused(Refusal::BranchOpen));
-        }
+        let was = self.branch_free(&hookless, branch, &snapshot.tip)?;
         hookless
             .git(&self.path)
             .args([
                 "update-ref",
-                &full,
+                &Ref::Local(branch.to_owned()).full(),
                 &snapshot.tip,
                 was.as_deref().unwrap_or(""),
             ])
@@ -105,8 +90,9 @@ impl Repo {
     }
 
     /// Takes away what [`Repo::arrive`] made: the worktree, with everything in its folder, and
-    /// the branch, or the branch's move when it was here before. A worktree already gone, from
-    /// an earlier try that couldn't put the branch back, is skipped.
+    /// the branch, or the branch's move when it was here before. What's taken away already, by
+    /// an earlier try or because an arrival cut short never made it, is skipped: a worktree
+    /// that's gone, a branch that's where it was.
     pub fn undo_arrival(&self, arrival: &Arrival) -> Result<()> {
         self.undo(&Hookless::read(&self.path)?, arrival)
     }
@@ -120,7 +106,46 @@ impl Repo {
                 .arg(real_path(&arrival.path))
                 .run()?;
         }
-        let full = Ref::Local(arrival.branch.clone()).full();
+        self.branch_back(hookless, arrival)
+    }
+
+    /// Where `branch` is here, before a worktree arrives on it at `tip`, fetched here; refused
+    /// when the branch is here with commits `tip` lacks, or checked out in a worktree. Nothing
+    /// changes.
+    pub(crate) fn branch_free(
+        &self,
+        hookless: &Hookless,
+        branch: &str,
+        tip: &str,
+    ) -> std::result::Result<Option<String>, MoveError> {
+        let was = self.tip(&Ref::Local(branch.to_owned()))?;
+        if let Some(was) = &was {
+            let ahead = hookless
+                .git(&self.path)
+                .args(["rev-list", "--count", &format!("{tip}..{was}")])
+                .read()?;
+            if parse_count(&ahead)? > 0 {
+                return Err(MoveError::Refused(Refusal::BranchAhead));
+            }
+        }
+        let open = self.worktrees()?;
+        if open
+            .iter()
+            .any(|worktree| worktree.head.branch() == Some(branch))
+        {
+            return Err(MoveError::Refused(Refusal::BranchOpen));
+        }
+        Ok(was)
+    }
+
+    /// Puts the branch `arrival` took back where it was: removed when the arrival made it. A
+    /// branch that's where it was already is left.
+    pub(crate) fn branch_back(&self, hookless: &Hookless, arrival: &Arrival) -> Result<()> {
+        let branch = Ref::Local(arrival.branch.clone());
+        if self.tip(&branch)? == arrival.branch_was {
+            return Ok(());
+        }
+        let full = branch.full();
         let put_back = hookless.git(&self.path).arg("update-ref");
         match &arrival.branch_was {
             Some(was) => put_back.args([&full, was, &arrival.tip]),

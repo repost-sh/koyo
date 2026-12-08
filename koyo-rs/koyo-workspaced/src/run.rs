@@ -3,10 +3,11 @@
 
 use std::io::{self, Write as _};
 
+use crate::agents::Agents;
 use crate::config::Config;
 use crate::connection;
 use crate::host::Host;
-use crate::service::Service;
+use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
 
@@ -27,8 +28,13 @@ pub fn run(config: Config) -> io::Result<()> {
     log::info!("{} projects", store.projects().count());
     let (stopper, stopping) = koyo_daemon::stopper()?;
     stopper.stop_on_signals()?;
-    let terminals = Terminals::new(config.terminals, config.release.clone());
-    let service = Service::new(config.release, host, store, terminals)?;
+    let reach = Reach {
+        terminals: Terminals::new(config.terminals, config.release.clone()),
+        agents: Agents::new(config.agents, config.release.clone()),
+        gateway: config.gateway,
+        own: config.own,
+    };
+    let service = Service::new(config.release, host, store, reach)?;
     let mut stdout = io::stdout();
     let _ = writeln!(stdout, "ready {}", config.dir.socket().display());
     let _ = stdout.flush();

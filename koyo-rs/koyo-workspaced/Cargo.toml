@@ -18,11 +18,16 @@ path = "src/main.rs"
 crossbeam-channel = "0.5"
 # The user's home folder: the version the app already uses.
 dirs = "6"
+# The host's agent host, which holds, hands over, takes in and forgets a moving worktree's chats,
+# and which the service only connects to.
+koyo-agent-wire = { path = "../koyo-agent-wire" }
 # Its folder claimed, its connections taken, its log, as the app's other daemons have them.
 koyo-daemon = { path = "../koyo-daemon" }
 # JSON lines, read and written as the app's control socket does, and which side is behind,
 # told a client of another protocol.
 koyo-frame = { path = "../koyo-frame" }
+# The host's gateway, through which a move reaches the host it goes to.
+koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-git = { path = "../koyo-git" }
 # What runs in a worktree, listed and stopped before it's removed, through the host's terminal
 # daemon, which the service only connects to.

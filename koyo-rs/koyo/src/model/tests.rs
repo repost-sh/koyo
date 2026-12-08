@@ -13,15 +13,15 @@ fn worktree(path: &str, branch: &str) -> Worktree {
     }
 }
 
-/// `worktrees` as `host` lists them, each by the id a stand-in gives it.
-pub(crate) fn named(host: HostId, worktrees: Vec<Worktree>) -> Vec<(WorktreeId, Worktree)> {
+/// `worktrees` as `host` lists them, each by the id a stand-in gives it, none ever moved.
+pub(crate) fn named(host: HostId, worktrees: Vec<Worktree>) -> Vec<Listed> {
     (worktrees.into_iter())
         .map(|worktree| {
             let seat = Seat {
                 host,
                 path: worktree.path.clone(),
             };
-            (seat.stand_in_id(), worktree)
+            Listed::unmoved(seat.stand_in_id(), worktree)
         })
         .collect()
 }
@@ -309,8 +309,8 @@ fn a_worktree_moves_among_its_projects_and_the_selected_one_stays_selected() {
 fn worktrees_are_listed_in_the_order_kept_those_it_doesnt_name_after_it() {
     let mut workspace = workspace(&["feat", "fix", "new"]);
     workspace.select_branch(0, 2);
-    let git: Vec<(WorktreeId, Worktree)> = (workspace.projects[0].branches.iter())
-        .map(|unit| (unit.id.clone(), unit.worktree.clone()))
+    let git: Vec<Listed> = (workspace.projects[0].branches.iter())
+        .map(|unit| Listed::unmoved(unit.id.clone(), unit.worktree.clone()))
         .collect();
     let order = ids(&["/work/fix", "/gone", "/src/app"]);
     workspace.set_worktrees((0, HostId::This), git.clone(), &order);
@@ -375,10 +375,10 @@ fn one_project_on_two_hosts_has_each_hosts_checkout_each_with_its_own_tabs() {
     assert_eq!((kinds(0), kinds(1)), (vec![PaneKind::Terminal], vec![PaneKind::Chat]));
     let unit = &workspace.projects[0].branches[1];
     assert_eq!((unit.seat(), unit.local()), (there, None), "not this machine's");
-    workspace.let_go(0, &HostId::This);
+    workspace.let_go(0, &HostId::This, &[]);
     let left: Vec<HostId> = workspace.projects[0].branches.iter().map(|unit| unit.host).collect();
     assert_eq!(left, [member], "the other host's stays");
-    workspace.let_go(0, &member);
+    workspace.let_go(0, &member, &[]);
     assert!(workspace.projects.is_empty(), "held by no host, it goes");
 }
 
@@ -401,7 +401,7 @@ fn a_worktree_another_host_lists_keeps_its_tabs_there() {
         path: "/srv/work/feat".into(),
         ..worktree("/work/feat", "feat")
     };
-    workspace.set_worktrees((0, member), vec![(feat.clone(), moved)], &[]);
+    workspace.set_worktrees((0, member), vec![Listed::unmoved(feat.clone(), moved)], &[]);
     assert_eq!(workspace.projects[0].branches.len(), 2, "one worktree, where it is now");
     let unit = workspace.branch().unwrap();
     assert_eq!(unit.id, feat, "still selected");

@@ -20,27 +20,39 @@ use crate::gateway::Gateway;
 /// The bytes one read copies at most.
 const CHUNK: usize = 64 * 1024;
 
-/// A forward's two ends, held to close it from outside.
+/// A forward's two ends, or a contents connection's one (`contents`), held to close it from
+/// outside.
 pub struct Ends {
     wire: TcpStream,
-    local: UnixStream,
+    local: Option<UnixStream>,
 }
 
 impl Ends {
     fn of(wire: &TcpStream, local: &UnixStream) -> io::Result<Ends> {
         Ok(Ends {
             wire: wire.try_clone()?,
-            local: local.try_clone()?,
+            local: Some(local.try_clone()?),
+        })
+    }
+
+    /// A contents connection's.
+    pub fn wire(wire: &TcpStream) -> io::Result<Ends> {
+        Ok(Ends {
+            wire: wire.try_clone()?,
+            local: None,
         })
     }
 
     fn close(&self) {
         let _ = self.wire.shutdown(Shutdown::Both);
-        let _ = self.local.shutdown(Shutdown::Both);
+        if let Some(local) = &self.local {
+            let _ = local.shutdown(Shutdown::Both);
+        }
     }
 }
 
-/// The forwards running, by the device on their far side.
+/// The forwards running, and the contents connections served, by the device on their far side:
+/// what that device's removal, or its silence, closes.
 #[derive(Default)]
 pub struct Forwards {
     running: Mutex<HashMap<DeviceId, HashMap<u64, Arc<Ends>>>>,
@@ -58,7 +70,7 @@ impl Forwards {
         id
     }
 
-    fn forget(&self, device: &DeviceId, id: u64) {
+    pub fn forget(&self, device: &DeviceId, id: u64) {
         let mut running = self.running.lock();
         if let Some(forwards) = running.get_mut(device) {
             forwards.remove(&id);

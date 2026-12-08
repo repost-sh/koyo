@@ -11,11 +11,12 @@
 //! (`testing::Sandbox`), whose writes the guard holds inside its folder and off the real login.
 
 pub mod autoswitch;
+pub mod claude_config;
 pub(crate) mod claude_locks;
 pub(crate) mod credentials;
 pub mod env;
 pub mod error;
-pub(crate) mod fsutil;
+pub mod fsutil;
 pub(crate) mod guard;
 pub mod http;
 pub mod keychain;
@@ -25,6 +26,7 @@ pub mod oauth;
 pub mod pace;
 pub mod paths;
 pub mod poll_policy;
+pub mod pool;
 mod random;
 pub(crate) mod subscription;
 pub mod switcher;

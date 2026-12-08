@@ -1,16 +1,24 @@
-//! The service's values as the window's model has them, and back: a checkout by its id, as git's
-//! (`koyo_git::Worktree`), which the sidebar and every tab go by, and a branch and a start as
-//! git's (`koyo_git::Ref`, `koyo_git::Start`), which the New Worktree dialog lists and names.
+//! The service's values as the window's model has them, and back: a worktree as its host lists
+//! it, by its id, its checkout as git's (`koyo_git::Worktree`), which the sidebar and every tab go
+//! by, and its moves (`place::Listed`); and a branch and a start as git's (`koyo_git::Ref`,
+//! `koyo_git::Start`), which the New Worktree dialog lists and names.
 
-use koyo_workspace_control::{Head, Ref, Start, Worktree, WorktreeId};
+use koyo_workspace_control::{Head, Ref, Start, Worktree};
 
-pub(crate) fn worktree(worktree: Worktree) -> (WorktreeId, koyo_git::Worktree) {
+use crate::place::Listed;
+
+pub(crate) fn worktree(worktree: Worktree) -> Listed {
     let checkout = koyo_git::Worktree {
         path: worktree.path,
         head: git_head(worktree.head),
         is_main: worktree.main,
     };
-    (worktree.id, checkout)
+    Listed {
+        id: worktree.id,
+        worktree: checkout,
+        moves: worktree.moves,
+        moving: worktree.moving,
+    }
 }
 
 pub(crate) fn git_head(head: Head) -> koyo_git::Head {

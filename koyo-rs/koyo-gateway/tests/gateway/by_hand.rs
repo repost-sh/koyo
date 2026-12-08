@@ -1,10 +1,13 @@
 //! Devices of the tests' own that speak the wire by hand, to do what koyo-phone's `Phone` never
 //! does: claim a key they don't hold, say anything of any device, send a host any frame, fall
-//! silent on a connection, or answer a call as a gateway would, told what to answer.
+//! silent on a connection, or answer a call as a gateway would, told what to answer, contents
+//! that aren't what was asked for among it.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 
+use koyo_gateway_control::contents::{self, Has, Want};
 use koyo_gateway_control::framing::{self, FrameError};
 use koyo_gateway_control::{
     Challenge, DeviceId, Dial, DialError, Dialed, Entry, Greeting, Hello, HelloBack, Intent,
@@ -15,12 +18,15 @@ use koyo_gateway_control::{
 use super::{Host, WAIT, joined_by_code, release, wait_until};
 
 /// A device that speaks the wire as a phone does; or, `claiming` a key it doesn't hold, as an
-/// impostor would; or, `listening_at` an address, as a gateway says it does.
+/// impostor would; or, `keeping_records`, as a gateway does; or, `listening_at` an address, as a
+/// gateway says it does.
 pub struct Device {
     key: KeyPair,
     claims: Option<DeviceId>,
     /// Where it says its gateway listens; `None` for a phone.
     listens: Option<SocketAddr>,
+    /// Whether its control connections say it keeps the pool's records; a phone doesn't.
+    keeps_records: bool,
 }
 
 impl Device {
@@ -29,6 +35,16 @@ impl Device {
             key: KeyPair::from_seed(&random().unwrap()).unwrap(),
             claims: None,
             listens: None,
+            keeps_records: false,
+        }
+    }
+
+    /// A device that keeps the pool's records, as a gateway does, and listens nowhere, as a
+    /// gateway with no network.
+    pub fn keeping_records() -> Device {
+        Device {
+            keeps_records: true,
+            ..Device::new()
         }
     }
 
@@ -42,7 +58,14 @@ impl Device {
     pub fn listening_at(address: SocketAddr) -> Device {
         Device {
             listens: Some(address),
-            ..Device::new()
+            ..Device::keeping_records()
+        }
+    }
+
+    /// What its control connection is for, as its hello says.
+    pub fn control(&self) -> Intent {
+        Intent::Control {
+            keeps_records: self.keeps_records,
         }
     }
 
@@ -60,7 +83,7 @@ impl Device {
     /// with a deadline.
     pub fn join(&self, host: &Host) -> TcpStream {
         let code = host.code();
-        let (control, joined) = self.call(host.address(), Intent::Control, Some(code.secret));
+        let (control, joined) = self.call(host.address(), self.control(), Some(code.secret));
         assert!(
             joined.as_ref().is_ok_and(joined_by_code),
             "the code didn't let the device join: {joined:?}"
@@ -109,12 +132,17 @@ pub enum Answer {
     Greeting(Greeting),
     /// The host's half of the hello, admitting the caller: it speaks this one.
     Admit,
+    /// The host's half of the hello, admitting the caller, then these bytes for whatever
+    /// contents it wants, until it ends the connection.
+    Serve(Arc<Vec<u8>>),
 }
 
 /// A member whose gateway is the test's own, answering each call as it's told to.
 pub struct FakeHost {
     pub device: Arc<Device>,
     answer: Arc<Mutex<Answer>>,
+    /// A word each time a call was answered and ended.
+    answered: Receiver<()>,
 }
 
 impl FakeHost {
@@ -123,6 +151,7 @@ impl FakeHost {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let device = Arc::new(Device::listening_at(listener.local_addr().unwrap()));
         let answer = Arc::new(Mutex::new(answer));
+        let (ended, answered) = channel();
         std::thread::spawn({
             let device = Arc::clone(&device);
             let answer = Arc::clone(&answer);
@@ -130,14 +159,26 @@ impl FakeHost {
                 for stream in listener.incoming().flatten() {
                     let told = answer.lock().unwrap().clone();
                     let _ = answer_call(&device, stream, told);
+                    let _ = ended.send(());
                 }
             }
         });
         let code = host.code();
-        let (control, joined) = device.call(host.address(), Intent::Control, Some(code.secret));
+        let (control, joined) = device.call(host.address(), device.control(), Some(code.secret));
         assert!(joined.is_ok_and(|dialed| joined_by_code(&dialed)));
         drop(control);
-        FakeHost { device, answer }
+        FakeHost {
+            device,
+            answer,
+            answered,
+        }
+    }
+
+    /// Waits until a call to it was answered and ended.
+    pub fn answered(&self) {
+        self.answered
+            .recv_timeout(WAIT)
+            .unwrap_or_else(|error| panic!("no call to the test's gateway ended: {error}"));
     }
 
     pub fn key(&self) -> DeviceId {
@@ -157,6 +198,20 @@ fn answer_call(device: &Device, stream: TcpStream, answer: Answer) -> Result<(),
         Answer::Admit => {
             held.prove(device)?;
             held.admit(device)
+        }
+        Answer::Serve(bytes) => {
+            held.prove(device)?;
+            held.admit(device)?;
+            loop {
+                let _: Want = match framing::read(&held.stream) {
+                    Ok(want) => want,
+                    Err(FrameError::Closed) => return Ok(()),
+                    Err(error) => return Err(error),
+                };
+                let size = bytes.len() as u64;
+                framing::write(&held.stream, &Has::Contents { size })?;
+                contents::send(&held.stream, &bytes[..], size)?;
+            }
         }
     }
 }

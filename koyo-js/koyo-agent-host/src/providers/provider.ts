@@ -166,11 +166,7 @@ export function configOf(preferences: Preferences, machine: Machine, koyo: strin
 
 /** Nothing chosen and nothing said of the machine: what a provider has until it's told. */
 export const DEFAULT_CONFIG: Config = {
-  claudePath: null,
-  antigravityPath: null,
   antigravityProfile: null,
-  geminiPath: null,
-  opencodePath: null,
   defaultMode: null,
   koyoTools: null,
   progress: false,
@@ -402,6 +398,22 @@ export interface ChatView {
 }
 
 /**
+ * The files a provider keeps a conversation in, which go with a chat when its worktree moves to
+ * another host (docs/hosts.md 5.1), each by its path from the folder the provider keeps the
+ * conversations of the worktree's folder in.
+ */
+export interface Conversations {
+  /** The folder the provider keeps the conversations of folder `cwd` in. */
+  readonly folder: (cwd: string) => string;
+  /** The files of conversation `id` there, its transcript first; none when it has none there. */
+  readonly files: (id: string, cwd: string) => string[];
+  /** Whether `path` names a file of conversation `id`, and one under the folder. */
+  readonly owns: (id: string, path: string) => boolean;
+  /** Removes conversation `id`'s files from the folder of `cwd`. */
+  readonly remove: (id: string, cwd: string) => void;
+}
+
+/**
  * An agent Koyo runs chats on: its chats run in Koyo's chat view (`chatView`), in its own CLI
  * in one of Koyo's terminals (`cli`), or either, as the person sets.
  */
@@ -414,6 +426,11 @@ export interface Provider {
   readonly chatView: ChatView | null;
   /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
   readonly cli?: ProviderCli;
+  /**
+   * Its conversations' files, which a chat's next session resumes from on the host its worktree
+   * moves to; a provider without them starts a new conversation there.
+   */
+  readonly conversations?: Conversations;
 }
 
 /** The error returned when a requested provider isn't registered on the host. */

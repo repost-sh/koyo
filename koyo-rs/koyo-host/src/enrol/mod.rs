@@ -1,7 +1,8 @@
 //! The script that enrols a host over SSH (`docs/remote.md` 8): one POSIX `sh` script, run on
 //! the host by `ssh -t <destination> <command>` in a Koyo terminal, or pasted into a shell
-//! there (Copy Command). It probes the host, fetches Koyo and checks it, installs it, keeps it
-//! running and joins this Mac's pool, saying in the terminal what it does and what went wrong;
+//! there (Copy Command). It probes the host, installs git on a Linux host that has none
+//! (`docs/hosts.md` H13), fetches Koyo and checks it, installs it, keeps it running and joins
+//! this Mac's pool, saying in the terminal what it does and what went wrong;
 //! each step tests its result first, so running it again repairs. The script is a fixed
 //! template, `enrol.sh`, after the facts of this enrolment, each a `name='value'` line held to
 //! a closed alphabet, so no value can end its quotes ([`script`]). It travels in base64 inside

@@ -31,10 +31,26 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three() {
         "chats=/data/koyo/agents/host.sock",
         "--service",
         "workspace=/data/koyo/workspace/workspace.sock",
+        "--harnesses",
     ];
     assert_eq!(daemon.dir(), &dir);
     assert_eq!(daemon.command(), command(&arguments));
     assert_eq!(daemon.job().unwrap(), job(&dir, KOYO, &arguments));
+}
+
+#[test]
+fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_and_its_gateway() {
+    let daemon = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO)).unwrap();
+    let arguments = [
+        "workspace",
+        "--terminals",
+        "/data/koyo/term/daemon.sock",
+        "--agents",
+        "/data/koyo/agents/host.sock",
+        "--gateway",
+        "/data/koyo/gateway",
+    ];
+    assert_eq!(daemon.command(), command(&arguments));
 }
 
 #[test]

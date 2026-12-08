@@ -6,7 +6,9 @@
 //! folder is (`socket`), as a daemon runs in its folder. A daemon claims its folder (`claim`),
 //! accepts its connections (`serve`) and logs to its file (`logfile`) the same way whichever
 //! it is. A daemon whose job the service manager keeps (`service`) is started and restarted
-//! through the manager rather than by its clients.
+//! through the manager rather than by its clients. The person's login environment (`login`) is
+//! read here once for everything that needs it, and where each harness is and its version
+//! (`harnesses`) found here for everything that installs or starts one.
 
 use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::os::unix::net::UnixStream;
@@ -17,7 +19,9 @@ use std::time::{Duration, Instant};
 
 mod app;
 mod claim;
+pub mod harnesses;
 pub mod logfile;
+pub mod login;
 mod serve;
 pub mod service;
 mod socket;

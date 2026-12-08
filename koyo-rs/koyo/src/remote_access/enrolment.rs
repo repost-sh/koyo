@@ -8,19 +8,25 @@
 //!
 //! An enrolment waits from the command on until a host joins the pool, which the gateway's feed
 //! says: the script says the rest in the terminal, and Koyo reads nothing from it. The first
-//! host to join meanwhile is the one added; then its agents are asked whether they're signed in,
-//! and the host whether its daemons wait for a login after a restart. Nothing here draws.
+//! host to join meanwhile is the one added; then the host is asked whether its daemons wait for
+//! a login after a restart, and each harness the pool uses is shown as it stands there, as the
+//! pool's records of the harnesses say ([`agents`]): installed, being installed at the pool's
+//! version, or why it can't be, which the host's gateway records as it installs them
+//! (`koyo_daemon::harnesses::record`). No agent is signed in here: Claude Code runs on the
+//! account's token for hosts, which reaches the host by itself (`docs/hosts.md` 5.2). Nothing
+//! here draws.
 
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+use koyo_daemon::harnesses::record::{self, Bringing, Had};
+use koyo_daemon::harnesses::{Harness, compare, newest};
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Facts};
 use koyo_term_control::{Naming, OpenRequest, Place, Program};
 
-use crate::providers;
 use crate::updates::{ForHosts, Unreleased};
 
 /// How long the code an enrolment carries works: as long as the person may take with SSH's
@@ -121,32 +127,15 @@ pub fn over_ssh(destination: &str, command: String) -> Program {
     }
 }
 
-/// What an enrolment's terminal is for, which names it in its daemon. The name is the
-/// daemon's own kind of name, never the destination's or an agent's: a host called
-/// `build.box` or an agent called "Claude Code" isn't one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Running {
-    /// The enrolment command, over SSH, on this Mac.
-    AddHost,
-    /// An agent's sign-in, on the host.
-    SignIn,
-}
+/// What the daemon names an enrolment's terminal after: its own kind of name, never the
+/// destination's, as a host called `build.box` isn't one.
+const TERMINAL_NAME: &str = "add-host";
 
-impl Running {
-    fn name(self) -> &'static str {
-        match self {
-            Running::AddHost => "add-host",
-            Running::SignIn => "sign-in",
-        }
-    }
-}
-
-/// What opens an enrolment's terminal, running `program` in `cwd` on its host: of no
-/// worktree, whichever checkout `cwd` is in, so no tab adopts it, and labelled as the
-/// enrolment's.
-pub fn terminal(running: Running, program: Program, cwd: PathBuf) -> OpenRequest {
+/// What opens an enrolment's terminal, running `program` in `cwd` on this Mac: of no worktree,
+/// whichever checkout `cwd` is in, so no tab adopts it, and labelled as the enrolment's.
+pub fn terminal(program: Program, cwd: PathBuf) -> OpenRequest {
     let place = Place::NoWorktree { cwd };
-    let mut request = OpenRequest::new(place, Naming::After(running.name().to_owned()), program);
+    let mut request = OpenRequest::new(place, Naming::After(TERMINAL_NAME.to_owned()), program);
     request.labels = BTreeSet::from([LABEL.to_owned()]);
     request
 }
@@ -157,11 +146,115 @@ pub fn host_of(destination: &str) -> &str {
     destination.rsplit_once('@').map_or(destination, |(_, host)| host)
 }
 
-/// An agent the host has that isn't signed in, and what signs it in there.
+/// A harness the pool uses, as it stands on the host added.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SignIn {
-    pub agent: String,
-    pub command: String,
+pub struct Agent {
+    pub harness: Harness,
+    /// The version it's brought to: the pool's, or the one the host is bringing it to.
+    pub version: String,
+    pub stands: Stands,
+}
+
+/// Where a harness stands on the host added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stands {
+    /// It's installed there at the pool's version or a later one, this one, `None` when it
+    /// prints none.
+    Installed(Option<String>),
+    /// Its installer runs there.
+    Installing,
+    /// The host hasn't said yet.
+    Checking,
+    /// Its installer can't be given a version.
+    NoVersion,
+    /// Its installer needs this program, which the host hasn't.
+    Needs(String),
+    /// Its installer failed, saying this; the host tries again.
+    Failed(String),
+}
+
+impl Agent {
+    /// Whether the host is still at it: installing it, or yet to say.
+    fn under_way(&self) -> bool {
+        matches!(self.stands, Stands::Installing | Stands::Checking)
+    }
+
+    /// What the sheet says of it on `host`.
+    fn said(&self, host: &str) -> String {
+        let Agent {
+            harness, version, ..
+        } = self;
+        match &self.stands {
+            Stands::Installed(Some(installed)) => {
+                format!("{harness} {installed} is installed on {host}.")
+            }
+            Stands::Installed(None) => format!("{harness} is installed on {host}."),
+            Stands::Installing => format!("Installing {harness} {version} on {host}…"),
+            Stands::Checking => format!("Checking {harness} on {host}…"),
+            Stands::NoVersion => format!(
+                "{harness} isn't installed on {host}: its installer can't install {version}, only \
+                 the latest."
+            ),
+            Stands::Needs(program) => format!(
+                "{harness} isn't installed on {host}: its installer needs {program}, which {host} \
+                 doesn't have."
+            ),
+            Stands::Failed(error) => {
+                format!("{harness} {version} didn't install on {host}: {error}. Koyo tries again.")
+            }
+        }
+    }
+}
+
+/// Each harness the pool's records of the harnesses, `harnesses` by name, say the pool uses, as
+/// it stands on `device`: its version the newest any device records, and where the device is
+/// with it as its own record says.
+pub fn agents(harnesses: &BTreeMap<String, Had>, device: DeviceId) -> Vec<Agent> {
+    let device = device.to_string();
+    (Harness::ALL.into_iter())
+        .filter_map(|harness| {
+            let versions = (harnesses.iter())
+                .filter(|(name, _)| record::named(name).is_some_and(|(_, of)| of == harness))
+                .filter_map(|(_, had)| had.version());
+            let pool = newest(versions)?.to_owned();
+            let had = harnesses.get(&record::name(&device, harness));
+            Some(match had.and_then(|had| had.bringing.as_ref()) {
+                Some(bringing) => Agent {
+                    harness,
+                    version: bringing.to().to_owned(),
+                    stands: bringing_stands(bringing),
+                },
+                None => Agent {
+                    harness,
+                    stands: had.map_or(Stands::Checking, |had| installed(had, &pool)),
+                    version: pool,
+                },
+            })
+        })
+        .collect()
+}
+
+/// Where a harness stands on a device that's `bringing` it to a version.
+fn bringing_stands(bringing: &Bringing) -> Stands {
+    match bringing {
+        Bringing::Installing { .. } => Stands::Installing,
+        Bringing::NoVersion { .. } => Stands::NoVersion,
+        Bringing::Needs { program, .. } => Stands::Needs(program.clone()),
+        Bringing::Failed { error, .. } => Stands::Failed(error.clone()),
+    }
+}
+
+/// Where a harness stands on a device that `had` it, bringing it nowhere, against the pool's
+/// version `pool`: installed, unless it's older, which the device is yet to bring up.
+fn installed(had: &Had, pool: &str) -> Stands {
+    let behind = had
+        .version()
+        .is_some_and(|version| compare(version, pool) == Some(Ordering::Less));
+    if had.installed.is_none() || behind {
+        Stands::Checking
+    } else {
+        Stands::Installed(had.version().map(str::to_owned))
+    }
 }
 
 /// Where an enrolment stands (`docs/remote.md` 10.2).
@@ -172,17 +265,22 @@ pub enum Stage {
     /// The command was started, or copied, and no host has joined since: `host` is how the
     /// destination names it. `running` while its terminal's program is.
     Waiting { host: String, running: bool },
-    /// The host `device`, called `name`, joined, and is asked about its agents.
+    /// The host `device`, called `name`, joined, and is asked about itself.
     Joined { device: DeviceId, name: String },
-    /// These of its agents aren't signed in.
+    /// The harnesses the pool uses, `agents`, are being brought to it.
     Agents {
         device: DeviceId,
         name: String,
-        sign_ins: Vec<SignIn>,
+        agents: Vec<Agent>,
         waits_for_login: bool,
     },
-    /// It's ready.
-    Ready { name: String, waits_for_login: bool },
+    /// It's ready: each harness the pool uses is installed there, or it's said why not.
+    Ready {
+        device: DeviceId,
+        name: String,
+        agents: Vec<Agent>,
+        waits_for_login: bool,
+    },
 }
 
 impl Stage {
@@ -212,45 +310,63 @@ impl Stage {
         }
     }
 
-    /// The host that joined says how its agents stand, `statuses`, and whether its daemons wait
-    /// for a login after a restart.
-    pub fn heard(&mut self, statuses: &[ProviderStatus], waits_for_login: bool) {
-        let (device, name) = match self {
-            Stage::Joined { device, name } | Stage::Agents { device, name, .. } => {
-                (*device, name.clone())
-            }
-            _ => return,
-        };
-        let sign_ins: Vec<SignIn> = (statuses.iter())
-            .filter(|status| status.state == ProviderState::SignedOut)
-            .filter_map(|status| {
-                let agent = if status.name.is_empty() {
-                    providers::display_name(&status.provider).to_owned()
-                } else {
-                    status.name.clone()
-                };
-                let command = status.sign_in_command.clone()?;
-                Some(SignIn { agent, command })
-            })
-            .collect();
-        *self = if sign_ins.is_empty() {
-            Stage::Ready {
-                name,
-                waits_for_login,
-            }
-        } else {
+    /// The host that joined, which the pool's harnesses stand on as `agents` say, says whether
+    /// its daemons wait for a login after a restart.
+    pub fn heard(&mut self, waits_for_login: bool, agents: Vec<Agent>) {
+        if let Stage::Joined { device, name } = self {
+            *self = Stage::settled(*device, name.clone(), agents, waits_for_login);
+        }
+    }
+
+    /// The pool's harnesses stand on the host that joined as `agents` say now: once none is
+    /// under way, it's ready, and stays so.
+    pub fn agents(&mut self, agents: Vec<Agent>) {
+        match self {
             Stage::Agents {
                 device,
                 name,
-                sign_ins,
                 waits_for_login,
-            }
-        };
+                ..
+            } => *self = Stage::settled(*device, name.clone(), agents, *waits_for_login),
+            Stage::Ready { agents: shown, .. } => *shown = agents,
+            Stage::Ask | Stage::Waiting { .. } | Stage::Joined { .. } => {}
+        }
     }
 
-    /// What the stage says, a line each (`docs/remote.md` 10.2): what's waited for, which agents
-    /// aren't signed in, that it's ready, and, for a Mac with nobody at its screen, that it's
-    /// offline after a restart until someone logs in to it over SSH.
+    /// The host that joined, with the pool's harnesses as `agents` say: ready once none is
+    /// under way.
+    fn settled(device: DeviceId, name: String, agents: Vec<Agent>, waits_for_login: bool) -> Stage {
+        if agents.iter().any(Agent::under_way) {
+            Stage::Agents {
+                device,
+                name,
+                agents,
+                waits_for_login,
+            }
+        } else {
+            Stage::Ready {
+                device,
+                name,
+                agents,
+                waits_for_login,
+            }
+        }
+    }
+
+    /// The host that joined, once one has.
+    pub fn host(&self) -> Option<DeviceId> {
+        match self {
+            Stage::Joined { device, .. }
+            | Stage::Agents { device, .. }
+            | Stage::Ready { device, .. } => Some(*device),
+            Stage::Ask | Stage::Waiting { .. } => None,
+        }
+    }
+
+    /// What the stage says, a line each (`docs/remote.md` 10.2): what's waited for, how each
+    /// harness the pool uses stands on the host, that it's ready with why any of them isn't
+    /// installed, and, for a Mac with nobody at its screen, that it's offline after a restart
+    /// until someone logs in to it over SSH.
     pub fn said(&self) -> Vec<String> {
         let waits = |name: &str, waits: bool| {
             waits.then(|| {
@@ -263,17 +379,24 @@ impl Stage {
             Stage::Joined { name, .. } => vec![format!("{name} joined your devices.")],
             Stage::Agents {
                 name,
-                sign_ins,
+                agents,
                 waits_for_login,
                 ..
-            } => (sign_ins.iter())
-                .map(|sign_in| format!("{} isn't signed in on {name}.", sign_in.agent))
+            } => (agents.iter())
+                .map(|agent| agent.said(name))
                 .chain(waits(name, *waits_for_login))
                 .collect(),
             Stage::Ready {
                 name,
+                agents,
                 waits_for_login,
+                ..
             } => std::iter::once(format!("{name} is ready."))
+                .chain(
+                    (agents.iter())
+                        .filter(|agent| !matches!(agent.stands, Stands::Installed(_)))
+                        .map(|agent| agent.said(name)),
+                )
                 .chain(waits(name, *waits_for_login))
                 .collect(),
         }

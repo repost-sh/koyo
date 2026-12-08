@@ -1,12 +1,14 @@
-//! Settings → Accounts (`docs/claude-accounts.md` 1, 5, 6): Claude Code account management and
-//! auto-switch, plus manual Google Antigravity profiles and opt-in passive `statusLine` quota
-//! tracking. Nothing here is reachable by `settings_set` or any agent's tool: only the person
+//! Settings → Accounts (`docs/claude-accounts.md` 1, 5, 6): Claude Code account management,
+//! each account's token for hosts (`docs/hosts.md` 5.2) and auto-switch, plus manual Google
+//! Antigravity profiles and opt-in passive `statusLine` quota tracking. Nothing here is reachable by `settings_set` or any agent's tool: only the person
 //! changes how their accounts are managed.
 
 use gpui_kit::{App, SharedString};
 use koyo_accounts::autoswitch::{THRESHOLD_MAX, THRESHOLD_MIN};
+use koyo_accounts::pool::HostToken;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
+use super::field_dialog::{self, Field};
 use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, Job, Provider, Row, words};
 use crate::settings::{self, ProjectScript, SetAccountsThreshold, checked_menu};
@@ -30,6 +32,13 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
     let mut sections = vec![managing()];
     if settings::get(cx).accounts.manage {
         sections.push(kept(cx));
+        let view = accounts::view(cx);
+        if view
+            .rows_for(Provider::Anthropic)
+            .any(|row| row.pool.is_some())
+        {
+            sections.push(tokens(cx));
+        }
         sections.push(auto_switch(cx));
     }
     sections.push(google_section(cx));
@@ -54,11 +63,15 @@ fn managing() -> SettingsSection {
     )
 }
 
-/// A Claude account's row: where it stands, Hold Out or Put Back, and Remove.
+/// A Claude account's row: where it stands, and for one this Mac keeps, Hold Out or Put Back,
+/// and Remove.
 fn account(row: &Row) -> SettingRow {
     let (held, removed, disabled) = (row.slot(), row.slot(), row.disabled);
-    SettingRow::new(row.email.clone())
-        .description(row.under())
+    let shown = SettingRow::new(row.email.clone()).description(row.under());
+    if !row.kept() {
+        return shown;
+    }
+    shown
         .control(
             PillButton::new(
                 SharedString::from(format!("accounts-hold-{}", row.number)),
@@ -106,6 +119,81 @@ fn kept(cx: &App) -> SettingsSection {
                         }),
                 ),
         )
+}
+
+/// Each account's token for hosts, which the pool knows: what they're for, with the command that
+/// makes one, then each account's with Give or Replace, and Remove.
+fn tokens(cx: &App) -> SettingsSection {
+    let view = accounts::view(cx);
+    let rows = (view.rows_for(Provider::Anthropic))
+        .filter(|row| row.pool.is_some())
+        .map(token);
+    SettingsSection::new("Tokens for hosts")
+        .row(
+            SettingRow::new("What they're for")
+                .description(words::TOKENS)
+                .code("claude setup-token"),
+        )
+        .rows(rows)
+}
+
+/// `row`'s token for hosts: when it was given, Give Token or Replace Token, and Remove Token.
+fn token(row: &Row) -> SettingRow {
+    let given = row.pool.as_ref().is_some_and(|pool| pool.token.is_some());
+    let name = row.key.as_ref().map(koyo_accounts::pool::AccountKey::name);
+    let (asked, removed) = (name.clone(), name);
+    let email = row.email.clone();
+    let shown = SettingRow::new(row.email.clone())
+        .description(words::token(row))
+        .control(
+            PillButton::new(
+                SharedString::from(format!("accounts-token-{}", row.email)),
+                if given {
+                    "Replace Token…"
+                } else {
+                    "Give Token…"
+                },
+            )
+            .on_click(move |_, window, cx| {
+                if let Some(name) = asked.clone() {
+                    ask_token(name, &email, window, cx);
+                }
+            }),
+        );
+    if !given {
+        return shown;
+    }
+    shown.control(
+        PillButton::new(
+            SharedString::from(format!("accounts-token-remove-{}", row.email)),
+            "Remove Token",
+        )
+        .on_click(move |_, _, cx| {
+            if let Some(name) = &removed {
+                accounts::accounts(cx).read(cx).give_token(name, None);
+            }
+        }),
+    )
+}
+
+/// Asks for the token of the account the pool knows as `name`, `email`'s, and gives it.
+fn ask_token(name: String, email: &str, window: &mut gpui_kit::Window, cx: &mut App) {
+    let field = Field {
+        ids: ["accounts-token-cancel", "accounts-token-save"],
+        title: "Token for hosts",
+        note: words::token_note(email).into(),
+        placeholder: Some("sk-ant-oat01-…"),
+        value: String::new(),
+        save: Box::new(move |pasted, cx| {
+            let token = HostToken::new(pasted, accounts::now())
+                .map_err(|refused| SharedString::from(refused.to_string()))?;
+            accounts::accounts(cx)
+                .read(cx)
+                .give_token(&name, Some(token));
+            Ok(())
+        }),
+    };
+    field_dialog::open(field, window, cx);
 }
 
 /// Auto-switch and its threshold (Claude accounts only).

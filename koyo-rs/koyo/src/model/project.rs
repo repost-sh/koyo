@@ -1,10 +1,12 @@
 //! A project of the window (`docs/hosts.md` 3.1): its key, its name, and what each host that
-//! holds it has of it, its checkouts beside.
+//! holds it has of it, its checkouts beside. Each worktree is listed once, on the host its
+//! current copy is on (`docs/hosts.md` 3.2, `koyo_workspace_control::current`).
 
 use gpui_kit::SharedString;
+use koyo_workspace_control::current::{Rank, current};
 
 use super::BranchUnit;
-use crate::place::{HostId, Key, Seat};
+use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 
 /// A project, by its key (`docs/hosts.md` 3.1): every host's checkouts of its repository, as
 /// each host last listed them, or as the window kept them while no host holding them has been
@@ -67,6 +69,16 @@ pub struct Part {
     /// The GitHub user the person's own branches are prefixed with there, once git's listing
     /// said: what the sidebar leaves off their worktrees' names.
     pub user: Option<SharedString>,
+    /// What the host last listed of its worktrees, once it has.
+    pub heard: Option<Heard>,
+}
+
+/// A host's worktrees of a project as it last listed them, and the number of that listing among
+/// all the window took in (`Workspace::set_worktrees`), which a later one has higher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heard {
+    pub taken: u64,
+    pub worktrees: Vec<Listed>,
 }
 
 impl Part {
@@ -76,6 +88,7 @@ impl Part {
             error: None,
             read: 0,
             user: None,
+            heard: None,
         }
     }
 }
@@ -147,16 +160,70 @@ impl Project {
         self.parts.hold(seat);
     }
 
-    /// Lets go of what `host` held of it: its part and its checkouts there, the selected one
-    /// moving to the main checkout left. False, and as it was, when no other host holds it.
-    pub(super) fn let_go(&mut self, host: &HostId) -> bool {
+    /// Lets go of what `host` held of it: its part and its checkouts there, a worktree another
+    /// host lists too listed there, all in `order` (`settle`), the selected one moving to the
+    /// main checkout left. False, and as it was, when no other host holds it.
+    pub(super) fn let_go(&mut self, host: &HostId, order: &[WorktreeId]) -> bool {
         if !self.parts.let_go(host) {
             return false;
         }
-        let selected = self.branch().map(|unit| unit.id.clone());
         self.branches.retain(|unit| unit.host != *host);
-        self.reselect(selected);
+        self.settle(order);
         true
+    }
+
+    /// Lists each worktree the hosts heard from list once, on the host its current copy is on,
+    /// with its tabs wherever it was: of the copies, the one that moved most, and of those, the
+    /// one listed last (`docs/hosts.md` 3.2). Those of a host not heard from yet stay as the
+    /// window kept them, unless a host heard from lists them, and so does one under way to
+    /// another host that its host no longer lists: its host parks it as the move ends, which the
+    /// window may hear before the host it went to lists it (4.3). A host's come after the hosts
+    /// before it, in its order, and every host's in `order` by their ids, those it doesn't name
+    /// after them (`docs/sidebar.md` 5). The selected one stays selected; if it went, a main
+    /// checkout is.
+    pub(super) fn settle(&mut self, order: &[WorktreeId]) {
+        let selected = self.branch().map(|unit| unit.id.clone());
+        let parts = &self.parts.0;
+        let copies = parts.iter().flat_map(|part| {
+            let heard = part.heard.iter();
+            heard.flat_map(move |heard| {
+                heard.worktrees.iter().map(move |listed| {
+                    let rank = Rank {
+                        moves: listed.moves,
+                        listing: heard.taken,
+                    };
+                    (&listed.id, rank, part.seat.host)
+                })
+            })
+        });
+        let current = current(copies);
+        let heard = |host: &HostId| {
+            (parts.iter()).any(|part| part.seat.host == *host && part.heard.is_some())
+        };
+        let mut previous = std::mem::take(&mut self.branches);
+        let mut branches: Vec<BranchUnit> = Vec::new();
+        for part in parts {
+            let host = part.seat.host;
+            let listed = part.heard.iter().flat_map(|heard| &heard.worktrees);
+            for listed in listed.filter(|listed| current.get(&listed.id) == Some(&host)) {
+                let unit = match previous.iter().position(|unit| unit.id == listed.id) {
+                    Some(at) => previous.remove(at).reported(host, listed),
+                    None => BranchUnit::listed(host, listed),
+                };
+                branches.push(unit);
+            }
+        }
+        let kept = (previous.into_iter()).filter(|unit| !heard(&unit.host) || unit.is_under_way());
+        let mut branches: Vec<BranchUnit> = kept.chain(branches).collect();
+        branches.sort_by_key(|unit| unit.host);
+        if !order.is_empty() {
+            branches.sort_by_cached_key(|unit| {
+                let kept = order.iter().position(|id| *id == unit.id);
+                kept.unwrap_or(order.len())
+            });
+        }
+        self.branches = branches;
+        self.reselect(selected);
     }
 
     /// The GitHub user the person's own branches are prefixed with on `host`, once it said.
@@ -169,3 +236,6 @@ impl Project {
         self.parts().find_map(|part| part.error.as_ref())
     }
 }
+
+#[cfg(test)]
+mod tests;

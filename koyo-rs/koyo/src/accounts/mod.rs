@@ -1,6 +1,7 @@
 //! Accounts in the app (`docs/claude-accounts.md`): Claude accounts are driven by
-//! `koyo-accounts` off the main thread (`service.rs`), and manual Google Antigravity profiles
-//! live alongside them (`google.rs`, `google_statusline.rs`). Google profiles are manual-only:
+//! `koyo-accounts` off the main thread (`service.rs`) and shared with the pool's devices
+//! (`pool.rs`, `docs/hosts.md` 5.2), and manual Google Antigravity profiles live alongside them
+//! (`google.rs`, `google_statusline.rs`). Google profiles are manual-only:
 //! never read OAuth tokens, never call private endpoints, and never enter Claude's auto-switch.
 
 mod auto;
@@ -10,6 +11,7 @@ mod google;
 mod google_cli;
 mod google_ops;
 mod google_statusline;
+mod live;
 mod mark;
 mod model;
 pub(crate) use google::{GoogleAccount, login_command as google_login_command};
@@ -17,6 +19,9 @@ pub use google_statusline::{ANTIGRAVITY_STATUSLINE, cli_main as antigravity_stat
 pub(crate) use model::{Problem, Provider, Row, Slot, View};
 mod panel;
 mod poll;
+mod pool;
+#[cfg(test)]
+pub(crate) use pool::TestPool;
 mod reading;
 mod remove;
 pub use remove::ask as ask_remove;
@@ -59,6 +64,8 @@ pub struct Accounts {
     running: Option<Running>,
     /// Manual Google Antigravity profiles and passive quota readings.
     google: google::GoogleState,
+    /// The pool's Claude accounts, as the gateway gives them; `None` with no data folder.
+    pool: Option<pool::Pool>,
 }
 
 impl EventEmitter<AntigravityProfileChanged> for Accounts {}
@@ -79,15 +86,23 @@ impl Global for TheAccounts {}
 /// Makes the accounts and their button, follows Manage Claude accounts, and loads Google profiles.
 pub fn init(cx: &mut App) {
     let accounts = cx.new(|cx| {
+        let data_dir =
+            settings::data_dir().filter(|_| !cfg!(test) && !cfg!(feature = "visual-check"));
+        let pool = data_dir
+            .as_ref()
+            .and_then(|data_dir| pool::follow(data_dir, cx));
+        #[cfg(test)]
+        let pool = (cx.try_global::<TestPool>())
+            .map(|test| pool::stand_in(test.clone()))
+            .or(pool);
         let mut state = Accounts {
             view: View::default(),
             trigger: Trigger::new("accounts-panel"),
             running: None,
             google: google::GoogleState::default(),
+            pool,
         };
-        if let Some(data_dir) = settings::data_dir()
-            .filter(|_| !cfg!(test) && !cfg!(feature = "visual-check"))
-        {
+        if let Some(data_dir) = data_dir {
             state.start_google(google::GooglePaths::from_data_dir(&data_dir), cx);
         }
         state
@@ -206,11 +221,19 @@ pub fn limits_heard(limits: &AccountLimits, cx: &mut App) {
 }
 
 impl Accounts {
-    /// Switches to `slot` for `provider` (manual click from the sidebar Accounts panel).
-    pub(super) fn switch(&mut self, provider: Provider, slot: &Slot, cx: &mut Context<Self>) {
-        match provider {
-            Provider::Anthropic => self.ask(Job::Switch(slot.clone()), cx),
-            Provider::Google => self.switch_google(&slot.number, cx),
+    /// Makes `row`'s account the one in use (a click in the sidebar's Accounts panel): a Claude
+    /// account Koyo keeps is switched to, which names it the pool's account in use too; one the
+    /// pool alone knows is named the account in use for every device, the Mac's login left as it
+    /// is; a Google profile is switched to.
+    pub(super) fn pick(&mut self, row: &Row, cx: &mut Context<Self>) {
+        match row.provider {
+            Provider::Anthropic if row.kept() => self.ask(Job::Switch(row.slot()), cx),
+            Provider::Anthropic => {
+                if let Some(key) = &row.key {
+                    self.choose(key);
+                }
+            }
+            Provider::Google => self.switch_google(&row.number, cx),
         }
     }
 
@@ -264,6 +287,7 @@ impl Accounts {
         if let Some(running) = &mut self.running {
             running.service.on(env);
             self.look(cx);
+            self.pool_moved(&koyo_accounts::pool::PoolView::default(), true, cx);
             self.follow_auto(cx);
         }
     }
@@ -305,7 +329,7 @@ impl Accounts {
             let others: Vec<&str> = self
                 .view
                 .rows_for(Provider::Anthropic)
-                .filter(|row| !row.active && row.switchable)
+                .filter(|row| !row.active && row.switchable && row.kept())
                 .map(|row| row.number.as_str())
                 .collect();
             due_candidate(&others, &running.service.entries, now)

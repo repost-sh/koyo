@@ -2,7 +2,8 @@
 //! (`docs/remote.md` 13): a data folder's gateway on a loopback port of its own, as its settings
 //! say, started and stopped as its daemon, never through the service manager; a host's terminal
 //! daemon, agent host and workspace service started as this install runs them, and stopped again;
-//! and a gateway joining another's pool with a code the other mints.
+//! a project added on a host as a person there adds one; and a gateway joining another's pool with
+//! a code the other mints.
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_gateway_control::{Client, GatewayDir};
 use koyo_host::daemons::Daemon;
 use koyo_term::OwnTerminals;
-use koyo_workspace_control::{OwnWorkspace, WorkspaceDir};
+use koyo_workspace_control::{OwnWorkspace, Project, WorkspaceDir};
 
 use super::super::stop_daemon;
 use crate::blocking;
@@ -56,14 +57,23 @@ pub(crate) fn emptied(dir: &Path) -> Result<PathBuf> {
     Ok(dir.to_owned())
 }
 
-/// Starts `folder`'s gateway on loopback, on its port, as its settings say.
+/// Starts `folder`'s gateway on loopback, on its port, as its settings say, on a home of its
+/// own in its data folder, where the harnesses' files it keeps are: none of the person's.
 pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
     let daemon = Daemon::gateway(&folder.data).map_err(|error| error.to_string())?;
     let root = folder.gateway.root();
     std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
     let settings = format!("{{\"port\": {}}}", folder.port);
     std::fs::write(folder.gateway.settings(), settings).map_err(|error| error.to_string())?;
+    let home = folder.data.join("home");
+    std::fs::create_dir_all(&home).map_err(|error| error.to_string())?;
     let mut command = daemon.command().command();
+    command
+        .env("HOME", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("GEMINI_CLI_HOME", &home)
+        .env("SHELL", "/bin/sh");
     command.args(["--network", "loopback", "--name", &folder.name]);
     koyo_daemon::start(&folder.gateway.daemon(), command)
         .map_err(|error| format!("{}'s gateway didn't start: {error}", folder.name))
@@ -104,6 +114,16 @@ pub(crate) fn start_daemons(data: &Path) -> Result<()> {
     (koyo_workspace_control::Client::over(workspace.connector(), release).projects())
         .map_err(|error| format!("the workspace service didn't start: {error}"))?;
     Ok(())
+}
+
+/// Adds the project the folder `root` is in to the data folder `data`'s workspace service, as a
+/// person adds one in the Koyo that runs there (`docs/hosts.md` H1): the project as it lists it.
+pub(crate) fn add_project(data: &Path, root: &Path) -> Result<Project> {
+    let client = koyo_workspace_control::Client::over(workspace(data)?.connector(), env!("CARGO_PKG_VERSION"));
+    let added = client.add_project(root).map_err(|error| {
+        format!("{} didn't take {} as a project: {error}", data.display(), root.display())
+    })?;
+    Ok(added.project)
 }
 
 /// Stops the data folder `data`'s terminal daemon, workspace service and agent host, saying in

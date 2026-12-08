@@ -30,11 +30,11 @@ pub(super) fn afresh(data: &Path, said: &mut Vec<String>) -> Result<()> {
 }
 
 /// `root`, a repository on this Mac, added through its workspace service as the folder picked
-/// for New Project on this Mac is, and its main checkout selected once listed.
+/// for New Project is, and its main checkout selected once listed.
 pub(super) fn add_here(drawn: &mut Drawn, root: &Path, said: &mut Vec<String>) -> Result<()> {
     let shell = drawn.shell.clone();
     let adding = drawn.cx.update(|cx| {
-        shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, root.to_owned(), true, cx))
+        shell.update(cx, |shell, cx| shell.add_project_at(root.to_owned(), true, cx))
     });
     let mut added = None;
     drawn.finish(PATIENCE, async { added = Some(adding.await) })?;
@@ -91,6 +91,8 @@ pub(super) fn as_it_was(drawn: &mut Drawn, second: HostId, said: &mut Vec<String
     said.push(format!("{}", drawn.save("reopened.png")?.display()));
     said.push("as it opened, before any host was heard, the window as it was:".into());
     said.extend(kept);
+    said.push("its rows, as they read then:".into());
+    said.extend(super::rows::rows(drawn));
     let shell = drawn.shell.clone();
     let listed = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {

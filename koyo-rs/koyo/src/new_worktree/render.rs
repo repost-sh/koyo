@@ -1,5 +1,7 @@
-//! How the New Worktree dialog looks: the name, what creating would make, the branches to
-//! start from, and the buttons.
+//! How the New Worktree dialog looks: the name, what creating would make, the host it's made on,
+//! the branches to start from, and the buttons.
+
+use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
@@ -13,11 +15,54 @@ use koyo_git::{NewWorktree, Ref};
 use super::NewWorktreeDialog;
 use crate::modal::{self, Button, Tone};
 use crate::shell::{self, ellipsized, icon};
-use crate::workspace_service::display_on;
+use crate::workspace_service::{self, display_on};
 use crate::theme;
 use crate::toggle::Toggle;
 
 impl NewWorktreeDialog {
+    /// The folder the host chosen makes the project's worktrees in, once it said.
+    fn folder(&self, cx: &App) -> Option<PathBuf> {
+        if self.on == self.main.host {
+            return self.project.as_ref().map(|project| project.folder.clone());
+        }
+        let facts = workspace_service::facts(&self.on, cx)?;
+        Some(facts.worktrees_dir.join(&*self.project_name))
+    }
+
+    /// **On**: the pool's hosts, the one the worktree is made on chosen, one that can't take
+    /// work dimmed with why. None with no other host in the pool.
+    fn on_row(&self, p: theme::Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.hosts.len() < 2 {
+            return None;
+        }
+        let pills = self.hosts.iter().enumerate().map(|(at, host)| {
+            let (id, chosen) = (host.id, host.id == self.on);
+            let named = host.name.clone();
+            let pill = div()
+                .id(("new-worktree-on", at))
+                .debug_selector(move || format!("new-worktree-on-{named}"))
+                .h(px(26.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap_1()
+                .rounded(px(7.))
+                .border_1()
+                .border_color(p.hairline)
+                .when(chosen, |pill| pill.bg(p.selected))
+                .child(host.name.clone());
+            match &host.why {
+                Some(why) => (pill.text_color(p.muted).opacity(0.6))
+                    .child(div().text_xs().child(format!("· {why}"))),
+                None if chosen => pill,
+                None => (pill.text_color(p.muted).cursor_pointer())
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose(id, cx))),
+            }
+        });
+        let pills = div().mt(px(4.)).flex().flex_wrap().gap_1().children(pills);
+        Some(div().mt(px(12.)).child(label("On", p)).child(pills))
+    }
+
     /// The branch and folder creating would make, under the name.
     fn preview(&self, p: theme::Palette, cx: &App) -> impl IntoElement {
         let line = |name: IconName, text: String, color| {
@@ -41,22 +86,19 @@ impl NewWorktreeDialog {
         };
         let request = self.request(cx);
         let slug = request.as_ref().map(NewWorktree::slug).unwrap_or_default();
-        let (branch, folder) = match &request {
-            Some(request) if !slug.is_empty() || self.existing => (
+        let made_in = self.folder(cx);
+        let (branch, folder) = match (&request, &made_in) {
+            (Some(request), Some(made_in)) if !slug.is_empty() || self.existing => (
                 line(IconName::GitBranch, request.branch(), p.text),
-                line(
-                    IconName::Folder,
-                    display_on(&self.main.host, &request.parent.join(&slug), cx),
-                    p.muted,
-                ),
+                line(IconName::Folder, display_on(&self.on, &made_in.join(&slug), cx), p.muted),
             ),
             _ => {
                 let prefix = self
                     .project
                     .as_ref()
                     .and_then(|project| project.prefix.as_ref());
-                let folder = (self.project.as_ref()).map_or("…".to_owned(), |project| {
-                    format!("{}/…", display_on(&self.main.host, &project.folder, cx))
+                let folder = (made_in.as_ref()).map_or("…".to_owned(), |made_in| {
+                    format!("{}/…", display_on(&self.on, made_in, cx))
                 });
                 (
                     line(
@@ -134,15 +176,7 @@ impl NewWorktreeDialog {
 impl Render for NewWorktreeDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
-        let label = |text: &'static str| {
-            div()
-                .h(px(18.))
-                .px_1()
-                .text_xs()
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(p.muted)
-                .child(text)
-        };
+        let label = |text: &'static str| label(text, p);
         let can_create = self.ready(cx).is_some();
         div()
             .size_full()
@@ -165,6 +199,7 @@ impl Render for NewWorktreeDialog {
                 p,
             )))
             .child(div().mt(px(6.)).child(self.preview(p, cx)))
+            .children(self.on_row(p, cx))
             .child(div().mt(px(16.)).child(label(if self.existing {
                 "Branch"
             } else {
@@ -226,4 +261,15 @@ impl Render for NewWorktreeDialog {
                     ),
             )
     }
+}
+
+/// The name of one of the dialog's rows, over it.
+fn label(text: &'static str, p: theme::Palette) -> gpui_kit::Div {
+    div()
+        .h(px(18.))
+        .px_1()
+        .text_xs()
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(p.muted)
+        .child(text)
 }

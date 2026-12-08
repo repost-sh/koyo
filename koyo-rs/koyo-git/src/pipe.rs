@@ -1,18 +1,25 @@
-//! A move's commits sent from one host's repository to another's over a connection Koyo makes
-//! (`docs/hosts.md` H8): the destination fetches from the source, so git's own negotiation finds
-//! what the two have in common and only what the destination lacks is sent. The fetch reaches the
-//! source through a program that is the connection, by git's `ext::` transport, and the source
-//! serves it on the byte stream that program's other end hands it.
+//! Commits sent from one host's repository to another's over a connection Koyo makes
+//! (`docs/hosts.md` H8): a move's, or the base of a new worktree made on a host other than the one
+//! its base is read on (6.4). The receiving host fetches from the sending one, so git's own
+//! negotiation finds what the two have in common and only what the receiving host lacks is sent.
+//! The fetch reaches the sending host through a program that is the connection, by git's `ext::`
+//! transport, and the sending host serves it on the byte stream that program's other end hands
+//! it.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::Path;
 
-use crate::Repo;
 use crate::command::Result;
 use crate::hookless::Hookless;
 use crate::snapshot::move_refs;
+use crate::{Ref, Repo};
+
+/// The ref the base of a new worktree is fetched under, for the fetch `id`.
+fn base_ref(id: &str) -> String {
+    format!("refs/koyo/bases/{id}")
+}
 
 /// What a fetch asks the source's git to speak: protocol 2, whose ref listing names only the
 /// refs asked for.
@@ -46,6 +53,42 @@ impl Repo {
     /// connection. It starts with `GIT_PROTOCOL` set to what it is to hand the other end.
     pub fn fetch_move(&self, id: &str, pipe: &Path, args: &[&OsStr]) -> Result<()> {
         let refs = move_refs(id);
+        self.fetch_through(pipe, args, &format!("{refs}/*:{refs}/*"))
+    }
+
+    /// Fetches `branch` from a repository that serves the fetch ([`Repo::serve_fetch`]) at the
+    /// other end of `pipe`, run with `args`, under a ref of the fetch `id` here, which no branch
+    /// of this repository is: the base of a new worktree, read on another host, as it is there.
+    /// Its tip, which [`Repo::create_worktree_at`] makes the worktree from; the ref goes with
+    /// [`Repo::forget_base`].
+    pub fn fetch_base_through(
+        &self,
+        branch: &Ref,
+        id: &str,
+        (pipe, args): (&Path, &[&OsStr]),
+    ) -> Result<String> {
+        let base = base_ref(id);
+        self.fetch_through(pipe, args, &format!("{}:{base}", branch.full()))?;
+        let tip = Hookless::read(&self.path)?
+            .git(&self.path)
+            .args(["rev-parse", "--verify"])
+            .arg(&base)
+            .read()?;
+        Ok(tip.trim().to_owned())
+    }
+
+    /// Lets go of the base [`Repo::fetch_base_through`] fetched for the fetch `id`.
+    pub fn forget_base(&self, id: &str) -> Result<()> {
+        Hookless::read(&self.path)?
+            .git(&self.path)
+            .args(["update-ref", "-d", &base_ref(id)])
+            .run()
+    }
+
+    /// Fetches what `refspec` names from a repository that serves the fetch at the other end of
+    /// `pipe`, run with `args`, starting it with `GIT_PROTOCOL` set to what it is to hand the
+    /// other end.
+    fn fetch_through(&self, pipe: &Path, args: &[&OsStr], refspec: &str) -> Result<()> {
         Hookless::read(&self.path)?
             .git(&self.path)
             .env("GIT_PROTOCOL", PROTOCOL)
@@ -58,7 +101,7 @@ impl Repo {
             ])
             .args(["--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
             .arg(ext_address(pipe, args))
-            .arg(format!("{refs}/*:{refs}/*"))
+            .arg(refspec)
             .run()
     }
 }

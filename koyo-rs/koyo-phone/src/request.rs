@@ -11,7 +11,6 @@ use koyo_agent_wire::protocol::methods::{
 use koyo_agent_wire::protocol::model::{Thread, ThreadSummary};
 use koyo_gateway_wire::{DeviceId, JoinCode};
 use koyo_term_wire::{Handle, TerminalRecord, TerminalSummary};
-use koyo_workspace_wire::{Listing, Project};
 use serde::{Deserialize, Serialize};
 
 use crate::chats::{self, FileToSend};
@@ -30,11 +29,10 @@ pub enum Request {
     /// Removes `device` from the pool for good. This phone leaves, and is answered done
     /// whether or not a host could be told.
     Remove { device: DeviceId },
-    /// `host`'s projects, as they are now, and each time one is added or removed there,
-    /// `Update::Projects`.
+    /// Follows `host`'s projects and the worktrees of each, in one list with those of every
+    /// other host followed (`docs/hosts.md` 6.6): answered done once they're followed, the list
+    /// coming as `Update::Projects`, then again each time it changes.
     Projects { host: DeviceId },
-    /// `project`'s worktrees on `host`, and each time they change, `Update::Worktrees`.
-    Follow { host: DeviceId, project: PathBuf },
     /// `host`'s threads, as they are now, and each time they change, `Update::Threads`.
     Threads { host: DeviceId },
     /// A new thread on `host`, working in `cwd`.
@@ -82,8 +80,6 @@ pub enum Request {
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Done,
-    Projects(Vec<Project>),
-    Listing(Listing),
     Threads(Vec<ThreadSummary>),
     Thread(Box<Thread>),
     Opened(Box<ThreadView>),
@@ -103,13 +99,7 @@ pub fn handle(
             phone.join(&code).map(|()| Answer::Done)
         }
         Request::Remove { device } => phone.remove(device).map(|()| Answer::Done),
-        Request::Projects { host } => lists::projects(shared, host).map(Answer::Projects),
-        Request::Follow { host, project } => {
-            let services = shared.services(host)?;
-            let listing = shared.answer(host, services.workspace.follow(&project))?;
-            lists::followed(shared, host, project);
-            Ok(Answer::Listing(listing))
-        }
+        Request::Projects { host } => lists::projects(shared, host).map(|()| Answer::Done),
         Request::Threads { host } => lists::threads(shared, host).map(Answer::Threads),
         Request::CreateThread { host, cwd } => {
             let services = shared.services(host)?;

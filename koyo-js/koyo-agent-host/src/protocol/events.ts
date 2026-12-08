@@ -19,6 +19,9 @@ export const events = {
   }),
   /** What a thread's agent runs beside its turn, as that changes, to clients that opened it. */
   "thread.beside": z.object({ threadId: ThreadId, beside: Beside }),
+  /** Whether a move holds a thread, so no turn of it starts, as that changes, to clients that
+   * opened it. */
+  "thread.held": z.object({ threadId: ThreadId, held: z.boolean() }),
   /** Text a streaming item grew by, in order after the step that made the item. */
   "item.appended": z.object({ threadId: ThreadId, itemId: ItemId, text: z.string() }),
   "host.notice": z.object({ level: NoticeLevel, message: z.string() }),
@@ -30,6 +33,11 @@ export const events = {
    * each as what it shows changes.
    */
   "cli.summary": CliChatSummary,
+  /**
+   * The chats a hold of folder `cwd` waits for (`move.hold`), to the client that asked: as the
+   * wait starts, then each time they change.
+   */
+  "move.waiting": z.object({ cwd: z.string(), threads: z.array(ThreadId) }),
 } satisfies Record<string, z.ZodType>;
 
 export type EventName = keyof typeof events;

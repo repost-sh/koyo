@@ -121,7 +121,10 @@ fn gateway(program: &Path, data: &Path, home: &Path, name: &str, certificate: &P
         .args(["--name", name])
         .env("KOYO_DATA_DIR", data)
         .env("HOME", home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("GEMINI_CLI_HOME", home)
+        .env("SHELL", "/bin/sh")
         .env("CURL_CA_BUNDLE", certificate);
     koyo_daemon::start(&dir.daemon(), command).unwrap();
     dir

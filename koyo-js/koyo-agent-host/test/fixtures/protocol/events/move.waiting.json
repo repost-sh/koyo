@@ -1,0 +1,10 @@
+{
+  "event": "move.waiting",
+  "params": {
+    "cwd": "/Users/ana/code/ledger",
+    "threads": [
+      "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192",
+      "0193a2f4-1b00-7d2e-8c40-5a6b7c8d9e0f"
+    ]
+  }
+}

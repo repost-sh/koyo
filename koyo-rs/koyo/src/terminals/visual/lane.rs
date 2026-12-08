@@ -21,8 +21,6 @@ pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
     Some(match id {
         "RA-E-01" => projects::joined,
         "RA-E-02" => projects::alone,
-        "RA-E-03" => projects::added,
-        "RA-E-04" => projects::refused,
         "RA-E-05" => worktrees::made,
         "RA-E-06" => worktrees::deleted,
         "RA-E-07" => away::offline,

@@ -12,7 +12,6 @@ use gpui_kit::{
 
 use crate::chat::Activity;
 use crate::modal::rename;
-use crate::hosts::{Host, Link};
 use crate::place::Key;
 use crate::projects::{MoveProject, MoveProjectToNewSpace};
 use crate::settings;
@@ -108,27 +107,6 @@ pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
                 delete::open(cx.weak_entity(), *space, window, cx);
             }),
         )
-}
-
-/// How a host takes a project added on it, as the +'s New Project on it says
-/// (`shell::sidebar::foot`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Adding {
-    /// It adds one on the host (`projects::AddProject`).
-    Open,
-    /// The host is offline: it says so, and opens nothing.
-    Offline,
-}
-
-impl Adding {
-    /// How `host` takes a project added on it: not while it's offline.
-    pub fn of(host: &Host) -> Adding {
-        if host.link() == Some(Link::Offline) {
-            Adding::Offline
-        } else {
-            Adding::Open
-        }
-    }
 }
 
 impl Shell {

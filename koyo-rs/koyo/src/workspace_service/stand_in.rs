@@ -20,7 +20,7 @@ use koyo_workspace_control::{
     Listing, OwnWorkspace, PROTOCOL, Project, Projects, Request, ServerFrame, Welcome,
     Worktree, WorkspaceDir, WorktreeId,
 };
-use koyo_gateway_control::DeviceId;
+use koyo_gateway_control::{DeviceId, GatewayDir};
 use serde_json::Value;
 
 use crate::hosts::{Hosts, Member};
@@ -31,7 +31,8 @@ use crate::test_support::scratch;
 
 /// Has this machine's service be the service itself, served in this process over a store of its
 /// own in a scratch folder named after `name`: it lists `projects`, makes new worktrees in
-/// `worktrees`, and runs no terminals. The app knows its facts at once, as once it answered.
+/// `worktrees`, and runs no terminals and reaches no chats. The app knows its facts at once, as
+/// once it answered.
 pub(crate) fn serve_here(
     name: &str,
     projects: &[&Path],
@@ -41,7 +42,12 @@ pub(crate) fn serve_here(
     let root = scratch(&format!("{name}-host"));
     let dir = WorkspaceDir::at(root.join("workspace"));
     let release = env!("CARGO_PKG_VERSION");
-    let connect = koyo_workspaced::in_process(&dir, root.join("t.sock"), release).unwrap();
+    let elsewhere = (
+        root.join("t.sock"),
+        root.join("a.sock"),
+        GatewayDir::at(root.join("gateway")),
+    );
+    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run(), release).unwrap();
     let client = Client::over(connect, release);
     for project in projects {
         client.add_project(project).unwrap();
@@ -88,10 +94,24 @@ pub(crate) fn reach_here(client: Client, cx: &mut App) {
 pub(crate) fn served_member(key: DeviceId, name: &str) -> Member {
     let dir = WorkspaceDir::at(scratch(&format!("{name}-member")).join("workspace"));
     let release = env!("CARGO_PKG_VERSION");
-    let connect = koyo_workspaced::in_process(&dir, dir.root().join("t.sock"), release).unwrap();
+    let elsewhere = (
+        dir.root().join("t.sock"),
+        dir.root().join("a.sock"),
+        GatewayDir::at(dir.root().join("gateway")),
+    );
+    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run(), release).unwrap();
     Member {
         workspace: Box::new(connect),
         ..Member::unreachable(key, name)
+    }
+}
+
+/// The command a service served in this process runs as a move's pipe, which no move to it
+/// ever runs: none reaches it.
+fn never_run() -> koyo_workspaced::Own {
+    koyo_workspaced::Own {
+        program: PathBuf::from("/nonexistent/koyo-workspaced"),
+        words: Vec::new(),
     }
 }
 
@@ -102,6 +122,8 @@ pub(crate) fn checkout(path: &Path, head: Head, main: bool) -> Worktree {
         path: path.to_owned(),
         head,
         main,
+        moves: 0,
+        moving: None,
     }
 }
 
@@ -166,6 +188,7 @@ pub(crate) fn keeping(
                 worktrees_dir: "/work".into(),
                 worktrees_dir_chosen: false,
                 waits_for_login: false,
+                git: Some("2.47.3".into()),
             }),
             other => {
                 let refused = format!("not for this stand-in: {other:?}");
@@ -243,7 +266,8 @@ impl StandIn {
     }
 }
 
-/// Answers one connection until it ends.
+/// Answers one connection until it ends, or turns to a move's pipe, which the stand-in carries
+/// no moves for.
 fn serve(stream: UnixStream, asked: &Mutex<Vec<Request>>, answer: &Answer) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
@@ -258,6 +282,7 @@ fn serve(stream: UnixStream, asked: &Mutex<Vec<Request>>, answer: &Answer) {
                 asked.lock().unwrap().push(request.clone());
                 ServerFrame::answer(id, answer(&request))
             }
+            ClientFrame::Pack { .. } | ClientFrame::Join { .. } => return,
         };
         if frame::write_frame(&mut writer, &reply, MAX_SERVER_FRAME).is_err() {
             return;

@@ -19,6 +19,7 @@ use crate::test_support::{Blank, in_window};
 mod google;
 mod groups;
 mod layout;
+mod pool;
 mod to_settings;
 
 pub(crate) const USAGE: &str = "https://api.anthropic.com/api/oauth/usage";

@@ -49,7 +49,7 @@ pub struct Piece {
 }
 
 /// Bytes as the wire has them: base64, padded.
-mod as_base64 {
+pub(super) mod as_base64 {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
     use serde::de::Error as _;

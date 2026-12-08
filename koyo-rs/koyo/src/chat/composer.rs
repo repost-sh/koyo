@@ -17,6 +17,7 @@ mod draft;
 mod effort;
 mod footer;
 mod markdown;
+mod moving;
 #[cfg(feature = "visual-check")]
 pub(super) mod model_menu;
 #[cfg(not(feature = "visual-check"))]
@@ -156,6 +157,8 @@ pub(super) struct ChatComposer {
     draft_written: Option<(u64, usize)>,
     /// Where the chat's turn is.
     turn: Turn,
+    /// How a move of the chat's worktree stands, which closes it.
+    moving: moving::Moving,
     /// The edge that shows the chat working, which the tab lays over it.
     pub(super) activity: Entity<Activity>,
     /// Where it and its card were last laid out, for the edge.
@@ -243,6 +246,7 @@ impl ChatComposer {
             draft: None,
             draft_written: None,
             turn: Turn::default(),
+            moving: moving::Moving::default(),
             activity,
             placement,
             forcing: None,
@@ -324,6 +328,7 @@ impl ChatComposer {
         let context = replica.and_then(Replica::context);
         let turn = replica.map_or_else(Turn::default, Turn::of);
         let working = replica.is_some_and(|replica| replica.work().any());
+        let moving_held = replica.is_some_and(|replica| replica.held);
         let asking = replica.and_then(Replica::asking);
         let next_asked = (self.asked.request() != asking.map(|asked| &asked.id))
             .then(|| asking.map_or(Asked::Nothing, Asked::of));
@@ -356,6 +361,7 @@ impl ChatComposer {
             cx.notify();
         }
         self.follow_turn(turn, cx);
+        self.follow_hold(moving_held, cx);
         if self.activity.read(cx).working() != working {
             (self.activity).update(cx, |activity, cx| activity.set_working(working, cx));
         }
@@ -385,6 +391,9 @@ impl Render for ChatComposer {
             self.renders += 1;
         }
         let p = theme::palette(cx);
+        if let Some(says) = self.closed() {
+            return moving::closed_card(says, p).into_any_element();
+        }
         let typed = self.text.read(cx).value();
         let surface = div()
             .relative()
@@ -461,6 +470,7 @@ impl Render for ChatComposer {
                     });
                 }
             })
+            .into_any_element()
     }
 }
 

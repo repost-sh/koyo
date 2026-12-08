@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { CliChats } from "../cli/chats";
 import { handlers } from "../host";
 import { log, logTo } from "../log";
+import { Moves } from "../move/moves";
 import { HOST_VERSION } from "../protocol/wire";
 import type { Provider } from "../providers/provider";
 import { serve } from "../server/server";
@@ -64,6 +65,13 @@ export async function run(options: Options): Promise<Served> {
   threads.recover();
   const koyo = { program: options.koyo, dataDir: dir.data };
   const cli = new CliChats({ store, threads, files: dir.cli, koyo });
+  const moves = new Moves({
+    store,
+    threads,
+    cli,
+    providers: options.providers,
+    attachments: dir.attachments,
+  });
 
   const stopped = Promise.withResolvers<undefined>();
   let stopping = false;
@@ -81,6 +89,7 @@ export async function run(options: Options): Promise<Served> {
     providers: options.providers,
     attachments: dir.attachments,
     uploads,
+    moves,
     shutdown: () => {
       stop("a client asked");
     },

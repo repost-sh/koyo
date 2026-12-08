@@ -270,6 +270,8 @@ fn thread_of(params: CreateParams) -> Thread {
         updated_at: Time(AT.into()),
         read_at: None,
         seq: 1,
+        folders: Vec::new(),
+        arrival: None,
     }
 }
 

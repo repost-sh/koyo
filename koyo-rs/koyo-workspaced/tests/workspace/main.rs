@@ -2,8 +2,10 @@
 //! its own under the checkout's `target/`, started as the app starts its own (`OwnWorkspace`)
 //! and worked through the client, on real repositories made fresh for each test. The daemon
 //! gets a home folder of its own there too, so nothing of the person's is read or written, and
-//! is told the terminal daemon listens there, where a test that needs one has a stand-in
-//! listen (`terminals`).
+//! is told the terminal daemon and the agent host listen there, where a test that needs one has
+//! a stand-in listen (`terminals`, `agents`), and that its gateway is in its data folder, where
+//! none runs: a move from it can't reach another host (`moves`; two hosts that reach each other
+//! are `koyo-host`'s tests).
 
 #![expect(
     clippy::unwrap_used,
@@ -11,12 +13,14 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
+mod agents;
 mod branches;
 mod create;
 mod facts;
 mod follow;
 mod hello;
 mod ids;
+mod moves;
 mod projects;
 mod remove;
 mod terminals;
@@ -49,10 +53,25 @@ struct Host {
     client: Client,
     /// Where the service is told the host's terminal daemon listens.
     terminals: PathBuf,
+    /// Where the service is told the host's agent host listens.
+    agents: PathBuf,
 }
 
 impl Host {
     fn new() -> Host {
+        Host::on_path(None)
+    }
+
+    /// A host whose service looks for programs in its root's `bin`, empty, and where it always
+    /// looks besides (`/opt/homebrew/bin`, `/usr/local/bin`): a host without git where neither
+    /// has one, until a test puts one in `bin`.
+    fn without_git() -> Host {
+        Host::on_path(Some("bin"))
+    }
+
+    /// A host whose service looks for programs in the folder `bin` under its root, made empty,
+    /// or on the test's own `PATH` with none.
+    fn on_path(bin: Option<&str>) -> Host {
         let mut hasher = DefaultHasher::new();
         (std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)).hash(&mut hasher);
         let root = Path::new(env!("KOYO_TARGET_DIR"))
@@ -63,19 +82,31 @@ impl Host {
         std::fs::create_dir_all(root.join("data")).unwrap();
         let root = std::fs::canonicalize(&root).unwrap();
         let (data, home) = (root.join("data"), root.join("home"));
+        let path = bin.map(|bin| root.join(bin));
+        if let Some(path) = &path {
+            std::fs::create_dir_all(path).unwrap();
+        }
         let terminals = root.join("t.sock");
+        let agents = root.join("a.sock");
         let dir = WorkspaceDir::at(data.join("workspace"));
-        let told = terminals.clone();
+        let told = (terminals.clone(), agents.clone());
         let own = OwnWorkspace::new(dir, move || {
             let mut command = Command::new(env!("CARGO_BIN_EXE_koyo-workspaced"));
             command
                 .arg("--terminals")
-                .arg(&told)
+                .arg(&told.0)
+                .arg("--agents")
+                .arg(&told.1)
+                .arg("--gateway")
+                .arg(data.join("gateway"))
                 .env("KOYO_DATA_DIR", &data)
                 .env("HOME", &home)
                 .env("XDG_CONFIG_HOME", home.join(".config"))
                 .env("GH_CONFIG_DIR", home.join(".config").join("gh"))
                 .env("SHELL", SHELL);
+            if let Some(path) = &path {
+                command.env("PATH", path);
+            }
             command
         });
         let client = Client::over(own.connector(), "1.0.0");
@@ -84,12 +115,18 @@ impl Host {
             own,
             client,
             terminals,
+            agents,
         }
     }
 
     /// A stand-in terminal daemon, listening where the service is told the host's does.
     fn terminal_daemon(&self) -> terminals::StandIn {
         terminals::StandIn::start(&self.terminals)
+    }
+
+    /// A stand-in agent host, listening where the service is told the host's does.
+    fn agent_host(&self) -> agents::StandIn {
+        agents::StandIn::start(&self.agents)
     }
 
     /// Another client of the same service.

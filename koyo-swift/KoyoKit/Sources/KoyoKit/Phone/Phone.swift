@@ -14,15 +14,9 @@ public struct TerminalKey: Hashable, Sendable {
     public let terminal: String
 }
 
-/// A project followed on a host.
-public struct ProjectKey: Hashable, Sendable {
-    public let host: DeviceKey
-    public let project: String
-}
-
 /// The phone as its screens see it (`docs/remote.md` 11): the core started with the key the
-/// Keychain keeps, its state as the core last said, each host's lists followed, the worktrees of
-/// the projects followed, and where each open chat's and attached terminal's updates go.
+/// Keychain keeps, its state as the core last said, the pool's projects as one list, each host's
+/// chats and terminals followed, and where each open chat's and attached terminal's updates go.
 /// Out of the pool, removed or having left, it forgets its key and its folder and starts again
 /// under a new key, alone, so it can join anew.
 @MainActor
@@ -32,10 +26,9 @@ public final class Phone {
     public private(set) var state: PhoneState?
     /// Why the core couldn't start, when it couldn't.
     public private(set) var failure: String?
-    /// Each host's projects, as the core last said, once followed.
-    public private(set) var projects: [DeviceKey: [Project]] = [:]
-    /// Each followed project's worktrees, as the core last said.
-    public private(set) var worktrees: [ProjectKey: [Worktree]] = [:]
+    /// The pool's projects, each with its worktrees on every host, as the core last said once a
+    /// host's were followed: what a host that can't be reached listed last stays.
+    public private(set) var projects: [Project] = []
     /// Each host's chats, as the core last said, once watched.
     public private(set) var threads: [DeviceKey: [ThreadSummary]] = [:]
     /// Each host's terminals, as the core last said, once followed.
@@ -115,21 +108,17 @@ public final class Phone {
         devices.first { $0.key == key }
     }
 
-    /// Follows `host`'s projects: as they are now, then as the core says one is added or removed
-    /// there. Its failure, if it failed.
-    public func followProjects(on host: DeviceKey) async -> PhoneFailure? {
-        await follow(.projects(host: host), store: \.projects[host]) { answer in
-            guard case .projects(let listed) = answer else { return nil }
-            return listed
-        }
+    /// The project known by `key`, as the core last listed it.
+    public func project(_ key: Project.Key) -> Project? {
+        projects.first { $0.key == key }
     }
 
-    /// Follows `project` on `host`: its worktrees now, and as they change. Its failure, if it
-    /// failed.
-    public func follow(_ project: String, on host: DeviceKey) async -> PhoneFailure? {
-        await follow(.follow(host: host, project: project), store: \.worktrees[ProjectKey(host: host, project: project)]) { answer in
-            guard case .listing(let listing) = answer else { return nil }
-            return listing.worktrees
+    /// Follows `host`'s projects and the worktrees of each, which the core lists with every other
+    /// host's as one, then as they change there (`take`). Its failure, if it failed.
+    public func followProjects(on host: DeviceKey) async -> PhoneFailure? {
+        switch await ask(.projects(host: host)) {
+        case .failure(let failure): failure
+        case .success, nil: nil
         }
     }
 
@@ -228,10 +217,8 @@ public final class Phone {
             if let listing { say(Words.joined(before: known, now: listing)) }
             known = listing
             if state == .removed { forgetAndStartAgain() }
-        case .update(.projects(let host, let listed)):
-            projects[host] = listed
-        case .update(.worktrees(let host, let followed)):
-            worktrees[ProjectKey(host: host, project: followed.project)] = followed.worktrees
+        case .update(.projects(let listed)):
+            projects = listed
         case .update(.threads(let host, let listed)):
             threads[host] = listed
         case .update(.terminals(let host, let listed)):
@@ -272,8 +259,7 @@ public final class Phone {
         guard !resetting, let stopping = core else { return }
         resetting = true
         core = nil
-        projects = [:]
-        worktrees = [:]
+        projects = []
         threads = [:]
         terminalLists = [:]
         chats = [:]

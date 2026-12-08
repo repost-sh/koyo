@@ -1,8 +1,12 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { ModelInfo, RewindFilesResult } from "@anthropic-ai/claude-agent-sdk";
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Catalog, Model } from "../../src/protocol/methods";
 import { HostError } from "../../src/protocol/wire";
+import { claudeSignIn, type SignIn } from "../../src/providers/claude/account";
 import {
   CLAUDE_INSTALL,
   CLAUDE_NAME,
@@ -14,39 +18,35 @@ import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/prov
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import type { Env } from "../../src/providers/shared/environment";
 import { failed, success } from "../fixtures/claude/frames";
-import { settle } from "../support/wait";
-import { ENV, FakeQuery, INITIALIZED, Sink, spec } from "./support";
+import { harnessAt, nowhere } from "../support/harness";
+import { removeScratch, scratch } from "../support/scratch";
+import { settle, until } from "../support/wait";
+import { ENV, FakeQuery, INITIALIZED, SIGNED_IN_TO_NONE, Sink, spec } from "./support";
 
-/** Where `claude` is on a machine without it. */
-const INSTALLED: string[] = [];
+afterEach(removeScratch);
 
-/** A provider on fake queries, with where it looked for `claude`. */
+/** A provider on fake queries. */
 function provider(deps: Partial<ClaudeDeps> = {}): {
   claude: ClaudeProvider;
   queries: FakeQuery[];
-  looked: (string | null)[];
 } {
   const queries: FakeQuery[] = [];
-  const looked: (string | null)[] = [];
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
+    account: async () => await Promise.resolve(SIGNED_IN_TO_NONE),
     start: (params) => {
       const query = new FakeQuery(params);
       queries.push(query);
       return query;
     },
-    find: (setting) => {
-      looked.push(setting);
-      return setting ?? "/opt/homebrew/bin/claude";
-    },
-    version: async () => await Promise.resolve("2.1.317"),
+    harness: harnessAt("/opt/homebrew/bin/claude", "2.1.317"),
     settings: async () => await Promise.resolve({ mode: "acceptEdits" }),
     resumable: async () => await Promise.resolve(false),
     conversation: async () => await Promise.resolve([]),
     stopMs: 50,
     ...deps,
   });
-  return { claude, queries, looked };
+  return { claude, queries };
 }
 
 describe("Claude's status", () => {
@@ -76,23 +76,30 @@ describe("Claude's status", () => {
     expect(queries).toHaveLength(1);
   });
 
+  test("is probed again once what Claude signs in with changes, and only then", async () => {
+    const signIns: SignIn[] = [
+      { token: null, login: "ana@example.com/org-acme" },
+      { token: POOL_TOKEN, login: "ana@example.com/org-acme" },
+      { token: POOL_TOKEN, login: "ana@example.com/org-acme" },
+      { token: null, login: "bo@example.com/org-acme" },
+    ];
+    let signIn = SIGNED_IN_TO_NONE;
+    const { claude, queries } = provider({ account: async () => await Promise.resolve(signIn) });
+    for (const next of signIns) {
+      signIn = next;
+      await claude.status(false);
+    }
+    expect(queries.map((query) => query.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"]))
+      .toEqual([undefined, POOL_TOKEN, undefined]);
+  });
+
   test("is missing when no claude is found", async () => {
-    const { claude } = provider({ find: () => INSTALLED[0] });
+    const { claude } = provider({ harness: nowhere });
     expect(await claude.status(false)).toMatchObject({
       state: "missing",
       message: "Install Claude Code.",
       installCommand: CLAUDE_INSTALL,
     });
-  });
-
-  test("looks for claude where Koyo's setting says first", async () => {
-    const { claude, looked } = provider();
-    claude.setConfig({
-      ...DEFAULT_CONFIG,
-      claudePath: "/Users/dev/bin/claude",
-    });
-    expect(await claude.status(false)).toMatchObject({ executable: "/Users/dev/bin/claude" });
-    expect(looked).toEqual(["/Users/dev/bin/claude"]);
   });
 
   test("is signed out when the CLI has no account, key or gateway", async () => {
@@ -208,7 +215,7 @@ describe("the catalog", () => {
 
 describe("a session", () => {
   test("with no claude to run ends saying so", async () => {
-    const { claude } = provider({ find: () => INSTALLED[0] });
+    const { claude } = provider({ harness: nowhere });
     const sink = new Sink();
     claude.open(spec(), sink);
     await settle();
@@ -240,7 +247,51 @@ describe("a session", () => {
       await session.close();
     }));
   });
+
+  test.each<[string, string | null, string | undefined]>([
+    ["another account", "cy@example.com", POOL_TOKEN],
+    ["none", null, POOL_TOKEN],
+    ["the account in use", "ana@example.com", undefined],
+  ])("where the machine's Claude login is %s, starts with the pool's token: %p", async (
+    _,
+    login,
+    token,
+  ) => {
+    const { account, env } = poolMachine(login);
+    const { claude, queries } = provider({
+      environment: async () => await Promise.resolve(env),
+      account: async (given) => await claudeSignIn(account, given),
+    });
+    const session = claude.open(spec(), new Sink());
+    expect(await until(() => queries.length > 0, 2000)).toBe(true);
+    expect(queries[0]?.options.env?.["CLAUDE_CODE_OAUTH_TOKEN"]).toBe(token);
+    expect(queries[0]?.options.env?.["HOME"]).toBe(env["HOME"]);
+    await session.close();
+  });
 });
+
+/** A stand-in for a token `claude setup-token` prints. */
+const POOL_TOKEN = "sk-ant-oat01-ana";
+
+/**
+ * A machine whose gateway keeps ana's account as the one in use, with its token, in a data folder
+ * of the test's own: where that file is, and a login environment whose home is signed in to
+ * `login`'s account, or to none.
+ */
+function poolMachine(login: string | null): { account: string; env: Env } {
+  const data = scratch();
+  mkdirSync(join(data, "gateway"));
+  const account = join(data, "gateway", "claude-account.json");
+  const inUse = { email: "ana@example.com", organizationUuid: "org-acme", token: POOL_TOKEN };
+  writeFileSync(account, JSON.stringify({ ...inUse, accountUuid: "" }));
+  const home = join(data, "home");
+  mkdirSync(home);
+  if (login !== null) {
+    const oauthAccount = { emailAddress: login, organizationUuid: "org-acme" };
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount }));
+  }
+  return { account, env: { ...ENV, HOME: home } };
+}
 
 /** A provider whose queries answer a rewind of the files with `rewound`. */
 function answering(rewound: RewindFilesResult): { claude: ClaudeProvider; queries: FakeQuery[] } {
@@ -307,9 +358,7 @@ describe("a conversation's files", () => {
   });
 
   test("can't be asked after without Claude Code", async () => {
-    const { claude, queries } = provider({
-      find: () => {},
-    });
+    const { claude, queries } = provider({ harness: nowhere });
     expect(claude.filesAt("s", "/work", "p")).rejects.toThrow(HostError);
     expect(claude.restoreFiles("s", "/work", "p")).rejects.toThrow(HostError);
     await settle();

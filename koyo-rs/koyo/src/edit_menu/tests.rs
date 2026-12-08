@@ -13,7 +13,7 @@ fn key(source: &'static str) -> Keystroke {
 #[gpui_kit::test]
 fn the_menu_bar_has_an_edit_menu_with_the_systems_six_edits(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
-    cx.update(|cx| cx.set_menus(crate::bar(cx)));
+    cx.update(|cx| cx.set_menus(crate::bar()));
     let menus = cx.update(|cx| cx.get_menus()).unwrap();
     let edit = menus.iter().find(|menu| menu.name.as_ref() == "Edit").expect("an Edit menu");
     let named: Vec<(String, bool)> = edit

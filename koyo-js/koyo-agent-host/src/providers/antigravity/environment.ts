@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { log } from "../../log";
 import type { AntigravityAuthMethod, AntigravityProfileConfig } from "../../protocol/methods";
 import { type Fields, fieldsOf } from "../shared/bounds";
-import { type Env, findExecutable, homeOf } from "../shared/environment";
+import { type Env, homeOf } from "../shared/environment";
 import { readText, replaceFile, settingsJson } from "../shared/files";
 
 const APP_DATA_DIR = "antigravity-acp";
@@ -21,23 +21,6 @@ const AUTH_METHOD_IDS: Readonly<Record<AntigravityAuthMethod, string>> = {
   gemini_api_key: "gemini-api-key",
   agent_platform: "agent-platform",
 };
-
-/** Locates the `agy` executable via settings override, login PATH, or standard install paths. */
-export function findAntigravity(setting: string | null, env: Env): string | undefined {
-  const home = homeOf(env);
-  return findExecutable({
-    label: "Antigravity",
-    binary: "agy",
-    setting,
-    env,
-    extra: [
-      join(home, ".antigravity", "bin", "agy"),
-      join(home, ".local", "bin", "agy"),
-      "/opt/homebrew/bin/agy",
-      "/usr/local/bin/agy",
-    ],
-  });
-}
 
 /** Maps Koyo's `AntigravityAuthMethod` enum to `agy acp`'s wire auth method id. */
 export function antigravityAuthMethodId(

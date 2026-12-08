@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ids::{ItemId, MessageId, RequestId, RunId, ThreadId, Time};
-use super::requests::RequestKind;
+use super::moves::Arrival;
+pub use super::summary::{Beside, Status, ThreadSummary};
 
 /// How much the agent may do without asking (C12), each more than the one before; the plan toggle
 /// is separate.
@@ -106,6 +107,11 @@ pub struct Thread {
     /// from before it kept one.
     #[serde(default)]
     pub progress: Option<super::progress::Plan>,
+    /// The folders it had as `cwd` before this one, oldest first, none twice: a path an item
+    /// names under one of them is the same file under `cwd` (`docs/hosts.md` 5.1).
+    pub folders: Vec<String>,
+    /// The move its agent is told of with the next turn it takes, until that turn starts.
+    pub arrival: Option<Arrival>,
     pub created_at: Time,
     pub updated_at: Time,
     pub read_at: Option<Time>,
@@ -437,60 +443,6 @@ pub struct Compaction {
 pub struct Notice {
     pub level: NoticeLevel,
     pub text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    Idle,
-    Working,
-    Failed,
-}
-
-/// What an agent runs beside its turn (`docs/activity.md`): its subagents at work, their own among
-/// them, and the tasks it has in the background, as a shell or a Monitor, which it goes on from as
-/// they end. The chat isn't done while there's any.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Beside {
-    pub subagents: u64,
-    pub tasks: u64,
-}
-
-/// A thread as lists show it, with what it needs derived (`docs/chat.md` 4.4).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a list's row as the host sends it, and each of these is its own setting or state"
-)]
-pub struct ThreadSummary {
-    pub id: ThreadId,
-    pub cwd: String,
-    pub title: String,
-    pub provider: String,
-    pub model: Option<String>,
-    /// What the chat chose of the rest of what it runs with, as [`Thread`] has it.
-    #[serde(default)]
-    pub effort: Option<Effort>,
-    #[serde(default)]
-    pub fast: bool,
-    #[serde(default)]
-    pub permission: Option<Mode>,
-    #[serde(default)]
-    pub plan: bool,
-    pub status: Status,
-    /// What the oldest pending request asks of the person.
-    pub needs: Option<RequestKind>,
-    /// What the agent runs beside its turn: nothing while no session runs.
-    pub beside: Beside,
-    pub queued: u64,
-    pub unread: bool,
-    pub tab_open: bool,
-    pub updated_at: Time,
-    /// The start of what was said last in it, the person's message or the agent's reply, on one
-    /// line, as a tab's row shows it; none before anything was, or from an older host.
-    #[serde(default)]
-    pub said: Option<String>,
 }
 
 /// The answers to a question request, by question id: the chosen labels, or the typed text.

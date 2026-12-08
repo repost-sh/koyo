@@ -10,6 +10,7 @@
 )]
 
 mod arrive;
+mod carry;
 mod changes;
 mod command;
 mod create;
@@ -34,7 +35,7 @@ pub use changes::{
 };
 use command::Git;
 pub use command::{GitError, Result};
-pub use create::{NewWorktree, Start, slugify};
+pub use create::{NewWorktree, Start, free_folder, slugify};
 pub use key::remote_key;
 pub use offered::{OfferedFile, offered_files};
 pub use publish::{Published, PullRequest, PullRequestState};
@@ -43,6 +44,14 @@ pub use refusal::{MoveError, Operation, Refusal};
 pub use remove::Loss;
 pub use snapshot::Snapshot;
 pub use worktree::{Head, Worktree, git_dir};
+
+/// The version of git, as `git --version` gives it after `git version `: `2.47.3`, or `2.54.0
+/// (Apple Git-157)` for Apple's; `None` where git isn't installed or doesn't run, as a Mac's
+/// `/usr/bin/git` doesn't without Apple's developer tools. git is run for it each time.
+pub fn version() -> Option<String> {
+    let said = Git::new(Path::new("/")).arg("--version").read_optional()?;
+    said.strip_prefix("git version ").map(str::to_owned)
+}
 
 /// The remote the repository at `dir` goes by: `origin`, or the first there is; `None` with no
 /// remote.
@@ -194,12 +203,20 @@ impl Repo {
     }
 
     /// The commit `branch` points at here; `None` when it isn't here.
-    pub(crate) fn tip(&self, branch: &Ref) -> Result<Option<String>> {
+    pub fn tip(&self, branch: &Ref) -> Result<Option<String>> {
         let tip = Git::new(&self.path)
             .args(["rev-parse", "--verify", "--quiet"])
             .arg(branch.full())
             .find()?;
         Ok(tip.map(|tip| tip.trim().to_owned()))
+    }
+
+    /// Whether `commit` is here and `tip` is it or comes after it: a branch at `commit`
+    /// somewhere else has no commits `tip` lacks.
+    pub fn contains(&self, tip: &str, commit: &str) -> Result<bool> {
+        Git::new(&self.path)
+            .args(["merge-base", "--is-ancestor", commit, tip])
+            .succeeds()
     }
 
     /// Whether git lists a checkout at `path`.

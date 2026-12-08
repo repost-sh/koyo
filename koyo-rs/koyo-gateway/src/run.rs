@@ -1,9 +1,9 @@
-//! The daemon's life: it claims its folder, takes its key, pool and settings, looks for the
-//! network and listens there, and only then answers on its local socket and says it's ready,
-//! follows the network's changes and, on a Mac, the power
-//! source's, feeds its state to the local clients watching it, beats on every control
-//! connection and calls the hosts it has none to, and stops on a signal, when asked, or once
-//! removed. Stopped, it takes the signals that stop a process as any process does, so what its
+//! The daemon's life: it claims its folder, takes its key, pool, records, contents and settings,
+//! looks for the network and listens there, and only then answers on its local socket and says
+//! it's ready, follows the network's changes and, on a Mac, the power source's, feeds its state
+//! to the local clients watching it and the records to those following them, beats on every
+//! control connection, calls the hosts it has none to and fetches again the contents a fetch
+//! stopped short of, and stops on a signal, when asked, or once removed. Stopped, it takes the signals that stop a process as any process does, so what its
 //! service manager does to its job once it stopped, a removed gateway's boot-out among them,
 //! ends the process.
 
@@ -15,15 +15,16 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use crossbeam_channel::{Receiver, Sender, select};
 use koyo_daemon::Stopping;
-use koyo_gateway_control::{ControlMessage, Listening, Pool, Signer as _, kept};
+use koyo_gateway_control::{ControlMessage, Listening, Pool, Records, Signer as _, kept};
 
 use crate::Ended;
+use crate::accounts::InUse;
 #[cfg(target_os = "macos")]
 use crate::awake;
 use crate::config::Config;
-use crate::dialer;
-use crate::feed;
-use crate::gateway::{Event, Gateway, Machine};
+use crate::contents::Store;
+use crate::gateway::{Event, Gateway, Kept, Machine};
+use crate::{dialer, feed, fetch, following, harnesses};
 use crate::inbound::Acceptor;
 use crate::key;
 use crate::local;
@@ -45,12 +46,15 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     );
     let claimed = koyo_daemon::claim(&config.dir.daemon(), "koyo-gateway")?;
     let (key, made) = key::load_or_make(&config.dir.key())?;
-    let pool = if made {
+    let (pool, mut records) = if made {
         log::info!("made this device's key: {}", key.device());
-        Pool::default()
+        (Pool::default(), Records::default())
     } else {
-        kept::load(&config.dir.pool())?
+        let pool: Pool = kept::load(&config.dir.pool())?;
+        (pool, kept::load(&config.dir.records())?)
     };
+    records.keep(&|device| pool.is_member(device));
+    let contents = Store::open(config.dir.contents(), &records)?;
     let settings = Settings::load(&config.dir)?;
     #[cfg(target_os = "macos")]
     let stay_awake = {
@@ -67,7 +71,11 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         settings.port,
         key,
         network,
-        pool,
+        Kept {
+            pool,
+            records,
+            contents,
+        },
         Machine {
             stay_awake,
             updater,
@@ -78,7 +86,18 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         let gateway = Arc::clone(&gateway);
         move || feed::run(&gateway)
     })?;
+    spawn("gateway-following", {
+        let gateway = Arc::clone(&gateway);
+        move || following::run(&gateway)
+    })?;
+    let in_use = InUse::new(&gateway.config.dir);
+    in_use.follow(&gateway)?;
     gateway.see_self(None);
+    if gateway.config.harnesses
+        && let Err(error) = harnesses::start(&gateway)
+    {
+        log::error!("couldn't keep the harnesses: {error}");
+    }
     install_signals(events.clone())?;
     gateway.network.watch(Box::new(move || {
         let _ = events.send(Event::NetworkChanged);
@@ -91,6 +110,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
 
     let ended = follow(&gateway, &inbox, &mut listener);
 
+    in_use.stop();
     stopper.stop();
     if let Some(acceptor) = listener.acceptor.take() {
         acceptor.stop();
@@ -124,7 +144,8 @@ fn open(gateway: &Arc<Gateway>, local: UnixListener, stopping: Stopping) -> io::
 }
 
 /// Follows events until one stops the daemon, and says which. Meanwhile it beats on every
-/// control connection each heartbeat, and calls the hosts with none every second one.
+/// control connection each heartbeat, and every second one calls the hosts with none and fetches
+/// again what a fetch stopped short of.
 fn follow(gateway: &Arc<Gateway>, inbox: &Receiver<Event>, listener: &mut Listener) -> Ended {
     let heartbeat = crossbeam_channel::tick(gateway.config.heartbeat);
     let mut beats = 0u64;
@@ -147,6 +168,7 @@ fn follow(gateway: &Arc<Gateway>, inbox: &Receiver<Event>, listener: &mut Listen
                 beats += 1;
                 if beats.is_multiple_of(2) {
                     dialer::keep_links(gateway);
+                    fetch::resume(gateway);
                 }
             }
         }

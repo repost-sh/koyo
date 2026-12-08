@@ -1,9 +1,10 @@
 //! The New Worktree dialog: a name, the branch to start from, and whether to work on that
 //! branch itself rather than start a new one from it. Underneath the name it shows the branch
-//! and the folder creating would make, in the host's worktrees folder. The project's host lists
-//! the branches and makes the worktree (`create`); the dialog stays open with what it said if
-//! making it fails.
-
+//! and the folder creating would make, in the worktrees folder of the host it's made on. With
+//! other hosts in the pool, **On** says which host that is: this Mac first and chosen, a host
+//! that can't take work dimmed with why (`docs/hosts.md` 6.4). The project's host lists the
+//! branches; the host chosen makes the worktree, the base's commits sent to it first when it
+//! isn't that one (`create`). The dialog stays open with what it said if making it fails.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
@@ -12,36 +13,52 @@ use gpui_kit::{
 };
 use koyo_git::{NewWorktree, Ref};
 
+use crate::hosts::Hosts;
 use crate::modal;
-use crate::place::Seat;
-use crate::shell::Shell;
+use crate::place::{HostId, Key, Seat};
+use crate::shell::{Shell, moves};
 
 mod create;
 mod render;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use create::{Bases, create, read_branches, request};
 
 const WIDTH: f32 = 480.;
 const HEIGHT: f32 = 520.;
+/// What **On** adds to it, with other hosts in the pool.
+const ON_ROW: f32 = 54.;
 
-/// Opens the dialog for a new worktree of the project whose main checkout is `project`.
-pub fn open(shell: WeakEntity<Shell>, project: Seat, window: &mut Window, cx: &mut App) {
-    open_named(shell, project, "", window, cx);
+/// A host **On** offers: what it's called, and why it can't take work now, if it can't.
+pub(crate) struct OnHost {
+    pub id: HostId,
+    pub name: String,
+    pub why: Option<String>,
 }
 
-/// Opens the dialog for a new worktree of the project at `project`, its name `name` already,
-/// as the launcher's Worktree kind hands it over (`docs/sidebar.md` 8).
+/// Opens the dialog for a new worktree of the project known by `key`, whose base is read on the
+/// host of `project`, its main checkout there.
+pub fn open(shell: WeakEntity<Shell>, (key, project): (Key, Seat), window: &mut Window, cx: &mut App) {
+    open_named(shell, (key, project), "", window, cx);
+}
+
+/// Opens the dialog for a new worktree of the project known by `key`, whose base is read on the
+/// host of `project`, its name `name` already, as the launcher's Worktree kind hands it over
+/// (`docs/sidebar.md` 8).
 pub fn open_named(
     shell: WeakEntity<Shell>,
-    project: Seat,
+    (key, project): (Key, Seat),
     name: &str,
     window: &mut Window,
     cx: &mut App,
 ) {
     let behind = window.window_handle();
     let name = name.trim().to_owned();
-    modal::open(WIDTH, HEIGHT, window, cx, |window, cx| {
-        let dialog = NewWorktreeDialog::new(shell, project, behind, window, cx);
+    let hosts = on_hosts(cx);
+    let height = if hosts.len() > 1 { HEIGHT + ON_ROW } else { HEIGHT };
+    modal::open(WIDTH, height, window, cx, |window, cx| {
+        let dialog = NewWorktreeDialog::new(shell, (key, project), hosts, behind, window, cx);
         if !name.is_empty() {
             dialog
                 .name
@@ -51,10 +68,27 @@ pub fn open_named(
     });
 }
 
+/// The pool's hosts, as **On** offers them.
+fn on_hosts(cx: &App) -> Vec<OnHost> {
+    let hosts = Hosts::global(cx);
+    (moves::hosts(cx).into_iter())
+        .map(|(id, why)| OnHost {
+            name: hosts.get(&id).map(moves::label).unwrap_or_default(),
+            id,
+            why,
+        })
+        .collect()
+}
+
 pub(crate) struct NewWorktreeDialog {
     shell: WeakEntity<Shell>,
-    /// The project's main checkout, on the host whose service makes the worktree.
+    /// What the project is known by on every host.
+    key: Key,
+    /// The project's main checkout on the host its base is read on.
     main: Seat,
+    /// The pool's hosts, and the one the worktree is made on.
+    hosts: Vec<OnHost>,
+    on: HostId,
     project_name: SharedString,
     /// The window the dialog sits over, which hears if creating fails after the dialog was
     /// closed.
@@ -94,7 +128,8 @@ impl NewWorktreeDialog {
 
     fn new(
         shell: WeakEntity<Shell>,
-        project: Seat,
+        (key, project): (Key, Seat),
+        hosts: Vec<OnHost>,
         behind: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -151,9 +186,13 @@ impl NewWorktreeDialog {
             .ok();
         })
         .detach();
+        let on = (hosts.iter().find(|host| host.why.is_none())).map_or(project.host, |host| host.id);
         NewWorktreeDialog {
             shell,
+            key,
             main: project,
+            hosts,
+            on,
             project_name,
             behind,
             name,
@@ -236,6 +275,12 @@ impl NewWorktreeDialog {
         }
     }
 
+    /// Makes the worktree on `on`, as its pill under **On** does.
+    pub(crate) fn choose(&mut self, on: HostId, cx: &mut Context<Self>) {
+        self.on = on;
+        cx.notify();
+    }
+
     /// The request the dialog's fields make, if they make one.
     fn request(&self, cx: &App) -> Option<NewWorktree> {
         let project = self.project.as_ref()?;
@@ -263,7 +308,11 @@ impl NewWorktreeDialog {
         self.creating = true;
         self.error = None;
         cx.notify();
-        let creating = create(shell, project, request, true, cx);
+        let creating = if self.on == project.host {
+            create(shell, project, request, true, cx)
+        } else {
+            create::create_on(shell, (self.key.clone(), project), self.on, request, cx)
+        };
         cx.spawn_in(window, async move |this, cx| {
             let Err(error) = creating.await else {
                 this.update_in(cx, |_, window, cx| modal::dismiss(window, cx))

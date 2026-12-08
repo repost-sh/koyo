@@ -1,6 +1,6 @@
-//! What the phone hands the app as it changes: its state (`state`), a host's lists followed,
-//! an open thread as it is now, and an attached terminal's screen. Plain data that serializes,
-//! so it crosses a C boundary as JSON, a screen as its packed bytes.
+//! What the phone hands the app as it changes: its state (`state`), the pool's projects and a
+//! host's lists followed, an open thread as it is now, and an attached terminal's screen. Plain
+//! data that serializes, so it crosses a C boundary as JSON, a screen as its packed bytes.
 
 use koyo_agent_wire::protocol::ids::ThreadId;
 use koyo_agent_wire::protocol::model::{Beside, Item, Run, Thread, ThreadSummary};
@@ -9,9 +9,9 @@ use koyo_agent_wire::replica::Replica;
 use koyo_agent_wire::timeline::{self, Row, WorkFold};
 use koyo_gateway_wire::DeviceId;
 use koyo_term_wire::{Handle, TerminalSummary};
-use koyo_workspace_wire::{Followed, Project};
 use serde::{Deserialize, Serialize};
 
+use crate::projects::Project;
 use crate::said::{Words, said};
 use crate::state::State;
 
@@ -19,17 +19,10 @@ use crate::state::State;
 #[serde(rename_all = "snake_case")]
 pub enum Update {
     State(State),
-    /// `host`'s projects, followed since `Request::Projects`, as they are now: one was added or
-    /// removed there, by any device.
-    Projects {
-        host: DeviceId,
-        projects: Vec<Project>,
-    },
-    /// A project followed on `host` (`Request::Follow`) has other worktrees now.
-    Worktrees {
-        host: DeviceId,
-        followed: Followed,
-    },
+    /// The pool's projects as one list (`projects`), as they are now: a host followed since
+    /// `Request::Projects` listed its projects or a project's worktrees, one added, removed or
+    /// changed there by any device, or the host was removed.
+    Projects(Vec<Project>),
     /// `host`'s threads, watched since `Request::Threads`, as they are now.
     Threads {
         host: DeviceId,

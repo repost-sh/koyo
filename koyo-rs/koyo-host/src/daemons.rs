@@ -40,6 +40,13 @@ const SERVICE: &str = "--service";
 const FORWARDED: &str = "--service";
 /// The word that gives the workspace service the terminal daemon's socket.
 const TERMINALS: &str = "--terminals";
+/// The word that gives the workspace service the agent host's socket.
+const AGENTS: &str = "--agents";
+/// The word that gives the workspace service the gateway's folder.
+const GATEWAY: &str = "--gateway";
+/// The word that has the gateway keep the harnesses' files of the user it runs as the same as
+/// the pool's.
+const HARNESSES: &str = "--harnesses";
 
 /// A daemon of a data folder: where it keeps its files, and the command that runs it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,13 +74,16 @@ impl Daemon {
 
     /// The workspace service of the data folder `data`: `koyo workspace`, told where the
     /// terminal daemon of the same folder listens, which it reaches to stop what runs in a
-    /// worktree it removes.
+    /// worktree it removes, where its agent host listens, which holds, hands over and forgets
+    /// the chats of a worktree it moves, and the folder of its gateway, through which a
+    /// worktree it moves reaches another host.
     pub fn workspace(data: &Path) -> io::Result<Daemon> {
         Daemon::workspace_of(data, &program()?)
     }
 
     /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
-    /// it forwards to: the other three daemons of its data folder.
+    /// it forwards to, the other three daemons of its data folder, and to keep the harnesses'
+    /// files of the user it runs as.
     pub fn gateway(data: &Path) -> io::Result<Daemon> {
         Daemon::gateway_of(data, &program()?)
     }
@@ -86,9 +96,15 @@ impl Daemon {
     fn workspace_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
         let dir = WorkspaceDir::at(data.join(WORKSPACE_FOLDER)).daemon();
         let terminals = Daemon::terminal_of(data, koyo).dir.socket();
+        let agents = client::host_dir(data).socket();
+        let gateway = GatewayDir::at(data.join(GATEWAY_FOLDER));
         let arguments = vec![
             TERMINALS.to_owned(),
             text(terminals.as_os_str())?.to_owned(),
+            AGENTS.to_owned(),
+            text(agents.as_os_str())?.to_owned(),
+            GATEWAY.to_owned(),
+            text(gateway.root().as_os_str())?.to_owned(),
         ];
         Ok(Daemon::of_koyo(
             dir,
@@ -112,6 +128,7 @@ impl Daemon {
             arguments.push(FORWARDED.to_owned());
             arguments.push(format!("{}={}", service.name(), text(socket.as_os_str())?));
         }
+        arguments.push(HARNESSES.to_owned());
         Ok(Daemon::of_koyo(
             dir,
             data,

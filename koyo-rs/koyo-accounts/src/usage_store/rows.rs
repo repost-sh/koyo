@@ -133,7 +133,7 @@ pub fn row_eligible(row: &Row, now: f64, respect_plans: bool, repair_overslept: 
 /// A live reading laid over the stored one: each window `live` carries replaces the stored one
 /// (a scoped entry by its name); everything else stored stays, so a reading that didn't carry a
 /// window doesn't erase it.
-pub(super) fn lay_over(stored: Option<&Value>, live: &Map<String, Value>) -> Value {
+pub fn lay_over(stored: Option<&Value>, live: &Map<String, Value>) -> Value {
     let mut merged = stored
         .and_then(Value::as_object)
         .cloned()

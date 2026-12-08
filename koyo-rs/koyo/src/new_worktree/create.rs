@@ -2,7 +2,9 @@
 //! project's host (`docs/remote.md` 7.2): what new worktrees of a project start from, and the
 //! folder the host puts them in, asked of its workspace service off the main thread; the request
 //! a name and a branch make, named under the branch prefix; then the host makes it in that
-//! folder, and the new checkout is shown in the window.
+//! folder, and the new checkout is shown in the window. Made on another host of the pool, the
+//! base is still read on the project's, which sends its commits to the host that makes it, and
+//! that host makes the project's repository first if it has none (`docs/hosts.md` 6.4).
 
 use std::path::PathBuf;
 
@@ -12,7 +14,7 @@ use koyo_workspace_control::{ClientError, Prefix};
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
-use crate::place::{Seat, WorktreeId};
+use crate::place::{HostId, Key, Seat, WorktreeId};
 use crate::projects::WorktreeRead;
 use crate::settings::{self, BranchPrefix};
 use crate::shell::Shell;
@@ -122,11 +124,53 @@ pub(crate) fn create(
     };
     cx.spawn(async move |cx| {
         let (worktree, read) = creating.await.map_err(|error| error.to_string())?;
-        let (made, worktree) = wire::worktree(worktree);
+        let made = wire::worktree(worktree);
         shell
-            .update(cx, |shell, cx| show(shell, &project, &made, read, select, cx))
+            .update(cx, |shell, cx| show(shell, &project, &made.id, read, select, cx))
             .ok();
-        Ok(worktree)
+        Ok(made.worktree)
+    })
+}
+
+/// Has the host `on` make the worktree `request` asks for of the project known by `key`, its
+/// base read on the host of `project`, the project's main checkout there, which sends `on` the
+/// base's commits first; then shows it in `shell`, selected with a chat open on it. Done with the
+/// new checkout, or with why it wasn't made.
+pub(crate) fn create_on(
+    shell: WeakEntity<Shell>,
+    (key, project): (Key, Seat),
+    on: HostId,
+    request: NewWorktree,
+    cx: &mut App,
+) -> Task<Result<Worktree, String>> {
+    let hosts = Hosts::global(cx);
+    let client = hosts.get(&on).and_then(Host::workspace).cloned();
+    let (Some(client), Some(from)) = (client, hosts.key_of(&project.host)) else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    let creating = blocking::spawn(cx.background_executor(), move |_| {
+        let start = wire::start(request.start);
+        let created = client.create_worktree_from(&key, &request.name, start, from)?;
+        let number = WorktreeRead::number();
+        let listed = client.worktrees(&created.project.path);
+        Ok::<_, ClientError>((created, WorktreeRead::of(number, listed)))
+    });
+    cx.spawn(async move |cx| {
+        let (created, read) = creating.await.map_err(|error| error.to_string())?;
+        let made = wire::worktree(created.worktree);
+        let seat = Seat {
+            host: on,
+            path: created.project.path,
+        };
+        let name = created.project.name.into();
+        shell
+            .update(cx, |shell, cx| {
+                shell.workspace.hold_project(&created.project.key, name, seat.clone());
+                shell.follow_worktrees(&seat, cx);
+                show(shell, &seat, &made.id, read, true, cx);
+            })
+            .ok();
+        Ok(made.worktree)
     })
 }
 

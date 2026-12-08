@@ -10,7 +10,6 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
-import type { Effort, Mode } from "../../protocol/model";
 import { Queue } from "../../queue";
 import {
   processFailure,
@@ -23,8 +22,9 @@ import {
 import type { Env } from "../shared/environment";
 import { Groups } from "../shared/spawn";
 import { answerTool, type Asking } from "./approvals";
+import { apply, applying, type Opened, target } from "./changes";
 import { Frames } from "./frames";
-import { asks, modeOf, PERMISSION, sessionOptions } from "./options";
+import { modeOf, sessionOptions } from "./options";
 import { progressTools } from "./progress";
 import { userMessage } from "./prompts";
 import { Lifecycle, Turns } from "./turns";
@@ -55,10 +55,18 @@ export interface Launch {
   readonly env: Env;
   /** Whether the conversation has turns on disk to resume (T3 adapter pitfalls 9, 10). */
   readonly resumable: boolean;
+  /** The pool's token the environment gives, `null` where the machine's own login serves. */
+  readonly token: string | null;
 }
 
 export interface SessionDeps {
   readonly launch: (spec: SessionSpec) => Promise<Launch>;
+  /**
+   * The token a process started now is given, read before each turn: when it isn't the one the
+   * process was started with, the Claude account in use switched, and the process restarts as it
+   * before the turn (docs/hosts.md 5.2, Tokens).
+   */
+  readonly token: () => Promise<string | null>;
   readonly start: Start;
   /** Tells the catalog what slash commands the session's folder has. */
   readonly commands: (cwd: string, commands: readonly SlashCommand[]) => void;
@@ -70,14 +78,6 @@ export interface SessionDeps {
 const STDERR_TAIL = 2048;
 const FRESH = "The earlier conversation wasn't available, so Claude starts this one fresh.";
 const NO_TURN = "No turn of this chat is running.";
-
-/** What a settings change asks of the live process, decided when the change is made. */
-interface Applying {
-  readonly model?: string;
-  readonly effort?: Effort;
-  readonly fast?: boolean;
-  readonly mode?: PermissionMode;
-}
 
 export class ClaudeSession implements ProviderSession {
   readonly #sink: SessionSink;
@@ -100,11 +100,10 @@ export class ClaudeSession implements ProviderSession {
   #used: boolean;
   /** Whether a change failed half-way, so the process restarts before the next turn. */
   #stale = false;
-  /**
-   * What the process was opened with, which decides the modes it can move to: whether it
-   * asks the person, and may bypass permissions; `mode: null` when Claude's settings chose.
-   */
-  #opened: { readonly plan: boolean; readonly mode: Mode | null };
+  /** The token the process was started with, `null` where the machine's own login serves. */
+  #token: string | null = null;
+  /** What the process was opened with, which decides the modes it can move to. */
+  #opened: Opened;
   /** The mode Claude's settings chose, when the session was opened with none. */
   #settled: PermissionMode | undefined;
   /** The mode in force, as the CLI last said. */
@@ -138,8 +137,9 @@ export class ClaudeSession implements ProviderSession {
     this.#turns.start(promptId, turn.compact);
     this.#then(async () => {
       await this.#opening;
-      if (this.#stale) {
-        await this.#restart();
+      const why = await this.#restartFor();
+      if (why !== null) {
+        await this.#restart(why);
       }
       const conversation = this.#conversation;
       if (conversation === undefined || !this.#turns.runs(promptId)) {
@@ -216,13 +216,14 @@ export class ClaudeSession implements ProviderSession {
       this.#spec = next;
       return "applied";
     }
-    const applying = this.#applying(change, next);
-    if (applying === undefined) {
+    const asked = applying(change, next, target(next, this.#opened, this.#settled));
+    if (asked === undefined) {
       return "reopen";
     }
     this.#spec = next;
     this.#then(async () => {
-      await this.#apply(conversation, applying);
+      await apply(conversation, asked);
+      this.#mode = asked.mode ?? this.#mode;
     }, (error) => {
       log.warn("Claude's session didn't take a settings change; it restarts before the next turn",
         error);
@@ -262,6 +263,7 @@ export class ClaudeSession implements ProviderSession {
     }
     const spec = this.#spec;
     this.#opened = { plan: spec.plan, mode: spec.permission };
+    this.#token = launch.token;
     if (resume && !launch.resumable) {
       this.#sink.event({ type: "notice", level: "warning", text: FRESH });
     }
@@ -286,10 +288,26 @@ export class ClaudeSession implements ProviderSession {
     });
   }
 
-  /** Ends the process that failed to take a change, and starts one with the chat's settings. */
-  async #restart(): Promise<void> {
+  /**
+   * Why the process restarts before a turn: it failed to take a change, or the Claude account in
+   * use switched since it started; `null` when it runs on. A turn under way is never cut for
+   * either: it finishes in the process it began in.
+   */
+  async #restartFor(): Promise<string | null> {
+    if (this.#stale) {
+      return "Claude's process didn't take a settings change";
+    }
+    if (this.#conversation === undefined) {
+      return null;
+    }
+    const switched = await this.#deps.token() !== this.#token;
+    return switched ? "The Claude account in use switched since Claude's process started" : null;
+  }
+
+  /** Ends the process for `why`, and starts one with the chat's settings, as the account in use. */
+  async #restart(why: string): Promise<void> {
     this.#stale = false;
-    log.info("Claude's process restarts, resumed, with the chat's settings.");
+    log.info(`${why}: it restarts, resumed, with the chat's settings.`);
     const conversation = this.#conversation;
     const groups = this.#groups;
     this.#conversation = undefined;
@@ -381,45 +399,6 @@ export class ClaudeSession implements ProviderSession {
   }
 
   /**
-   * What the live process is to be asked for `change`, or `undefined` when only a new one can
-   * take it: no model or no effort means what a new process reads from the person's settings
-   * (pitfall 28), and a mode `#target` can't reach needs a process opened with it.
-   */
-  #applying(change: SessionChange, next: SessionSpec): Applying | undefined {
-    if ((change.model !== undefined && next.model === null)
-      || (change.effort !== undefined && next.effort === null)) {
-      return undefined;
-    }
-    const moded = change.permission !== undefined || change.plan !== undefined;
-    const mode = moded ? this.#target(next) : undefined;
-    if (moded && mode === undefined) {
-      return undefined;
-    }
-    return {
-      ...(change.model === undefined || next.model === null ? {} : { model: next.model }),
-      ...(change.effort === undefined || next.effort === null ? {} : { effort: next.effort }),
-      ...(change.fast === undefined ? {} : { fast: next.fast }),
-      ...(mode === undefined ? {} : { mode }),
-    };
-  }
-
-  async #apply(conversation: Conversation, applying: Applying): Promise<void> {
-    if (applying.model !== undefined) {
-      await conversation.setModel(applying.model);
-    }
-    if (applying.effort !== undefined) {
-      await conversation.applyFlagSettings({ effortLevel: applying.effort });
-    }
-    if (applying.fast !== undefined) {
-      await conversation.applyFlagSettings({ fastMode: applying.fast ? true : null });
-    }
-    if (applying.mode !== undefined) {
-      await conversation.setPermissionMode(applying.mode);
-      this.#mode = applying.mode;
-    }
-  }
-
-  /**
    * A denied ExitPlanMode leaves the CLI in plan mode; a turn out of plan mode restores the
    * chat's mode first (T3 adapter pitfall 11).
    */
@@ -427,33 +406,13 @@ export class ClaudeSession implements ProviderSession {
     if (this.#spec.plan || this.#mode !== "plan") {
       return;
     }
-    const target = this.#target(this.#spec) ?? "default";
+    const mode = target(this.#spec, this.#opened, this.#settled) ?? "default";
     try {
-      await conversation.setPermissionMode(target);
-      this.#mode = target;
+      await conversation.setPermissionMode(mode);
+      this.#mode = mode;
     } catch (error) {
       log.warn("Claude's session didn't leave plan mode", error);
     }
-  }
-
-  /**
-   * The mode `spec` asks of the live session; `undefined` when only a new process can take it:
-   * Full access needs the process to have been allowed it, every other mode a process that
-   * asks the person, and no mode at all whatever Claude's settings would choose.
-   */
-  #target(spec: SessionSpec): PermissionMode | undefined {
-    const asking = asks(this.#opened.plan, this.#opened.mode);
-    if (spec.plan) {
-      return asking ? "plan" : undefined;
-    }
-    const mode = spec.permission;
-    if (mode === null) {
-      return this.#settled === undefined || this.#settled === "plan" ? undefined : this.#settled;
-    }
-    if (mode === "full_access") {
-      return this.#opened.mode === "full_access" ? PERMISSION[mode] : undefined;
-    }
-    return asking ? PERMISSION[mode] : undefined;
   }
 
   readonly #canUseTool: CanUseTool = async (name, input, request) => {

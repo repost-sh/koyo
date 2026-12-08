@@ -126,6 +126,7 @@ impl Shell {
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .map(|root| Self::handle_launcher(root, cx))
             .map(|root| projects::handle_actions(root, cx))
+            .map(|root| super::moves::handle_actions(root, cx))
             .map(|root| spaces::handle_actions(root, cx))
             .map(|root| shown_page::handle_actions(root, cx))
             .map(|root| Self::handle_pinned(root, cx))

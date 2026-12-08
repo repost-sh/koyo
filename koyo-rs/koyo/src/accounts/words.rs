@@ -4,6 +4,7 @@
 
 use koyo_accounts::autoswitch::{AutoSwitchEvent, QuarantineReason, Trigger, pct_label};
 use koyo_accounts::oauth::login_expiry_clock;
+use koyo_accounts::pool::TOKEN_LIFE_S;
 
 use super::model::{Bar, Problem, Provider, Row, View};
 
@@ -72,6 +73,69 @@ pub fn mac_login(view: &View) -> Option<String> {
         )),
         (None, None) => None,
     }
+}
+
+/// What a token for hosts is for, and how one is made (`docs/hosts.md` 5.2, Tokens): what
+/// Settings → Accounts says over the accounts' tokens.
+pub const TOKENS: &str = "Koyo's chats and terminals on your hosts run as the Claude account in \
+     use with its token, where the host isn't signed in to that account itself. A token lasts a \
+     year. Make one in a terminal on a device with a browser, signed in to Claude as that \
+     account, and paste what it prints. Koyo can't check which account a token is: Claude Code \
+     doesn't say.";
+
+/// What the dialog that takes an account's token says, for `email`'s.
+pub fn token_note(email: &str) -> String {
+    format!(
+        "On a device with a browser, sign in to Claude as {email}, run claude setup-token in a \
+         terminal and paste the token it prints. Koyo can't check which account it is."
+    )
+}
+
+/// What the pool says of an account under its email in the panel: that it's kept on another
+/// device, and its token for hosts with when it stops working; nothing for an account the pool
+/// doesn't know.
+pub fn for_hosts(row: &Row) -> Option<String> {
+    let pool = row.pool.as_ref()?;
+    let token = match pool.token {
+        Some(given) => format!("token for hosts until {}", day(given + TOKEN_LIFE_S)),
+        None => "no token for hosts".to_owned(),
+    };
+    let said = match (pool.kept, pool.token) {
+        (true, _) => token,
+        (false, Some(given)) => format!(
+            "on another device · token until {}",
+            day(given + TOKEN_LIFE_S)
+        ),
+        (false, None) => "on another device · no token".to_owned(),
+    };
+    let mut letters = said.chars();
+    letters
+        .next()
+        .map(|first| first.to_uppercase().chain(letters).collect())
+}
+
+/// An account's token for hosts as Settings → Accounts says it: when it was given and until
+/// when it works, or that it has none.
+pub fn token(row: &Row) -> String {
+    match row.pool.as_ref().and_then(|pool| pool.token) {
+        Some(given) => format!(
+            "Token given {}, good until {}.",
+            day(given),
+            day(given + TOKEN_LIFE_S)
+        ),
+        None => "No token yet: a host runs Claude Code as whatever it's signed in to, if \
+                 anything."
+            .to_owned(),
+    }
+}
+
+/// The day of `at`, seconds since the epoch, here: "7 Dec 2027".
+fn day(at: f64) -> String {
+    chrono::DateTime::from_timestamp(at as i64, 0).map_or_else(String::new, |at| {
+        at.with_timezone(&chrono::Local)
+            .format("%-d %b %Y")
+            .to_string()
+    })
 }
 
 /// An account's last line: when the window resets and how old the reading is, or what keeps it
@@ -184,6 +248,8 @@ mod tests {
             bars: Vec::new(),
             measured_at: None,
             problem: None,
+            key: None,
+            pool: None,
         });
         let kept = mac_login(&view).unwrap();
         assert_eq!(kept, "The Mac's login, ana@example.com, is account 1.");

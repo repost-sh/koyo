@@ -11,6 +11,7 @@
     "id": 8,
     "result": {
       "beside": { "subagents": 2, "tasks": 1 },
+      "held": false,
       "thread": {
         "id": "0193a2f0-6c1e-7b3a-9f21-4d5e6f708192",
         "cwd": "/Users/ana/code/ledger",
@@ -95,6 +96,12 @@
           "now": "running the suite with seed 7731",
           "startedAt": "2026-11-03T18:02:20.000Z",
           "updatedAt": "2026-11-03T18:09:30.000Z"
+        },
+        "folders": ["/Users/ana/code/ledger-old", "/home/ana/work/ledger"],
+        "arrival": {
+          "from": { "host": "buildbox", "system": "Linux", "folder": "/home/ana/work/ledger" },
+          "to": { "host": "Ana's MacBook Pro", "system": "macOS", "folder": "/Users/ana/code/ledger" },
+          "files": [".env", "web/.env.local"]
         },
         "createdAt": "2026-11-03T18:02:11.204Z",
         "updatedAt": "2026-11-03T18:09:40.877Z",

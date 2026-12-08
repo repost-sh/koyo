@@ -19,7 +19,7 @@ fn keys_are_proven_both_ways_and_a_wrong_key_is_refused() {
     alpha.linked(&beta);
 
     let impostor = Device::claiming(beta.device());
-    let (mut stream, called) = impostor.call(alpha.address(), Intent::Control, None);
+    let (mut stream, called) = impostor.call(alpha.address(), impostor.control(), None);
     assert!(
         matches!(called, Err(DialError::Refused(Refusal::BadProof))),
         "a device claiming beta's key was let in: {called:?}"
@@ -45,7 +45,7 @@ fn keys_are_proven_both_ways_and_a_wrong_key_is_refused() {
 fn a_caller_not_in_the_pool_is_told_so_and_nothing_more() {
     let alpha = Host::start("alpha");
     let stranger = Device::new();
-    for intent in [Intent::Control, Intent::Service(Service::Terminals)] {
+    for intent in [stranger.control(), Intent::Service(Service::Terminals)] {
         let (mut stream, called) = stranger.call(alpha.address(), intent, None);
         assert!(
             matches!(called, Err(DialError::Refused(Refusal::NotInPool))),

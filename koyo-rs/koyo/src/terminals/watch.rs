@@ -195,7 +195,7 @@ impl Shell {
             EventKind::Closed => {
                 self.terminals.ended(host, &event.handle);
                 if let Some(id) = self.terminals.tab_of(host, &event.handle) {
-                    self.close_terminal_tab(id, cx);
+                    self.terminal_closed(id, cx);
                 }
             }
             _ => {}
@@ -216,7 +216,7 @@ impl Shell {
         if shown {
             cx.notify();
         }
-        if host.is_this() && matches!(event.kind, EventKind::Closed) {
+        if matches!(event.kind, EventKind::Closed) {
             self.forget_cli_chats_gone(cx);
         }
         if before.is_some_and(|before| after.is_some() && after != before) {

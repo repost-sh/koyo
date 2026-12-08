@@ -1,15 +1,17 @@
 //! The enrolment script end to end (`docs/remote.md` 8.3): the script `koyo_host::enrol` makes,
 //! run as a host's login shell runs the command it makes, under each shell a host's `sh` may be
 //! (dash and bash, and a Mac's `sh`), on a host whose home is a folder of its own under the
-//! checkout's `target/` and whose programs the script calls are stand-ins first on the `PATH`
-//! (`stand_ins`). On a Mac the run can't see or touch `/Applications`, so a Koyo installed there
-//! is neither kept nor replaced: the script installs into the host's own `~/Applications`.
+//! checkout's `target/` and whose programs the script calls are stand-ins first on the `PATH`,
+//! then the system's own, less git and the package managers (`stand_ins`). On a Mac the run
+//! can't see or touch `/Applications`, so a Koyo installed there is neither kept nor replaced:
+//! the script installs into the host's own `~/Applications`.
 
 #![expect(
     clippy::unwrap_used,
     reason = "a test fails loudly at the step that broke"
 )]
 
+mod git;
 mod host;
 #[path = "../support/program.rs"]
 mod program;

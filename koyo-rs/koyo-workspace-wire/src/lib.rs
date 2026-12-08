@@ -7,16 +7,25 @@
 //! camelCase fields (`protocol`). It opens with the client's hello, answered by the service's
 //! welcome or, when the two speak different protocols, by which side is behind; then calls,
 //! each answered by its result or its error, and the events of what it follows: the host's
-//! projects, and a project's worktrees.
+//! projects, and a project's worktrees, each with its move as it stands. A move between hosts is
+//! asked, started and followed here too (`moves`), worded as the person reads it (`words`), and
+//! which copy of a worktree two hosts list is current (`current`).
 
 pub mod client;
+pub mod current;
 pub mod model;
+pub mod moves;
 pub mod protocol;
+pub mod words;
 
 pub use client::{Client, ClientError, Connector, Notice};
 pub use model::{
-    Added, Bases, Created, Facts, Followed, Head, Inspected, Key, Listing, Loss, Prefix, Project,
-    Projects, Ref, Removed, Start, Terminal, Worktree, WorktreeId,
+    Added, Bases, Created, CreatedIn, Facts, Followed, Head, Inspected, Key, Listing, Loss, Prefix,
+    Project, Projects, Ref, Removed, Sending, Start, Terminal, Worktree, WorktreeId,
+};
+pub use moves::{
+    Arriving, Asked, Checked, Coming, Copies, FetchId, MoveId, MoveState, Moving, OfferedFile,
+    Operation, Reason, Reception, Sent, Settled, Started, Unmovable,
 };
 pub use protocol::{
     ClientFrame, Code, DAEMON_VERSION, Failure, Hello, PROTOCOL, Request, ServerFrame, Welcome,

@@ -19,7 +19,6 @@ describe("a session's options", () => {
     expect(query.options).toMatchObject({
       pathToClaudeCodeExecutable: "/opt/homebrew/bin/claude",
       cwd: "/work/rec-cwd",
-      env: { PATH: "/usr/bin:/bin", HOME: "/Users/dev" },
       sessionId: opened.sessionId,
       systemPrompt: { type: "preset", preset: "claude_code", append: KOYO_PROMPT },
       includePartialMessages: true,
@@ -34,6 +33,15 @@ describe("a session's options", () => {
     expect(query.options.resume).toBeUndefined();
     expect(query.options.allowDangerouslySkipPermissions).toBeUndefined();
     expect(query.options.settings).toBeUndefined();
+  });
+
+  test("start the CLI installing the enabled plugins before the first turn", async () => {
+    const query = await bench(spec()).query();
+    expect(query.options.env).toEqual({
+      PATH: "/usr/bin:/bin",
+      HOME: "/Users/dev",
+      CLAUDE_CODE_SYNC_PLUGIN_INSTALL: "1",
+    });
   });
 
   test.each<[Mode, PermissionMode]>([
@@ -220,6 +228,32 @@ describe("a settings change", () => {
     expect(second.query.options.resume).toBe(first.query.options.sessionId);
     expect(made.sink.of("session.ended")).toEqual([]);
   });
+});
+
+describe("a switch of the Claude account in use", () => {
+  test("restarts the process, resumed, before the next turn, and never cuts the one running",
+    async () => {
+      const made = bench(spec(), { resumable: true });
+      const first = await made.turn();
+      first.query.send(init("default", { echo: [first.promptId] }));
+      await settle();
+      made.token = "sk-ant-oat01-bob";
+      await settle();
+      expect(first.query.closed).toBe(false);
+      first.query.send(success([first.promptId]));
+      await settle();
+      expect(made.sink.of("turn.finished")).toMatchObject([{ outcome: "completed" }]);
+      expect(made.queries).toHaveLength(1);
+      const second = await made.turn("Go on.");
+      expect(made.queries).toHaveLength(2);
+      expect(first.query.closed).toBe(true);
+      expect(second.query.options.resume).toBe(first.query.options.sessionId);
+      second.query.send(init("default", { echo: [second.promptId] }), success([second.promptId]));
+      await settle();
+      const third = await made.turn("And then?");
+      expect(third.query).toBe(second.query);
+      expect(made.sink.of("session.ended")).toEqual([]);
+    });
 });
 
 describe("what a session runs in the background", () => {

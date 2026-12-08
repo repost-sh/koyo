@@ -1,0 +1,135 @@
+//! **Move to** in a worktree's menu (`docs/hosts.md` 6.2): every other host of the pool, "This
+//! Mac" first when the work is elsewhere, then the others by name. A host that can't take work is
+//! dimmed with why, beside its name, as New Worktree's **On** dims it too (4.6): offline, behind
+//! or with the work's host behind it, or without git. A main checkout has none.
+//!
+//! Which of two hosts is behind the other is read off this Mac's devices list, which says of
+//! each member whether it's behind this Mac or this Mac behind it, and the release the one behind
+//! needs: two members on the same side of this Mac aren't told apart, and are left to the move's
+//! own question to the host the work is on (`moves.ask`).
+
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::{App, NoAction};
+use koyo_gateway_control::{Behind, Release};
+
+use super::MoveWorktreeTo;
+use super::words::HostName;
+use crate::hosts::{Host, Hosts, Link};
+use crate::model::BranchUnit;
+use crate::place::HostId;
+use crate::workspace_service;
+
+/// What a menu calls `host`: "This Mac", or a member by its name.
+pub(crate) fn label(host: &Host) -> String {
+    match host.id() {
+        HostId::This => "This Mac".to_owned(),
+        HostId::Member(_) => host.name().to_owned(),
+    }
+}
+
+/// Why `host` can't take work from `from` now, as a menu says beside its name: it's offline,
+/// one of the two is behind the other, or it has no git, as it said of itself.
+fn why_not(from: &Host, host: &Host, cx: &App) -> Option<String> {
+    if host.link() == Some(Link::Offline) {
+        return Link::Offline.label().map(str::to_owned);
+    }
+    if let Some(behind) = behind(from, host, cx) {
+        return Some(behind);
+    }
+    let facts = workspace_service::facts(&host.id(), cx)?;
+    facts.git.is_none().then(|| {
+        let named = HostName::of(&host.id(), cx);
+        format!("git isn't installed on {}.", named.within)
+    })
+}
+
+/// How a host's Koyo stands to this Mac's, as the devices list says it.
+enum Stands<'a> {
+    /// Behind this Mac, needing this release.
+    Older(&'a Release),
+    Even,
+    /// Ahead of this Mac, which needs this release.
+    Newer(&'a Release),
+}
+
+fn stands(host: &Host) -> Stands<'_> {
+    match host.behind() {
+        Some(Behind::ThatDevice { needs }) => Stands::Older(needs),
+        Some(Behind::ThisDevice { needs }) => Stands::Newer(needs),
+        None => Stands::Even,
+    }
+}
+
+/// What a menu says beside `to` when it or `from`, where the work is, is behind the other:
+/// "Needs Koyo 1.9 or later" of `to`, "mini needs Koyo 1.9 or later" of `from`. None when
+/// neither is, or the devices list doesn't tell them apart.
+fn behind(from: &Host, to: &Host, cx: &App) -> Option<String> {
+    match (stands(from), stands(to)) {
+        (Stands::Newer(needs), Stands::Even | Stands::Older(_))
+        | (Stands::Even, Stands::Older(needs)) => Some(format!("Needs Koyo {needs} or later")),
+        (Stands::Even | Stands::Older(_), Stands::Newer(needs))
+        | (Stands::Older(needs), Stands::Even) => {
+            let named = HostName::of(&from.id(), cx);
+            Some(format!("{} needs Koyo {needs} or later", named.starting))
+        }
+        (Stands::Even, Stands::Even)
+        | (Stands::Older(_), Stands::Older(_))
+        | (Stands::Newer(_), Stands::Newer(_)) => None,
+    }
+}
+
+/// Every host of the pool, this Mac first, then the others by name, each with why it can't take
+/// work from `from` now, if it can't; none when the pool doesn't list `from`.
+fn listed(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
+    let pool = Hosts::global(cx);
+    let Some(from) = pool.get(from) else {
+        return Vec::new();
+    };
+    let mut hosts: Vec<&Host> = pool.all().collect();
+    hosts.sort_by_key(|host| (!host.id().is_this(), host.name().to_owned()));
+    (hosts.into_iter())
+        .map(|host| (host.id(), why_not(from, host, cx)))
+        .collect()
+}
+
+/// Every host of the pool, this Mac first, then the others by name, each with why it can't take
+/// work from this Mac now, if it can't: as New Worktree's **On** lists them (`docs/hosts.md`
+/// 6.4).
+pub(crate) fn hosts(cx: &App) -> Vec<(HostId, Option<String>)> {
+    listed(&HostId::This, cx)
+}
+
+/// The hosts a worktree on `from` can move to, each with why it can't take it, if it can't:
+/// this Mac first when the work is elsewhere, then the others by name. None when the pool
+/// doesn't list `from`, which no move then starts from.
+pub(crate) fn destinations(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
+    let mut hosts = listed(from, cx);
+    hosts.retain(|(host, _)| host != from);
+    hosts
+}
+
+/// **Move to**, for the worktree `unit`, with the hosts it can go to: none for a main checkout,
+/// or with no other host in the pool.
+pub(crate) fn move_to(unit: &BranchUnit, cx: &App) -> Option<NativeMenu> {
+    if unit.is_main() {
+        return None;
+    }
+    let hosts = Hosts::global(cx);
+    let destinations = destinations(&unit.host, cx);
+    if destinations.is_empty() {
+        return None;
+    }
+    let menu = (destinations.into_iter()).fold(NativeMenu::new(), |menu, (to, why)| {
+        let name = hosts.get(&to).map(label).unwrap_or_default();
+        match why {
+            Some(why) => {
+                menu.menu_with_disabled(format!("{name} · {why}"), true, Box::new(NoAction))
+            }
+            None => menu.menu(name, Box::new(MoveWorktreeTo(unit.id.clone(), to))),
+        }
+    });
+    Some(menu)
+}
+
+#[cfg(test)]
+mod tests;

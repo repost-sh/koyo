@@ -1,22 +1,25 @@
 //! A blocking client of the gateway's local socket (`protocol`): one request at a time, each
 //! answered before the next; or, once watching, the gateway's state as it changes; or, once
-//! asking a host to update, what it says. The app, the `koyo remote` commands and the tests use
-//! it.
+//! asking a host to update, what it says; or, once following records, each change to them. The
+//! app, the `koyo remote` commands and the tests use it.
 
 use std::fmt;
-use std::io;
+use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
+use koyo_gateway_wire::contents::{self, ReceiveError};
 use koyo_gateway_wire::framing::{self, FrameError};
+use koyo_gateway_wire::records::{Bytes, Key, Kind, PAGE, Record};
 use koyo_gateway_wire::update::{self, Said};
-use koyo_gateway_wire::{DeviceId, Secret, Service};
+use koyo_gateway_wire::{DeviceId, Secret, Service, Sha256};
 use serde::de::DeserializeOwned;
 
 use crate::paths::GatewayDir;
 use crate::protocol::{
-    Code, DAEMON_VERSION, Failure, Joined, LocalHello, Member, Request, Snapshot, Status, Welcome,
+    self, Code, DAEMON_VERSION, Failure, Followed, Joined, LocalHello, Member, Page, Put, Request,
+    Snapshot, Status, Welcome, Writes,
 };
 
 #[derive(Debug)]
@@ -37,6 +40,31 @@ impl fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
+/// Why [`Client::contents`] didn't write the contents whole: the gateway's answer to asking
+/// for them, or the pieces that came after it.
+#[derive(Debug)]
+pub enum ContentsError {
+    Asked(ClientError),
+    Receive(ReceiveError),
+}
+
+impl fmt::Display for ContentsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ContentsError::Asked(error) => write!(f, "{error}"),
+            ContentsError::Receive(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ContentsError {}
+
+impl From<ClientError> for ContentsError {
+    fn from(error: ClientError) -> Self {
+        ContentsError::Asked(error)
+    }
+}
+
 impl From<FrameError> for ClientError {
     fn from(error: FrameError) -> Self {
         ClientError::Frame(error)
@@ -46,6 +74,35 @@ impl From<FrameError> for ClientError {
 impl From<io::Error> for ClientError {
     fn from(error: io::Error) -> Self {
         ClientError::Frame(FrameError::from(error))
+    }
+}
+
+/// What [`Client::write`] says of a key.
+#[derive(Clone, Copy, Debug)]
+pub enum Writing<'a> {
+    Bytes(&'a Bytes),
+    /// Contents, which the gateway keeps apart by their hash; `executable` when they're a file
+    /// that runs as a program.
+    Contents {
+        contents: &'a [u8],
+        executable: bool,
+    },
+    Removed,
+}
+
+impl Writing<'_> {
+    fn put(&self) -> Put {
+        match *self {
+            Writing::Bytes(bytes) => Put::Bytes(bytes.clone()),
+            Writing::Contents {
+                contents,
+                executable,
+            } => Put::Contents {
+                size: contents.len() as u64,
+                executable,
+            },
+            Writing::Removed => Put::Removed,
+        }
     }
 }
 
@@ -138,8 +195,90 @@ impl Client {
         })
     }
 
+    /// Writes a record of `key` (`Request::Write`): the record of it the gateway holds now.
+    pub fn write(&mut self, key: Key, writing: Writing<'_>) -> Result<Record, ClientError> {
+        let mut held = self.write_all(&[(key, writing)])?;
+        held.pop().ok_or_else(|| {
+            ClientError::Frame(FrameError::Codec("the gateway said no record back".to_owned()))
+        })
+    }
+
+    /// Writes the records `writes` say, together (`Request::Write`), a page at a time: the
+    /// record of each key the gateway holds now, in order.
+    pub fn write_all(&mut self, writes: &[(Key, Writing<'_>)]) -> Result<Vec<Record>, ClientError> {
+        framing::write(&self.stream, &Request::Write)?;
+        let mut pages: Vec<&[(Key, Writing<'_>)]> = writes.chunks(PAGE).collect();
+        if pages.is_empty() {
+            pages.push(&[]);
+        }
+        let last = pages.len() - 1;
+        for (n, page) in pages.into_iter().enumerate() {
+            let writes = (page.iter())
+                .map(|(key, writing)| protocol::Write {
+                    key: key.clone(),
+                    put: writing.put(),
+                })
+                .collect();
+            framing::write(&self.stream, &Writes { writes, last: n == last })?;
+            for (_, writing) in page {
+                if let Writing::Contents { contents, .. } = *writing {
+                    contents::send(&self.stream, contents, contents.len() as u64)?;
+                }
+            }
+        }
+        self.reply::<()>()?;
+        self.pages()
+    }
+
+    /// The records of `kind` the gateway holds now.
+    pub fn records(&mut self, kind: Kind) -> Result<Vec<Record>, ClientError> {
+        self.request::<()>(&Request::Records { kind })?;
+        self.pages()
+    }
+
+    /// Follows the records of `kind`: those the gateway holds now, and each change to them as
+    /// the gateway takes it, until the connection ends.
+    pub fn follow(mut self, kind: Kind) -> Result<(Vec<Record>, Following), ClientError> {
+        self.request::<()>(&Request::Follow { kind })?;
+        let held = self.pages()?;
+        Ok((
+            held,
+            Frames {
+                first: None,
+                stream: Some(self.stream),
+            },
+        ))
+    }
+
+    /// Writes the contents named `sha256` to `into`: their size.
+    pub fn contents(
+        &mut self,
+        sha256: Sha256,
+        into: &mut impl Write,
+    ) -> Result<u64, ContentsError> {
+        let size = self.request(&Request::Contents { sha256 })?;
+        contents::receive(&self.stream, size, into).map_err(ContentsError::Receive)?;
+        Ok(size)
+    }
+
+    /// The records of [`Page`] frames, up to the last.
+    fn pages(&mut self) -> Result<Vec<Record>, ClientError> {
+        let mut records = Vec::new();
+        loop {
+            let page: Page = framing::read(&self.stream)?;
+            records.extend(page.records);
+            if page.last {
+                return Ok(records);
+            }
+        }
+    }
+
     fn request<T: DeserializeOwned>(&mut self, request: &Request) -> Result<T, ClientError> {
         framing::write(&self.stream, request)?;
+        self.reply()
+    }
+
+    fn reply<T: DeserializeOwned>(&mut self) -> Result<T, ClientError> {
         framing::read::<Result<T, Failure>>(&self.stream)?.map_err(ClientError::Failed)
     }
 }
@@ -161,6 +300,11 @@ pub type Snapshots = Frames<Snapshot>;
 /// connection ends, the host done or its gateway restarted, or after the one error that ended
 /// it.
 pub type Updating = Frames<Said>;
+
+/// The changes to the records of a kind, as [`Client::follow`] follows them: a frame each, in
+/// the order the gateway took them, until the connection ends, the gateway having stopped, or
+/// after the one error that ended it.
+pub type Following = Frames<Followed>;
 
 impl<T: DeserializeOwned> Iterator for Frames<T> {
     type Item = Result<T, ClientError>;

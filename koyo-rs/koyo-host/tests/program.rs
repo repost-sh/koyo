@@ -1,7 +1,7 @@
 //! The headless host's program end to end (`docs/remote.md` 7.1): `koyo-host`, as this crate
 //! builds it, hands each command to its daemon, run on a data folder of its own under the
-//! checkout's `target/`. The program gets a home of its own there too, so nothing of the
-//! person's is read or written.
+//! checkout's `target/`. The program gets a home of its own there too, and the system's `PATH`
+//! alone, so nothing of the person's is read, written or run.
 
 #![expect(
     clippy::unwrap_used,
@@ -36,6 +36,7 @@ impl Scratch {
         command
             .args(words)
             .env("KOYO_DATA_DIR", self.root.join("d"))
+            .env("PATH", "/usr/bin:/bin")
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("SHELL", "/bin/sh");
@@ -60,10 +61,10 @@ fn a_word_that_names_no_command_is_answered_with_the_commands() {
         let output = scratch.program(words).output().unwrap();
         assert!(!output.status.success(), "{words:?}");
         let usage = if cfg!(target_os = "linux") {
-            "usage: koyo <termd | mcp | cli-chat | workspace | gateway | remote | install | update> \
+            "usage: koyo <termd | mcp | cli-chat | workspace | gateway | harnesses | remote | install | update> \
              [ARG...]\n"
         } else {
-            "usage: koyo <termd | mcp | cli-chat | workspace | gateway | remote> [ARG...]\n"
+            "usage: koyo <termd | mcp | cli-chat | workspace | gateway | harnesses | remote> [ARG...]\n"
         };
         assert_eq!(said(&output), usage, "{words:?}");
     }
@@ -90,6 +91,7 @@ fn each_command_reaches_its_daemon_which_answers_its_usage() {
             "koyo-gateway: unknown argument --help; usage: koyo-gateway",
             false,
         ),
+        ("harnesses", "usage: koyo harnesses", false),
         ("remote", "usage: koyo remote on", false),
     ] {
         let output = scratch.program(&[word, "--help"]).output().unwrap();
@@ -105,6 +107,36 @@ fn each_command_reaches_its_daemon_which_answers_its_usage() {
             said(&output)
         );
     }
+}
+
+/// `koyo harnesses` prints where a harness is in the program's home and its version, as the
+/// agent host reads them, and `null` for one that's nowhere.
+#[test]
+fn a_harness_is_printed_with_its_version_or_as_nowhere() {
+    let scratch = Scratch::new("harnesses");
+    let claude = scratch.root.join("h/.local/bin/claude");
+    std::fs::create_dir_all(claude.parent().unwrap()).unwrap();
+    let writes = r#"printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$1.$$" && chmod 755 "$1.$$" \
+        && mv "$1.$$" "$1""#;
+    let written = Command::new("/bin/sh")
+        .args(["-c", writes, "sh"])
+        .arg(&claude)
+        .status()
+        .unwrap();
+    assert!(written.success());
+    let data = scratch.root.join("d");
+    let asked = |harness: &str| {
+        let words = ["harnesses", harness, "--data", data.to_str().unwrap()];
+        let output = scratch.program(&words).output().unwrap();
+        assert!(output.status.success(), "{harness}: {}", said(&output));
+        let printed: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        printed
+    };
+    assert_eq!(
+        asked("claude"),
+        serde_json::json!({"executable": claude, "version": "2.1.0"})
+    );
+    assert_eq!(asked("antigravity"), serde_json::Value::Null);
 }
 
 /// A Linux host's program installs only a version it was unpacked as, and updates only from an

@@ -23,7 +23,7 @@ pub const HOST_VERSION: u32 = include!(concat!(
 /// The protocol's number (`docs/remote.md` 5.5): it changes when what's on the wire changes, and
 /// a client and a host work together when theirs match. The host's `PROTOCOL`
 /// (`koyo-js/koyo-agent-host/src/protocol/wire.ts`) is the same number.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// The longest line either side accepts.
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;

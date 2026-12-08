@@ -4,7 +4,8 @@
 //! folder the lane check runs on as this Mac, and `<folder>/two`, the other host, "Second Mac".
 //!
 //! - `up`: the second host's daemons and its gateway; the first's gateway stays down, so remote
-//!   access reads as off there. Its repository, `<folder>/projects/on-second`, made.
+//!   access reads as off there. Its repository, `<folder>/projects/on-second`, made and added there
+//!   as a project, as a person on the second host adds one (`docs/hosts.md` H1).
 //! - `start-first`: the first's gateway.
 //! - `join`: the second joins the first's pool with a code the first mints.
 //! - `stop-second`, `start-second`: the second's gateway, stopped and started again.
@@ -21,7 +22,9 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::methods::{ClientKind, HelloParams, TabParams, ThreadsTab};
 
 use super::super::repository_at;
-use super::loopback::{Folder, emptied, join, start_daemons, start_gateway, stop_daemons, stop_gateway};
+use super::loopback::{
+    Folder, add_project, emptied, join, start_daemons, start_gateway, stop_daemons, stop_gateway,
+};
 use crate::blocking;
 use crate::visual::Result;
 
@@ -80,7 +83,8 @@ fn close_chat(data: &Path, thread: &str, said: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// The second host's daemons and gateway, and its repository; the first's port chosen.
+/// The second host's daemons and gateway, and its repository, a project there; the first's port
+/// chosen.
 fn up(root: &Path, said: &mut Vec<String>) -> Result<()> {
     std::fs::create_dir_all(root.join("one")).map_err(|error| error.to_string())?;
     let two = emptied(&root.join("two"))?;
@@ -91,6 +95,7 @@ fn up(root: &Path, said: &mut Vec<String>) -> Result<()> {
     start_daemons(&two.data)?;
     start_gateway(&two)?;
     let project = repository_at(&root.join("projects").join("on-second"), "The second's.\n")?;
+    add_project(&two.data, &project)?;
     said.push(format!("project={}", project.display()));
     said.push(format!("data={}", one.data.display()));
     Ok(())

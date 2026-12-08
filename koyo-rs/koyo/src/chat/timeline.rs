@@ -477,6 +477,7 @@ impl Timeline {
             running_since: self.running.as_ref().map(|(_, since)| *since),
             copied: self.copied.as_ref().map(|(id, _)| id.clone()),
             cwd: Rc::clone(&self.cwd),
+            earlier: super::rows::earlier_folders(self.thread.read(cx)).into(),
             queued_edit: (self.queued_edit.as_ref())
                 .map(|edit| (edit.run.clone(), edit.text.clone())),
             composer: self.composer.clone(),

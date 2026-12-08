@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
+#[cfg(test)]
 use koyo_git::Worktree;
 
-use crate::place::{HostId, Key, Seat, WorktreeId};
+use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 
 mod branch;
 mod chats;
@@ -38,7 +39,7 @@ pub use loose::Loose;
 pub use page::{Browser, Unloaded};
 pub use pane::Pane;
 pub use pinned::Pinned;
-pub use project::Project;
+pub use project::{Heard, Project};
 pub use settings_tab::SettingsTab;
 pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab};
 pub use visits::{Located, Spot, Visited};
@@ -113,6 +114,9 @@ pub struct Workspace {
     turn: u64,
     /// What the pane the person entered last was stamped with (`enter_pane`).
     entered: u64,
+    /// How many hosts' listings of worktrees were taken in (`set_worktrees`): the number of the
+    /// latest.
+    taken: u64,
     /// The tabs of no checkout: the pinned pages, each space's loose ones and the Settings tab
     /// (`loose.rs`).
     apart: loose::Apart,
@@ -217,7 +221,7 @@ impl Workspace {
                     host,
                     path: worktree.path.clone(),
                 };
-                (at.stand_in_id(), worktree)
+                Listed::unmoved(at.stand_in_id(), worktree)
             })
             .collect();
         self.set_worktrees((project, host), named, &[]);
@@ -253,49 +257,39 @@ impl Workspace {
     }
 
     /// Lets go of what `host` held of the project at `project`: what the host held once it's
-    /// heard without the project. A project no other host holds goes.
-    pub fn let_go(&mut self, project: usize, host: &HostId) {
-        let held = (self.projects.get_mut(project)).is_none_or(|held| held.let_go(host));
+    /// heard without the project, the worktrees left in `order`. A project no other host holds
+    /// goes.
+    pub fn let_go(&mut self, project: usize, host: &HostId, order: &[WorktreeId]) {
+        let held = (self.projects.get_mut(project)).is_none_or(|held| held.let_go(host, order));
         if !held {
             self.remove_project(project);
         }
     }
 
-    /// Takes what `host` now reports as the worktrees of `project`, each by its id: one the
-    /// window has on another host is on `host` now, with its tabs; of those `host` had, the ones
-    /// it no longer lists go; the other hosts' stay as they are. Every host's are in `order` by
-    /// their ids, those it doesn't name after them, a host's after the hosts before it in git's
-    /// order (`docs/sidebar.md` 5). Worktrees it still has keep their tabs, and the selected one
-    /// stays selected; if it went away, a main checkout is selected.
+    /// Takes `worktrees` as what `host` lists now of `project`, the latest listing taken in:
+    /// each worktree is on the host its current copy is on, with its tabs wherever it was, which
+    /// is `host` for one the window had on another host unless that host's copy moved more; of
+    /// those `host` had, the ones it no longer lists go; the other hosts' stay as they are.
+    /// Every host's are in `order` by their ids, those it doesn't name after them, a host's after
+    /// the hosts before it in git's order (`docs/sidebar.md` 5). The selected one stays selected;
+    /// if it went away, a main checkout is selected (`Project::settle`).
     pub fn set_worktrees(
         &mut self,
         (project, host): (usize, HostId),
-        worktrees: Vec<(WorktreeId, Worktree)>,
+        worktrees: Vec<Listed>,
         order: &[WorktreeId],
     ) {
+        self.taken += 1;
+        let heard = Heard {
+            taken: self.taken,
+            worktrees,
+        };
         let project = &mut self.projects[project];
-        let selected = project.branch().map(|unit| unit.id.clone());
-        let mut previous = std::mem::take(&mut project.branches);
-        let listed: Vec<BranchUnit> = (worktrees.into_iter())
-            .map(|(id, worktree)| match previous.iter().position(|unit| unit.id == id) {
-                Some(at) => previous.remove(at).reported(host, worktree),
-                None => BranchUnit::new(id, host, worktree),
-            })
-            .collect();
-        let others = previous.into_iter().filter(|unit| unit.host != host);
-        let mut branches: Vec<BranchUnit> = others.chain(listed).collect();
-        branches.sort_by_key(|unit| unit.host);
-        if !order.is_empty() {
-            branches.sort_by_cached_key(|unit| {
-                let kept = order.iter().position(|id| *id == unit.id);
-                kept.unwrap_or(order.len())
-            });
-        }
-        project.branches = branches;
-        project.reselect(selected);
         if let Some(part) = project.part_mut(&host) {
+            part.heard = Some(heard);
             part.error = None;
         }
+        project.settle(order);
     }
 
     /// Notes why `host`'s worktrees of `project` couldn't be read.

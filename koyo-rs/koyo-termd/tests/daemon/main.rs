@@ -21,6 +21,7 @@ use koyo_term_control::{
 };
 use koyo_term_engine::{Engine, TextFormat};
 
+mod accounts;
 mod catalog;
 mod catchup;
 mod chat;

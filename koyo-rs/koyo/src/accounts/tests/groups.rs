@@ -28,6 +28,8 @@ fn row(number: &str, email: &str) -> Row {
         bars: Vec::new(),
         measured_at: None,
         problem: None,
+        key: None,
+        pool: None,
     }
 }
 

@@ -132,18 +132,18 @@ fn a_removed_key_cannot_rejoin() {
     let alpha = Host::start("alpha");
     let phone = Device::new();
     let first = alpha.code();
-    let (control, joined) = phone.call(alpha.address(), Intent::Control, Some(first.secret));
+    let (control, joined) = phone.call(alpha.address(), phone.control(), Some(first.secret));
     assert!(joined.is_ok_and(|dialed| joined_by_code(&dialed)));
     drop(control);
     alpha.client().remove(phone.device()).unwrap();
     let second = alpha.code();
-    let (_stream, again) = phone.call(alpha.address(), Intent::Control, Some(second.secret));
+    let (_stream, again) = phone.call(alpha.address(), phone.control(), Some(second.secret));
     assert!(
         matches!(again, Err(DialError::Refused(Refusal::Removed))),
         "a removed key came back with a new code: {again:?}"
     );
     let stranger = Device::new();
-    let (_stream, other) = stranger.call(alpha.address(), Intent::Control, Some(second.secret));
+    let (_stream, other) = stranger.call(alpha.address(), stranger.control(), Some(second.secret));
     assert!(
         other.is_ok_and(|dialed| joined_by_code(&dialed)),
         "the removed key spent the code it presented"

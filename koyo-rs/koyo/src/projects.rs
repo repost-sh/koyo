@@ -1,7 +1,8 @@
-//! The projects and their worktrees in the window, as their host's workspace service lists them
-//! (`listing`): added and taken out through it, each project's worktrees followed, and the
-//! window's order of them kept in their spaces. The menus and actions of a project's and a
-//! checkout's rows.
+//! The projects and their worktrees in the window, as their hosts' workspace services list them
+//! (`listing`): added on this machine through its own, taken out through each host's, each
+//! project's worktrees followed, and the window's order of them kept in their spaces. No command
+//! adds a project on another host (`docs/hosts.md` H1). The menus and actions of a project's and
+//! a checkout's rows.
 
 use std::path::{Path, PathBuf};
 
@@ -10,16 +11,15 @@ use gpui_kit::{
     Action, AnyWindowHandle, App, ClipboardItem, Context, Div, InteractiveElement as _,
     PathPromptOptions, Task, WeakEntity, Window, actions,
 };
-use koyo_git::Worktree;
 use koyo_workspace_control::ClientError;
 
 use crate::browser::BrowserView;
 use crate::model::{PaneKind, Spot};
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
-use crate::place::{HostId, Key, Seat, WorktreeId};
+use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
-use crate::shell::{Shell, add_project};
+use crate::shell::Shell;
 use crate::workspace_service;
 use crate::{delete_worktree, modal, new_worktree};
 
@@ -31,13 +31,7 @@ mod tests;
 pub use listing::read_worktrees;
 pub use listing::WorktreeRead;
 
-actions!(projects, [NewWorktree]);
-
-/// Adds a project on the host given: on this machine a folder picked, on a member a path typed
-/// for it (`shell::add_project`).
-#[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = projects, no_json)]
-pub struct AddProject(pub HostId);
+actions!(projects, [AddProject, NewWorktree]);
 
 /// Starts a worktree of the project with this key, on the host that holds it: this machine when
 /// it does, else the first host that does (`docs/hosts.md` 6.4).
@@ -123,11 +117,13 @@ pub fn project_items(
 }
 
 /// The menu the row of the worktree `at`, checked out at `seat`, opens: the folder's items on
-/// this machine, which need its files, and what its host does. Git can't delete a main checkout.
+/// this machine, which need its files, and what its host does, moving it to another host by
+/// `move_to` when it can (`docs/hosts.md` 6.2). Git can't delete a main checkout.
 pub fn worktree_menu(
     (at, seat): (&WorktreeId, &Seat),
     is_main: bool,
     terminals: bool,
+    move_to: Option<NativeMenu>,
 ) -> NativeMenu {
     let mut menu = match seat.local() {
         Some(path) => path_items(NativeMenu::new(), path).separator(),
@@ -138,6 +134,9 @@ pub fn worktree_menu(
     }
     if is_main {
         return menu;
+    }
+    if let Some(hosts) = move_to {
+        menu = menu.submenu("Move to", hosts).separator();
     }
     menu.menu("Delete Worktree…", Box::new(DeleteWorktree(at.clone())))
 }
@@ -167,9 +166,7 @@ pub fn pick_folder(
 
 /// Has the shell's root handle the project and worktree actions.
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
-    root.on_action(cx.listener(|this, AddProject(host): &AddProject, window, cx| {
-            this.add_project(*host, window, cx);
-        }))
+    root.on_action(cx.listener(|this, _: &AddProject, window, cx| this.add_project(window, cx)))
         .on_action(cx.listener(|this, _: &NewWorktree, window, cx| {
             if let Some(project) = this.workspace.project().map(|project| project.key.clone()) {
                 this.new_worktree_in(&project, window, cx);
@@ -230,7 +227,7 @@ impl Shell {
     fn set_worktrees(
         &mut self,
         (project, host): (usize, HostId),
-        worktrees: Vec<(WorktreeId, Worktree)>,
+        worktrees: Vec<Listed>,
         cx: &mut Context<Self>,
     ) {
         let key = &self.workspace.projects[project].key;
@@ -255,15 +252,14 @@ impl Shell {
         settings::get(cx).branch_prefix.own(user)
     }
 
-    /// Opens New Worktree for the project with key `project`, on the host that holds it: this
-    /// machine when it does, else the first host that does, until the dialog has a host to pick
-    /// (`docs/hosts.md` 6.4).
+    /// Opens New Worktree for the project with key `project`, its base read on a host that holds
+    /// it: this machine when it does, else the first host that does (`docs/hosts.md` 6.4).
     fn new_worktree_in(&mut self, project: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.workspace.project_index(project) else {
             return;
         };
         let part = self.workspace.projects[at].first_part().seat.clone();
-        new_worktree::open(cx.weak_entity(), part, window, cx);
+        new_worktree::open(cx.weak_entity(), (project.clone(), part), window, cx);
     }
 
     /// Moves the project at `from` among `group`, places in the sidebar's order, to `to`'s, and
@@ -299,20 +295,14 @@ impl Shell {
         cx.notify();
     }
 
-    /// Adds a project on `host`: on this machine it asks for a folder and adds the repository it
-    /// is in, by its main checkout; on a member, whose folders can't be picked here, it opens the
-    /// dialog that takes a path typed for it (`shell::add_project`).
-    pub fn add_project(&mut self, host: HostId, window: &mut Window, cx: &mut Context<Self>) {
-        if !host.is_this() {
-            return add_project::open(cx.weak_entity(), host, window, cx);
-        }
+    /// Asks for a folder on this machine and adds the repository it is in, by its main checkout.
+    pub fn add_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = pick_folder("Add Project", cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(folder) = picked.await else {
                 return;
             };
-            let adding = this.update(cx, |this, cx| this.add_project_at(HostId::This, folder, true, cx));
-            let Ok(adding) = adding
+            let Ok(adding) = this.update(cx, |this, cx| this.add_project_at(folder, true, cx))
             else {
                 return;
             };
@@ -326,25 +316,22 @@ impl Shell {
         .detach();
     }
 
-    /// Adds the repository `folder` is in on `host`, by its main checkout, to the host's projects
-    /// through its workspace service, and selects it when `select`; its worktrees are followed
-    /// from then on. A member's folder is a path on that host, as typed for it, `~` its home there
-    /// as the host says (`add_project::on_host`): there's no picking a folder of another machine
-    /// (`docs/remote.md` 7.2). Done with the project's key, or with why it couldn't be added, as
-    /// the host said.
+    /// Adds the repository the folder `folder` on this machine is in, by its main checkout, to
+    /// this machine's projects through its workspace service, and selects it when `select`; its
+    /// worktrees are followed from then on. Done with the project's key, or with why it couldn't
+    /// be added, as the service said.
     pub fn add_project_at(
         &mut self,
-        host: HostId,
         folder: PathBuf,
         select: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<Key, String>> {
+        let host = HostId::This;
         let Some(client) = Hosts::global(cx).get(&host).and_then(Host::workspace).cloned() else {
             return Task::ready(Err(workspace_service::unreached()));
         };
         let number = WorktreeRead::number();
         let adding = blocking::spawn(cx.background_executor(), move |_| {
-            let folder = add_project::on_host(&folder, || client.facts().map(|facts| facts.home))?;
             let added = client.add_project(&folder)?;
             let projects = client.projects()?;
             let listing = client.follow(&added.project.path);

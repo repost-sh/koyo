@@ -1,14 +1,17 @@
 import { parseArgs } from "node:util";
 
 import { run } from "./daemon/daemon";
+import { folder } from "./daemon/folder";
 import { errorMessage, levelNamed, log, setLevel } from "./log";
 import { AntigravityProvider } from "./providers/antigravity/provider";
+import { claudeSignIn } from "./providers/claude/account";
 import { ClaudeProvider } from "./providers/claude/provider";
 import { answer, FakeProvider } from "./providers/fake";
 import { GeminiCliProvider } from "./providers/gemini/provider";
 import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
 import { type Env, loginEnvironment } from "./providers/shared/environment";
+import { koyoHarnesses } from "./providers/shared/harnesses";
 
 const USAGE = "usage: koyo-agent-host --dir <folder> --koyo <program> [--foreground] [--service]";
 
@@ -57,13 +60,28 @@ const environment = async (): Promise<Env> => {
   sharedEnv ??= loginEnvironment();
   return await sharedEnv;
 };
+const { claudeAccount, data, machine } = folder(given.dir);
+const harnesses = koyoHarnesses(given.koyo, data, machine);
 const providers: Provider[] = fake
   ? [new FakeProvider({ onStart: answer })]
   : [
-      new ClaudeProvider({ environment }),
-      new AntigravityProvider({ environment }),
-      new GeminiCliProvider({ environment }),
-      new OpencodeProvider({ environment }),
+      new ClaudeProvider({
+        environment,
+        account: async (env) => await claudeSignIn(claudeAccount, env),
+        harness: async (env) => await harnesses.find("claude", env),
+      }),
+      new AntigravityProvider({
+        environment,
+        harness: async (env) => await harnesses.find("antigravity", env),
+      }),
+      new GeminiCliProvider({
+        environment,
+        harness: async (env) => await harnesses.find("gemini", env),
+      }),
+      new OpencodeProvider({
+        environment,
+        harness: async (env) => await harnesses.find("opencode", env),
+      }),
     ];
 await run({
   root: given.dir,

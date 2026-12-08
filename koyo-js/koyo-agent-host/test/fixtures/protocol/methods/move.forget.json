@@ -1,0 +1,13 @@
+{
+  "request": {
+    "id": 44,
+    "method": "move.forget",
+    "params": {
+      "cwd": "/Users/ana/code/ledger"
+    }
+  },
+  "response": {
+    "id": 44,
+    "result": {}
+  }
+}

@@ -1,4 +1,5 @@
 import type { CliChats } from "./cli/chats";
+import type { Moves } from "./move/moves";
 import type { ChatViewStatus } from "./protocol/methods";
 import { eventLine, type Handlers, HOST_VERSION, PROTOCOL, RELEASE } from "./protocol/wire";
 import type { ChatView, Provider } from "./providers/provider";
@@ -15,6 +16,8 @@ export interface Host {
   readonly attachments: string;
   /** The attachments on their way in, in pieces. */
   readonly uploads: Uploads;
+  /** What a workspace service asks of the host as it moves a worktree's chats. */
+  readonly moves: Moves;
   /** Stops the host: its reply goes first, as the stop starts after the step that asks. */
   readonly shutdown: () => void;
 }
@@ -27,7 +30,7 @@ function chatViewStatus(chatView: ChatView | null): ChatViewStatus | null {
 }
 
 export function handlers(host: Host): Handlers<Client> {
-  const { threads, cli, uploads } = host;
+  const { threads, cli, uploads, moves } = host;
   const greeted = new Set<Client>();
   return {
     "hello": ({ protocol, release }, client) => {
@@ -37,6 +40,7 @@ export function handlers(host: Host): Handlers<Client> {
         greeted.delete(client);
         threads.forget(client);
         uploads.drop(client);
+        moves.drop(client);
       });
       return {
         protocol: PROTOCOL,
@@ -113,13 +117,13 @@ export function handlers(host: Host): Handlers<Client> {
     },
     "turns.compact": ({ threadId }) => ({ runId: threads.actor(threadId).compact() }),
     "queue.remove": ({ threadId, runId }) => {
-      threads.actor(threadId).removeQueued(runId);
+      threads.actor(threadId).state.removeQueued(runId);
       return {};
     },
     "queue.edit": ({ threadId, runId, text, attachments }) => {
       const actor = threads.actor(threadId);
       checkMessage(host.attachments, text, attachments);
-      actor.editQueued(runId, text, attachments);
+      actor.state.editQueued(runId, text, attachments);
       return {};
     },
     "queue.sendNow": ({ threadId, runId }) => ({
@@ -149,6 +153,20 @@ export function handlers(host: Host): Handlers<Client> {
     },
     "cli.forget": ({ chat }) => {
       cli.forget(chat);
+      return {};
+    },
+    "move.hold": async ({ cwd, move }, client) => ({ held: await moves.hold(cwd, move, client) }),
+    "move.release": ({ move }) => {
+      moves.release(move);
+      return {};
+    },
+    "move.handOver": ({ cwd, move }, client) => ({ piece: moves.handOver(cwd, move, client) }),
+    "move.takeIn": ({ arrival, piece }) => {
+      moves.takeIn(arrival, piece);
+      return {};
+    },
+    "move.forget": ({ cwd }) => {
+      moves.forget(cwd);
       return {};
     },
   };

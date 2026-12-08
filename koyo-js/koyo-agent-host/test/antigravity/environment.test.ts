@@ -6,27 +6,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   antigravityArgs,
   antigravityAuthMethodId,
-  findAntigravity,
   prepareAntigravityProfile,
 } from "../../src/providers/antigravity/environment";
-import { makeExecutable, removeScratch, scratch } from "../support/scratch";
+import { removeScratch, scratch } from "../support/scratch";
 
 afterEach(removeScratch);
 
 describe("antigravity environment", () => {
-  test("findAntigravity checks setting override, login PATH, then standard install paths", () => {
-    const root = scratch();
-    const home = join(root, "home");
-    const custom = makeExecutable(join(root, "custom", "agy"));
-    const pathBin = join(root, "path-bin", "agy");
-    const standard = makeExecutable(join(home, ".antigravity", "bin", "agy"));
-    expect(findAntigravity(null, { HOME: home, PATH: "" })).toBe(standard);
-
-    makeExecutable(pathBin);
-    expect(findAntigravity(null, { HOME: home, PATH: join(root, "path-bin") })).toBe(pathBin);
-    expect(findAntigravity(custom, { HOME: home, PATH: join(root, "path-bin") })).toBe(custom);
-  });
-
   test("maps auth methods and CLI args for system login vs isolated profile", () => {
     expect(antigravityAuthMethodId("oauth_personal")).toBe("oauth-personal");
     expect(antigravityAuthMethodId("oauth_business")).toBe("oauth-business");

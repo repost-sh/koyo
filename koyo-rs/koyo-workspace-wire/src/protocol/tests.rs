@@ -3,6 +3,7 @@ use serde_json::json;
 
 use super::*;
 use crate::model::{Head, Inspected, Key, Loss, Project, Ref, Removed, Terminal, Worktree};
+use crate::moves::{MoveState, Moving, Reason, Unmovable};
 
 fn round_trip<T>(frame: &T, wire: &Value)
 where
@@ -15,6 +16,11 @@ where
 fn call(id: u64, request: Request) -> ClientFrame {
     ClientFrame::Call { id, request }
 }
+
+/// A device's key, as the wire writes it.
+const DEVICE: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+mod hosts;
 
 #[test]
 fn client_frames_read_back_as_written() {
@@ -274,19 +280,33 @@ fn server_frames_read_back_as_written() {
                     path: "/src/app".into(),
                     head: Head::Branch("main".into()),
                     main: true,
+                    moves: 0,
+                    moving: None,
                 },
                 Worktree {
                     id: WorktreeId("2222".into()),
                     path: "/work/app/a".into(),
                     head: Head::Detached("2222".into()),
                     main: false,
+                    moves: 3,
+                    moving: Some(Moving {
+                        to: DEVICE.parse().unwrap(),
+                        state: MoveState::Failed(Unmovable {
+                            reason: Reason::BranchAhead,
+                            message: "buildbox has commits on a that mini doesn't.".into(),
+                        }),
+                    }),
                 },
             ],
             user: Some("me".into()),
         }),
         &json!({"type": "worktrees", "project": "/src/app", "worktrees": [
-            {"id": "1111", "path": "/src/app", "head": {"branch": "main"}, "main": true},
-            {"id": "2222", "path": "/work/app/a", "head": {"detached": "2222"}, "main": false}],
+            {"id": "1111", "path": "/src/app", "head": {"branch": "main"}, "main": true,
+                "moves": 0, "moving": null},
+            {"id": "2222", "path": "/work/app/a", "head": {"detached": "2222"}, "main": false,
+                "moves": 3, "moving": {"to": DEVICE, "state": {"kind": "failed",
+                "reason": {"kind": "branchAhead"},
+                "message": "buildbox has commits on a that mini doesn't."}}}],
             "user": "me"}),
     );
 }

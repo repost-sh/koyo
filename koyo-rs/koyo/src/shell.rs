@@ -29,7 +29,6 @@ use crate::theme::card::island;
 use crate::{backdrop, bottom, chat_backdrop, gradient, keyboard, theme};
 
 mod actions;
-pub(crate) mod add_project;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
@@ -45,6 +44,7 @@ mod keys;
 mod layout_menus;
 mod leaving;
 mod loose;
+pub(crate) mod moves;
 mod one_tab;
 mod pane_header;
 mod pictures;
@@ -156,6 +156,8 @@ pub struct Shell {
     let_go_at: gone::Keys,
     /// Each host's projects as the window follows them (`projects/listing.rs`).
     pub(crate) projects_followed: HashMap<HostId, Task<()>>,
+    /// What each move asked of from a worktree's menu would do, as its host answered (`moves`).
+    pub(crate) moves: Entity<moves::Asks>,
     _subscriptions: [Subscription; 15],
 }
 
@@ -248,6 +250,7 @@ impl Shell {
             locations: None,
             let_go_at: gone::Keys::default(),
             projects_followed: HashMap::new(),
+            moves: cx.new(|_| moves::Asks::default()),
             _subscriptions,
         };
         shell.restore_window(cx);

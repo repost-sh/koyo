@@ -223,6 +223,9 @@ fn inherits(key: &str) -> bool {
 /// Code's `[Image #1]` among them, a link to the picture only where links are said to work.
 /// Node's `supports-hyperlinks` takes it before asking whether its output is a terminal, so
 /// such a program writes links into a pipe or a file too: the price until they know Koyo.
+/// `CLAUDE_CODE_OAUTH_TOKEN` is the pool's account in use's token where the machine's own login
+/// is another account ([`Host::claude_token`]), so a Claude Code started in the terminal runs as
+/// the account the pool uses.
 fn environment(
     start: &Start<'_>,
     argv: &[String],
@@ -267,6 +270,9 @@ fn environment(
             "KOYO_WORKTREE".into(),
             worktree.path.to_string_lossy().into_owned(),
         ));
+    }
+    if let Some(token) = host.claude_token() {
+        env.push(("CLAUDE_CODE_OAUTH_TOKEN".into(), token));
     }
     for (key, value) in start.env {
         env.push((key.clone(), value.clone()));

@@ -47,7 +47,7 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
         member(3, "Phone", false, false),
         member(4, "Laptop", true, false),
     ]);
-    hosts.name_this(Some(pool.status.name.clone()));
+    hosts.name_this(Some((pool.status.device, pool.status.name.clone())));
     hosts.set_members(members_of(&pool, &dir));
     assert_eq!(
         ids(&hosts),

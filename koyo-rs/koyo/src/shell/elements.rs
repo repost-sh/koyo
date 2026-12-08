@@ -14,7 +14,6 @@ use gpui_kit::{
 use super::Shell;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::{sized_close_button, tab_button, unsaved_dot};
-use crate::place::HostId;
 use crate::projects::AddProject;
 use crate::theme::{self, Palette};
 
@@ -213,7 +212,7 @@ pub fn add_project_row(id: &'static str, p: Palette) -> Stateful<Div> {
     row(id, false, p)
         .text_color(p.muted)
         .on_click(|_, window, cx| {
-            window.dispatch_action(Box::new(AddProject(HostId::This)), cx);
+            window.dispatch_action(Box::new(AddProject), cx);
         })
         .child(icon(IconName::FolderPlus, 14.))
         .child("Add project")

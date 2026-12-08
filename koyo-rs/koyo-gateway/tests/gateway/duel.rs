@@ -7,7 +7,7 @@
 
 use std::net::{Shutdown, TcpListener, TcpStream};
 
-use koyo_gateway_control::{ControlMessage, DeviceId, Intent, Signer as _, framing};
+use koyo_gateway_control::{ControlMessage, DeviceId, Signer as _, framing};
 
 use super::by_hand::{Device, Held};
 use super::{Beating, Feed, Host, joined_by_code, member_in, never_dropped};
@@ -39,7 +39,7 @@ fn when_the_hosts_call_stays_the_peer_never_shows_dropped() {
     let mut feed = Feed::of(&alpha);
 
     let code = alpha.code();
-    let (losing, joined) = peer.call(alpha.address(), Intent::Control, Some(code.secret));
+    let (losing, joined) = peer.call(alpha.address(), peer.control(), Some(code.secret));
     assert!(joined.is_ok_and(|dialed| joined_by_code(&dialed)));
     let winning = Held::take(&listener);
     assert_eq!(
@@ -72,7 +72,7 @@ fn when_the_peers_call_stays_the_peer_never_shows_dropped() {
     let mut feed = Feed::of(&alpha);
 
     let code = alpha.code();
-    let (joining, joined) = peer.call(alpha.address(), Intent::Control, Some(code.secret));
+    let (joining, joined) = peer.call(alpha.address(), peer.control(), Some(code.secret));
     assert!(joined.is_ok_and(|dialed| joined_by_code(&dialed)));
     let losing = Held::take(&listener);
     assert_eq!(
@@ -95,7 +95,7 @@ fn when_the_peers_call_stays_the_peer_never_shows_dropped() {
         member_in(snapshot, peer.device()).is_some_and(|member| member.connected)
     });
 
-    let (winning, called) = peer.call(alpha.address(), Intent::Control, None);
+    let (winning, called) = peer.call(alpha.address(), peer.control(), None);
     assert!(called.is_ok_and(|dialed| !joined_by_code(&dialed)));
     let _ = losing.stream.shutdown(Shutdown::Both);
     beating.stop();

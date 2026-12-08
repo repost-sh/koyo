@@ -1,0 +1,61 @@
+//! The composer while its chat's worktree moves to another host (`docs/hosts.md` 4.3, 6.3): from
+//! the moment the move holds the chat until it ends no turn starts, and the composer is closed,
+//! saying where the worktree goes. A new chat's is closed too while the move is under way, as
+//! its host would refuse to make it.
+
+use gpui_kit::{
+    Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div,
+    px,
+};
+
+use super::{ChatComposer, RADIUS};
+use crate::theme::{self, Palette};
+
+/// How the move of the chat's worktree stands, as far as the composer goes.
+#[derive(Default)]
+pub(super) struct Moving {
+    /// Whether the move holds the chat (`thread.held`).
+    held: bool,
+    /// The host the worktree is under way to, as the window names it, while it is.
+    to: Option<SharedString>,
+}
+
+impl ChatComposer {
+    /// The chat's worktree is under way to the host the window calls `to`, or isn't.
+    pub(in crate::chat) fn set_moving(&mut self, to: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.moving.to != to {
+            self.moving.to = to;
+            cx.notify();
+        }
+    }
+
+    /// Follows whether a move holds the chat, as its host said.
+    pub(super) fn follow_hold(&mut self, held: bool, cx: &mut Context<Self>) {
+        if self.moving.held != held {
+            self.moving.held = held;
+            cx.notify();
+        }
+    }
+
+    /// What the composer says while it's closed: "Moving to buildbox…".
+    pub(super) fn closed(&self) -> Option<SharedString> {
+        let closed = self.moving.held || (self.thread.is_none() && self.moving.to.is_some());
+        closed.then(|| match &self.moving.to {
+            Some(to) => format!("Moving to {to}…").into(),
+            None => "Moving…".into(),
+        })
+    }
+}
+
+/// The composer closed, saying `says`.
+pub(super) fn closed_card(says: SharedString, p: Palette) -> Div {
+    let card = div()
+        .relative()
+        .w_full()
+        .px_4()
+        .py_3()
+        .text_sm()
+        .text_color(p.muted)
+        .debug_selector(|| "chat-composer-closed".to_owned());
+    div().w_full().px_6().child(theme::frosted::card(card, px(RADIUS), p).child(says))
+}

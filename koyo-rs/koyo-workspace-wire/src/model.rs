@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use koyo_term_wire::Status;
 use serde::{Deserialize, Serialize};
 
+use crate::moves::Moving;
+
 /// One of the host's projects: a repository, by its main checkout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
@@ -50,6 +52,11 @@ pub struct Worktree {
     pub head: Head,
     /// The checkout the repository was cloned or initialized into, which git can't remove.
     pub main: bool,
+    /// How many times it moved between hosts: of two hosts that list it while a move settles,
+    /// the one that says more has it (`docs/hosts.md` 3.2).
+    pub moves: u32,
+    /// Its move from this host, while there's one to say.
+    pub moving: Option<Moving>,
 }
 
 /// What a checkout has checked out.
@@ -160,6 +167,22 @@ pub struct Created {
     pub worktree: Worktree,
 }
 
+/// `worktrees.createFrom`'s answer: the worktree, and the project of the host's it's in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedIn {
+    pub project: Project,
+    pub worktree: Worktree,
+}
+
+/// `projects.send`'s answer: what the project is called on the host that sends its commits, and
+/// its remote's URL there, which a repository made for it on the fetching host is given as
+/// `origin` (`docs/hosts.md` 3.3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sending {
+    pub name: String,
+    pub origin: Option<String>,
+}
+
 /// What removing a worktree would lose for good, as git said when it was asked.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -229,4 +252,10 @@ pub struct Facts {
     /// one of a build before it was said, doesn't.
     #[serde(default)]
     pub waits_for_login: bool,
+    /// The version of git the host has, as `git --version` gives it after `git version `:
+    /// `2.47.3`, or `2.54.0 (Apple Git-157)` for Apple's; none where git isn't installed or
+    /// doesn't run, as a Mac's doesn't without Apple's developer tools. A host without git takes
+    /// no work: no worktree is made there and none arrives (`docs/hosts.md` H13, 4.6). Read as
+    /// it's asked, so a git that Add Host, run again, installed is in the next answer.
+    pub git: Option<String>,
 }

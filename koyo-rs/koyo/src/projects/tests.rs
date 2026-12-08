@@ -111,7 +111,7 @@ fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
     let app = repo("projects-added-app", &[("README.md", "hi\n")]);
     let (host, client) = host_of(&[]);
     let shell = shell_over(client, cx);
-    let adding = shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, app.clone(), true, cx));
+    let adding = shell.update(cx, |shell, cx| shell.add_project_at(app.clone(), true, cx));
     let here = key(&app);
     assert_eq!(finished(adding, "the project added", cx), Ok(here.clone()));
     assert_eq!(listed(&shell, cx), [(app.clone(), 1)]);
@@ -136,7 +136,7 @@ fn a_project_is_added_and_taken_out_through_its_host(cx: &mut TestAppContext) {
 fn with_no_service_to_reach_nothing_is_added_or_taken_out(cx: &mut TestAppContext) {
     let app = repo("projects-unreached-app", &[("README.md", "hi\n")]);
     let (_, shell) = shell_with(&[&app], cx);
-    let adding = shell.update(cx, |shell, cx| shell.add_project_at(HostId::This, app.clone(), true, cx));
+    let adding = shell.update(cx, |shell, cx| shell.add_project_at(app.clone(), true, cx));
     assert!(finished(adding, "refused", cx).is_err());
     let here = key(&app);
     let removing = shell.update(cx, |shell, cx| shell.remove_project(&here, cx));

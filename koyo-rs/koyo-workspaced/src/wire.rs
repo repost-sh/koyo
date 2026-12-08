@@ -3,23 +3,54 @@
 use std::path::Path;
 
 use koyo_workspace_control::{
-    Code, Failure, Head, Key, Loss, Prefix, Project, Projects, Ref, Start, Worktree, WorktreeId,
+    Code, Failure, Head, Key, Loss, Moving, OfferedFile, Prefix, Project, Projects, Ref, Sent,
+    Start, Worktree,
 };
 
-/// The checkout `worktree`, which the host gave the id `id`.
-pub fn worktree(worktree: koyo_git::Worktree, id: WorktreeId) -> Worktree {
+use crate::record::Record;
+
+/// The checkout `worktree`, as Koyo's record of it says, and its move from here, if any.
+pub fn worktree(worktree: koyo_git::Worktree, record: Record, moving: Option<Moving>) -> Worktree {
     Worktree {
-        id,
+        id: record.id,
         path: worktree.path,
         head: head(worktree.head),
         main: worktree.is_main,
+        moves: record.moves,
+        moving,
     }
 }
 
-fn head(head: koyo_git::Head) -> Head {
+pub fn head(head: koyo_git::Head) -> Head {
     match head {
         koyo_git::Head::Branch(branch) => Head::Branch(branch),
         koyo_git::Head::Detached(commit) => Head::Detached(commit),
+    }
+}
+
+/// A worktree's work as it left, as the wire says it.
+pub fn sent(snapshot: koyo_git::Snapshot) -> Sent {
+    Sent {
+        tip: snapshot.tip,
+        staged: snapshot.staged,
+        work: snapshot.work,
+    }
+}
+
+/// A worktree's work as it left, as git keeps it.
+pub fn snapshot(sent: &Sent) -> koyo_git::Snapshot {
+    koyo_git::Snapshot {
+        tip: sent.tip.clone(),
+        staged: sent.staged.clone(),
+        work: sent.work.clone(),
+    }
+}
+
+/// An ignored file a first arrival offers.
+pub fn offered(file: koyo_git::OfferedFile) -> OfferedFile {
+    OfferedFile {
+        path: file.path,
+        size: file.size,
     }
 }
 

@@ -20,6 +20,10 @@ path = "src/bin/koyo-term.rs"
 [dependencies]
 # Claiming its folder and socket, and its log.
 koyo-daemon = { path = "../koyo-daemon" }
+# The pool's Claude account in use, which the gateway keeps in its folder, and the machine's own
+# Claude login: what a terminal started now gets (`docs/hosts.md` 5.2).
+koyo-accounts = { path = "../koyo-accounts" }
+koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-term-control = { path = "../koyo-term-control" }
 koyo-term-engine = { path = "../koyo-term-engine" }
 bytes = "1"

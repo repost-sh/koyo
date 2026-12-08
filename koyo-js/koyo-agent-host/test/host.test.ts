@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { CliChats } from "../src/cli/chats";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
+import { Moves } from "../src/move/moves";
 import { newId, RunId } from "../src/protocol/ids";
 import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
@@ -70,6 +71,7 @@ function host(extraProviders: readonly FakeProvider[] = []): Running {
     providers,
     attachments,
     uploads: Uploads.open(folder(dir).uploads, attachments),
+    moves: new Moves({ store, threads, cli, providers, attachments }),
     shutdown: ignore,
   }));
   const started = { server, store, threads, provider, dir, socket, attachments, clients: [] };
@@ -122,7 +124,7 @@ describe("the host", () => {
   test("hands the person's preferences to its providers, on what the machine runs, and answers "
     + "the catalog with them", async () => {
     const chats = host();
-    const machine = { claudePath: "/Users/ana/bin/claude" };
+    const machine = { cli: { fake: { arguments: ["--verbose"] } } };
     writeFileSync(folder(chats.dir).machine, JSON.stringify(machine));
     const app = await client(chats);
     app.request(1, "machine.reload", {});
@@ -134,16 +136,14 @@ describe("the host", () => {
     app.request(3, "preferences.set", { defaultMode: "auto", koyoTools: true, progress: true });
     expect(await app.next()).toMatchObject({ line: { id: 3, result: {} } });
     expect(chats.provider.config).toStrictEqual({
-      claudePath: "/Users/ana/bin/claude",
-      antigravityPath: null,
       antigravityProfile: null,
-      geminiPath: null,
-      opencodePath: null,
       defaultMode: "auto",
       koyoTools: KOYO,
       progress: true,
       instructions: true,
-      cli: {},
+      cli: {
+        fake: { model: null, effort: null, mode: null, arguments: ["--verbose"], environment: {} },
+      },
     });
     app.request(4, "catalog", catalog);
     expect(await app.next()).toMatchObject({ line: { result: { defaultMode: "auto" } } });
@@ -386,5 +386,28 @@ describe("attachments", () => {
     expect(readdirSync(uploads)).toStrictEqual([UPLOAD]);
     app.close();
     expect(await eventually(() => readdirSync(uploads).length === 0, 1_000)).toBe(true);
+  });
+});
+
+describe("a move's hold", () => {
+  test("of a worktree's chats is the move's: it outlasts its client, and ends with the move's "
+    + "release", async () => {
+    const chats = host();
+    const thread = chats.threads.create(CREATE);
+    const service = await client(chats);
+    const hold = { cwd: CREATE.cwd, move: "01a2525e-7a10-7c3e-9d1f-6b2a3c4d5e6f" };
+    service.request(1, "move.hold", hold);
+    expect(await service.next()).toMatchObject({ line: { id: 1, result: { held: true } } });
+
+    service.close();
+    const again = await client(chats);
+    again.request(1, "move.hold", hold);
+
+    expect(await again.next()).toMatchObject({ line: { id: 1, result: { held: true } } });
+    expect(() => chats.threads.actor(thread.id).send(prompt("Go on."), "auto")).toThrow("moving");
+    again.request(2, "move.release", { move: hold.move });
+    expect(await again.next()).toMatchObject({ line: { id: 2, result: {} } });
+    expect(chats.threads.actor(thread.id).send(prompt("Go on."), "auto").delivered)
+      .toBe("started");
   });
 });

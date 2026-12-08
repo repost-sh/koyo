@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization as _;
 
-use crate::Env;
 use crate::oauth::sha256_hex;
+use crate::{Env, Vars};
 
 /// Claude Code's active OAuth credential in the Keychain.
 pub const CLAUDE_CODE_KEYCHAIN_SERVICE: &str = "Claude Code-credentials";
@@ -28,9 +28,14 @@ pub const BACKUP_KEYCHAIN_SERVICE: &str = "Koyo Claude accounts";
 
 /// The config home: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
 pub fn claude_config_home(env: &Env) -> PathBuf {
-    match env.vars.config_dir() {
+    config_home_in(&env.home, &env.vars)
+}
+
+/// The config home of `home` under `vars`: `CLAUDE_CONFIG_DIR`, else `<home>/.claude`.
+fn config_home_in(home: &Path, vars: &Vars) -> PathBuf {
+    match vars.config_dir() {
         Some(dir) => PathBuf::from(dir),
-        None => default_claude_config_home(env),
+        None => home.join(".claude"),
     }
 }
 
@@ -50,12 +55,17 @@ fn pick_global_config(legacy: &Path, global: PathBuf) -> PathBuf {
 /// The global config: the legacy `<config home>/.config.json` when Claude Code would use it,
 /// else `(CLAUDE_CONFIG_DIR || $HOME)/.claude.json`.
 pub fn global_config_path(env: &Env) -> PathBuf {
-    let base = env
-        .vars
+    global_config_in(&env.home, &env.vars)
+}
+
+/// The global config of `home` under `vars`, as [`global_config_path`] finds it: for what reads
+/// a machine's login with no `Env`, the daemons that start Claude Code (`pool::daemons`).
+pub fn global_config_in(home: &Path, vars: &Vars) -> PathBuf {
+    let base = vars
         .config_dir()
-        .map_or_else(|| env.home.clone(), PathBuf::from);
+        .map_or_else(|| home.to_owned(), PathBuf::from);
     pick_global_config(
-        &claude_config_home(env).join(".config.json"),
+        &config_home_in(home, vars).join(".config.json"),
         base.join(".claude.json"),
     )
 }

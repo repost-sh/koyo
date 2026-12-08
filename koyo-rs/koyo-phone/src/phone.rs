@@ -125,7 +125,9 @@ impl Phone {
         let (stream, dialed) = calls::call(
             &self.shared,
             code.address,
-            Intent::Control,
+            Intent::Control {
+                keeps_records: false,
+            },
             None,
             Some(code.secret),
         )?;

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use koyo_term_control::{
     Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector,
 };
+use koyo_gateway_control::GatewayDir;
 use koyo_workspace_control::{Client, OwnWorkspace, WorkspaceDir};
 
 use super::drive::{act, wait_until};
@@ -23,12 +24,19 @@ use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 
 /// Has this machine's workspace service be one served in this process over a store in the
-/// check's folder, listing `repo` and asking the terminal daemon at `terminals`.
+/// check's folder, listing `repo` and asking the terminal daemon at `terminals`, and reaching no
+/// chats.
 fn serve_here(drawn: &mut Drawn, repo: &Path, terminals: &Path) -> Result<()> {
     let dir = WorkspaceDir::at(checkout()?.join(super::OUT).join("workspace"));
     let _ = std::fs::remove_dir_all(dir.root());
     let release = env!("CARGO_PKG_VERSION");
-    let connect = koyo_workspaced::in_process(&dir, terminals.to_owned(), release)
+    let gateway = GatewayDir::at(dir.root().join("gateway"));
+    let never_run = koyo_workspaced::Own {
+        program: "/nonexistent/koyo-workspaced".into(),
+        words: Vec::new(),
+    };
+    let elsewhere = (terminals.to_owned(), dir.root().join("a.sock"), gateway);
+    let connect = koyo_workspaced::in_process(&dir, elsewhere, never_run, release)
         .map_err(|error| format!("the check's workspace service didn't start: {error}"))?;
     let client = Client::over(connect, release);
     client.add_project(repo).map_err(|error| error.to_string())?;

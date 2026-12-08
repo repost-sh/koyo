@@ -8,20 +8,24 @@
 //! SSH are taken over at launch, once the terminals they'd end may end ([`Event::TakeOver`]).
 //! Another device asked to update says each step it takes ([`Updating`]), until the feed shows it
 //! back on this Koyo's wire number. Read as on before the feed listed its devices, it says so
-//! ([`Event::On`]), and the feed's reader reaches the gateway then, not at its next attempt. Who says these to the person is the crate root's affair: this
-//! module draws nothing and asks nothing.
+//! ([`Event::On`]), and the feed's reader reaches the gateway then, not at its next attempt. It
+//! follows the pool's records of the harnesses too, which Add Host shows the host it adds by
+//! (`harnesses`). Who says these to the person is the crate root's affair: this module draws
+//! nothing and asks nothing.
 
 pub mod enrolment;
+pub mod harnesses;
 #[cfg(any(test, feature = "visual-check"))]
 pub mod stand_in;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
+use koyo_daemon::harnesses::record::Had;
 use koyo_daemon::service::System;
 use koyo_gateway_control::update::{Outcome, Step};
 use koyo_gateway_control::{Code, DeviceId, JoinCode, Joined, Member, Snapshot, Status};
@@ -91,6 +95,9 @@ pub struct RemoteAccess {
     updating: HashMap<DeviceId, Updating>,
     /// What adding a host over SSH can add, as this Koyo's release says (`enrolment`).
     adds: Adds,
+    /// The pool's records of the harnesses, by name, as the gateway gave them: each device's of
+    /// each harness it has (`koyo_daemon::harnesses::record`).
+    harnesses: BTreeMap<String, Had>,
 }
 
 impl EventEmitter<Event> for RemoteAccess {}
@@ -108,6 +115,7 @@ pub fn init(cx: &mut App) {
         said: None,
         updating: HashMap::new(),
         adds: Adds::Reading,
+        harnesses: BTreeMap::new(),
     });
     cx.set_global(TheRemoteAccess(access));
 }

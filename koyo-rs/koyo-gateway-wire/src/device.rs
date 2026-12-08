@@ -96,7 +96,8 @@ impl<'de> Deserialize<'de> for Signature {
     }
 }
 
-fn serialize_fixed<S: Serializer, const N: usize>(
+/// `bytes` as hexadecimal where people read it, a byte string on the wire.
+pub(crate) fn serialize_fixed<S: Serializer, const N: usize>(
     bytes: &[u8; N],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
@@ -107,7 +108,8 @@ fn serialize_fixed<S: Serializer, const N: usize>(
     }
 }
 
-fn deserialize_fixed<'de, D: Deserializer<'de>, const N: usize>(
+/// `N` bytes [`serialize_fixed`] wrote, `expecting` them.
+pub(crate) fn deserialize_fixed<'de, D: Deserializer<'de>, const N: usize>(
     deserializer: D,
     expecting: &'static str,
 ) -> Result<[u8; N], D::Error> {

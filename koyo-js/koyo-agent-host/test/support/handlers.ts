@@ -43,6 +43,11 @@ export function handlers(given: Partial<Handlers<Client>>): Handlers<Client> {
     "cli.ask": notHere,
     "cli.setup": notHere,
     "cli.forget": notHere,
+    "move.hold": notHere,
+    "move.release": notHere,
+    "move.handOver": notHere,
+    "move.takeIn": notHere,
+    "move.forget": notHere,
     ...given,
   };
 }

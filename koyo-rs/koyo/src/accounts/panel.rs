@@ -6,8 +6,11 @@
 //! organisation when it's a team's; then a line per window (the week, each model's): its name, a
 //! bar coloured by how near auto-switch's line it is with a tick where even use would have it
 //! (the crate's pace), the percent, and how long until it resets; last, quiet, when the week
-//! resets and how old the reading is, or what keeps it from being read. A click on another
-//! account Koyo keeps the login of switches to it. Last in its group, the Mac's login when Koyo
+//! resets and how old the reading is, or what keeps it from being read. With a pool
+//! (`pool.rs`), the dot marks the account in use, and an account the pool knows says under its
+//! email whether it has a token for hosts and until when; the pool's accounts this Mac doesn't
+//! keep follow the ones it does. A click on another account Koyo keeps the login of switches to
+//! it; on one the pool alone knows, makes it the account in use. Last in its group, the Mac's login when Koyo
 //! doesn't keep it, with a button to Settings → Accounts, where it's added and the rest is set.
 //! Then what's being done or went wrong; and auto-switch's state with what it last did.
 //!
@@ -129,20 +132,19 @@ impl AccountsPanel {
         parts
     }
 
-    /// `row`'s block, which a click switches to when switchable and inactive.
+    /// `row`'s block, which a click makes the account in use when switchable and not in use.
     fn row(&self, row: &Row, now: f64, window: &Window, p: Palette) -> Part {
         let view = &self.view;
         let busy = row.provider == Provider::Anthropic && view.doing.is_some();
-        let switchable = !busy && row.switchable && !row.active;
+        let switchable = !busy && row.switchable && !row.in_use();
         let (block, height) = account(row, now, view.line(), window, p);
-        let provider = row.provider;
         let block = block.when(switchable, |block| {
-            let (accounts, slot) = (self.accounts.clone(), row.slot());
+            let (accounts, row) = (self.accounts.clone(), row.clone());
             block
                 .cursor_pointer()
                 .hover(move |block| block.bg(p.hover))
                 .on_click(move |_, _, cx| {
-                    accounts.update(cx, |accounts, cx| accounts.switch(provider, &slot, cx));
+                    accounts.update(cx, |accounts, cx| accounts.pick(&row, cx));
                 })
         });
         (block.into_any_element(), height)
@@ -233,7 +235,7 @@ fn heading(provider: Provider, p: Palette) -> Part {
     (heading.into_any_element(), OVER_MARK + MARK + UNDER_MARK)
 }
 
-/// An email's line: the dot, lit for the Mac's login, the email, and what's at its end.
+/// An email's line: the dot, lit for the account in use, the email, and what's at its end.
 fn header(email: SharedString, lit: bool, end: Option<AnyElement>, p: Palette) -> Div {
     let dot = div()
         .flex_shrink_0()
@@ -326,6 +328,10 @@ fn account(row: &Row, now: f64, line: f64, window: &Window, p: Palette) -> (Stat
         let (shown, _) = small(organisation, window, p);
         shown.h(px(LINE)).pl(px(INDENT)).truncate()
     });
+    let for_hosts = words::for_hosts(row).map(|said| {
+        let (shown, _) = small(said, window, p);
+        shown.h(px(LINE)).pl(px(INDENT)).truncate()
+    });
     let windows = (!row.bars.is_empty()).then(|| {
         div().pt(px(WINDOWS_GAP)).children(
             row.bars
@@ -346,11 +352,13 @@ fn account(row: &Row, now: f64, line: f64, window: &Window, p: Palette) -> (Stat
         .px(px(INSET_X))
         .py(px(INSET_Y))
         .rounded(px(8.))
-        .child(header(row.email.clone(), row.active, badge, p))
+        .child(header(row.email.clone(), row.in_use(), badge, p))
         .children(organisation)
+        .children(for_hosts)
         .children(windows)
         .child((status.pt(px(STATUS_GAP)).pl(px(INDENT))).text_color(tone));
     let organisation = if row.organisation.is_some() { LINE } else { 0. };
+    let organisation = organisation + if row.pool.is_some() { LINE } else { 0. };
     let windows = if row.bars.is_empty() {
         0.
     } else {

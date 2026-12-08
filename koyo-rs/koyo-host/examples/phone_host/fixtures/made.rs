@@ -34,10 +34,6 @@ pub fn requests() -> Vec<Request> {
             device: DeviceId::from_bytes([8; 32]),
         },
         Request::Projects { host },
-        Request::Follow {
-            host,
-            project: project.clone(),
-        },
         Request::Threads { host },
         Request::CreateThread {
             host,

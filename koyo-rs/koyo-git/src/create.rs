@@ -55,6 +55,19 @@ impl Repo {
     /// Creates the worktree and returns it. A new branch and the folder get the first of
     /// `name`, `name-2`, `name-3`… that no branch, remote branch or folder already has.
     pub fn create_worktree(&self, new: &NewWorktree) -> Result<Worktree> {
+        self.make_worktree(new, None)
+    }
+
+    /// Creates the worktree as [`Repo::create_worktree`] does, its start read on another host
+    /// and fetched here at `tip` ([`Repo::fetch_base_through`]): a new branch starts at `tip`,
+    /// and so does an existing branch this repository hasn't, tracking the remote branch it
+    /// names; one this repository has is checked out as it is.
+    pub fn create_worktree_at(&self, new: &NewWorktree, tip: &str) -> Result<Worktree> {
+        self.make_worktree(new, Some(tip))
+    }
+
+    /// Creates the worktree, from `tip` when its start was fetched from another host.
+    fn make_worktree(&self, new: &NewWorktree, tip: Option<&str>) -> Result<Worktree> {
         let slug = new.slug();
         if slug.is_empty() {
             return Err(GitError::refused("Give the worktree a name."));
@@ -70,7 +83,9 @@ impl Repo {
 
         let (path, branch) = match &new.start {
             Start::NewBranch { base, prefix } => {
-                self.fetch_branch(base)?;
+                if tip.is_none() {
+                    self.fetch_branch(base)?;
+                }
                 let branches: HashSet<String> = self
                     .branches()?
                     .iter()
@@ -91,7 +106,7 @@ impl Repo {
                 Git::new(&self.path)
                     .args(["worktree", "add", "--no-track", "-b", &branch, "--"])
                     .arg(&path)
-                    .arg(base.full())
+                    .arg(tip.map_or_else(|| base.full(), str::to_owned))
                     .run()?;
                 Git::new(&self.path)
                     .args(["config", &base_key(&branch), &base.to_string()])
@@ -107,6 +122,15 @@ impl Repo {
                 let add = Git::new(&self.path).args(["worktree", "add"]);
                 if has_local {
                     add.arg("--").arg(&path).arg(&branch).run()?;
+                } else if let Some(tip) = tip {
+                    add.args(["-b", &branch, "--"]).arg(&path).arg(tip).run()?;
+                    if let Ref::Remote {
+                        remote,
+                        branch: name,
+                    } = start
+                    {
+                        self.track(&branch, remote, name)?;
+                    }
                 } else {
                     self.fetch_branch(start)?;
                     add.args(["--track", "-b", &branch, "--"])
@@ -122,6 +146,17 @@ impl Repo {
             head: Head::Branch(branch),
             is_main: false,
         })
+    }
+
+    /// Has the local branch `branch` track `remote`'s branch `name`, as `--track` does.
+    fn track(&self, branch: &str, remote: &str, name: &str) -> Result<()> {
+        Git::new(&self.path)
+            .args(["config", &format!("branch.{branch}.remote"), remote])
+            .run()?;
+        Git::new(&self.path)
+            .args(["config", &format!("branch.{branch}.merge")])
+            .arg(format!("refs/heads/{name}"))
+            .run()
     }
 
     /// Brings a remote branch up to date before it is checked out or branched from. Offline,
@@ -213,7 +248,7 @@ fn prefixed(prefix: Option<&str>, name: &str) -> String {
 }
 
 /// The first of `slug`, `slug-2`… that isn't `taken`.
-fn free_folder(slug: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+pub fn free_folder(slug: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
     (1..=MAX_SUFFIX)
         .map(|n| match n {
             1 => slug.to_owned(),

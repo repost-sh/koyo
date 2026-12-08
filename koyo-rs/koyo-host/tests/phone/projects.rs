@@ -83,7 +83,7 @@ fn a_phone_that_listed_a_hosts_lists_is_told_of_what_another_device_makes_there(
     second.join(&alpha);
     let host = alpha.device().unwrap();
     let listed = second.phone().request(Request::Projects { host }).unwrap();
-    assert_eq!(listed, Answer::Projects(Vec::new()));
+    assert_eq!(listed, Answer::Done);
     let listed = second.phone().request(Request::Threads { host }).unwrap();
     assert_eq!(listed, Answer::Threads(Vec::new()));
     let listed = second.phone().request(Request::Terminals {
@@ -99,8 +99,11 @@ fn a_phone_that_listed_a_hosts_lists_is_told_of_what_another_device_makes_there(
     second.until(
         "the project the host's Mac added in the second phone's list",
         |update| match update {
-            Update::Projects { host: on, projects }
-                if *on == host && projects.iter().any(|listed| listed.path == project) =>
+            Update::Projects(projects)
+                if projects
+                    .iter()
+                    .flat_map(|listed| &listed.worktrees)
+                    .any(|worktree| worktree.host == host && worktree.checkout.path == project) =>
             {
                 Some(())
             }

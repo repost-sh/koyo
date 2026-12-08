@@ -23,13 +23,8 @@ import {
   type SessionSink,
   type SessionSpec,
 } from "../provider";
-import {
-  type Env,
-  isExecutable,
-  loginEnvironment,
-  output,
-  Versions,
-} from "../shared/environment";
+import { type Env, loginEnvironment, output } from "../shared/environment";
+import type { Harness } from "../shared/harnesses";
 import { catalogFromAcp } from "./mapping";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
 import type { AcpTransport } from "./rpc";
@@ -40,15 +35,14 @@ const EMPTY_CATALOG: Catalog = { models: [], commands: [], defaultMode: null, de
 const DEFAULT_STOP_MS = 10_000;
 /** How long a command of the CLI's own that sets Koyo up in it, or says whether it is, may take. */
 const SETUP_MS = 30_000;
-const sharedVersions = new Versions();
 
 type CatalogBody = Omit<Catalog, "commands">;
 
 /** External dependencies injectable into any `AcpProvider` for unit tests or host sharing. */
 export interface AcpProviderDeps {
   readonly environment?: () => Promise<Env>;
-  readonly find?: (setting: string | null, env: Env) => string | undefined;
-  readonly version?: (executable: string, env: Env) => Promise<string | null>;
+  /** Where its CLI is and its version, under the login environment `env` (`Harnesses`). */
+  readonly harness: (env: Env) => Promise<Harness | undefined>;
   /** Runs the CLI's own command with `args` and gives what it prints, as its setup does. */
   readonly run?: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly transport?: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
@@ -102,8 +96,6 @@ export interface AcpProviderSpec {
   readonly signInCommand: string;
   readonly missingLaunchMessage: string;
   readonly suspendedUrl: string | null;
-  readonly defaultFind: (setting: string | null, env: Env) => string | undefined;
-  readonly configPath: (config: Config) => string | null;
   readonly args: () => readonly string[];
   readonly authMethodId?: () => string | null;
   readonly onConfig?: (config: Config) => boolean;
@@ -124,6 +116,7 @@ export interface AcpProviderSpec {
 
 interface FoundBin {
   readonly executable: string;
+  readonly version: string | null;
   readonly env: Env;
 }
 
@@ -151,9 +144,7 @@ export class AcpProvider implements Provider, ChatView {
 
   readonly #spec: AcpProviderSpec;
   readonly #envFn: () => Promise<Env>;
-  readonly #findFn: (setting: string | null, env: Env) => string | undefined;
-  readonly #customFind: boolean;
-  readonly #versionFn: (executable: string, env: Env) => Promise<string | null>;
+  readonly #harnessFn: (env: Env) => Promise<Harness | undefined>;
   readonly #runFn: (executable: string, args: readonly string[], env: Env) => Promise<string>;
   readonly #transport: ((launch: AcpLaunch, cwd: string) => AcpTransport) | undefined;
   readonly #stopMs: number;
@@ -162,17 +153,15 @@ export class AcpProvider implements Provider, ChatView {
   readonly #commands = new Map<string, Command[]>();
   #env: Promise<Env> | undefined;
   #config: Config = DEFAULT_CONFIG;
-  #path: string | null = null;
-  #cachedExecutable: string | undefined;
+  /** Where its CLI was last found, whose probes, catalogs and commands are kept. */
+  #executable: string | undefined;
 
-  constructor(spec: AcpProviderSpec, deps: AcpProviderDeps = {}) {
+  constructor(spec: AcpProviderSpec, deps: AcpProviderDeps) {
     this.id = spec.id;
     this.capabilities = spec.capabilities;
     this.#spec = spec;
     this.#envFn = deps.environment ?? loginEnvironment;
-    this.#customFind = deps.find !== undefined;
-    this.#findFn = deps.find ?? spec.defaultFind;
-    this.#versionFn = deps.version ?? (async (exe, env) => await sharedVersions.of(exe, env));
+    this.#harnessFn = deps.harness;
     this.#runFn = deps.run
       ?? (async (exe, args, env) => await output(exe, args, { env, timeoutMs: SETUP_MS }));
     this.#transport = deps.transport;
@@ -183,32 +172,33 @@ export class AcpProvider implements Provider, ChatView {
   }
 
   setConfig(config: Config): void {
-    const nextPath = this.#spec.configPath(config);
-    const pathChanged = this.#path !== nextPath;
-    const extraChanged = this.#spec.onConfig?.(config) === true;
+    const changed = this.#spec.onConfig?.(config) === true;
     this.#config = config;
-    this.#path = nextPath;
-    if (pathChanged || extraChanged) {
-      this.#cachedExecutable = undefined;
-      this.#probes.clear();
-      this.#catalogs.clear();
-      this.#commands.clear();
+    if (changed) {
+      this.#forget();
     }
   }
 
+  /** Forgets what its CLI said: its probes, catalogs and commands. */
+  #forget(): void {
+    this.#probes.clear();
+    this.#catalogs.clear();
+    this.#commands.clear();
+  }
+
   async status(refresh: boolean): Promise<ProviderReport> {
-    const found = await this.#find(refresh);
+    const found = await this.#find();
     if (found === undefined) {
       return this.#report("missing", { message: `${this.#spec.name} isn't installed.` });
     }
     try {
       const outcome = await this.#probe(found, process.cwd(), refresh);
-      return await this.#reportOf(found, outcome);
+      return this.#reportOf(found, outcome);
     } catch (error) {
       log.warn(`${this.#spec.name} status couldn't be read`, error);
       return this.#report("error", {
         executable: found.executable,
-        version: await this.#versionFn(found.executable, found.env),
+        version: found.version,
         authMethod: this.#spec.authMethodId?.() ?? null,
         message: errorMessage(error),
       });
@@ -220,7 +210,7 @@ export class AcpProvider implements Provider, ChatView {
     if (cached !== undefined && (!withCommands || this.#commands.has(cwd))) {
       return { ...cached, commands: this.#commands.get(cwd) ?? [] };
     }
-    const found = await this.#find(false);
+    const found = await this.#find();
     if (found === undefined) {
       return EMPTY_CATALOG;
     }
@@ -283,7 +273,7 @@ export class AcpProvider implements Provider, ChatView {
   /** The provider's own CLI as a chat, as `cli` runs one. */
   #cliOf(cli: AcpCli): ProviderCli {
     const found = async (): Promise<CliBin | string> => {
-      const bin = cli.refusal(this.#config) ?? await this.#find(false)
+      const bin = cli.refusal(this.#config) ?? await this.#find()
         ?? this.#spec.missingLaunchMessage;
       return typeof bin === "string"
         ? bin
@@ -341,17 +331,15 @@ export class AcpProvider implements Provider, ChatView {
     return await this.#env;
   }
 
-  async #find(refresh: boolean): Promise<FoundBin | undefined> {
+  /** Where its CLI is now; what it said is forgotten when that's another than before. */
+  async #find(): Promise<FoundBin | undefined> {
     const env = await this.#environment();
-    if (!refresh && this.#cachedExecutable !== undefined) {
-      if (this.#customFind || isExecutable(this.#cachedExecutable)) {
-        return { executable: this.#cachedExecutable, env };
-      }
-      this.#cachedExecutable = undefined;
+    const harness = await this.#harnessFn(env);
+    if (harness?.executable !== this.#executable) {
+      this.#executable = harness?.executable;
+      this.#forget();
     }
-    const executable = this.#findFn(this.#path, env);
-    this.#cachedExecutable = executable;
-    return executable === undefined ? undefined : { executable, env };
+    return harness === undefined ? undefined : { ...harness, env };
   }
 
   #cacheKey(found: FoundBin): string {
@@ -381,7 +369,7 @@ export class AcpProvider implements Provider, ChatView {
   }
 
   async #launchForSession(spec: SessionSpec): Promise<AcpLaunch> {
-    const found = await this.#find(false);
+    const found = await this.#find();
     if (found === undefined) {
       throw new Error(this.#spec.missingLaunchMessage);
     }
@@ -405,9 +393,8 @@ export class AcpProvider implements Provider, ChatView {
     return factory === undefined ? base : { ...base, transport: () => factory(base, cwd) };
   }
 
-  async #reportOf(found: FoundBin, outcome: AcpProbeOutcome): Promise<ProviderReport> {
-    const version = outcome.init.agentInfo?.version
-      ?? await this.#versionFn(found.executable, found.env);
+  #reportOf(found: FoundBin, outcome: AcpProbeOutcome): ProviderReport {
+    const version = outcome.init.agentInfo?.version ?? found.version;
     const authMethod = this.#spec.authMethodId?.() ?? outcome.init.authMethods?.[0]?.id ?? null;
     if (outcome.kind === "signed_out") {
       return this.#report("signed_out", {

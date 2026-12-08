@@ -1,11 +1,9 @@
-use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+use koyo_daemon::harnesses::record::Installed;
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Artifact, Facts, Linux, Mac};
 use koyo_term_control::Program;
 
 use super::*;
-use crate::providers::KnownProvider;
-use crate::test_support::said;
 
 fn join() -> JoinCode {
     "KOYO:100.101.102.103:6278/48219937".parse().unwrap()
@@ -107,44 +105,156 @@ fn a_destination_is_a_word_and_names_its_host() {
     assert_eq!(host_of("koyo-studio"), "koyo-studio");
 }
 
-fn signed_out(provider: KnownProvider) -> ProviderStatus {
-    ProviderStatus {
-        state: ProviderState::SignedOut,
-        sign_in_command: Some("claude /login".to_owned()),
-        ..said(provider, None)
+const MAC: DeviceId = DeviceId::from_bytes([1; 32]);
+const BUILDBOX: DeviceId = DeviceId::from_bytes([3; 32]);
+
+/// What a device records of a harness it has at `version`, bringing it to `bringing`.
+fn had(version: Option<&str>, bringing: Option<Bringing>) -> Had {
+    Had {
+        installed: version.map(|version| Installed {
+            version: Some(version.to_owned()),
+        }),
+        bringing,
+    }
+}
+
+/// The pool's records of the harnesses, `(device, harness, had)` each.
+fn records(records: Vec<(DeviceId, Harness, Had)>) -> BTreeMap<String, Had> {
+    (records.into_iter())
+        .map(|(device, harness, had)| (record::name(&device, harness), had))
+        .collect()
+}
+
+fn agent(harness: Harness, version: &str, stands: Stands) -> Agent {
+    Agent {
+        harness,
+        version: version.to_owned(),
+        stands,
     }
 }
 
 #[test]
-fn an_enrolment_waits_for_the_first_host_to_join_then_asks_its_agents() {
+fn each_harness_the_pool_uses_stands_on_the_host_as_its_own_record_says() {
+    let failed = Bringing::Failed {
+        to: "1.4.0".to_owned(),
+        error: "it ended with exit status: 1".to_owned(),
+    };
+    let no_version = Bringing::NoVersion {
+        to: "1.2.0".to_owned(),
+    };
+    let pool = records(vec![
+        (MAC, Harness::Claude, had(Some("2.1.3"), None)),
+        (BUILDBOX, Harness::Claude, had(Some("2.1.0"), None)),
+        (MAC, Harness::Antigravity, had(Some("1.2.0"), None)),
+        (BUILDBOX, Harness::Antigravity, had(None, Some(no_version))),
+        (MAC, Harness::Opencode, had(Some("1.4.0"), None)),
+        (BUILDBOX, Harness::Opencode, had(Some("1.3.9"), Some(failed))),
+    ]);
+    assert_eq!(
+        agents(&pool, BUILDBOX),
+        [
+            agent(Harness::Claude, "2.1.3", Stands::Checking),
+            agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
+            agent(
+                Harness::Opencode,
+                "1.4.0",
+                Stands::Failed("it ended with exit status: 1".to_owned())
+            ),
+        ],
+        "Gemini, which no device has, isn't the pool's"
+    );
+
+    let installing = Bringing::Installing { to: "2.1.3".to_owned() };
+    let needs = Bringing::Needs {
+        to: "0.20.0".to_owned(),
+        program: "npm".to_owned(),
+    };
+    let pool = records(vec![
+        (MAC, Harness::Claude, had(Some("2.1.3"), None)),
+        (BUILDBOX, Harness::Claude, had(None, Some(installing))),
+        (MAC, Harness::Gemini, had(Some("0.20.0"), None)),
+        (BUILDBOX, Harness::Gemini, had(None, Some(needs))),
+        (BUILDBOX, Harness::Opencode, had(Some("1.4.1"), None)),
+    ]);
+    assert_eq!(
+        agents(&pool, BUILDBOX),
+        [
+            agent(Harness::Claude, "2.1.3", Stands::Installing),
+            agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
+            agent(Harness::Opencode, "1.4.1", Stands::Installed(Some("1.4.1".to_owned()))),
+        ]
+    );
+    assert_eq!(
+        agents(&pool, MAC)[1],
+        agent(Harness::Gemini, "0.20.0", Stands::Installed(Some("0.20.0".to_owned())))
+    );
+}
+
+#[test]
+fn an_enrolment_waits_for_the_host_then_shows_the_pools_harnesses_there_until_none_is_under_way() {
     let mut stage = Stage::started("felipe@buildbox", true);
     assert_eq!(stage.said(), ["Waiting for buildbox to join…"]);
     let phone = DeviceId::from_bytes([2; 32]);
     stage.joined(phone, "Felipe's iPhone", false);
     assert_eq!(stage.said(), ["Waiting for buildbox to join…"], "a phone isn't the host");
-    let host = DeviceId::from_bytes([3; 32]);
-    stage.joined(host, "buildbox", true);
+    stage.joined(BUILDBOX, "buildbox", true);
     assert_eq!(stage.said(), ["buildbox joined your devices."]);
+    assert_eq!(stage.host(), Some(BUILDBOX));
 
-    stage.heard(&[signed_out(KnownProvider::Claude)], false);
-    let claude = KnownProvider::Claude.display_name();
+    let checking = vec![
+        agent(Harness::Claude, "2.1.3", Stands::Checking),
+        agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
+    ];
+    stage.agents(checking.clone());
+    assert_eq!(stage.said(), ["buildbox joined your devices."], "the host hasn't answered");
+    stage.heard(true, checking);
+    let restart = "After a restart, buildbox stays offline until you log in to it over SSH.";
+    let needs = "Gemini CLI isn't installed on buildbox: its installer needs npm, which buildbox \
+                 doesn't have.";
     assert_eq!(
         stage.said(),
-        [format!("{claude} isn't signed in on buildbox.")]
+        ["Checking Claude Code on buildbox…", needs, restart]
     );
-    let Stage::Agents { sign_ins, .. } = &stage else {
-        panic!("{stage:?}");
-    };
-    assert_eq!(sign_ins[0].command, "claude /login");
 
-    stage.heard(&[said(KnownProvider::Claude, None)], true);
+    stage.agents(vec![
+        agent(Harness::Claude, "2.1.3", Stands::Installing),
+        agent(Harness::Gemini, "0.20.0", Stands::Needs("npm".to_owned())),
+    ]);
+    assert_eq!(
+        stage.said(),
+        ["Installing Claude Code 2.1.3 on buildbox…", needs, restart]
+    );
+
+    stage.agents(vec![
+        agent(Harness::Claude, "2.1.3", Stands::Failed("it ended with exit status: 1".to_owned())),
+        agent(Harness::Antigravity, "1.2.0", Stands::NoVersion),
+    ]);
     assert_eq!(
         stage.said(),
         [
             "buildbox is ready.",
-            "After a restart, buildbox stays offline until you log in to it over SSH."
+            "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo \
+             tries again.",
+            "Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the \
+             latest.",
+            restart,
         ]
     );
+    stage.agents(vec![agent(
+        Harness::Claude,
+        "2.1.3",
+        Stands::Installed(Some("2.1.3".to_owned())),
+    )]);
+    assert_eq!(stage.said(), ["buildbox is ready.", restart], "it stays ready");
+}
+
+#[test]
+fn a_host_where_every_harness_is_installed_is_ready_as_it_answers() {
+    let mut stage = Stage::started("felipe@buildbox", true);
+    stage.joined(BUILDBOX, "buildbox", true);
+    let installed = Stands::Installed(Some("2.1.3".to_owned()));
+    stage.heard(false, vec![agent(Harness::Claude, "2.1.3", installed)]);
+    assert_eq!(stage.said(), ["buildbox is ready."]);
 }
 
 #[test]
@@ -157,13 +267,11 @@ fn an_enrolment_whose_command_ended_says_nothing_of_waiting() {
 }
 
 #[test]
-fn an_enrolments_terminals_have_names_their_daemon_takes_whatever_the_host_or_agent_is_called() {
-    for running in [Running::AddHost, Running::SignIn] {
-        let request = terminal(running, Program::Shell, "/Users/ana".into());
-        let Naming::After(name) = &request.name else {
-            panic!("an enrolment's terminal is named after what it runs: {:?}", request.name);
-        };
-        assert!(koyo_term_control::terminal::is_terminal_name(name), "{name}");
-        assert!(matches!(request.place, Place::NoWorktree { .. }));
-    }
+fn an_enrolments_terminal_has_a_name_its_daemon_takes_whatever_the_host_is_called() {
+    let request = terminal(Program::Shell, "/Users/ana".into());
+    let Naming::After(name) = &request.name else {
+        panic!("an enrolment's terminal is named after what it runs: {:?}", request.name);
+    };
+    assert!(koyo_term_control::terminal::is_terminal_name(name), "{name}");
+    assert!(matches!(request.place, Place::NoWorktree { .. }));
 }

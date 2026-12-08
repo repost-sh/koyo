@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import type { CliStatus, Launch } from "../../protocol/cli";
 import { type CliChat, cliEnv, type ProviderCli, refused } from "../cli";
 import {
@@ -9,13 +7,8 @@ import {
   type ProviderReport,
   providerReport,
 } from "../provider";
-import {
-  type Env,
-  findExecutable,
-  homeOf,
-  loginEnvironment,
-  Versions,
-} from "../shared/environment";
+import { type Env, loginEnvironment } from "../shared/environment";
+import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
 import {
   CONFIG_ENV,
@@ -41,39 +34,15 @@ const UNREADABLE_CONFIG = `The ${CONFIG_ENV} your settings give OpenCode isn't J
 export interface OpencodeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
-  /** Where `opencode` is, Koyo's setting first. */
-  readonly find: (setting: string | null, env: Env) => string | undefined;
-  readonly version: (executable: string, env: Env) => Promise<string | null>;
+  /** Where `opencode` is and its version, under the login environment `env` (`Harnesses`). */
+  readonly harness: (env: Env) => Promise<Harness | undefined>;
 }
 
-const versions = new Versions();
-
-/** Locates `opencode` via Koyo's setting, the login PATH, or where its installers put it. */
-export function findOpencode(setting: string | null, env: Env): string | undefined {
-  const home = homeOf(env);
-  return findExecutable({
-    label: OPENCODE_NAME,
-    binary: OPENCODE,
-    setting,
-    env,
-    extra: [
-      "/opt/homebrew/bin/opencode",
-      "/usr/local/bin/opencode",
-      join(home, ".opencode", "bin", "opencode"),
-      join(home, ".local", "bin", "opencode"),
-      join(home, ".npm-global", "bin", "opencode"),
-    ],
-  });
-}
-
-const DEFAULTS: OpencodeDeps = {
+const DEFAULTS: Omit<OpencodeDeps, "harness"> = {
   environment: async () => await loginEnvironment(),
-  find: findOpencode,
-  version: async (executable, env) => await versions.of(executable, env),
 };
 
-interface Found {
-  readonly executable: string;
+interface Found extends Harness {
   readonly env: Env;
 }
 
@@ -95,7 +64,7 @@ export class OpencodeProvider implements Provider {
   readonly #env: Promise<Env>;
   #config: Config = DEFAULT_CONFIG;
 
-  constructor(deps: Partial<OpencodeDeps> = {}) {
+  constructor(deps: Partial<OpencodeDeps> & Pick<OpencodeDeps, "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
   }
@@ -115,8 +84,8 @@ export class OpencodeProvider implements Provider {
     if (found === undefined) {
       return providerReport({ ...named, state: "missing", message: "Install OpenCode." });
     }
-    const version = await this.#deps.version(found.executable, found.env);
-    return providerReport({ ...named, state: "ready", executable: found.executable, version });
+    const { executable, version } = found;
+    return providerReport({ ...named, state: "ready", executable, version });
   }
 
   async #cliStatus(): Promise<CliStatus | null> {
@@ -162,7 +131,7 @@ export class OpencodeProvider implements Provider {
 
   async #found(): Promise<Found | undefined> {
     const env = await this.#env;
-    const executable = this.#deps.find(this.#config.opencodePath, env);
-    return executable === undefined ? undefined : { executable, env };
+    const harness = await this.#deps.harness(env);
+    return harness === undefined ? undefined : { ...harness, env };
   }
 }

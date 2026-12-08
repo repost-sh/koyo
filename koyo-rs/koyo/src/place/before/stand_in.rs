@@ -72,6 +72,8 @@ fn worktrees(project: &Path) -> Vec<Worktree> {
         path: PathBuf::from(path),
         head: Head::Branch(name.into()),
         main,
+        moves: 0,
+        moving: None,
     };
     if project == Path::new(APP) {
         vec![worktree("main", APP, true), worktree("feat", FEAT, false)]

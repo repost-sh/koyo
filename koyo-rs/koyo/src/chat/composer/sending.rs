@@ -65,7 +65,7 @@ impl ChatComposer {
     /// Whether there's something to send, `typed` being what's typed.
     pub(super) fn can_send(&self, typed: &str) -> bool {
         let words = !typed.trim().is_empty();
-        if self.going {
+        if self.going || self.closed().is_some() {
             false
         } else if self.typed_answers() {
             words

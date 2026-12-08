@@ -1,11 +1,35 @@
 import Foundation
 
-/// A project the host's workspace service knows: a repository's folder, and its name.
+/// A project of the pool, as the core lists every host's in one (`docs/hosts.md` 6.6): by its key,
+/// its name, and its worktrees, each once, on the host it's current on.
 public struct Project: Decodable, Hashable, Sendable, Identifiable {
-    public let path: String
+    public let key: Key
     public let name: String
+    public let worktrees: [Worktree]
 
-    public var id: String { path }
+    public var id: Key { key }
+
+    /// What a project is known by on every host that holds it: its repository's remote,
+    /// normalised, or the key a host minted for it.
+    public enum Key: Decodable, Hashable, Sendable {
+        case remote(String)
+        case minted(String)
+
+        private enum CodingKeys: String, CodingKey {
+            case kind, remote, id
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let kind = try container.decode(String.self, forKey: .kind)
+            switch kind {
+            case "remote": self = .remote(try container.decode(String.self, forKey: .remote))
+            case "minted": self = .minted(try container.decode(String.self, forKey: .id))
+            default:
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "no project key is called \(kind)")
+            }
+        }
+    }
 }
 
 /// What a checkout has checked out: a branch by its short name, or a commit by its hash.
@@ -31,24 +55,14 @@ public enum Head: Decodable, Hashable, Sendable {
     }
 }
 
-/// A checkout of a project: its main checkout or a linked worktree.
+/// A checkout of a project, its main checkout or a linked worktree, on the host it's current on:
+/// by its id, the same on every host.
 public struct Worktree: Decodable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let host: DeviceKey
     public let path: String
     public let head: Head
     public let main: Bool
-
-    public var id: String { path }
-}
-
-/// A project's worktrees, as `follow` answers them, the main checkout first.
-public struct Listing: Decodable, Hashable, Sendable {
-    public let worktrees: [Worktree]
-}
-
-/// A followed project's worktrees, as they are now.
-public struct Followed: Decodable, Hashable, Sendable {
-    public let project: String
-    public let worktrees: [Worktree]
 }
 
 /// A terminal on a host, as its daemon lists it.

@@ -6,19 +6,25 @@
 //! [`Request::Watch`] answered `Ok`, it carries a [`Snapshot`] each time the gateway's state
 //! changes, and takes no more requests. After a [`Request::Update`] answered `Ok`, it carries
 //! what the host asked says, frame by frame ([`update::Said`]), until it ends.
+//!
+//! The pool's records (`docs/hosts.md` 5.2) are for this user's processes to write, read and
+//! follow here: [`Request::Write`], [`Request::Records`], [`Request::Follow`] and
+//! [`Request::Contents`]. Records and contents go a page or a piece at a time, as frames hold
+//! 1 MiB at most.
 
 use std::fmt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use koyo_gateway_wire::records::{Bytes, Key, Kind, PAGE, Record};
+use koyo_gateway_wire::{Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256};
 use koyo_gateway_wire::update;
-use koyo_gateway_wire::{Behind, DeviceId, JoinCode, Refusal, Secret, Service};
 use serde::{Deserialize, Serialize};
 
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 9;
+pub const DAEMON_VERSION: u32 = 13;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +76,84 @@ pub enum Request {
         host: DeviceId,
         request: update::Request,
     },
+    /// Writes records, together: those of the [`Writes`] frames that follow, a page each up to
+    /// the last, each page followed by the contents its [`Put::Contents`] say, in order, in
+    /// [`Piece`](koyo_gateway_wire::contents::Piece) frames, which the gateway keeps by their
+    /// hash. Each record is signed by this device and stamped now, later than any record of its
+    /// key the gateway knows of, so it wins over what it holds: unless the record it holds of the
+    /// key says what its `put` says already, which it keeps, as saying it again says nothing new.
+    /// They're saved and passed on at once. Replies `()`, then the record of each key held now,
+    /// in the order written, in [`Page`] frames; then takes requests again.
+    Write,
+    /// Reads the records of `kind` held now. Replies `()`, then them in [`Page`] frames; then
+    /// takes requests again.
+    Records { kind: Kind },
+    /// Follows the records of `kind`. Replies `()`, then the records of `kind` held now in
+    /// [`Page`] frames; then each change to them, a [`Followed`] frame each, in the order the
+    /// gateway took them, until the connection ends. It takes no more requests.
+    Follow { kind: Kind },
+    /// Reads the contents named `sha256`. Replies their size, `u64`, then the contents in
+    /// [`Piece`](koyo_gateway_wire::contents::Piece) frames; [`Failure::NoContents`] when it
+    /// keeps none by that hash.
+    Contents { sha256: Sha256 },
+}
+
+/// Some of the records a [`Request::Write`] writes, at most [`PAGE`]; the last page says so.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Writes {
+    pub writes: Vec<Write>,
+    pub last: bool,
+}
+
+/// A record a [`Request::Write`] writes: of `key`, what `put` says.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Write {
+    pub key: Key,
+    pub put: Put,
+}
+
+/// What a [`Write`] says of its key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Put {
+    Bytes(Bytes),
+    /// Contents of `size` bytes, which follow its page; `executable` when they're a file that
+    /// runs as a program.
+    Contents { size: u64, executable: bool },
+    Removed,
+}
+
+/// Some of the records of a kind held as a read or a follow began, at most
+/// [`PAGE`](koyo_gateway_wire::records::PAGE); the last page says so.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page {
+    pub records: Vec<Record>,
+    pub last: bool,
+}
+
+impl Page {
+    /// `records` as pages: one, empty and last, for none.
+    pub fn all(records: &[Record]) -> Vec<Page> {
+        let count = records.len().div_ceil(PAGE).max(1);
+        (0..count)
+            .map(|n| Page {
+                records: records.iter().skip(n * PAGE).take(PAGE).cloned().collect(),
+                last: n + 1 == count,
+            })
+            .collect()
+    }
+}
+
+/// A change to the records of a kind a client follows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Followed {
+    /// Records taken, each newer than the one held of its key before, at most
+    /// [`PAGE`](koyo_gateway_wire::records::PAGE).
+    Taken(Vec<Record>),
+    /// Keys whose record went with its device, removed from the pool: nothing is said of them
+    /// now. At most [`PAGE`](koyo_gateway_wire::records::PAGE).
+    Dropped(Vec<Key>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +270,8 @@ pub enum Failure {
     },
     /// The system has no option to stay awake while plugged in: it's a Mac's.
     NoStayAwake,
+    /// This gateway keeps no contents by that hash.
+    NoContents(Sha256),
     Failed(String),
 }
 
@@ -213,6 +299,7 @@ impl fmt::Display for Failure {
             Failure::NoStayAwake => {
                 f.write_str("staying awake while plugged in is an option of a Mac's")
             }
+            Failure::NoContents(sha256) => write!(f, "this host keeps no contents {sha256}"),
             Failure::Failed(detail) => f.write_str(detail),
         }
     }

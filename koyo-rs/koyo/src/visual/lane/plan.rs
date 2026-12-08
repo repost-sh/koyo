@@ -1,6 +1,6 @@
 //! What a run of the lane check does, as the JSON file `KOYO_LANE_PLAN` names says it: the other
-//! host it works on, by its name in the pool, the repository and the folder in no repository it
-//! types there, and the steps it takes, in their order.
+//! host it works on, by its name in the pool, the project that host holds, and the steps it takes,
+//! in their order.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,12 +13,11 @@ use crate::visual::Result;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
-    /// The other host, as the pool calls it: what its section is headed by.
+    /// The other host, as the pool calls it: what its worktrees' rows say after their branches.
     pub host: String,
-    /// A repository on that host, by its path there: the project the check adds and works in.
+    /// A repository on that host, by its path there: the project it holds, as a person there
+    /// added it, which the check works in.
     pub project: String,
-    /// A folder on that host that's in no repository, which it should refuse as a project.
-    pub no_repository: String,
     /// A repository on this Mac, which a terminal runs in while remote access is switched off.
     #[serde(default)]
     pub this_project: Option<PathBuf>,

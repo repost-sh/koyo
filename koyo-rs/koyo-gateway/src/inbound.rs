@@ -1,7 +1,8 @@
 //! Taking calls (`docs/remote.md` 5.2, 5.3): the listener on the network's place, which drops a
 //! caller the network doesn't hear, and the host's half of the hello, after which a control
-//! connection runs (`links`) or a service connection is forwarded (`forward`). A first frame
-//! that asks to update is taken before the wire number is checked (`updating`).
+//! connection runs (`links`), a service connection is forwarded (`forward`), or a contents
+//! connection is served (`contents`). A first frame that asks to update is taken before the wire
+//! number is checked (`updating`).
 //!
 //! A caller in its hello has proven nothing yet, so what it can take is bounded: the whole hello
 //! within [`HELLO_WAIT`], however its bytes arrive, at most [`HELLO_CALLERS`] callers in theirs
@@ -22,12 +23,12 @@ use koyo_gateway_control::dial::{HELLO_CALLERS, HELLO_WAIT};
 use koyo_gateway_control::framing::{self, Deadline, FrameError};
 use koyo_gateway_control::update::First;
 use koyo_gateway_control::{
-    Challenge, Greeting, Hello, HelloBack, Intent, Label, Proof, Refusal, Side, Signer as _,
-    Transcript, Verdict, WIRE,
+    Challenge, DeviceId, Greeting, Hello, HelloBack, Intent, Label, Proof, Refusal, Side,
+    Signer as _, Transcript, Verdict, WIRE,
 };
 
-use crate::forward;
 use crate::gateway::Gateway;
+use crate::{contents, forward};
 use crate::links::{self, Opened};
 use crate::updating;
 
@@ -134,6 +135,42 @@ fn accept(gateway: &Arc<Gateway>, listeners: &[TcpListener], woken: &UnixStream)
             }
         }
     }
+}
+
+/// Gives a control connection its `verdict`, kept first as the link to `link`, the peer, if it
+/// may be the link, and runs the link if it was kept, with records if the peer keeps them.
+fn control(
+    gateway: &Arc<Gateway>,
+    stream: &TcpStream,
+    hello_wait: &mut Deadline<'_>,
+    place: InHello,
+    link: Option<DeviceId>,
+    keeps_records: bool,
+    verdict: &Verdict,
+) -> Result<(), FrameError> {
+    let kept = match link {
+        Some(peer) => links::keep(
+            gateway,
+            Opened {
+                peer,
+                dialer: peer,
+                keeps_records,
+                stream: stream.try_clone()?,
+            },
+        ),
+        None => None,
+    };
+    if let Err(error) = framing::write(hello_wait, verdict) {
+        if let Some(kept) = &kept {
+            links::abandon(gateway, kept);
+        }
+        return Err(error);
+    }
+    drop(place);
+    if let Some(kept) = kept {
+        links::run(gateway, kept);
+    }
+    Ok(())
 }
 
 /// Waits until one of `fds` is ready, or `timeout` milliseconds pass.
@@ -280,30 +317,10 @@ fn answer(gateway: &Arc<Gateway>, stream: &TcpStream, place: InHello) -> Result<
         return framing::write(&mut hello_wait, &verdict);
     }
     match hello.intent {
-        Intent::Control => {
+        Intent::Control { keeps_records } => {
             let joining_again = proof.code.is_some() && matches!(verdict, Verdict::Admitted(_));
-            let kept = if joining_again {
-                None
-            } else {
-                links::keep(
-                    gateway,
-                    Opened {
-                        peer: hello.key,
-                        dialer: hello.key,
-                        stream: stream.try_clone()?,
-                    },
-                )
-            };
-            if let Err(error) = framing::write(&mut hello_wait, &verdict) {
-                if let Some(kept) = &kept {
-                    links::abandon(gateway, kept);
-                }
-                return Err(error);
-            }
-            drop(place);
-            if let Some(kept) = kept {
-                links::run(gateway, kept);
-            }
+            let link = (!joining_again).then_some(hello.key);
+            control(gateway, stream, &mut hello_wait, place, link, keeps_records, &verdict)?;
         }
         Intent::Service(service) => match gateway.open_service(service) {
             Ok(local) => {
@@ -315,6 +332,11 @@ fn answer(gateway: &Arc<Gateway>, stream: &TcpStream, place: InHello) -> Result<
             }
             Err(refusal) => framing::write(&mut hello_wait, &Verdict::Refused(refusal))?,
         },
+        Intent::Contents => {
+            framing::write(&mut hello_wait, &verdict)?;
+            drop(place);
+            contents::serve(gateway, hello.key, stream);
+        }
     }
     Ok(())
 }

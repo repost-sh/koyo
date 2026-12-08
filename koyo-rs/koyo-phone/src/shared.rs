@@ -22,7 +22,7 @@ use crate::chats;
 use crate::error::PhoneError;
 use crate::feed::Feed;
 use crate::links::{self, Link, Links};
-use crate::lists::Lists;
+use crate::lists::{self, Lists};
 use crate::phone::Config;
 use crate::saved;
 use crate::services::Hosts;
@@ -312,7 +312,7 @@ impl Shared {
         self.reached.forget(device);
         self.chats_open.forget(device);
         self.terminals_open.forget(device);
-        self.lists.forget(device);
+        lists::forget(self, device);
     }
 
     /// This phone is out of the pool for good: a member said it was removed, or it left.

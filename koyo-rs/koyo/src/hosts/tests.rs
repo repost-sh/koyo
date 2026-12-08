@@ -37,9 +37,28 @@ fn a_members_link_follows_what_its_services_connections_did() {
         assert_eq!(link(&hosts, &id), Some(then), "after {service} {word:?}");
     }
     assert!(!hosts.heard(&id, Service::Chats, Heard::Up), "said again, it's no news");
-    assert_eq!(Link::Online.label(), None);
-    assert_eq!(Link::Reconnecting.label(), Some("Reconnecting…"));
-    assert_eq!(Link::Offline.label(), Some("Offline"));
+}
+
+/// A worktree's row says nothing of this machine; a member's name, and how its link stands while
+/// it isn't online; and only that it's offline for a host the pool doesn't list.
+#[test]
+fn a_worktrees_row_names_its_host_and_how_its_link_stands() {
+    let mut hosts = Hosts::new(Own::default());
+    hosts.set_members(vec![member(1, "Studio")]);
+    let id = HostId::Member(DeviceId::from_bytes([1; 32]));
+    let on_row = |hosts: &Hosts, id| {
+        let row = hosts.on_row(id);
+        (row.name.as_ref().map(ToString::to_string), row.link)
+    };
+    let studio = Some("Studio".to_owned());
+    assert_eq!(on_row(&hosts, &HostId::This), (None, None));
+    assert_eq!(on_row(&hosts, &id), (studio.clone(), Some("Reconnecting…")));
+    hosts.heard(&id, Service::Terminals, Heard::Up);
+    assert_eq!(on_row(&hosts, &id), (studio.clone(), None));
+    hosts.heard(&id, Service::Terminals, Heard::Failed);
+    assert_eq!(on_row(&hosts, &id), (studio, Some("Offline")));
+    let unlisted = HostId::Member(DeviceId::from_bytes([9; 32]));
+    assert_eq!(on_row(&hosts, &unlisted), (None, Some("Offline")));
 }
 
 #[test]

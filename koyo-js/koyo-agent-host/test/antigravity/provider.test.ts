@@ -16,6 +16,7 @@ import {
 } from "../../src/providers/antigravity/provider";
 import { DEFAULT_CONFIG } from "../../src/providers/provider";
 import { acpSpec, MockAcpPeer, type RpcPacket } from "../acp/support";
+import { harnessAt, nowhere } from "../support/harness";
 import { ENV, Sink, turnOf } from "../support/provider";
 
 const SAMPLE_OPTIONS = [
@@ -166,8 +167,7 @@ function makeProvider(
 ): AntigravityProvider {
   return new AntigravityProvider({
     environment: async () => await Promise.resolve(ENV),
-    find: () => "/usr/local/bin/agy",
-    version: async () => await Promise.resolve("1.5.19"),
+    harness: harnessAt("/usr/local/bin/agy", "1.5.19"),
     prepareProfile: async () => {
       await Promise.resolve();
     },
@@ -179,7 +179,7 @@ function makeProvider(
 
 describe("AntigravityProvider", () => {
   test("reports missing state with install and sign-in commands when missing", async () => {
-    const provider = makeProvider(() => makePeer(), { find: () => {} });
+    const provider = makeProvider(() => makePeer(), { harness: nowhere });
     const report = await provider.status(false);
     expect(report).toMatchObject({
       provider: "antigravity",
@@ -202,7 +202,7 @@ describe("AntigravityProvider", () => {
     const provider = makeProvider(() => {
       probes += 1;
       return makePeer({ version: "1.5.0", tier: "Google AI Ultra", email: "user@example.com" });
-    }, { version: async () => await Promise.resolve("1.5.0") });
+    }, { harness: harnessAt("/usr/local/bin/agy", "1.5.0") });
 
     const first = await provider.status(false);
     const second = await provider.status(false);

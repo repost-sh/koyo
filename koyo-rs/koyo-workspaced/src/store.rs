@@ -1,17 +1,27 @@
 //! What the service keeps across runs, in its folder: the host's projects (`projects.json`),
-//! each with the key it's known by (`docs/hosts.md` 3.1), and the folder new worktrees go in
-//! (`settings.json`). Each file is JSON, replaced whole, so a crash leaves the file before or the
-//! file after and never half of one; and written before what's kept in memory changes, so the
-//! two never differ. A checkout's id is kept with the checkout (`record`).
+//! each with the key it's known by (`docs/hosts.md` 3.1), the folder new worktrees go in
+//! (`settings.json`), the moves from and to the host not yet settled (`moves.json`, `moves`), and
+//! the worktrees removed here whose parked copies other hosts are still to be told of
+//! (`removals.json`, `removals`).
+//! Each file is JSON, replaced whole, so a crash leaves the file before or the file after and
+//! never half of one; and written before what's kept in memory changes, so the two never differ.
+//! A checkout's id is kept with the checkout (`record`).
+
+mod moves;
+mod removals;
 
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use koyo_workspace_control::{Key, WorkspaceDir};
+use koyo_workspace_control::{Key, MoveId, WorkspaceDir};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+pub use self::moves::{Arrive, Arriving, Landing, Leave, Leaving, MovesFile};
+pub use self::removals::Removal;
+use self::removals::RemovalsFile;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct ProjectsFile {
@@ -96,6 +106,8 @@ pub struct Store {
     dir: WorkspaceDir,
     projects: ProjectsFile,
     settings: SettingsFile,
+    moves: MovesFile,
+    removals: RemovalsFile,
 }
 
 impl Store {
@@ -114,8 +126,15 @@ impl Store {
         Ok(Store {
             projects,
             settings: read(&dir.settings())?,
+            moves: read(&dir.moves())?,
+            removals: read(&dir.removals())?,
             dir: dir.clone(),
         })
+    }
+
+    /// The service's folder.
+    pub fn dir(&self) -> &WorkspaceDir {
+        &self.dir
     }
 
     /// The projects' main checkouts, each with the key it's known by, in order.
@@ -141,6 +160,21 @@ impl Store {
             let adding = !projects.iter().any(|kept| kept.path == project);
             if adding {
                 projects.push(Kept::new(project.to_owned(), remote));
+            }
+            adding
+        })
+    }
+
+    /// Adds `project` last, known by `key`, a key another host gave it; unless it's there
+    /// already. Whether it was added.
+    pub fn adopt(&mut self, project: &Path, key: &Key) -> io::Result<bool> {
+        self.update(|projects| {
+            let adding = !projects.iter().any(|kept| kept.path == project);
+            if adding {
+                projects.push(Kept {
+                    path: project.to_owned(),
+                    key: key.clone(),
+                });
             }
             adding
         })
@@ -196,6 +230,51 @@ impl Store {
         let settings = SettingsFile { worktrees_dir: dir };
         write(&self.dir.settings(), &settings)?;
         self.settings = settings;
+        Ok(())
+    }
+
+    /// The moves from this host not yet settled.
+    pub fn leaving(&self) -> &[Leaving] {
+        &self.moves.leaving
+    }
+
+    /// The moves to this host not yet settled.
+    pub fn arriving(&self) -> &[Arriving] {
+        &self.moves.arriving
+    }
+
+    /// Keeps `leaving`, in place of the move of the same id if there's one.
+    pub fn keep_leaving(&mut self, leaving: Leaving) -> io::Result<()> {
+        self.edit_moves(|moves| {
+            moves.leaving.retain(|kept| kept.id != leaving.id);
+            moves.leaving.push(leaving);
+        })
+    }
+
+    /// Lets go of the move `id` from this host.
+    pub fn settled_leaving(&mut self, id: &MoveId) -> io::Result<()> {
+        self.edit_moves(|moves| moves.leaving.retain(|kept| kept.id != *id))
+    }
+
+    /// Keeps `arriving`, in place of the move of the same id if there's one.
+    pub fn keep_arriving(&mut self, arriving: Arriving) -> io::Result<()> {
+        self.edit_moves(|moves| {
+            moves.arriving.retain(|kept| kept.id != arriving.id);
+            moves.arriving.push(arriving);
+        })
+    }
+
+    /// Lets go of the move `id` to this host.
+    pub fn settled_arriving(&mut self, id: &MoveId) -> io::Result<()> {
+        self.edit_moves(|moves| moves.arriving.retain(|kept| kept.id != *id))
+    }
+
+    /// Changes the moves as `edit` does, written first.
+    fn edit_moves(&mut self, edit: impl FnOnce(&mut MovesFile)) -> io::Result<()> {
+        let mut moves = self.moves.clone();
+        edit(&mut moves);
+        write(&self.dir.moves(), &moves)?;
+        self.moves = moves;
         Ok(())
     }
 }

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use koyo_gateway_control::DeviceId;
 pub use koyo_workspace_control::{Key, WorktreeId};
+use koyo_workspace_control::Moving;
 use serde::{Deserialize, Serialize};
 
 pub mod before;
@@ -110,6 +111,30 @@ impl Seat {
         match self.host {
             HostId::This => self.path.display().to_string(),
             HostId::Member(member) => format!("{member}:{}", self.path.display()),
+        }
+    }
+}
+
+/// A worktree as a host lists it: by its id, its checkout there, how many times it moved between
+/// hosts, and its move from there while there's one to say (`docs/hosts.md` 3.2, 6.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub id: WorktreeId,
+    pub worktree: koyo_git::Worktree,
+    pub moves: u32,
+    pub moving: Option<Moving>,
+}
+
+impl Listed {
+    /// The worktree `id`, checked out at `worktree`, that never moved: what a test or a visual
+    /// check, which read git themselves, list.
+    #[cfg(any(test, feature = "visual-check"))]
+    pub fn unmoved(id: WorktreeId, worktree: koyo_git::Worktree) -> Self {
+        Listed {
+            id,
+            worktree,
+            moves: 0,
+            moving: None,
         }
     }
 }

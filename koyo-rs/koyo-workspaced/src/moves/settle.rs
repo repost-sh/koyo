@@ -1,0 +1,197 @@
+//! The end of a move to this host, as the destination takes it: turned over (`docs/hosts.md` 4.3,
+//! step 9), the worktree recorded current here with one move more, then settled when the source
+//! asks. A move is whole here when the worktree's copy here has made more moves than the move
+//! started with: it turned over here, whether it's current here still or moved on since. A
+//! whole move has its refs removed; one that isn't has what it did here undone: the chats this
+//! host's agent host took in for its checkout forgotten, the checkout it made removed or the
+//! parked copy it brought forward put back, and a repository made for it removed when nothing
+//! else arrived in it. Discard Its Changes (4.6) is here too: it puts a
+//! parked copy back to what left it, so a move back to it can be tried again.
+
+use koyo_git::{Arrival, MoveError, Repo};
+use koyo_workspace_control::{Code, Failure, Key, MoveId, Settled, WorktreeId};
+
+use super::arrive::{Copy, copy_in};
+use crate::record::{self, Record, State};
+use crate::service::{Service, stored};
+use crate::store::{Arrive, Arriving, Landing};
+use crate::wire;
+
+impl Service {
+    /// Records the worktree of the move `id`, which arrived here, current here with one move
+    /// more; the project's followers then list it.
+    pub(crate) fn turn_over(&self, id: &MoveId) -> Result<(), Failure> {
+        let _one = self.moves.arriving.lock();
+        let arriving = self.kept_arriving(id).ok_or_else(|| no_move(id))?;
+        if arriving.step != Arrive::Arrived {
+            return Err(Failure::new(
+                Code::Refused,
+                format!("The move {id} hasn't arrived here."),
+            ));
+        }
+        let record = Record {
+            id: arriving.worktree.clone(),
+            state: State::Current,
+            moves: arriving.moves + 1,
+            parked: arriving.parked.clone(),
+        };
+        let git_dir = koyo_git::git_dir(&arriving.folder).map_err(wire::git)?;
+        record::bring(&git_dir, &record)
+            .map_err(|error| crate::service::unkept(&arriving.folder, &error))?;
+        self.follows.changed(&arriving.project);
+        Ok(())
+    }
+
+    /// Ends the move `id` of `worktree`, which had made `moves` moves before it: whole when the
+    /// worktree's copy here has made more since, its refs then removed; else what it did here
+    /// undone. A move this host let go of already is whole as its copy here says. Refused while
+    /// it's being received.
+    pub(crate) fn settle_move(
+        &self,
+        id: &MoveId,
+        worktree: &WorktreeId,
+        moves: u32,
+    ) -> Result<Settled, Failure> {
+        let mut arrivals = self.moves.arriving.lock();
+        if arrivals.receiving.contains(id) {
+            return Err(Failure::new(
+                Code::Refused,
+                format!("The move {id} is still arriving here."),
+            ));
+        }
+        arrivals.ended.remove(id);
+        let Some(arriving) = self.kept_arriving(id) else {
+            return Ok(Settled {
+                whole: self.moved_here(worktree, moves)?,
+            });
+        };
+        let whole = (koyo_git::git_dir(&arriving.folder).ok())
+            .map(|git_dir| record::existing(&git_dir))
+            .transpose()
+            .map_err(|error| crate::service::unkept(&arriving.folder, &error))?
+            .flatten()
+            .is_some_and(|record| record.id == arriving.worktree && record.moves > moves);
+        if whole {
+            let repo = Repo::open(&arriving.project).map_err(wire::git)?;
+            repo.forget_move(&id.0).map_err(wire::git)?;
+            if matches!(arriving.landing, Landing::Parked { .. }) {
+                repo.unpark(&arriving.worktree.0).map_err(wire::git)?;
+            }
+        } else {
+            self.undo_arriving(&arriving)?;
+        }
+        (self.store.lock().settled_arriving(id)).map_err(|error| stored(&error))?;
+        Ok(Settled { whole })
+    }
+
+    /// Discards what changed in the copy of the worktree `worktree` of the project known by
+    /// `key` parked here since the work left it.
+    pub(crate) fn discard_parked_changes(
+        &self,
+        key: &Key,
+        worktree: &WorktreeId,
+    ) -> Result<(), Failure> {
+        let _one = self.moves.arriving.lock();
+        let not_parked = || {
+            Failure::new(
+                Code::NotFound,
+                format!("No copy of the worktree {worktree} is parked here."),
+            )
+        };
+        if self.unsettled_here(worktree) {
+            return Err(not_parked());
+        }
+        let Some(Copy {
+            repo,
+            folder,
+            record:
+                Record {
+                    state: State::Parked { branch },
+                    ..
+                },
+        }) = copy_in(&self.repositories(key), worktree)?
+        else {
+            return Err(not_parked());
+        };
+        match repo.discard_parked_changes(&folder, &worktree.0, &branch) {
+            Ok(()) => Ok(()),
+            Err(MoveError::Refused(_)) => Err(not_parked()),
+            Err(MoveError::Failed(error)) => Err(wire::git(error)),
+        }
+    }
+
+    /// Undoes what the move `arriving` did here, each step it reached the last first: the
+    /// chats taken in for its checkout forgotten, which only an arrived move has; the checkout
+    /// it made removed and its branch put back, or the parked copy it brought forward put back;
+    /// its refs removed; and a repository made for it removed when nothing else arrived in it.
+    pub(super) fn undo_arriving(&self, arriving: &Arriving) -> Result<(), Failure> {
+        if arriving.step == Arrive::Arrived {
+            self.agents.forget(&arriving.folder)?;
+        }
+        let repo = Repo::open(&arriving.project).ok();
+        if let Some(repo) = &repo {
+            if arriving.step >= Arrive::Checkout {
+                put_back(repo, arriving)?;
+            }
+            repo.forget_move(&arriving.id.0).map_err(wire::git)?;
+        }
+        if arriving.made {
+            self.unmake_repository(&arriving.project, Some(&arriving.id))?;
+        }
+        Ok(())
+    }
+
+    /// The move `id` to here the store keeps, if it does.
+    pub(super) fn kept_arriving(&self, id: &MoveId) -> Option<Arriving> {
+        (self.store.lock().arriving().iter())
+            .find(|arriving| arriving.id == *id)
+            .cloned()
+    }
+
+    /// Whether a copy here of `worktree` has made more than `moves` moves.
+    fn moved_here(&self, worktree: &WorktreeId, moves: u32) -> Result<bool, Failure> {
+        let projects: Vec<_> = (self.store.lock().projects())
+            .map(|(path, _)| path.to_owned())
+            .collect();
+        for project in projects {
+            let Ok(listed) = Repo::open_listing(&project) else {
+                continue;
+            };
+            let copy = copy_in(&[listed], worktree)?;
+            if copy.is_some_and(|copy| copy.record.moves > moves) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// Takes back what the move `arriving` did to its checkout, however far it got: the checkout
+/// it made removed, or the parked copy it brought forward put back to what it was parked with;
+/// and the branch it arrived on where it was.
+fn put_back(repo: &Repo, arriving: &Arriving) -> Result<(), Failure> {
+    let arrival = |was: &Option<String>| Arrival {
+        path: arriving.folder.clone(),
+        branch: arriving.branch.clone(),
+        tip: arriving.sent.tip.clone(),
+        branch_was: was.clone(),
+    };
+    match &arriving.landing {
+        Landing::First { was } => repo.undo_arrival(&arrival(was)).map_err(wire::git),
+        Landing::Parked { parked_on, was } => {
+            let copy = &arriving.worktree.0;
+            let put = repo.put_back(&arriving.folder, copy, parked_on, &arrival(was));
+            put.map_err(|error| match error {
+                MoveError::Refused(_) => Failure::new(
+                    Code::Internal,
+                    format!("{} isn't parked here.", arriving.folder.display()),
+                ),
+                MoveError::Failed(error) => wire::git(error),
+            })
+        }
+    }
+}
+
+fn no_move(id: &MoveId) -> Failure {
+    Failure::new(Code::NotFound, format!("No move {id} arrives here."))
+}

@@ -91,7 +91,7 @@ impl<'de> Deserialize<'de> for OauthAccountOnly {
 }
 
 /// The `oauthAccount` object of the global config at `path`, the rest skipped.
-fn parse_oauth_account(path: &std::path::Path) -> Option<Map<String, Value>> {
+pub(crate) fn parse_oauth_account(path: &std::path::Path) -> Option<Map<String, Value>> {
     let parsed = std::fs::read_to_string(path)
         .map_err(|error| error.to_string())
         .and_then(|text| {

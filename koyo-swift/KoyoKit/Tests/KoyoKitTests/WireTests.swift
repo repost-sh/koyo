@@ -19,7 +19,6 @@ struct WireTests {
             .join(code: "KOYO:100.101.102.103:6278/48219937"),
             .remove(device: DeviceKey(hex: String(repeating: "08", count: 32))),
             .projects(host: host),
-            .follow(host: host, project: project),
             .threads(host: host),
             .createThread(host: host, cwd: project),
             .openThread(host: host, thread: "thread-1"),
@@ -87,7 +86,10 @@ struct WireTests {
         func answer(_ name: String) throws -> Answer {
             try Fixtures.decode(Outcome.self, name).result.get()
         }
-        for done in ["answer-done.json", "answer-stopped.json", "answer-left.json", "answer-closed.json", "answer-removed.json"] {
+        for done in [
+            "answer-done.json", "answer-projects.json", "answer-stopped.json", "answer-left.json", "answer-closed.json",
+            "answer-removed.json",
+        ] {
             #expect(try answer(done) == .done, "\(done)")
         }
         guard case .threads(let closed) = try answer("answer-threads-closed.json") else {
@@ -95,8 +97,7 @@ struct WireTests {
             return
         }
         #expect(closed.map(\.tabOpen) == [false])
-        guard case .projects(let projects) = try answer("answer-projects.json"),
-              case .listing(let listing) = try answer("answer-listing.json"),
+        guard case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
               case .threads(let threads) = try answer("answer-threads.json"),
               case .thread(let thread) = try answer("answer-thread.json"),
               case .opened(let opened) = try answer("answer-opened.json"),
@@ -105,13 +106,11 @@ struct WireTests {
             Issue.record("an answer read as another")
             return
         }
-        #expect(projects.map(\.name) == ["koyo"])
-        #expect(listing.worktrees.map(\.head) == [.branch("main")])
         #expect(threads.map(\.id) == [thread.id])
         #expect(thread.tabOpen && opened.thread.tabOpen)
         #expect(opened.id == thread.id && opened.rows.isEmpty)
         #expect(terminals.map(\.record.handle) == [terminal.handle])
-        #expect(terminal.worktree?.path == projects.first?.path)
+        #expect(terminal.worktree?.path == projects.first?.worktrees.first?.path)
     }
 
     @Test func aChatsRowsNameItsItemsAndRuns() throws {
@@ -137,13 +136,21 @@ struct WireTests {
         #expect(!worked.isWorking)
     }
 
-    @Test func aFollowedProjectsNewWorktreeReads() throws {
-        guard case .worktrees(_, let followed) = try Fixtures.decode(Update.self, "update-worktrees.json") else {
-            Issue.record("the worktrees update didn't read")
+    @Test func thePoolsProjectsReadEachWorktreeWithItsHost() throws {
+        guard case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
+              case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-member.json") else {
+            Issue.record("the projects or the host didn't read")
             return
         }
-        #expect(followed.worktrees.map(\.head) == [.branch("main"), .branch("side")])
-        #expect(followed.worktrees.map(\.main) == [true, false])
+        let host = try #require(devices.first { $0.state == .connected })
+        #expect(projects.map(\.name) == ["koyo", "site"])
+        #expect(Set(projects.map(\.key)).count == 2)
+        let koyo = try #require(projects.first)
+        #expect(koyo.worktrees.map(\.head) == [.branch("main"), .branch("side")])
+        #expect(koyo.worktrees.map(\.main) == [true, false])
+        let worktrees = projects.flatMap(\.worktrees)
+        #expect(worktrees.allSatisfy { $0.host == host.key && !$0.id.isEmpty })
+        #expect(Set(worktrees.map(\.id)).count == worktrees.count)
     }
 
     @Test func everyErrorReads() throws {

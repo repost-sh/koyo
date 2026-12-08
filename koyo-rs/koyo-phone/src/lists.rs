@@ -1,11 +1,12 @@
-//! The lists a phone shows of a host, followed once asked for (`docs/remote.md` D13, one shared
-//! list per host): its projects, as the workspace service says one was added or removed; its
-//! threads, watched as the agent host says each one changed or went; its terminals, listed again
-//! whenever one opens, closes or is renamed there; and the worktrees of the projects it follows.
-//! Each is handed on whole as it changes (`Update::Projects`, `Update::Threads`,
-//! `Update::Terminals`, `Update::Worktrees`), and asked for again when the connection that
-//! carried it is back, or the host's control connection is, so a list on screen is what its
-//! host lists now.
+//! The lists a phone shows, followed once asked for (`docs/remote.md` D13, one shared list per
+//! host): the pool's projects as one list (`projects`), each followed host's with the worktrees of
+//! every one, as the workspace service says a project was added or removed or a project's
+//! worktrees changed; a host's threads, watched as the agent host says each one changed or went;
+//! and its terminals, listed again whenever one opens, closes or is renamed there. Each is handed
+//! on whole as it changes (`Update::Projects`, `Update::Threads`, `Update::Terminals`), and asked
+//! for again when the connection that carried it is back, or the host's control connection is,
+//! so a list on screen is what its hosts list now. A host that can't be reached keeps what it
+//! listed last; one removed takes it along.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -16,10 +17,12 @@ use koyo_agent_wire::protocol::methods::{Empty, ThreadsWatch};
 use koyo_agent_wire::protocol::model::ThreadSummary;
 use koyo_gateway_wire::DeviceId;
 use koyo_term_wire::EventKind;
-use koyo_workspace_wire::Project;
+use koyo_workspace_wire::{self as workspace, Followed, Project};
 use parking_lot::Mutex;
 
 use crate::error::PhoneError;
+use crate::projects::Held;
+use crate::services::Services;
 use crate::shared::Shared;
 use crate::update::Update;
 use crate::{chats, terminals};
@@ -27,43 +30,110 @@ use crate::{chats, terminals};
 /// What's followed of each host.
 #[derive(Default)]
 pub struct Lists {
-    /// The hosts whose projects are followed.
-    projects: Mutex<HashSet<DeviceId>>,
+    /// What each host whose projects are followed last listed of them.
+    projects: Mutex<Held>,
     /// The hosts whose threads are watched, each with its list as last told.
     threads: Mutex<HashMap<DeviceId, Vec<ThreadSummary>>>,
     /// The hosts whose terminals are followed.
     terminals: Mutex<HashSet<DeviceId>>,
-    /// The projects whose worktrees are followed, on each host.
-    worktrees: Mutex<HashMap<DeviceId, HashSet<PathBuf>>>,
 }
 
-impl Lists {
-    /// Forgets what's followed of `host`: it was removed.
-    pub fn forget(&self, host: &DeviceId) {
-        self.projects.lock().remove(host);
-        self.threads.lock().remove(host);
-        self.terminals.lock().remove(host);
-        self.worktrees.lock().remove(host);
+/// Forgets what's followed of `host`: it was removed, and its projects leave the list.
+pub fn forget(shared: &Shared, host: &DeviceId) {
+    shared.lists.threads.lock().remove(host);
+    shared.lists.terminals.lock().remove(host);
+    let mut projects = shared.lists.projects.lock();
+    if projects.forget(host) {
+        shared.feed.update(Update::Projects(projects.list()));
     }
 }
 
-/// `host`'s projects, followed from now on.
-pub fn projects(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<Project>, PhoneError> {
+/// Follows `host`'s projects and the worktrees of each from now on, and hands the pool's list on
+/// as each is taken in. What `host` says unasked meanwhile is taken in too, and beats what its
+/// calls answer (`projects`).
+pub fn projects(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
+    let asked = shared.lists.projects.lock().follow(host);
     let projects = shared.answer(host, services.workspace.follow_projects())?;
-    shared.lists.projects.lock().insert(host);
-    Ok(projects)
+    let folders = projects
+        .iter()
+        .map(|project| project.path.clone())
+        .collect();
+    {
+        let mut held = shared.lists.projects.lock();
+        held.answered(host, projects, asked);
+        shared.feed.update(Update::Projects(held.list()));
+    }
+    let listings = follow_each(shared, host, &services, folders);
+    let mut held = shared.lists.projects.lock();
+    for (project, worktrees) in listings {
+        held.listed(host, project, worktrees, asked);
+    }
+    shared.feed.update(Update::Projects(held.list()));
+    Ok(())
 }
 
-/// Follows `host`'s projects again and hands them on, if they were followed.
+/// Follows `host`'s projects again and hands the list on, if they were followed.
 pub fn relist_projects(shared: &Arc<Shared>, host: DeviceId) {
-    if !shared.lists.projects.lock().contains(&host) {
+    if !shared.lists.projects.lock().follows(&host) {
         return;
     }
-    match projects(shared, host) {
-        Ok(projects) => shared.feed.update(Update::Projects { host, projects }),
-        Err(error) => log::debug!("couldn't follow {host}'s projects again: {error}"),
+    if let Err(error) = projects(shared, host) {
+        log::debug!("couldn't follow {host}'s projects again: {error}");
     }
+}
+
+/// `host` lists `projects` now, one added or removed there: the list is handed on, and again
+/// once each new one's worktrees are followed.
+pub fn projects_changed(shared: &Arc<Shared>, host: DeviceId, projects: Vec<Project>) {
+    let (new, asked) = {
+        let mut held = shared.lists.projects.lock();
+        let Some(new) = held.told(host, projects) else {
+            return;
+        };
+        shared.feed.update(Update::Projects(held.list()));
+        (new, held.asked())
+    };
+    if new.is_empty() {
+        return;
+    }
+    let Ok(services) = shared.services(host) else {
+        return;
+    };
+    let listings = follow_each(shared, host, &services, new);
+    let mut held = shared.lists.projects.lock();
+    for (project, worktrees) in listings {
+        held.listed(host, project, worktrees, asked);
+    }
+    shared.feed.update(Update::Projects(held.list()));
+}
+
+/// A project of `host`'s has other worktrees now, as `followed` says: the list is handed on.
+pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: Followed) {
+    let mut held = shared.lists.projects.lock();
+    if held.told_worktrees(host, followed.project, followed.worktrees) {
+        shared.feed.update(Update::Projects(held.list()));
+    }
+}
+
+/// The worktrees of each of `projects` on `host`, followed from now on: those that could be.
+fn follow_each(
+    shared: &Shared,
+    host: DeviceId,
+    services: &Services,
+    projects: Vec<PathBuf>,
+) -> Vec<(PathBuf, Vec<workspace::Worktree>)> {
+    (projects.into_iter())
+        .filter_map(
+            |project| match shared.answer(host, services.workspace.follow(&project)) {
+                Ok(listing) => Some((project, listing.worktrees)),
+                Err(error) => {
+                    log::debug!("couldn't follow {} on {host}: {error}", project.display());
+                    None
+                }
+            },
+        )
+        .collect()
 }
 
 /// `host`'s threads, watched from now on.
@@ -141,43 +211,6 @@ pub fn rewatch_threads(shared: &Arc<Shared>, host: DeviceId) {
     }
 }
 
-/// `project`'s worktrees on `host` are followed from now on.
-pub fn followed(shared: &Shared, host: DeviceId, project: PathBuf) {
-    shared
-        .lists
-        .worktrees
-        .lock()
-        .entry(host)
-        .or_default()
-        .insert(project);
-}
-
-/// Follows each project followed on `host` again and hands its worktrees on.
-pub fn refollow_projects(shared: &Arc<Shared>, host: DeviceId) {
-    let projects: Vec<PathBuf> = (shared.lists.worktrees.lock().get(&host))
-        .map(|projects| projects.iter().cloned().collect())
-        .unwrap_or_default();
-    if projects.is_empty() {
-        return;
-    }
-    let Ok(services) = shared.services(host) else {
-        return;
-    };
-    for project in projects {
-        match shared.answer(host, services.workspace.follow(&project)) {
-            Ok(listing) => shared.feed.update(Update::Worktrees {
-                host,
-                followed: koyo_workspace_wire::Followed {
-                    project,
-                    worktrees: listing.worktrees,
-                    user: listing.user,
-                },
-            }),
-            Err(error) => log::debug!("couldn't follow {} again: {error}", project.display()),
-        }
-    }
-}
-
 /// `host`'s control connection is up again: everything followed there is asked for anew, on a
 /// thread of its own, since a connection to one of its services may have ended meanwhile.
 pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
@@ -188,7 +221,6 @@ pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
             relist_projects(&resuming, host);
             rewatch_threads(&resuming, host);
             relist_terminals(&resuming, host);
-            refollow_projects(&resuming, host);
             chats::reopen(&resuming, host);
         });
     if let Err(error) = spawned {

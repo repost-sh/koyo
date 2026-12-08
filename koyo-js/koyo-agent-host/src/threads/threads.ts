@@ -1,5 +1,6 @@
 import { type Machine, readMachine } from "../daemon/machine";
 import { log } from "../log";
+import { Holds, moving } from "../move/holds";
 import type { RunId, ThreadId } from "../protocol/ids";
 import { type FilesBack, type Params, Preferences } from "../protocol/methods";
 import {
@@ -44,6 +45,8 @@ export interface Options {
 }
 
 export class Threads {
+  /** The holds of worktrees' chats for a move, each by the checkout's folder. */
+  readonly holds: Holds;
   readonly #options: Options;
   readonly #providers: ReadonlyMap<ProviderId, Provider>;
   readonly #actors = new Map<ThreadId, ThreadActor>();
@@ -66,6 +69,16 @@ export class Threads {
     this.#preferences = keptPreferences(options.store);
     this.#machine = readMachine(options.machine);
     this.#config = this.#follow();
+    this.holds = new Holds({
+      store: options.store,
+      busy: (cwd) => this.#busyIn(cwd),
+      held: (cwd, held) => {
+        const line = (threadId: ThreadId): string => eventLine("thread.held", { threadId, held });
+        for (const actor of this.#in(cwd)) {
+          actor.state.broadcast(line(actor.thread.id));
+        }
+      },
+    });
   }
 
   /**
@@ -161,7 +174,11 @@ export class Threads {
     return { id: found, chatView };
   }
 
+  /** A new chat, in a folder no move holds. */
   create(params: Params<"threads.create">): Thread {
+    if (this.holds.isHeld(params.cwd)) {
+      throw moving();
+    }
     const { id } = this.hosted(params.provider);
     const thread = newThread(params, id, this.#options.now());
     const actor = ThreadActor.create(this.#context(thread), thread);
@@ -184,7 +201,10 @@ export class Threads {
     return actor;
   }
 
-  /** Ends the thread's live work and forgets it, its rows, its files and its subagents'. */
+  /**
+   * Ends the thread's live work and forgets it, its rows, its files and its subagents', which a
+   * hold of its folder may have waited on.
+   */
   delete(id: ThreadId): void {
     const actor = this.actor(id);
     const { store, attachments } = this.#options;
@@ -198,6 +218,14 @@ export class Threads {
     this.#sessions = this.#sessions.filter((each) => each !== actor);
     removeAttachments(attachments, files);
     this.tell(eventLine("thread.removed", { threadId: id }));
+    this.holds.changed(actor.thread.cwd);
+  }
+
+  /** Tells the clients that watch threads what lists show of a chat now stored, not a subagent. */
+  announce(thread: Thread): void {
+    if (thread.parent === null) {
+      this.tell(eventLine("thread.summary", stored(this.#options.store, thread)));
+    }
   }
 
   /**
@@ -221,6 +249,9 @@ export class Threads {
    */
   async rewind(id: ThreadId, runId: RunId, restoreFiles: boolean): Promise<Prompt> {
     const actor = this.actor(id);
+    if (this.holds.isHeld(actor.thread.cwd)) {
+      throw moving();
+    }
     const prompt = await rewind(actor, this.#chatViewOf(actor.thread), runId, {
       restoreFiles,
       othersAtWork: () => this.#othersAtWork(actor),
@@ -238,6 +269,17 @@ export class Threads {
     return [...this.#actors.values()].some((other) => {
       return other !== actor && other.thread.cwd === cwd && other.busy();
     });
+  }
+
+  /** The chats of folder `cwd` busy as `busy` says, in the order of their ids: not subagents'. */
+  #busyIn(cwd: string): ThreadId[] {
+    const busy = this.#in(cwd).filter((actor) => actor.thread.parent === null && actor.busy());
+    return busy.map((actor) => actor.thread.id).toSorted((a, b) => (a < b ? -1 : 1));
+  }
+
+  /** The actors of the threads in folder `cwd`. */
+  #in(cwd: string): ThreadActor[] {
+    return [...this.#actors.values()].filter((actor) => actor.thread.cwd === cwd);
   }
 
   /** Whether any thread has a live run, runs a task in the background or waits on its person. */
@@ -282,6 +324,10 @@ export class Threads {
       summarized: (shown) => {
         this.tell(eventLine("thread.summary", shown));
       },
+      changed: (changed) => {
+        this.holds.changed(changed.cwd);
+      },
+      held: () => this.holds.isHeld(thread.cwd),
       limited: (limits) => {
         this.tell(eventLine("account.limits", limits));
       },

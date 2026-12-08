@@ -50,19 +50,14 @@ impl Repo {
     /// way, or when the worktree has submodules or Git LFS files.
     pub fn snapshot(&self, worktree: &Path, id: &str) -> std::result::Result<Snapshot, MoveError> {
         let hookless = Hookless::read(&self.path)?;
+        if let Some(refusal) = stops(&hookless, worktree)? {
+            return Err(MoveError::Refused(refusal));
+        }
         let state = State::read(&hookless, worktree)?;
-        if let Some(operation) = state.under_way {
-            return Err(MoveError::Refused(Refusal::UnderWay(operation)));
-        }
-        if has_lfs_files(&hookless, worktree)? {
-            return Err(MoveError::Refused(Refusal::LfsFiles));
-        }
         let held = held(&hookless, worktree, &state)?;
-        if has_submodules(&hookless, worktree, &held)? {
-            return Err(MoveError::Refused(Refusal::Submodules));
-        }
-        let commit =
-            |tree: &str, message: &str| commit(&hookless, worktree, tree, &state.tip, message);
+        let commit = |tree: &str, message: &str| {
+            commit(&hookless, worktree, tree, Some(&state.tip), message)
+        };
         let work = commit(&held.work, "The working tree, as it moved.")?;
         let staged = (held.staged != state.tip_tree)
             .then(|| commit(&held.staged, "What was staged, as it moved."))
@@ -74,6 +69,13 @@ impl Repo {
         };
         keep(&hookless, &self.path, &move_refs(id), &snapshot)?;
         Ok(snapshot)
+    }
+
+    /// What stops the worktree at `worktree` from moving, read without writing anything, as
+    /// [`Repo::snapshot`] reads it first: an operation under way, a file Git LFS stores, or a
+    /// submodule, staged or not; `None` when nothing does.
+    pub fn refusal(&self, worktree: &Path) -> Result<Option<Refusal>> {
+        stops(&Hookless::read(&self.path)?, worktree)
     }
 
     /// Removes the refs the move `id` kept its commits under here: once the move has turned
@@ -235,68 +237,87 @@ fn has_lfs_files(hookless: &Hookless, worktree: &Path) -> Result<bool> {
     Ok(!files.is_empty())
 }
 
-/// Whether what `held` stages or its working tree has a submodule anywhere: the staged tree read
-/// whole, and of the working tree only what differs from it.
-fn has_submodules(hookless: &Hookless, worktree: &Path, held: &Held) -> Result<bool> {
+/// What stops the checkout at `worktree` from moving (`Repo::refusal`).
+fn stops(hookless: &Hookless, worktree: &Path) -> Result<Option<Refusal>> {
+    if let Some(operation) = under_way(hookless, worktree)? {
+        return Ok(Some(Refusal::UnderWay(operation)));
+    }
+    if has_lfs_files(hookless, worktree)? {
+        return Ok(Some(Refusal::LfsFiles));
+    }
+    if has_submodules(hookless, worktree)? {
+        return Ok(Some(Refusal::Submodules));
+    }
+    Ok(None)
+}
+
+/// Whether the checkout at `worktree` has a submodule, staged or not: a commit its index holds
+/// in place of a folder, or a repository of its own in a folder git doesn't ignore, which
+/// staging everything would stage as one. Git lists such a folder among the untracked files,
+/// whole, its name ending in `/`.
+fn has_submodules(hookless: &Hookless, worktree: &Path) -> Result<bool> {
     let staged = hookless
         .git(worktree)
-        .args(["ls-tree", "-r", "-z", &held.staged])
+        .args(["ls-files", "-z", "--stage"])
         .read()?;
     if nul_fields(&staged).any(|entry| entry.starts_with("160000 ")) {
         return Ok(true);
     }
-    if held.work == held.staged {
-        return Ok(false);
-    }
-    let differs = hookless
+    let untracked = hookless
         .git(worktree)
-        .args(["diff-tree", "-r", "-z", &held.staged, &held.work])
+        .args(["ls-files", "-z", "--others", "--exclude-standard"])
         .read()?;
-    Ok(nul_fields(&differs)
-        .step_by(2)
-        .any(|entry| entry.split(' ').nth(1) == Some("160000")))
+    Ok(nul_fields(&untracked).any(|path| path.ends_with('/')))
 }
 
-/// Commits `tree` on `tip` as Koyo, saying `message`.
-fn commit(
+/// Commits `tree` as Koyo, on `parent` when there's one, saying `message`.
+pub(crate) fn commit(
     hookless: &Hookless,
     worktree: &Path,
     tree: &str,
-    tip: &str,
+    parent: Option<&str>,
     message: &str,
 ) -> Result<String> {
     let (name, email) = IDENTITY;
+    let parents = parent.into_iter().flat_map(|parent| ["-p", parent]);
     let made = hookless
         .git(worktree)
         .env("GIT_AUTHOR_NAME", name)
         .env("GIT_AUTHOR_EMAIL", email)
         .env("GIT_COMMITTER_NAME", name)
         .env("GIT_COMMITTER_EMAIL", email)
-        .args(["commit-tree", tree, "-p", tip, "-m", message])
+        .args(["commit-tree", tree])
+        .args(parents)
+        .args(["-m", message])
         .read()?;
     Ok(made.trim().to_owned())
 }
 
 /// An index of Koyo's own beside the person's, in the checkout's git folder: a copy of theirs to
-/// stage into, gone when this is.
-struct OwnIndex {
+/// stage into, or one that starts empty, gone when this is.
+pub(crate) struct OwnIndex {
     worktree: PathBuf,
     path: PathBuf,
 }
 
 impl OwnIndex {
-    /// A copy of `theirs`, the index of the checkout at `worktree`; empty if it has none yet.
-    fn copied(worktree: &Path, theirs: &Path) -> Result<OwnIndex> {
+    /// An index of the checkout at `worktree` beside `theirs`, its own, that holds nothing yet.
+    pub(crate) fn empty(worktree: &Path, theirs: &Path) -> OwnIndex {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!(
             "koyo-{}-{}.index",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let own = OwnIndex {
+        OwnIndex {
             worktree: worktree.to_owned(),
             path: theirs.with_file_name(name),
-        };
+        }
+    }
+
+    /// A copy of `theirs`, the index of the checkout at `worktree`; empty if it has none yet.
+    fn copied(worktree: &Path, theirs: &Path) -> Result<OwnIndex> {
+        let own = OwnIndex::empty(worktree, theirs);
         match std::fs::copy(theirs, &own.path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(GitError::refused(
                 format!("Couldn't copy the index of {}: {error}", worktree.display()),
@@ -306,7 +327,7 @@ impl OwnIndex {
     }
 
     /// Git in the checkout, with `hookless`'s settings, staging into this index.
-    fn git(&self, hookless: &Hookless) -> Git {
+    pub(crate) fn git(&self, hookless: &Hookless) -> Git {
         hookless
             .git(&self.worktree)
             .env("GIT_INDEX_FILE", &self.path)

@@ -79,6 +79,14 @@ enum Words {
         }
     }
 
+    /// What a worktree's row says after its branch, as the Mac's sidebar does (`docs/hosts.md`
+    /// 6.1): its host's name, and how the host stands while it isn't connected, "koyo-studio ·
+    /// Offline"; "Offline" alone for a host the pool doesn't list.
+    static func onRow(_ host: Device?) -> String {
+        guard let host else { return offline }
+        return [host.name, beside(host)].compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// How a device stands in Your devices; nothing for another phone, which this one never
     /// calls.
     static func state(of device: Device) -> String? {

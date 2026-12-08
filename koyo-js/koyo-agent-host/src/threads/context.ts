@@ -14,6 +14,10 @@ export interface Context {
   readonly now: () => string;
   /** Tells the threads' watchers that what lists show of the thread changed. */
   readonly summarized: (summary: ThreadSummary) => void;
+  /** Tells the threads a step changed the thread, which may have begun its work or ended it. */
+  readonly changed: (thread: Thread) => void;
+  /** Whether a move holds the chats of the thread's folder, so none of their turns starts. */
+  readonly held: () => boolean;
   /** Tells the threads' watchers what a response said of the account's limits. */
   readonly limited: (limits: AccountLimits) => void;
   /** Tells the threads a session ran a turn, so the least recently used one closes first. */

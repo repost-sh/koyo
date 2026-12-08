@@ -1,5 +1,6 @@
 //! The host's facts (`docs/remote.md` 6.5): what only the host knows of itself and a client on
-//! another machine can't compute, read once as the service starts.
+//! another machine can't compute, read once as the service starts, but for git, which is read as
+//! it's asked: Add Host, run again, installs it while the service runs (`docs/hosts.md` H13).
 
 use std::path::{Path, PathBuf};
 
@@ -37,12 +38,23 @@ impl Host {
         })
     }
 
+    /// The host's system, as a moved chat's agent is told it (`docs/hosts.md` 5.1): `macOS` or
+    /// `Linux`, the two Koyo runs on.
+    pub fn system() -> &'static str {
+        match std::env::consts::OS {
+            "macos" => "macOS",
+            "linux" => "Linux",
+            other => other,
+        }
+    }
+
     /// The folder new worktrees go in unless the host was told another: `~/koyo/workspaces`.
     pub fn default_worktrees_dir(&self) -> PathBuf {
         self.home.join("koyo").join("workspaces")
     }
 
-    /// The facts, with new worktrees going in `worktrees_dir`, or the default with none.
+    /// The facts, with new worktrees going in `worktrees_dir`, or the default with none, and
+    /// git as the host has it now.
     pub fn facts(&self, worktrees_dir: Option<&Path>) -> Facts {
         Facts {
             home: self.home.clone(),
@@ -52,6 +64,7 @@ impl Host {
                 .map_or_else(|| self.default_worktrees_dir(), Path::to_owned),
             worktrees_dir_chosen: worktrees_dir.is_some(),
             waits_for_login: self.waits_for_login,
+            git: koyo_git::version(),
         }
     }
 }

@@ -2,7 +2,6 @@
 //! drawn as an answer is, cut to a few lines until it's opened, what it attached above its words,
 //! and as the pointer passes, when it was sent, going back to it and copying it.
 
-use std::path::Path;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::text::{TextView, TextViewState};
@@ -57,7 +56,7 @@ impl Drawing {
                 said.child(self.attached(&item.id.0, &message.attachments))
             })
             .children(text.filter(|_| !message.text.is_empty()).map(|text| {
-                markdown(TextView::new(text), Path::new(&*self.cwd))
+                markdown(TextView::new(text), self.folders())
                     .when(long && !open, |text| text.max_lines(COLLAPSED_LINES))
             }))
             .when(long, |said| {

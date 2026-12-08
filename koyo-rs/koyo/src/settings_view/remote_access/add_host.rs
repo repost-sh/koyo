@@ -2,31 +2,26 @@
 //! takes the destination as `ssh` takes it, kept for the next time, with Copy Command for a shell
 //! the person has on the host already; Add runs the enrolment command over SSH in a terminal of
 //! this Mac's shown in the sheet (`terminal`), where SSH and the script ask what they ask; then
-//! the sheet waits for the host to join, asks its agents whether they're signed in, with Sign In
-//! running each one's own command in a terminal on that host, shown the same way, and says it's
-//! ready: a green check over the terminal that got it there, so the end reads as the success it
-//! is. What each step says is `crate::remote_access::enrolment`'s. The sheet is held: only
-//! its own Close closes it, which asks first while a terminal's program runs, and ending it ends
-//! that terminal.
+//! the sheet waits for the host to join, shows each harness the pool uses as it stands there,
+//! installed, being installed at the pool's version or why it can't be, as remote access follows
+//! the pool's records of them, and says it's ready once none is under way: a green check over
+//! the terminal that got it there, so the end reads as the success it is. What each step says is
+//! `crate::remote_access::enrolment`'s. The sheet is held: only its own Close closes it, which
+//! asks first while a terminal's program runs, and ending it ends that terminal.
 
 mod terminal;
 #[cfg(test)]
 mod tests;
 
-use std::path::PathBuf;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Div, ElementId, Entity, Focusable as _,
-    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, ClipboardItem, Context, Div, Entity, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Window, div, px,
 };
-use koyo_agent::protocol::methods::{ProvidersStatus, StatusParams};
-use koyo_gateway_control::Member;
-use koyo_term_control::Program;
+use koyo_gateway_control::{DeviceId, Member};
 
-use super::super::components::PillButton;
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, SMALL_LINE, Tone};
@@ -58,11 +53,9 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
 pub(super) struct AddHost {
     pub(super) stage: Stage,
     pub(super) destination: Entity<InputState>,
-    /// The terminal shown: the enrolment's, then a sign-in's.
+    /// The terminal shown: the enrolment's.
     terminal: Option<Held>,
-    /// The joined host's home, where a sign-in's terminal starts.
-    home: Option<PathBuf>,
-    /// Whether the joined host is being asked about its agents.
+    /// Whether the joined host is being asked whether it waits for a login.
     asking: bool,
     /// Whether the person is asked whether to close though a terminal's program runs.
     closing: bool,
@@ -93,12 +86,11 @@ impl AddHost {
                 this.joined(member, cx);
             }
         });
-        let changed = cx.observe(&access, |this, _, cx| this.ask_host(cx));
+        let changed = cx.observe(&access, |this, _, cx| this.follow_host(cx));
         AddHost {
             stage: Stage::Ask,
             destination,
             terminal: None,
-            home: None,
             asking: false,
             closing: false,
             making: false,
@@ -180,7 +172,7 @@ impl AddHost {
             return;
         };
         let program = enrolment::over_ssh(destination, command);
-        let request = enrolment::terminal(enrolment::Running::AddHost, program, home);
+        let request = enrolment::terminal(program, home);
         self.show(client, request, window, cx);
         self.stage = Stage::started(destination, true);
     }
@@ -204,55 +196,53 @@ impl AddHost {
         cx.notify();
     }
 
-    /// The terminal shown says its program ended: the enrolment waits no more for it, and a
-    /// sign-in's agent is asked again.
+    /// The terminal shown says its program ended: the enrolment waits no more for it.
     pub(super) fn terminal_ended(&mut self, cx: &mut Context<Self>) {
         self.stage.ended();
-        if matches!(self.stage, Stage::Agents { .. }) {
-            self.ask_host(cx);
-        }
         cx.notify();
     }
 
     /// `member` joined the pool: the host waited for, if it's a host, one with an address.
     fn joined(&mut self, member: &Member, cx: &mut Context<Self>) {
         self.stage.joined(member.device, &member.name, member.address.is_some());
-        self.ask_host(cx);
+        self.follow_host(cx);
+    }
+
+    /// Follows the host that joined: how the pool's harnesses stand there, as remote access
+    /// holds their records, and, until it answers, whether it waits for a login after a restart.
+    fn follow_host(&mut self, cx: &mut Context<Self>) {
+        let Some(device) = self.stage.host() else {
+            return;
+        };
+        self.stage.agents(enrolment::agents(remote_access(cx).read(cx).harnesses(), device));
+        if matches!(self.stage, Stage::Joined { .. }) {
+            self.ask_host(device, cx);
+        }
         cx.notify();
     }
 
-    /// Asks the host that joined how its agents stand and whether it waits for a login after a
-    /// restart, once the hosts registry has it; asked again as remote access changes until it
-    /// answers.
-    fn ask_host(&mut self, cx: &mut Context<Self>) {
-        let device = match &self.stage {
-            Stage::Joined { device, .. } | Stage::Agents { device, .. } => *device,
-            _ => return,
-        };
+    /// Asks the host `device` whether it waits for a login after a restart, once the hosts
+    /// registry has it; asked again as remote access changes until it answers.
+    fn ask_host(&mut self, device: DeviceId, cx: &mut Context<Self>) {
         if self.asking {
             return;
         }
-        let Some(host) = Hosts::global(cx).get(&HostId::Member(device)) else {
-            return;
-        };
-        let (Some(chats), Some(workspace)) = (host.chats().cloned(), host.workspace().cloned())
-        else {
+        let host = Hosts::global(cx).get(&HostId::Member(device));
+        let Some(workspace) = host.and_then(Host::workspace).cloned() else {
             return;
         };
         self.asking = true;
         let asking = blocking::spawn(cx.background_executor(), move |_| {
-            let statuses = chats.request::<ProvidersStatus>(&StatusParams { refresh: true });
-            (statuses.map_err(|error| error.to_string()))
-                .and_then(|statuses| Ok((statuses, workspace.facts().map_err(|error| error.to_string())?)))
+            workspace.facts().map_err(|error| error.to_string())
         });
         cx.spawn(async move |this, cx| {
             let heard = asking.await;
             (this.update(cx, |this, cx| {
                 this.asking = false;
                 match heard {
-                    Ok((statuses, facts)) => {
-                        this.stage.heard(&statuses, facts.waits_for_login);
-                        this.home = Some(facts.home);
+                    Ok(facts) => {
+                        let agents = enrolment::agents(remote_access(cx).read(cx).harnesses(), device);
+                        this.stage.heard(facts.waits_for_login, agents);
                     }
                     Err(why) => log::info!("remote access: the host that joined didn't answer yet: {why}"),
                 }
@@ -261,26 +251,6 @@ impl AddHost {
             .ok();
         })
         .detach();
-    }
-
-    /// Runs the command that signs in the `at`th agent not signed in on the host, in a terminal
-    /// on that host shown here.
-    fn sign_in(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Stage::Agents {
-            device, sign_ins, ..
-        } = &self.stage
-        else {
-            return;
-        };
-        let Some(sign_in) = sign_ins.get(at).cloned() else {
-            return;
-        };
-        let client = (Hosts::global(cx).get(&HostId::Member(*device))).and_then(Host::terminals);
-        let (Some(client), Some(home)) = (client.cloned(), self.home.clone()) else {
-            return;
-        };
-        let request = enrolment::terminal(enrolment::Running::SignIn, Program::Line(sign_in.command), home);
-        self.show(client, request, window, cx);
     }
 
     /// Closes the sheet; while a terminal's program runs, asks first.
@@ -379,27 +349,12 @@ impl AddHost {
             .children(said.map(|line| div().text_sm().text_color(p.muted).child(line)))
     }
 
-    /// What the stage says, a line each, with Sign In beside each agent not signed in.
+    /// What the stage says, a line each.
     fn lines(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
-        let signs = match &self.stage {
-            Stage::Agents { sign_ins, .. } => sign_ins.len(),
-            _ => 0,
-        };
         div().flex().flex_col().gap(px(4.)).children(
-            (self.stage.said().into_iter().enumerate()).map(|(at, line)| {
-                let row = div().flex().items_center().gap(px(GAP)).child(
-                    div().flex_1().text_sm().text_color(p.text).child(line),
-                );
-                if at < signs {
-                    let id = ElementId::Name(format!("remote-access-sign-in-{at}").into());
-                    row.child(PillButton::new(id, "Sign In").on_click(cx.listener(
-                        move |this, _, window, cx| this.sign_in(at, window, cx),
-                    )))
-                } else {
-                    row
-                }
-            }),
+            (self.stage.said().into_iter())
+                .map(|line| div().text_sm().text_color(p.text).child(line)),
         )
     }
 

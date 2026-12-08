@@ -8,56 +8,38 @@ struct ChatRef: Hashable {
     let made: Bool
 }
 
-/// Where the hosts' screens lead.
+/// Where the projects' screens lead.
 enum Route: Hashable {
-    case project(DeviceKey, Project)
+    case project(Project.Key)
     case chat(DeviceKey, ChatRef)
     case terminal(DeviceKey, TerminalRecord)
     case devices
 }
 
-/// The pool's hosts, one section each (`docs/remote.md` 10.5): beside a host's name how it
-/// stands when it isn't connected, under it its projects, followed from when each host connects,
-/// as the core says one is added or removed there, and asked for again as the app comes back.
-/// Under a host that was set up again, **Join…**, to scan its new code.
-struct HostsView: View {
+/// The pool's projects, one list whatever hosts hold them (`docs/hosts.md` 6.6), as the core
+/// groups them: followed on each host from when it connects, as the core says they change, and
+/// asked for again as the app comes back. A host that can't be reached keeps its projects listed
+/// as they were last; each worktree's row says how its host stands (`ProjectView`). Above them,
+/// why following a connected host's projects failed, when it did.
+struct ProjectsView: View {
     let phone: Phone
     let scanner: any CodeScanner
     @State private var path: [Route] = []
     @State private var failures: [DeviceKey: PhoneFailure] = [:]
-    @State private var joining = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                ForEach(phone.hosts) { host in
-                    Section {
-                        if host.state == .offline || host.state == .setUpAgain {
-                            Text(Words.unreached(host))
-                                .foregroundStyle(.secondary)
-                            if host.state == .setUpAgain {
-                                Button(Words.join) { joining = true }
-                            }
-                        } else if let failure = failures[host.key] {
-                            Text(Words.failed(failure, host: host))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(phone.projects[host.key] ?? []) { project in
-                                NavigationLink(value: Route.project(host.key, project)) {
-                                    Label(project.name, systemImage: "folder")
-                                }
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text(host.name)
-                            Spacer()
-                            if let beside = Words.beside(host) {
-                                Text(beside)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
+                ForEach(phone.hosts.filter { $0.state == .connected }) { host in
+                    if let failure = failures[host.key] {
+                        Text(Words.failed(failure, host: host))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(phone.projects) { project in
+                    NavigationLink(value: Route.project(project.key)) {
+                        Label(project.name, systemImage: "folder")
                     }
                 }
             }
@@ -78,8 +60,8 @@ struct HostsView: View {
             }
             .navigationDestination(for: Route.self) { route in
                 switch route {
-                case .project(let host, let project):
-                    ProjectView(phone: phone, host: host, project: project, path: $path)
+                case .project(let key):
+                    ProjectView(phone: phone, key: key, path: $path)
                 case .chat(let host, let chat):
                     ChatView(phone: phone, host: host, chat: chat)
                 case .terminal(let host, let record):
@@ -88,9 +70,6 @@ struct HostsView: View {
                     DevicesView(phone: phone, scanner: scanner)
                 }
             }
-        }
-        .sheet(isPresented: $joining) {
-            JoinView(phone: phone, scanner: scanner) { joining = false }
         }
     }
 

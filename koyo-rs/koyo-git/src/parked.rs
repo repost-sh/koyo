@@ -1,8 +1,9 @@
 //! The copy a worktree leaves on a host it moves away from, parked (`docs/hosts.md` H4, 4.5): the
 //! snapshot sent from it is kept under refs of the copy until the work comes back or the copy is
 //! removed. When the work comes back, the copy must hold exactly that snapshot. Then its tracked
-//! and untracked files become the snapshot that arrives, its branch that snapshot's tip and its
-//! index what was staged there, and its ignored files, its dependencies and build caches, stay.
+//! and untracked files become the snapshot that arrives, the branch the work comes back on, its
+//! own or one it went on to elsewhere, that snapshot's tip, checked out, and its index what was
+//! staged there; and its ignored files, its dependencies and build caches, stay.
 
 use std::path::Path;
 
@@ -11,7 +12,7 @@ use crate::hookless::Hookless;
 use crate::refusal::{MoveError, Refusal};
 use crate::remove::worktree_head;
 use crate::snapshot::{State, forget, held, keep, kept, under_way};
-use crate::{Head, Ref, Repo, Snapshot};
+use crate::{Arrival, Head, Ref, Repo, Snapshot};
 
 impl Repo {
     /// Keeps `sent`, the snapshot sent from the copy `copy` that stays here parked, under that
@@ -31,35 +32,73 @@ impl Repo {
         forget(&Hookless::read(&self.path)?, &self.path, &parked_refs(copy))
     }
 
-    /// Brings the copy `copy`, parked at `folder` on `branch`, forward to `arriving`, fetched
-    /// here. Refused, changing nothing, when the copy doesn't hold exactly what was sent from it.
+    /// Brings the copy `copy`, parked at `folder` on the branch `parked`, forward to `arriving`,
+    /// fetched here, on `branch`: the copy's own branch, or another the work went on to where it
+    /// was, made or brought up to `arriving`'s tip here as on a first arrival. Refused, changing
+    /// nothing, when the copy doesn't hold exactly what was sent from it, or when `branch` is
+    /// another that is here with commits `arriving` lacks, or checked out in a worktree.
     pub fn bring_forward(
         &self,
         folder: &Path,
         copy: &str,
+        parked: &str,
         branch: &str,
         arriving: &Snapshot,
     ) -> std::result::Result<(), MoveError> {
         let hookless = Hookless::read(&self.path)?;
-        let parked = self.parked(&hookless, copy)?;
-        if !holds(&hookless, folder, branch, &parked)? {
+        let left = self.parked(&hookless, copy)?;
+        if !holds(&hookless, folder, parked, &left)? {
             return Err(MoveError::Refused(Refusal::ParkedChanged));
         }
-        Ok(switch(&hookless, folder, branch, &parked, arriving)?)
+        let was = if branch == parked {
+            Some(left.tip.clone())
+        } else {
+            self.branch_free(&hookless, branch, &arriving.tip)?
+        };
+        let onto = Onto {
+            branch,
+            was: was.as_deref(),
+        };
+        Ok(switch(
+            &hookless,
+            folder,
+            (parked, &left),
+            (onto, arriving),
+        )?)
     }
 
-    /// Puts the copy `copy` at `folder`, brought forward to `arriving`, back to what it held
-    /// when it was parked.
-    pub fn put_back(
+    /// Whether the copy `copy`, parked at `folder` on `branch`, still holds exactly what was
+    /// sent from it, as [`Repo::bring_forward`] asks before it brings it forward; nothing the
+    /// person sees changes.
+    pub fn parked_holds(
         &self,
         folder: &Path,
         copy: &str,
         branch: &str,
-        arriving: &Snapshot,
-    ) -> std::result::Result<(), MoveError> {
+    ) -> std::result::Result<bool, MoveError> {
         let hookless = Hookless::read(&self.path)?;
         let parked = self.parked(&hookless, copy)?;
-        Ok(switch(&hookless, folder, branch, arriving, &parked)?)
+        Ok(holds(&hookless, folder, branch, &parked)?)
+    }
+
+    /// Puts the copy `copy` at `folder`, parked on the branch `parked`, back to what it held
+    /// then, however far bringing it forward as `arrival` got: that branch checked out at the
+    /// tip that left, the tracked and untracked files and the index those that left, and the
+    /// branch `arrival` took, when another, back where it was. Ignored files stay.
+    pub fn put_back(
+        &self,
+        folder: &Path,
+        copy: &str,
+        parked: &str,
+        arrival: &Arrival,
+    ) -> std::result::Result<(), MoveError> {
+        let hookless = Hookless::read(&self.path)?;
+        let left = self.parked(&hookless, copy)?;
+        restore(&hookless, folder, parked, &left)?;
+        if arrival.branch != parked {
+            self.branch_back(&hookless, arrival)?;
+        }
+        Ok(())
     }
 
     /// Discards what changed in the copy `copy` at `folder` since it was parked, so it holds
@@ -74,18 +113,12 @@ impl Repo {
     ) -> std::result::Result<(), MoveError> {
         let hookless = Hookless::read(&self.path)?;
         let parked = self.parked(&hookless, copy)?;
-        let git = || hookless.git(folder);
         if let Some(operation) = under_way(&hookless, folder)? {
-            git().args([operation.command(), "--quit"]).run()?;
+            (hookless.git(folder))
+                .args([operation.command(), "--quit"])
+                .run()?;
         }
-        let full = Ref::Local(branch.to_owned()).full();
-        git().args(["update-ref", &full, &parked.tip]).run()?;
-        git().args(["symbolic-ref", "HEAD", &full]).run()?;
-        git()
-            .args(["read-tree", "--reset", "-u", &parked.work])
-            .run()?;
-        git().args(["clean", "--force", "-d", "--quiet"]).run()?;
-        Ok(index(&hookless, folder, parked.index())?)
+        Ok(restore(&hookless, folder, branch, &parked)?)
     }
 
     /// The snapshot kept for the parked copy `copy`. Refused when none is.
@@ -124,23 +157,42 @@ fn holds(hookless: &Hookless, folder: &Path, branch: &str, parked: &Snapshot) ->
         && trees.next() == Some(held.work.as_str()))
 }
 
-/// Takes the checkout at `folder`, holding `from`, to `to`: its files, `branch` and its index.
-/// Files `to` would put where an ignored one is stop it. A step that fails has those before it
-/// undone, the last first, so the checkout holds `from` again.
+/// Makes the checkout at `folder` hold `parked` again, whatever it holds now: `branch` checked
+/// out at its tip, and its tracked and untracked files and its index the snapshot's. Ignored
+/// files stay.
+fn restore(hookless: &Hookless, folder: &Path, branch: &str, parked: &Snapshot) -> Result<()> {
+    let git = || hookless.git(folder);
+    let full = Ref::Local(branch.to_owned()).full();
+    git().args(["update-ref", &full, &parked.tip]).run()?;
+    git().args(["symbolic-ref", "HEAD", &full]).run()?;
+    git()
+        .args(["read-tree", "--reset", "-u", &parked.work])
+        .run()?;
+    git().args(["clean", "--force", "-d", "--quiet"]).run()?;
+    index(hookless, folder, parked.index())
+}
+
+/// The branch a checkout is taken onto, and where it was before: `None` when it isn't here.
+struct Onto<'a> {
+    branch: &'a str,
+    was: Option<&'a str>,
+}
+
+/// Takes the checkout at `folder`, holding `from` on its branch, to `to` on `onto`'s: its
+/// files, that branch, made or moved to `to`'s tip, checked out, and its index. Files `to`
+/// would put where an ignored one is stop it. A step that fails has those before it undone,
+/// the last first, so the checkout holds `from` again.
 fn switch(
     hookless: &Hookless,
     folder: &Path,
-    branch: &str,
-    from: &Snapshot,
-    to: &Snapshot,
+    (on, from): (&str, &Snapshot),
+    (onto, to): (Onto<'_>, &Snapshot),
 ) -> Result<()> {
-    let full = Ref::Local(branch.to_owned()).full();
-    let set_branch = |tip: &str, was: &str| {
-        hookless
-            .git(folder)
-            .args(["update-ref", &full, tip, was])
-            .run()
-    };
+    let git = || hookless.git(folder);
+    let (full, home) = (
+        Ref::Local(onto.branch.to_owned()).full(),
+        Ref::Local(on.to_owned()).full(),
+    );
     let mut taken = Taken::default();
     taken.then(index(hookless, folder, &from.work), || {
         index(hookless, folder, from.index())
@@ -148,8 +200,15 @@ fn switch(
     taken.then(files(hookless, folder, &from.work, &to.work), || {
         files(hookless, folder, &to.work, &from.work)
     })?;
-    taken.then(set_branch(&to.tip, &from.tip), || {
-        set_branch(&from.tip, &to.tip)
+    let was = onto.was.unwrap_or("");
+    let moved = git().args(["update-ref", &full, &to.tip, was]).run();
+    taken.then(moved, || match onto.was {
+        Some(was) => git().args(["update-ref", &full, was, &to.tip]).run(),
+        None => git().args(["update-ref", "-d", &full, &to.tip]).run(),
+    })?;
+    let checked_out = git().args(["symbolic-ref", "HEAD", &full]).run();
+    taken.then(checked_out, || {
+        git().args(["symbolic-ref", "HEAD", &home]).run()
     })?;
     taken.last(index(hookless, folder, to.index()))
 }

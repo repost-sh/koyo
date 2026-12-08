@@ -3,7 +3,9 @@
 //! before anything is deleted, and only offers to take the branch along by default when nothing
 //! goes with it. The host checks again just before deleting, and refuses if more would go by
 //! then. The terminals that run in the worktree are named too, and the host stops them first,
-//! so no program is left in a folder that's gone.
+//! so no program is left in a folder that's gone. With the pool's other hosts holding parked
+//! copies of it, the dialog says those go too, and that a host offline loses its copy when it's
+//! back (`docs/hosts.md` 6.5).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -11,8 +13,8 @@ use std::path::{Path, PathBuf};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyWindowHandle, App, Context, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, WeakEntity, Window, div, px,
+    AnyWindowHandle, App, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 use koyo_workspace_control::{Head, Inspected, Loss, Removed, Terminal};
 
@@ -23,11 +25,13 @@ use crate::workspace_service::display_on;
 use crate::theme;
 use crate::toggle::Toggle;
 
+mod copies;
 mod removal;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use removal::{delete, inspect};
+use removal::copies;
 
 const WIDTH: f32 = 420.;
 /// How many changed files the dialog names before summing up the rest.
@@ -59,12 +63,14 @@ fn ask(
     cx: &mut App,
 ) {
     let inspecting = inspect(project.clone(), worktree.clone(), cx);
+    let copying = copies(project.clone(), worktree.clone(), cx);
     cx.spawn(async move |cx| {
-        let inspected = inspecting.await;
+        let (inspected, copies) = (inspecting.await, copying.await);
         parent
-            .update(cx, |_, window, cx| match inspected {
-                Ok(Inspected { loss, terminals }) => {
+            .update(cx, |_, window, cx| match inspected.and_then(|inspected| Ok((inspected, copies?))) {
+                Ok((Inspected { loss, terminals }, copies)) => {
                     let terminals = terminals.iter().map(named).collect();
+                    let copies = copies::lines(&copies, cx).into_iter().map(Into::into).collect();
                     let dialog = DeleteWorktreeDialog {
                         delete_branch: loss.made_here && loss.unmerged == 0,
                         shell,
@@ -73,6 +79,7 @@ fn ask(
                         worktree,
                         loss,
                         terminals,
+                        copies,
                         parent,
                         deleting: false,
                         error: notice,
@@ -97,6 +104,8 @@ pub(crate) struct DeleteWorktreeDialog {
     loss: Loss,
     /// The terminals that run in the worktree, which deleting stops, as the host named them.
     terminals: Vec<SharedString>,
+    /// What it says of the worktree's copies parked on the pool's other hosts.
+    copies: Vec<SharedString>,
     /// The window the dialog sits over, which hears how deleting went even if the dialog was
     /// closed meanwhile.
     parent: AnyWindowHandle,
@@ -110,6 +119,12 @@ impl DeleteWorktreeDialog {
     #[cfg(feature = "visual-check")]
     pub fn named_terminals(&self) -> &[SharedString] {
         &self.terminals
+    }
+
+    /// What the dialog says of the worktree's copies parked on other hosts.
+    #[cfg(feature = "visual-check")]
+    pub fn named_copies(&self) -> &[SharedString] {
+        &self.copies
     }
 
     /// Deletes, as the Delete button does.
@@ -166,6 +181,7 @@ impl DeleteWorktreeDialog {
             Some(_) => GAP + LINE + SMALL_LINE,
             None => 0.,
         };
+        let copies = self.copies.len() as f32 * (8. + SMALL_LINE);
         2. * modal::PADDING
             + title
             + GAP
@@ -173,6 +189,7 @@ impl DeleteWorktreeDialog {
             + commits
             + ignored
             + terminals
+            + copies
             + branch
             + GAP
             + 4.
@@ -424,6 +441,11 @@ impl Render for DeleteWorktreeDialog {
             .when(!self.terminals.is_empty(), |dialog| {
                 dialog.child(div().mt(px(8.)).child(self.terminals(p)))
             })
+            .children(self.copies.iter().map(|said| {
+                let line = small_line().gap_2().text_color(p.muted);
+                let line = line.child(icon(IconName::Copy, 12.)).child(ellipsized(said.clone()));
+                div().mt(px(8.)).debug_selector(|| "delete-worktree-copies".to_owned()).child(line)
+            }))
             .when_some(branch, |dialog, branch| {
                 dialog.child(div().mt(px(GAP)).child(self.branch_switch(&branch, p, cx)))
             })

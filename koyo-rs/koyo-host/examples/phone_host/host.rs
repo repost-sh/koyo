@@ -78,14 +78,24 @@ impl Host {
         self.run(workspace.dir(), workspace.command().command())
     }
 
-    /// Starts the gateway, on loopback, on `port`, or on one the system picks for 0.
+    /// Starts the gateway, on loopback, on `port`, or on one the system picks for 0, on a home
+    /// of its own in the host's folder, where the harnesses' files it keeps are: none of the
+    /// person's.
     pub fn start_gateway(&self, port: u16) -> Result<(), Failed> {
         let gateway = self.gateway_dir();
         std::fs::create_dir_all(gateway.root())?;
         std::fs::write(gateway.settings(), format!(r#"{{"port": {port}}}"#))?;
+        let home = self.root.join("h");
+        std::fs::create_dir_all(&home)?;
         let mut command = self.daemons.gateway().command().command();
         command.args(["--network", "loopback", "--name", &self.name, "--heartbeat"]);
         command.arg(self.heartbeat.as_millis().to_string());
+        command
+            .env("HOME", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("GEMINI_CLI_HOME", &home)
+            .env("SHELL", "/bin/sh");
         self.run(self.daemons.gateway().dir(), command)
     }
 

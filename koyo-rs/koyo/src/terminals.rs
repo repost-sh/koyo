@@ -20,7 +20,7 @@ use koyo_term_control::{
 };
 
 use crate::cli_chat;
-use crate::place::HostId;
+use crate::place::{HostId, Seat, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
 use crate::theme::{self, Palette};
@@ -30,6 +30,7 @@ mod chat;
 mod follow;
 mod gone;
 mod header;
+mod moved;
 mod open;
 mod panel;
 mod replace;
@@ -67,6 +68,11 @@ pub struct Terminals {
     /// What a chat was asked as it was opened, by its terminal, until the host that starts
     /// its CLI has heard it (`chat.rs`).
     asked: HashMap<u64, chat::FirstMessage>,
+    /// Where each terminal tab's checkout was when last looked at, by its id: one that moved
+    /// to another host gets a new shell there (`moved.rs`).
+    seats: HashMap<u64, (WorktreeId, Seat)>,
+    /// The terminal tabs whose terminals ended as their checkout moved.
+    ended_moving: HashSet<u64>,
 }
 
 /// What a terminal tab shows, and the host it's on.
@@ -336,7 +342,7 @@ impl Shell {
                 name
             }
             TerminalEvent::Closed => {
-                self.close_terminal_tab(id, cx);
+                self.terminal_closed(id, cx);
                 return;
             }
             TerminalEvent::ReplaceDaemon => {

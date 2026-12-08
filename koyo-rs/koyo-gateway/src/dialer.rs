@@ -27,6 +27,11 @@ use crate::updating;
 /// How long a host may take to take a call.
 const CONNECT_WAIT: Duration = Duration::from_secs(5);
 
+/// What a gateway's control connection is for: a gateway keeps the pool's records.
+const CONTROL: Intent = Intent::Control {
+    keeps_records: true,
+};
+
 /// Calls every host of the pool this gateway has no control connection to, each on a thread
 /// of its own, which then runs the connection.
 pub fn keep_links(gateway: &Arc<Gateway>) {
@@ -49,7 +54,7 @@ pub fn keep_links(gateway: &Arc<Gateway>) {
         let spawned = std::thread::Builder::new()
             .name("gateway-dial".into())
             .spawn(move || {
-                match reach(&calling, host, Intent::Control) {
+                match reach(&calling, host, CONTROL) {
                     Ok(stream) => serve_called(&calling, host, stream),
                     Err(failure) => log::debug!("couldn't reach {host}: {failure}"),
                 }
@@ -139,7 +144,7 @@ fn connect(address: SocketAddr) -> Result<TcpStream, Failure> {
 /// member: the connection isn't the link, and ends (`links`), and this gateway calls the hosts it
 /// has no link to, so a link that was down comes back now and one that was up stays as it was.
 pub fn join(gateway: &Arc<Gateway>, address: SocketAddr, code: Secret) -> Result<Joined, Failure> {
-    let (stream, dialed) = call(gateway, address, Intent::Control, None, Some(code))?;
+    let (stream, dialed) = call(gateway, address, CONTROL, None, Some(code))?;
     let host = dialed.host;
     let calling =
         matches!(dialed.admission, Admission::Joined(_)) && gateway.links.start_dialing(host);
@@ -169,11 +174,13 @@ pub fn join(gateway: &Arc<Gateway>, address: SocketAddr, code: Secret) -> Result
     })
 }
 
-/// Runs the control connection to `host` this gateway called until it ends.
+/// Runs the control connection to `host` this gateway called until it ends. The host, a
+/// gateway, keeps the pool's records.
 fn serve_called(gateway: &Arc<Gateway>, host: DeviceId, stream: TcpStream) {
     let opened = Opened {
         peer: host,
         dialer: gateway.device(),
+        keeps_records: true,
         stream,
     };
     links::serve(gateway, opened);

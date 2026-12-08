@@ -14,10 +14,11 @@
 //! says so.
 //!
 //! Through each host it asks something of, it reaches that host's services itself: the
-//! workspace service for its projects and worktrees, the agent host for its chats, each thread
-//! opened handed on with its rows as it changes, and the terminal daemon for its terminals,
-//! each attached one's screen handed on packed (`packed`) when it changes. A service of another
-//! protocol stands behind while the host's others work.
+//! workspace service for its projects and the worktrees of each, which it groups with every
+//! other host's into one list of the pool's projects, as the window does (`projects`); the agent
+//! host for its chats, each thread opened handed on with its rows as it changes; and the
+//! terminal daemon for its terminals, each attached one's screen handed on packed (`packed`)
+//! when it changes. A service of another protocol stands behind while the host's others work.
 //!
 //! What it hands the app, [`Update`], what the app asks, [`Request`], and what it answers,
 //! [`Answer`] or [`PhoneError`], are plain data that serialize; the C boundary the app links,
@@ -34,6 +35,7 @@ mod links;
 mod lists;
 pub mod packed;
 mod phone;
+mod projects;
 mod request;
 mod said;
 mod saved;
@@ -46,6 +48,7 @@ mod update;
 pub use chats::FileToSend;
 pub use error::PhoneError;
 pub use phone::{Config, Phone};
+pub use projects::{Project, Worktree};
 pub use request::{Answer, Request};
 pub use said::Words;
 pub use services::ServiceState;

@@ -6,21 +6,25 @@
 //!
 //! Whether a reading sends a request is the usage store's call (`poll.rs`). After the person's
 //! job the accounts are taken again from the store, and on a switch the new active account is
-//! read.
+//! read. With a pool (`pool.rs`), a switch by hand or by auto-switch names the account in use
+//! for every device, the pool's choice is followed and its readings taken in, each a job on the
+//! same line.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use gpui_kit::{Context, Task};
 use koyo_accounts::autoswitch::{AutoSwitchEngine, AutoSwitchSettings, TickOutcome, TickReport};
+use koyo_accounts::pool::{AccountKey, Choice, ChoiceHost, PoolUsage, to_follow};
 use koyo_accounts::switcher::{AccountsSnapshot, Fetch, LiveLimits, Switcher};
 use koyo_accounts::usage_store::UsageEntry;
 use koyo_accounts::{AccountsError, Env};
 
+use crate::blocking;
+
 use super::auto::Auto;
 use super::model::{Provider, Slot, View};
-use super::{Accounts, environment, reading};
+use super::{Accounts, environment, live, reading};
 
 /// What the switcher is asked to do.
 pub enum Job {
@@ -36,8 +40,13 @@ pub enum Job {
     Remove(Slot),
     /// Hold the account out of auto-switch, or put it back.
     Hold(Slot, bool),
-    /// A chat's limits, for the active account.
+    /// A chat's limits, for the account in use.
     Live(LiveLimits),
+    /// The pool's account in use, chosen on another device or this one: the Mac's login
+    /// switches to it when Koyo keeps its login and it isn't the login already.
+    Follow(AccountKey),
+    /// The pool's readings, by account name, for the accounts the switcher keeps.
+    Adopt(BTreeMap<String, PoolUsage>),
     /// One tick of auto-switch's engine, at this threshold (`auto.rs`).
     Tick {
         engine: Arc<Mutex<AutoSwitchEngine>>,
@@ -49,7 +58,9 @@ impl Job {
     /// What the panel says while the person's job waits or runs; `None` for the app's own.
     pub(super) fn doing(&self) -> Option<String> {
         match self {
-            Job::Read { .. } | Job::Live(_) | Job::Tick { .. } => None,
+            Job::Read { .. } | Job::Live(_) | Job::Tick { .. } | Job::Follow(_) | Job::Adopt(_) => {
+                None
+            }
             Job::Switch(slot) => Some(format!("Switching to {}…", slot.email)),
             Job::Add => Some("Adding the Mac's login…".to_owned()),
             Job::Remove(slot) => Some(format!("Removing {}…", slot.email)),
@@ -64,8 +75,12 @@ impl Job {
 struct Done {
     /// The accounts after it, or why they couldn't be read; `None` when it didn't take them.
     accounts: Option<Result<AccountsSnapshot, String>>,
-    /// The active account's usage, after a chat's limits.
+    /// The account in use's usage, after a chat's limits the switcher took.
     active: Option<UsageEntry>,
+    /// A chat's limits the switcher didn't take: the account in use isn't one it keeps.
+    heard: Option<LiveLimits>,
+    /// The account the Mac's login was switched to, by hand or by auto-switch.
+    switched: Option<AccountKey>,
     /// Why it failed, or what it warns of.
     said: Option<String>,
     /// What auto-switch's tick did.
@@ -80,8 +95,8 @@ fn acted(what: &str, done: Result<Acted, AccountsError>) -> Acted {
     done.unwrap_or_else(|why| (Some(format!("Couldn't {what}: {why}")), BTreeSet::new()))
 }
 
-/// Runs `job` on `switcher`: blocking.
-fn run(switcher: &Switcher, job: Job) -> Done {
+/// Runs `job` on `switcher`, whose account in use is the pool's `choice`: blocking.
+fn run(switcher: &Switcher, choice: &Choice, job: Job) -> Done {
     let (said, read) = match job {
         Job::Read { active, other } => {
             let current = active
@@ -90,22 +105,40 @@ fn run(switcher: &Switcher, job: Job) -> Done {
             (None, current.into_iter().chain(other).collect())
         }
         Job::Live(limits) => {
-            let (active, said) = match switcher.adopt_live_limits(limits) {
+            let (active, said) = match switcher.adopt_live_limits(limits, choice.get().as_ref()) {
                 Ok(entry) => (entry, None),
                 Err(why) => (None, Some(why.to_string())),
             };
             return Done {
+                heard: active.is_none().then_some(limits),
                 active,
                 said,
                 ..Done::default()
             };
         }
         Job::Tick { engine, threshold } => return tick(switcher, &engine, threshold),
-        Job::Switch(Slot { number, email }) => acted(
-            &format!("switch to {email}"),
-            (switcher.switch_to(&number))
-                .map(|done| (joined(&done.warnings), BTreeSet::from([number]))),
-        ),
+        Job::Follow(key) => return follow(switcher, &key),
+        Job::Adopt(readings) => {
+            let said = (switcher.adopt_pool_readings(&readings).err())
+                .map(|why| format!("Couldn't take in the pool's readings: {why}"));
+            (said, BTreeSet::new())
+        }
+        Job::Switch(Slot { number, email }) => {
+            let (warned, read) = acted(
+                &format!("switch to {email}"),
+                (switcher.switch_to(&number))
+                    .map(|done| (joined(&done.warnings), BTreeSet::from([number.clone()]))),
+            );
+            let accounts = snapshot(switcher, &read);
+            return Done {
+                switched: (!read.is_empty())
+                    .then(|| slot_key(&accounts, &number))
+                    .flatten(),
+                accounts: Some(accounts),
+                said: warned,
+                ..Done::default()
+            };
+        }
         Job::Add => acted(
             "add the Mac's login",
             (switcher.add_account())
@@ -127,6 +160,41 @@ fn run(switcher: &Switcher, job: Job) -> Done {
     }
 }
 
+/// Follows the pool's choice `key`: the Mac's login switches to the slot holding it, when the
+/// switcher keeps its login and it isn't the login already, and the accounts are taken again.
+fn follow(switcher: &Switcher, key: &AccountKey) -> Done {
+    let number = match switcher.roster() {
+        Ok(roster) => to_follow(&roster, key),
+        Err(why) => {
+            return Done {
+                said: Some(format!("Couldn't follow the account in use: {why}")),
+                ..Done::default()
+            };
+        }
+    };
+    let Some(number) = number else {
+        return Done::default();
+    };
+    let (said, read) = acted(
+        &format!("switch to {}, the account in use", key.email),
+        (switcher.switch_to(&number))
+            .map(|done| (joined(&done.warnings), BTreeSet::from([number]))),
+    );
+    Done {
+        accounts: Some(snapshot(switcher, &read)),
+        said,
+        ..Done::default()
+    }
+}
+
+/// The pool's key of `accounts`' slot `number`.
+fn slot_key(accounts: &Result<AccountsSnapshot, String>, number: &str) -> Option<AccountKey> {
+    let accounts = accounts.as_ref().ok()?;
+    (accounts.accounts.iter())
+        .find(|account| account.slot.number == number)
+        .map(|account| AccountKey::of(&account.slot.identity))
+}
+
 /// The accounts, after reading `read`'s usage as the store allows.
 fn snapshot(switcher: &Switcher, read: &BTreeSet<String>) -> Result<AccountsSnapshot, String> {
     let fetch = Fetch::Only {
@@ -144,8 +212,14 @@ fn tick(switcher: &Switcher, engine: &Mutex<AutoSwitchEngine>, threshold: f64) -
         engine.tick()
     });
     let moved = report.as_ref().map(|report| report.outcome) == Some(TickOutcome::Switched);
+    let accounts = moved.then(|| snapshot(switcher, &BTreeSet::new()));
+    let current = (accounts.as_ref())
+        .and_then(|accounts| accounts.as_ref().ok())
+        .and_then(|accounts| accounts.current.clone());
     Done {
-        accounts: moved.then(|| snapshot(switcher, &BTreeSet::new())),
+        switched: (accounts.as_ref().zip(current))
+            .and_then(|(accounts, current)| slot_key(accounts, &current)),
+        accounts,
         ticked: report,
         ..Done::default()
     }
@@ -163,32 +237,13 @@ pub struct Service {
     pub auto: Option<Auto>,
     /// Each account's usage as the last snapshot had it, for the cadence's pick of another.
     pub entries: BTreeMap<String, UsageEntry>,
+    /// The pool's account in use, which auto-switch and a chat's limits go by.
+    pub choice: Arc<Choice>,
     waiting: VecDeque<Job>,
     /// The job running; dropping it, with Manage Claude accounts off, drops what it found.
     working: Option<Task<()>>,
-    heard: Heard,
+    pub(super) heard: live::Heard,
     _making: Option<Task<()>>,
-}
-
-/// The least time between two chats' limits taken into the store: each is a locked, synced
-/// write, and a busy chat hears them with every response.
-const LIVE_EVERY: f64 = 30.;
-
-/// How long a written reading of a chat's limits stands while they don't move: inside the
-/// usage store's 180 s freshness floor, so the active account isn't fetched for want of one.
-const LIVE_STANDS: f64 = 120.;
-
-/// Chats' limits on their way to the store, one write each [`LIVE_EVERY`] at most, and none
-/// while they haven't moved and the last write stands.
-#[derive(Default)]
-struct Heard {
-    /// The newest, waiting for the next write.
-    latest: Option<LiveLimits>,
-    /// The last written, and when.
-    written: Option<LiveLimits>,
-    sent_at: Option<f64>,
-    /// The wait for the next write.
-    flushing: Option<Task<()>>,
 }
 
 /// The `Env` tests hand the accounts before `crate::init`, in place of the Mac's login shell's.
@@ -220,16 +275,13 @@ impl Service {
             .or(source);
         let making = source.map(|source| {
             cx.spawn(async move |this, cx| {
-                let (env, overridden_by) = cx
-                    .background_executor()
-                    .spawn(async move {
-                        match source {
-                            #[cfg(test)]
-                            Source::Test(env) => (Ok(env), None),
-                            Source::Mac(store) => {
-                                let shell = environment::read();
-                                (Env::system(store, shell.vars), shell.overridden_by)
-                            }
+                let (env, overridden_by) =
+                    blocking::spawn(cx.background_executor(), move |may| match source {
+                        #[cfg(test)]
+                        Source::Test(env) => (Ok(env), None),
+                        Source::Mac(store) => {
+                            let shell = environment::read(may);
+                            (Env::system(store, shell.vars), shell.overridden_by)
                         }
                     })
                     .await;
@@ -255,13 +307,14 @@ impl Service {
         self.switcher = Some(Arc::new(Switcher::new(env)));
     }
 
-    /// Auto-switch's engine on the switcher at `threshold`, once it's on hand.
+    /// Auto-switch's engine on the switcher at `threshold`, once it's on hand: its account in
+    /// use is the pool's choice, while the pool names one.
     pub fn engine(&self, threshold: f64) -> Option<AutoSwitchEngine> {
         let switcher = self.switcher.clone()?;
         let env = switcher.env().clone();
         Some(AutoSwitchEngine::new(
             &env,
-            switcher,
+            Arc::new(ChoiceHost::new(switcher, self.choice.clone())),
             AutoSwitchSettings::new(threshold),
         ))
     }
@@ -290,6 +343,7 @@ impl Service {
                 *other = another.or(other.take());
             }
             (Some(Job::Live(waiting)), Job::Live(limits)) => *waiting = limits,
+            (Some(Job::Adopt(waiting)), Job::Adopt(readings)) => *waiting = readings,
             (_, job) if job.doing().is_some() => self.waiting.push_front(job),
             (_, job) => self.waiting.push_back(job),
         }
@@ -312,10 +366,11 @@ impl Accounts {
             return;
         };
         let persons = job.doing().is_some();
+        let choice = service.choice.clone();
         service.working = Some(cx.spawn(async move |this, cx| {
             let mut done = cx
                 .background_executor()
-                .spawn(async move { run(&switcher, job) })
+                .spawn(async move { run(&switcher, &choice, job) })
                 .await;
             this.update(cx, |accounts, cx| {
                 let before = accounts.view.clone();
@@ -336,60 +391,10 @@ impl Accounts {
         }));
     }
 
-    /// A chat's limits for the active account: into the store at once, or the newest of them
-    /// [`LIVE_EVERY`] after the last write. With no active account Koyo keeps, nothing.
-    pub(super) fn heard(&mut self, limits: LiveLimits, cx: &mut Context<Self>) {
-        if self.view.active().is_none() {
-            return;
-        }
-        let Some(heard) = self
-            .running
-            .as_mut()
-            .map(|running| &mut running.service.heard)
-        else {
-            return;
-        };
-        let wait = heard
-            .sent_at
-            .map_or(0., |at| at + LIVE_EVERY - super::now());
-        heard.latest = Some(limits);
-        if wait <= 0. {
-            self.send_heard(cx);
-        } else if heard.flushing.is_none() {
-            heard.flushing = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_secs_f64(wait))
-                    .await;
-                this.update(cx, Accounts::send_heard).ok();
-            }));
-        }
-    }
-
-    /// Writes the newest of the chats' limits heard.
-    fn send_heard(&mut self, cx: &mut Context<Self>) {
-        let Some(heard) = self
-            .running
-            .as_mut()
-            .map(|running| &mut running.service.heard)
-        else {
-            return;
-        };
-        heard.flushing = None;
-        let Some(limits) = heard.latest.take() else {
-            return;
-        };
-        let now = super::now();
-        let unmoved =
-            (heard.written.as_ref()).is_some_and(|written| !reading::moved(written, &limits));
-        if unmoved && heard.sent_at.is_some_and(|at| now - at < LIVE_STANDS) {
-            return;
-        }
-        (heard.written, heard.sent_at) = (Some(limits), Some(now));
-        self.ask(Job::Live(limits), cx);
-    }
-
     /// Puts what a job found into the view: what the person's job said replaces what the last
-    /// one said; another job's only when it failed.
+    /// one said; another job's only when it failed. With a pool, what the accounts say that the
+    /// pool doesn't is recorded, a switch names the account in use, and a chat's limits are its
+    /// reading.
     fn take(&mut self, done: Done, persons: bool) {
         let now = super::now();
         let view = &mut self.view;
@@ -402,6 +407,7 @@ impl Accounts {
         match done.accounts {
             Some(Ok(accounts)) => {
                 take_accounts(view, &accounts, now);
+                self.record_accounts(&accounts);
                 if let Some(running) = &mut self.running {
                     running.service.entries = (accounts.accounts.into_iter())
                         .map(|account| (account.slot.number, account.usage))
@@ -411,17 +417,23 @@ impl Accounts {
             Some(Err(why)) => view.unreadable = Some(why),
             None => {}
         }
+        if let Some(key) = &done.switched {
+            self.choose(key);
+        }
+        self.show_pool();
+        if done.active.is_some() || done.heard.is_some() {
+            self.record_heard(done.active.as_ref(), done.heard.as_ref());
+        }
         if let Some(entry) = done.active
-            && let Some(row) = view
-                .rows
-                .iter_mut()
-                .find(|row| row.provider == Provider::Anthropic && row.active)
+            && let Some(row) = (self.view.rows.iter_mut())
+                .find(|row| row.provider == Provider::Anthropic && row.in_use())
         {
             reading::take_entry(row, &entry, now);
             if let Some(running) = &mut self.running {
                 running.service.entries.insert(row.number.clone(), entry);
             }
         }
+        self.seed();
     }
 }
 

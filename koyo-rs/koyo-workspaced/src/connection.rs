@@ -1,5 +1,7 @@
 //! One connection, on a thread of its own: the hello, then each call answered in the order it
-//! came, while what it follows is written to it from the follows' threads.
+//! came, while what it follows is written to it from the follows' threads; or, from a frame of
+//! a fetch's (`pack`, `join`), the connection commits from another host are fetched over
+//! (`moves::pipe`), which follows nothing from then on.
 
 use std::io::{self, BufReader};
 use std::os::unix::net::UnixStream;
@@ -16,6 +18,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 
 use crate::follow::Subscriber;
+use crate::moves::pipe;
 use crate::service::Service;
 
 /// How long a write waits for a client that doesn't read; one that doesn't is let go.
@@ -73,6 +76,14 @@ fn converse(service: &Arc<Service>, stream: UnixStream, id: u64) -> Result<(), F
             Ok(ClientFrame::Hello(_)) => {
                 return refuse(&writer, "The connection said hello already.");
             }
+            Ok(ClientFrame::Pack { fetch }) => {
+                service.follows.forget(id);
+                return pipe::carry(service, reader, &writer, &fetch);
+            }
+            Ok(ClientFrame::Join { fetch, protocol }) => {
+                service.follows.forget(id);
+                return pipe::join(service, reader, &writer, &fetch, protocol);
+            }
             Err((Some(id), failure)) => writer.send(&ServerFrame::answer(id, Err(failure)))?,
             Err((None, failure)) => return refuse(&writer, &failure.message),
         }
@@ -91,7 +102,8 @@ fn welcome(
     };
     let hello = match decode(&line) {
         Ok(ClientFrame::Hello(hello)) => hello,
-        Ok(ClientFrame::Call { .. }) | Err(_) => {
+        Ok(ClientFrame::Call { .. } | ClientFrame::Pack { .. } | ClientFrame::Join { .. })
+        | Err(_) => {
             refuse(writer, "A connection opens with its hello.")?;
             return Ok(false);
         }
@@ -122,7 +134,7 @@ fn welcome(
 }
 
 /// Refuses the connection with `message`, which then ends.
-fn refuse(writer: &Writer, message: &str) -> Result<(), FrameError> {
+pub fn refuse(writer: &Writer, message: &str) -> Result<(), FrameError> {
     writer.send(&ServerFrame::Error {
         id: None,
         error: Failure::new(Code::Invalid, message),

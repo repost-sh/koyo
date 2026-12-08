@@ -122,6 +122,11 @@ fn every_method_writes_its_request_and_reads_its_result_as_the_fixture_has_them(
     method::<methods::CliAsk>(tested);
     method::<methods::CliSetup>(tested);
     method::<methods::CliForget>(tested);
+    method::<methods::MoveHold>(tested);
+    method::<methods::MoveRelease>(tested);
+    method::<methods::MoveHandOver>(tested);
+    method::<methods::MoveTakeIn>(tested);
+    method::<methods::MoveForget>(tested);
     let mine: BTreeSet<String> = METHODS.iter().map(|&name| name.to_owned()).collect();
     assert_eq!(names("methods"), mine);
     assert_eq!(*tested, mine);

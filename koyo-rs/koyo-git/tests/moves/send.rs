@@ -69,3 +69,26 @@ fn a_send_carries_only_the_objects_the_destination_lacks() {
     );
     assert!(arrived.ends_with(&moved), "{arrived}");
 }
+
+#[test]
+fn the_ticked_ignored_files_arrive_in_the_same_fetch_and_never_over_a_file_that_is_there() {
+    let hosts = Hosts::new();
+    write(&hosts.worktree, "config/.env", "local\n");
+    let buildbox = hosts.buildbox();
+    let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1").unwrap();
+    let ticked = [".env", "config/.env"].map(str::to_owned);
+    hosts.mini.carry(&hosts.worktree, "m1", &ticked).unwrap();
+    hosts.send(&hosts.mini, &buildbox, "m1");
+    let arrival = buildbox
+        .arrive(&snapshot, BRANCH, &hosts.arriving())
+        .unwrap();
+    write(&arrival.path, "config/.env", "already here\n");
+
+    buildbox.write_carried(&arrival.path, "m1").unwrap();
+
+    assert_eq!(read(&arrival.path, ".env"), "ignored .env\n");
+    assert_eq!(read(&arrival.path, "config/.env"), "already here\n");
+    assert!(!arrival.path.join("build/out.o").exists());
+    assert!(!arrival.path.join("node_modules/dep.js").exists());
+    assert_eq!(status(&arrival.path), WORK);
+}

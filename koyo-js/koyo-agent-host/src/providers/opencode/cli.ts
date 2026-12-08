@@ -6,7 +6,7 @@ import { z } from "zod";
 import { opening } from "../../threads/records";
 import { cliConfig, type CliReport, type Koyo, NOTHING_REPORTED } from "../cli";
 import type { Config } from "../provider";
-import { keepFile } from "../shared/files";
+import { keepFile, parsedJson } from "../shared/files";
 import { KOYO_READS, KOYO_TOOLS_PROMPT, KOYO_WITHHELD } from "../shared/prompts";
 
 export const OPENCODE = "opencode";
@@ -121,14 +121,6 @@ export function opencodeConfig(
     mcp: { ...given.mcp, servers: { ...given.mcp?.servers, koyo: server } },
     permission: { ...permission, ...given.permission },
   });
-}
-
-function parsedJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }
 
 /**

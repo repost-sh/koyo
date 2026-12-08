@@ -31,6 +31,8 @@ pub fn thread(seq: u64) -> Thread {
         tab_open: true,
         parent: None,
         progress: None,
+        folders: Vec::new(),
+        arrival: None,
         created_at: Time(AT.into()),
         updated_at: Time(AT.into()),
         read_at: None,
@@ -91,6 +93,7 @@ pub fn message(text: &str) -> ItemBody {
 pub fn snapshot(seq: u64, runs: Vec<Run>, items: Vec<Item>) -> ThreadSnapshot {
     ThreadSnapshot {
         beside: Beside::default(),
+        held: false,
         thread: thread(seq),
         runs,
         items,

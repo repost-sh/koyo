@@ -4,9 +4,10 @@
 //! thread of its own, connecting again after a wait that grows while it can't
 //! (`hosts::Backoff`), and at once when remote access is read as on (`remote_access::Event::On`),
 //! so the devices are listed as the switch goes on. The members that are hosts, those with an address, and not this device, are
-//! the registry's members, each service of each reached through the gateway; this machine is
-//! called what the gateway calls this device. With no gateway to follow, as remote access is off,
-//! there are no members, and this machine is "This Mac".
+//! the registry's members, each service of each reached through the gateway, with what the
+//! devices list says of one behind; this machine is known by this device's key and called what
+//! the gateway calls it. With no gateway to follow, as remote access is off, there are no
+//! members, and this machine is "This Mac".
 
 use std::io;
 use std::path::Path;
@@ -18,6 +19,7 @@ use gpui_kit::App;
 use koyo_agent::protocol::methods::{ClientKind, HelloParams};
 use koyo_gateway_control::{Client, DeviceId, GatewayDir, Service, Snapshot};
 use koyo_host::daemons::Daemon;
+use koyo_host::remote;
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{self, Backoff, ChatConnector, Member};
@@ -112,21 +114,24 @@ fn wait(look: &Receiver<()>, backoff: &mut Backoff, _: Blocking<'_>) -> bool {
 /// Takes in what the gateway in `dir` showed, `snapshot`, or that it can't be reached: into the
 /// hosts registry, and into remote access as Settings shows it (`crate::remote_access`).
 fn take(dir: &GatewayDir, snapshot: Option<&Snapshot>, cx: &mut App) {
-    let name = snapshot.map(|snapshot| snapshot.status.name.clone());
+    let this = snapshot.map(|snapshot| (snapshot.status.device, snapshot.status.name.clone()));
     let members = snapshot.map(|snapshot| members_of(snapshot, dir));
-    hosts::follow_pool(cx, name, members.unwrap_or_default());
+    hosts::follow_pool(cx, this, members.unwrap_or_default());
     crate::remote_access::took(snapshot, cx);
 }
 
 /// The members of `snapshot` that are hosts, reached through the gateway in `dir`: those with an
-/// address, which a phone hasn't, but this device.
+/// address, which a phone hasn't, but this device, each with which of it and this device is
+/// behind the other, if one is.
 fn members_of(snapshot: &Snapshot, dir: &GatewayDir) -> Vec<Member> {
-    (snapshot.members.iter())
-        .filter(|member| !member.this_device && member.address.is_some())
+    (remote::listed(snapshot.members.clone()).into_iter())
+        .filter(|listed| !listed.member.this_device && listed.member.address.is_some())
+        .map(|listed| listed.member)
         .map(|member| Member {
             key: member.device,
             name: member.name.clone(),
             connected: member.connected,
+            behind: member.behind.clone(),
             terminals: terminals(dir.clone(), member.device),
             chats: chats(dir.clone(), member.device),
             workspace: opened(dir.clone(), member.device, Service::Workspace),

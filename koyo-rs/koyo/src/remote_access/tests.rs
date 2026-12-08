@@ -5,8 +5,11 @@ use gpui_kit::TestAppContext;
 use koyo_gateway_control::Behind;
 use koyo_host::remote::{Held, Refused, Running};
 
+use koyo_daemon::harnesses::record;
+
 use super::stand_in::{alone, among_three, member};
 use super::*;
+use crate::pool_records::{Heard, Said};
 
 #[test]
 fn a_device_that_joined_is_said_once_and_none_before_the_first_snapshot_or_of_this_device() {
@@ -178,4 +181,39 @@ fn a_device_asked_to_update_stands_as_it_ended_until_the_feed_shows_it_back(
     back.members[0].connected = true;
     cx.update(|cx| took(Some(&back), cx));
     assert_eq!(standing(cx), None);
+}
+
+#[gpui_kit::test]
+fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_is_lost(
+    cx: &mut TestAppContext,
+) {
+    let (access, _) = hearing(cx);
+    let had = |version: &str| Had {
+        installed: Some(record::Installed {
+            version: Some(version.to_owned()),
+        }),
+        bringing: None,
+    };
+    let said = |name: &str, had: Option<&Had>| Said {
+        kind: record::KIND.to_owned(),
+        name: name.to_owned(),
+        bytes: had.map(Had::value),
+    };
+    let held = vec![said("aa/claude", Some(&had("2.1.0"))), said("bb/gemini", Some(&had("0.20.0")))];
+    let heard = |heard: Heard, cx: &mut TestAppContext| {
+        access.update(cx, |access, cx| access.heard_harnesses(heard, cx));
+    };
+    let names = |cx: &mut TestAppContext| -> Vec<String> {
+        access.read_with(cx, |access, _| access.harnesses().keys().cloned().collect())
+    };
+    heard(Heard::Held(record::KIND, held), cx);
+    assert_eq!(names(cx), ["aa/claude", "bb/gemini"]);
+    heard(Heard::Taken(vec![said("aa/claude", Some(&had("2.1.3"))), said("bb/gemini", None)]), cx);
+    assert_eq!(
+        access.read_with(cx, |access, _| access.harnesses().clone()),
+        BTreeMap::from([("aa/claude".to_owned(), had("2.1.3"))]),
+        "a removed record, or one gone with its device, is none"
+    );
+    heard(Heard::Lost(record::KIND), cx);
+    assert_eq!(names(cx), Vec::<String>::new());
 }

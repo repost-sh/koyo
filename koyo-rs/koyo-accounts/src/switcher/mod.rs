@@ -70,6 +70,7 @@ mod info;
 mod live;
 mod plans;
 mod policy;
+mod pooled;
 mod remove;
 mod roster;
 mod snapshot;

@@ -89,6 +89,7 @@ pub(crate) fn summary(id: &str, cwd: &Path, title: &str, tab_open: bool) -> Thre
 pub(super) fn snapshot(id: &str, seq: u64, items: Vec<Item>) -> ThreadSnapshot {
     ThreadSnapshot {
         beside: Beside::default(),
+        held: false,
         thread: Thread {
             id: ThreadId(id.into()),
             cwd: "/work".into(),
@@ -111,6 +112,8 @@ pub(super) fn snapshot(id: &str, seq: u64, items: Vec<Item>) -> ThreadSnapshot {
             updated_at: Time(AT.into()),
             read_at: None,
             seq,
+            folders: Vec::new(),
+            arrival: None,
         },
         runs: Vec::new(),
         items,

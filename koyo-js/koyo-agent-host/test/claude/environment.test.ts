@@ -1,10 +1,9 @@
-import { chmodSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { candidates, findClaude } from "../../src/providers/claude/environment";
-import { loginEnvironment, parseEnv, Versions } from "../../src/providers/shared/environment";
+import { loginEnvironment, parseEnv } from "../../src/providers/shared/environment";
 import { removeScratch, scratch } from "../support/scratch";
 
 afterEach(removeScratch);
@@ -60,52 +59,3 @@ describe("the login environment", () => {
     });
   });
 });
-
-describe("claude", () => {
-  test("is looked for in Koyo's setting, the login PATH, then where its installers put it", () => {
-    expect(candidates("/custom/claude", { PATH: "/a:/b", HOME: "/Users/dev" })).toEqual([
-      "/custom/claude",
-      "/a/claude",
-      "/b/claude",
-      "/Users/dev/.local/bin/claude",
-      "/Users/dev/.claude/local/claude",
-      "/opt/homebrew/bin/claude",
-      "/usr/local/bin/claude",
-    ]);
-  });
-
-  test("is the first of them that's a program", () => {
-    const dir = scratch();
-    const first = join(dir, "first");
-    const second = join(dir, "second");
-    writeFileSync(join(dir, "note"), "");
-    program(join(dir, "claude"));
-    expect(findClaude(null, { PATH: `${first}:${dir}:${second}`, HOME: dir }))
-      .toBe(join(dir, "claude"));
-    expect(findClaude(join(dir, "note"), { PATH: dir, HOME: dir })).toBe(join(dir, "claude"));
-    const mine = program(join(dir, "mine"));
-    expect(findClaude(mine, { PATH: dir, HOME: dir })).toBe(mine);
-  });
-
-  test("has its version read once for each path, and again after a failed read", async () => {
-    const dir = scratch();
-    const claude = join(dir, "claude");
-    const versions = new Versions();
-    symlinkSync("/usr/bin/false", claude);
-    expect(await versions.of(claude, { PATH: "/usr/bin:/bin" })).toBeNull();
-    rmSync(claude);
-    program(claude, 'echo "2.1.0 (Claude Code)"\n');
-    const version = await versions.of(claude, { PATH: "/usr/bin:/bin" });
-    expect(version).toBe("2.1.0");
-    rmSync(claude);
-    symlinkSync("/usr/bin/false", claude);
-    expect(await versions.of(claude, { PATH: "/usr/bin:/bin" })).toBe(version);
-  });
-});
-
-/** A program at `path`: a shell script that runs `body`, nothing unless one is given. */
-function program(path: string, body = ""): string {
-  writeFileSync(path, `#!/bin/sh\n${body}`);
-  chmodSync(path, 0o755);
-  return path;
-}

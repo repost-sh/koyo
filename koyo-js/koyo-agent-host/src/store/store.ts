@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { z } from "zod";
 
 import {
-  type CliChatId,
+  CliChatId,
   type MessageId,
   type RequestId,
   type RunId,
@@ -34,6 +34,16 @@ const FileRow = z.object({ file: z.string() });
 const SaidRow = z.object({ ordinal: z.int(), text: z.string() });
 const CliChatRow = z.object({ provider: ProviderId, conversation: z.string().nullable() });
 export type CliChatRow = z.infer<typeof CliChatRow>;
+const CliChatInRow = CliChatRow.extend({ id: CliChatId });
+export type CliChatInRow = z.infer<typeof CliChatInRow>;
+const MoveHoldRow = z.object({ cwd: z.string(), move: z.string(), held: z.int() });
+
+/** A move's hold of the chats of folder `cwd`, and whether it's taken. */
+export interface MoveHold {
+  readonly cwd: string;
+  readonly move: string;
+  readonly held: boolean;
+}
 /** The kinds of item that say something: the person's messages and the agent's replies. */
 const SPOKEN = "('user_message', 'assistant_text')";
 
@@ -42,6 +52,15 @@ export interface State {
   readonly unsettled: readonly Run[];
   readonly ended: Run | undefined;
   readonly pending: readonly Request[];
+}
+
+/** How a row is written: as a step changes it, or as another host had it, refusing one here. */
+type Verb = "INSERT OR REPLACE" | "INSERT";
+
+/** A row as stored, and the bytes it's stored as. */
+export interface Stored<T> {
+  readonly row: T;
+  readonly bytes: number;
 }
 
 /** What was said last in a thread, the person's message or the agent's reply, and where. */
@@ -154,35 +173,92 @@ export class Store {
       const runs = (change.runs ?? []).map((run) => ({ ...run, seq }));
       const items = (change.items ?? []).map((item) => ({ ...item, seq }));
       const requests = (change.requests ?? []).map((request) => ({ ...request, seq }));
-      const putRun = this.#db.query(
-        `INSERT OR REPLACE INTO runs (id, thread_id, status, message_id, seq, data)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      );
-      for (const run of runs) {
-        const message = run.prompt.messageId;
-        putRun.run(run.id, id, run.status, message, seq, JSON.stringify(run));
-        if (run.status === "removed") {
-          this.#db.query("DELETE FROM items WHERE thread_id = ? AND run_id = ?").run(id, run.id);
-          this.#db.query("DELETE FROM requests WHERE thread_id = ? AND run_id = ?").run(id, run.id);
-        }
+      this.#putRuns("INSERT OR REPLACE", id, runs);
+      for (const run of runs.filter((each) => each.status === "removed")) {
+        this.#db.query("DELETE FROM items WHERE thread_id = ? AND run_id = ?").run(id, run.id);
+        this.#db.query("DELETE FROM requests WHERE thread_id = ? AND run_id = ?").run(id, run.id);
       }
-      const putItem = this.#db.query(
-        `INSERT OR REPLACE INTO items (id, thread_id, run_id, ordinal, message_id, seq, data)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      );
-      for (const item of items) {
-        const message = item.kind === "user_message" ? item.payload.messageId : null;
-        putItem.run(item.id, id, item.runId, item.ordinal, message, seq, JSON.stringify(item));
-      }
-      const putRequest = this.#db.query(
-        `INSERT OR REPLACE INTO requests (id, thread_id, run_id, status, seq, data)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      );
-      for (const request of requests) {
-        putRequest.run(request.id, id, request.runId, request.status, seq, JSON.stringify(request));
-      }
+      this.#putItems("INSERT OR REPLACE", id, items);
+      this.#putRequests("INSERT OR REPLACE", id, requests);
       return { seq, thread, runs, items, requests };
     }).immediate();
+  }
+
+  /** Writes thread `thread` as another host had it, at change `head`; refuses one it has. */
+  takeThread(thread: Thread, head: number): void {
+    const sql = "INSERT INTO threads (id, cwd, head, updated_at, data) VALUES (?, ?, ?, ?, ?)";
+    this.#db.query(sql).run(thread.id, thread.cwd, head, thread.updatedAt, JSON.stringify(thread));
+  }
+
+  /** Writes rows of thread `id` as another host had them, in one transaction: none it has. */
+  takeRows(id: ThreadId, rows: Rows): void {
+    this.#db.transaction(() => {
+      this.#putRuns("INSERT", id, rows.runs);
+      this.#putItems("INSERT", id, rows.items);
+      this.#putRequests("INSERT", id, rows.requests);
+    }).immediate();
+  }
+
+  /** Writes runs of thread `id` with `verb`, each with the change number it carries. */
+  #putRuns(verb: Verb, id: ThreadId, runs: readonly Run[]): void {
+    const put = this.#db.query(
+      `${verb} INTO runs (id, thread_id, status, message_id, seq, data) VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    for (const run of runs) {
+      put.run(run.id, id, run.status, run.prompt.messageId, run.seq, JSON.stringify(run));
+    }
+  }
+
+  /** Writes items of thread `id` with `verb`, each with the change number it carries. */
+  #putItems(verb: Verb, id: ThreadId, items: readonly Item[]): void {
+    const put = this.#db.query(
+      `${verb} INTO items (id, thread_id, run_id, ordinal, message_id, seq, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const item of items) {
+      const message = item.kind === "user_message" ? item.payload.messageId : null;
+      put.run(item.id, id, item.runId, item.ordinal, message, item.seq, JSON.stringify(item));
+    }
+  }
+
+  /** Writes requests of thread `id` with `verb`, each with the change number it carries. */
+  #putRequests(verb: Verb, id: ThreadId, requests: readonly Request[]): void {
+    const put = this.#db.query(
+      `${verb} INTO requests (id, thread_id, run_id, status, seq, data) VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    for (const request of requests) {
+      const data = JSON.stringify(request);
+      put.run(request.id, id, request.runId, request.status, request.seq, data);
+    }
+  }
+
+  /** Every thread in folder `cwd`, subagents' among them, oldest first. */
+  threadsIn(cwd: string): Thread[] {
+    const rows = this.#db.query("SELECT data FROM threads WHERE cwd = ? ORDER BY id").all(cwd);
+    return rows.map((row) => decode(Thread, row));
+  }
+
+  /** Thread `id`'s runs after run `after`, or from its first, by id, `count` at most. */
+  runsAfter(id: ThreadId, after: string | null, count: number): Stored<Run>[] {
+    return this.#stored(Run, `${RUNS} AND id > ? ORDER BY id LIMIT ?`, id, after ?? "", count);
+  }
+
+  /** Thread `id`'s items after item `after`, or from its first, by id, `count` at most. */
+  itemsAfter(id: ThreadId, after: string | null, count: number): Stored<Item>[] {
+    return this.#stored(Item, `${ITEMS} AND id > ? ORDER BY id LIMIT ?`, id, after ?? "", count);
+  }
+
+  /** Thread `id`'s requests after request `after`, or from its first, by id, `count` at most. */
+  requestsAfter(id: ThreadId, after: string | null, count: number): Stored<Request>[] {
+    const sql = `${REQUESTS} AND id > ? ORDER BY id LIMIT ?`;
+    return this.#stored(Request, sql, id, after ?? "", count);
+  }
+
+  /** The files the messages of the threads in folder `cwd` attach, in the attachments folder. */
+  attachmentsIn(cwd: string): string[] {
+    const sql = `SELECT DISTINCT file FROM (${ATTACHED})
+      WHERE thread_id IN (SELECT id FROM threads WHERE cwd = ?) ORDER BY file`;
+    return this.#db.query(sql).all(cwd).map((row) => FileRow.parse(row).file);
   }
 
   /**
@@ -295,10 +371,26 @@ export class Store {
     return row === null ? undefined : CliChatRow.parse(row);
   }
 
-  /** Keeps CLI chat `id` of `provider`, which is in no conversation until its CLI says one. */
-  addCliChat(id: CliChatId, provider: ProviderId): void {
-    const sql = "INSERT INTO cli_chats (id, provider) VALUES (?, ?) ON CONFLICT (id) DO NOTHING";
-    this.#db.query(sql).run(id, provider);
+  /**
+   * Keeps CLI chat `id` of `provider`, whose CLI starts in folder `cwd`, which is in no
+   * conversation until its CLI says one.
+   */
+  addCliChat(id: CliChatId, provider: ProviderId, cwd: string): void {
+    const sql = `INSERT INTO cli_chats (id, provider, cwd) VALUES (?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET cwd = excluded.cwd`;
+    this.#db.query(sql).run(id, provider, cwd);
+  }
+
+  /** The CLI chats whose CLIs last started in folder `cwd`. */
+  cliChatsIn(cwd: string): CliChatInRow[] {
+    const sql = "SELECT id, provider, conversation FROM cli_chats WHERE cwd = ? ORDER BY id";
+    return this.#db.query(sql).all(cwd).map((row) => CliChatInRow.parse(row));
+  }
+
+  /** Writes CLI chat `chat` as another host had it, in folder `cwd`; refuses one it has. */
+  takeCliChat(chat: CliChatInRow, cwd: string): void {
+    const sql = "INSERT INTO cli_chats (id, provider, conversation, cwd) VALUES (?, ?, ?, ?)";
+    this.#db.query(sql).run(chat.id, chat.provider, chat.conversation, cwd);
   }
 
   /** CLI chat `id` is in `conversation` now. */
@@ -308,6 +400,27 @@ export class Store {
 
   forgetCliChat(id: CliChatId): void {
     this.#db.query("DELETE FROM cli_chats WHERE id = ?").run(id);
+  }
+
+  /** The moves' holds of worktrees' chats, by the checkout's folder. */
+  moveHolds(): MoveHold[] {
+    const rows = this.#db.query("SELECT cwd, move, held FROM move_holds ORDER BY cwd").all();
+    return rows.map((row) => {
+      const { cwd, move, held } = MoveHoldRow.parse(row);
+      return { cwd, move, held: held === 1 };
+    });
+  }
+
+  /** Keeps `hold`, in place of any other of its folder. */
+  keepMoveHold(hold: MoveHold): void {
+    const sql = `INSERT INTO move_holds (cwd, move, held) VALUES (?, ?, ?)
+      ON CONFLICT (cwd) DO UPDATE SET move = excluded.move, held = excluded.held`;
+    this.#db.query(sql).run(hold.cwd, hold.move, hold.held ? 1 : 0);
+  }
+
+  /** Forgets the hold of the chats of folder `cwd`. */
+  dropMoveHold(cwd: string): void {
+    this.#db.query("DELETE FROM move_holds WHERE cwd = ?").run(cwd);
   }
 
   /** The runs a page holds, newest first as queried, with their rows, all oldest first. */
@@ -328,6 +441,14 @@ export class Store {
 
   #query<T>(schema: z.ZodType<T>, sql: string, ...bindings: (string | number)[]): T[] {
     return this.#db.query(sql).all(...bindings).map((row) => decode(schema, row));
+  }
+
+  #stored<T>(schema: z.ZodType<T>, sql: string, ...bindings: (string | number)[]): Stored<T>[] {
+    return this.#db.query(sql).all(...bindings).map((row) => {
+      const { data } = DataRow.parse(row);
+      const json: unknown = JSON.parse(data);
+      return { row: schema.parse(json), bytes: Buffer.byteLength(data) };
+    });
   }
 }
 
@@ -364,10 +485,8 @@ function migrate(db: Database): void {
     );
   }
   db.transaction(() => {
-    for (const [index, sql] of MIGRATIONS.entries()) {
-      if (index >= done) {
-        db.run(sql);
-      }
+    for (const step of MIGRATIONS.slice(done)) {
+      step(db);
     }
     db.run(`PRAGMA user_version = ${String(MIGRATIONS.length)}`);
   }).immediate();

@@ -2,9 +2,8 @@ import Foundation
 import Testing
 @testable import KoyoKit
 
-/// The phone's model takes in what the core hands it: its state, a host's lists, a followed
-/// project's worktrees, an open chat's changes and a terminal's screens, each to whoever shows
-/// it.
+/// The phone's model takes in what the core hands it: its state, the pool's projects, a host's
+/// lists, an open chat's changes and a terminal's screens, each to whoever shows it.
 @MainActor
 struct PhoneTests {
     private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
@@ -27,14 +26,21 @@ struct PhoneTests {
         #expect(phone.devices.isEmpty && phone.hosts.isEmpty)
     }
 
-    @Test func aFollowedProjectsWorktreesFollowTheCore() throws {
-        let update = try Fixtures.decode(Update.self, "update-worktrees.json")
-        guard case .worktrees(let host, let followed) = update else {
-            Issue.record("not a worktrees update")
+    @Test func aHostThatCantBeReachedKeepsItsWorktreesEachRowSayingSo() throws {
+        let update = try Fixtures.decode(Update.self, "update-projects.json")
+        guard case .projects(let listed) = update else {
+            Issue.record("not the projects' update")
             return
         }
+        phone.take(.update(try Fixtures.decode(Update.self, "state-member.json")))
         phone.take(.update(update))
-        #expect(phone.worktrees[ProjectKey(host: host, project: followed.project)] == followed.worktrees)
+        let rows = { listed.flatMap(\.worktrees).map { Words.onRow(self.phone.device($0.host)) } }
+        #expect(!rows().isEmpty && rows().allSatisfy { $0 == "koyo-macbook" })
+        phone.take(.update(try Fixtures.decode(Update.self, "state-offline.json")))
+        #expect(phone.projects == listed)
+        #expect(rows().allSatisfy { $0 == "koyo-macbook · Offline" })
+        let shown = try #require(listed.first)
+        #expect(phone.project(shown.key) == shown)
     }
 
     @Test func anOpenChatIsShownEachChangeAndOneNotOpenedIsNot() async throws {
@@ -67,7 +73,7 @@ struct PhoneTests {
         let projects = try Fixtures.decode(Update.self, "update-projects.json")
         let threads = try Fixtures.decode(Update.self, "update-threads.json")
         let terminals = try Fixtures.decode(Update.self, "update-terminals.json")
-        guard case .projects(let host, let added) = projects, case .threads(_, let listed) = threads,
+        guard case .projects(let added) = projects, case .threads(let host, let listed) = threads,
               case .terminals(_, let shown) = terminals else {
             Issue.record("the lists' updates didn't read: \(projects), \(threads), \(terminals)")
             return
@@ -75,7 +81,7 @@ struct PhoneTests {
         phone.take(.update(projects))
         phone.take(.update(threads))
         phone.take(.update(terminals))
-        #expect(phone.projects[host] == added)
+        #expect(phone.projects == added)
         #expect(added.map(\.name) == ["koyo", "site"])
         #expect(phone.threads[host] == listed)
         #expect(!listed.isEmpty && listed.allSatisfy { !$0.tabOpen })
@@ -117,7 +123,7 @@ struct PhoneTests {
         #expect(Phone(folder: folder, name: "iPhone", release: "0.1.0").draft(for: chat) == Draft())
     }
 
-    @Test func whatAHostSaysBesideItsNameAndWhatAFailedJoinSays() throws {
+    @Test func whatAHostSaysBesideItsNameAndOnItsWorktreesRowsAndWhatAFailedJoinSays() throws {
         guard case .state(.member(let devices, _)) = try Fixtures.decode(Update.self, "state-every.json") else {
             Issue.record("not a member")
             return
@@ -126,6 +132,13 @@ struct PhoneTests {
             nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil, "Reconnecting…",
             "Set up again",
         ])
+        let host = try #require(devices.first { $0.state == .connected })
+        #expect(Words.onRow(host) == host.name)
+        #expect(devices.filter { Words.beside($0) != nil }.map { Words.onRow($0) } == [
+            "koyo-studio · Offline", "buildbox · Needs Koyo 1.9.0 or later", "koyo-mini · Needs Koyo 2.0.0 or later",
+            "buildbox-2 · Reconnecting…", "koyo-air · Set up again",
+        ])
+        #expect(Words.onRow(nil) == "Offline")
         let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json")).compactMap {
             if case .failure(let failure) = $0.result { failure } else { nil }
         }

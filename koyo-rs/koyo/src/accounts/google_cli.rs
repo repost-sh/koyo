@@ -170,6 +170,8 @@ pub(super) fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReadi
         bars,
         measured_at: reading.map(|reading| reading.measured_at),
         problem: None,
+        key: None,
+        pool: None,
     }
 }
 

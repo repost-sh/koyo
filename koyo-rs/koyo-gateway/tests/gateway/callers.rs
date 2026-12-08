@@ -6,7 +6,6 @@ use std::net::TcpStream;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use koyo_gateway_control::Intent;
 use koyo_gateway_control::dial::HELLO_CALLERS;
 
 use super::by_hand::Device;
@@ -32,7 +31,7 @@ fn only_so_many_callers_are_in_their_hello_at_once_and_one_more_is_dropped() {
     );
     drop(silent);
     wait_until("a member gets in again", || {
-        let (_stream, called) = phone.call(alpha.address(), Intent::Control, None);
+        let (_stream, called) = phone.call(alpha.address(), phone.control(), None);
         called.is_ok_and(|dialed| !joined_by_code(&dialed))
     });
 }
@@ -76,7 +75,7 @@ fn a_gateway_out_of_descriptors_waits_before_it_takes_callers_again() {
     let phone = Device::new();
     wait_until("alpha takes callers again", || {
         let code = alpha.code();
-        let (_stream, joined) = phone.call(address, Intent::Control, Some(code.secret));
+        let (_stream, joined) = phone.call(address, phone.control(), Some(code.secret));
         joined.is_ok()
     });
 }

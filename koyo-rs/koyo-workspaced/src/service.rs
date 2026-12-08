@@ -4,24 +4,30 @@
 //! starts and as a follower sees its repository's config change; worktrees as git lists them,
 //! each with the id Koyo's record of it holds (`record`), git run outside the store's lock; the
 //! GitHub user the person's own branches go under looked up once a run; removing a worktree in
-//! `removal`.
+//! `removal`, its parked copies on other hosts with it; moving one between hosts, and making one
+//! whose base another host reads, in `crate::moves`. A checkout Koyo's record says is
+//! parked here is listed by no client, nor one a move is bringing here until it turns over.
 
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use koyo_gateway_control::GatewayDir;
 use koyo_git::{NewWorktree, Repo};
 use koyo_workspace_control::{
-    Added, Bases, Code, Created, Failure, Listing, Prefix, Request, Start, Worktree, WorktreeId,
+    Added, Bases, Code, Created, Failure, Listing, Prefix, Request, Start, Worktree,
 };
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::agents::Agents;
+use crate::config::Own;
 use crate::follow::{Follows, Subscriber};
 use crate::host::Host;
-use crate::record;
+use crate::moves::Moves;
+use crate::record::{self, Record, State};
 use crate::store::Store;
 use crate::terminals::Terminals;
 use crate::wire;
@@ -31,24 +37,42 @@ mod removal;
 pub struct Service {
     /// The release this service came with.
     pub release: String,
-    host: Host,
-    store: Mutex<Store>,
+    pub(crate) host: Host,
+    pub(crate) store: Mutex<Store>,
     /// The host's terminal daemon, which says what runs in a worktree and stops it.
-    terminals: Terminals,
+    pub(crate) terminals: Terminals,
+    /// The host's agent host, which keeps the chats a worktree's move takes along.
+    pub(crate) agents: Agents,
     pub follows: Follows,
     /// The GitHub user of each repository asked about, by its main checkout.
     users: Mutex<HashMap<PathBuf, Option<String>>>,
+    /// The host's gateway, through which a move reaches its destination.
+    pub(crate) gateway: GatewayDir,
+    /// The command that runs this program as the service.
+    pub(crate) own: Own,
+    /// The moves under way from and to the host.
+    pub moves: Moves,
+}
+
+/// What the service reaches besides git: the host's terminal daemon, its agent host and its
+/// gateway, and the command that runs it.
+pub struct Reach {
+    pub terminals: Terminals,
+    pub agents: Agents,
+    pub gateway: GatewayDir,
+    pub own: Own,
 }
 
 impl Service {
     /// The service of `store`, its projects' keys read from git again first, all at once, as
     /// their remotes may have changed while no service ran; a project whose repository can't be
-    /// read keeps its key.
+    /// read keeps its key. The moves from the host its store kept unsettled are settled, each
+    /// as soon as its destination answers.
     pub fn new(
         release: String,
         host: Host,
         mut store: Store,
-        terminals: Terminals,
+        reach: Reach,
     ) -> io::Result<Arc<Service>> {
         let projects: Vec<PathBuf> = store.projects().map(|(path, _)| path.to_owned()).collect();
         let remotes = std::thread::scope(|scope| {
@@ -67,14 +91,21 @@ impl Service {
             io::Result::Ok(read.collect::<Vec<_>>())
         })?;
         store.rekey(remotes)?;
-        Ok(Arc::new(Service {
+        let service = Arc::new(Service {
             release,
             host,
             store: Mutex::new(store),
-            terminals,
+            terminals: reach.terminals,
+            agents: reach.agents,
             follows: Follows::default(),
             users: Mutex::default(),
-        }))
+            gateway: reach.gateway,
+            own: reach.own,
+            moves: Moves::default(),
+        });
+        service.settle_unsettled();
+        service.follow_removals();
+        Ok(service)
     }
 
     /// Carries out `request` for the connection `subscriber` writes to.
@@ -112,7 +143,7 @@ impl Service {
                 project,
                 name,
                 start,
-            } => output(&self.create(&project, name, start)?),
+            } => output(&self.create(&project, name, start, None)?),
             Request::InspectWorktree { project, worktree } => {
                 output(&self.inspect(&project, &worktree)?)
             }
@@ -122,7 +153,54 @@ impl Service {
                 loss,
                 delete_branch,
             } => output(&self.remove(&project, &worktree, loss, delete_branch)?),
+            Request::WorktreeCopies { project, worktree } => {
+                output(&self.worktree_copies(&project, &worktree)?)
+            }
+            Request::CreateWorktreeFrom {
+                key,
+                name,
+                start,
+                from,
+            } => output(&self.create_worktree_from(&key, name, start, from)?),
+            Request::SendProject { key, to, fetch } => {
+                output(&self.send_project(&key, to, &fetch)?)
+            }
             Request::HostFacts => output(&self.host.facts(self.store.lock().worktrees_dir())),
+            Request::AskMove {
+                project,
+                worktree,
+                to,
+            } => output(&self.ask_move(&project, &worktree, to)?),
+            Request::StartMove {
+                project,
+                worktree,
+                to,
+                files,
+            } => output(&self.start_move(&project, &worktree, to, files)?),
+            Request::CancelMove { project, worktree } => {
+                done(self.cancel_move(&project, &worktree))
+            }
+            Request::DiscardParkedChanges { key, worktree } => {
+                done(self.discard_parked_changes(&key, &worktree))
+            }
+            Request::RemoveParked {
+                key,
+                worktree,
+                delete_branch,
+            } => done(self.remove_parked(&key, &worktree, delete_branch)),
+            Request::CheckMove {
+                key,
+                worktree,
+                branch,
+            } => output(&self.check_move(&key, &worktree, &branch)?),
+            Request::ReceiveMove { coming } => output(&self.receive_move(&coming)?),
+            Request::ReceptionOf { id } => output(&self.reception(&id)),
+            Request::TurnOver { id } => done(self.turn_over(&id)),
+            Request::SettleMove {
+                id,
+                worktree,
+                moves,
+            } => output(&self.settle_move(&id, &worktree, moves)?),
             Request::SetWorktreesDir { dir } => {
                 if let Some(dir) = dir.as_deref().filter(|dir| !dir.is_absolute()) {
                     return Err(not_absolute(dir));
@@ -141,9 +219,37 @@ impl Service {
         let (repo, worktrees) = Repo::open_listing(project).map_err(wire::git)?;
         let user = self.user(&repo);
         Ok(Listing {
-            worktrees: identify(worktrees)?,
+            worktrees: self.identify(worktrees)?,
             user,
         })
+    }
+
+    /// Of `worktrees`, as git lists them now, those the host lists, each with what Koyo's
+    /// record of it says, or recorded now for a checkout listed the first time, and its move
+    /// from here as it stands: not a copy parked here, nor a checkout a move is bringing here
+    /// until it turns over, whose record isn't to be minted meanwhile.
+    pub(crate) fn identify(
+        &self,
+        worktrees: Vec<koyo_git::Worktree>,
+    ) -> Result<Vec<Worktree>, Failure> {
+        let arriving: Vec<PathBuf> = (self.store.lock().arriving().iter())
+            .map(|arriving| arriving.folder.clone())
+            .collect();
+        let mut listed = Vec::new();
+        for worktree in worktrees {
+            let git_dir = koyo_git::git_dir(&worktree.path).map_err(wire::git)?;
+            let record = if arriving.contains(&worktree.path) {
+                record::existing(&git_dir)
+            } else {
+                record::read_or_mint(&git_dir).map(Some)
+            };
+            let record = record.map_err(|error| unkept(&worktree.path, &error))?;
+            if let Some(record) = record.filter(|record| record.state == State::Current) {
+                let moving = self.moves.moving(&record.id);
+                listed.push(wire::worktree(worktree, record, moving));
+            }
+        }
+        Ok(listed)
     }
 
     /// Reads `project`'s key from its remote again, as its repository's config changed, and has
@@ -184,7 +290,7 @@ impl Service {
         drop(store);
         Ok(Added {
             project,
-            worktrees: identify(worktrees)?,
+            worktrees: self.identify(worktrees)?,
             user,
         })
     }
@@ -204,8 +310,19 @@ impl Service {
     }
 
     /// Makes the worktree `name` of `project` in the host's worktrees folder, in a folder there
-    /// named after the project, records its id, and has its followers sent the new list.
-    fn create(&self, project: &Path, name: String, start: Start) -> Result<Created, Failure> {
+    /// named after the project, from `start`, or from `tip` where `start` is on another host,
+    /// fetched here; records its id, and has its followers sent the new list. Refused on a host
+    /// without git.
+    pub(crate) fn create(
+        &self,
+        project: &Path,
+        name: String,
+        start: Start,
+        tip: Option<&str>,
+    ) -> Result<Created, Failure> {
+        if koyo_git::version().is_none() {
+            return Err(no_git());
+        }
         self.listed(project)?;
         let repo = Repo::open(project).map_err(wire::git)?;
         let store = self.store.lock();
@@ -214,22 +331,25 @@ impl Service {
         let root = store.worktrees_dir().map(Path::to_owned);
         drop(store);
         let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
-        let worktree = repo
-            .create_worktree(&NewWorktree {
-                name,
-                start: wire::start(start),
-                parent: root.join(folder),
-            })
-            .map_err(wire::git)?;
+        let new = NewWorktree {
+            name,
+            start: wire::start(start),
+            parent: root.join(folder),
+        };
+        let made = match tip {
+            Some(tip) => repo.create_worktree_at(&new, tip),
+            None => repo.create_worktree(&new),
+        };
+        let worktree = made.map_err(wire::git)?;
         self.follows.changed(project);
-        let id = id(&worktree.path)?;
+        let record = record_of(&worktree.path)?;
         Ok(Created {
-            worktree: wire::worktree(worktree, id),
+            worktree: wire::worktree(worktree, record, None),
         })
     }
 
     /// Whether `project` is one of the host's.
-    fn listed(&self, project: &Path) -> Result<(), Failure> {
+    pub(crate) fn listed(&self, project: &Path) -> Result<(), Failure> {
         if self.store.lock().has(project) {
             Ok(())
         } else {
@@ -252,45 +372,48 @@ impl Service {
     }
 }
 
-/// `worktrees`, as git lists them now, each with the id Koyo's record of it holds, or one
-/// recorded now for a checkout listed the first time.
-fn identify(worktrees: Vec<koyo_git::Worktree>) -> Result<Vec<Worktree>, Failure> {
-    (worktrees.into_iter())
-        .map(|worktree| {
-            let id = id(&worktree.path)?;
-            Ok(wire::worktree(worktree, id))
-        })
-        .collect()
+/// Koyo's record of the checkout at `path` (`record::read_or_mint`).
+fn record_of(path: &Path) -> Result<Record, Failure> {
+    let git_dir = koyo_git::git_dir(path).map_err(wire::git)?;
+    record::read_or_mint(&git_dir).map_err(|error| unkept(path, &error))
 }
 
-/// The id of the checkout at `path` (`record::id`).
-fn id(path: &Path) -> Result<WorktreeId, Failure> {
-    let git_dir = koyo_git::git_dir(path).map_err(wire::git)?;
-    record::id(&git_dir).map_err(|error| {
-        Failure::new(
-            Code::Internal,
-            format!("Couldn't keep the id of {}: {error}", path.display()),
-        )
-    })
+/// The failure to keep Koyo's record of the checkout at `path`.
+pub(crate) fn unkept(path: &Path, error: &io::Error) -> Failure {
+    Failure::new(
+        Code::Internal,
+        format!("Couldn't keep the record of {}: {error}", path.display()),
+    )
 }
 
 /// The key the remote of the repository whose main checkout is `project` gives it
 /// (`koyo_git::remote_key`); none with no remote, or one that names a folder.
-fn remote_key(project: &Path) -> koyo_git::Result<Option<String>> {
+pub(crate) fn remote_key(project: &Path) -> koyo_git::Result<Option<String>> {
     let url = koyo_git::remote_url(project)?;
     Ok(url.as_deref().and_then(koyo_git::remote_key))
 }
 
-fn output(value: &impl Serialize) -> Result<Value, Failure> {
+pub(crate) fn output(value: &impl Serialize) -> Result<Value, Failure> {
     serde_json::to_value(value)
         .map_err(|error| Failure::new(Code::Internal, format!("The answer doesn't write: {error}")))
 }
 
-fn not_listed(project: &Path) -> Failure {
+/// The answer of a call that answers nothing but whether it was done: `{}`.
+fn done(result: Result<(), Failure>) -> Result<Value, Failure> {
+    result?;
+    output(&serde_json::Map::new())
+}
+
+pub(crate) fn not_listed(project: &Path) -> Failure {
     Failure::new(
         Code::NotFound,
         format!("{} isn't a project on this host.", project.display()),
     )
+}
+
+/// The refusal of a worktree on a host without git (`docs/hosts.md` 4.6).
+pub(crate) fn no_git() -> Failure {
+    Failure::new(Code::Refused, "git isn't installed on this host.")
 }
 
 fn not_absolute(path: &Path) -> Failure {
@@ -300,7 +423,7 @@ fn not_absolute(path: &Path) -> Failure {
     )
 }
 
-fn stored(error: &io::Error) -> Failure {
+pub(crate) fn stored(error: &io::Error) -> Failure {
     Failure::new(
         Code::Internal,
         format!("The workspace service couldn't save it: {error}"),

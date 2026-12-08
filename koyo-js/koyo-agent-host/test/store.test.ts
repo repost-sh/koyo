@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -10,10 +12,23 @@ import { prompt } from "./support/actor";
 import { request, run, text, thread } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 
+/** Where the agents whose CLIs run Koyo's chats keep their files, as each finds it. */
+const PLACES = ["CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "OPENCODE_DB", "HOME"] as const;
+/** The store as the build before kept it: CLI chats, with no folder. */
+const CLI_CHATS_WITHOUT_FOLDERS = 4;
+
 const open: Store[] = [];
+const places = PLACES.map((name) => [name, process.env[name]] as const);
 afterEach(() => {
   for (const opened of open.splice(0)) {
     opened.close();
+  }
+  for (const [name, value] of places) {
+    if (value === undefined) {
+      Reflect.deleteProperty(process.env, name);
+    } else {
+      process.env[name] = value;
+    }
   }
   removeScratch();
 });
@@ -196,4 +211,87 @@ describe("open", () => {
     newer.close();
     expect(() => Store.open(path)).toThrow(/newer build/u);
   });
+
+  test("says the folder each CLI chat kept before was started in, as its agent's files say", () => {
+    const dir = scratch();
+    const ledger = join(dir, "ledger");
+    const linked = join(dir, "linked");
+    mkdirSync(ledger);
+    symlinkSync(ledger, linked);
+    process.env["CLAUDE_CONFIG_DIR"] = join(dir, "claude");
+    process.env["XDG_DATA_HOME"] = join(dir, "data");
+    process.env["HOME"] = join(dir, "home");
+    Reflect.deleteProperty(process.env, "OPENCODE_DB");
+    lines(join(dir, "claude", "projects", "-ledger", "6d1f0c2a.jsonl"), [
+      { type: "permission-mode", permissionMode: "default" },
+      { type: "user", cwd: ledger },
+      { type: "user", cwd: join(ledger, "src") },
+    ]);
+    const opencode = join(dir, "data", "opencode", "opencode.db");
+    foreign(opencode, "session_v2 (id, directory)", [["ses_1", ledger]]);
+    const uris = (...folders: string[]): string => JSON.stringify(
+      folders.map((folder) => pathToFileURL(folder).href),
+    );
+    const agy = join(dir, "home", ".gemini", "antigravity-cli", "conversation_summaries.db");
+    foreign(agy, "conversation_summaries (conversation_id, workspace_uris)", [
+      ["agy-alone", uris(ledger)],
+      ["agy-linked", uris(linked, ledger)],
+      ["agy-added", uris(ledger, join(dir, "docs"))],
+    ]);
+    const path = join(dir, "chats.sqlite");
+    const old = new Database(path, { create: true, strict: true });
+    for (const step of MIGRATIONS.slice(0, CLI_CHATS_WITHOUT_FOLDERS)) {
+      step(old);
+    }
+    const chats = [
+      ["claude-kept", "claude", "6d1f0c2a"],
+      ["claude-gone", "claude", "9e8d7c6b"],
+      ["opencode", "opencode", "ses_1"],
+      ["agy-alone", "antigravity", "agy-alone"],
+      ["agy-linked", "antigravity", "agy-linked"],
+      ["agy-added", "antigravity", "agy-added"],
+    ];
+    for (const chat of chats) {
+      old.query("INSERT INTO cli_chats (id, provider, conversation) VALUES (?, ?, ?)").run(...chat);
+    }
+    old.run(`PRAGMA user_version = ${String(CLI_CHATS_WITHOUT_FOLDERS)}`);
+    old.close();
+    store(path);
+    const kept = new Database(path, { strict: true });
+    expect(kept.query("SELECT id, cwd FROM cli_chats ORDER BY id").all()).toStrictEqual([
+      { id: "agy-added", cwd: null },
+      { id: "agy-alone", cwd: ledger },
+      { id: "agy-linked", cwd: linked },
+      { id: "claude-gone", cwd: null },
+      { id: "claude-kept", cwd: ledger },
+      { id: "opencode", cwd: ledger },
+    ]);
+    kept.close();
+    const logs = [opencode, agy].flatMap((db) => [`${db}-wal`, `${db}-shm`]);
+    expect(logs.filter((log) => existsSync(log))).toStrictEqual([]);
+  });
 });
+
+/** A file of JSON lines at `path`, one for each of `entries`. */
+function lines(path: string, entries: readonly object[]): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+}
+
+/**
+ * Another program's database at `path` in WAL mode, with table `table` holding `rows`, as the
+ * program leaves it once its last connection closes: with no log beside it.
+ */
+function foreign(path: string, table: string, rows: readonly (readonly string[])[]): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new Database(path, { create: true, strict: true });
+  db.run("PRAGMA journal_mode = WAL");
+  db.run(`CREATE TABLE ${table}`);
+  const name = table.slice(0, table.indexOf(" "));
+  for (const row of rows) {
+    db.query(`INSERT INTO ${name} VALUES (?, ?)`).run(...row);
+  }
+  db.close();
+  rmSync(`${path}-wal`);
+  rmSync(`${path}-shm`);
+}

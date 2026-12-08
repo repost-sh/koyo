@@ -173,13 +173,20 @@ export function sessionInstructions(koyo: string | null, plan: boolean): string 
 }
 
 /**
+ * What makes a chat's CLI install the plugins Claude's settings enable before its first turn:
+ * started headless, it otherwise skips one that isn't installed yet. Only a plugin not yet
+ * installed makes the start wait, for as long as adding its marketplace and installing it take.
+ */
+const PLUGINS: Env = { CLAUDE_CODE_SYNC_PLUGIN_INSTALL: "1" };
+
+/**
  * A chat session's options: Claude Code's own system prompt (an omitted one is empty) with,
  * while Koyo's instructions are on, what it's told of Koyo (`KOYO_PROMPT`), of Koyo's tools
  * while it has them, and of the plan while it keeps one; with the progress tool's hooks, text
  * as it streams, a subagent's words as well as its tools, what the model thought (left out
  * unless asked for, and asked for by the flag: the `thinking` option would also turn thinking
  * on for someone who has it off), and a permission mode only when the chat or Koyo names one,
- * so Claude's own settings choose otherwise (C12).
+ * so Claude's own settings choose otherwise (C12), and the enabled plugins installed first.
  */
 export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening): Options {
   const mode = spec.permission;
@@ -193,6 +200,7 @@ export function sessionOptions(spec: SessionSpec, place: Place, opening: Opening
   ];
   return {
     ...placed(place),
+    env: { ...place.env, ...PLUGINS },
     ...sessionArg(spec, opening.resume),
     systemPrompt: spec.instructions
       ? { type: "preset", preset: "claude_code", append }

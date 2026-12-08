@@ -1,5 +1,6 @@
 //! The gateway end to end (`docs/remote.md` 13): gateways on loopback, each a process of its own
-//! with its own folder and port, worked through their local sockets as the app works its own;
+//! with its own folder and port, worked through their local sockets as the app works its own,
+//! the pool's records among it;
 //! the phone's own core (`koyo_phone`) joining them, as an iPhone does; and devices of the tests'
 //! own that speak the wire by hand (`by_hand`). No Tailscale, and no network beyond 127.0.0.1.
 //! Each gateway's folder, and each phone's, is under the checkout's `target/`.
@@ -10,6 +11,7 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
+mod accounts;
 mod awake;
 mod by_hand;
 mod callers;
@@ -18,11 +20,14 @@ mod duel;
 mod entries;
 mod feed;
 mod forwarding;
+mod harnesses;
 mod heartbeat;
 mod keys;
 mod phone;
 mod pool;
+mod records;
 mod rejoin;
+mod versions;
 mod wire;
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -72,14 +77,16 @@ fn scratch(name: &str) -> PathBuf {
     std::fs::canonicalize(&root).unwrap()
 }
 
-/// A gateway on loopback, in a folder of its own under the checkout, stopped and its folder
-/// removed when dropped.
+/// A gateway on loopback, in a folder of its own under the checkout, with a home of its own
+/// there, stopped and its folder removed when dropped.
 struct Host {
     name: &'static str,
     root: PathBuf,
     dir: GatewayDir,
     services: Vec<(Service, PathBuf)>,
     heartbeat: Duration,
+    /// What its home's login profile sets, after the `PATH` ([`login_home`]).
+    profile: String,
 }
 
 impl Host {
@@ -91,6 +98,7 @@ impl Host {
             root,
             services: Vec::new(),
             heartbeat: HEARTBEAT,
+            profile: String::new(),
         }
     }
 
@@ -123,10 +131,26 @@ impl Host {
         self.launch_with(Command::new(env!("CARGO_BIN_EXE_koyo-gateway")), port);
     }
 
+    /// Its home, `h` in its folder, where the harnesses' folders are, so that a gateway that
+    /// keeps them keeps none of the person's.
+    fn home(&self) -> PathBuf {
+        self.root.join("h")
+    }
+
     /// The gateway, started by `command`, which runs the gateway with the arguments it is given,
-    /// on `port` as its settings say, or on one the system picks for 0.
+    /// on `port` as its settings say, or on one the system picks for 0, on its own home, its
+    /// login shell `sh`, which reads nothing of the person's ([`login_home`]).
     fn launch_with(&self, mut command: Command, port: u16) {
         std::fs::create_dir_all(self.dir.root()).unwrap();
+        let home = self.home();
+        login_home(&home, &self.profile);
+        command
+            .env("HOME", &home)
+            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("GEMINI_CLI_HOME", &home)
+            .env("SHELL", "/bin/sh")
+            .env("PATH", "/usr/bin:/bin");
         let settings = self.dir.settings();
         let kept = std::fs::read_to_string(&settings).unwrap_or_else(|_| "{}".to_owned());
         let mut kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
@@ -206,6 +230,22 @@ impl Host {
         let code = other.code();
         self.client().join(code.address, code.secret).unwrap()
     }
+}
+
+/// Makes `home` one whose login shell's `PATH` is its own `bin`, where a test puts the programs
+/// its gateway finds, then `tools`, which holds `env` alone, which the login shell prints its
+/// environment with: nothing of the machine's, so neither a harness of the person's nor the
+/// system's `curl` is found. Its login profile sets that, then what `profile` says.
+fn login_home(home: &Path, profile: &str) {
+    for dir in ["bin", "tools"] {
+        std::fs::create_dir_all(home.join(dir)).unwrap();
+    }
+    let env = home.join("tools/env");
+    if std::fs::symlink_metadata(&env).is_err() {
+        std::os::unix::fs::symlink("/usr/bin/env", &env).unwrap();
+    }
+    let path = "PATH=\"$HOME/bin:$HOME/tools\"\nexport PATH\n";
+    std::fs::write(home.join(".profile"), format!("{path}{profile}")).unwrap();
 }
 
 impl Drop for Host {

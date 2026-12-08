@@ -29,7 +29,9 @@ fn a_hello_of_another_wire_number_is_told_the_release_this_side_speaks() {
                 release: named(release),
                 key: DeviceId::from_bytes([7; 32]),
                 challenge: Challenge::from_bytes([0; 32]),
-                intent: Intent::Control,
+                intent: Intent::Control {
+                    keeps_records: false,
+                },
                 entry: Device::new().says(None, 1),
             },
         )

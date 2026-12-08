@@ -6,19 +6,31 @@
 //! processes work it, follow its state and reach other hosts' services
 //! (`koyo_gateway_control::protocol`). On a Mac, asked to, it holds off idle sleep while plugged
 //! in (`awake`). Asked by a member, whatever wire number either speaks, it updates this host with
-//! the [`Updater`] it's given (`updating`).
+//! the [`Updater`] it's given (`updating`). Beside the pool it keeps the pool's records, which
+//! any device of it may write (`docs/hosts.md` 5.2), merged on every control connection as the
+//! pool is, and the contents they name, fetched from a device that has them (`fetch`) and
+//! served to members that lack them (`contents`); this user's processes write, read and follow
+//! them on its local socket (`following`). Told `--harnesses`, it keeps the harnesses' files of
+//! the user it runs as the same as the pool's, through those records, records the version of
+//! each harness the user has, and installs a harness the pool has a newer version of
+//! (`harnesses`).
 //!
 //! Run as `koyo-gateway [--dir <folder>] ...` (`config::USAGE`). The folder defaults to the
 //! app's data folder (`KOYO_DATA_DIR`) plus `gateway`; the port it listens on is a setting in
 //! it (`settings`); `--foreground` logs to stderr, not the file. Threads and blocking sockets throughout, as the terminal daemon.
 
+mod accounts;
 mod awake;
 mod codes;
 mod config;
+mod contents;
 mod dialer;
 mod feed;
+mod fetch;
+mod following;
 mod forward;
 mod gateway;
+mod harnesses;
 mod inbound;
 mod key;
 mod links;

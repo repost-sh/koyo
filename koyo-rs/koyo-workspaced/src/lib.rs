@@ -8,15 +8,25 @@
 //! is `koyo_workspace_control`'s; git is `koyo_git`'s; what runs in a worktree is the host's
 //! terminal daemon's, which it only connects to.
 //!
-//! Run as `koyo-workspaced --terminals <socket> [--dir <folder>] [--foreground]`. The socket is
-//! where the host's terminal daemon listens when it runs; the folder defaults to the app's data
-//! folder (`KOYO_DATA_DIR`) plus `workspace`; `--foreground` logs to stderr, not the file.
-//! Threads and blocking sockets throughout, as the other daemons.
+//! It also moves a worktree between hosts (`docs/hosts.md` 4, `moves`), with its chats, reaching
+//! the other host's service and agent host through the host's gateway and its own host's agent
+//! host directly (`agents`); makes a worktree whose base another host reads; and has a removed
+//! worktree's parked copies on other hosts removed.
+//!
+//! Run as `koyo-workspaced --terminals <socket> --agents <socket> --gateway <folder>
+//! [--dir <folder>] [--foreground]`. The sockets are where the host's terminal daemon listens
+//! when it runs and where its agent host listens; the gateway's folder is where the host's
+//! gateway listens; the folder defaults to the app's data folder (`KOYO_DATA_DIR`) plus
+//! `workspace`; `--foreground` logs to stderr, not the file. `koyo-workspaced pipe <socket>
+//! <fetch>` is the pipe a fetch of commits from another host goes through, which the service runs
+//! itself. Threads and blocking sockets throughout, as the other daemons.
 
+mod agents;
 mod config;
 mod connection;
 mod follow;
 mod host;
+mod moves;
 mod record;
 mod run;
 mod service;
@@ -29,17 +39,27 @@ mod wire;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
 
+pub use crate::config::Own;
 pub use crate::store::carry_in;
 #[cfg(feature = "testing")]
 pub use crate::testing::in_process;
 
 use crate::config::{Config, USAGE};
 
-/// Runs the service with `args` (what follows the program or subcommand name) until it stops.
-/// `release` is the Koyo release it came with, which it says in every welcome. Call it before
-/// anything else in the process sets a logger or starts a thread.
-pub fn main(release: &str, args: impl IntoIterator<Item = String>) -> ExitCode {
-    let config = match Config::from_args(release, args) {
+/// Runs the service with `args` (what follows the program or subcommand name) until it stops,
+/// or, after `pipe`, the pipe a fetch of a move's commits goes through (`moves::pipe`).
+/// `release` is the Koyo release it came with, which it says in every welcome; `own` the
+/// command that runs it. Call it before anything else in the process sets a logger or starts a
+/// thread.
+pub fn main(release: &str, own: Own, args: impl IntoIterator<Item = String>) -> ExitCode {
+    let mut args = args.into_iter().peekable();
+    if args.next_if(|first| first == "pipe").is_some() {
+        return match moves::pipe::helper(release, args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => fail(&error),
+        };
+    }
+    let config = match Config::from_args(release, own, args) {
         Ok(config) => config,
         Err(error) => return fail(&format!("{error}; {USAGE}")),
     };

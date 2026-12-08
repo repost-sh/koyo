@@ -17,23 +17,29 @@ path = "src/main.rs"
 # Its folder claimed, its log, as the app's other daemons have them.
 koyo-daemon = { path = "../koyo-daemon" }
 koyo-gateway-control = { path = "../koyo-gateway-control" }
+# The pool's Claude accounts: the account in use, which it keeps in a file for the daemons.
+# And Claude Code's files as it keeps them, for the harnesses' files: where they are, its
+# global config one key at a time under its lock, and a file written whole through a link.
+koyo-accounts = { path = "../koyo-accounts" }
 # The daemon's events, and a link's writer shared with the heartbeat.
 crossbeam-channel = "0.5"
 # The system's interfaces, routing socket and netlink, and the daemon's signals.
 libc = "0.2"
 log = "0.4"
+# Watching the harnesses' files: the version and features the workspace service already builds.
+notify = "8.2"
 parking_lot = "0.12"
 # The device's Ed25519 key: the version the device host's TLS already builds.
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
+# The `mcpServers` of Claude Code's global config, as JSON.
+serde_json = "1"
 # A listener tied to Tailscale's interface: `IP_BOUND_IF` on macOS, `SO_BINDTODEVICE` on Linux.
 socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 # The phone the tests join, remove and reach hosts with: the iPhone app's own core.
 koyo-phone = { path = "../koyo-phone" }
-# The pool's and the settings' files, read back by the tests.
-serde_json = "1"
 
 [lints]
 workspace = true

@@ -27,8 +27,10 @@ import {
   type SessionSink,
   type SessionSpec,
 } from "../provider";
-import { type Env, loginEnvironment, Versions } from "../shared/environment";
+import { type Env, loginEnvironment } from "../shared/environment";
+import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
+import type { SignIn } from "./account";
 import {
   commands,
   defaultModel,
@@ -46,7 +48,7 @@ import {
   claudeReport,
   writeClaudeFiles,
 } from "./cli";
-import { findClaude } from "./environment";
+import { claudeConversations } from "./conversations";
 import { once } from "./once";
 import { filesOptions, modeOf, sessionInstructions, titleOptions } from "./options";
 import { ClaudeSession, type Launch, type Start } from "./session";
@@ -65,10 +67,16 @@ export interface ClaudeSettings {
 export interface ClaudeDeps {
   /** The environment the CLI runs in, read once. */
   readonly environment: () => Promise<Env>;
+  /**
+   * What a process started now signs in with under the login environment `env` (`claudeSignIn`,
+   * docs/hosts.md 5.2): the pool's account in use's token, where this machine's own login is
+   * another account, and that login. Read at every start, and never put in the environment read
+   * once, so a switch reaches the next process.
+   */
+  readonly account: (env: Env) => Promise<SignIn>;
   readonly start: Start;
-  /** Where `claude` is, Koyo's setting first. */
-  readonly find: (setting: string | null, env: Env) => string | undefined;
-  readonly version: (executable: string, env: Env) => Promise<string | null>;
+  /** Where `claude` is and its version, under the login environment `env` (`Harnesses`). */
+  readonly harness: (env: Env) => Promise<Harness | undefined>;
   /** What Claude's own settings choose for `cwd`. */
   readonly settings: (cwd: string) => Promise<ClaudeSettings>;
   /** Whether a conversation has turns on disk to resume. */
@@ -89,13 +97,9 @@ const NO_RECORD_OF_FILES = "Claude has no record of the files from that message.
 const NOT_IN_CONVERSATION = "Claude's conversation doesn't have that message: it may have been "
   + "compacted away, or never reached it.";
 
-const versions = new Versions();
-
-const DEFAULTS: ClaudeDeps = {
+const DEFAULTS: Omit<ClaudeDeps, "account" | "harness"> = {
   environment: async () => await loginEnvironment(),
   start: (params) => query(params),
-  find: findClaude,
-  version: async (executable, env) => await versions.of(executable, env),
   settings: settingsOf,
   resumable: hasTurns,
   conversation: messageIds,
@@ -105,7 +109,10 @@ const DEFAULTS: ClaudeDeps = {
 interface Found {
   readonly executable: string;
   readonly version: string | null;
+  /** The login environment, with the pool's token over it when there's one to give. */
   readonly env: Env;
+  /** What the environment signs in with, which the CLI's answers about its account follow. */
+  readonly signIn: SignIn;
 }
 
 export class ClaudeProvider implements Provider, ChatView {
@@ -114,12 +121,14 @@ export class ClaudeProvider implements Provider, ChatView {
   readonly id = "claude";
   readonly capabilities: Capabilities = ALL_CAPABILITIES;
   readonly clientMintsSessionId = true;
+  /** Its conversations' files, the chat view's and its own CLI's alike. */
+  readonly conversations = claudeConversations;
 
   readonly #deps: ClaudeDeps;
   readonly #env: Promise<Env>;
   /** Koyo's settings, of which Claude follows where `claude` is and how its own CLI starts. */
   #config: Config = DEFAULT_CONFIG;
-  /** The CLI's initialize answers, by executable and version. */
+  /** The CLI's initialize answers, by executable, version and what it signs in with. */
   readonly #inits = new Map<string, Promise<SDKControlInitializeResponse>>();
   /** The probes running, by the folder each runs in, which another probe there shares. */
   readonly #probes = new Map<string, Promise<SDKControlInitializeResponse>>();
@@ -128,7 +137,7 @@ export class ClaudeProvider implements Provider, ChatView {
   /** The conversations found to have turns, which they keep: transcripts only grow. */
   readonly #resumable = new Set<string>();
 
-  constructor(deps: Partial<ClaudeDeps> = {}) {
+  constructor(deps: Partial<ClaudeDeps> & Pick<ClaudeDeps, "account" | "harness">) {
     this.#deps = { ...DEFAULTS, ...deps };
     this.#env = this.#deps.environment();
   }
@@ -229,6 +238,7 @@ export class ClaudeProvider implements Provider, ChatView {
   open(spec: SessionSpec, sink: SessionSink): ProviderSession {
     return new ClaudeSession(spec, sink, {
       launch: async (opening) => await this.#launch(opening),
+      token: async () => (await this.#deps.account(await this.#env)).token,
       start: this.#deps.start,
       commands: (cwd, list) => {
         this.#commands.set(cwd, commands(list));
@@ -268,12 +278,17 @@ export class ClaudeProvider implements Provider, ChatView {
     });
   }
 
+  /** Where `claude` is and what it's started with now, the pool's account in use's token read. */
   async #found(): Promise<Found | undefined> {
-    const env = await this.#env;
-    const executable = this.#deps.find(this.#config.claudePath, env);
-    return executable === undefined
-      ? undefined
-      : { executable, version: await this.#deps.version(executable, env), env };
+    const login = await this.#env;
+    const harness = await this.#deps.harness(login);
+    if (harness === undefined) {
+      return undefined;
+    }
+    const signIn = await this.#deps.account(login);
+    const { token } = signIn;
+    const env = token === null ? login : { ...login, CLAUDE_CODE_OAUTH_TOKEN: token };
+    return { executable: harness.executable, version: harness.version, env, signIn };
   }
 
   async #launch(spec: SessionSpec): Promise<Launch> {
@@ -281,7 +296,12 @@ export class ClaudeProvider implements Provider, ChatView {
     if (found === undefined) {
       throw new Error(MISSING_CLI);
     }
-    return { executable: found.executable, env: found.env, resumable };
+    return {
+      executable: found.executable,
+      env: found.env,
+      resumable,
+      token: found.signIn.token,
+    };
   }
 
   async entryBefore(sessionId: string, cwd: string, promptId: string): Promise<string | null> {
@@ -353,7 +373,7 @@ export class ClaudeProvider implements Provider, ChatView {
     return has;
   }
 
-  /** The CLI's initialize answer for this executable and version, probing for it once. */
+  /** The CLI's initialize answer for `found`, signed in as it says, probing for it once. */
   async #init(found: Found, cwd: string, refresh: boolean): Promise<SDKControlInitializeResponse> {
     const known = refresh ? undefined : this.#inits.get(key(found));
     return await (known ?? this.#probe(found, cwd));
@@ -381,8 +401,13 @@ export class ClaudeProvider implements Provider, ChatView {
   }
 }
 
+/**
+ * What a CLI's initialize answer is kept by: all that decides it, the account it tells included,
+ * which the token it's given and the machine's own login decide.
+ */
 function key(found: Found): string {
-  return `${found.executable}@${found.version ?? "unknown"}`;
+  const { token, login } = found.signIn;
+  return JSON.stringify([found.executable, found.version, token, login]);
 }
 
 function modeOrNull(mode: PermissionMode | undefined): ReturnType<typeof modeOf> {

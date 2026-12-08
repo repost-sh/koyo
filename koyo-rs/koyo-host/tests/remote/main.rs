@@ -256,7 +256,9 @@ fn program(root: &Path, words: &[&str]) -> Command {
         .args(words)
         .env("KOYO_DATA_DIR", root.join("d"))
         .env("HOME", &home)
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("GEMINI_CLI_HOME", &home)
         .env("PATH", path)
         .env("SHELL", "/bin/sh");
     command

@@ -4,22 +4,19 @@
 //! of the client's machine.
 //!
 //! What a terminal's program starts from: the login shell's environment, as
-//! `$SHELL -l -c 'env -0'` prints it (`docs/remote.md` 6.5), read once, at the first
-//! terminal's start. A daemon a service manager starts has a bare `PATH`, and an app started
-//! from the Dock has little more; the login shell has the person's. A login shell, not an
-//! interactive one, whose rc files would print, prompt or hang: as the agent host reads it
-//! (`koyo-agent-host/src/providers/shared/environment.ts`).
+//! `koyo_daemon::login` reads it (`docs/remote.md` 6.5), once, at the first terminal's start.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
-use std::io::{self, Read as _};
-use std::os::unix::ffi::OsStringExt as _;
-use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use koyo_accounts::Vars;
+use koyo_accounts::pool::{IN_USE_FILE, machine_login, read_in_use, token_for_start};
+use koyo_daemon::login;
+use koyo_gateway_control::GatewayDir;
 use koyo_term_control::terminal::name_after;
 use koyo_term_control::{CliChat, Program};
 use parking_lot::Mutex;
@@ -28,10 +25,6 @@ use crate::session::integration::BashVersion;
 
 /// How long `bash --version` may take.
 const VERSION_LIMIT: Duration = Duration::from_secs(5);
-/// How long the login shell may take to print its environment.
-const LOGIN_LIMIT: Duration = Duration::from_secs(5);
-/// The most a program asked here may print before it's taken as broken.
-const OUTPUT_LIMIT: u64 = 4 << 20;
 
 pub struct Host {
     /// The release of Koyo the daemon came with, which every client is told.
@@ -90,7 +83,7 @@ impl Host {
     /// first time, or, when it couldn't be read, which is logged, the daemon's own.
     pub fn base_environment(&self) -> Vec<(OsString, OsString)> {
         let read = self.login.get_or_init(|| {
-            read(&self.shell).inspect_err(|error| {
+            login::environment(&self.shell).inspect_err(|error| {
                 log::warn!(
                     "the login shell's environment couldn't be read ({error}); terminals get the daemon's own"
                 );
@@ -100,6 +93,30 @@ impl Host {
             Ok(environment) => environment.clone(),
             Err(_) => std::env::vars_os().collect(),
         }
+    }
+
+    /// The Claude token a program started now gets (`docs/hosts.md` 5.2, Tokens): the pool's
+    /// account in use's, as the gateway of this data folder keeps it, unless this machine's own
+    /// Claude login, found in the login environment's home and `CLAUDE_CONFIG_DIR`, is that
+    /// account; none with no account in use or no token for it. Read at each start and never
+    /// kept, so a terminal started after a switch has the new one and one started before keeps
+    /// what it had.
+    pub fn claude_token(&self) -> Option<String> {
+        let gateway = GatewayDir::in_data(&self.data_dir);
+        let in_use = read_in_use(&gateway.root().join(IN_USE_FILE))?;
+        let base = self.base_environment();
+        let var = |name: &str| {
+            (base.iter())
+                .find(|(key, _)| key == name)
+                .and_then(|(_, value)| value.to_str())
+                .map(str::to_owned)
+        };
+        let vars = Vars {
+            claude_config_dir: var("CLAUDE_CONFIG_DIR"),
+            ..Vars::default()
+        };
+        let login = var("HOME").and_then(|home| machine_login(Path::new(&home), &vars));
+        token_for_start(Some(&in_use), login.as_ref()).map(str::to_owned)
     }
 
     /// Why the login environment couldn't be read, once it was tried and couldn't.
@@ -115,7 +132,7 @@ impl Host {
         }
         let mut command = Command::new(path);
         command.arg("--version");
-        let printed = output(command, VERSION_LIMIT);
+        let printed = login::output(command, VERSION_LIMIT);
         let version = match &printed {
             Ok(printed) => BashVersion::parse(&String::from_utf8_lossy(printed)),
             Err(error) => {
@@ -137,92 +154,6 @@ pub fn free_name(base: &str, taken: &BTreeSet<String>) -> String {
         .map(|n| format!("{base}-{n}"))
         .find(|name| !taken.contains(name))
         .unwrap_or_else(|| base.to_owned())
-}
-
-/// The environment `shell` has as a login shell; an error says why it couldn't be read.
-fn read(shell: &Path) -> Result<Vec<(OsString, OsString)>, String> {
-    let mut command = Command::new(shell);
-    command.args(["-l", "-c", "env -0"]);
-    let printed = output(command, LOGIN_LIMIT)
-        .map_err(|error| format!("{} -l -c 'env -0': {error}", shell.display()))?;
-    let environment = parse(&printed);
-    if !environment.iter().any(|(name, _)| name == "PATH") {
-        return Err(format!(
-            "{}'s login environment has no PATH",
-            shell.display()
-        ));
-    }
-    Ok(environment)
-}
-
-/// The variables `env -0` printed: each `NAME=value`, ended by a NUL.
-fn parse(printed: &[u8]) -> Vec<(OsString, OsString)> {
-    (printed.split(|&byte| byte == 0))
-        .filter_map(|entry| {
-            let equals = entry.iter().position(|&byte| byte == b'=')?;
-            (equals > 0).then(|| {
-                (
-                    OsString::from_vec(entry[..equals].to_vec()),
-                    OsString::from_vec(entry[equals + 1..].to_vec()),
-                )
-            })
-        })
-        .collect()
-}
-
-/// What `command` prints on its output, given no input, within `limit`; it runs in a group of
-/// its own, which is killed if it takes longer or prints more than [`OUTPUT_LIMIT`], and fails
-/// if it ends with an error.
-fn output(mut command: Command, limit: Duration) -> io::Result<Vec<u8>> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()?;
-    let pid = child.id();
-    let Some(mut stdout) = child.stdout.take() else {
-        return Err(io::Error::other("the program's output wasn't piped"));
-    };
-    let (tx, rx) = crossbeam_channel::bounded(1);
-    std::thread::Builder::new()
-        .name("termd-output".into())
-        .spawn(move || {
-            let mut printed = Vec::new();
-            let read = (&mut stdout)
-                .take(OUTPUT_LIMIT + 1)
-                .read_to_end(&mut printed);
-            let _ = tx.send(read.map(|_| printed));
-        })?;
-    let Ok(printed) = rx.recv_timeout(limit) else {
-        kill_group(pid);
-        let _ = child.wait();
-        return Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!("it took more than {}s", limit.as_secs()),
-        ));
-    };
-    let printed = match printed {
-        Ok(printed) if printed.len() as u64 <= OUTPUT_LIMIT => printed,
-        unread => {
-            kill_group(pid);
-            let _ = child.wait();
-            unread?;
-            return Err(io::Error::other(format!(
-                "it printed more than {OUTPUT_LIMIT} bytes"
-            )));
-        }
-    };
-    let status = child.wait()?;
-    if !status.success() {
-        return Err(io::Error::other(format!("it ended with {status}")));
-    }
-    Ok(printed)
-}
-
-fn kill_group(pid: u32) {
-    // SAFETY: `killpg` takes two integers and touches no memory.
-    unsafe { libc::killpg(pid as libc::pid_t, libc::SIGKILL) };
 }
 
 #[cfg(test)]
@@ -305,35 +236,6 @@ pub(crate) mod tests {
             ]
         );
         assert_eq!(of, Some(chat));
-    }
-
-    #[test]
-    fn env_dash_zero_reads_as_its_variables() {
-        let parsed = parse(b"PATH=/a:/b\0EMPTY=\0MULTI=one\ntwo\0=nameless\0junk\0");
-        let parsed: Vec<(String, String)> = (parsed.into_iter())
-            .map(|(name, value)| (name.into_string().unwrap(), value.into_string().unwrap()))
-            .collect();
-        assert_eq!(
-            parsed,
-            [
-                ("PATH".to_owned(), "/a:/b".to_owned()),
-                ("EMPTY".to_owned(), String::new()),
-                ("MULTI".to_owned(), "one\ntwo".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_login_environment_without_a_path_or_in_time_is_an_error() {
-        let pathless = stub_shell("pathless", "printf 'HOME=/h\\0'");
-        let error = read(&pathless).unwrap_err();
-        assert!(error.contains("no PATH"), "{error}");
-        let failing = stub_shell("failing", "exit 3");
-        assert!(read(&failing).is_err());
-        let mut slow = Command::new("/bin/sh");
-        slow.args(["-c", "sleep 30"]);
-        let error = output(slow, Duration::from_millis(200)).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 
     #[test]

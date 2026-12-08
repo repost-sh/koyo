@@ -71,7 +71,7 @@ export class CliChats {
       files: this.#files(provider.id),
     });
     if (launch.state === "ready") {
-      store.addCliChat(params.chat, provider.id);
+      store.addCliChat(params.chat, provider.id, params.cwd);
       this.#asked.delete(params.chat);
       this.#tell(params.chat, (before) => ({ ...before, beside: NOTHING_BESIDE }));
     }

@@ -4,15 +4,18 @@
 //! first's local client mints (`loopback`). The app follows the first's gateway, the data folder
 //! it runs on, and holds the second as a host the gateway reaches. Each holds a clone of one
 //! repository, its `origin` the same remote in its two forms: this Mac's added through its own
-//! workspace service, the second's as a person adds it there (`adding`), from New Project on the
-//! host, through the dialog that takes a path typed for it, a folder in no repository refused
-//! first in the host's words; and the window shows them as one project holding both hosts'
-//! checkouts (`docs/hosts.md` 3.1). A second project on the second host, added the same way. A
-//! terminal opened in each host's checkout, and a chat on the second's; then the second's gateway
-//! stopped: its panes stay with the frame they last drew, and its link goes Reconnecting, then
-//! Offline; started again, the terminal attaches again and goes on where it was, and the chat
-//! answers. Last, the app quits and opens again on the same folders, and the window is as it
-//! was, from what it kept and then with each host heard (`kept`). Pictures in
+//! workspace service, the second's added there as a person at it adds one, through its own
+//! (`adding`), as nothing in this window adds a project on another host (`docs/hosts.md` H1); and
+//! the window shows them as one project holding both hosts' checkouts (3.1), in one list with no
+//! host's heading, the second's rows with its name after their branches (6.1, `rows`). A second
+//! project only the second host holds, added the same way. A terminal opened in each host's
+//! checkout, and a chat on the second's; then the second's gateway stopped: its panes stay with
+//! the frame they last drew, its link goes Reconnecting, then Offline, and its worktrees' rows say
+//! so, both its projects staying; started again, the terminal attaches again and goes on where it
+//! was, and the chat answers. Last, the app quits and opens again on the same folders, and the
+//! window is as it was, from what it kept and then with each host heard (`kept`). Then a
+//! worktree moves to the second host and back, a move waits and is cancelled, one is refused, one
+//! is made on the second host and one deleted with its parked copy (`moves`). Pictures in
 //! `.artifacts/qa/hosts/`. The window is off screen, which the check counts as seen
 //! (`sight::count_unseen`).
 //!
@@ -39,15 +42,18 @@ use crate::place::{HostId, Seat};
 use crate::shell::NewTerminal;
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout, prompt, stop_host};
-use adding::{add_another_on, add_on};
+use adding::held_there;
 use loopback::{
     Folder, emptied, join, start_daemons, start_gateway, stop_daemons, stop_gateway, stop_workspace,
 };
+use rows::rows_until;
 
 mod adding;
 mod kept;
 pub mod lane_hosts;
 pub(crate) mod loopback;
+mod moves;
+mod rows;
 
 /// Where the pictures go, relative to the checkout.
 const OUT: &str = ".artifacts/qa/hosts";
@@ -113,7 +119,8 @@ fn draw() -> Result<Vec<String>> {
             start_gateway(&two)?;
             join(&one, &two, &mut said)?;
             let second = two_hosts(&mut drawn, (&here, &there, &again), &two, &mut said)?;
-            kept::as_it_was(&mut drawn, second, &mut said)
+            kept::as_it_was(&mut drawn, second, &mut said)?;
+            moves::moves(&mut drawn, (&here, second), &mut said)
         })();
         for folder in [&two, &one] {
             if let Err(error) = stop_gateway(folder) {
@@ -148,9 +155,10 @@ fn two_hosts(
     said.push(format!("{}", drawn.save("this-mac.png")?.display()));
 
     let second = registered(drawn, two, said)?;
-    let at = add_on(drawn, second, there, said)?;
+    let at = held_there(drawn, (second, two), there, "added-project.png", said)?;
     kept::one_project(drawn, (&Seat::here(here), &at), said)?;
-    add_another_on(drawn, second, again, said)?;
+    rows_until(drawn, (second, None), &[&at], said)?;
+    let only = held_there(drawn, (second, two), again, "second-project.png", said)?;
     select_checkout(drawn, &at, there)?;
     shell_on(drawn, second, "on-second-mac", said)?;
     in_focus(drawn)?;
@@ -163,6 +171,7 @@ fn two_hosts(
 
     stop_gateway(two)?;
     links_until(drawn, second, said, &[Link::Reconnecting, Link::Offline])?;
+    rows_until(drawn, (second, Some("Offline")), &[&at, &only], said)?;
     shown_terminal(drawn)?;
     wait(drawn, "the second host's terminal to keep its last frame", |text| {
         text.contains("on-second-mac")
@@ -172,6 +181,7 @@ fn two_hosts(
 
     start_gateway(two)?;
     links_until(drawn, second, said, &[Link::Online])?;
+    rows_until(drawn, (second, None), &[&at, &only], said)?;
     shown_terminal(drawn)?;
     focused(drawn)?;
     type_line(drawn, "echo back-on-second-mac")?;
@@ -182,7 +192,7 @@ fn two_hosts(
     let before = last_said(drawn, second, &chat);
     drawn.send_on(&second, &chat, prompt("Still there?"))?;
     answered(drawn, second, &chat, before.as_deref())?;
-    new_worktree_on(drawn, &at, said)?;
+    new_worktree_on(drawn, (&at, "feat-remote"), said)?;
     in_focus(drawn)?;
     said.push(format!("{}", drawn.save("new-worktree.png")?.display()));
     said.push("the second host's panes stayed while it was away, and went on once back".into());
@@ -211,23 +221,31 @@ fn registered(drawn: &mut Drawn, two: &Folder, said: &mut Vec<String>) -> Result
     Ok(id)
 }
 
-/// A worktree of `project` made on its host, through its workspace service, and shown.
-fn new_worktree_on(drawn: &mut Drawn, project: &Seat, said: &mut Vec<String>) -> Result<()> {
+/// A worktree called `name` of `project` made on its host, through its workspace service, and
+/// shown: the worktree.
+fn new_worktree_on(
+    drawn: &mut Drawn,
+    (project, name): (&Seat, &str),
+    said: &mut Vec<String>,
+) -> Result<koyo_git::Worktree> {
     let shell = drawn.shell.downgrade();
-    let reading = drawn.cx.update(|cx| crate::new_worktree::read_branches(project.clone(), "on-second", cx));
+    let folder = (project.path.file_name()).map(|folder| folder.to_string_lossy().into_owned());
+    let folder = folder.ok_or("the project's folder has no name")?;
+    let reading = drawn.cx.update(|cx| crate::new_worktree::read_branches(project.clone(), &folder, cx));
     let mut bases = None;
     drawn.finish(PATIENCE, async { bases = Some(reading.await) })?;
     let bases = bases.ok_or("no branches were read")??;
     let base = bases.default.or_else(|| bases.branches.first().cloned());
     let base = base.ok_or("the second host's project has no branch to start from")?;
-    let request = crate::new_worktree::request("feat-remote".into(), base, false, bases.prefix, bases.folder);
-    let project = project.clone();
+    let request = crate::new_worktree::request(name.into(), base, false, bases.prefix, bases.folder);
+    let (on, project) = (project.host, project.clone());
     let creating = drawn.cx.update(|cx| crate::new_worktree::create(shell, project, request, true, cx));
     let mut made = None;
     drawn.finish(PATIENCE, async { made = Some(creating.await) })?;
     let made = made.ok_or("no worktree was made")??;
-    said.push(format!("a worktree made on the second host, at {}", made.path.display()));
-    Ok(())
+    let host = drawn.cx.read(|cx| host_named(on, cx));
+    said.push(format!("a worktree made on {host}, at {}", made.path.display()));
+    Ok(made)
 }
 
 /// A new terminal in the checkout selected, which is on `host`, at its prompt, `echo`ing `word`:

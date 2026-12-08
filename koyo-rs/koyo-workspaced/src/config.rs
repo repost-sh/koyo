@@ -1,17 +1,34 @@
-//! What the service is told on its command line.
+//! What the service is told on its command line, and the command that runs it.
 
 use std::path::PathBuf;
 
+use koyo_gateway_control::GatewayDir;
 use koyo_workspace_control::WorkspaceDir;
 
-pub const USAGE: &str =
-    "usage: koyo-workspaced --terminals <socket> [--dir <folder>] [--foreground]";
+pub const USAGE: &str = "usage: koyo-workspaced --terminals <socket> --agents <socket> \
+--gateway <folder> [--dir <folder>] [--foreground] | koyo-workspaced pipe <socket> <fetch>";
+
+/// The command that runs this program as the service: the program, and the words before the
+/// service's own, as `koyo workspace` in the app and on a host, `koyo-workspaced` alone. The
+/// service runs it again as the connection a fetch of a move's commits goes through
+/// (`moves::pipe`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Own {
+    pub program: PathBuf,
+    pub words: Vec<String>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Config {
     pub dir: WorkspaceDir,
     /// The socket the host's terminal daemon listens on when it runs.
     pub terminals: PathBuf,
+    /// The socket the host's agent host listens on.
+    pub agents: PathBuf,
+    /// The folder of the host's gateway, which reaches the other hosts of its pool.
+    pub gateway: GatewayDir,
+    /// The command that runs this program as the service.
+    pub own: Own,
     /// The release this service came with, said in every welcome.
     pub release: String,
     /// Logs to stderr rather than the log file.
@@ -19,15 +36,18 @@ pub struct Config {
 }
 
 impl Config {
-    /// The configuration `args` give, the folder defaulting to the app's data folder plus
-    /// `workspace`.
+    /// The configuration `args` give to the service `own` runs, the folder defaulting to the
+    /// app's data folder plus `workspace`.
     pub fn from_args(
         release: &str,
+        own: Own,
         args: impl IntoIterator<Item = String>,
     ) -> Result<Config, String> {
         let mut args = args.into_iter();
         let mut dir = None;
         let mut terminals = None;
+        let mut agents = None;
+        let mut gateway = None;
         let mut foreground = false;
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -39,6 +59,14 @@ impl Config {
                     let value = args.next().ok_or("--terminals needs a value")?;
                     terminals = Some(PathBuf::from(value));
                 }
+                "--agents" => {
+                    let value = args.next().ok_or("--agents needs a value")?;
+                    agents = Some(PathBuf::from(value));
+                }
+                "--gateway" => {
+                    let value = args.next().ok_or("--gateway needs a value")?;
+                    gateway = Some(GatewayDir::at(value));
+                }
                 "--foreground" => foreground = true,
                 other => return Err(format!("unknown argument {other}")),
             }
@@ -47,9 +75,14 @@ impl Config {
             .or_else(WorkspaceDir::from_env)
             .ok_or("no data folder: set KOYO_DATA_DIR or pass --dir")?;
         let terminals = terminals.ok_or("no terminal daemon: pass --terminals")?;
+        let agents = agents.ok_or("no agent host: pass --agents")?;
+        let gateway = gateway.ok_or("no gateway: pass --gateway")?;
         Ok(Config {
             dir,
             terminals,
+            agents,
+            gateway,
+            own,
             release: release.to_owned(),
             foreground,
         })
@@ -66,18 +99,31 @@ mod tests {
         list.iter().map(|arg| (*arg).to_owned()).collect()
     }
 
+    fn own() -> Own {
+        Own {
+            program: "/bin/koyo".into(),
+            words: vec!["workspace".into()],
+        }
+    }
+
     #[test]
-    fn arguments_set_the_folder_the_terminals_and_the_foreground() {
+    fn arguments_set_the_folder_the_terminals_the_agents_the_gateway_and_the_foreground() {
         let words = ["--dir", "/data/workspace", "--terminals", "/data/term/daemon.sock"];
-        let config = Config::from_args("1.9", args(&[&words[..], &["--foreground"]].concat()));
-        let config = config.unwrap();
+        let agents = ["--agents", "/data/agent/daemon.sock"];
+        let gateway = ["--gateway", "/data/gateway", "--foreground"];
+        let all = [&words[..], &agents, &gateway].concat();
+        let config = Config::from_args("1.9", own(), args(&all)).unwrap();
         assert_eq!(config.dir.root(), Path::new("/data/workspace"));
         assert_eq!(config.terminals, Path::new("/data/term/daemon.sock"));
+        assert_eq!(config.agents, Path::new("/data/agent/daemon.sock"));
+        assert_eq!(config.gateway.root(), Path::new("/data/gateway"));
         assert!(config.foreground);
         assert_eq!(config.release, "1.9");
-        assert!(Config::from_args("1.9", args(&["--dir"])).is_err());
-        assert!(Config::from_args("1.9", args(&["--port", "1"])).is_err());
-        let no_terminals = Config::from_args("1.9", args(&["--dir", "/data/workspace"]));
-        assert!(no_terminals.is_err());
+        assert!(Config::from_args("1.9", own(), args(&["--dir"])).is_err());
+        assert!(Config::from_args("1.9", own(), args(&["--port", "1"])).is_err());
+        let no_gateway = Config::from_args("1.9", own(), args(&[&words[..], &agents].concat()));
+        assert!(no_gateway.is_err());
+        let no_agents = Config::from_args("1.9", own(), args(&[&words[..], &gateway].concat()));
+        assert!(no_agents.is_err());
     }
 }

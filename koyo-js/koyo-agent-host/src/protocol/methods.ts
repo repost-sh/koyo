@@ -17,6 +17,7 @@ import {
   Thread,
   ThreadSummary,
 } from "./model";
+import { moveMethods } from "./moves";
 
 const Empty = z.object({});
 /** The host's version (C9), its build's: an app meeting another restarts it, or asks to. */
@@ -157,9 +158,9 @@ export const Rows = z.object({
 });
 export type Rows = z.infer<typeof Rows>;
 
-/** A thread with its latest runs' rows, or with the rows changed after `sinceSeq`, and what its
- * agent runs beside its turn. */
-export const ThreadSnapshot = Rows.extend({ thread: Thread, beside: Beside });
+/** A thread with its latest runs' rows, or with the rows changed after `sinceSeq`, what its
+ * agent runs beside its turn, and whether a move holds it, so no turn of it starts. */
+export const ThreadSnapshot = Rows.extend({ thread: Thread, beside: Beside, held: z.boolean() });
 export type ThreadSnapshot = z.infer<typeof ThreadSnapshot>;
 
 /** `auto` starts a turn, or steers the running one; `queue` waits for it to end. */
@@ -321,6 +322,7 @@ export const methods = {
     result: z.object({ data: Piece, end: z.boolean() }),
   },
   ...cliMethods,
+  ...moveMethods,
 } satisfies Record<string, { params: z.ZodType; result: z.ZodType }>;
 
 export type Method = keyof typeof methods;

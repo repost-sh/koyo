@@ -1,0 +1,333 @@
+//! A worktree's move between hosts (`docs/hosts.md` 4), as the workspace service runs it: the
+//! window asks the host the worktree is current on, the source, what a move to another host of
+//! the pool would do, starts it, cancels it while it waits, and hears it as it stands with the
+//! project's worktrees (`Worktree::moving`). The source runs the sequence (`leave`), holding the
+//! worktree's chats on its own agent host from the start, a hold that's the move's until it
+//! releases it or forgets the chats, and reaching the destination's service as a client through
+//! its own gateway (`reach`), and its agent host the same way to hand the chats over (`chats`);
+//! the destination takes its part
+//! (`arrive`) and fetches the move's commits over a connection the source opened (`pipe`). Each
+//! host keeps a move in its store until it's settled (`settle`, `settling`).
+//!
+//! The same pipe brings a new worktree's base from the host it's read on to the one the worktree
+//! is made on (`base`), and a worktree removed here has its parked copies on the hosts its record
+//! names removed too (`parked`).
+
+mod arrive;
+mod base;
+mod chats;
+mod leave;
+mod parked;
+
+pub(crate) use self::parked::parked_hosts;
+pub mod pipe;
+mod reach;
+mod repository;
+mod settle;
+mod settling;
+mod words;
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use koyo_gateway_control::DeviceId;
+use koyo_workspace_control::{
+    Arriving, Asked, Code, Failure, Head, MoveId, MoveState, Moving, Reception, Started, Unmovable,
+    Worktree, WorktreeId,
+};
+use parking_lot::Mutex;
+
+use self::pipe::Pipes;
+use crate::service::Service;
+use crate::store::{Leave, Leaving, minted};
+
+/// The moves under way from and to the host.
+#[derive(Default)]
+pub struct Moves {
+    /// The new worktrees whose base another host reads, made one at a time, so that two of a
+    /// project the host hasn't don't each make a repository for it.
+    making: Mutex<()>,
+    /// The moves from here, by the worktree that moves, as they stand: from the moment one
+    /// starts until it ends, and after it couldn't be made, until it's tried again.
+    leaving: Mutex<HashMap<WorktreeId, Underway>>,
+    /// The moves to here as this run holds them, locked through each step a move's source
+    /// asks for, so those are taken one at a time; a move's receiving runs on a thread of its
+    /// own, outside it.
+    arriving: Mutex<Arrivals>,
+    /// The fetches of commits from other hosts waiting for the connection they go over.
+    pub pipes: Pipes,
+    /// Whether a thread follows the pool for the removals owed to its other hosts.
+    following: Mutex<bool>,
+    /// Whether a thread tells the removals owed again, each time after a while.
+    retrying: Mutex<bool>,
+    /// The removals owed to the pool's other hosts, told by one thread at a time.
+    telling: Mutex<()>,
+}
+
+/// The moves to here being received, and how those that ended without arriving ended, until
+/// their sources settle them.
+#[derive(Default)]
+struct Arrivals {
+    receiving: HashSet<MoveId>,
+    ended: HashMap<MoveId, Reception>,
+}
+
+/// A move from here as it stands.
+struct Underway {
+    id: MoveId,
+    to: DeviceId,
+    state: MoveState,
+}
+
+impl Moves {
+    /// How the move of `worktree` from here stands, if there's one.
+    pub fn moving(&self, worktree: &WorktreeId) -> Option<Moving> {
+        (self.leaving.lock().get(worktree)).map(|underway| Moving {
+            to: underway.to,
+            state: underway.state.clone(),
+        })
+    }
+
+    /// Whether a move of `worktree` from here is under way, waiting or not.
+    fn under_way(&self, worktree: &WorktreeId) -> bool {
+        (self.leaving.lock().get(worktree))
+            .is_some_and(|underway| !matches!(underway.state, MoveState::Failed(_)))
+    }
+
+    /// Sets the move `id` of `worktree` to `state`, unless it's no longer the one under way;
+    /// whether it is.
+    fn set(&self, worktree: &WorktreeId, id: &MoveId, state: MoveState) -> bool {
+        match self.leaving.lock().get_mut(worktree) {
+            Some(underway) if underway.id == *id => {
+                underway.state = state;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Ends the move `id` of `worktree`: gone when it was made, else said as it couldn't be.
+    fn end(&self, worktree: &WorktreeId, id: &MoveId, made: Result<(), Unmovable>) {
+        let mut leaving = self.leaving.lock();
+        if leaving
+            .get(worktree)
+            .is_none_or(|underway| underway.id != *id)
+        {
+            return;
+        }
+        match made {
+            Ok(()) => drop(leaving.remove(worktree)),
+            Err(unmovable) => {
+                if let Some(underway) = leaving.get_mut(worktree) {
+                    underway.state = MoveState::Failed(unmovable);
+                }
+            }
+        }
+    }
+}
+
+/// How a move stands while its hold waits for `chats` chats at work: waiting for them, or, with
+/// none, under way, as the hold is taken at once.
+fn waiting(chats: usize) -> MoveState {
+    match u32::try_from(chats) {
+        Ok(0) => MoveState::Moving,
+        Ok(chats) => MoveState::Waiting { chats },
+        Err(_) => MoveState::Waiting { chats: u32::MAX },
+    }
+}
+
+/// Why a move doesn't go on: what stops it, worded for the person, or the request failing.
+#[derive(Debug)]
+pub(crate) enum Stop {
+    Unmovable(Unmovable),
+    Failure(Failure),
+}
+
+impl From<Failure> for Stop {
+    fn from(failure: Failure) -> Self {
+        Stop::Failure(failure)
+    }
+}
+
+impl From<Unmovable> for Stop {
+    fn from(unmovable: Unmovable) -> Self {
+        Stop::Unmovable(unmovable)
+    }
+}
+
+/// A worktree of the host's, as a move from here finds it.
+pub(crate) struct Found {
+    pub project: PathBuf,
+    pub repo: koyo_git::Repo,
+    pub worktree: Worktree,
+}
+
+impl Found {
+    /// The branch checked out, or for a detached checkout its commit.
+    fn branch(&self) -> String {
+        match &self.worktree.head {
+            Head::Branch(branch) => branch.clone(),
+            Head::Detached(commit) => commit.chars().take(7).collect(),
+        }
+    }
+}
+
+impl Service {
+    /// What moving the worktree `worktree` of `project` to `to` would do, or why it can't be
+    /// made, asking `to` what only it knows. Nothing changes.
+    pub(crate) fn ask_move(
+        &self,
+        project: &Path,
+        worktree: &WorktreeId,
+        to: DeviceId,
+    ) -> Result<Asked, Failure> {
+        let found = self.found(project, worktree)?;
+        if self.moves.under_way(worktree) {
+            return Ok(Asked::Unmovable(words::moving(&found.branch(), to)));
+        }
+        let ready = match self.ready(&found, to) {
+            Ok(ready) => ready,
+            Err(Stop::Unmovable(unmovable)) => return Ok(Asked::Unmovable(unmovable)),
+            Err(Stop::Failure(failure)) => return Err(failure),
+        };
+        let path = &found.worktree.path;
+        let arrival = match ready.arrival {
+            leave::Arrival::First => {
+                let offered = koyo_git::offered_files(path).map_err(crate::wire::git)?;
+                Arriving::First {
+                    files: offered.into_iter().map(crate::wire::offered).collect(),
+                }
+            }
+            leave::Arrival::Parked => Arriving::Parked,
+        };
+        Ok(Asked::Movable {
+            chats: self.agents.at_work(path)?,
+            terminals: self.terminals.running_in(path)?,
+            arrival,
+        })
+    }
+
+    /// Starts moving the worktree `worktree` of `project` to `to`, with the ignored files
+    /// `files` on a first arrival: keeps the move in the store, then, on a thread of its own,
+    /// asks this host's agent host to hold the worktree's chats for it, waits until they're
+    /// held, and goes on; the project's followers hear it as it stands. Refused while one is
+    /// under way, and when the chats can't be reached.
+    pub(crate) fn start_move(
+        self: &Arc<Self>,
+        project: &Path,
+        worktree: &WorktreeId,
+        to: DeviceId,
+        files: Vec<String>,
+    ) -> Result<Started, Failure> {
+        let found = self.found(project, worktree)?;
+        let leaving = Leaving {
+            id: MoveId(minted()),
+            to,
+            project: project.to_owned(),
+            worktree: worktree.clone(),
+            folder: found.worktree.path.clone(),
+            branch: found.branch(),
+            moves: found.worktree.moves,
+            step: Leave::Wait,
+            sent: None,
+        };
+        let id = leaving.id.clone();
+        let at_work = self.agents.at_work(&leaving.folder)?;
+        let hold = self.agents.hold(&leaving.folder, &id)?;
+        let mut moving = self.moves.leaving.lock();
+        if (moving.get(worktree))
+            .is_some_and(|underway| !matches!(underway.state, MoveState::Failed(_)))
+        {
+            let already = words::moving(&found.branch(), to);
+            return Err(Failure::new(Code::Refused, already.message));
+        }
+        self.store
+            .lock()
+            .keep_leaving(leaving.clone())
+            .map_err(|error| {
+                Failure::new(Code::Internal, format!("Couldn't keep the move: {error}"))
+            })?;
+        let underway = Underway {
+            id: id.clone(),
+            to,
+            state: waiting(at_work.len()),
+        };
+        moving.insert(worktree.clone(), underway);
+        drop(moving);
+        let departure = leave::Departure::new(self, found, leaving, files);
+        if let Err(error) = departure.spawn(hold) {
+            self.moves.leaving.lock().remove(worktree);
+            if let Err(error) = self.store.lock().settled_leaving(&id) {
+                log::warn!("couldn't let go of the move {id}: {error}");
+            }
+            return Err(Failure::new(
+                Code::Internal,
+                format!("Couldn't start the move: {error}"),
+            ));
+        }
+        self.follows.changed(project);
+        Ok(Started { id })
+    }
+
+    /// Cancels the move of the worktree `worktree` of `project` while it waits: its hold of the
+    /// chats is released, which ends its wait, and its thread lets go of it, nothing else done.
+    /// Refused once it's under way.
+    pub(crate) fn cancel_move(&self, project: &Path, worktree: &WorktreeId) -> Result<(), Failure> {
+        let mut leaving = self.moves.leaving.lock();
+        match leaving.get(worktree).map(|underway| &underway.state) {
+            Some(MoveState::Waiting { .. }) => {
+                let cancelled = leaving.remove(worktree);
+                drop(leaving);
+                if let Some(underway) = cancelled
+                    && let Err(failure) = self.agents.release(&underway.id)
+                {
+                    log::info!(
+                        "the cancelled move {} waits on: {}",
+                        underway.id,
+                        failure.message
+                    );
+                }
+                self.follows.changed(project);
+                Ok(())
+            }
+            Some(MoveState::Moving) => Err(Failure::new(
+                Code::Refused,
+                "The move is under way, past the point it could be cancelled.",
+            )),
+            Some(MoveState::Failed(_)) | None => Err(Failure::new(
+                Code::NotFound,
+                format!("No move of the worktree {worktree} waits."),
+            )),
+        }
+    }
+
+    /// Refuses what can't be done to the worktree `worktree` of `project` while a move of it
+    /// waits or is under way, removing it, in the words the window says it in (`docs/hosts.md`
+    /// 6.5).
+    pub(crate) fn not_moving(&self, project: &Path, worktree: &WorktreeId) -> Result<(), Failure> {
+        let Some(moving) = self.moves.moving(worktree) else {
+            return Ok(());
+        };
+        let found = self.found(project, worktree)?;
+        let names =
+            reach::names(&self.gateway, moving.to, found.branch()).map_err(|stop| match stop {
+                Stop::Failure(failure) => failure,
+                Stop::Unmovable(unmovable) => Failure::new(Code::Internal, unmovable.message),
+            })?;
+        match moving.state.unremovable(names.naming()) {
+            Some(sentence) => Err(Failure::new(Code::Moving, sentence)),
+            None => Ok(()),
+        }
+    }
+
+    /// The worktree `worktree` of `project`, one of the host's, as git lists it now.
+    fn found(&self, project: &Path, worktree: &WorktreeId) -> Result<Found, Failure> {
+        let (repo, listed) = self.listed_worktree(project, worktree)?;
+        Ok(Found {
+            project: project.to_owned(),
+            repo,
+            worktree: listed,
+        })
+    }
+}

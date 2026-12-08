@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { closeSync, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+
+import { constants, Database } from "bun:sqlite";
+
+import { LineReader } from "../../server/lines";
+
+/** How much of a file `linesOf` reads at a time. */
+const CHUNK_BYTES = 1024 * 1024;
 
 /** The text of the file at `path`; `null` when it can't be read. */
 export async function readText(path: string): Promise<string | null> {
@@ -29,4 +37,59 @@ export async function keepFile(path: string, text: string): Promise<void> {
 /** `value` as the JSON a settings file holds: indented, with a last line end. */
 export function settingsJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/** `text` as JSON; `null` when it isn't JSON. */
+export function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** The lines of the file at `path` that a line end ends, read as they're asked for. */
+export function* linesOf(path: string): Generator<string> {
+  const fd = openSync(path, "r");
+  try {
+    const reader = new LineReader(fstatSync(fd).size);
+    const chunk = Buffer.alloc(CHUNK_BYTES);
+    let offset = 0;
+    let read = readSync(fd, chunk, 0, CHUNK_BYTES, offset);
+    while (read > 0) {
+      offset += read;
+      const said = reader.push(chunk.subarray(0, read));
+      if (said.kind === "lines") {
+        yield* said.lines;
+      }
+      read = readSync(fd, chunk, 0, CHUNK_BYTES, offset);
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** `path` with its links followed: as it is, when it isn't there. */
+export function followed(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * The row `query` finds for `param` in the SQLite database another program keeps at `path`;
+ * `null` when it finds none. The connection may write: a read-only one can't open a database in
+ * WAL mode with no log beside it, as its program leaves it once its last connection closes. It
+ * keeps no log either, so that, closing last, it leaves the database as it found it.
+ */
+export function foreignRow(path: string, query: string, param: string): unknown {
+  const db = new Database(path, { readwrite: true });
+  db.fileControl(constants.SQLITE_FCNTL_PERSIST_WAL, 0);
+  try {
+    return db.query(query).get(param);
+  } finally {
+    db.close();
+  }
 }

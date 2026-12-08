@@ -13,8 +13,8 @@ use std::collections::{HashMap, HashSet};
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, Subscription,
-    Task,
+    AnyView, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, SharedString,
+    Subscription, Task,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::ThreadSummary;
@@ -25,7 +25,7 @@ use super::{Chats, ChatsEvent};
 use crate::hosts::Hosts;
 use crate::model::{Pane, Workspace, titles_at_work};
 use crate::native::notifications;
-use crate::place::HostId;
+use crate::place::{HostId, Seat};
 use crate::settings::SetUpCli;
 use crate::shell::Shell;
 
@@ -74,12 +74,12 @@ pub struct ChatTabs {
     views: HashMap<u64, Made>,
     /// The chats the panes show, as their hosts were told or told the app.
     shown: HashSet<ShownChat>,
-    /// The chats that run in their provider's own CLI that a pane shows or a closed tab holds:
-    /// one of neither can't come back.
-    in_clis: HashSet<String>,
-    /// The chats in a CLI the window let go of, which its host forgets once it's sure no
-    /// terminal of theirs runs (`terminals/chat.rs`).
-    letting_go: HashSet<String>,
+    /// The chats that run in their provider's own CLI that a pane shows or a closed tab holds,
+    /// each with the host it runs on: one of neither can't come back.
+    in_clis: HashMap<String, HostId>,
+    /// The chats in a CLI the window let go of, each with its host, which forgets it once it's
+    /// sure no terminal of theirs runs (`terminals/chat.rs`).
+    letting_go: HashMap<String, HostId>,
     /// What a pane's chat is told as soon as its view is made: the launcher's message.
     say_next: Option<(u64, String)>,
     _clicked: Option<Task<()>>,
@@ -96,12 +96,17 @@ struct Made {
     /// The card's controls the view puts in its pane's header, kept here so the shell draws them
     /// without reaching into the view.
     header: AnyView,
+    /// The checkout it was made for, on its host: a view whose checkout moved to another host
+    /// is made again there.
+    seat: Seat,
     /// Where the view was last told it works, compared here and not in the view: the shell is
     /// drawn again whenever a view it reached into while rendering changes, which a chat's
     /// does as its answer arrives (`budget.rs`).
     place: Option<Workplace>,
     /// Whether the view was last told it's in sight, compared here for the same reason.
     seen: Cell<bool>,
+    /// The host its worktree was last told it's under way to, compared here for the same reason.
+    moving: Option<SharedString>,
     _events: Subscription,
 }
 
@@ -125,8 +130,8 @@ impl ChatTabs {
             by_host: HashMap::new(),
             views: HashMap::new(),
             shown: HashSet::new(),
-            in_clis: HashSet::new(),
-            letting_go: HashSet::new(),
+            in_clis: HashMap::new(),
+            letting_go: HashMap::new(),
             say_next: None,
             _clicked,
         };
@@ -186,14 +191,16 @@ impl ChatTabs {
         }
     }
 
-    /// Follows what the panes show, after any change to them: the views of panes gone are let
-    /// go, and each host hears of a thread no pane shows now or one shown again. It's told even
+    /// Follows what the panes show, after any change to them: the views of panes gone, and of
+    /// those whose checkout moved to another host, are let go, the latter to be made again
+    /// there (`docs/hosts.md` 6.3), and each host hears of a thread no pane shows now or one
+    /// shown again. It's told even
     /// if its last word says so already, as that word may be about to change. Says how many
     /// views it let go of and threads it told of.
     pub fn retain(&mut self, workspace: &Workspace, cx: &mut Context<Shell>) -> usize {
-        let panes: HashSet<u64> = workspace.chat_panes().map(|(pane, _, _)| pane).collect();
+        let panes: HashMap<u64, Seat> = workspace.chat_pane_seats().collect();
         let held = self.views.len();
-        self.views.retain(|pane, _| panes.contains(pane));
+        self.views.retain(|pane, made| panes.get(pane) == Some(&made.seat));
         let let_go = held - self.views.len();
         let shown = Self::shown_by(workspace, &[]);
         if shown == self.shown {
@@ -221,27 +228,36 @@ impl ChatTabs {
     }
 
     /// The chats in their provider's own CLI the window holds now, in a pane or a closed tab,
-    /// are `held`: one held before and not now is let go of, and one held again no longer is.
-    /// The chats let go of that their host hasn't forgotten.
-    pub(crate) fn hold_cli_chats(&mut self, held: HashSet<String>) -> Vec<String> {
-        self.letting_go.extend(self.in_clis.difference(&held).cloned());
-        self.letting_go.retain(|chat| !held.contains(chat));
+    /// are `held`, each with the host of its checkout, none for one no checkout listed holds,
+    /// which runs where it ran: one held before and not now is let go of, and one held again
+    /// no longer is. The chats let go of that their hosts haven't forgotten, with their hosts.
+    pub(crate) fn hold_cli_chats(
+        &mut self,
+        held: Vec<(String, Option<HostId>)>,
+    ) -> Vec<(HostId, String)> {
+        let held: HashMap<String, HostId> = (held.into_iter())
+            .filter_map(|(chat, host)| {
+                let host = host.or_else(|| self.in_clis.get(&chat).copied())?;
+                Some((chat, host))
+            })
+            .collect();
+        let let_go: Vec<(String, HostId)> = (self.in_clis.iter())
+            .filter(|(chat, _)| !held.contains_key(*chat))
+            .map(|(chat, host)| (chat.clone(), *host))
+            .collect();
+        self.letting_go.extend(let_go);
+        self.letting_go.retain(|chat, _| !held.contains_key(chat));
         self.in_clis = held;
-        self.letting_go.iter().cloned().collect()
+        (self.letting_go.iter()).map(|(chat, host)| (*host, chat.clone())).collect()
     }
 
-    /// This machine's host, where the chats in a CLI run, forgets the chats `gone`: they can't
-    /// come back.
-    pub(crate) fn forget_cli(&mut self, gone: &[String], cx: &mut Context<Shell>) {
-        for chat in gone {
+    /// The hosts of the chats in a CLI `gone` forget them: they can't come back.
+    pub(crate) fn forget_cli(&mut self, gone: &[(HostId, String)], cx: &mut Context<Shell>) {
+        for (host, chat) in gone {
             self.letting_go.remove(chat);
-        }
-        if let Some(chats) = self.of(&HostId::This) {
-            chats.update(cx, |chats, cx| {
-                for chat in gone {
-                    chats.forget_cli(chat, cx);
-                }
-            });
+            if let Some(chats) = self.of(host) {
+                chats.update(cx, |chats, cx| chats.forget_cli(chat, cx));
+            }
         }
     }
 

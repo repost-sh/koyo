@@ -14,8 +14,10 @@ import {
   KOYO_TOOLS_PROMPT,
 } from "../../src/providers/shared/prompts";
 import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
+import { harnessAt, nowhere } from "../support/harness";
 import { ENV } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
+import { SIGNED_IN_TO_NONE } from "./support";
 
 afterEach(removeScratch);
 
@@ -28,8 +30,8 @@ const settings = koyoSettings;
 function provider(config: Config, deps: Partial<ClaudeDeps> = {}): ClaudeProvider {
   const claude = new ClaudeProvider({
     environment: async () => await Promise.resolve(ENV),
-    find: (setting) => setting ?? CLAUDE,
-    version: async () => await Promise.resolve("2.1.333"),
+    account: async () => await Promise.resolve(SIGNED_IN_TO_NONE),
+    harness: harnessAt(CLAUDE, "2.1.333"),
     resumable: async () => await Promise.resolve(false),
     ...deps,
   });
@@ -154,8 +156,7 @@ describe("starting Claude Code as a chat", () => {
   });
 
   test("is refused, in words for the person, where Claude Code isn't installed", async () => {
-    const none: string[] = [];
-    const launch = await provider(settings(), { find: () => none[0] }).cli.launch(chat());
+    const launch = await provider(settings(), { harness: nowhere }).cli.launch(chat());
     expect(launch).toStrictEqual({
       state: "refused",
       message: "Claude Code isn't installed. Install it, then open the chat again.",
@@ -227,8 +228,7 @@ describe("what Claude Code's CLI is, for the settings", () => {
   test("has no instructions while Koyo's tools are off, and is none without the CLI", async () => {
     const off = await provider(settings({ koyoTools: null })).cli.status(scratch());
     expect(off?.instructions).toBeNull();
-    const none: string[] = [];
-    expect(await provider(settings(), { find: () => none[0] }).cli.status(scratch())).toBeNull();
+    expect(await provider(settings(), { harness: nowhere }).cli.status(scratch())).toBeNull();
   });
 });
 

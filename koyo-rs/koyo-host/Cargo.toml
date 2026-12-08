@@ -51,6 +51,9 @@ koyo-frame = { path = "../koyo-frame" }
 # The phone's core, which the phone tests join a host with and work its projects and chats
 # through.
 koyo-phone = { path = "../koyo-phone" }
+# The lists a workspace client hears, which the move tests wait on: the version the service's
+# client already builds.
+crossbeam-channel = "0.5"
 
 [lints]
 workspace = true

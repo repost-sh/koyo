@@ -1,9 +1,9 @@
 import { errorMessage, log } from "../log";
+import { told } from "../move/note";
 import { PlainUUID, type RequestId, type RunId } from "../protocol/ids";
 import type { Delivered, Delivery, Rows, ThreadSnapshot } from "../protocol/methods";
 import type {
   Answer,
-  Attachment,
   Item,
   Prompt,
   Response,
@@ -60,7 +60,7 @@ export class ThreadActor {
 
   private constructor(cx: Context, thread: Thread) {
     this.#cx = cx;
-    this.#state = new ThreadState(cx.store, cx.summarized, thread, cx.limited);
+    this.#state = new ThreadState(cx.store, thread, cx);
     const later = (work: () => void): void => {
       queueMicrotask(() => {
         this.#step(work);
@@ -144,7 +144,7 @@ export class ThreadActor {
 
   /** Registers `subscriber` and takes the snapshot it starts from, in one step (4.3.4). */
   open(subscriber: Subscriber, sinceSeq: number | null): ThreadSnapshot {
-    return this.#state.open(subscriber, sinceSeq);
+    return { ...this.#state.open(subscriber, sinceSeq), held: this.#cx.held() };
   }
 
   close(subscriber: Subscriber): void {
@@ -201,17 +201,9 @@ export class ThreadActor {
     }
   }
 
-  removeQueued(runId: RunId): void {
-    this.#state.commit({ runs: [moved(this.#state.queued(runId), "removed")] });
-  }
-
-  editQueued(runId: RunId, text: string, attachments: Attachment[]): void {
-    const run = this.#state.queued(runId);
-    this.#state.commit({ runs: [{ ...run, prompt: { ...run.prompt, text, attachments } }] });
-  }
-
   /** Starts a queued run now, or joins it to the running turn, whether the queue is held. */
   sendNow(runId: RunId): Delivered {
+    this.#state.startable();
     const run = this.#state.queued(runId);
     const live = this.#state.live();
     if (live === undefined) {
@@ -228,6 +220,7 @@ export class ThreadActor {
 
   /** Releases a held queue. */
   resume(): void {
+    this.#state.startable();
     const { thread } = this.#state;
     if (thread.queueHeld) {
       this.#state.commit({ thread: { ...thread, queueHeld: false } });
@@ -236,8 +229,12 @@ export class ThreadActor {
   }
 
   respond(requestId: RequestId, response: Response): void {
+    const implement = response.kind === "plan" && response.decision === "implement";
+    if (implement) {
+      this.#state.startable();
+    }
     this.#requests.answer(requestId, response);
-    if (response.kind === "plan" && response.decision === "implement") {
+    if (implement) {
       this.update({ plan: false });
       this.send(textPrompt(IMPLEMENT), "auto");
     }
@@ -355,7 +352,7 @@ export class ThreadActor {
       const spec = specFor(thread, sessionId, this.#cx.config());
       const session = this.#session.ensure(spec);
       const input = turnInput(PlainUUID.parse(run.id), run.prompt, this.#cx.attachments, "turn");
-      session.start(input);
+      session.start(told(input, thread.arrival));
     } catch (error) {
       log.error("A turn wouldn't start", error);
       this.#settle("failed", { failure: processFailure(errorMessage(error)) });

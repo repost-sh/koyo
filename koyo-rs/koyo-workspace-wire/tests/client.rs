@@ -145,6 +145,8 @@ fn answers_reach_their_callers_and_events_their_subscribers_until_the_service_ha
             path: "/src/app".into(),
             head: Head::Branch("main".into()),
             main: true,
+            moves: 0,
+            moving: None,
         }],
         user: None,
     };

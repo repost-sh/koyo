@@ -8,13 +8,14 @@ use koyo_accounts::oauth::{
     self, NETWORK_ERROR, ORG_POLICY_ERROR, RATE_LIMITED_ERROR, TIMEOUT_ERROR, TLS_CERT_ERROR,
     TOKEN_EXPIRED_ERROR,
 };
+use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount, PoolUsage};
 use koyo_accounts::switcher::{AccountSnapshot, LiveLimits, LiveWindow};
 use koyo_accounts::usage_store::{PERMANENT_AUTH_ERRORS, UsageEntry};
 use koyo_accounts::{pace, poll_policy};
 use koyo_agent::protocol::limits::{AccountLimits, LimitWindow};
 use serde_json::Value;
 
-use super::model::{Bar, Problem, Provider, Row, WEEKLY};
+use super::model::{Bar, Pooled, Problem, Provider, Row, WEEKLY};
 
 fn bar(label: &str, window: &Value, measured_at: f64) -> Bar {
     Bar {
@@ -80,6 +81,14 @@ pub fn take_entry(row: &mut Row, usage: &UsageEntry, now: f64) {
     row.problem = entry_problem(usage, now);
 }
 
+/// The organisation's name to show beside `email`: none for a personal account's.
+fn organisation(name: &str, email: &str) -> Option<gpui_kit::SharedString> {
+    Some(name.to_owned())
+        .filter(|name| !name.is_empty())
+        .filter(|name| *name != format!("{email}'s Organization"))
+        .map(Into::into)
+}
+
 /// `account`, a snapshot's, as the panel's row at `now`.
 pub fn row(account: &AccountSnapshot, now: f64) -> Row {
     let slot = &account.slot;
@@ -87,10 +96,7 @@ pub fn row(account: &AccountSnapshot, now: f64) -> Row {
         number: slot.number.clone(),
         provider: Provider::Anthropic,
         email: slot.identity.email.clone().into(),
-        organisation: Some(slot.organization_name.clone())
-            .filter(|name| !name.is_empty())
-            .filter(|name| *name != format!("{}'s Organization", slot.identity.email))
-            .map(Into::into),
+        organisation: organisation(&slot.organization_name, &slot.identity.email),
         plan: (account.plan.as_ref())
             .and_then(|plan| plan.label.clone())
             .map(Into::into),
@@ -100,9 +106,43 @@ pub fn row(account: &AccountSnapshot, now: f64) -> Row {
         bars: Vec::new(),
         measured_at: None,
         problem: None,
+        key: Some(AccountKey::of(&slot.identity)),
+        pool: None,
     };
     take_entry(&mut row, &account.usage, now);
     row
+}
+
+/// An account of the pool's this Mac doesn't keep, named `name`, as the panel's row: what the
+/// pool says of it, with the reading another device recorded, `usage`.
+pub fn pooled_row(
+    name: &str,
+    account: &PoolAccount,
+    usage: Option<&PoolUsage>,
+    in_use: bool,
+) -> Row {
+    let email = &account.key.email;
+    Row {
+        number: name.to_owned(),
+        provider: Provider::Anthropic,
+        email: email.clone().into(),
+        organisation: organisation(&account.organization_name, email),
+        plan: None,
+        active: false,
+        disabled: false,
+        switchable: true,
+        bars: usage.map_or_else(Vec::new, |usage| {
+            bars(&Value::Object(usage.usage.clone()), usage.measured_at)
+        }),
+        measured_at: usage.map(|usage| usage.measured_at),
+        problem: None,
+        key: Some(account.key.clone()),
+        pool: Some(Pooled {
+            in_use,
+            token: account.token.as_ref().map(HostToken::given_at),
+            kept: false,
+        }),
+    }
 }
 
 fn live_window(window: &LimitWindow) -> LiveWindow {

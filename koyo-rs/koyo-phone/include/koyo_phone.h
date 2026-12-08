@@ -4,9 +4,10 @@
  *
  * A phone is started with its key's seed, a folder of its own, its name and the Koyo release
  * it came with, and a callback. From then on it keeps a control connection to every host of
- * the pool it can reach, and hands the callback each update: its state, a host's projects, a
- * followed project's worktrees, a host's threads and terminals, an open thread, a terminal's
- * screen. Whatever the app asks goes through one function, as JSON, and is answered as JSON.
+ * the pool it can reach, and hands the callback each update: its state, the pool's projects as
+ * one list with the worktrees of each, a host's threads and terminals, an open thread, a
+ * terminal's screen. Whatever the app asks goes through one function, as JSON, and is answered
+ * as JSON.
  *
  * Requests, answers and updates are koyo-phone's Request, Answer, PhoneError and Update,
  * serialized with serde's defaults: an enum is its variant's name in snake_case, a unit
@@ -41,9 +42,8 @@ extern "C" {
 typedef struct KoyoPhone KoyoPhone;
 
 /* An update as JSON, UTF-8, not zero-terminated: an Update other than a frame,
- * {"state": {...}}, {"projects": {...}}, {"worktrees": {...}}, {"threads": {...}},
- * {"terminals": {...}}, {"thread": {...}}, {"terminal_link": {...}},
- * {"terminal_closed": {...}}. */
+ * {"state": {...}}, {"projects": [...]}, {"threads": {...}}, {"terminals": {...}},
+ * {"thread": {...}}, {"terminal_link": {...}}, {"terminal_closed": {...}}. */
 #define KOYO_PHONE_UPDATE_JSON 1
 
 /*

@@ -87,14 +87,20 @@ fn tooltip_text(active: &[(Provider, &Row)], now: f64) -> SharedString {
     }
 }
 
+/// The account the button gauges for each provider that has one: the account in use, as the
+/// panel's dot marks it, even one only another device keeps.
+pub(super) fn gauged(view: &View) -> Vec<(Provider, &Row)> {
+    [Provider::Anthropic, Provider::Google]
+        .into_iter()
+        .filter_map(|provider| view.in_use_for(provider).map(|row| (provider, row)))
+        .collect()
+}
+
 /// The button as `view` has it.
 pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
     let p = theme::palette(cx);
     let now = super::now();
-    let active: Vec<(Provider, &Row)> = [Provider::Anthropic, Provider::Google]
-        .into_iter()
-        .filter_map(|provider| view.active_for(provider).map(|row| (provider, row)))
-        .collect();
+    let active = gauged(view);
     let tip = tooltip_text(&active, now);
     let base = div()
         .id("accounts-button")

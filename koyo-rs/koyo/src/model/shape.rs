@@ -4,7 +4,7 @@
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use super::Workspace;
+use super::{Spot, Workspace};
 
 impl Workspace {
     /// The checkouts there are, by their hosts and folders, as a number.
@@ -17,14 +17,22 @@ impl Workspace {
     }
 
     /// The tabs and panes there are, closed tabs among them, with the terminals and chat threads
-    /// of the panes, as a number.
+    /// of the panes, and for a checkout's tab where the checkout is and whether it moves, as a
+    /// number: what's made for a pane is made on its checkout's host, in its folder, and a
+    /// terminal's tab follows its checkout when it moves (`docs/hosts.md` H2).
     pub fn tabs_shape(&self) -> u64 {
         let mut shape = DefaultHasher::new();
-        let open = self.everywhere().map(|visited| (false, visited.tab));
-        let closed = self.closed.iter().map(|closed| (true, &closed.tab));
-        for (is_closed, tab) in open.chain(closed) {
-            is_closed.hash(&mut shape);
-            tab.each_pane(&mut |pane| (pane.id, pane.terminal(), pane.chat()).hash(&mut shape));
+        for visited in self.everywhere() {
+            false.hash(&mut shape);
+            if let Spot::Checkout(project, branch, _) = visited.spot {
+                let unit = &self.projects[project].branches[branch];
+                (unit.host, unit.worktree.path.as_os_str(), unit.is_moving()).hash(&mut shape);
+            }
+            visited.tab.each_pane(&mut |pane| (pane.id, pane.terminal(), pane.chat()).hash(&mut shape));
+        }
+        for closed in &self.closed {
+            true.hash(&mut shape);
+            closed.tab.each_pane(&mut |pane| (pane.id, pane.terminal(), pane.chat()).hash(&mut shape));
         }
         shape.finish()
     }

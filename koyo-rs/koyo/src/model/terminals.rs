@@ -5,8 +5,8 @@
 use gpui_kit::SharedString;
 use koyo_term_control::CliChat;
 
-use super::{BranchUnit, CliChatPane, Content, Pane, Tab, Workspace};
-use crate::place::Seat;
+use super::{BranchUnit, ClosedFrom, CliChatPane, Content, Pane, Tab, Workspace};
+use crate::place::{HostId, Seat};
 
 impl Workspace {
     /// Adds a tab for terminal `id` on the checkout `worktree`, shown when `select`: its
@@ -71,12 +71,20 @@ impl Workspace {
     }
 
     /// The ids of the chats that run in their provider's own CLI that a pane shows or a tab
-    /// closed lately holds, which ⌘⇧T may open again.
-    pub fn cli_chat_ids(&self) -> impl Iterator<Item = &str> {
-        let closed = self.closed.iter().flat_map(|closed| closed.tab.panes());
-        (self.panes_on_checkouts().map(|(_, pane)| pane))
+    /// closed lately holds, which ⌘⇧T may open again, each with the host of its checkout: none
+    /// for a closed tab's whose checkout isn't listed now.
+    pub fn cli_chats_held(&self) -> impl Iterator<Item = (&str, Option<HostId>)> {
+        let closed = self.closed.iter().flat_map(|closed| {
+            let host = match &closed.from {
+                ClosedFrom::Checkout(id) => (self.unit_of(id))
+                    .map(|(project, branch)| self.projects[project].branches[branch].host),
+                ClosedFrom::Loose { .. } | ClosedFrom::Pinned => None,
+            };
+            closed.tab.panes().into_iter().map(move |pane| (host, pane))
+        });
+        (self.panes_on_checkouts().map(|(unit, pane)| (Some(unit.host), pane)))
             .chain(closed)
-            .filter_map(|pane| Some(pane.cli_chat()?.chat.id.as_str()))
+            .filter_map(|(host, pane)| Some((pane.cli_chat()?.chat.id.as_str(), host)))
     }
 
     /// Every pane's terminal, with its checkout: a terminal pane's, and the one a chat's CLI

@@ -26,7 +26,8 @@ pub use editor::{FileEditor, MOST_COLOURED};
 pub use file_pane::{FilePane, name as file_name};
 pub use icons::file as file_icon;
 pub use link::{
-    FileLinks, OpenLinked, OpenLinkedPage, chat_opens_links, open_linked_page, opens_links,
+    ChatFolders, FileLinks, OpenLinked, OpenLinkedPage, chat_opens_links, open_linked_page,
+    opens_links,
 };
 pub use locations::Locations;
 pub use markdown::{Mode as MarkdownMode, SetMarkdownOpensAs};

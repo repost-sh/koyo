@@ -119,7 +119,7 @@ impl Drawing {
     fn file_row(&self, file: &FileChange) -> impl IntoElement {
         let p = self.p;
         let cwd = Path::new(&*self.cwd);
-        let path = cwd.join(&file.path);
+        let path = self.folders().now_of(&cwd.join(&file.path));
         let shown = relative(cwd, &path);
         div()
             .id(SharedString::from(format!("chat-file-{}", file.path)))

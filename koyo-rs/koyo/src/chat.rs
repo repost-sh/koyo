@@ -422,6 +422,11 @@ impl Chats {
                     shown = true;
                     self.cli.insert(summary.chat.0.clone(), summary);
                 }
+                Event::ThreadHeld(told) => {
+                    (touched.entry(told.thread_id).or_default())
+                        .push(ThreadEvent::Held(told.held));
+                }
+                Event::MoveWaiting(_) => {}
                 Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
             }
         }

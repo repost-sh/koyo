@@ -4,8 +4,10 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use gpui_kit::{AnyElement, Context, IntoElement as _};
+use koyo_agent::agent_client::AgentClient;
 use koyo_agent::protocol::cli::AskParams;
 use koyo_agent::protocol::ids::CliChatId;
 use koyo_agent::protocol::methods::CliAsk;
@@ -103,19 +105,21 @@ impl Terminals {
 }
 
 impl Shell {
-    /// Has this machine's host, where the chats in a CLI run, forget those the window let go
-    /// of, no pane showing one and no closed tab holding it, once its list of terminals, caught
-    /// up on a live connection, has no terminal of it (`docs/remote.md` 6.3). Another device's
-    /// closed tabs aren't asked: closing a chat closes it everywhere.
+    /// Has the host each chat in a CLI runs on forget those the window let go of, no pane
+    /// showing one and no closed tab holding it, once the host's list of terminals, caught up on
+    /// a live connection, has no terminal of it (`docs/remote.md` 6.3). Another device's closed
+    /// tabs aren't asked: closing a chat closes it everywhere.
     pub(crate) fn forget_cli_chats_gone(&mut self, cx: &mut Context<Self>) {
-        let held: HashSet<String> = self.workspace.cli_chat_ids().map(str::to_owned).collect();
+        let held = (self.workspace.cli_chats_held())
+            .map(|(chat, host)| (chat.to_owned(), host))
+            .collect();
         let letting_go = self.chat_tabs.hold_cli_chats(held);
-        let caught_up = (self.terminals.states(&HostId::This)).filter(|states| states.caught_up());
-        let Some(states) = caught_up.filter(|_| !letting_go.is_empty()) else {
-            return;
-        };
-        let gone: Vec<String> = (letting_go.into_iter())
-            .filter(|chat| !states.has_chat(chat))
+        let gone: Vec<(HostId, String)> = (letting_go.into_iter())
+            .filter(|(host, chat)| {
+                (self.terminals.states(host))
+                    .filter(|states| states.caught_up())
+                    .is_some_and(|states| !states.has_chat(chat))
+            })
             .collect();
         if !gone.is_empty() {
             self.chat_tabs.forget_cli(&gone, cx);
@@ -130,17 +134,23 @@ impl Shell {
         Pane::of_cli_chat(cli_chat::mint(provider), id)
     }
 
-    /// Tells the host what the chat of terminal `id` was asked as it was opened, which its CLI
-    /// then starts with. Whether the host is yet to say it heard: the terminal opens after, as
-    /// its command asks the host how to start. A host that can't be told holds nothing up: the
-    /// chat opens without the message, and its command says the host can't be reached.
-    fn tell_first_message(&mut self, id: u64, chat: CliChatId, cx: &mut Context<Self>) -> bool {
+    /// Tells the agent host of `client`, the host of chat `chat` that terminal `id` draws, what
+    /// the chat was asked as it was opened, which its CLI then starts with. Whether the host is
+    /// yet to say it heard: the terminal opens after, as its command asks the host how to
+    /// start. A host that can't be told holds nothing up: the chat opens without the message,
+    /// and its command says the host can't be reached.
+    fn tell_first_message(
+        &mut self,
+        id: u64,
+        (client, chat): (Option<Arc<AgentClient>>, CliChatId),
+        cx: &mut Context<Self>,
+    ) -> bool {
         let text = match self.terminals.asked.get(&id) {
             None => return false,
             Some(FirstMessage::Telling) => return true,
             Some(FirstMessage::Waiting(text)) => text.clone(),
         };
-        let Some(client) = self.chats().read(cx).client() else {
+        let Some(client) = client else {
             log::warn!("no agent host to tell what a chat was asked");
             self.terminals.asked.remove(&id);
             return false;
@@ -171,27 +181,35 @@ impl Shell {
     }
 
     /// What opens terminal `id` when it draws a chat's CLI: the chat's one request, on the host
-    /// and in the checkout its pane is on. None while the terminal the chat ran in before is
-    /// still ending, while the app is reaching its agent host, which the chat's command asks how
+    /// and in the checkout its pane is on, whose agent host keeps the chat's conversation, the
+    /// host it moved to with its worktree too (`docs/hosts.md` 4.1). None while its worktree
+    /// moves, as its chats start nothing then: it starts where the worktree arrives, or where
+    /// it is should the move end there. None while the terminal the chat ran in before is still
+    /// ending, while the app is reaching the host's agent host, which the chat's command asks how
     /// to start its CLI: the host has the person's settings once the app has reached it; and
     /// while the host is told what the chat was asked as it was opened (`tell_first_message`). A
     /// host that can't be reached holds nothing up: the command says so in the chat's terminal.
     pub(super) fn chat_source(&mut self, id: u64, cx: &mut Context<Self>) -> Option<Shown> {
-        let reaching = self.chats().update(cx, |chats, cx| {
+        let (unit, pane) = (self.workspace.cli_chats()).find(|(_, chat)| chat.terminal == id)?;
+        if unit.is_moving() {
+            return None;
+        }
+        let (host, worktree, chat) = (unit.host, unit.worktree.path.clone(), pane.chat.clone());
+        let chats = self.chat_tabs.of(&host)?.clone();
+        let reaching = chats.update(cx, |chats, cx| {
             chats.connect(cx);
             chats.reaching()
         });
         if reaching {
             return None;
         }
-        let (unit, pane) = (self.workspace.cli_chats()).find(|(_, chat)| chat.terminal == id)?;
-        let (host, worktree, chat) = (unit.host, unit.local()?, &pane.chat);
-        if (self.terminals).still_ending(host, &cli_chat::terminal_name(chat), worktree) {
+        if (self.terminals).still_ending(host, &cli_chat::terminal_name(&chat), &worktree) {
             return None;
         }
-        let source = Source::Open(Box::new(cli_chat::request(chat, worktree)));
-        let chat = CliChatId(chat.id.clone());
-        (!self.tell_first_message(id, chat, cx)).then_some(Shown { host, source })
+        let source = Source::Open(Box::new(cli_chat::request(&chat, &worktree)));
+        let client = chats.read(cx).client();
+        let told = self.tell_first_message(id, (client, CliChatId(chat.id)), cx);
+        (!told).then_some(Shown { host, source })
     }
 }
 

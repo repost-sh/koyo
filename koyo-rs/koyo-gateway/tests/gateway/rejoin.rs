@@ -5,7 +5,7 @@
 //! test has one of them make, by starting it again, and a link dropped stays dropped for the feeds
 //! to show.
 
-use koyo_gateway_control::{ControlMessage, DeviceId, Intent, Signer as _, framing};
+use koyo_gateway_control::{ControlMessage, DeviceId, Signer as _, framing};
 
 use super::by_hand::Device;
 use super::{Feed, Host, joined_by_code, member_in, never_dropped, wait_until};
@@ -25,7 +25,7 @@ fn a_device_joining_again_over_the_link_it_called_keeps_that_link() {
     });
 
     let code = alpha.code();
-    let (again, joined) = phone.call(alpha.address(), Intent::Control, Some(code.secret));
+    let (again, joined) = phone.call(alpha.address(), phone.control(), Some(code.secret));
     assert!(
         joined.as_ref().is_ok_and(|dialed| !joined_by_code(dialed)),
         "the member joining again wasn't admitted as a member: {joined:?}"
@@ -88,8 +88,8 @@ fn joins_again(lower: bool) {
                 (&mut other_feed, joining_key),
             ],
         );
-        let (_call, after) =
-            Device::new().call(other.address(), Intent::Control, Some(code.secret));
+        let device = Device::new();
+        let (_call, after) = device.call(other.address(), device.control(), Some(code.secret));
         assert!(
             after.is_ok_and(|dialed| joined_by_code(&dialed)),
             "the member joining again spent the code"

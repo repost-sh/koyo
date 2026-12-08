@@ -16,7 +16,13 @@ impl GatewayDir {
     /// The folder the environment points to, or the platform's; `None` when the platform
     /// has no data directory for this user.
     pub fn from_env() -> Option<GatewayDir> {
-        Some(GatewayDir::at(koyo_daemon::data_dir()?.join("gateway")))
+        Some(GatewayDir::in_data(&koyo_daemon::data_dir()?))
+    }
+
+    /// The gateway's folder in the data folder `data`, where the other daemons of that folder
+    /// find what it keeps for them.
+    pub fn in_data(data: &Path) -> GatewayDir {
+        GatewayDir::at(data.join("gateway"))
     }
 
     pub fn at(root: impl Into<PathBuf>) -> GatewayDir {
@@ -49,6 +55,17 @@ impl GatewayDir {
     /// This host's copy of the pool, JSON.
     pub fn pool(&self) -> PathBuf {
         self.root.join("pool.json")
+    }
+
+    /// This host's copy of the pool's records, JSON (`koyo_gateway_wire::records`).
+    pub fn records(&self) -> PathBuf {
+        self.root.join("records.json")
+    }
+
+    /// The folder of the contents the records name, a file each, named by its SHA-256 in hex
+    /// (`koyo_gateway_wire::contents`), readable by its user alone.
+    pub fn contents(&self) -> PathBuf {
+        self.root.join("contents")
     }
 
     /// The gateway's settings, JSON: the port it listens on, and, on a Mac, whether to stay

@@ -3,8 +3,6 @@ import Foundation
 /// What the phone answers a request with (`koyo_phone::Answer`).
 public enum Answer: Decodable, Hashable, Sendable {
     case done
-    case projects([Project])
-    case listing(Listing)
     case threads([ThreadSummary])
     case thread(ChatThread)
     case opened(ThreadView)
@@ -15,8 +13,6 @@ public enum Answer: Decodable, Hashable, Sendable {
         let tagged = try Tagged(from: decoder)
         switch tagged.name {
         case "done": self = .done
-        case "projects": self = .projects(try tagged.value())
-        case "listing": self = .listing(try tagged.value())
         case "threads": self = .threads(try tagged.value())
         case "thread": self = .thread(try tagged.value())
         case "opened": self = .opened(try tagged.value())
@@ -171,11 +167,10 @@ struct Outcome: Decodable {
 /// screen comes packed instead (`TerminalFrame`).
 public enum Update: Decodable, Hashable, Sendable {
     case state(PhoneState)
-    /// A host's projects, followed since they were asked for, as they are now: one was added or
-    /// removed there, by any device.
-    case projects(host: DeviceKey, projects: [Project])
-    /// A followed project has other worktrees now.
-    case worktrees(host: DeviceKey, followed: Followed)
+    /// The pool's projects as one list, with the worktrees of each, as they are now: a host whose
+    /// projects were followed listed them again or a project's worktrees, one added, removed or
+    /// changed there by any device, or the host was removed.
+    case projects([Project])
     /// A host's chats, watched since they were asked for, as they are now.
     case threads(host: DeviceKey, threads: [ThreadSummary])
     /// A host's terminals, followed since they were asked for, as they are now.
@@ -188,8 +183,6 @@ public enum Update: Decodable, Hashable, Sendable {
     /// An attached terminal was closed on its host, by any device (D13).
     case terminalClosed(host: DeviceKey, terminal: String)
 
-    private struct Projects: Decodable { let host: DeviceKey; let projects: [Project] }
-    private struct Worktrees: Decodable { let host: DeviceKey; let followed: Followed }
     private struct Thread: Decodable { let host: DeviceKey; let thread: ThreadView }
     private struct Threads: Decodable { let host: DeviceKey; let threads: [ThreadSummary] }
     private struct Terminals: Decodable { let host: DeviceKey; let terminals: [TerminalSummary] }
@@ -200,12 +193,7 @@ public enum Update: Decodable, Hashable, Sendable {
         let tagged = try Tagged(from: decoder)
         switch tagged.name {
         case "state": self = .state(try tagged.value())
-        case "projects":
-            let fields = try tagged.value(Projects.self)
-            self = .projects(host: fields.host, projects: fields.projects)
-        case "worktrees":
-            let fields = try tagged.value(Worktrees.self)
-            self = .worktrees(host: fields.host, followed: fields.followed)
+        case "projects": self = .projects(try tagged.value())
         case "threads":
             let fields = try tagged.value(Threads.self)
             self = .threads(host: fields.host, threads: fields.threads)

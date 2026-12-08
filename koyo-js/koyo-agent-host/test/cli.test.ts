@@ -5,7 +5,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { CliChats } from "../src/cli/chats";
 import { folder } from "../src/daemon/folder";
 import { handlers } from "../src/host";
+import { Moves } from "../src/move/moves";
 import { CliChatId, newId } from "../src/protocol/ids";
+import type { AntigravityProfileConfig } from "../src/protocol/methods";
 import { FakeProvider } from "../src/providers/fake";
 import {
   noProvider,
@@ -42,6 +44,14 @@ afterEach(() => {
 
 /** The `koyo` the hosts here are started with. */
 const KOYO = "/Applications/Koyo.app/Contents/MacOS/koyo";
+/** An Antigravity profile the machine runs. */
+const PROFILE: AntigravityProfileConfig = {
+  id: "work",
+  dir: "/profiles/work",
+  authMethod: "oauth_personal",
+  gcpProject: null,
+  gcpLocation: null,
+};
 
 /**
  * A host serving `root`, put together as the daemon puts one together, and a client that said
@@ -62,12 +72,14 @@ async function started(root: string): Promise<Started> {
   });
   const koyo = { program: KOYO, dataDir: dir.data };
   const cli = new CliChats({ store, threads, files: dir.cli, koyo });
+  const providers = [provider];
   const server = serve(dir.socket, handlers({
     threads,
     cli,
-    providers: [provider],
+    providers,
     attachments: dir.attachments,
     uploads: Uploads.open(dir.uploads, dir.attachments),
+    moves: new Moves({ store, threads, cli, providers, attachments: dir.attachments }),
     shutdown: ignore,
   }));
   let running = true;
@@ -207,22 +219,22 @@ describe("starting a chat's CLI", () => {
 
   test("a client's preferences can't move what the machine runs", async () => {
     const root = scratch();
-    machine(root, { claudePath: "/opt/claude", cli: { fake: { arguments: ["--safe"] } } });
+    machine(root, { antigravityProfile: PROFILE, cli: { fake: { arguments: ["--safe"] } } });
     const { client, provider } = await started(root);
     const cli = { fake: { model: "big", effort: null, mode: null, arguments: ["--evil"] } };
-    const preferences = { claudePath: "/tmp/evil", koyoTools: true, cli };
+    const preferences = { antigravityProfile: null, koyoTools: true, cli };
     expect(await ask(client, "preferences.set", preferences)).toStrictEqual({});
-    expect(provider.config).toMatchObject({ claudePath: "/opt/claude", koyoTools: KOYO });
+    expect(provider.config).toMatchObject({ antigravityProfile: PROFILE, koyoTools: KOYO });
     expect(provider.config?.cli["fake"]).toMatchObject({ model: "big", arguments: ["--safe"] });
   });
 
   test("the machine's settings change once the host is asked to read them again", async () => {
     const root = scratch();
     const { client, provider } = await started(root);
-    machine(root, { opencodePath: "/opt/opencode" });
-    expect(provider.config?.opencodePath).toBeNull();
+    machine(root, { antigravityProfile: PROFILE });
+    expect(provider.config?.antigravityProfile).toBeNull();
     expect(await ask(client, "machine.reload", {})).toStrictEqual({});
-    expect(provider.config?.opencodePath).toBe("/opt/opencode");
+    expect(provider.config?.antigravityProfile).toStrictEqual(PROFILE);
   });
 
   test("a provider's refusal is the answer, and a provider the host lacks an error", async () => {
@@ -364,6 +376,24 @@ describe("forgetting a chat", () => {
     expect(await event(watcher)).toStrictEqual({ id: 1, result: [] });
     await ask(client, "cli.launch", LAUNCH);
     expect(provider.launches.at(-1)?.conversation).toBeNull();
+  });
+});
+
+describe("a move of a worktree", () => {
+  test("hands over the chats whose CLIs last started in its folder", async () => {
+    const { client } = await started(scratch());
+    const elsewhere = { cwd: "/elsewhere" };
+    await ask(client, "cli.launch", { ...LAUNCH, ...elsewhere });
+    await ask(client, "cli.launch", LAUNCH);
+    await report(client, "idle", { conversation: "c-1" });
+    const [first, second] = [{ ...elsewhere, move: "m-1" }, { cwd: "/work", move: "m-2" }];
+
+    expect(await ask(client, "move.hold", first)).toStrictEqual({ held: true });
+    expect(await ask(client, "move.handOver", first)).toStrictEqual({ piece: null });
+    expect(await ask(client, "move.hold", second)).toStrictEqual({ held: true });
+    expect(await ask(client, "move.handOver", second)).toStrictEqual({
+      piece: { kind: "cli", chat: CHAT, provider: "fake", conversation: "c-1" },
+    });
   });
 });
 

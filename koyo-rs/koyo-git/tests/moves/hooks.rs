@@ -121,7 +121,7 @@ fn no_program_of_the_persons_runs_in_a_snapshot_a_send_an_arrival_or_a_bring_for
     marks.none_run(|| {
         hosts
             .mini
-            .bring_forward(&hosts.worktree, "w1", BRANCH, &back)
+            .bring_forward(&hosts.worktree, "w1", BRANCH, BRANCH, &back)
             .unwrap();
     });
 }
