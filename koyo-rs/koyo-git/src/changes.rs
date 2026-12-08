@@ -29,7 +29,7 @@ const LARGE_FILE: u64 = 8 << 20;
 /// How many paths go to one git command, well under the system's limit on a command's length.
 const PATHS_PER_COMMAND: usize = 500;
 
-/// A checkout, its main one or a linked worktree, opened for reading its changes.
+/// A checkout on this machine, its main one or a linked worktree, opened for reading its changes.
 pub struct Checkout {
     repo: gix::ThreadSafeRepository,
     root: PathBuf,
@@ -360,7 +360,7 @@ impl Checkout {
     /// time. No paths runs nothing.
     fn git(&self, command: &[&str], paths: &[&str]) -> Result<()> {
         for batch in paths.chunks(PATHS_PER_COMMAND) {
-            Git::new(&self.root)
+            Git::at(&crate::Place::Here, &self.root)
                 .arg("--literal-pathspecs")
                 .args(command)
                 .arg("--")

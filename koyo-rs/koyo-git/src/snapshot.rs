@@ -7,8 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use koyo_place::Place;
+
 use crate::Repo;
 use crate::command::{Git, GitError, Result, nul_fields};
+use crate::files;
 use crate::hookless::Hookless;
 use crate::refusal::{MoveError, Operation, Refusal};
 
@@ -55,7 +58,7 @@ impl Repo {
         id: &str,
         files: &[String],
     ) -> std::result::Result<Snapshot, MoveError> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         if let Some(refusal) = stops(&hookless, worktree)? {
             return Err(MoveError::Refused(refusal));
         }
@@ -82,13 +85,13 @@ impl Repo {
     /// [`Repo::snapshot`] reads it first: an operation under way, a file Git LFS stores, or a
     /// submodule, staged or not; `None` when nothing does.
     pub fn refusal(&self, worktree: &Path) -> Result<Option<Refusal>> {
-        stops(&Hookless::read(&self.path)?, worktree)
+        stops(&Hookless::read(&self.place, &self.path)?, worktree)
     }
 
     /// Removes the refs the move `id` kept its commits under here: once the move has turned
     /// over, or to undo [`Repo::snapshot`] or [`Repo::fetch_move`].
     pub fn forget_move(&self, id: &str) -> Result<()> {
-        forget(&Hookless::read(&self.path)?, &self.path, &move_refs(id))
+        forget(&Hookless::read(&self.place, &self.path)?, &self.path, &move_refs(id))
     }
 }
 
@@ -121,7 +124,7 @@ impl State {
             )));
         };
         Ok(State {
-            under_way: under_way_at(states),
+            under_way: under_way_at(hookless, worktree, states)?,
             index: PathBuf::from(index),
             tip: (*tip).to_owned(),
             tip_tree: (*tip_tree).to_owned(),
@@ -140,7 +143,7 @@ pub(crate) struct Held {
 /// into the repository as objects, through an index of Koyo's own, and nothing the person sees
 /// changes.
 pub(crate) fn held(hookless: &Hookless, worktree: &Path, state: &State) -> Result<Held> {
-    let index = OwnIndex::copied(worktree, &state.index)?;
+    let index = OwnIndex::copied(hookless, worktree, &state.index)?;
     let staged = index.git(hookless).arg("write-tree").read()?;
     index.git(hookless).args(["add", "--all"]).run()?;
     let work = index.git(hookless).arg("write-tree").read()?;
@@ -153,7 +156,7 @@ pub(crate) fn held(hookless: &Hookless, worktree: &Path, state: &State) -> Resul
 /// The operation under way in the checkout at `worktree`, whatever it has checked out.
 pub(crate) fn under_way(hookless: &Hookless, worktree: &Path) -> Result<Option<Operation>> {
     let paths = asking_under_way(hookless.git(worktree)).read()?;
-    Ok(under_way_at(&paths.lines().collect::<Vec<_>>()))
+    under_way_at(hookless, worktree, &paths.lines().collect::<Vec<_>>())
 }
 
 /// A `rev-parse` with `git`, asked first where each file of [`UNDER_WAY`] is.
@@ -164,12 +167,13 @@ fn asking_under_way(git: Git) -> Git {
     )
 }
 
-/// The operation under way, from the `paths` of [`UNDER_WAY`]'s files that
-/// [`asking_under_way`] printed, in order.
-fn under_way_at(paths: &[&str]) -> Option<Operation> {
-    (paths.iter().zip(UNDER_WAY))
-        .find(|(path, _)| Path::new(path).exists())
-        .map(|(_, (_, operation))| operation)
+/// The operation under way in the checkout at `worktree`, from the `paths` of [`UNDER_WAY`]'s
+/// files that [`asking_under_way`] printed, in order: the first that is there.
+fn under_way_at(hookless: &Hookless, worktree: &Path, paths: &[&str]) -> Result<Option<Operation>> {
+    let there = files::exist(hookless.place(), worktree, paths)?;
+    Ok((there.iter().zip(UNDER_WAY))
+        .find(|(there, _)| **there)
+        .map(|(_, (_, operation))| operation))
 }
 
 /// Keeps `snapshot`'s commits under `refs`, which must not be there yet: all of them or none.
@@ -300,16 +304,18 @@ pub(crate) fn commit(
     Ok(made.trim().to_owned())
 }
 
-/// An index of Koyo's own beside the person's, in the checkout's git folder: a copy of theirs to
-/// stage into, or one that starts empty, gone when this is.
+/// An index of Koyo's own beside the person's, in the checkout's git folder, where the checkout
+/// is: a copy of theirs to stage into, or one that starts empty, gone when this is.
 pub(crate) struct OwnIndex {
+    place: Place,
     worktree: PathBuf,
     path: PathBuf,
 }
 
 impl OwnIndex {
-    /// An index of the checkout at `worktree` beside `theirs`, its own, that holds nothing yet.
-    pub(crate) fn empty(worktree: &Path, theirs: &Path) -> OwnIndex {
+    /// An index of the checkout at `worktree`, of the repository `hookless` is for, beside
+    /// `theirs`, its own, that holds nothing yet.
+    pub(crate) fn empty(hookless: &Hookless, worktree: &Path, theirs: &Path) -> OwnIndex {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!(
             "koyo-{}-{}.index",
@@ -317,19 +323,21 @@ impl OwnIndex {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         OwnIndex {
+            place: hookless.place().clone(),
             worktree: worktree.to_owned(),
             path: theirs.with_file_name(name),
         }
     }
 
     /// A copy of `theirs`, the index of the checkout at `worktree`; empty if it has none yet.
-    fn copied(worktree: &Path, theirs: &Path) -> Result<OwnIndex> {
-        let own = OwnIndex::empty(worktree, theirs);
-        match std::fs::copy(theirs, &own.path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(GitError::refused(
-                format!("Couldn't copy the index of {}: {error}", worktree.display()),
-            )),
-            _ => Ok(own),
+    fn copied(hookless: &Hookless, worktree: &Path, theirs: &Path) -> Result<OwnIndex> {
+        let own = OwnIndex::empty(hookless, worktree, theirs);
+        match files::copy(&own.place, theirs, &own.path) {
+            Err(error) => Err(GitError::refused(format!(
+                "Couldn't copy the index of {}: {error}",
+                worktree.display()
+            ))),
+            Ok(()) => Ok(own),
         }
     }
 
@@ -343,6 +351,6 @@ impl OwnIndex {
 
 impl Drop for OwnIndex {
     fn drop(&mut self) {
-        std::fs::remove_file(&self.path).ok();
+        files::remove(&self.place, &self.path);
     }
 }

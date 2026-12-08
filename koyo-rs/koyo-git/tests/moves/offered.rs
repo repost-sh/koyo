@@ -1,6 +1,6 @@
 //! The ignored files a first arrival offers to bring along (`docs/hosts.md` 4.4).
 
-use koyo_git::{OfferedFile, offered_files};
+use koyo_git::{OfferedFile, Place, offered_files};
 
 use super::*;
 
@@ -36,7 +36,7 @@ fn a_first_arrival_offers_small_env_files_outside_ignored_folders() {
         size,
     };
     assert_eq!(
-        offered_files(app).unwrap(),
+        offered_files(&Place::Here, app).unwrap(),
         [
             offered(".dev.vars", 4),
             offered(".env", 4),
@@ -49,7 +49,7 @@ fn a_first_arrival_offers_small_env_files_outside_ignored_folders() {
     for n in 0..200 {
         write(app, &format!("many/.env.{n}"), "G=7\n");
     }
-    let offered = offered_files(app).unwrap();
+    let offered = offered_files(&Place::Here, app).unwrap();
     assert_eq!(offered.len(), 200);
     assert_eq!(offered[4].path, "app/.envrc");
 }

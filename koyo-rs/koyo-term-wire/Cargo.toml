@@ -16,6 +16,8 @@ ciborium = "0.2"
 crossbeam-channel = "0.5"
 # The stream a connection runs over, however the daemon is reached.
 koyo-frame = { path = "../koyo-frame" }
+# A signal's number on the system the daemon runs on (`Signal::number`).
+libc = "0.2"
 log = "0.4"
 parking_lot = "0.12"
 # The random half of a handle's ULID.

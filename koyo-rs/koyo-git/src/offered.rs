@@ -3,7 +3,10 @@
 
 use std::path::Path;
 
+use koyo_place::Place;
+
 use crate::command::Result;
+use crate::files;
 use crate::remove::status;
 
 /// The largest file offered: 1 MB.
@@ -20,18 +23,22 @@ pub struct OfferedFile {
     pub size: u64,
 }
 
-/// The files git ignores in the worktree at `worktree` that its first arrival on a host offers:
-/// those named `.env`, `.env.` and more, `.envrc` or `.dev.vars`, at any depth outside folders
-/// that are ignored themselves, each at most 1 MB, and the first 200 of them by path.
-pub fn offered_files(worktree: &Path) -> Result<Vec<OfferedFile>> {
-    let (_, ignored) = status(worktree)?;
-    Ok(ignored
-        .into_iter()
+/// The files git ignores in the worktree at `worktree`, in `place`, that its first arrival on a
+/// host offers: those named `.env`, `.env.` and more, `.envrc` or `.dev.vars`, at any depth
+/// outside folders that are ignored themselves, each at most 1 MB, and the first 200 of them by
+/// path. What each is, and its size, is read of them all at once.
+pub fn offered_files(place: &Place, worktree: &Path) -> Result<Vec<OfferedFile>> {
+    let (_, ignored) = status(place, worktree)?;
+    let named: Vec<&str> = (ignored.iter())
+        .map(String::as_str)
         .filter(|path| offered_name(path))
-        .filter_map(|path| {
-            let metadata = std::fs::symlink_metadata(worktree.join(&path)).ok()?;
-            let size = metadata.len();
-            (metadata.is_file() && size <= LARGEST).then_some(OfferedFile { path, size })
+        .collect();
+    let kinds = files::kinds(place, worktree, &named)?;
+    Ok((named.into_iter().zip(kinds))
+        .filter_map(|(path, kind)| {
+            let kind = kind?;
+            let path = path.to_owned();
+            (kind.file && kind.size <= LARGEST).then_some(OfferedFile { path, size: kind.size })
         })
         .take(MOST)
         .collect())

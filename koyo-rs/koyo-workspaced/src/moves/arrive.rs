@@ -23,7 +23,7 @@ use koyo_workspace_control::{
 
 use super::repository::{made, real_folder};
 use crate::host::Host;
-use crate::record::{self, Record, State};
+use crate::record::{Record, State};
 use crate::service::{Service, stored, unkept};
 use crate::store::{Arrive, Arriving, Landing};
 use crate::wire;
@@ -221,7 +221,7 @@ impl Service {
     /// along written.
     fn arrive(&self, arriving: &mut Arriving) -> Result<(), Halt> {
         let coming = &arriving.coming;
-        let repo = Repo::open(&arriving.project)?;
+        let repo = Repo::open(&self.places.of(&arriving.project), &arriving.project)?;
         self.fetch(&repo, coming)?;
         let snapshot = wire::snapshot(&coming.sent);
         arriving.was = repo.tip(&Ref::Local(coming.branch.clone()))?;
@@ -245,8 +245,10 @@ impl Service {
                 moves: coming.moves,
                 parked: coming.parked.clone(),
             };
-            let git_dir = koyo_git::git_dir(&arrival.path)?;
-            record::bring(&git_dir, &record).map_err(|error| unkept(&arrival.path, &error))?;
+            let place = self.places.of(&arrival.path);
+            let git_dir = koyo_git::git_dir(&place, &arrival.path)?;
+            (self.records.bring(&place, &git_dir, &record))
+                .map_err(|error| unkept(&arrival.path, &error))?;
             if coming.carried {
                 arriving.step = Arrive::Files;
                 self.keep(arriving)?;
@@ -297,7 +299,7 @@ impl Service {
             return Ok(Place::Refused(Reason::Moving));
         }
         let listed = self.repositories(key);
-        match copy_in(&listed, worktree)? {
+        match copy_in(self, &listed, worktree)? {
             Some(Copy {
                 record:
                     Record {
@@ -410,16 +412,19 @@ fn open(checkouts: &[koyo_git::Worktree], branch: &str) -> bool {
     (checkouts.iter()).any(|checkout| checkout.head.branch() == Some(branch))
 }
 
-/// The copy of `worktree` among the checkouts `listed`, if one is recorded with its id.
+/// The copy of `worktree` among the checkouts `listed`, if one is recorded with its id, as
+/// `service` reads its records.
 pub(super) fn copy_in(
+    service: &Service,
     listed: &[(Repo, Vec<koyo_git::Worktree>)],
     worktree: &WorktreeId,
 ) -> Result<Option<Copy>, Failure> {
     for (repo, checkouts) in listed {
         for checkout in checkouts {
-            let git_dir = koyo_git::git_dir(&checkout.path).map_err(wire::git)?;
-            let record =
-                record::existing(&git_dir).map_err(|error| unkept(&checkout.path, &error))?;
+            let place = service.places.of(&checkout.path);
+            let git_dir = koyo_git::git_dir(&place, &checkout.path).map_err(wire::git)?;
+            let record = (service.records.existing(&place, &git_dir))
+                .map_err(|error| unkept(&checkout.path, &error))?;
             if let Some(record) = record.filter(|record| record.id == *worktree) {
                 return Ok(Some(Copy {
                     repo: repo.clone(),

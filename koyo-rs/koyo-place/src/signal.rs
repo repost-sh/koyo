@@ -7,11 +7,16 @@
 //! signal to a terminal here reaches its job; to a piped exec's own process group, which
 //! `setsid` made it lead. Once the process has been waited for, or dropped, its record is gone,
 //! and the signal fails at its first step.
+//!
+//! A piped exec's group is sent TERM once its program has ended, before its record is removed:
+//! what the program left running in it ends too. That signal's exec refusing is the group's end
+//! already: `kill` reaching nothing left, or nothing `koyo` may signal (a process the program
+//! left running as another user), or no record, when the program never started.
 
 use std::fmt;
 use std::io::{self, Read as _};
 
-use koyo_incus::{Config, IncusError};
+use koyo_incus::{Cause, Config, IncusError};
 
 use crate::Container;
 
@@ -68,6 +73,23 @@ pub(crate) fn send(
     match sending.process.wait()? {
         0 => Ok(()),
         status => Err(SignalError::Unsent { status, said }),
+    }
+}
+
+/// Sends TERM to what is left of the process group that the process whose id the file `record`
+/// in `container` holds led, once that process has ended. Fails only when Incus couldn't run the
+/// signal's exec to its end.
+pub(crate) fn end_group(container: &Container, record: &str) -> Result<(), IncusError> {
+    match send(container, record, Target::Group, "TERM") {
+        Ok(()) | Err(SignalError::Unsent { .. }) => Ok(()),
+        Err(SignalError::Incus(error)) => Err(error),
+        Err(SignalError::Read(error)) => Err(IncusError {
+            operation: format!("end the process group of {record} in instance {}", container.name),
+            cause: Cause::Connection {
+                kind: error.kind(),
+                detail: error.to_string(),
+            },
+        }),
     }
 }
 

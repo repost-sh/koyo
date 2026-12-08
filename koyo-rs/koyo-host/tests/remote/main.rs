@@ -210,7 +210,8 @@ impl Drop for Host {
 /// that keeps them, which a process of its own over the same folder shares.
 fn parts(root: &Path, name: &str) -> (All, Fake) {
     let agent_host = root.join("koyo-agent-host");
-    let daemons = All::run_by(&root.join("d"), Path::new(PROGRAM), &agent_host).unwrap();
+    let incus = root.join("incus.sock");
+    let daemons = All::run_by(&root.join("d"), Path::new(PROGRAM), &agent_host, &incus).unwrap();
     let gateway = [
         "gateway",
         "--network",

@@ -1,17 +1,21 @@
 //! A signal, by name, as a second exec that reads the first's pid record: to the foreground job
-//! of a terminal's, the shell left running; to a piped exec's own process group.
+//! of a terminal's, the shell left running; to a piped exec's own process group, which is sent
+//! TERM too once its program has ended.
 
+use std::fs;
 use std::io::Write as _;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use koyo_place::{Config, Exec, Piped, Shell, Size, Terminal};
 
-use super::{read_to_end, read_until, strings, web};
+use super::{read_to_end, read_until, records, strings, web};
 
 const FOREGROUND: &str = concat!(
     r#"read -r p <"$1" && read -r s <"/proc/$p/stat" && "#,
     r#"set -- ${s##*) } && kill -s "$0" -- "-$6""#,
 );
-const GROUP: &str = r#"read -r p <"$1" && kill -s "$0" -- "-$p""#;
+pub(super) const GROUP: &str = r#"read -r p <"$1" && kill -s "$0" -- "-$p""#;
 
 #[test]
 fn a_signal_reaches_the_foreground_job_of_a_terminal_and_the_shell_lives_on() {
@@ -62,4 +66,43 @@ fn a_signal_reaches_a_piped_execs_process_group() {
     let execs = web.standin.execs();
     let record = &execs[0].argv[5];
     assert_eq!(execs[1].argv, strings(&["/bin/sh", "-c", GROUP, "TERM", record]));
+}
+
+#[test]
+fn what_a_piped_program_left_running_in_its_group_ends_with_it() {
+    let web = web("place-signal-left");
+    let program = "sleep 300 </dev/null >/dev/null 2>&1 & echo $!";
+    let argv = strings(&["/bin/sh", "-c", program]);
+    let environment = Config::new();
+    let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
+    let Piped { stdin, stdout, stderr, running } =
+        web.container.start(&exec, Shell::Plain).unwrap();
+    drop(stdin);
+    let printed = String::from_utf8(read_to_end(stdout)).unwrap();
+    assert_eq!(read_to_end(stderr), b"");
+    assert_eq!(running.wait(), Ok(0));
+
+    let left = printed.trim_end();
+    assert!(ends(left), "the sleep {left} outlived its program");
+    assert!(records(&web).is_empty());
+    let execs = web.standin.execs();
+    assert_eq!(execs[1].argv, strings(&["/bin/sh", "-c", GROUP, "TERM", &execs[0].argv[5]]));
+    assert_eq!(execs.len(), 2);
+}
+
+/// Whether the process `pid` ends within 10 s: it is gone, or dead and not yet reaped.
+fn ends(pid: &str) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return true;
+        };
+        if stat.rsplit_once(") ").is_some_and(|(_, rest)| rest.starts_with('Z')) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::park_timeout(Duration::from_millis(20));
+    }
 }

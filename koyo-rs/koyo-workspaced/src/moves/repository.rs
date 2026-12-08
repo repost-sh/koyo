@@ -25,8 +25,10 @@ impl Service {
             .collect();
         let mut listed: Vec<_> = (paths.iter())
             .filter_map(|path| {
-                Repo::open_listing(path)
-                    .inspect_err(|error| log::warn!("couldn't list {}: {error}", path.display()))
+                (self.open_listing(path))
+                    .inspect_err(|failure| {
+                        log::warn!("couldn't list {}: {}", path.display(), failure.message);
+                    })
                     .ok()
             })
             .collect();
@@ -56,7 +58,8 @@ impl Service {
         origin: Option<&str>,
         key: &Key,
     ) -> Result<Repo, Failure> {
-        let repo = Repo::init_bare(project, origin).map_err(wire::git)?;
+        let repo =
+            Repo::init_bare(&self.places.of(project), project, origin).map_err(wire::git)?;
         let mut store = self.store.lock();
         if (store.adopt(repo.path(), key)).map_err(|error| stored(&error))? {
             self.follows.tell_projects(&store);
@@ -72,7 +75,7 @@ impl Service {
         project: &Path,
         but: Option<&MoveId>,
     ) -> Result<(), Failure> {
-        if let Ok(repo) = Repo::open(project)
+        if let Ok(repo) = self.open(project)
             && !repo.worktrees().map_err(wire::git)?.is_empty()
         {
             return Ok(());

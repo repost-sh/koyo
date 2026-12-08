@@ -5,9 +5,11 @@
 mod activity;
 mod cmd;
 mod commands;
+mod contained;
 mod control;
 mod due;
 mod effects;
+mod environment;
 mod handoff;
 pub mod integration;
 mod keys;
@@ -220,6 +222,7 @@ impl Session {
             handle: &self.record.handle,
             worktree: self.record.worktree.as_ref(),
             command: &self.record.command,
+            chat: self.record.chat.as_ref(),
             cwd: &self.record.cwd,
             env: &self.record.env,
             size: self.record.size,

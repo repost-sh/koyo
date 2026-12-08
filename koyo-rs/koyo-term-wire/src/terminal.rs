@@ -268,16 +268,17 @@ impl CliChat {
     /// CLI hands to the hooks, commands and servers it starts in turn.
     pub const ENV: &str = "KOYO_CLI_CHAT";
     /// The subcommand of `koyo` that runs a chat's CLI, and its words: `koyo cli-chat run
-    /// <provider> <chat id> --data-dir <folder>`.
+    /// <provider> <chat id> --data-dir <folder> --cwd <folder>`.
     pub const SUBCOMMAND: &str = "cli-chat";
     pub const RUN: &str = "run";
     pub const DATA_DIR: &str = "--data-dir";
+    pub const CWD: &str = "--cwd";
 
     /// What the chat's terminal runs, the first time and every time after: `koyo`, asked to run
-    /// the chat on the host whose data folder is `data_dir`. It says nothing of how the CLI
-    /// starts, which `koyo cli-chat run` asks the host each time, so it's right for as long as
-    /// the chat lasts.
-    pub fn command(&self, koyo: &Path, data_dir: &Path) -> Vec<String> {
+    /// the chat of the folder `cwd` on the host whose data folder is `data_dir`, here or in the
+    /// worktree's container `cwd` is in. It says nothing of how the CLI starts, which `koyo
+    /// cli-chat run` asks the host each time, so it's right for as long as the chat lasts.
+    pub fn command(&self, koyo: &Path, data_dir: &Path, cwd: &Path) -> Vec<String> {
         vec![
             koyo.to_string_lossy().into_owned(),
             CliChat::SUBCOMMAND.to_owned(),
@@ -286,6 +287,8 @@ impl CliChat {
             self.id.clone(),
             CliChat::DATA_DIR.to_owned(),
             data_dir.to_string_lossy().into_owned(),
+            CliChat::CWD.to_owned(),
+            cwd.to_string_lossy().into_owned(),
         ]
     }
 }

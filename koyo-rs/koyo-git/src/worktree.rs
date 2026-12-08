@@ -3,7 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::command::{GitError, Result};
+use koyo_place::Place;
+
+use crate::command::{GitError, Result, spelled};
 
 /// What a checkout has checked out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,20 +34,31 @@ pub struct Worktree {
     pub is_main: bool,
 }
 
-/// The git folder of the checkout at `checkout`, the one `git rev-parse --git-dir` names in it:
-/// `.git/worktrees/<name>` for a linked worktree and `.git` for a main checkout. Read from the
-/// checkout's `.git` with no git started: the folder itself, or the one the file names
-/// (`gitdir: <folder>`), relative to the checkout when it's relative.
-pub fn git_dir(checkout: &Path) -> Result<PathBuf> {
+/// The git folder of the checkout at `checkout`, in `place`, the one `git rev-parse --git-dir`
+/// names in it: `.git/worktrees/<name>` for a linked worktree and `.git` for a main checkout.
+/// Read from the checkout's `.git` with no git started: the folder itself, or the one the file
+/// names (`gitdir: <folder>`), relative to the checkout when it's relative. A container's
+/// checkout is a linked worktree of the container's repository (`docs/cloud.md` 3.2), its `.git`
+/// the file, read through Incus.
+pub fn git_dir(place: &Place, checkout: &Path) -> Result<PathBuf> {
     let dot_git = checkout.join(".git");
     let unread = |error: &dyn std::fmt::Display| {
         GitError::refused(format!("Couldn't read {}: {error}", dot_git.display()))
     };
-    let metadata = std::fs::metadata(&dot_git).map_err(|error| unread(&error))?;
-    if metadata.is_dir() {
-        return Ok(dot_git);
-    }
-    let text = std::fs::read_to_string(&dot_git).map_err(|error| unread(&error))?;
+    let text = match place {
+        Place::Here => {
+            let metadata = std::fs::metadata(&dot_git).map_err(|error| unread(&error))?;
+            if metadata.is_dir() {
+                return Ok(dot_git);
+            }
+            std::fs::read_to_string(&dot_git).map_err(|error| unread(&error))?
+        }
+        Place::Container(container) => {
+            let read = (container.read(&spelled(&dot_git))).map_err(|error| unread(&error))?;
+            let read = read.ok_or_else(|| unread(&"it isn't there"))?;
+            String::from_utf8(read).map_err(|error| unread(&error))?
+        }
+    };
     let named = (text.strip_prefix("gitdir: "))
         .map(|named| named.trim_end_matches(['\n', '\r']))
         .ok_or_else(|| unread(&"it names no git folder"))?;

@@ -40,7 +40,7 @@ fn a_send_carries_only_the_objects_the_destination_lacks() {
         &hosts.root.0,
         &[&["clone", "--quiet", "--bare"][..], &single, &[app, folder]].concat(),
     );
-    let buildbox = Repo::open(Path::new(folder)).unwrap();
+    let buildbox = Repo::open(&Place::Here, Path::new(folder)).unwrap();
     let snapshot = hosts.mini.snapshot(&hosts.worktree, "m1", &[]).unwrap();
 
     let sent = hosts.send(&hosts.mini, &buildbox, "m1");

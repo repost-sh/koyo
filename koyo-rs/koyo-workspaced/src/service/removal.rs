@@ -44,7 +44,7 @@ impl Service {
     ) -> Result<Removed, Failure> {
         self.not_moving(worktree)?;
         let (repo, path) = self.linked_worktree(project, worktree)?;
-        let parked = parked_hosts(&path)?;
+        let parked = parked_hosts(self, &path)?;
         let shown = wire::shown(shown);
         let now = repo.inspect_removal(&path).map_err(wire::git)?;
         if now.exceeds(&shown) {
@@ -57,14 +57,13 @@ impl Service {
         let removed = repo.remove_worktree(&path, &shown, delete_branch);
         self.follows.changed(project);
         let key = self.store.lock().key(project).cloned();
-        if !path.exists()
-            && let Some(key) = key
-        {
+        let gone = !koyo_git::exists(&self.places.of(&path), &path).map_err(wire::git)?;
+        if gone && let Some(key) = key {
             self.owe_removal((key, worktree.clone()), delete_branch, parked);
         }
         match removed {
             Ok(()) => Ok(Removed { branch_kept: None }),
-            Err(error) if !path.exists() => Ok(Removed {
+            Err(error) if gone => Ok(Removed {
                 branch_kept: Some(error.message),
             }),
             Err(error) => Err(wire::git(error)),
@@ -99,7 +98,7 @@ impl Service {
         worktree: &WorktreeId,
     ) -> Result<(Repo, Worktree), Failure> {
         self.listed(project)?;
-        let (repo, worktrees) = Repo::open_listing(project).map_err(wire::git)?;
+        let (repo, worktrees) = self.open_listing(project)?;
         let listed = self.identify(worktrees)?;
         match listed.into_iter().find(|listed| listed.id == *worktree) {
             Some(listed) => Ok((repo, listed)),

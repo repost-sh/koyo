@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Repo;
 use crate::command::Result;
+use crate::files;
 use crate::hookless::Hookless;
 use crate::snapshot::{OwnIndex, commit, move_refs};
 
@@ -24,7 +25,7 @@ pub(crate) fn carry(
     if files.is_empty() {
         return Ok(());
     }
-    let own = OwnIndex::empty(worktree, &index_of(hookless, worktree)?);
+    let own = OwnIndex::empty(hookless, worktree, &index_of(hookless, worktree)?);
     own.git(hookless)
         .env("GIT_LITERAL_PATHSPECS", "1")
         .args(["add", "--force", "--"])
@@ -49,7 +50,7 @@ impl Repo {
     /// worktree at `folder`, each where it was in the worktree it came from, but none where a
     /// file or folder is already: those stay as they are. Nothing when the move carried none.
     pub fn write_carried(&self, folder: &Path, id: &str) -> Result<()> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let tree = format!("{}^{{tree}}", carried_ref(id));
         let Some(tree) = hookless
             .git(&self.path)
@@ -63,14 +64,17 @@ impl Repo {
             .git(&self.path)
             .args(["ls-tree", "-r", "-z", "--name-only", tree])
             .read()?;
-        let free: Vec<&str> = crate::command::nul_fields(&listed)
+        let carried: Vec<&str> = crate::command::nul_fields(&listed)
             .filter(|path| !path.is_empty())
-            .filter(|path| std::fs::symlink_metadata(folder.join(path)).is_err())
+            .collect();
+        let there = files::kinds(&self.place, folder, &carried)?;
+        let free: Vec<&str> = (carried.into_iter().zip(there))
+            .filter_map(|(path, there)| there.is_none().then_some(path))
             .collect();
         if free.is_empty() {
             return Ok(());
         }
-        let own = OwnIndex::empty(folder, &index_of(&hookless, folder)?);
+        let own = OwnIndex::empty(&hookless, folder, &index_of(&hookless, folder)?);
         own.git(&hookless).args(["read-tree", tree]).run()?;
         own.git(&hookless)
             .args(["checkout-index", "--"])

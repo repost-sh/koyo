@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use koyo_git::Repo;
+use koyo_git::{Place, Repo};
 use koyo_workspace_control::{Cloud, Code, Failure, Followed, Listing, Projects, ServerFrame};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use parking_lot::Mutex;
@@ -314,10 +314,11 @@ impl Armed {
     /// Watches `project`'s git folders, waking `wake` on each change there, and saying whether
     /// it was to the repository's `config`, in the first of them; a change the watcher couldn't
     /// say may have been. Reads only, which listing does itself, change nothing and wake
-    /// nothing.
+    /// nothing. The folders are this machine's, which its watcher follows: a container's
+    /// repository has a watcher of its own there.
     fn new(project: &Path, wake: Sender<Wake>) -> Result<Armed, Failure> {
-        let dirs =
-            (Repo::open(project).and_then(|repo| repo.metadata_dirs())).map_err(wire::git)?;
+        let dirs = (Repo::open(&Place::Here, project).and_then(|repo| repo.metadata_dirs()))
+            .map_err(wire::git)?;
         let config = dirs.first().map(|common| common.join("config"));
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
             let reading = matches!(&event, Ok(event) if matches!(event.kind, EventKind::Access(_)));
@@ -345,7 +346,7 @@ impl Armed {
     /// Watches `project`'s git folders as they are now: a new worktree's too, and no longer
     /// one removed.
     fn rewatch(&mut self, project: &Path) {
-        match Repo::open(project).and_then(|repo| repo.metadata_dirs()) {
+        match Repo::open(&Place::Here, project).and_then(|repo| repo.metadata_dirs()) {
             Ok(dirs) => self.watch(dirs),
             Err(error) => log::warn!("couldn't find {}'s git folders: {error}", project.display()),
         }

@@ -26,7 +26,10 @@ fn on_a_member(shell: &Entity<Shell>, root: &Path, cx: &mut TestAppContext) -> H
     cx.update(|cx| hosts::set_members(cx, vec![studio]));
     let host = HostId::Member(key);
     shell.update(cx, |shell, _| {
-        let worktrees = koyo_git::Repo::open(root).unwrap().worktrees().unwrap();
+        let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, root)
+            .unwrap()
+            .worktrees()
+            .unwrap();
         let seat = Seat {
             host,
             path: root.to_owned(),

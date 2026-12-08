@@ -26,6 +26,7 @@ use std::process::ExitCode;
 
 pub use plain::skip_escape;
 
+use koyo_place::Places;
 use koyo_term_control::TermDir;
 
 use crate::host::Host;
@@ -63,7 +64,7 @@ pub fn main(
     let Some(shell) = koyo_daemon::user_shell(std::env::var_os("SHELL")) else {
         return fail("no shell: SHELL is unset and the user database has none");
     };
-    let host = Host::new(release, koyo, data_dir, shell);
+    let host = Host::new(release, koyo, data_dir, shell, Places::server());
     if std::env::var_os("GHOSTTY_VT_CACHE_DIR").is_none() {
         // SAFETY: called before the daemon starts any thread, as documented above.
         unsafe { std::env::set_var("GHOSTTY_VT_CACHE_DIR", dir.root().join("cache")) };

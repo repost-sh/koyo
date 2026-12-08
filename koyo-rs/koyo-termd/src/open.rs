@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use koyo_place::Places;
 use koyo_term_control::{
     Control, ErrorCode, ErrorDetails, EventKind, Handle, IfExists, Naming, OpenRequest, Place,
     ProtocolError, ResponseBody, Status, TerminalRecord, WorktreeRef, now_ms,
@@ -27,7 +28,8 @@ pub fn open(
         valid_name(name)?;
     }
     let known = daemon.registry.lock().known_worktrees();
-    let (worktree, cwd) = placed(&open.place, client.cwd.as_deref(), &known)?;
+    let places = &daemon.host.places;
+    let (worktree, cwd) = placed(places, &open.place, client.cwd.as_deref(), &known)?;
     let worktree_path = worktree.as_ref().map(|worktree| worktree.path.clone());
     let base = match &open.name {
         Naming::Exactly(name) => {
@@ -49,7 +51,7 @@ pub fn open(
             return reopen(daemon, client, req, existing, open.respawn);
         }
         Naming::After(base) => base.clone(),
-        Naming::Shell => daemon.host.shell_name(),
+        Naming::Shell => daemon.host.shell_name(&cwd),
     };
     let held = Held::free(daemon, worktree_path, &base);
     valid_name(&held.name)?;
@@ -62,6 +64,7 @@ pub fn open(
 /// The worktree a terminal at `place` is of, `None` for none, and the folder it starts in, from
 /// where the client is, `client_cwd`, and the worktrees the daemon knows.
 fn placed(
+    places: &Places,
     place: &Place,
     client_cwd: Option<&Path>,
     known: &[WorktreeRef],
@@ -70,7 +73,7 @@ fn placed(
         Place::NoWorktree { cwd } => return Ok((None, cwd.clone())),
         Place::Worktree { selector, cwd } => (selector, cwd),
     };
-    match worktree::resolve(Some(selector), cwd.as_deref().or(client_cwd), known) {
+    match worktree::resolve(places, Some(selector), cwd.as_deref().or(client_cwd), known) {
         Ok(worktree) => {
             let start = cwd.clone().unwrap_or_else(|| worktree.path.clone());
             Ok((Some(worktree), start))
@@ -116,7 +119,7 @@ fn start(
     name: String,
     open: OpenRequest,
 ) -> Result<ResponseBody, ProtocolError> {
-    let (command, chat) = daemon.host.command(open.program);
+    let (command, chat) = daemon.host.command(open.program, &cwd);
     let record = TerminalRecord {
         handle: Handle::generate(),
         worktree,

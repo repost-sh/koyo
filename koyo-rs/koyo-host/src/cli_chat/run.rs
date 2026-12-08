@@ -1,7 +1,10 @@
 //! What `koyo cli-chat` does. `run` asks the agent host what starts the chat, which only the
-//! host knows, and becomes that program: the terminal's process is the CLI itself, started
-//! again the same way every time. `report` passes on what the CLI gave it, as it came, and
-//! prints what the host answers for the CLI to read.
+//! host knows, and starts it: here, this process becomes that program, the terminal's process
+//! the CLI itself, started again the same way every time; in a worktree's container, the CLI runs
+//! there with a terminal of its own, as `koyo container exec --terminal` runs it, and this
+//! process passes its terminal and signals through until it ends, and ends as it did. `report`
+//! passes on what the CLI gave it, as it came, and prints what the host answers for the CLI to
+//! read.
 
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::process::CommandExt as _;
@@ -14,11 +17,14 @@ use koyo_agent::protocol::cli::{Launch, LaunchParams, ReportParams};
 use koyo_agent::protocol::ids::CliChatId;
 use koyo_agent::protocol::methods::{CliLaunch, CliReport, ClientKind, HelloParams};
 use koyo_agent::protocol::wire::MAX_LINE_BYTES;
+use koyo_place::{Place, Places, Shell};
 use koyo_term_control::CliChat;
 use serde_json::Value;
 
 use super::Asked;
 use crate::blocking::Blocking;
+use crate::container::signals::{self, Held};
+use crate::container::{self, exec};
 use crate::daemons::Daemon;
 
 /// The most of what a CLI gives the reporter that's read, which leaves room for it in a
@@ -28,11 +34,19 @@ const MAX_PAYLOAD_BYTES: usize = MAX_LINE_BYTES / 2;
 /// How long the reporter waits for the host: the CLI waits on its hook meanwhile.
 const REPORT_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Runs `koyo cli-chat` of Koyo's `release`, given the words after it.
+/// Runs `koyo cli-chat` of Koyo's `release`, given the words after it. A run holds the signals
+/// a CLI in a container is passed first, before anything starts a thread.
 pub fn main(args: impl Iterator<Item = String>, release: &str, may: Blocking<'_>) -> ExitCode {
     let hello = HelloParams::new(ClientKind::Cli, release);
     match super::parse(args) {
-        Ok(Asked::Run { chat, data_dir }) => fail(&run(&chat, Path::new(&data_dir), &hello, may)),
+        Ok(Asked::Run {
+            chat,
+            data_dir,
+            cwd,
+        }) => {
+            let held = signals::hold();
+            run(&chat, Path::new(&data_dir), cwd, &hello, held, may)
+        }
         Ok(Asked::Report {
             provider,
             event,
@@ -51,37 +65,85 @@ fn fail(sentence: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Becomes `chat`'s CLI, as the host in `data_dir` says to start it; it returns only to say
-/// why it couldn't.
-fn run(chat: &CliChat, data_dir: &Path, hello: &HelloParams, may: Blocking<'_>) -> String {
-    match launch(chat, data_dir, hello, may) {
-        Ok(Launch::Ready { program, args, env }) => {
-            let environment = super::environment(env, std::env::vars_os(), chat);
+/// Starts `chat`'s CLI, of the folder `cwd`, this process's own when it's none, as the host in
+/// `data_dir` says, on this server's places.
+fn run(
+    chat: &CliChat,
+    data_dir: &Path,
+    cwd: Option<String>,
+    hello: &HelloParams,
+    held: Held,
+    may: Blocking<'_>,
+) -> ExitCode {
+    let cwd = match cwd.map_or_else(own_folder, Ok) {
+        Ok(cwd) => cwd,
+        Err(message) => return fail(&message),
+    };
+    match launch(chat, data_dir, &cwd, hello, may) {
+        Ok(launch) => start(launch, chat, &cwd, &Places::server(), held, may),
+        Err(message) => fail(&message),
+    }
+}
+
+/// Starts the CLI `launch` says starts `chat` in the folder `cwd`, with the signals `held`
+/// held since before any thread started. Here, this process becomes it, and returns only to say
+/// why it couldn't; in a container of `places`, it runs there with a terminal of its own, and
+/// this process ends as it did.
+pub fn start(
+    launch: Launch,
+    chat: &CliChat,
+    cwd: &str,
+    places: &Places,
+    held: Held,
+    may: Blocking<'_>,
+) -> ExitCode {
+    let (program, args, env) = match launch {
+        Launch::Ready { program, args, env } => (program, args, env),
+        Launch::Refused { message } => return fail(&message),
+    };
+    let environment = super::environment(env, std::env::vars_os(), chat);
+    match places.of(Path::new(cwd)) {
+        Place::Here => {
+            held.release();
             let error = Command::new(&program)
                 .args(args)
                 .env_clear()
                 .envs(environment)
                 .exec();
-            format!("Koyo couldn't start {program}: {error}.")
+            fail(&format!("Koyo couldn't start {program}: {error}."))
         }
-        Ok(Launch::Refused { message }) | Err(message) => message,
+        Place::Container(container) => {
+            let asked = container::Asked {
+                terminal: true,
+                shell: Shell::Login,
+                cwd: cwd.to_owned(),
+                argv: [program].into_iter().chain(args).collect(),
+            };
+            exec::within(&container, &asked, environment, &held, may)
+        }
     }
 }
 
-/// What the host says starts `chat` here, in the folder the terminal started this in.
+/// The folder this process started in, a chat's terminal kept from before it named its folder.
+fn own_folder() -> Result<String, String> {
+    std::env::current_dir()
+        .map(|cwd| cwd.to_string_lossy().into_owned())
+        .map_err(|error| format!("Koyo can't tell which folder this chat is in: {error}."))
+}
+
+/// What the host says starts `chat` in the folder `cwd`.
 fn launch(
     chat: &CliChat,
     data_dir: &Path,
+    cwd: &str,
     hello: &HelloParams,
     may: Blocking<'_>,
 ) -> Result<Launch, String> {
-    let cwd = std::env::current_dir()
-        .map_err(|error| format!("Koyo can't tell which folder this chat is in: {error}."))?;
     let host = host(data_dir, hello, may)?;
     let params = LaunchParams {
         provider: chat.provider.clone(),
         chat: CliChatId(chat.id.clone()),
-        cwd: cwd.to_string_lossy().into_owned(),
+        cwd: cwd.to_owned(),
     };
     host.request::<CliLaunch>(&params)
         .map_err(|error| unanswered(&error))

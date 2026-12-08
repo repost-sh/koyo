@@ -13,10 +13,15 @@ gix = { version = "0.90", default-features = false, features = ["sha1", "status"
 trash = "5.2"
 # Each git command run, at debug, through the facade the app's log reads.
 log = "0.4"
+# Where a checkout is, this machine or its container, and Koyo's one way to run git and read or
+# write a file there (docs/cloud.md 3.3).
+koyo-place = { path = "../koyo-place" }
 
 [dev-dependencies]
 # Counts the forks a test's thread makes: git is spawned, never forked from the app.
 libc = "0.2"
+# The stand-in Incus whose containers run their execs here, which the place tests run against.
+koyo-incus = { path = "../koyo-incus", features = ["testing"] }
 
 [lints]
 workspace = true

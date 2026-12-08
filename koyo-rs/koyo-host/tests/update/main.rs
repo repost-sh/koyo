@@ -68,6 +68,7 @@ impl Host {
             &root.join("d"),
             &install.current().join("koyo"),
             &install.current().join("koyo-agent-host"),
+            &root.join("incus.sock"),
         )
         .unwrap();
         let mut manager = Fake::new(root.join("j"), root.join("l"), true);

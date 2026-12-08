@@ -6,7 +6,9 @@
 //! GitHub user the person's own branches go under looked up once a run; removing a worktree in
 //! `removal`, its parked copies on other hosts with it; moving one between hosts, and making one
 //! whose base another host reads, in `crate::moves`. A checkout Koyo's record says is
-//! parked here is listed by no client, nor one a move is bringing here until it turns over.
+//! parked here is listed by no client, nor one a move is bringing here until it turns over. Git
+//! runs, and a checkout's files are read and written, where the checkout is (`docs/cloud.md`
+//! 3.3): this machine, or its container on a server ([`Places`]).
 
 use std::collections::HashMap;
 use std::io;
@@ -15,6 +17,7 @@ use std::sync::Arc;
 
 use koyo_gateway_control::GatewayDir;
 use koyo_git::{NewWorktree, Repo};
+use koyo_place::{Client, Layout, Place, Places};
 use koyo_workspace_control::{
     Added, Bases, Code, Created, Facts, Failure, Key, Listing, Prefix, Request, Start, Worktree,
 };
@@ -28,12 +31,14 @@ use crate::config::Own;
 use crate::follow::{Follows, Subscriber};
 use crate::host::Host;
 use crate::moves::Moves;
-use crate::record::{self, Record, State};
+use crate::record::{Record, Records, State};
 use crate::store::Store;
 use crate::terminals::Terminals;
 use crate::wire;
 
 mod removal;
+#[cfg(test)]
+mod tests;
 
 pub struct Service {
     /// The release this service came with.
@@ -55,15 +60,23 @@ pub struct Service {
     pub moves: Moves,
     /// Cloud on the host, which it's prepared for when it's Linux.
     pub(crate) cloud: Cloud,
+    /// Where each checkout is: this machine, or a worktree's container, through the host's
+    /// Incus.
+    pub(crate) places: Places,
+    /// Koyo's records of the checkouts, and the lock on each container's.
+    pub(crate) records: Records,
 }
 
 /// What the service reaches besides git: the host's terminal daemon, its agent host, its
-/// gateway and Incus's socket, and the command that runs it.
+/// gateway and Incus's socket, with how its containers are laid out, and the command that runs
+/// it.
 pub struct Reach {
     pub terminals: Terminals,
     pub agents: Agents,
     pub gateway: GatewayDir,
     pub incus: PathBuf,
+    /// Where the containers on `incus` keep their worktrees, `koyo`'s home and their records.
+    pub layout: Layout,
     pub own: Own,
 }
 
@@ -78,13 +91,15 @@ impl Service {
         mut store: Store,
         reach: Reach,
     ) -> io::Result<Arc<Service>> {
+        let places = Places::new(Client::new(&reach.incus, koyo_place::PROJECT), reach.layout);
         let projects: Vec<PathBuf> = store.projects().map(|(path, _)| path.to_owned()).collect();
         let remotes = std::thread::scope(|scope| {
             let reading = (projects.iter())
                 .map(|project| {
+                    let place = places.of(project);
                     std::thread::Builder::new()
                         .name("workspace-rekey".into())
-                        .spawn_scoped(scope, move || remote_key(project))
+                        .spawn_scoped(scope, move || remote_key(&place, project))
                 })
                 .collect::<io::Result<Vec<_>>>()?;
             let read = (projects.iter().zip(reading)).filter_map(|(project, reading)| {
@@ -107,6 +122,8 @@ impl Service {
             own: reach.own,
             moves: Moves::default(),
             cloud: Cloud::new(reach.incus),
+            places,
+            records: Records::default(),
         });
         service.settle_unsettled();
         service.follow_removals();
@@ -230,7 +247,7 @@ impl Service {
 
     /// `project`'s worktrees, and the GitHub user its own branches go under.
     pub fn list(&self, project: &Path) -> Result<Listing, Failure> {
-        let (repo, worktrees) = Repo::open_listing(project).map_err(wire::git)?;
+        let (repo, worktrees) = self.open_listing(project)?;
         let user = self.user(&repo);
         Ok(Listing {
             worktrees: self.identify(worktrees)?,
@@ -251,11 +268,12 @@ impl Service {
             .collect();
         let mut listed = Vec::new();
         for worktree in worktrees {
-            let git_dir = koyo_git::git_dir(&worktree.path).map_err(wire::git)?;
+            let place = self.places.of(&worktree.path);
+            let git_dir = koyo_git::git_dir(&place, &worktree.path).map_err(wire::git)?;
             let record = if arriving.contains(&worktree.path) {
-                record::existing(&git_dir)
+                self.records.existing(&place, &git_dir)
             } else {
-                record::read_or_mint(&git_dir).map(Some)
+                self.records.read_or_mint(&place, &git_dir).map(Some)
             };
             let record = record.map_err(|error| unkept(&worktree.path, &error))?;
             if let Some(record) = record.filter(|record| record.state == State::Current) {
@@ -270,7 +288,7 @@ impl Service {
     /// the projects' followers sent the new list if that changed it. A repository whose config
     /// can't be read keeps its key.
     pub fn rekey(&self, project: &Path) {
-        let remote = match remote_key(project) {
+        let remote = match remote_key(&self.places.of(project), project) {
             Ok(remote) => remote,
             Err(error) => {
                 log::warn!("couldn't read {}'s remote: {error}", project.display());
@@ -291,10 +309,10 @@ impl Service {
         if !path.is_absolute() {
             return Err(not_absolute(path));
         }
-        let (repo, worktrees) = Repo::open_listing(path).map_err(wire::git)?;
+        let (repo, worktrees) = self.open_listing(path)?;
         let user = self.user(&repo);
         let main = repo.path();
-        let remote = remote_key(main).map_err(wire::git)?;
+        let remote = remote_key(repo.place(), main).map_err(wire::git)?;
         let mut store = self.store.lock();
         if (store.add(main, remote)).map_err(|error| stored(&error))? {
             self.follows.tell_projects(&store);
@@ -312,7 +330,7 @@ impl Service {
     /// What new worktrees of `project` start from, the prefix taken as `prefix` names it.
     fn bases(&self, project: &Path, prefix: &Prefix) -> Result<Bases, Failure> {
         self.listed(project)?;
-        let repo = Repo::open(project).map_err(wire::git)?;
+        let repo = self.open(project)?;
         let branches = repo.branches().map_err(wire::git)?;
         let default = repo.default_base(&branches);
         let user = self.user(&repo);
@@ -338,7 +356,7 @@ impl Service {
             return Err(no_git());
         }
         self.listed(project)?;
-        let repo = Repo::open(project).map_err(wire::git)?;
+        let repo = self.open(project)?;
         let key = self.store.lock().key(project).cloned();
         let key = key.ok_or_else(|| not_listed(project))?;
         let new = NewWorktree {
@@ -352,7 +370,7 @@ impl Service {
         };
         let worktree = made.map_err(wire::git)?;
         self.follows.changed(project);
-        let record = record_of(&worktree.path)?;
+        let record = self.record_of(&worktree.path)?;
         Ok(Created {
             worktree: wire::worktree(worktree, record, None),
         })
@@ -364,6 +382,26 @@ impl Service {
         let root = self.store.lock().worktrees_dir().map(Path::to_owned);
         let root = root.unwrap_or_else(|| self.host.default_worktrees_dir());
         root.join(wire::name(project, key))
+    }
+
+    /// The repository `project` is in, where it is.
+    pub(crate) fn open(&self, project: &Path) -> Result<Repo, Failure> {
+        Repo::open(&self.places.of(project), project).map_err(wire::git)
+    }
+
+    /// The repository `project` is in, where it is, and its checkouts, from one listing.
+    pub(crate) fn open_listing(
+        &self,
+        project: &Path,
+    ) -> Result<(Repo, Vec<koyo_git::Worktree>), Failure> {
+        Repo::open_listing(&self.places.of(project), project).map_err(wire::git)
+    }
+
+    /// Koyo's record of the checkout at `path`, where it is ([`Records::read_or_mint`]).
+    fn record_of(&self, path: &Path) -> Result<Record, Failure> {
+        let place = self.places.of(path);
+        let git_dir = koyo_git::git_dir(&place, path).map_err(wire::git)?;
+        (self.records.read_or_mint(&place, &git_dir)).map_err(|error| unkept(path, &error))
     }
 
     /// Whether `project` is one of the host's.
@@ -390,12 +428,6 @@ impl Service {
     }
 }
 
-/// Koyo's record of the checkout at `path` (`record::read_or_mint`).
-fn record_of(path: &Path) -> Result<Record, Failure> {
-    let git_dir = koyo_git::git_dir(path).map_err(wire::git)?;
-    record::read_or_mint(&git_dir).map_err(|error| unkept(path, &error))
-}
-
 /// The failure to keep Koyo's record of the checkout at `path`.
 pub(crate) fn unkept(path: &Path, error: &io::Error) -> Failure {
     Failure::new(
@@ -404,10 +436,10 @@ pub(crate) fn unkept(path: &Path, error: &io::Error) -> Failure {
     )
 }
 
-/// The key the remote of the repository whose main checkout is `project` gives it
+/// The key the remote of the repository whose main checkout is `project`, in `place`, gives it
 /// (`koyo_git::remote_key`); none with no remote, or one that names a folder.
-pub(crate) fn remote_key(project: &Path) -> koyo_git::Result<Option<String>> {
-    let url = koyo_git::remote_url(project)?;
+pub(crate) fn remote_key(place: &Place, project: &Path) -> koyo_git::Result<Option<String>> {
+    let url = koyo_git::remote_url(place, project)?;
     Ok(url.as_deref().and_then(koyo_git::remote_key))
 }
 

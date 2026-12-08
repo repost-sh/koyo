@@ -46,7 +46,10 @@ fn on_a_member(
     cx.update(|cx| hosts::set_members(cx, vec![member]));
     let member = HostId::Member(key);
     shell.update(cx, |shell, _| {
-        let worktrees = koyo_git::Repo::open(root).unwrap().worktrees().unwrap();
+        let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, root)
+            .unwrap()
+            .worktrees()
+            .unwrap();
         let seat = Seat {
             host: member,
             path: root.to_owned(),
@@ -127,7 +130,10 @@ fn a_host_that_cant_be_reached_keeps_its_chats_panes(cx: &mut TestAppContext) {
     let member = HostId::Member(key);
     let id = ThreadId("0001".into());
     let pane = shell.update(cx, |shell, _| {
-        let worktrees = koyo_git::Repo::open(&root).unwrap().worktrees().unwrap();
+        let worktrees = koyo_git::Repo::open(&koyo_git::Place::Here, &root)
+            .unwrap()
+            .worktrees()
+            .unwrap();
         let seat = Seat {
             host: member,
             path: root.clone(),

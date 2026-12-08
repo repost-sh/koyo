@@ -45,14 +45,16 @@ pub enum Signal {
 }
 
 impl Signal {
+    /// Its number on the system this is built for, where the daemon sends it: systems number
+    /// some apart, as Linux's `SIGTSTP` and `SIGCONT`, 20 and 18, are macOS's 18 and 19.
     pub fn number(self) -> i32 {
         match self {
-            Signal::Int => 2,
-            Signal::Term => 15,
-            Signal::Hup => 1,
-            Signal::Kill => 9,
-            Signal::Tstp => 20,
-            Signal::Cont => 19,
+            Signal::Int => libc::SIGINT,
+            Signal::Term => libc::SIGTERM,
+            Signal::Hup => libc::SIGHUP,
+            Signal::Kill => libc::SIGKILL,
+            Signal::Tstp => libc::SIGTSTP,
+            Signal::Cont => libc::SIGCONT,
         }
     }
 

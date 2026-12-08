@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::git;
-use koyo_git::{Head, NewWorktree, Ref, Repo, Start};
+use koyo_git::{Head, NewWorktree, Place, Ref, Repo, Start};
 
 struct Fixture {
     root: PathBuf,
@@ -35,7 +35,7 @@ impl Fixture {
         let app = root.join("app");
         git(&app, &["config", "core.hooksPath", "/dev/null"]);
         git(&app, &["config", "commit.gpgsign", "false"]);
-        let repo = Repo::open(&app).unwrap();
+        let repo = Repo::open(&Place::Here, &app).unwrap();
         Fixture { root, repo }
     }
 
@@ -97,7 +97,7 @@ fn a_clone_has_its_main_checkout_and_remote_branches() {
 fn opening_from_a_linked_worktree_finds_the_main_checkout() {
     let fixture = Fixture::new();
     let worktree = fixture.create("Payouts", new_branch("me")).unwrap();
-    let reopened = Repo::open(&worktree.path).unwrap();
+    let reopened = Repo::open(&Place::Here, &worktree.path).unwrap();
     assert_eq!(reopened.path(), fixture.repo.path());
 }
 
@@ -119,14 +119,14 @@ fn the_metadata_folders_are_the_git_folder_and_each_linked_worktrees() {
 
 #[test]
 fn opening_a_folder_outside_any_repository_is_refused() {
-    let error = Repo::open(Path::new("/")).unwrap_err();
+    let error = Repo::open(&Place::Here, Path::new("/")).unwrap_err();
     assert_eq!(error.message, "/ is not in a git repository.");
 }
 
 #[test]
 fn a_bare_repository_is_named_without_its_extension() {
     let fixture = Fixture::new();
-    let bare = Repo::open(&fixture.root.join("origin.git")).unwrap();
+    let bare = Repo::open(&Place::Here, &fixture.root.join("origin.git")).unwrap();
     assert_eq!(bare.name(), "origin");
     assert!(bare.worktrees().unwrap().is_empty());
 }

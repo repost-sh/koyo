@@ -159,7 +159,7 @@ fn draw() -> Result<Vec<String>> {
         });
     });
     let root = checkout()?;
-    let url = koyo_git::remote_url(&root).ok().flatten();
+    let url = koyo_git::remote_url(&koyo_git::Place::Here, &root).ok().flatten();
     let key = (url.and_then(|url| koyo_git::remote_key(&url)))
         .map(|remote| crate::place::Key::Remote { remote });
     let fetched = drawn.until(Duration::from_secs(20), |drawn| {

@@ -244,7 +244,8 @@ impl Departure {
         let folder = (leaving.folder.file_name())
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let parked = parked_hosts(&leaving.folder).map_err(|error| failed(error.message))?;
+        let parked =
+            parked_hosts(&self.service, &leaving.folder).map_err(|error| failed(error.message))?;
         Ok(Coming {
             id: leaving.id.clone(),
             name: wire::name(&leaving.project, &key),

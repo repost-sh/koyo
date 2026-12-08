@@ -130,7 +130,7 @@ impl Service {
             Start::NewBranch { base, .. } => base,
             Start::Existing { branch } => branch,
         };
-        let repo = koyo_git::Repo::open(project).map_err(wire::git)?;
+        let repo = self.open(project)?;
         let words = self.pipe_words(fetch);
         let words: Vec<&OsStr> = words.iter().map(OsString::as_os_str).collect();
         let base = wire::from_ref(base.clone());

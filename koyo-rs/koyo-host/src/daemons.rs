@@ -44,6 +44,8 @@ const TERMINALS: &str = "--terminals";
 const AGENTS: &str = "--agents";
 /// The word that gives the workspace service the gateway's folder.
 const GATEWAY: &str = "--gateway";
+/// The word that gives the workspace service the socket of the Incus it prepares for Cloud.
+const INCUS: &str = "--incus";
 
 /// A daemon of a data folder: where it keeps its files, and the command that runs it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,10 +74,11 @@ impl Daemon {
     /// The workspace service of the data folder `data`: `koyo workspace`, told where the
     /// terminal daemon of the same folder listens, which it reaches to stop what runs in a
     /// worktree it removes, where its agent host listens, which holds, hands over and forgets
-    /// the chats of a worktree it moves, and the folder of its gateway, through which a
-    /// worktree it moves reaches another host.
+    /// the chats of a worktree it moves, the folder of its gateway, through which a worktree it
+    /// moves reaches another host, and the socket of this machine's Incus, which it prepares
+    /// for Cloud on Linux.
     pub fn workspace(data: &Path) -> io::Result<Daemon> {
-        Daemon::workspace_of(data, &program()?)
+        Daemon::workspace_of(data, &program()?, Path::new(koyo_incus::SOCKET))
     }
 
     /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
@@ -89,8 +92,9 @@ impl Daemon {
         Daemon::of_koyo(dir, data, koyo, Command::Termd, Vec::new())
     }
 
-    fn workspace_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
-        let dir = WorkspaceDir::at(data.join(WORKSPACE_FOLDER)).daemon();
+    /// The workspace service of the data folder `data` that Koyo's program `koyo` runs, which
+    /// prepares the Incus listening on `incus`.
+    fn workspace_of(data: &Path, koyo: &Path, incus: &Path) -> io::Result<Daemon> {
         let terminals = Daemon::terminal_of(data, koyo).dir.socket();
         let agents = koyo_daemon::agent_host::dir(data).socket();
         let gateway = GatewayDir::at(data.join(GATEWAY_FOLDER));
@@ -101,9 +105,11 @@ impl Daemon {
             text(agents.as_os_str())?.to_owned(),
             GATEWAY.to_owned(),
             text(gateway.root().as_os_str())?.to_owned(),
+            INCUS.to_owned(),
+            text(incus.as_os_str())?.to_owned(),
         ];
         Ok(Daemon::of_koyo(
-            dir,
+            workspace_dir(data),
             data,
             koyo,
             Command::Workspace,
@@ -116,7 +122,7 @@ impl Daemon {
         let services = [
             (Service::Terminals, Daemon::terminal_of(data, koyo).dir),
             (Service::Chats, koyo_daemon::agent_host::dir(data)),
-            (Service::Workspace, Daemon::workspace_of(data, koyo)?.dir),
+            (Service::Workspace, workspace_dir(data)),
         ];
         let mut arguments = Vec::new();
         for (service, dir) in services {
@@ -285,19 +291,20 @@ impl All {
         Ok((daemons, manager))
     }
 
-    /// This install's, of the data folder `data`.
+    /// This install's, of the data folder `data`, on this machine's Incus.
     fn of(data: &Path, may: Blocking<'_>) -> io::Result<All> {
-        All::run_by(data, &program()?, &agent_host_program(may)?)
+        let incus = Path::new(koyo_incus::SOCKET);
+        All::run_by(data, &program()?, &agent_host_program(may)?, incus)
     }
 
     /// Those of the data folder `data` that Koyo's program `koyo` and the agent host's program
-    /// `agent_host` run.
-    pub fn run_by(data: &Path, koyo: &Path, agent_host: &Path) -> io::Result<All> {
+    /// `agent_host` run, the workspace service preparing the Incus listening on `incus`.
+    pub fn run_by(data: &Path, koyo: &Path, agent_host: &Path, incus: &Path) -> io::Result<All> {
         Ok(All {
             data: data.to_owned(),
             terminal: Daemon::terminal_of(data, koyo),
             agent_host: AgentHost::of(data, agent_host, koyo),
-            workspace: Daemon::workspace_of(data, koyo)?,
+            workspace: Daemon::workspace_of(data, koyo, incus)?,
             gateway: Daemon::gateway_of(data, koyo)?,
         })
     }
@@ -347,6 +354,11 @@ impl All {
     pub fn gateway_dir(&self) -> GatewayDir {
         GatewayDir::at(self.data.join(GATEWAY_FOLDER))
     }
+}
+
+/// The workspace service's folder in the data folder `data`.
+fn workspace_dir(data: &Path) -> DaemonDir {
+    WorkspaceDir::at(data.join(WORKSPACE_FOLDER)).daemon()
 }
 
 /// The agent host's program, found as `agent_host::program` says, or why it can't be.

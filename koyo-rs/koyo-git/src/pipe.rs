@@ -4,12 +4,16 @@
 //! negotiation finds what the two have in common and only what the receiving host lacks is sent.
 //! The fetch reaches the sending host through a program that is the connection, by git's `ext::`
 //! transport, and the sending host serves it on the byte stream that program's other end hands
-//! it.
+//! it, where its repository is. The fetch runs on this machine alone: a server's own repository
+//! takes a move's or a base's commits, and a container fetches them from it (`docs/cloud.md` 3.2),
+//! as the program a fetch runs can't reach the service from inside one (C8).
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::Path;
+
+use koyo_place::Place;
 
 use crate::command::Result;
 use crate::hookless::Hookless;
@@ -36,7 +40,7 @@ impl Repo {
         input: impl Read + Send,
         output: impl Write + Send,
     ) -> Result<()> {
-        let upload = Hookless::read(&self.path)?.git(&self.path);
+        let upload = Hookless::read(&self.place, &self.path)?.git(&self.path);
         let upload = match protocol {
             Some(protocol) => upload.env("GIT_PROTOCOL", protocol),
             None => upload,
@@ -69,7 +73,7 @@ impl Repo {
     ) -> Result<String> {
         let base = base_ref(id);
         self.fetch_through(pipe, args, &format!("{}:{base}", branch.full()))?;
-        let tip = Hookless::read(&self.path)?
+        let tip = Hookless::read(&self.place, &self.path)?
             .git(&self.path)
             .args(["rev-parse", "--verify"])
             .arg(&base)
@@ -79,7 +83,7 @@ impl Repo {
 
     /// Lets go of the base [`Repo::fetch_base_through`] fetched for the fetch `id`.
     pub fn forget_base(&self, id: &str) -> Result<()> {
-        Hookless::read(&self.path)?
+        Hookless::read(&self.place, &self.path)?
             .git(&self.path)
             .args(["update-ref", "-d", &base_ref(id)])
             .run()
@@ -87,9 +91,9 @@ impl Repo {
 
     /// Fetches what `refspec` names from a repository that serves the fetch at the other end of
     /// `pipe`, run with `args`, starting it with `GIT_PROTOCOL` set to what it is to hand the
-    /// other end.
+    /// other end: this machine's program, in this machine's repository.
     fn fetch_through(&self, pipe: &Path, args: &[&OsStr], refspec: &str) -> Result<()> {
-        Hookless::read(&self.path)?
+        Hookless::read(&Place::Here, &self.path)?
             .git(&self.path)
             .env("GIT_PROTOCOL", PROTOCOL)
             .args([

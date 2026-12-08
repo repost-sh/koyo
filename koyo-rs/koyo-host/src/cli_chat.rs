@@ -1,8 +1,9 @@
 //! `koyo cli-chat` (`docs/chat.md`): what a CLI chat's terminal runs, on the host the terminal
 //! is on, and what the chat's CLI runs to say what it does. The terminal daemon builds the
-//! chat's command (`CliChat::command`); this reads it back, and gives the CLI the environment
-//! it starts in. Nothing here knows a CLI's flags or what a CLI reports: `run` asks the agent
-//! host what to start, each time the terminal starts its process.
+//! chat's command (`CliChat::command`), with the chat's folder; this reads it back, and gives
+//! the CLI the environment it starts in. Nothing here knows a CLI's flags or what a CLI
+//! reports: `run` asks the agent host what to start, each time the terminal starts its
+//! process, and starts it here or in the worktree's container the folder is in.
 
 pub mod run;
 
@@ -19,6 +20,9 @@ pub const CLI_CHAT: &str = CliChat::SUBCOMMAND;
 const RUN: &str = CliChat::RUN;
 const REPORT: &str = "report";
 const DATA_DIR: &str = CliChat::DATA_DIR;
+/// The word before the chat's folder, which a terminal kept from before it was said leaves out:
+/// that terminal's process starts in the chat's folder (design R11).
+const CWD: &str = CliChat::CWD;
 
 /// What the terminal's environment holds that describes the shell that set it, and says
 /// nothing true of the CLI started in its place.
@@ -27,8 +31,13 @@ const OF_THE_SHELL: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 /// What `koyo cli-chat` is asked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
-    /// Start `chat`'s CLI in place of this process, as the host in `data_dir` says.
-    Run { chat: CliChat, data_dir: String },
+    /// Start `chat`'s CLI, of the folder `cwd`, this process's own when it names none, as the
+    /// host in `data_dir` says.
+    Run {
+        chat: CliChat,
+        data_dir: String,
+        cwd: Option<String>,
+    },
     /// Tell the host in `data_dir` what `provider`'s CLI said by `event`, given on the input.
     Report {
         provider: String,
@@ -42,15 +51,21 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
     let words: Vec<String> = args.into_iter().collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
-        [RUN, provider, id, DATA_DIR, dir]
+        [RUN, provider, id, DATA_DIR, dir, folder @ ..]
             if !provider.is_empty() && CliChatId::parse(id).is_some() =>
         {
+            let cwd = match folder {
+                [] => None,
+                [CWD, cwd] => Some((*cwd).to_owned()),
+                _ => return Err(usage()),
+            };
             Ok(Asked::Run {
                 chat: CliChat {
                     provider: (*provider).to_owned(),
                     id: (*id).to_owned(),
                 },
                 data_dir: (*dir).to_owned(),
+                cwd,
             })
         }
         [REPORT, provider, event, DATA_DIR, dir] if !provider.is_empty() && !event.is_empty() => {
@@ -60,11 +75,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
                 data_dir: (*dir).to_owned(),
             })
         }
-        _ => Err(format!(
-            "usage: koyo {CLI_CHAT} {RUN} <provider> <chat id> {DATA_DIR} <folder>\n       \
-             koyo {CLI_CHAT} {REPORT} <provider> <event> {DATA_DIR} <folder>"
-        )),
+        _ => Err(usage()),
     }
+}
+
+fn usage() -> String {
+    format!(
+        "usage: koyo {CLI_CHAT} {RUN} <provider> <chat id> {DATA_DIR} <folder> [{CWD} <folder>]\n       \
+         koyo {CLI_CHAT} {REPORT} <provider> <event> {DATA_DIR} <folder>"
+    )
 }
 
 /// The environment `chat`'s CLI starts in: what the host said (`launch`, the login shell's
@@ -129,7 +148,8 @@ mod tests {
         let chat = chat("claude");
         let koyo = Path::new("/Applications/Koyo.app/Contents/MacOS/koyo");
         let data = Path::new("/Users/ana/Library/Application Support/Koyo");
-        let command = chat.command(koyo, data);
+        let folder = Path::new("/var/lib/koyo/work/web");
+        let command = chat.command(koyo, data, folder);
         assert_eq!(command[0], koyo.to_string_lossy());
         assert_eq!(command[1], CLI_CHAT);
         assert_eq!(
@@ -137,18 +157,30 @@ mod tests {
             Ok(Asked::Run {
                 chat,
                 data_dir: data.to_string_lossy().into_owned(),
+                cwd: Some(folder.to_string_lossy().into_owned()),
             })
         );
     }
 
     #[test]
-    fn a_run_names_the_chat_and_the_host() {
+    fn a_run_names_the_chat_the_host_and_the_chats_folder_unless_kept_from_before() {
         let words = ["run", "claude", ID, "--data-dir", "/data"];
         assert_eq!(
             parse(words.map(str::to_owned)),
             Ok(Asked::Run {
                 chat: chat("claude"),
                 data_dir: "/data".into(),
+                cwd: None,
+            })
+        );
+        let folder = "/var/lib/koyo/work/web";
+        let words = ["run", "claude", ID, "--data-dir", "/data", "--cwd", folder];
+        assert_eq!(
+            parse(words.map(str::to_owned)),
+            Ok(Asked::Run {
+                chat: chat("claude"),
+                data_dir: "/data".into(),
+                cwd: Some(folder.into()),
             })
         );
     }
@@ -172,6 +204,9 @@ mod tests {
             vec![],
             vec!["run", "claude", ID],
             vec!["run", "claude", ID, "--data-dir"],
+            vec!["run", "claude", ID, "--data-dir", "/data", "--cwd"],
+            vec!["run", "claude", ID, "--data-dir", "/data", "--dir", "/w/web"],
+            vec!["run", "claude", ID, "--data-dir", "/data", "--cwd", "/w/a", "/w/b"],
             vec!["run", "claude", "not-an-id", "--data-dir", "/data"],
             vec!["run", "claude", &ID.to_uppercase(), "--data-dir", "/data"],
             vec!["run", "", ID, "--data-dir", "/data"],

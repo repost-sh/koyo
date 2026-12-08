@@ -12,7 +12,7 @@ use koyo_git::{Arrival, MoveError, Repo};
 use koyo_workspace_control::{Code, Failure, Key, MoveId, Settled, WorktreeId};
 
 use super::arrive::{Copy, copy_in};
-use crate::record::{self, Record, State};
+use crate::record::{Record, State};
 use crate::service::{Service, stored};
 use crate::store::{Arrive, Arriving, Landing};
 use crate::wire;
@@ -35,8 +35,9 @@ impl Service {
             moves: arriving.coming.moves + 1,
             parked: arriving.coming.parked.clone(),
         };
-        let git_dir = koyo_git::git_dir(&arriving.folder).map_err(wire::git)?;
-        record::bring(&git_dir, &record)
+        let place = self.places.of(&arriving.folder);
+        let git_dir = koyo_git::git_dir(&place, &arriving.folder).map_err(wire::git)?;
+        (self.records.bring(&place, &git_dir, &record))
             .map_err(|error| crate::service::unkept(&arriving.folder, &error))?;
         self.follows.changed(&arriving.project);
         Ok(())
@@ -65,14 +66,15 @@ impl Service {
                 whole: self.moved_here(worktree, moves)?,
             });
         };
-        let whole = (koyo_git::git_dir(&arriving.folder).ok())
-            .map(|git_dir| record::existing(&git_dir))
+        let place = self.places.of(&arriving.folder);
+        let whole = (koyo_git::git_dir(&place, &arriving.folder).ok())
+            .map(|git_dir| self.records.existing(&place, &git_dir))
             .transpose()
             .map_err(|error| crate::service::unkept(&arriving.folder, &error))?
             .flatten()
             .is_some_and(|record| record.id == arriving.coming.worktree && record.moves > moves);
         if whole {
-            let repo = Repo::open(&arriving.project).map_err(wire::git)?;
+            let repo = self.open(&arriving.project)?;
             repo.forget_move(&id.0).map_err(wire::git)?;
             if matches!(arriving.landing, Landing::Parked { .. }) {
                 repo.unpark(&arriving.coming.worktree.0).map_err(wire::git)?;
@@ -110,7 +112,7 @@ impl Service {
                     ..
                 },
             ..
-        }) = copy_in(&self.repositories(key), worktree)?
+        }) = copy_in(self, &self.repositories(key), worktree)?
         else {
             return Err(not_parked());
         };
@@ -129,7 +131,7 @@ impl Service {
         if arriving.step == Arrive::Arrived {
             self.agents.forget(&arriving.folder)?;
         }
-        let repo = Repo::open(&arriving.project).ok();
+        let repo = self.open(&arriving.project).ok();
         if let Some(repo) = &repo {
             if arriving.step >= Arrive::Checkout {
                 put_back(repo, arriving)?;
@@ -155,10 +157,10 @@ impl Service {
             .map(|(path, _)| path.to_owned())
             .collect();
         for project in projects {
-            let Ok(listed) = Repo::open_listing(&project) else {
+            let Ok(listed) = self.open_listing(&project) else {
                 continue;
             };
-            let copy = copy_in(&[listed], worktree)?;
+            let copy = copy_in(self, &[listed], worktree)?;
             if copy.is_some_and(|copy| copy.record.moves > moves) {
                 return Ok(true);
             }

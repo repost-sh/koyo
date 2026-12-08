@@ -3,8 +3,10 @@
 
 use std::thread;
 
+use koyo_incus::testing;
 use koyo_place::{Config, Exec, Piped, Shell};
 
+use super::signals::GROUP;
 use super::{Web, config, read_to_end, strings, web};
 
 const RECORD: &str = r#"echo $$ >"$0" && exec "$@""#;
@@ -24,9 +26,19 @@ fn start(web: &Web, argv: &[&str], environment: &Config, shell: Shell) -> (Strin
     (stdout, stderr, running.wait().unwrap())
 }
 
-/// The argv the last exec was asked for, its pid record's path in the layout's records folder.
+/// The last program started, after which its group was sent TERM.
+fn last_started(web: &Web) -> testing::Exec {
+    let mut execs = web.standin.execs();
+    let ended = execs.pop().unwrap();
+    let started = execs.pop().unwrap();
+    assert_eq!(ended.argv, strings(&["/bin/sh", "-c", GROUP, "TERM", &started.argv[5]]));
+    started
+}
+
+/// The argv the last program was started with, its pid record's path in the layout's records
+/// folder.
 fn last_argv(web: &Web) -> Vec<String> {
-    let mut argv = web.standin.execs().pop().unwrap().argv;
+    let mut argv = last_started(web).argv;
     let record = format!("{}/koyo-exec-", web.layout.records);
     assert!(argv[5].starts_with(&record), "{argv:?}");
     "<record>".clone_into(&mut argv[5]);
@@ -54,7 +66,7 @@ fn a_piped_login_exec_sends_the_profiles_output_to_stderr_and_a_plain_one_reads_
     let recorder = ["/usr/bin/setsid", "-w", "/bin/sh", "-c", RECORD, "<record>"];
     assert_eq!(last_argv(&web), strings(&[&recorder[..], &program[..]].concat()));
 
-    let exec = web.standin.execs().pop().unwrap();
+    let exec = last_started(&web);
     assert_eq!((exec.user, exec.group), (1000, 1000));
     assert_eq!(exec.cwd, web.checkout);
     web.standin.assert_nothing_in_argv(&["kt-secret"]);

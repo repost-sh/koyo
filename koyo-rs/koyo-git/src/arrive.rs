@@ -5,11 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::command::{GitError, Result};
+use koyo_place::Place;
+
+use crate::command::Result;
 use crate::hookless::Hookless;
 use crate::refusal::{MoveError, Refusal};
 use crate::remove::parse_count;
-use crate::{Ref, Repo, Snapshot, real_path};
+use crate::{Ref, Repo, Snapshot, files, real_path};
 
 /// What an arrival did, for [`Repo::undo_arrival`] or [`Repo::put_back`] to take away again: the
 /// checkout a first arrival made, or the parked copy one brought forward, and the branch it
@@ -27,14 +29,12 @@ pub struct Arrival {
 }
 
 impl Repo {
-    /// Makes a repository with no checkout in `folder`, for worktrees in another folder, with
-    /// `origin` as its remote when the repository it comes from has one, so that a push from
-    /// this host works once it has the credentials.
-    pub fn init_bare(folder: &Path, origin: Option<&str>) -> Result<Repo> {
-        std::fs::create_dir_all(folder).map_err(|error| {
-            GitError::refused(format!("Could not create {}: {error}", folder.display()))
-        })?;
-        let hookless = Hookless::read(folder)?;
+    /// Makes a repository with no checkout in `folder`, in `place`, for worktrees in another
+    /// folder, with `origin` as its remote when the repository it comes from has one, so that a
+    /// push from this host works once it has the credentials.
+    pub fn init_bare(place: &Place, folder: &Path, origin: Option<&str>) -> Result<Repo> {
+        files::make_folders(place, folder)?;
+        let hookless = Hookless::read(place, folder)?;
         hookless
             .git(folder)
             .args(["init", "--quiet", "--bare"])
@@ -46,7 +46,8 @@ impl Repo {
                 .run()?;
         }
         Ok(Repo {
-            path: real_path(folder),
+            place: place.clone(),
+            path: real_path(place, folder),
         })
     }
 
@@ -60,7 +61,7 @@ impl Repo {
         branch: &str,
         folder: &Path,
     ) -> std::result::Result<Arrival, MoveError> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let was = self.branch_free(&hookless, branch, &snapshot.tip)?;
         hookless
             .git(&self.path)
@@ -94,7 +95,7 @@ impl Repo {
     /// an earlier try or because an arrival cut short never made it, is skipped: a worktree
     /// that's gone, a branch that's where it was.
     pub fn undo_arrival(&self, arrival: &Arrival) -> Result<()> {
-        self.undo(&Hookless::read(&self.path)?, arrival)
+        self.undo(&Hookless::read(&self.place, &self.path)?, arrival)
     }
 
     /// [`Repo::undo_arrival`], with `hookless`'s settings.
@@ -103,7 +104,7 @@ impl Repo {
             hookless
                 .git(&self.path)
                 .args(["worktree", "remove", "--force", "--"])
-                .arg(real_path(&arrival.path))
+                .arg(real_path(&self.place, &arrival.path))
                 .run()?;
         }
         self.branch_back(hookless, arrival)
@@ -177,6 +178,6 @@ impl Repo {
             .git(folder)
             .args(["read-tree", "-m", snapshot.index()])
             .run()?;
-        Ok(real_path(folder))
+        Ok(real_path(&self.place, folder))
     }
 }

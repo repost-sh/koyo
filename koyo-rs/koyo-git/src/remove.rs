@@ -5,6 +5,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use koyo_place::Place;
+
 use crate::command::{Git, GitError, Result, nul_fields};
 use crate::create::base_key;
 use crate::{Head, Ref, Repo};
@@ -44,8 +46,8 @@ impl Loss {
 impl Repo {
     /// Asks git what removing the worktree at `path` would lose.
     pub fn inspect_removal(&self, path: &Path) -> Result<Loss> {
-        let (head, tip) = worktree_head(path)?;
-        let (changes, ignored) = status(path)?;
+        let (head, tip) = worktree_head(&self.place, path)?;
+        let (changes, ignored) = status(&self.place, path)?;
         let (unmerged, made_here) = match &head {
             Head::Branch(branch) => (
                 self.unmerged_commits(branch)?,
@@ -74,7 +76,7 @@ impl Repo {
                     "The worktree changed since you were asked. Look again before deleting it.",
                 ));
             }
-            let mut remove = Git::new(&self.path).args(["worktree", "remove"]);
+            let mut remove = self.git().args(["worktree", "remove"]);
             if !shown.changes.is_empty() {
                 remove = remove.arg("--force");
             }
@@ -93,7 +95,7 @@ impl Repo {
             Some(current) if current != tip => Err(GitError::refused(format!(
                 "{branch} has new commits, so it was kept."
             ))),
-            Some(_) => Git::new(&self.path)
+            Some(_) => (self.git())
                 .args(["branch", "-D", "--", branch])
                 .run(),
             None => Ok(()),
@@ -107,7 +109,7 @@ impl Repo {
 
     /// How many commits up to `tip` no branch but `except`, remote branch or tag has.
     fn commits_only_in(&self, tip: &str, except: Option<&str>) -> Result<usize> {
-        let mut count = Git::new(&self.path).args(["rev-list", "--count", tip, "--not"]);
+        let mut count = self.git().args(["rev-list", "--count", tip, "--not"]);
         if let Some(branch) = except {
             count = count.arg(format!("--exclude={branch}"));
         }
@@ -124,12 +126,12 @@ impl Repo {
     }
 }
 
-/// What the worktree at `path` has checked out now, which the last listing may not know yet,
-/// and the commit that is.
-pub(crate) fn worktree_head(path: &Path) -> Result<(Head, String)> {
-    let tip = Git::new(path).args(["rev-parse", "HEAD"]).read()?;
+/// What the worktree at `path`, in `place`, has checked out now, which the last listing may not
+/// know yet, and the commit that is.
+pub(crate) fn worktree_head(place: &Place, path: &Path) -> Result<(Head, String)> {
+    let tip = Git::at(place, path).args(["rev-parse", "HEAD"]).read()?;
     let tip = tip.trim().to_owned();
-    let branch = Git::new(path)
+    let branch = Git::at(place, path)
         .args(["symbolic-ref", "--quiet", "HEAD"])
         .read_optional();
     let head = match branch.as_deref().and_then(Ref::from_full) {
@@ -139,9 +141,9 @@ pub(crate) fn worktree_head(path: &Path) -> Result<(Head, String)> {
     Ok((head, tip))
 }
 
-/// The checkout's uncommitted files and its ignored ones.
-pub(crate) fn status(path: &Path) -> Result<(Vec<String>, Vec<String>)> {
-    Git::new(path)
+/// The uncommitted files of the checkout at `path`, in `place`, and its ignored ones.
+pub(crate) fn status(place: &Place, path: &Path) -> Result<(Vec<String>, Vec<String>)> {
+    Git::at(place, path)
         .args(["status", "--porcelain", "-z", "--untracked-files=all"])
         .arg("--ignored=matching")
         .read()

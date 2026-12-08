@@ -4,8 +4,9 @@
 //! folder (OSC 7), which the status follows (`docs/terminals.md` 5.7): zsh through `ZDOTDIR`,
 //! fish through `XDG_DATA_DIRS`, bash by starting it in POSIX mode with `ENV` naming Ghostty's
 //! script, which then reads the startup files bash would have read. That script needs bash 4.4
-//! or later, so an older bash, as macOS's 3.2, is left alone. `KOYO_SHELL_INTEGRATION=off` in a
-//! terminal's environment leaves its shell alone.
+//! or later, so an older bash, as macOS's 3.2, is left alone, as is one where the script isn't:
+//! the machine the bash runs on says, this one or a worktree's container.
+//! `KOYO_SHELL_INTEGRATION=off` in a terminal's environment leaves its shell alone.
 
 use std::path::Path;
 
@@ -30,7 +31,8 @@ impl BashVersion {
         Some(BashVersion { major, minor })
     }
 
-    fn integrates(self) -> bool {
+    /// Whether Ghostty's script works in it.
+    pub fn integrates(self) -> bool {
         self >= BashVersion::INTEGRATED
     }
 }
@@ -45,14 +47,15 @@ pub struct Injection {
 
 /// The injection for `argv`, the program about to run and its arguments (a login shell as
 /// `[shell, "--login"]`), the scripts being under `resources` (Ghostty's
-/// `GHOSTTY_RESOURCES_DIR`). `get` reads what the program's environment holds otherwise, so the
-/// person's own `ZDOTDIR`, `XDG_DATA_DIRS`, `ENV` and `HISTFILE` are kept; `bash_version` says
-/// the version of the bash at a path, asked only of a bash.
+/// `GHOSTTY_RESOURCES_DIR`), as paths where it runs. `get` reads what the program's environment
+/// holds otherwise, so the person's own `ZDOTDIR`, `XDG_DATA_DIRS`, `ENV` and `HISTFILE` are
+/// kept; `bash_runs` says whether the bash at a path runs Ghostty's script at another, asked
+/// only of a bash that would be given it.
 pub fn inject(
     argv: &[String],
     resources: &Path,
     get: impl Fn(&str) -> Option<String>,
-    bash_version: impl FnOnce(&str) -> Option<BashVersion>,
+    bash_runs: impl FnOnce(&str, &Path) -> bool,
 ) -> Injection {
     let Some(program) = argv.first() else {
         return Injection::default();
@@ -83,9 +86,7 @@ pub fn inject(
                 ("GHOSTTY_SHELL_INTEGRATION_XDG_DIR".to_owned(), dir),
             ]
         }
-        "bash" if bash_version(program).is_some_and(BashVersion::integrates) => {
-            return setup_bash(argv, &scripts, get).unwrap_or_default();
-        }
+        "bash" => return setup_bash(argv, &scripts, get, bash_runs).unwrap_or_default(),
         _ => Vec::new(),
     };
     Injection { argv: None, env }
@@ -95,11 +96,13 @@ pub fn inject(
 /// names, Ghostty's script, told in `GHOSTTY_BASH_INJECT` which of them it was asked not to
 /// read, so it reads the rest as bash would have: the profile for a login shell (`--login`,
 /// kept), the rc files otherwise. `None` for what Ghostty leaves alone: a bash that won't be
-/// interactive (`-c`), one already asked for POSIX mode, and a missing script.
+/// interactive (`-c`), one already asked for POSIX mode, and one that doesn't run the script
+/// (`bash_runs`).
 fn setup_bash(
     argv: &[String],
     scripts: &Path,
     get: impl Fn(&str) -> Option<String>,
+    bash_runs: impl FnOnce(&str, &Path) -> bool,
 ) -> Option<Injection> {
     let (program, given) = argv.split_first()?;
     let mut posix = vec![program.clone(), "--posix".to_owned()];
@@ -126,8 +129,7 @@ fn setup_bash(
         }
     }
     let script = scripts.join("bash").join("ghostty.bash");
-    if !script.is_file() {
-        log::warn!("no bash integration at {}", script.display());
+    if !bash_runs(program, &script) {
         return None;
     }
     let mut env = Vec::new();

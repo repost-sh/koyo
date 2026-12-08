@@ -18,7 +18,7 @@ use koyo_workspace_control::{Code, Copies, Failure, Key, WorktreeId};
 
 use super::arrive::{Copy, copy_in};
 use super::reach;
-use crate::record::{self, Record, State};
+use crate::record::{Record, State};
 use crate::service::Service;
 use crate::store::Removal;
 use crate::wire;
@@ -44,15 +44,18 @@ impl Service {
                 format!("A move of the worktree {worktree} to here isn't settled yet."),
             ));
         }
-        let Some(copy) = parked_copy(&self.repositories(key), worktree)? else {
+        let Some(copy) = parked_copy(self, &self.repositories(key), worktree)? else {
             return Ok(());
         };
         let loss = copy.repo.inspect_removal(&copy.folder).map_err(wire::git)?;
         let removed = copy
             .repo
             .remove_worktree(&copy.folder, &loss, delete_branch);
+        let place = self.places.of(&copy.folder);
         match removed {
-            Err(error) if copy.folder.exists() => return Err(wire::git(error)),
+            Err(error) if koyo_git::exists(&place, &copy.folder).map_err(wire::git)? => {
+                return Err(wire::git(error));
+            }
             Err(error) => log::info!(
                 "{}'s branch stays: {}",
                 copy.folder.display(),
@@ -76,7 +79,7 @@ impl Service {
             parked: Vec::new(),
             owed: Vec::new(),
         };
-        let holding = parked_hosts(&listed.path)?;
+        let holding = parked_hosts(self, &listed.path)?;
         if holding.is_empty() {
             return Ok(copies);
         }
@@ -250,20 +253,23 @@ impl Service {
 }
 
 /// The other hosts that hold a parked copy of the worktree whose checkout is at `folder`, as
-/// its record says.
-pub(crate) fn parked_hosts(folder: &Path) -> Result<Vec<DeviceId>, Failure> {
-    let git_dir = koyo_git::git_dir(folder).map_err(wire::git)?;
-    let record =
-        record::existing(&git_dir).map_err(|error| crate::service::unkept(folder, &error))?;
+/// its record, which `service` reads, says.
+pub(crate) fn parked_hosts(service: &Service, folder: &Path) -> Result<Vec<DeviceId>, Failure> {
+    let place = service.places.of(folder);
+    let git_dir = koyo_git::git_dir(&place, folder).map_err(wire::git)?;
+    let record = (service.records.existing(&place, &git_dir))
+        .map_err(|error| crate::service::unkept(folder, &error))?;
     Ok(record.map(|record| record.parked).unwrap_or_default())
 }
 
-/// The parked copy of `worktree` among the checkouts `listed`, if there's one.
+/// The parked copy of `worktree` among the checkouts `listed`, if there's one, as `service`
+/// reads its records.
 fn parked_copy(
+    service: &Service,
     listed: &[(koyo_git::Repo, Vec<koyo_git::Worktree>)],
     worktree: &WorktreeId,
 ) -> Result<Option<Copy>, Failure> {
-    Ok(copy_in(listed, worktree)?.filter(|copy| {
+    Ok(copy_in(service, listed, worktree)?.filter(|copy| {
         matches!(
             copy.record,
             Record {

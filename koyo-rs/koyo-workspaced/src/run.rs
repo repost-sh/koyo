@@ -3,6 +3,8 @@
 
 use std::io::{self, Write as _};
 
+use koyo_place::Layout;
+
 use crate::agents::Agents;
 use crate::config::Config;
 use crate::connection;
@@ -33,6 +35,7 @@ pub fn run(config: Config) -> io::Result<()> {
         agents: Agents::new(config.agents, config.release.clone()),
         gateway: config.gateway,
         incus: config.incus,
+        layout: Layout::server(),
         own: config.own,
     };
     let service = Service::new(config.release, host, store, reach)?;

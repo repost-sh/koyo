@@ -1,7 +1,8 @@
 //! A worktree's move between two hosts on this Mac (`docs/hosts.md` 4), each as this crate's
 //! program runs one: a folder of its own with its data folder, its home and its own clone of the
 //! test repository, its terminal daemon, its agent host on its fake provider, its workspace
-//! service and its gateway on loopback, the two gateways joined in one pool. The source's
+//! service, told an Incus socket in its folder where none listens, so it never prepares this
+//! machine's Incus, and its gateway on loopback, the two gateways joined in one pool. The source's
 //! service reaches the destination's, and its agent host, through its gateway, as a host on
 //! Tailscale does. A cut is held by something real the test controls: a git filter set in a
 //! host's home that waits on a pipe, the lock on a checkout's record, a stand-in for a host's
@@ -95,7 +96,9 @@ impl Host {
     fn with(name: &str, terminals: bool, agents_behind: bool) -> Host {
         let root = scratch(name);
         std::fs::create_dir_all(root.join("h")).unwrap();
-        let daemons = All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program()).unwrap();
+        let incus = root.join("incus.sock");
+        let daemons =
+            All::run_by(&root.join("d"), Path::new(PROGRAM), &agents::program(), &incus).unwrap();
         let socket = daemons.workspace().dir().socket();
         let client = Client::over(move || koyo_daemon::connect(&socket), RELEASE);
         let agents = if agents_behind {

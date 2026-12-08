@@ -1,5 +1,6 @@
 //! A host in a scratch folder, which `tests/phone` starts too: its data folder, the terminal
-//! daemon, the agent host on its fake provider, the workspace service, and the gateway on
+//! daemon, the agent host on its fake provider, the workspace service, told an Incus socket in
+//! the folder where none listens, so it never prepares this machine's Incus, and the gateway on
 //! loopback on a port the system picks. Its daemons are stopped and its folder removed when it's
 //! dropped.
 
@@ -58,7 +59,7 @@ impl Host {
         }
         std::fs::create_dir_all(root)?;
         let root = std::fs::canonicalize(root)?;
-        let daemons = All::run_by(&root.join("d"), program, agent_host)?;
+        let daemons = All::run_by(&root.join("d"), program, agent_host, &root.join("incus.sock"))?;
         let host = Host {
             root,
             name: name.to_owned(),

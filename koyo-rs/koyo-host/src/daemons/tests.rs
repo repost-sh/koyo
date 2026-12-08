@@ -38,8 +38,9 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three() {
 }
 
 #[test]
-fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_and_its_gateway() {
-    let daemon = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO)).unwrap();
+fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_its_gateway_and_incus() {
+    let incus = Path::new("/var/lib/incus/unix.socket");
+    let daemon = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO), incus).unwrap();
     let arguments = [
         "workspace",
         "--terminals",
@@ -48,6 +49,8 @@ fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_and_its_gate
         "/data/koyo/agents/host.sock",
         "--gateway",
         "/data/koyo/gateway",
+        "--incus",
+        "/var/lib/incus/unix.socket",
     ];
     assert_eq!(daemon.command(), command(&arguments));
 }

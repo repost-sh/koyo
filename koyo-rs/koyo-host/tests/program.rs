@@ -64,10 +64,11 @@ fn a_word_that_names_no_command_is_answered_with_the_commands() {
         let output = scratch.program(words).output().unwrap();
         assert!(!output.status.success(), "{words:?}");
         let usage = if cfg!(target_os = "linux") {
-            "usage: koyo <termd | mcp | cli-chat | workspace | gateway | harnesses | remote | install | update> \
-             [ARG...]\n"
+            "usage: koyo <termd | mcp | cli-chat | container | workspace | gateway | harnesses | remote \
+             | install | update> [ARG...]\n"
         } else {
-            "usage: koyo <termd | mcp | cli-chat | workspace | gateway | harnesses | remote> [ARG...]\n"
+            "usage: koyo <termd | mcp | cli-chat | container | workspace | gateway | harnesses | remote> \
+             [ARG...]\n"
         };
         assert_eq!(said(&output), usage, "{words:?}");
     }
@@ -84,6 +85,7 @@ fn each_command_reaches_its_daemon_which_answers_its_usage() {
         ),
         ("mcp", "usage: koyo mcp", true),
         ("cli-chat", "usage: koyo cli-chat run", false),
+        ("container", "usage: koyo container exec", false),
         (
             "workspace",
             "koyo-workspaced: unknown argument --help; usage: koyo-workspaced",

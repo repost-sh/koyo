@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use koyo_gateway_control::GatewayDir;
+use koyo_place::Layout;
 use koyo_workspace_control::WorkspaceDir;
 
 use crate::agents::Agents;
@@ -39,6 +40,7 @@ pub fn in_process(
         agents: Agents::new(agents, release.to_owned()),
         gateway,
         incus: PathBuf::from(koyo_incus::SOCKET),
+        layout: Layout::server(),
         own,
     };
     let service = Service::new(release.to_owned(), host, store, reach)?;

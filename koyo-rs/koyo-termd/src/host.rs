@@ -5,6 +5,11 @@
 //!
 //! What a terminal's program starts from: the login shell's environment, as
 //! `koyo_daemon::login` reads it (`docs/remote.md` 6.5), once, at the first terminal's start.
+//!
+//! Where a terminal's folder is, here or in a worktree's container on a server, its `places`
+//! say (`docs/cloud.md` C11): a container's terminal runs the base's bash, never the host's
+//! shell, in the login shell `koyo container exec` starts it in, and a chat's CLI is told its
+//! folder, which may be a container's.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
@@ -19,12 +24,16 @@ use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_term_control::terminal::name_after;
 use koyo_term_control::{CliChat, Program};
+use koyo_place::{Place, Places};
 use parking_lot::Mutex;
 
 use crate::session::integration::BashVersion;
 
 /// How long `bash --version` may take.
 const VERSION_LIMIT: Duration = Duration::from_secs(5);
+
+/// The shell of every worktree's container, the base's bash (`docs/cloud.md` 3.1).
+const CONTAINED_SHELL: &str = "/bin/bash";
 
 pub struct Host {
     /// The release of Koyo the daemon came with, which every client is told.
@@ -33,8 +42,10 @@ pub struct Host {
     pub koyo: PathBuf,
     /// The data folder the daemon's own is in, which that `koyo` runs a chat on.
     pub data_dir: PathBuf,
-    /// The user's shell, which a terminal runs when it's asked for no program.
+    /// The user's shell, which a terminal here runs when it's asked for no program.
     pub shell: PathBuf,
+    /// Where each folder is: here, or in a worktree's container.
+    pub places: Places,
     /// The login shell's environment, once it's read at the first terminal's start, or why it
     /// couldn't be.
     login: OnceLock<Result<Vec<(OsString, OsString)>, String>>,
@@ -43,39 +54,65 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn new(release: &'static str, koyo: PathBuf, data_dir: PathBuf, shell: PathBuf) -> Host {
+    pub fn new(
+        release: &'static str,
+        koyo: PathBuf,
+        data_dir: PathBuf,
+        shell: PathBuf,
+        places: Places,
+    ) -> Host {
         Host {
             release,
             koyo,
             data_dir,
             shell,
+            places,
             login: OnceLock::new(),
             bash: Mutex::default(),
         }
     }
 
-    /// What a terminal named after the shell is called: `zsh`, `bash`, `fish`.
-    pub fn shell_name(&self) -> String {
-        let file = (self.shell.file_name()).map(|name| name.to_string_lossy().into_owned());
+    /// The shell a terminal in `cwd` runs when it's asked for no program: the user's here, as a
+    /// login shell, the base's bash in a worktree's container, interactive in the login shell
+    /// its helper starts.
+    pub fn shell(&self, cwd: &Path) -> PathBuf {
+        match self.places.of(cwd) {
+            Place::Here => self.shell.clone(),
+            Place::Container(_) => PathBuf::from(CONTAINED_SHELL),
+        }
+    }
+
+    /// What a terminal in `cwd` named after its shell is called: `zsh`, `bash`, `fish`.
+    pub fn shell_name(&self, cwd: &Path) -> String {
+        let shell = self.shell(cwd);
+        let file = (shell.file_name()).map(|name| name.to_string_lossy().into_owned());
         file.as_deref()
             .and_then(name_after)
             .unwrap_or_else(|| "shell".to_owned())
     }
 
-    /// The argv that runs `program` here, empty for the login shell, and the chat it runs.
-    pub fn command(&self, program: Program) -> (Vec<String>, Option<CliChat>) {
+    /// The argv that runs `program` in `cwd`, empty for the login shell, and the chat it runs.
+    /// A line runs in the user's login shell here, and in the base's bash in a container, whose
+    /// helper starts it in a login shell already.
+    pub fn command(&self, program: Program, cwd: &Path) -> (Vec<String>, Option<CliChat>) {
         match program {
             Program::Shell => (Vec::new(), None),
             Program::Line(line) => {
-                let shell = self.shell.to_string_lossy().into_owned();
-                (vec![shell, "-lc".to_owned(), line], None)
+                let (shell, flags) = match self.places.of(cwd) {
+                    Place::Here => (self.shell.to_string_lossy().into_owned(), "-lc"),
+                    Place::Container(_) => (CONTAINED_SHELL.to_owned(), "-c"),
+                };
+                (vec![shell, flags.to_owned(), line], None)
             }
             Program::Argv { program, args } => {
                 let mut argv = vec![program];
                 argv.extend(args);
                 (argv, None)
             }
-            Program::Chat(chat) => (chat.command(&self.koyo, &self.data_dir), Some(chat)),
+            Program::Chat(chat) => {
+                let command = chat.command(&self.koyo, &self.data_dir, cwd);
+                (command, Some(chat))
+            }
         }
     }
 
@@ -162,13 +199,18 @@ pub fn free_name(base: &str, taken: &BTreeSet<String>) -> String {
 pub(crate) mod tests {
     use super::*;
 
+    use koyo_place::{Client, Layout};
+
+    /// A host whose worktrees' containers are in `/work`, which only the tests name.
     fn host(shell: impl Into<PathBuf>) -> Host {
-        Host::new(
-            "1.0.0",
-            "/Apps/Koyo/koyo".into(),
-            "/data".into(),
-            shell.into(),
-        )
+        let layout = Layout {
+            work: "/work".to_owned(),
+            home: "/home/koyo".to_owned(),
+            records: "/tmp".to_owned(),
+        };
+        let places = Places::new(Client::new("/work/incus.sock", koyo_place::PROJECT), layout);
+        let (koyo, data) = ("/Apps/Koyo/koyo".into(), "/data".into());
+        Host::new("1.0.0", koyo, data, shell.into(), places)
     }
 
     /// A shell for a test, at `name` under the target folder, that runs `script` whatever
@@ -206,25 +248,33 @@ pub(crate) mod tests {
         assert_eq!(free_name("zsh", &taken(&["zsh-2"])), "zsh");
     }
 
+    /// A worktree's container's shell is the base's bash, whatever the server's own is.
     #[test]
     fn the_host_builds_each_program_from_what_is_its_own() {
-        let host = host("/usr/bin/bash");
-        assert_eq!(host.shell_name(), "bash");
-        assert_eq!(host.command(Program::Shell), (Vec::new(), None));
+        let host = host("/usr/bin/zsh");
+        let (here, contained) = (Path::new("/src/app"), Path::new("/work/web/src"));
+        assert_eq!(host.shell_name(here), "zsh");
+        assert_eq!(host.shell_name(contained), "bash");
+        assert_eq!(host.command(Program::Shell, here), (Vec::new(), None));
+        let line = || Program::Line("pnpm dev".into());
         assert_eq!(
-            host.command(Program::Line("pnpm dev".into())).0,
-            ["/usr/bin/bash", "-lc", "pnpm dev"]
+            host.command(line(), here).0,
+            ["/usr/bin/zsh", "-lc", "pnpm dev"]
+        );
+        assert_eq!(
+            host.command(line(), contained).0,
+            ["/bin/bash", "-c", "pnpm dev"]
         );
         let argv = Program::Argv {
             program: "make".into(),
             args: vec!["test".into()],
         };
-        assert_eq!(host.command(argv).0, ["make", "test"]);
+        assert_eq!(host.command(argv, here).0, ["make", "test"]);
         let chat = CliChat {
             provider: "claude".into(),
             id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
         };
-        let (command, of) = host.command(Program::Chat(chat.clone()));
+        let (command, of) = host.command(Program::Chat(chat.clone()), contained);
         assert_eq!(
             command,
             [
@@ -234,7 +284,9 @@ pub(crate) mod tests {
                 "claude",
                 "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11",
                 "--data-dir",
-                "/data"
+                "/data",
+                "--cwd",
+                "/work/web/src"
             ]
         );
         assert_eq!(of, Some(chat));

@@ -18,7 +18,7 @@ impl Repo {
     /// Keeps `sent`, the snapshot sent from the copy `copy` that stays here parked, under that
     /// copy's refs until [`Repo::unpark`], in place of what was kept for it before.
     pub fn park(&self, copy: &str, sent: &Snapshot) -> Result<()> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let refs = parked_refs(copy);
         forget(&hookless, &self.path, &refs)?;
         keep(&hookless, &self.path, &refs, sent)
@@ -27,7 +27,7 @@ impl Repo {
     /// Lets go of what [`Repo::park`] kept for the copy `copy`: once the work it was kept for
     /// has come back to it and turned over, or the copy is removed.
     pub fn unpark(&self, copy: &str) -> Result<()> {
-        forget(&Hookless::read(&self.path)?, &self.path, &parked_refs(copy))
+        forget(&Hookless::read(&self.place, &self.path)?, &self.path, &parked_refs(copy))
     }
 
     /// Brings the copy `copy`, parked at `folder` on the branch `parked`, forward to `arriving`,
@@ -43,7 +43,7 @@ impl Repo {
         branch: &str,
         arriving: &Snapshot,
     ) -> std::result::Result<(), MoveError> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let left = self.parked(&hookless, copy)?;
         if !holds(&hookless, folder, parked, &left)? {
             return Err(MoveError::Refused(Refusal::ParkedChanged));
@@ -74,7 +74,7 @@ impl Repo {
         copy: &str,
         branch: &str,
     ) -> std::result::Result<bool, MoveError> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let parked = self.parked(&hookless, copy)?;
         Ok(holds(&hookless, folder, branch, &parked)?)
     }
@@ -90,7 +90,7 @@ impl Repo {
         parked: &str,
         arrival: &Arrival,
     ) -> std::result::Result<(), MoveError> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let left = self.parked(&hookless, copy)?;
         restore(&hookless, folder, parked, &left)?;
         if arrival.branch != parked {
@@ -109,7 +109,7 @@ impl Repo {
         copy: &str,
         branch: &str,
     ) -> std::result::Result<(), MoveError> {
-        let hookless = Hookless::read(&self.path)?;
+        let hookless = Hookless::read(&self.place, &self.path)?;
         let parked = self.parked(&hookless, copy)?;
         if let Some(operation) = under_way(&hookless, folder)? {
             (hookless.git(folder))
@@ -134,7 +134,7 @@ fn parked_refs(copy: &str) -> String {
 /// Whether the checkout at `folder` holds exactly `parked`: `branch` checked out at its tip,
 /// nothing under way, and its index and working tree, ignored files left out, the snapshot's.
 fn holds(hookless: &Hookless, folder: &Path, branch: &str, parked: &Snapshot) -> Result<bool> {
-    let (checked_out, _) = worktree_head(folder)?;
+    let (checked_out, _) = worktree_head(hookless.place(), folder)?;
     if checked_out != Head::Branch(branch.to_owned()) {
         return Ok(false);
     }

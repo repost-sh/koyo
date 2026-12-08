@@ -1,6 +1,6 @@
 //! The chat a terminal runs (`docs/chat.md`): the app names it at `Open`, the daemon builds
-//! the command that runs it from its own `koyo` and data folder, and keeps it for as long as it
-//! keeps the terminal.
+//! the command that runs it from its own `koyo`, data folder and the chat's folder, and keeps it
+//! for as long as it keeps the terminal.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,6 +44,7 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
     assert!(!existed);
     assert_eq!(terminal.chat.as_ref(), Some(&chat));
     let data = dir.data_dir().unwrap().to_string_lossy().into_owned();
+    let folder = cwd.to_string_lossy().into_owned();
     assert_eq!(
         terminal.command,
         [
@@ -53,9 +54,11 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
             "claude",
             &chat.id,
             "--data-dir",
-            &data
+            &data,
+            "--cwd",
+            &folder
         ],
-        "the daemon's own program, on its own data folder"
+        "the daemon's own program, on its own data folder, of the chat's folder"
     );
     let (shell, _) = app.open("shell", &cwd, &["/bin/sh", "-c", "sleep 30"], false);
     assert_eq!(shell.chat, None);

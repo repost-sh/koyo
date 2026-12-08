@@ -1,8 +1,10 @@
 //! Git that runs no program of the person's (`docs/hosts.md` 12), as every git command of a move
 //! runs: the settings that keep their hooks and their file system monitor out, read once for each
-//! operation on a repository, and each of its commands built with them.
+//! operation on a repository, and each of its commands built with them, where the repository is.
 
 use std::path::Path;
+
+use koyo_place::Place;
 
 use crate::command::{Git, Result};
 
@@ -13,14 +15,16 @@ use crate::command::{Git, Result};
 /// whenever it reads the index. They go in each command's environment, where a hook's name needs
 /// no quoting, so the programs git starts for the command take them too.
 pub(crate) struct Hookless {
+    /// Where the repository is, which its commands run in.
+    place: Place,
     settings: Vec<(String, &'static str)>,
 }
 
 impl Hookless {
-    /// The settings for an operation on the repository at `dir`, from the hooks its config
-    /// defines; an error when that can't be read.
-    pub(crate) fn read(dir: &Path) -> Result<Hookless> {
-        let defined = Git::new(dir)
+    /// The settings for an operation on the repository at `dir`, in `place`, from the hooks its
+    /// config defines; an error when that can't be read.
+    pub(crate) fn read(place: &Place, dir: &Path) -> Result<Hookless> {
+        let defined = Git::at(place, dir)
             .args([
                 "config",
                 "--name-only",
@@ -37,12 +41,21 @@ impl Hookless {
             .into_iter()
             .chain(names.map(|name| (format!("hook.{name}.enabled"), "false")))
             .collect();
-        Ok(Hookless { settings })
+        Ok(Hookless {
+            place: place.clone(),
+            settings,
+        })
     }
 
-    /// Git in `dir`, with these settings.
+    /// Where the repository is.
+    pub(crate) fn place(&self) -> &Place {
+        &self.place
+    }
+
+    /// Git in `dir`, where the repository is, with these settings.
     pub(crate) fn git(&self, dir: &Path) -> Git {
-        let git = Git::new(dir).env("GIT_CONFIG_COUNT", self.settings.len().to_string());
+        let git = (Git::at(&self.place, dir))
+            .env("GIT_CONFIG_COUNT", self.settings.len().to_string());
         (self.settings.iter())
             .enumerate()
             .fold(git, |git, (n, (key, value))| {

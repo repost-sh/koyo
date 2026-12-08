@@ -17,12 +17,15 @@
 //!   the foreground job of their terminal, or their own process group ([`Container::start`],
 //!   [`Running::signal`]);
 //! - files are read, written as `koyo`, and removed through Incus, never on the server's disk
-//!   (C8).
+//!   (C8);
+//! - a process here runs a program there, with a terminal of its own, through `koyo container
+//!   exec`, whose words and command are [`container_exec`]'s.
 //!
 //! Where a container keeps these, its [`Layout`], is a value, a server's or a test's.
 //!
 //! Requests block the calling thread, as koyo-incus's do.
 
+pub mod container_exec;
 mod exec;
 mod files;
 mod recorded;
@@ -123,5 +126,10 @@ impl Container {
     /// Its name in Incus, which is its worktree's folder's in the work folder.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// `koyo`'s home in it, which its processes' `HOME` says (its [`Layout`]'s).
+    pub fn home(&self) -> &str {
+        &self.layout.home
     }
 }

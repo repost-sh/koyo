@@ -10,7 +10,9 @@
 //!   when its [`Running`] is dropped, so no later signal reaches another process that has its id.
 //! - A piped one starts in a session of its own, through `setsid -w`, so its program leads its
 //!   own process group, which a signal reaches; a terminal's leads its terminal's session
-//!   already.
+//!   already. Once a piped program has ended, [`Running::wait`] sends what is left of its group
+//!   TERM before it removes the record, as the agent host ends a program's group here: what the
+//!   program started and left running ends with it. A terminal's shell ends with its session.
 //! - [`Shell::Login`] runs the program from `/bin/bash -l -c 'exec "$@"' bash`, after the
 //!   profiles. A piped one starts that shell with its output on the error output and the
 //!   program's output kept aside on fd 3, which the shell puts back before it becomes the
@@ -80,10 +82,15 @@ pub struct Running<W = ()> {
 
 impl<W> Running<W> {
     /// Waits for the process to end, and says how it ended: its exit status, 128 and the
-    /// signal's number for one a signal killed; then removes its record. Fails, with Incus's
-    /// message, for a process Incus couldn't start, or a record it couldn't remove.
+    /// signal's number for one a signal killed; then, for a piped exec, sends what is left of its
+    /// process group TERM, and removes its record. Fails, with Incus's message, for a process
+    /// Incus couldn't start, a group it couldn't signal, or a record it couldn't remove.
     pub fn wait(&self) -> Result<i32, IncusError> {
         let status = self.process.wait()?;
+        match self.target {
+            Target::Group => signal::end_group(&self.container, &self.record)?,
+            Target::Foreground => {}
+        }
         self.remove_record()?;
         Ok(status)
     }

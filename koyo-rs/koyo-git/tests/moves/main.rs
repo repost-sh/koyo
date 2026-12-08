@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::git;
-use koyo_git::{Arrival, MoveError, Refusal, Repo};
+use koyo_git::{Arrival, MoveError, Place, Refusal, Repo};
 
 const BRANCH: &str = "fix-login";
 /// Where mini's repository fetches from: a forge that's never reached.
@@ -102,7 +102,7 @@ impl Hosts {
         }
         assert_eq!(status(&worktree), WORK);
         Hosts {
-            mini: Repo::open(&app).unwrap(),
+            mini: Repo::open(&Place::Here, &app).unwrap(),
             root,
             worktree,
         }
@@ -111,7 +111,7 @@ impl Hosts {
     /// buildbox's repository, with no checkout, made as a first arrival makes it.
     fn buildbox(&self) -> Repo {
         let folder = self.root.0.join("buildbox/repos/app.git");
-        Repo::init_bare(&folder, self.mini.remote_url().unwrap().as_deref()).unwrap()
+        Repo::init_bare(&Place::Here, &folder, self.mini.remote_url().unwrap().as_deref()).unwrap()
     }
 
     /// Where the worktree arrives on buildbox.

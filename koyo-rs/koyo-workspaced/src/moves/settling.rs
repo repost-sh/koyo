@@ -20,7 +20,7 @@ use koyo_git::Repo;
 use koyo_workspace_control::{Client, MoveState, Reason};
 
 use super::{Underway, failed, reach};
-use crate::record::{self, State};
+use crate::record::State;
 use crate::service::Service;
 use crate::store::{Leave, Leaving};
 use crate::wire;
@@ -112,13 +112,15 @@ pub(super) fn asked<T>(mut ask: impl FnMut() -> Option<T>) -> T {
 fn park(service: &Service, leaving: &Leaving) -> Result<(), String> {
     let sent = leaving.sent.as_ref().ok_or("The move kept no snapshot.")?;
     let copy = &leaving.worktree.0;
-    let repo = Repo::open(&leaving.project).map_err(|error| error.message)?;
+    let repo = service.open(&leaving.project).map_err(|failure| failure.message)?;
     (repo.park(copy, &wire::snapshot(sent))).map_err(|error| error.message)?;
-    let git_dir = koyo_git::git_dir(&leaving.folder).map_err(|error| error.message)?;
+    let place = service.places.of(&leaving.folder);
+    let git_dir = koyo_git::git_dir(&place, &leaving.folder).map_err(|error| error.message)?;
     let parked = State::Parked {
         branch: leaving.branch.clone(),
     };
-    record::update(&git_dir, |record| record.state = parked).map_err(|error| error.to_string())?;
+    (service.records.update(&place, &git_dir, |record| record.state = parked))
+        .map_err(|error| error.to_string())?;
     (repo.forget_move(&leaving.id.0)).map_err(|error| error.message)?;
     forget_chats(service, leaving);
     (service.store.lock().settled_leaving(&leaving.id)).map_err(|error| error.to_string())
@@ -144,7 +146,9 @@ pub(super) fn undone_here(service: &Service, leaving: &Leaving, unmade: Reason) 
 /// Lets go of the move `leaving` here: its snapshot forgotten, its hold of the worktree's chats
 /// released, asked until the agent host answers, and the store's record of it with them.
 fn let_go(service: &Service, leaving: &Leaving) {
-    let forgotten = Repo::open(&leaving.project).and_then(|repo| repo.forget_move(&leaving.id.0));
+    let place = service.places.of(&leaving.project);
+    let forgotten =
+        Repo::open(&place, &leaving.project).and_then(|repo| repo.forget_move(&leaving.id.0));
     if let Err(error) = forgotten {
         log::warn!("couldn't forget the move {}: {}", leaving.id, error.message);
     }

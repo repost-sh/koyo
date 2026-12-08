@@ -32,6 +32,9 @@ koyo-git = { path = "../koyo-git" }
 # Incus, through its REST API on its socket, which a Linux host is prepared for Cloud with
 # (docs/cloud.md 3.1).
 koyo-incus = { path = "../koyo-incus" }
+# Where a checkout is, this machine or its container, and Koyo's one way to read or write a
+# file there (docs/cloud.md 3.3): a container's checkouts' records.
+koyo-place = { path = "../koyo-place" }
 # What runs in a worktree, listed and stopped before it's removed, through the host's terminal
 # daemon, which the service only connects to.
 koyo-term-control = { path = "../koyo-term-control" }

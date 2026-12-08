@@ -3,8 +3,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use koyo_place::Place;
+
 use crate::command::{Git, GitError, Result};
-use crate::{Head, Ref, Repo, Worktree, real_path};
+use crate::{Head, Ref, Repo, Worktree, files, real_path};
 
 /// How many numbered variants of a name to try before giving up on it.
 const MAX_SUFFIX: usize = 100;
@@ -72,14 +74,15 @@ impl Repo {
         if slug.is_empty() {
             return Err(GitError::refused("Give the worktree a name."));
         }
-        let folder_taken = |folder: &str| new.parent.join(folder).exists();
         let all_taken = || GitError::refused(format!("Every name like “{slug}” is taken."));
-        std::fs::create_dir_all(&new.parent).map_err(|error| {
-            GitError::refused(format!(
-                "Could not create {}: {error}",
-                new.parent.display()
-            ))
-        })?;
+        files::make_folders(&self.place, &new.parent)?;
+        let tried: Vec<String> = names(&slug).collect();
+        let tried: Vec<&str> = tried.iter().map(String::as_str).collect();
+        let there = files::exist(&self.place, &new.parent, &tried)?;
+        let present: HashSet<&str> = (tried.iter().zip(there))
+            .filter_map(|(name, there)| there.then_some(*name))
+            .collect();
+        let folder_taken = |folder: &str| present.contains(folder);
 
         let (path, branch) = match &new.start {
             Start::NewBranch { base, prefix } => {
@@ -103,12 +106,12 @@ impl Repo {
                     )));
                 }
                 let path = new.parent.join(folder);
-                Git::new(&self.path)
+                (self.git())
                     .args(["worktree", "add", "--no-track", "-b", &branch, "--"])
                     .arg(&path)
                     .arg(tip.map_or_else(|| base.full(), str::to_owned))
                     .run()?;
-                Git::new(&self.path)
+                (self.git())
                     .args(["config", &base_key(&branch), &base.to_string()])
                     .run()
                     .ok();
@@ -119,7 +122,7 @@ impl Repo {
                 let path = new.parent.join(folder);
                 let branch = start.branch().to_owned();
                 let has_local = self.tip(&Ref::Local(branch.clone()))?.is_some();
-                let add = Git::new(&self.path).args(["worktree", "add"]);
+                let add = self.git().args(["worktree", "add"]);
                 if has_local {
                     add.arg("--").arg(&path).arg(&branch).run()?;
                 } else if let Some(tip) = tip {
@@ -142,7 +145,7 @@ impl Repo {
             }
         };
         Ok(Worktree {
-            path: real_path(&path),
+            path: real_path(&self.place, &path),
             head: Head::Branch(branch),
             is_main: false,
         })
@@ -150,10 +153,10 @@ impl Repo {
 
     /// Has the local branch `branch` track `remote`'s branch `name`, as `--track` does.
     fn track(&self, branch: &str, remote: &str, name: &str) -> Result<()> {
-        Git::new(&self.path)
+        (self.git())
             .args(["config", &format!("branch.{branch}.remote"), remote])
             .run()?;
-        Git::new(&self.path)
+        (self.git())
             .args(["config", &format!("branch.{branch}.merge")])
             .arg(format!("refs/heads/{name}"))
             .run()
@@ -169,14 +172,14 @@ impl Repo {
         else {
             return Ok(());
         };
-        match fetch_remote_branch(&self.path, remote, name) {
+        match fetch_remote_branch(&self.place, &self.path, remote, name) {
             Err(error) if !matches!(self.tip(branch), Ok(Some(_))) => Err(error),
             _ => Ok(()),
         }
     }
 
-    /// What to put before new branch names: the GitHub user git's config or the GitHub CLI
-    /// knows, if it makes a valid branch prefix.
+    /// What to put before new branch names: the GitHub user git's config or the GitHub CLI, this
+    /// machine's, knows, if it makes a valid branch prefix.
     pub fn user_branch_prefix(&self) -> Option<String> {
         let user = self
             .config("github.user")
@@ -189,7 +192,7 @@ impl Repo {
 
     /// Whether git takes `name` as a branch name.
     fn valid_branch(&self, name: &str) -> Result<bool> {
-        Git::new(&self.path)
+        (self.git())
             .args(["check-ref-format", "--branch", name])
             .succeeds()
     }
@@ -207,9 +210,14 @@ fn github_cli_user(dir: &Path) -> Option<String> {
         .read_optional()
 }
 
-/// Brings the copy here of `remote`'s `branch` up to date.
-pub(crate) fn fetch_remote_branch(dir: &Path, remote: &str, branch: &str) -> Result<()> {
-    Git::new(dir)
+/// Brings the copy of `remote`'s `branch` in the repository at `dir`, in `place`, up to date.
+pub(crate) fn fetch_remote_branch(
+    place: &Place,
+    dir: &Path,
+    remote: &str,
+    branch: &str,
+) -> Result<()> {
+    Git::at(place, dir)
         .args(["fetch", "--quiet", "--no-tags", "--no-auto-gc", remote])
         .arg(format!(
             "+refs/heads/{branch}:refs/remotes/{remote}/{branch}"
@@ -249,12 +257,15 @@ fn prefixed(prefix: Option<&str>, name: &str) -> String {
 
 /// The first of `slug`, `slug-2`… that isn't `taken`.
 pub fn free_folder(slug: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
-    (1..=MAX_SUFFIX)
-        .map(|n| match n {
-            1 => slug.to_owned(),
-            n => format!("{slug}-{n}"),
-        })
-        .find(|folder| !taken(folder))
+    names(slug).find(|folder| !taken(folder))
+}
+
+/// The names [`free_folder`] tries, in order: `slug`, `slug-2`…
+fn names(slug: &str) -> impl Iterator<Item = String> + '_ {
+    (1..=MAX_SUFFIX).map(move |n| match n {
+        1 => slug.to_owned(),
+        n => format!("{slug}-{n}"),
+    })
 }
 
 #[cfg(test)]

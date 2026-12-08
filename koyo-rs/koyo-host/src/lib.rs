@@ -1,7 +1,8 @@
 //! What Koyo runs without its window, shared by the app and a headless host (docs/remote.md
 //! 7.1): the right to block ([`blocking`]) and the log ([`logs`]); the daemons of a data folder
 //! and how each is started ([`daemons`]), from the path of this program that stays the same
-//! across versions ([`install`]); a CLI chat's command ([`cli_chat`]); remote access's
+//! across versions ([`install`]); a CLI chat's command ([`cli_chat`]); a program run in a
+//! worktree's container ([`container`]); remote access's
 //! ([`remote`]); a Linux host's install and update ([`install`], [`update`]) and the script that
 //! enrols a host over SSH ([`enrol`]), with what fetches a release ([`fetch`]); and the
 //! [`Command`]s the app's executable and the headless host's run the same way, where each
@@ -10,6 +11,7 @@
 pub mod agent_host;
 pub mod blocking;
 pub mod cli_chat;
+pub mod container;
 pub mod daemons;
 pub mod enrol;
 pub mod fetch;
@@ -45,6 +47,9 @@ pub enum Command {
     /// `koyo cli-chat`: what a CLI chat's terminal runs, and its CLI runs to report
     /// (`docs/chat.md`).
     CliChat,
+    /// `koyo container`: a program run in a worktree's container, its input, output and signals
+    /// passed through (`docs/cloud.md` 3.3).
+    Container,
     /// `koyo workspace`: the workspace service (`docs/remote.md` 7.2).
     Workspace,
     /// `koyo gateway`: the gateway (`docs/remote.md` 5).
@@ -68,6 +73,7 @@ impl Command {
         Command::Termd,
         Command::Mcp,
         Command::CliChat,
+        Command::Container,
         Command::Workspace,
         Command::Gateway,
         Command::Harnesses,
@@ -89,6 +95,7 @@ impl Command {
             Command::Termd => "termd",
             Command::Mcp => "mcp",
             Command::CliChat => cli_chat::CLI_CHAT,
+            Command::Container => container::CONTAINER,
             Command::Workspace => "workspace",
             Command::Gateway => "gateway",
             Command::Harnesses => harnesses::HARNESSES,
@@ -122,6 +129,9 @@ impl Command {
             },
             Command::CliChat => {
                 at_launch("a CLI chat", |may| cli_chat::run::main(args, release, may))
+            }
+            Command::Container => {
+                at_launch("a container's program", |may| container::main(args, may))
             }
             Command::Workspace => match install::program() {
                 Ok(koyo) => {

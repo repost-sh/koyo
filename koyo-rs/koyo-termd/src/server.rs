@@ -269,6 +269,7 @@ impl Daemon {
         let path = match worktree {
             Some(selector) => Some(
                 worktree::resolve(
+                    &self.host.places,
                     Some(selector),
                     client.cwd.as_deref(),
                     &registry.known_worktrees(),

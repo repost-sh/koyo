@@ -70,7 +70,7 @@ impl WorktreeRead {
 #[cfg(any(test, feature = "visual-check"))]
 pub fn read_worktrees(path: &Path) -> WorktreeRead {
     let number = WorktreeRead::number();
-    let repo = koyo_git::Repo::open(path);
+    let repo = koyo_git::Repo::open(&koyo_git::Place::Here, path);
     let named = |worktree: Worktree| Listed::unmoved(Seat::here(&worktree.path).stand_in_id(), worktree);
     WorktreeRead {
         number,

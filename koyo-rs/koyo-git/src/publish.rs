@@ -1,6 +1,8 @@
 //! Getting a checkout's work out: committing it, pushing it, and its pull request, which is the
 //! GitHub CLI's to ask for, when it's installed and the remote is GitHub's.
 
+use koyo_place::Place;
+
 use crate::Checkout;
 use crate::command::{Git, GitError, Result};
 use crate::create::fetch_remote_branch;
@@ -46,8 +48,8 @@ impl Checkout {
         if message.is_empty() {
             return Err(GitError::refused("A commit needs a message."));
         }
-        Git::new(self.root()).args(["add", "--all"]).run()?;
-        Git::new(self.root())
+        Git::at(&Place::Here, self.root()).args(["add", "--all"]).run()?;
+        Git::at(&Place::Here, self.root())
             .args(["commit", "--message", message])
             .run()
     }
@@ -56,7 +58,7 @@ impl Checkout {
     pub fn published(&self) -> Published {
         let upstream = self.upstream();
         let counts = upstream.as_ref().and_then(|_| {
-            Git::new(self.root())
+            Git::at(&Place::Here, self.root())
                 .args(["rev-list", "--left-right", "--count", "@{upstream}...HEAD"])
                 .read_optional()
         });
@@ -72,12 +74,12 @@ impl Checkout {
 
     /// The remote it goes to.
     fn remote(&self) -> Option<String> {
-        crate::default_remote(self.root())
+        crate::default_remote(&Place::Here, self.root())
     }
 
     /// The branch its branch tracks.
     fn upstream(&self) -> Option<Ref> {
-        let full = Git::new(self.root())
+        let full = Git::at(&Place::Here, self.root())
             .args(["rev-parse", "--symbolic-full-name", "@{upstream}"])
             .read_optional()?;
         Ref::from_full(&full)
@@ -86,16 +88,16 @@ impl Checkout {
     /// Whether it's on the branch new worktrees start from, as pull requests go into that.
     fn on_default(&self) -> bool {
         let dir = self.root();
-        let Some(branch) = Git::new(dir)
+        let Some(branch) = Git::at(&Place::Here, dir)
             .args(["branch", "--show-current"])
             .read_optional()
         else {
             return false;
         };
-        let origin_head = Git::new(dir)
+        let origin_head = Git::at(&Place::Here, dir)
             .args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
             .read_optional();
-        let listed = Git::new(dir)
+        let listed = Git::at(&Place::Here, dir)
             .args([
                 "for-each-ref",
                 "--format=%(refname)",
@@ -112,7 +114,7 @@ impl Checkout {
     pub fn fetch(&self) -> Result<()> {
         match self.upstream() {
             Some(Ref::Remote { remote, branch }) => {
-                fetch_remote_branch(self.root(), &remote, &branch)
+                fetch_remote_branch(&Place::Here, self.root(), &remote, &branch)
             }
             _ => Ok(()),
         }
@@ -125,7 +127,7 @@ impl Checkout {
                 "This repository has no remote to push to.",
             ));
         };
-        let push = Git::new(self.root()).arg("push");
+        let push = Git::at(&Place::Here, self.root()).arg("push");
         if self.upstream().is_some() {
             push.run()
         } else {
@@ -135,7 +137,7 @@ impl Checkout {
 
     /// Brings in what's new on its upstream, only if that needs no merge.
     pub fn pull(&self) -> Result<()> {
-        Git::new(self.root()).args(["pull", "--ff-only"]).run()
+        Git::at(&Place::Here, self.root()).args(["pull", "--ff-only"]).run()
     }
 
     /// Its branch's pull request, if it has one. It's an error if GitHub can't be asked, which is

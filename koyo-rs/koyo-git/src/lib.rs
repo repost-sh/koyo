@@ -1,6 +1,10 @@
 //! Git for Koyo: runs the `git` command line and reads what it prints into typed values.
 //! Nothing here knows about the UI, and every call blocks until git is done, so the app makes
 //! them off its main thread.
+//!
+//! Git runs, and its own files are read and written, where the checkout is, its [`Place`]
+//! (`docs/cloud.md` 3.3): this machine, or the checkout's container, through Incus. A [`Repo`]
+//! carries its place, as a container's repository isn't in its checkout's folder (3.2).
 
 #![warn(
     clippy::cast_possible_truncation,
@@ -14,6 +18,7 @@ mod carry;
 mod changes;
 mod command;
 mod create;
+mod files;
 mod hookless;
 mod key;
 mod offered;
@@ -38,7 +43,10 @@ pub use changes::{
 use command::Git;
 pub use command::{GitError, Result};
 pub use create::{NewWorktree, Start, free_folder, slugify};
+pub use files::exists;
+use files::real_path;
 pub use key::remote_key;
+pub use koyo_place::Place;
 pub use offered::{OfferedFile, offered_files};
 pub use publish::{Published, PullRequest, PullRequestState};
 pub use refs::Ref;
@@ -51,7 +59,8 @@ pub use worktree::{Head, Worktree, git_dir};
 /// The version of git, as `git --version` gives it after `git version `: `2.47.3`, or `2.54.0
 /// (Apple Git-157)` for Apple's; `None` where git isn't installed or doesn't run, as a Mac's
 /// `/usr/bin/git` doesn't without Apple's developer tools. git is run for it once for each git
-/// installed: again only once the one found changed, and each time while none said one.
+/// installed: again only once the one found changed, and each time while none said one. This
+/// machine's alone.
 pub fn version() -> Option<String> {
     static SAID: Mutex<Option<(command::Installed, String)>> = Mutex::new(None);
     let installed = command::Installed::git()?;
@@ -61,27 +70,27 @@ pub fn version() -> Option<String> {
     {
         return Some(version.clone());
     }
-    let read = Git::new(Path::new("/")).arg("--version").read_optional()?;
+    let read = (Git::at(&Place::Here, Path::new("/")).arg("--version")).read_optional()?;
     let version = read.strip_prefix("git version ")?.to_owned();
     *said = Some((installed, version.clone()));
     Some(version)
 }
 
-/// The remote the repository at `dir` goes by: `origin`, or the first there is; `None` with no
-/// remote.
-pub fn default_remote(dir: &Path) -> Option<String> {
-    let remotes = Git::new(dir).arg("remote").read_optional()?;
+/// The remote the repository at `dir`, in `place`, goes by: `origin`, or the first there is;
+/// `None` with no remote.
+pub fn default_remote(place: &Place, dir: &Path) -> Option<String> {
+    let remotes = Git::at(place, dir).arg("remote").read_optional()?;
     let origin = remotes.lines().find(|remote| *remote == "origin");
     origin.or_else(|| remotes.lines().next()).map(str::to_owned)
 }
 
-/// Where the remote the repository at `dir` goes by fetches from: `origin`'s URL, or else the
-/// first remote's in `git remote`'s order, by name; `None` with no remote, or none with a URL. The
-/// URL is the one git fetches from, its `url.<base>.insteadOf` rules applied, as `git remote
-/// get-url` gives it: every remote's read in one `git remote -v`. An error when `dir` is in no
-/// repository.
-pub fn remote_url(dir: &Path) -> Result<Option<String>> {
-    let listed = Git::new(dir).args(["remote", "-v"]).read()?;
+/// Where the remote the repository at `dir`, in `place`, goes by fetches from: `origin`'s URL,
+/// or else the first remote's in `git remote`'s order, by name; `None` with no remote, or none
+/// with a URL. The URL is the one git fetches from, its `url.<base>.insteadOf` rules applied, as
+/// `git remote get-url` gives it: every remote's read in one `git remote -v`. An error when `dir`
+/// is in no repository.
+pub fn remote_url(place: &Place, dir: &Path) -> Result<Option<String>> {
+    let listed = Git::at(place, dir).args(["remote", "-v"]).read()?;
     let remotes: Vec<(&str, &str)> =
         (listed.lines()).filter_map(|line| line.split_once('\t')).collect();
     let chosen = (remotes.iter().find(|&&(name, _)| name == "origin")).or(remotes.first());
@@ -104,23 +113,24 @@ pub fn repo_name(path: &Path) -> String {
     name.strip_suffix(".git").unwrap_or(&name).to_owned()
 }
 
-/// A repository, reached through its main checkout.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A repository, reached through its main checkout, where it is.
+#[derive(Clone, Debug)]
 pub struct Repo {
+    place: Place,
     path: PathBuf,
 }
 
 impl Repo {
-    /// The repository `path` belongs to, from its main checkout, a linked worktree, or any
-    /// folder inside one.
-    pub fn open(path: &Path) -> Result<Repo> {
-        Repo::open_listing(path).map(|(repo, _)| repo)
+    /// The repository `path`, in `place`, belongs to, from its main checkout, a linked worktree,
+    /// or any folder inside one.
+    pub fn open(place: &Place, path: &Path) -> Result<Repo> {
+        Repo::open_listing(place, path).map(|(repo, _)| repo)
     }
 
-    /// The repository `path` belongs to, as [`Repo::open`] finds it, and its checkouts, as
-    /// [`Repo::worktrees`] lists them, from one listing.
-    pub fn open_listing(path: &Path) -> Result<(Repo, Vec<Worktree>)> {
-        let list = Git::new(path)
+    /// The repository `path`, in `place`, belongs to, as [`Repo::open`] finds it, and its
+    /// checkouts, as [`Repo::worktrees`] lists them, from one listing.
+    pub fn open_listing(place: &Place, path: &Path) -> Result<(Repo, Vec<Worktree>)> {
+        let list = Git::at(place, path)
             .args(["worktree", "list", "--porcelain", "-z"])
             .read()
             .map_err(|error| {
@@ -135,14 +145,25 @@ impl Repo {
             .and_then(|field| field.strip_prefix("worktree "))
             .ok_or_else(|| GitError::refused("Git listed no checkouts."))?;
         let repo = Repo {
+            place: place.clone(),
             path: PathBuf::from(main),
         };
         Ok((repo, worktree::parse_list(&list)))
     }
 
+    /// Where the repository and its checkouts are.
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+
     /// The main checkout, or the repository itself when it is bare.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Git in the repository.
+    fn git(&self) -> Git {
+        Git::at(&self.place, &self.path)
     }
 
     /// The repository's name (`repo_name`).
@@ -152,12 +173,12 @@ impl Repo {
 
     /// Where the repository's remote fetches from (`remote_url`).
     pub fn remote_url(&self) -> Result<Option<String>> {
-        remote_url(&self.path)
+        remote_url(&self.place, &self.path)
     }
 
     /// Every checkout but those whose folder is gone.
     pub fn worktrees(&self) -> Result<Vec<Worktree>> {
-        let output = Git::new(&self.path)
+        let output = (self.git())
             .args(["worktree", "list", "--porcelain", "-z"])
             .read()?;
         Ok(worktree::parse_list(&output))
@@ -165,12 +186,13 @@ impl Repo {
 
     /// The folders whose changes can change what `worktrees` lists: the repository's own git
     /// folder, with the main checkout's `HEAD`, its `worktrees` folder when it has one, and the
-    /// folder there of each linked worktree, with that worktree's `HEAD` and where it is.
+    /// folder there of each linked worktree, with that worktree's `HEAD` and where it is. Folders
+    /// of this machine's, which its watcher follows.
     pub fn metadata_dirs(&self) -> Result<Vec<PathBuf>> {
-        let common = Git::new(&self.path)
+        let common = (self.git())
             .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
             .read()?;
-        let common = real_path(Path::new(common.trim_end_matches('\n')));
+        let common = real_path(&self.place, Path::new(common.trim_end_matches('\n')));
         let linked = common.join("worktrees");
         let mut dirs = vec![common];
         let Ok(entries) = std::fs::read_dir(&linked) else {
@@ -188,7 +210,7 @@ impl Repo {
 
     /// Local and remote-tracking branches, most recently committed to first.
     pub fn branches(&self) -> Result<Vec<Ref>> {
-        let output = Git::new(&self.path)
+        let output = (self.git())
             .args([
                 "for-each-ref",
                 "--sort=-committerdate",
@@ -203,7 +225,7 @@ impl Repo {
     /// The branch among `branches` that new worktrees start from unless the user picks
     /// another.
     pub fn default_base(&self, branches: &[Ref]) -> Option<Ref> {
-        let origin_head = Git::new(&self.path)
+        let origin_head = (self.git())
             .args(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
             .read_optional();
         refs::default_base(origin_head.as_deref(), branches)
@@ -211,14 +233,14 @@ impl Repo {
 
     /// The value git's config has for `key`, if any.
     fn config(&self, key: &str) -> Option<String> {
-        Git::new(&self.path)
+        (self.git())
             .args(["config", "--get", key])
             .read_optional()
     }
 
     /// The commit `branch` points at here; `None` when it isn't here.
     pub fn tip(&self, branch: &Ref) -> Result<Option<String>> {
-        let tip = Git::new(&self.path)
+        let tip = (self.git())
             .args(["rev-parse", "--verify", "--quiet"])
             .arg(branch.full())
             .find()?;
@@ -228,22 +250,17 @@ impl Repo {
     /// Whether `commit` is here and `tip` is it or comes after it: a branch at `commit`
     /// somewhere else has no commits `tip` lacks.
     pub fn contains(&self, tip: &str, commit: &str) -> Result<bool> {
-        Git::new(&self.path)
+        (self.git())
             .args(["merge-base", "--is-ancestor", commit, tip])
             .succeeds()
     }
 
     /// Whether git lists a checkout at `path`.
     pub(crate) fn lists(&self, path: &Path) -> Result<bool> {
-        let path = real_path(path);
+        let path = real_path(&self.place, path);
         let listed = self.worktrees()?;
         Ok(listed
             .iter()
-            .any(|worktree| real_path(&worktree.path) == path))
+            .any(|worktree| real_path(&self.place, &worktree.path) == path))
     }
-}
-
-/// `path` spelled the way git lists it, with symlinks and `..` resolved.
-fn real_path(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
 }

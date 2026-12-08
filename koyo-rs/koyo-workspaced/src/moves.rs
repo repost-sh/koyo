@@ -236,7 +236,8 @@ impl Service {
             .iter()
             .any(|(_, checked)| matches!(checked, Ok(Arrival::First)));
         let files = if first {
-            let offered = koyo_git::offered_files(path).map_err(crate::wire::git)?;
+            let offered = koyo_git::offered_files(&self.places.of(path), path)
+                .map_err(crate::wire::git)?;
             offered.into_iter().map(crate::wire::offered).collect()
         } else {
             Vec::new()

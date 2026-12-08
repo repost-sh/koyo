@@ -32,6 +32,11 @@ koyo-gateway-control = { path = "../koyo-gateway-control" }
 # The agent host's client, which a CLI chat asks what to start and tells what its CLI did.
 koyo-agent = { path = "../koyo-agent" }
 serde_json = "1"
+# Where a folder is, here or in a worktree's container, and a program run there with its input,
+# output and signals passed through (`koyo container exec`, and a CLI chat in a container); and
+# the socket of the server's own Incus, which the workspace service prepares for Cloud.
+koyo-place = { path = "../koyo-place" }
+koyo-incus = { path = "../koyo-incus" }
 # A switch of remote access holds off the hang-up of the terminal it ends (`koyo remote`);
 # the version the daemons already build.
 libc = "0.2"
@@ -54,6 +59,20 @@ koyo-phone = { path = "../koyo-phone" }
 # The lists a workspace client hears, which the move tests wait on: the version the service's
 # client already builds.
 crossbeam-channel = "0.5"
+# The stand-in Incus whose containers run their execs here, which `koyo container exec` is
+# tested against.
+koyo-incus = { path = "../koyo-incus", features = ["testing"] }
+# The terminal `koyo container exec --terminal` and a CLI chat run in, in their tests, as the
+# terminal daemon opens one: the version it builds.
+portable-pty = "0.9"
+
+# `koyo container exec` holds its signals from the start of its process, before any thread, as
+# the command does, and each test runs this binary again as the command, so it is a binary of its
+# own that owns its main thread (tests/container/main.rs).
+[[test]]
+name = "container"
+path = "tests/container/main.rs"
+harness = false
 
 [lints]
 workspace = true

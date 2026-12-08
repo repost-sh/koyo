@@ -24,7 +24,7 @@ fn injected(argv: &[&str], env: &[(&str, &str)], version: BashVersion) -> Inject
         &argv,
         &resources(),
         |key| env.get(key).cloned(),
-        |_| Some(version),
+        |_, script| version.integrates() && script.is_file(),
     )
 }
 
@@ -100,11 +100,11 @@ fn bashs_version_reads_from_what_it_prints_and_decides_the_injection() {
         Injection::default(),
         "macOS's bash is left alone"
     );
-    let unknown = inject(&["/bin/bash".to_owned()], &resources(), |_| None, |_| None);
+    let unknown = inject(&["/bin/bash".to_owned()], &resources(), |_| None, |_, _| false);
     assert_eq!(
         unknown,
         Injection::default(),
-        "a bash that can't say is too"
+        "a bash that doesn't run the script is too"
     );
 }
 
