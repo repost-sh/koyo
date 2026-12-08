@@ -11,10 +11,8 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::net::Shutdown;
-use std::os::fd::AsFd as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use koyo_frame::lines::{FrameError, read_frame, write_frame};
 use koyo_gateway_control::DeviceId;
-use koyo_git::Repo;
+use koyo_git::{Repo, relay};
 use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
 use koyo_workspace_control::{ClientError, ClientFrame, FetchId, Hello, ServerFrame, greet};
 use parking_lot::{Condvar, Mutex};
@@ -98,7 +96,7 @@ pub fn carry(
     writer.send(&ServerFrame::Fetching {
         protocol: joining.protocol,
     })?;
-    Ok(splice(reader, joining.reader)?)
+    Ok(pour_both(reader, joining.reader)?)
 }
 
 /// Serves the connection of the fetch `id`, which said `join`: hands it to the serving host's
@@ -126,7 +124,7 @@ pub fn join(
 
 /// Pours what each of two connections reads into the other until each ends, ending the other's
 /// writing then, with no time limit on a write: git on either side may take its time.
-fn splice(one: BufReader<UnixStream>, other: BufReader<UnixStream>) -> io::Result<()> {
+fn pour_both(one: BufReader<UnixStream>, other: BufReader<UnixStream>) -> io::Result<()> {
     let into_one = one.get_ref().try_clone()?;
     let into_other = other.get_ref().try_clone()?;
     into_one.set_write_timeout(None)?;
@@ -138,9 +136,9 @@ fn splice(one: BufReader<UnixStream>, other: BufReader<UnixStream>) -> io::Resul
     Ok(())
 }
 
-/// Copies `from` into `to` until `from` ends, then ends `to`'s writing.
-fn pour(mut from: impl Read, mut to: &UnixStream) {
-    if let Err(error) = io::copy(&mut from, &mut to) {
+/// Relays `from` into `to` ([`relay`]) until `from` ends, then ends `to`'s writing.
+fn pour(from: impl Read, to: &UnixStream) {
+    if let Err(error) = relay(from, to) {
         log::debug!("a move's connection ended: {error}");
     }
     let _ = to.shutdown(Shutdown::Write);
@@ -194,9 +192,9 @@ fn serve(mut stream: UnixStream, hello: &Hello, repo: &Repo, id: &FetchId) -> Re
 
 /// Runs this program as the pipe a fetch from another host goes through, with `args` naming the
 /// fetching host's service's socket and the fetch: joins the serving host's connection there,
-/// then carries what git writes to it and what comes back, each piece as it comes, past the line
-/// buffer of standard output: git waits on packets that end in no newline. It ends when the
-/// serving host's side does, which is after git's side ended, or when the connection is lost.
+/// then relays what git writes to it and what comes back ([`relay`]): git waits on packets that end
+/// in no newline. It ends when the serving host's side does, which is after git's side ended, or
+/// when the connection is lost.
 pub fn helper(release: &str, mut args: impl Iterator<Item = String>) -> Result<(), String> {
     let (Some(socket), Some(id), None) = (args.next(), args.next(), args.next()) else {
         return Err("usage: pipe <socket> <fetch>".to_owned());
@@ -220,10 +218,7 @@ pub fn helper(release: &str, mut args: impl Iterator<Item = String>) -> Result<(
         .name("pipe-in".to_owned())
         .spawn(move || pour(io::stdin().lock(), &into))
         .map_err(|error| error.to_string())?;
-    let out = io::stdout().as_fd().try_clone_to_owned();
-    let mut out = File::from(out.map_err(|error| error.to_string())?);
-    let copied = io::copy(&mut reader, &mut out);
-    copied.map(drop).map_err(|error| error.to_string())
+    relay(reader, io::stdout().lock()).map_err(|error| error.to_string())
 }
 
 /// What the service said in place of the answer expected.

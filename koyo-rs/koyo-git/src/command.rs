@@ -9,6 +9,8 @@ use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime};
 
+use crate::relay::relay;
+
 pub type Result<T> = std::result::Result<T, GitError>;
 
 /// A git command that could not run or exited unsuccessfully.
@@ -164,12 +166,12 @@ impl Git {
         self.answer(&output).map(Some)
     }
 
-    /// Runs the command as one end of a connection: it reads what comes from `input` and what it
-    /// prints goes to `output` as it comes, until it has ended and `input` has too.
+    /// Runs the command as one end of a connection ([`relay`]): it reads what comes from `input`
+    /// and what it prints goes to `output` as it comes, until it has ended and `input` has too.
     pub(crate) fn serve(
         mut self,
-        mut input: impl Read + Send,
-        mut output: impl Write + Send,
+        input: impl Read + Send,
+        output: impl Write + Send,
     ) -> Result<()> {
         self.command
             .stdin(Stdio::piped())
@@ -181,11 +183,9 @@ impl Git {
             could_not_run(&error)
         })?;
         let forwarded = match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
-            (Some(mut feed), Some(mut heard), Some(mut said)) => Ok(std::thread::scope(|scope| {
-                scope.spawn(move || std::io::copy(&mut input, &mut feed));
-                let sending = scope.spawn(move || {
-                    std::io::copy(&mut heard, &mut output).and_then(|_| output.flush())
-                });
+            (Some(feed), Some(heard), Some(mut said)) => Ok(std::thread::scope(|scope| {
+                scope.spawn(move || relay(input, feed));
+                let sending = scope.spawn(move || relay(heard, output));
                 let mut told = String::new();
                 said.read_to_string(&mut told).ok();
                 let sent = sending
