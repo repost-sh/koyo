@@ -32,18 +32,17 @@ see. The first scope is a remote host's chats and terminals, shown in the local 
 ### 1.1 Koyo today (facts, 2026-12-06)
 
 - Three local protocols, none on the network. App control: JSON lines over a Unix socket,
-  typed operations, scopes, receipts (`docs/app-control.md`). The terminal daemon
-  `koyo-termd`: binary frames and CBOR, snapshots and catch-up (`docs/terminals.md` 5). The
-  agent host `koyo-agent-host` (Bun): JSON lines, resync by `sinceSeq` (`docs/chat.md` 4).
-- Trust is the Unix user everywhere, and callers describe themselves
-  (`docs/app-control.md` 4, Known limitation).
+  typed operations, scopes, receipts (`koyo-app-control`). The terminal daemon `koyo-termd`:
+  binary frames and CBOR, snapshots and catch-up. The agent host `koyo-agent-host` (Bun): JSON
+  lines, resync by `sinceSeq`.
+- Trust is the Unix user everywhere, and callers describe themselves.
 - Terminals and chats outlive the window in their daemons. Projects, worktrees, files, git
   and language servers run inside the app process; control calls fail while the window is
   closed (`koyo-rs/koyo/src/control/exec/mod.rs:195`).
 - Clients and daemons must be the same build: `koyo-rs/koyo-term/src/client.rs:434`
   (`this_build`), `koyo-rs/koyo-agent/src/agent_client.rs:181`.
 - Nothing starts at login, and nothing holds off sleep. Daemons start when the app first
-  needs them (`docs/terminals.md` 5.1); the agent host exits after 10 idle minutes.
+  needs them; the agent host exits after 10 idle minutes.
 - The app is macOS only. CI builds on one self-hosted Mac.
 
 ### 1.2 T3 Code and Orca (facts, read at source 2026-12-06)
@@ -153,7 +152,7 @@ whose they are, D2); approval by a tailnet rule.
 Agents included: an agent on a Mac in the pool can reach every host in it. The screen that
 shows a code says so. Why: the gateway acts for the window, and anything running as the
 same user can ask the gateway; a secret per window wouldn't change that while Koyo's tools
-run commands (`docs/app-control.md` 4).
+run commands.
 
 **D7 [decided] The daemons keep their own protocols, changed for several devices.** The
 gateway authenticates a connection and forwards it to one daemon's socket. The daemons
@@ -192,7 +191,7 @@ person (T3 Code locked an account by replaying a one-time code, #48347).
 
 **D15 [decided] No QUIC and no TLS of Koyo's own.** It follows from D2 and D4: WireGuard
 already encrypts between devices and keeps a connection across a change of network, and the
-keys say who is on it. This replaces steps 1 and 2 of `docs/terminals.md` 10.
+keys say who is on it.
 
 ---
 
@@ -676,7 +675,7 @@ Beyond compiling:
   update runs the app's updater.
 - An update restarts the services whose program it replaced.
 - **An update that changes the terminal daemon ends every terminal on the host.** Nothing
-  hands them over (`docs/terminals.md` 5.9). So: it waits while terminals run, unless the
+  hands them over. So: it waits while terminals run, unless the
   person says to go ahead. A Mac app update today never touches a running daemon.
 - A client connected while its host updates sees the host go and come back, and reattaches.
 
@@ -708,8 +707,8 @@ Beyond compiling:
   enables before its first turn: started headless, it otherwise skips one not installed yet.
   A chat's start waits for that only while an enabled plugin isn't installed on that device,
   for as long as adding its marketplace and installing it take, with no limit of Koyo's.
-- **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2,
-  `docs/claude-accounts.md` 9): the host's terminal daemon and agent host give it that
+- **Signing in.** Claude Code runs as the pool's account in use (`docs/hosts.md` 5.2): the
+  host's terminal daemon and agent host give it that
   account's token for hosts, read from the gateway's `claude-environment.json` at each start,
   unless the host is signed in to that account itself.
   Every other agent, and Claude Code where the account in use has no token, is signed in on
@@ -928,7 +927,7 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 
 One list of projects, whatever hosts hold them, with no section for a host: a worktree on
 another host has the host's name on its row, and "Offline" or "Reconnecting…" while it can't
-be reached (`docs/hosts.md` 6.1, `docs/sidebar.md` 3 and 5).
+be reached (`docs/hosts.md` 6.1).
 
 While a host can't be reached, its terminals, chats and projects are each tried again after a
 wait that grows from a second to half a minute. Once the gateway says the host connected
@@ -941,8 +940,8 @@ it.
 ## 11. The phone [proposed]
 
 - It uses the Tailscale app on the phone, as every device uses its own Tailscale (D2).
-- Native, speaking the same protocols through the same gateway. Terminals as
-  `docs/terminals.md` 10 says, with the same engine. Its numbers must match the host's, as
+- Native, speaking the same protocols through the same gateway. Terminals with
+  the same engine. Its numbers must match the host's, as
   any client's (5.5).
 - Its core, `koyo-phone`, follows each connected host's projects and the worktrees of every
   one, and hands the app the pool's projects as one list (`koyo-phone/src/projects.rs`): each

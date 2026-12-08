@@ -182,7 +182,7 @@ learning that neither test machine had Claude Code: "harnesses must be kept up t
 skills, config, user tokens, all that must be synced". Its design is 5.2.
 
 **H15 [decided] The Claude account in use is one choice for all the person's devices.**
-Switching it in Koyo (`docs/claude-accounts.md`: the panel at the sidebar's foot, and
+Switching it in Koyo (the accounts panel at the sidebar's foot, and
 auto-switch) switches it on every host of the pool. The owner: "i want to be able to change
 the account on the hosts when i change it here on Koyo". Its design is 5.2.
 
@@ -439,7 +439,7 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   says to the CLI, chats and terminals alike. Minting it is the person's act, once a year per account, on a device with
   a browser. It doesn't need the
   Keychain, which answers `docs/remote.md` 7.7's open point for a Mac host reached over SSH. A
-  Mac's own rotating login (`koyo-accounts`, `docs/claude-accounts.md`) is never copied: two
+  Mac's own rotating login (`koyo-accounts`) is never copied: two
   holders of one refresh token fight over it. OpenCode keeps its sign-ins in its SQLite
   database among its other data, and Antigravity in the system's keyring; whether and how they
   carry is `[unverified]` (12).
@@ -546,8 +546,6 @@ In the voice of the existing sidebar and sheets. Draft wording.
 | `koyo-js/koyo-agent-host`, the terminal daemon | The account in use's token in the environment of every agent and terminal they start on a host, read at each start; a chat's CLI started again at its next turn after a switch. |
 | The phone | 6.6 |
 | `docs/remote.md` | 6.1, 7.2, 7.7 and 10.5 rewritten to point here, with the Agents step of 10.2; 6.9's line on a host's limits goes; 12's limits brought up to date. |
-| `docs/claude-accounts.md` | The accounts are the pool's, and switching one switches every host. |
-| `docs/sidebar.md`, `docs/chat.md` | The sections this changes. |
 
 Each daemon whose sources change has its version settled (`script/daemon-version`).
 
