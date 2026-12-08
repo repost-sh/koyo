@@ -75,10 +75,12 @@ cmd_help() {
   cat <<EOF
 koyo-verify paths                  the folders, the bundle and the desktop_open input
 koyo-verify prepare [--pin URL]... [--tabs TopRail|Sidebar] [--address-bar Sidebar|Page]
-                    [--native-switches "a b=c"] [--log LEVEL]
-                                   KoyoVerify.app from the dev bundle, and a fresh instance:
-                                   settings, a fixture repo and page, pinned pages; the two
-                                   layout options left out keep Koyo's defaults
+                    [--native-switches "a b=c"] [--log LEVEL] [--bundle PATH] [--real-agents]
+                                   KoyoVerify.app from the dev bundle (or PATH, a bundle
+                                   script/bundle --dev made), and a fresh instance: settings, a
+                                   fixture repo and page, pinned pages; the two layout options
+                                   left out keep Koyo's defaults; chats run on the fake agent
+                                   unless --real-agents
 koyo-verify confirm <pid>          after desktop_open: ours and isolated, else killed; waits ready
 koyo-verify doctor                 read-only: is this instance worth driving?
 koyo-verify run <label>            a new evidence folder; later commands log into it
@@ -111,10 +113,12 @@ EOF
 }
 
 cmd_prepare() {
-  local pins=() tabs="" address_bar="" switches="" level=""
+  local pins=() tabs="" address_bar="" switches="" level="" source="$DEV" agents=fake
   while [ $# -gt 0 ]; do
     case "$1" in
       --pin) pins+=("$2"); shift ;;
+      --bundle) source="$2"; shift ;;
+      --real-agents) agents=real ;;
       --tabs) tabs="$2"; shift ;;
       --address-bar) address_bar="$2"; shift ;;
       --native-switches) switches="$2"; shift ;;
@@ -127,32 +131,41 @@ cmd_prepare() {
   case "$address_bar" in ""|Sidebar|Page) ;; *) die "prepare: --address-bar is Sidebar or Page" ;; esac
   [ ${#SOCK} -le 100 ] || die "the socket path would be ${#SOCK} bytes, over 100: this checkout's path ($R) is too long for an instance here; ask the owner where to put it"
   if pid_of >/dev/null; then die "a test Koyo of this checkout runs (pid $(pid_of)): koyo-verify stop first"; fi
-  [ -x "$DEV/Contents/MacOS/koyo" ] || die "no dev bundle: run  nice -n 10 script/dev-bundle --no-run  first"
-  if [ -x "$BUILT" ] && ! cmp -s "$BUILT" "$DEV/Contents/MacOS/koyo"; then
-    die "the dev bundle is older than koyo-rs/target/debug/koyo: run  nice -n 10 script/dev-bundle --no-run  again"
+  [ -x "$source/Contents/MacOS/koyo" ] || die "no bundle at $source: run  nice -n 10 script/dev-bundle --no-run  first"
+  if [ "$BUILT" -nt "$source/Contents/MacOS/koyo" ]; then
+    die "$source is older than koyo-rs/target/debug/koyo: build it again"
   fi
 
-  # The bundle: clones of the dev bundle's files, its own id and environment.
+  # The bundle: clones of the source bundle's files, its own id and environment. A bundle
+  # script/bundle --dev made names Koyo Dev's folders in its environment: this instance's replace
+  # them.
   rm -rf "$APP"
   mkdir -p "$V"
-  cp -cR "$DEV" "$APP"
+  cp -cR "$source" "$APP"
   local plist="$APP/Contents/Info.plist" pb=/usr/libexec/PlistBuddy
   $pb -c "Set :CFBundleIdentifier $ID" "$plist"
   $pb -c "Set :CFBundleName KoyoVerify" "$plist"
+  if plutil -extract LSEnvironment xml1 -o /dev/null "$plist" 2>/dev/null; then
+    plutil -remove LSEnvironment "$plist"
+  fi
   $pb -c "Add :LSEnvironment dict" "$plist"
   # No TMPDIR: macOS gives a launched app the per-user temporary folder whatever the bundle
   # says, and one in the checkout would be too deep for Chromium's singleton socket (104 bytes).
-  # The owner allowed the per-user folder; `stop` removes what the engine leaves there.
-  local kv
+  # The owner allowed the per-user folder; `stop` removes what the engine leaves there. Chats
+  # run on the fake agent unless --real-agents, which leaves the providers Koyo has.
+  local kv fake=""
+  [ "$agents" = fake ] && fake="KOYO_AGENT_PROVIDER=fake"
   for kv in "KOYO_DATA_DIR=$D" "KOYO_CONFIG_DIR=$C" "KOYO_LOG_DIR=$L" \
-    "KOYO_NATIVE_PROBE=$P" "KOYO_AGENT_PROVIDER=fake" "KOYO_VERIFY=$R" \
+    "KOYO_NATIVE_PROBE=$P" ${fake:+"$fake"} "KOYO_VERIFY=$R" \
     ${level:+"KOYO_LOG=$level"} ${switches:+"KOYO_NATIVE_SWITCHES=$switches"}; do
     $pb -c "Add :LSEnvironment:${kv%%=*} string ${kv#*=}" "$plist"
   done
   {
     echo "head $(git -C "$R" rev-parse --short HEAD)"
     echo "dirty $(git -C "$R" status --porcelain --untracked-files=no | wc -l | tr -d ' ') tracked files"
-    echo "binary $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$DEV/Contents/MacOS/koyo")"
+    echo "source $source"
+    echo "agents $agents"
+    echo "binary $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$source/Contents/MacOS/koyo")"
     echo "assembled $(date '+%Y-%m-%d %H:%M:%S')"
   } > "$APP/Contents/Resources/verify-stamp"
 
@@ -255,6 +268,10 @@ HTML
         scopes: ["read", "navigate", "manage", "browser", "settings", "destructive"] }] } }
     + ({ tabs: $tabs, address_bar: $address_bar } | with_entries(select(.value != "")))' \
     > "$C/settings.json"
+  # Remote access on a port of its own, apart from Koyo's 6278 and Koyo Dev's 6279
+  # (script/install-dev), so the instance's gateway never meets theirs.
+  mkdir -p "$D/gateway"
+  jq -n '{ port: 6280 }' > "$D/gateway/settings.json"
   if [ ${#pins[@]} -gt 0 ]; then
     printf '%s\n' "${pins[@]}" | jq -R . | jq -s --arg repo "$FIX/repo" '{ version: 1, shown: 0,
       tabs: map({ url: ., title: "Pinned", pinnedUrl: ., project: $repo }) }' > "$D/pinned-tabs.json"
@@ -432,7 +449,7 @@ cmd_doctor() {
     sed 's/^/      /' "$APP/Contents/Resources/verify-stamp"
     local head; head=$(git -C "$R" rev-parse --short HEAD)
     grep -q "^head $head$" "$APP/Contents/Resources/verify-stamp" || warn "bundle assembled at another commit than HEAD $head"
-    if [ -x "$BUILT" ] && ! cmp -s "$BUILT" "$BIN"; then warn "koyo-rs/target/debug/koyo differs from the bundle's: script/dev-bundle --no-run, then prepare"; fi
+    if [ "$BUILT" -nt "$BIN" ]; then warn "koyo-rs/target/debug/koyo is newer than the bundle's: build the bundle again, then prepare"; fi
     local newer; newer=$(find "$R/koyo-rs" -path "$R/koyo-rs/target" -prune -o -path "$R/koyo-rs/vendor" -prune -o -name '*.rs' -newer "$BIN" -print 2>/dev/null | head -1)
     [ -z "$newer" ] || warn "sources newer than the bundle's binary, e.g. ${newer#$R/}: rebuild before proving a change"
   else

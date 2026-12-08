@@ -69,11 +69,16 @@ Read these before every run. Each one protects the owner's machine.
    ```sh
    $B prepare                                   # Koyo's default layout, no pins
    $B prepare --tabs Sidebar --pin "file://$PWD/.superpowers/v/fixture/focus.html"   # tabs in the sidebar, a pinned page
+   $B prepare --bundle "$PWD/koyo-rs/target/bundle-dev/Koyo Dev.app" --real-agents   # real chats, Linux hosts
    ```
 
    This clones the dev bundle to `.superpowers/v/KoyoVerify.app`. The clone gets its own id and
    an `LSEnvironment` that sets `KOYO_DATA_DIR`, `KOYO_CONFIG_DIR`, `KOYO_LOG_DIR`,
-   `KOYO_NATIVE_PROBE` and `KOYO_AGENT_PROVIDER=fake`. `TMPDIR` isn't set, because macOS
+   `KOYO_NATIVE_PROBE` and `KOYO_AGENT_PROVIDER=fake`, which runs every chat on the fake agent.
+   `--real-agents` leaves that out, so chats run on the harnesses this Mac has. `--bundle` clones
+   a bundle `script/bundle --dev` made in place of the dev bundle: the one that carries Linux
+   artifacts (`--host-artifacts`) and Koyo's version, which adding hosts over SSH needs; its
+   own `LSEnvironment` is replaced. `TMPDIR` isn't set, because macOS
    replaces it (rule 7). The agent desktop starts apps with no
    environment of yours, so the bundle carries its own. The command then empties
    `d c l p t s fixture downloads` and seeds `c/settings.json`:
@@ -87,7 +92,10 @@ Read these before every run. Each one protects the owner's machine.
    - `tabs` (`--tabs TopRail|Sidebar`) and `address_bar` (`--address-bar Sidebar|Page`), only when
      given: left out, Koyo's defaults apply (docs/layout.md).
 
-   It refuses while an instance runs, and when the dev bundle is older than
+   It seeds `d/gateway/settings.json` too, with remote access on port 6280, apart from Koyo's 6278
+   and Koyo Dev's 6279.
+
+   It refuses while an instance runs, and when the bundle it clones is older than
    `koyo-rs/target/debug/koyo`. Its last line is the `desktop_open` input.
 
 3. **Open it on the agent desktop** with the Koyo MCP tool. Use an absolute path. The `args`
