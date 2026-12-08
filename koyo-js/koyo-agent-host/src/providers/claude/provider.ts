@@ -110,11 +110,7 @@ const DEFAULTS: Omit<ClaudeDeps, "given" | "harness"> = {
   stopMs: 10_000,
 };
 
-interface Found {
-  readonly executable: string;
-  readonly version: string | null;
-  /** The login environment, with what the gateway gives over it. */
-  readonly env: Env;
+interface Found extends Harness {
   /**
    * What the gateway gives, which the CLI's answers about its account follow, read before the
    * environment: a switch between the two reads is told at the next turn, never missed.

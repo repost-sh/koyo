@@ -110,15 +110,7 @@ describe("Claude's status", () => {
   });
 
   test("is signed out when the CLI has no account, key or gateway", async () => {
-    const { claude, queries } = provider({
-      start: (params) => {
-        const query = new FakeQuery(params);
-        const account = { tokenSource: "none", apiKeySource: "none" };
-        query.initialized = { ...INITIALIZED, account };
-        queries.push(query);
-        return query;
-      },
-    });
+    const { claude } = provider({ start: signedOut });
     expect(await claude.status(false)).toMatchObject({
       state: "signed_out",
       account: null,
@@ -126,7 +118,30 @@ describe("Claude's status", () => {
       signInCommand: CLAUDE_SIGN_IN,
     });
   });
+
+  test("on a host is signed out with no command to run there, and says where its account "
+    + "is given a token for hosts", async () => {
+    const host = { main: "a".repeat(64), given: { path: [], vars: {} } };
+    const { claude } = provider({
+      harness: harnessGiven("/data/harnesses/.local/bin/claude", "2.1.317", () => NOTHING, host),
+      start: signedOut,
+    });
+    expect(await claude.status(false)).toMatchObject({
+      state: "signed_out",
+      account: null,
+      message: "Claude Code here runs on your Claude account's token for hosts. Give the account "
+        + "one in Settings → Accounts on a computer with Koyo's window.",
+      signInCommand: null,
+    });
+  });
 });
+
+/** Starts a CLI that answers its probe with no account, key or gateway. */
+const signedOut: ClaudeDeps["start"] = (params) => {
+  const query = new FakeQuery(params);
+  query.initialized = { ...INITIALIZED, account: { tokenSource: "none", apiKeySource: "none" } };
+  return query;
+};
 
 describe("the catalog", () => {
   test("has the CLI's models, the folder's commands, and its settings' default mode", async () => {

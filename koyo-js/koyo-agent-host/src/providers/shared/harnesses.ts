@@ -14,13 +14,19 @@ interface Found {
   readonly version: string | null;
 }
 
-/** A harness found, and the environment a process of it started now runs in. */
+/** A harness found, whose copy it is, and the environment a process of it started now runs in. */
 export interface Harness extends Found {
   /**
    * The login environment, with what a process started now is given over it: of Koyo's copies on
    * a host, and of the account in use.
    */
   readonly env: Env;
+  /**
+   * Whether it's Koyo's own copy, as on a host it always is and on no other device it is: none
+   * the person signed in, as Claude Code's runs on the account's token for hosts alone
+   * (docs/hosts.md 5.2). Else it's the person's own.
+   */
+  readonly copy: boolean;
 }
 
 /** What `koyo harnesses` prints: the harness, `null` where it's nowhere, and where it looked. */
@@ -97,7 +103,11 @@ export class Harnesses {
     const found = await this.#found(id, login);
     return found === undefined
       ? undefined
-      : { ...found, env: givenOver(login, this.#host, this.#given()) };
+      : {
+          ...found,
+          env: givenOver(login, this.#host, this.#given()),
+          copy: this.#host !== undefined,
+        };
   }
 
   async #found(id: HarnessId, login: Env): Promise<Found | undefined> {

@@ -464,8 +464,11 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   good for a year, minted through the same browser sign-in as `/login`, printed and not kept,
   and read from `CLAUDE_CODE_OAUTH_TOKEN`. Koyo keeps one per account in the pool's records:
   Settings → Accounts of a device with a window asks for it, with the command to run, and the
-  accounts panel shows whether each account has one and until when. Koyo can't check which
-  account a token is: it can read inference only, and Claude Code doesn't say. Each device's
+  accounts panel shows whether each account has one and until when. A chat on a host whose
+  Claude Code has no token says so under "Sign in to Claude Code", with no command to run on
+  the host: "Claude Code here runs on your Claude account's token for hosts. Give the account
+  one in Settings → Accounts on a computer with Koyo's window." `[proposed]` Koyo can't check
+  which account a token is: it can read inference only, and Claude Code doesn't say. Each device's
   gateway decides what a process started on its machine is given, and keeps it in a file in
   its data folder (0600): on a main machine whose own Claude login is the account in use (this
   Mac, once it has switched), nothing, leaving the login to serve, as a token would take its

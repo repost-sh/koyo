@@ -8,6 +8,7 @@ import type {
 import type { Command, Model } from "../../protocol/methods";
 import { type ProviderReport, providerReport } from "../provider";
 import type { Env } from "../shared/environment";
+import type { Harness } from "../shared/harnesses";
 import { once } from "./once";
 import { type Place, probeOptions } from "./options";
 import type { Start } from "./session";
@@ -20,8 +21,27 @@ const CLAUDE_STATUS = {
   provider: "claude",
   name: CLAUDE_NAME,
   installCommand: CLAUDE_INSTALL,
-  signInCommand: CLAUDE_SIGN_IN,
 } as const;
+
+/** How Claude Code is signed in, by whose copy runs (docs/hosts.md 5.2). */
+const SIGN_IN = {
+  /** The person's own: with Claude's command, in a terminal where it runs. */
+  person: { signInCommand: CLAUDE_SIGN_IN, signedOut: "Sign in to Claude." },
+  /**
+   * Koyo's copy, on a host: by the account's token for hosts alone, which Settings → Accounts on
+   * a device with Koyo's window takes, so with nothing to run where it runs.
+   */
+  copy: {
+    signInCommand: null,
+    signedOut: "Claude Code here runs on your Claude account's token for hosts. Give the account "
+      + "one in Settings → Accounts on a computer with Koyo's window.",
+  },
+} as const;
+
+/** How the Claude Code found is signed in: Koyo's copy's way, or the person's own. */
+function signIn(found: Harness): (typeof SIGN_IN)[keyof typeof SIGN_IN] {
+  return found.copy ? SIGN_IN.copy : SIGN_IN.person;
+}
 
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
@@ -102,33 +122,30 @@ function authMethod(account: AccountInfo, env: Env): string | null {
 }
 
 /** The status of a CLI that answered its probe. */
-export function readyStatus(
-  found: { readonly executable: string; readonly version: string | null; readonly env: Env },
-  init: SDKControlInitializeResponse,
-): ProviderReport {
+export function readyStatus(found: Harness, init: SDKControlInitializeResponse): ProviderReport {
   const { account } = init;
   const method = authMethod(account, found.env);
   const signed = method !== null || account.tokenSource !== "none" || account.email !== undefined;
+  const { signInCommand, signedOut } = signIn(found);
   return providerReport({
     ...CLAUDE_STATUS,
+    signInCommand,
     state: signed ? "ready" : "signed_out",
     executable: found.executable,
     version: found.version ?? init.claude_code_version ?? null,
     account: signed
       ? { email: account.email ?? null, plan: account.subscriptionType ?? null }
       : null,
-    message: signed ? null : "Sign in to Claude.",
+    message: signed ? null : signedOut,
     authMethod: method,
   });
 }
 
 /** The status when the CLI was found but probing it failed. */
-export function errorStatus(
-  found: { readonly executable: string; readonly version: string | null },
-  message: string,
-): ProviderReport {
+export function errorStatus(found: Harness, message: string): ProviderReport {
   return providerReport({
     ...CLAUDE_STATUS,
+    signInCommand: signIn(found).signInCommand,
     state: "error",
     executable: found.executable,
     version: found.version,
@@ -139,6 +156,7 @@ export function errorStatus(
 /** The status when no CLI was found. */
 export const MISSING: ProviderReport = providerReport({
   ...CLAUDE_STATUS,
+  signInCommand: CLAUDE_SIGN_IN,
   state: "missing",
   message: "Install Claude Code.",
 });

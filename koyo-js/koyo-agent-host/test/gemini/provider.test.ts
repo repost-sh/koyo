@@ -122,7 +122,12 @@ describe("GeminiCliProvider", () => {
           packets.push(packet);
         },
       });
-    }, { harness: async (env) => await Promise.resolve({ executable, version: "0.9.1", env }) });
+    }, {
+      harness: async (env) => {
+        const found = { executable, version: "0.9.1", env, copy: false };
+        return await Promise.resolve(found);
+      },
+    });
 
     await provider.status(false);
     await provider.status(false);
