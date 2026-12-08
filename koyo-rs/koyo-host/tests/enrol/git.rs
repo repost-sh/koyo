@@ -1,29 +1,25 @@
-//! git on the host (`docs/hosts.md` H13): the script installs it where a Linux host has none,
-//! with the package manager the system has, as root or through `sudo`, before anything of
-//! Koyo's is fetched, and stops where it can't, saying why: a Mac's comes only from a window at
-//! its screen.
+//! git on the server (`docs/hosts.md` H13): the script installs it where a Linux server has
+//! none, with the package manager the system has, as root or through `sudo`, before anything of
+//! Koyo's is fetched, and stops where it can't, saying why.
 
 use super::host::Host;
-use super::stand_ins::{Git, Linger, State, User};
-use super::{SHELLS, linux_said};
+use super::stand_ins::{Koyo, State, User};
+use super::{MAKING, SHELLS, linux_said};
 
 const NO_GIT: State = State {
-    git: Git::Missing {
-        manager: Some("apt-get"),
-    },
+    git: false,
     ..State::LINUX
 };
 
-/// What a Linux host's run says when `manager` installs git: after the probe, then the rest as
-/// a clean host's run says it.
+/// What a Linux server's run says when `manager` installs git: the user `koyo` made, git
+/// installed, then the rest as a clean server's run says it.
 fn installing(manager: &str) -> String {
-    let said = linux_said(true, false);
-    let (probe, rest) = said.split_at(said.find('\n').unwrap() + 1);
-    format!("{probe}Installing git with {manager}…\n{rest}")
+    linux_said(&format!("{MAKING}Installing git with {manager}…\n"), true)
 }
 
 #[test]
-fn a_linux_host_without_git_has_apt_get_install_it_through_sudo_and_a_rerun_installs_nothing() {
+fn a_linux_server_without_git_has_apt_get_install_it_through_sudo_and_a_rerun_installs_nothing()
+{
     for shell in SHELLS {
         let host = Host::new("git-apt", shell, NO_GIT);
         let ran = host.run(&host.facts());
@@ -34,7 +30,7 @@ fn a_linux_host_without_git_has_apt_get_install_it_through_sudo_and_a_rerun_inst
         );
         assert_eq!(ran.out, installing("apt-get"), "{shell}");
         assert_eq!(
-            ran.of(&["sudo", "apt-get"]),
+            ran.as_root("apt-get"),
             [
                 "sudo apt-get update",
                 "apt-get update",
@@ -50,11 +46,8 @@ fn a_linux_host_without_git_has_apt_get_install_it_through_sudo_and_a_rerun_inst
             (Some(0), ""),
             "{shell}: {again:?}"
         );
-        assert_eq!(again.out, linux_said(false, false), "{shell}");
-        assert!(
-            again.of(&["sudo", "apt-get"]).is_empty(),
-            "{shell}: {again:?}"
-        );
+        assert_eq!(again.out, linux_said("", false), "{shell}");
+        assert!(again.as_root("apt-get").is_empty(), "{shell}: {again:?}");
     }
 }
 
@@ -68,11 +61,9 @@ fn as_root_each_package_manager_the_script_knows_installs_git_without_sudo() {
             ("pacman", &["pacman -S git"][..]),
         ] {
             let root = State {
-                git: Git::Missing {
-                    manager: Some(manager),
-                },
+                manager: Some(manager),
                 user: User::Root,
-                ..State::LINUX
+                ..NO_GIT
             };
             let host = Host::new("git-root", shell, root);
             let ran = host.run(&host.facts());
@@ -82,24 +73,22 @@ fn as_root_each_package_manager_the_script_knows_installs_git_without_sudo() {
                 "{shell}, {manager}: {ran:?}"
             );
             assert_eq!(ran.out, installing(manager), "{shell}");
-            assert_eq!(ran.of(&["sudo", manager]), calls, "{shell}");
+            assert_eq!(ran.as_root(manager), calls, "{shell}");
         }
     }
 }
 
 #[test]
-fn a_host_whose_git_the_script_cant_install_stops_with_its_sentence_before_fetching_koyo() {
+fn a_server_whose_git_the_script_cant_install_stops_with_its_sentence_before_fetching_koyo() {
     let no_manager = State {
-        git: Git::Missing { manager: None },
-        ..State::LINUX
-    };
-    let no_rights = State {
-        linger: Linger::Nobody,
+        manager: None,
+        koyo: Koyo::Made,
         ..NO_GIT
     };
-    let mac = State {
-        git: Git::Missing { manager: None },
-        ..State::MAC
+    let no_rights = State {
+        user: User::Unprivileged,
+        koyo: Koyo::Made,
+        ..NO_GIT
     };
     for shell in SHELLS {
         for (state, said, why) in [
@@ -114,12 +103,6 @@ fn a_host_whose_git_the_script_cant_install_stops_with_its_sentence_before_fetch
                 "Installing git with apt-get…\n",
                 "Koyo needs git on buildbox, and apt-get didn't install it.",
             ),
-            (
-                mac,
-                "",
-                "Koyo needs git on buildbox, and macOS installs it only at the Mac's screen: run \
-                 xcode-select --install there, then run this again.",
-            ),
         ] {
             let host = Host::new("git-cant", shell, state);
             let ran = host.run(&host.facts());
@@ -130,12 +113,9 @@ fn a_host_whose_git_the_script_cant_install_stops_with_its_sentence_before_fetch
                 format!("Setting up Koyo on buildbox.\n{said}"),
                 "{shell}"
             );
+            assert!(ran.of(&["curl", "koyo"]).is_empty(), "{shell}: {ran:?}");
             assert!(
-                ran.of(&["curl", "koyo", "hdiutil"]).is_empty(),
-                "{shell}: {ran:?}"
-            );
-            assert!(
-                !host.home().join(".local").exists() && host.names("Applications").is_empty(),
+                !host.koyo_home().join(".local").exists(),
                 "{shell}: nothing installed"
             );
         }

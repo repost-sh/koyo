@@ -1,19 +1,20 @@
-//! The programs a host's script calls, as the tests' host has them: each a `sh` script first on
-//! the `PATH`, writing its words to the host's log of calls and answering as the host's state
-//! says, and after them the system's own, less git and the package managers the script knows,
-//! which the host has only as its state says. The release's image, the app inside the image,
-//! and the programs a version of Koyo holds are made here too.
+//! The programs a server's script calls, as the tests' server has them: each a `sh` script first
+//! on the `PATH`, writing its words to the server's log of calls and answering as the server's
+//! state says, which they keep as files in the server's folder `kept`; and after them the
+//! system's own, less git, Incus, btrfs-progs and the package managers the script knows, which
+//! the server has only as its state says. The user `koyo`'s home is the server's folder `k`, wherever the script
+//! asks for it. The programs a version of Koyo holds are made here too.
 
 use std::path::Path;
 
-use koyo_host::remote::UNTIL_LOGOUT;
-
-/// The package managers the script installs git with.
+/// The package managers the script installs git, Incus and btrfs-progs with.
 const MANAGERS: [&str; 4] = ["apt-get", "dnf", "zypper", "pacman"];
 /// The folders the system's own programs are in, in the order a `PATH` has them.
 const SYSTEM: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+/// The user `koyo`'s uid, as the server's user database has it.
+pub const UID: u32 = 999;
 
-/// How the host is, as its stand-ins answer.
+/// How the server is, as its stand-ins answer.
 #[derive(Clone, Copy)]
 pub struct State {
     pub system: &'static str,
@@ -23,21 +24,25 @@ pub struct State {
     /// Whether this user's systemd manager answers.
     pub systemd: bool,
     pub tailscale: bool,
-    pub linger: Linger,
-    /// Whether someone is logged in at a Mac's screen.
-    pub screen: bool,
-    pub git: Git,
+    /// The package manager the server has, of [`MANAGERS`]; none for a server with none of them.
+    pub manager: Option<&'static str>,
+    pub git: bool,
+    pub incus: Incus,
     pub user: User,
+    pub koyo: Koyo,
 }
 
-/// git on the host.
+/// Incus on the server, and btrfs-progs, which Koyo's storage takes.
 #[derive(Clone, Copy)]
-pub enum Git {
-    Runs,
-    /// None runs: on a Mac, Apple's developer tools aren't installed, without which its
-    /// `/usr/bin/git` only asks for them. The package manager the host has, of [`MANAGERS`];
-    /// none for a host with none of them.
-    Missing { manager: Option<&'static str> },
+pub enum Incus {
+    /// Neither.
+    Missing,
+    /// Incus installed without btrfs-progs, lxcfs enabled but stopped.
+    Alone,
+    /// Both installed, lxcfs enabled but stopped, as installing Incus leaves it.
+    Installed,
+    /// Installed, and lxcfs runs.
+    Running,
 }
 
 /// Whom the script runs as.
@@ -46,19 +51,24 @@ pub enum User {
     Root,
     /// The person's own account, which takes `sudo` for what only root may do.
     Person,
+    /// The person's own account, which `sudo` refuses whatever it's asked.
+    Unprivileged,
+    /// The user `koyo` itself, which `sudo` refuses as it does [`User::Unprivileged`].
+    Koyo,
 }
 
-/// How this user's daemons may keep running once the user logs out.
+/// The user `koyo` before the script runs.
 #[derive(Clone, Copy)]
-pub enum Linger {
-    /// Lingering is on already.
-    On,
-    /// One may switch it on for oneself, as the policy service lets by default.
-    Oneself,
-    /// It takes `sudo`, which does what it's asked.
-    Sudo,
-    /// It takes `sudo`, which refuses whatever it's asked.
-    Nobody,
+pub enum Koyo {
+    Missing,
+    /// There, and nothing else of Koyo's: in no group but its own, no drop-in for its service
+    /// manager, not lingering, its manager not running.
+    Made,
+    /// As [`Koyo::Made`], but its service manager runs.
+    Running,
+    /// As an earlier run of the script left it: in `incus-admin`, its manager's drop-in loaded,
+    /// lingering, its manager running.
+    Ready,
 }
 
 impl State {
@@ -68,26 +78,16 @@ impl State {
         glibc: Some("2.36"),
         systemd: true,
         tailscale: true,
-        linger: Linger::Oneself,
-        screen: true,
-        git: Git::Runs,
+        manager: Some("apt-get"),
+        git: true,
+        incus: Incus::Installed,
         user: User::Person,
-    };
-
-    pub const MAC: State = State {
-        system: "Darwin",
-        machine: "arm64",
-        ..State::LINUX
+        koyo: Koyo::Missing,
     };
 }
 
 fn executable(path: &Path, text: &str) {
     super::program::write(path, text);
-}
-
-/// `0` or `1`, as `sh` reads a stand-in's answer.
-fn status(yes: bool) -> &'static str {
-    if yes { "0" } else { "1" }
 }
 
 /// A stand-in's program: it logs its call at `calls`, then runs `body`.
@@ -104,80 +104,115 @@ fn stand_in(bin: &Path, calls: &Path, name: &str, body: &str) {
     executable(&bin.join(name), &logging(calls, body));
 }
 
-/// Writes the stand-ins into `bin` for a host in `state`, the log of calls at `calls`, the
-/// release served from `release`, the image's app made from `app`, the shell under test run
-/// as `sh`.
-pub fn write(bin: &Path, state: State, calls: &Path, release: &Path, app: &Path, shell: &str) {
+/// `body` that puts the stand-in `name`, which logs its call at `calls` and then runs `program`,
+/// in `bin`, as a package manager puts a program it installs.
+fn installs(bin: &Path, calls: &Path, name: &str, program: &str) -> String {
+    format!(
+        "cat >'{installed}.'$$ <<'EOF'\n\
+         {text}EOF\n\
+         chmod 755 '{installed}.'$$ && mv '{installed}.'$$ '{installed}'\n",
+        installed = bin.join(name).display(),
+        text = logging(calls, program)
+    )
+}
+
+/// Writes the stand-ins into the server's folder `root` for a server in `state`, the shell
+/// under test run as `sh`, and the server's state as `state` has it before the script runs.
+pub fn write(root: &Path, state: State, shell: &str) {
+    let bin = root.join("bin");
+    let kept = root.join("kept");
+    std::fs::create_dir_all(&kept).unwrap();
+    if !matches!(state.koyo, Koyo::Missing) {
+        std::fs::create_dir_all(root.join("k")).unwrap();
+        std::fs::write(kept.join("koyo"), "").unwrap();
+        std::fs::write(kept.join("groups"), "koyo").unwrap();
+    }
+    if matches!(state.koyo, Koyo::Running | Koyo::Ready) {
+        std::fs::write(kept.join("manager"), "").unwrap();
+    }
+    if matches!(state.koyo, Koyo::Ready) {
+        std::fs::write(kept.join("groups"), "koyo incus-admin").unwrap();
+        std::fs::write(kept.join("drop-in"), "[Service]\nOOMScoreAdjust=-900\n").unwrap();
+        std::fs::write(kept.join("loaded"), "-900\n").unwrap();
+        std::fs::write(kept.join("linger"), "").unwrap();
+    }
+    if matches!(state.incus, Incus::Running) {
+        std::fs::write(kept.join("lxcfs"), "").unwrap();
+    }
     executable(
         &bin.join("sh"),
         &format!("#!/bin/sh\nexec {shell} \"$@\"\n"),
     );
-    probes(bin, state, calls);
-    git(bin, state, calls);
-    tools(bin, calls, release, app);
+    probes(&bin, state, &root.join("calls"));
+    packages(&bin, state, &root.join("calls"));
+    users(root, state);
+    services(root, state);
+    tools(&bin, &root.join("calls"), &root.join("release"));
 }
 
 /// Links in `folder` to the system's own programs, each the first of its name in [`SYSTEM`], as
-/// a `PATH` finds it, less git and the [`MANAGERS`], which the host has only as its state says.
+/// a `PATH` finds it, less git, Incus, btrfs-progs' `mkfs.btrfs` and the [`MANAGERS`], which the
+/// server has only as its state says.
 pub fn system(folder: &Path) {
     std::fs::create_dir_all(folder).unwrap();
     for place in SYSTEM {
         for entry in std::fs::read_dir(place).unwrap() {
             let name = entry.unwrap().file_name();
             let link = folder.join(&name);
-            let the_hosts = (name.to_str())
-                .is_some_and(|name| name == "git" || MANAGERS.contains(&name));
-            if !the_hosts && link.symlink_metadata().is_err() {
+            let the_servers = (name.to_str()).is_some_and(|name| {
+                ["git", "incus", "mkfs.btrfs"].contains(&name) || MANAGERS.contains(&name)
+            });
+            if !the_servers && link.symlink_metadata().is_err() {
                 std::os::unix::fs::symlink(Path::new(place).join(&name), link).unwrap();
             }
         }
     }
 }
 
-/// git as the host has it, and the package manager that installs it: git that runs, where the
-/// host has it; on a Mac without developer tools, the `/usr/bin/git` that only asks for them;
-/// and the manager, which on `install git` (`-S git` for pacman) puts the git that runs in
-/// `bin`. The script runs as root where the host's `id -u` says 0.
-fn git(bin: &Path, state: State, calls: &Path) {
-    let runs = logging(calls, "echo 'git version 2.47.3'\n");
-    match state.git {
-        Git::Runs => executable(&bin.join("git"), &runs),
-        Git::Missing { manager } => {
-            if state.system == "Darwin" {
-                stand_in(
-                    bin,
-                    calls,
-                    "git",
-                    "echo 'xcode-select: note: No developer tools were found, requesting \
-                     install.' >&2\nexit 1\n",
-                );
-            }
-            if let Some(manager) = manager {
-                let installed = bin.join("git");
-                let installs = format!(
-                    "case $* in\n\
-                     'install git' | '-S git')\n\
-                     cat >'{installed}.'$$ <<'EOF'\n\
-                     {runs}EOF\n\
-                     chmod 755 '{installed}.'$$ && mv '{installed}.'$$ '{installed}' ;;\n\
-                     esac\n",
-                    installed = installed.display()
-                );
-                stand_in(bin, calls, manager, &installs);
-            }
-        }
+/// git, Incus and btrfs-progs' `mkfs.btrfs` as the server has them, and the package manager
+/// that installs them: on `install git` (`-S git` for pacman) it puts git in `bin`, on
+/// `install` (`-S`) of Incus and btrfs-progs both, Incus's package being `incus-base` on Debian,
+/// and on `install btrfs-progs` (`-S btrfs-progs`), `mkfs.btrfs`.
+fn packages(bin: &Path, state: State, calls: &Path) {
+    let git = "echo 'git version 2.47.3'\n";
+    let incus = "echo '6.0.4'\n";
+    let mkfs = "echo 'mkfs.btrfs, part of btrfs-progs v6.14'\n";
+    if state.git {
+        stand_in(bin, calls, "git", git);
     }
-    if matches!(state.user, User::Root) {
-        stand_in(
-            bin,
-            calls,
-            "id",
-            "[ \"$*\" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id \"$@\"\n",
+    if !matches!(state.incus, Incus::Missing) {
+        stand_in(bin, calls, "incus", incus);
+    }
+    if matches!(state.incus, Incus::Installed | Incus::Running) {
+        stand_in(bin, calls, "mkfs.btrfs", mkfs);
+    }
+    if let Some(manager) = state.manager {
+        let install = if manager == "pacman" { "-S" } else { "install" };
+        let package = if manager == "apt-get" {
+            "incus-base"
+        } else {
+            "incus"
+        };
+        let body = format!(
+            "case $* in\n\
+             '{install} git')\n{git}\
+             ;;\n\
+             '{install} {package} btrfs-progs')\n{incus}{mkfs}\
+             ;;\n\
+             '{install} btrfs-progs')\n{mkfs}\
+             ;;\n\
+             update) [ \"$(basename \"$0\")\" = apt-get ] ;;\n\
+             *) exit 1 ;;\n\
+             esac\n",
+            git = installs(bin, calls, "git", git),
+            incus = installs(bin, calls, "incus", incus),
+            mkfs = installs(bin, calls, "mkfs.btrfs", mkfs)
         );
+        stand_in(bin, calls, manager, &body);
     }
 }
 
-/// The programs that say how the host is.
+/// The programs that say how the server is.
 fn probes(bin: &Path, state: State, calls: &Path) {
     let stand_in = |name: &str, body: &str| stand_in(bin, calls, name, body);
     stand_in(
@@ -193,71 +228,124 @@ fn probes(bin: &Path, state: State, calls: &Path) {
             format!("echo 'glibc {glibc}'\n")
         }),
     );
-    stand_in(
-        "systemctl",
-        if state.systemd {
-            "exit 0\n"
-        } else {
-            "echo 'Failed to connect to bus: No medium found' >&2\nexit 1\n"
-        },
-    );
-    let (linux, mac) = if state.tailscale {
-        (
-            "3: tailscale0    inet6 fd7a:115c:a1e0::7b01:6f2c/128 scope global",
-            "\tinet6 fd7a:115c:a1e0::7b01:6f2c prefixlen 48",
-        )
+    let linux = if state.tailscale {
+        "3: tailscale0    inet6 fd7a:115c:a1e0::7b01:6f2c/128 scope global"
     } else {
-        (
-            "2: eth0    inet6 fe80::1/64 scope link",
-            "\tinet6 fe80::1%en0 prefixlen 64",
-        )
+        "2: eth0    inet6 fe80::1/64 scope link"
     };
     stand_in(
         "ip",
         &format!("echo '1: lo    inet6 ::1/128 scope host'\necho '{linux}'\n"),
     );
+}
+
+/// Who the script runs as and may become, and the user database: `id`, `getent`, `useradd`,
+/// `usermod`, `sudo` and `runuser`.
+fn users(root: &Path, state: State) {
+    let (bin, calls, kept) = (root.join("bin"), root.join("calls"), root.join("kept"));
+    let stand_in = |name: &str, body: &str| stand_in(&bin, &calls, name, body);
+    let kept = kept.display();
+    let (uid, name) = match state.user {
+        User::Root => ("echo 0", "echo root"),
+        User::Person | User::Unprivileged => ("exec /usr/bin/id -u", "exec /usr/bin/id -un"),
+        User::Koyo => ("echo 999", "echo koyo"),
+    };
     stand_in(
-        "ifconfig",
-        &format!("echo 'lo0: flags=8049<UP,LOOPBACK>'\necho '{mac}'\n"),
+        "id",
+        &format!(
+            "case $* in\n\
+             -u) {uid} ;;\n\
+             -un) {name} ;;\n\
+             '-nG koyo') cat '{kept}/groups'; echo ;;\n\
+             *) exit 1 ;;\n\
+             esac\n"
+        ),
+    );
+    stand_in(
+        "getent",
+        &format!(
+            "[ \"$*\" = 'passwd koyo' ] && [ -e '{kept}/koyo' ] || exit 2\n\
+             echo 'koyo:x:{UID}:{UID}::{}:/bin/bash'\n",
+            root.join("k").display()
+        ),
+    );
+    stand_in(
+        "useradd",
+        &format!(
+            "mkdir '{}' && printf koyo >'{kept}/groups' && touch '{kept}/koyo'\n",
+            root.join("k").display()
+        ),
+    );
+    stand_in(
+        "usermod",
+        &format!(
+            "[ \"$*\" = '-aG incus-admin koyo' ] && printf ' incus-admin' >>'{kept}/groups'\n"
+        ),
+    );
+    stand_in(
+        "sudo",
+        if matches!(state.user, User::Root | User::Person) {
+            "[ \"$1\" != -u ] || shift 2\nexec \"$@\"\n"
+        } else {
+            "exit 1\n"
+        },
+    );
+    stand_in(
+        "runuser",
+        "[ \"$1 $2 $3\" = '-u koyo --' ] || exit 1\nshift 3\nexec \"$@\"\n",
+    );
+}
+
+/// systemd, logind and the one file the script writes as root, the drop-in `install` puts in
+/// place for the user `koyo`'s service manager, which `systemctl daemon-reload` loads.
+fn services(root: &Path, state: State) {
+    let (bin, calls, kept) = (root.join("bin"), root.join("calls"), root.join("kept"));
+    let stand_in = |name: &str, body: &str| stand_in(&bin, &calls, name, body);
+    let kept = kept.display();
+    let user_manager = if state.systemd {
+        "exit 0"
+    } else {
+        "echo 'Failed to connect to bus: No medium found' >&2; exit 1"
+    };
+    stand_in(
+        "systemctl",
+        &format!(
+            "case $* in\n\
+             '--user show-environment') {user_manager} ;;\n\
+             'is-active --quiet user@{UID}.service') [ -e '{kept}/manager' ] ;;\n\
+             'is-enabled --quiet lxcfs.service' | 'is-active --quiet lxcfs.service') [ -e '{kept}/lxcfs' ] ;;\n\
+             'enable --now lxcfs.service') touch '{kept}/lxcfs' ;;\n\
+             'show --property=OOMScoreAdjust --value user@{UID}.service') cat '{kept}/loaded' 2>/dev/null || echo 100 ;;\n\
+             daemon-reload) [ ! -e '{kept}/drop-in' ] || sed -n 's/^OOMScoreAdjust=//p' '{kept}/drop-in' >'{kept}/loaded' ;;\n\
+             'start user@{UID}.service' | 'restart user@{UID}.service') touch '{kept}/manager' ;;\n\
+             *) exit 1 ;;\n\
+             esac\n"
+        ),
     );
     stand_in(
         "loginctl",
         &format!(
             "case $* in\n\
-             'show-user '*) echo {} ;;\n\
-             '--no-ask-password enable-linger') exit {} ;;\n\
-             'enable-linger '*) exit 0 ;;\n\
+             'show-user koyo --property=Linger --value') [ -e '{kept}/linger' ] && echo yes ;;\n\
+             'enable-linger koyo') touch '{kept}/linger' ;;\n\
              *) exit 1 ;;\n\
-             esac\n",
-            if matches!(state.linger, Linger::On) {
-                "yes"
-            } else {
-                "no"
-            },
-            status(matches!(state.linger, Linger::On | Linger::Oneself))
+             esac\n"
         ),
     );
     stand_in(
-        "sudo",
-        if matches!(state.linger, Linger::Nobody) {
-            "exit 1\n"
-        } else {
-            "exec \"$@\"\n"
-        },
-    );
-    stand_in(
-        "launchctl",
+        "install",
         &format!(
-            "[ \"$1\" = print ] || exit 1\nexit {}\n",
-            if state.screen { 0 } else { 113 }
+            "[ \"$*\" = '-D -m 644 /dev/stdin /etc/systemd/system/user@{UID}.service.d/koyo.conf' ] || exit 1\n\
+             cat >'{kept}/drop-in'\n"
         ),
     );
 }
 
-/// The programs that fetch and check the release and open its image.
-fn tools(bin: &Path, calls: &Path, release: &Path, app: &Path) {
-    let stand_in = |name: &str, body: &str| stand_in(bin, calls, name, body);
+/// The program that fetches the release, from `release`.
+fn tools(bin: &Path, calls: &Path, release: &Path) {
     stand_in(
+        bin,
+        calls,
         "curl",
         &format!(
             "case \" $* \" in *' --proto =https '*) ;; *) exit 1 ;; esac\n\
@@ -272,47 +360,13 @@ fn tools(bin: &Path, calls: &Path, release: &Path, app: &Path) {
             release.display()
         ),
     );
-    stand_in(
-        "codesign",
-        "for last; do :; done\n\
-         if [ -d \"$last\" ]; then [ -f \"$last/Contents/_CodeSignature/CodeResources\" ] && exit 0\n\
-         elif [ \"$(cat \"$last\")\" = 'signed koyo image' ]; then exit 0\n\
-         fi\n\
-         echo \"$last: a sealed resource is missing or invalid\" >&2\n\
-         exit 1\n",
-    );
-    stand_in(
-        "plutil",
-        "sed -n \"s/^ *\\\"$2\\\": *\\\"\\{0,1\\}\\([0-9.]*\\).*/\\1/p\" \"$6\"\n",
-    );
-    stand_in(
-        "hdiutil",
-        &format!(
-            "case $1 in\n\
-             attach) while [ \"$1\" != -mountpoint ]; do shift; done\n\
-             cp -R '{}' \"$2/Koyo.app\" ;;\n\
-             detach) rm -rf \"$2\"/* ;;\n\
-             esac\n",
-            app.display()
-        ),
-    );
-    stand_in("ditto", "cp -R \"$1\" \"$2\"\n");
 }
 
 /// A version of Koyo's two programs in `folder`: Koyo's, whose `install` puts its version in
-/// place as the real one does, whose `remote on` says where it listens and, on a host where
-/// `linger` says only an administrator can let the user linger, says so and exits
-/// [`UNTIL_LOGOUT`], and whose `remote join` switches remote access on first when it's off and
-/// says it joined, each call logged at `calls`; and the agent host's.
-pub fn programs(folder: &Path, version: &str, calls: &Path, linger: Linger) {
-    let until_logout = if matches!(linger, Linger::Sudo | Linger::Nobody) {
-        format!(
-            "echo \"Koyo can't keep running on buildbox after you log out. An administrator can \
-             let it with: sudo loginctl enable-linger $(id -un)\" >&2; exit {UNTIL_LOGOUT}"
-        )
-    } else {
-        ":".to_owned()
-    };
+/// place as the real one does, whose `remote on` says where it listens, and whose `remote join`
+/// switches remote access on first when it's off and says it joined, each call logged at
+/// `calls`, remote access on kept in its user's home; and the agent host's.
+pub fn programs(folder: &Path, version: &str, calls: &Path) {
     let koyo = format!(
         "#!/bin/sh\n\
          printf '%s\\n' \"koyo $*\" >>'{calls}'\n\
@@ -329,10 +383,7 @@ pub fn programs(folder: &Path, version: &str, calls: &Path, linger: Linger) {
          touch \"$on\"\n\
          echo 'On at 100.101.102.103.'\n\
          fi\n\
-         case $2 in\n\
-         on) {until_logout} ;;\n\
-         *) echo 'Joined. 2 devices.' ;;\n\
-         esac ;;\n\
+         [ \"$2\" = on ] || echo 'Joined. 2 devices.' ;;\n\
          esac\n",
         calls = calls.display()
     );
@@ -341,13 +392,4 @@ pub fn programs(folder: &Path, version: &str, calls: &Path, linger: Linger) {
         &folder.join("koyo-agent-host"),
         "#!/bin/sh\necho 'usage: koyo-agent-host' >&2\nexit 2\n",
     );
-}
-
-/// The Mac app as Koyo's identity signs it, at `bundle`, its program logging at `calls`.
-pub fn app(bundle: &Path, calls: &Path) {
-    let program = bundle.join("Contents/MacOS");
-    programs(&program, "0.3.1", calls, Linger::On);
-    let seal = bundle.join("Contents/_CodeSignature/CodeResources");
-    std::fs::create_dir_all(seal.parent().unwrap()).unwrap();
-    std::fs::write(seal, "sealed").unwrap();
 }

@@ -121,7 +121,8 @@ impl<M: Manager> Remote<'_, M> {
 }
 
 /// What `on` says when only an administrator can let `user`, this user, linger on `host`: what
-/// follows, and the administrator's command, as the enrolment script said it.
+/// follows, and the administrator's command. The enrolment script never meets it: it lingers the
+/// user `koyo` as root before it runs `on` as `koyo`.
 fn until_logout(host: &str, user: &str) -> String {
     format!(
         "Koyo can't keep running on {host} after you log out. An administrator can let it with: \

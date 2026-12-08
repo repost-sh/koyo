@@ -1,15 +1,16 @@
 //! The script that enrols a host over SSH (`docs/remote.md` 8): one POSIX `sh` script, run on
 //! the host by `ssh -t <destination> <command>` in a Koyo terminal, or pasted into a shell
-//! there (Copy Command). It probes the host, installs git on a Linux host that has none
-//! (`docs/hosts.md` H13), fetches Koyo and checks it, installs it, keeps it running and joins
-//! this Mac's pool, saying in the terminal what it does and what went wrong;
-//! each step tests its result first, so running it again repairs. The script is a fixed
-//! template, `enrol.sh`, after the facts of this enrolment, each a `name='value'` line held to
-//! a closed alphabet, so no value can end its quotes ([`script`]). It travels in base64 inside
-//! a fixed command that every login shell reads alike ([`command`]).
-//!
-//! The root-installed service of a Mac with no screen (8.5) isn't here: the script loads no
-//! job of its own, and `koyo remote join` registers the app's.
+//! there (Copy Command). It readies a Linux server for Koyo's cloud (`docs/cloud.md` 3.1): it
+//! probes the server, stops where Koyo already runs as the user SSH signed in as, makes the user
+//! Koyo runs as, `koyo`, installs git (`docs/hosts.md` H13) and Incus where the server has none,
+//! and readies `koyo`'s service manager; then, as `koyo`, it fetches Koyo and checks it, installs
+//! it, keeps it running and joins this Mac's pool, saying in the terminal what it does and what
+//! went wrong. Each step tests its result first, so running it again repairs. A Mac stops at
+//! once (`docs/cloud.md` C2); the Mac's own steps stay in the script, frozen. The script is a
+//! fixed template, `enrol.sh`, after the facts of this enrolment, each a `name='value'` line held
+//! to a closed alphabet, so no value can end its quotes ([`script`]). It travels in base64 inside
+//! a fixed command that every login shell reads alike ([`command`]), which is how it runs itself
+//! again as `koyo`.
 
 use std::fmt::{self, Write as _};
 
@@ -29,8 +30,7 @@ pub struct Facts {
     /// The release's Linux artifacts; none for a Koyo that carries none, which adds no Linux
     /// host: the script stops on one, saying so.
     pub linux: Option<Linux>,
-    /// The Mac release; none for a Koyo that isn't one, which adds no Mac: the script stops on
-    /// one, saying so.
+    /// The Mac release, which the frozen Mac steps fetch; none for a Koyo that isn't one.
     pub mac: Option<Mac>,
     /// This Mac's gateway and the code a host joins its pool with.
     pub join: JoinCode,
@@ -188,10 +188,10 @@ pub fn script(facts: &Facts) -> Result<String, Unfit> {
 }
 
 /// The command a host's login shell runs `script` with, whichever shell it is: `sh` given the
-/// script in base64 as its `$0`, to decode and run. Its fixed part has no backslash, `!` or
-/// inner single quote, which fish, tcsh and the POSIX shells would each read otherwise, and
-/// base64 is inert in all of them. What `ssh -t <destination>` is given, and what Copy Command
-/// copies.
+/// script in base64 as its `$0`, to decode and run, where the script finds itself to run again
+/// as another user. Its fixed part has no backslash, `!` or inner single quote, which fish, tcsh
+/// and the POSIX shells would each read otherwise, and base64 is inert in all of them. What
+/// `ssh -t <destination>` is given, and what Copy Command copies.
 pub fn command(script: &str) -> String {
     format!(
         "sh -c 'eval \"$(printf %s \"$0\" | base64 -d)\"' {}",

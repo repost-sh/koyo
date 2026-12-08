@@ -1,5 +1,5 @@
-//! A host for the script's run: its home and stand-ins, the release they serve, and how a run
-//! went.
+//! A server for the script's run: its folder, with the home of the user SSH signs in as and the
+//! user `koyo`'s, its stand-ins and their state, the release they serve; and how a run went.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -9,7 +9,7 @@ use koyo_host::enrol::{self, Artifact, Facts, Linux, Mac};
 use super::stand_ins::{self, State};
 use super::{ARTIFACTS, FEED, REQUIREMENT, SANDBOX, release, scratch};
 
-/// A host: its home, its stand-ins, the release they serve, and the log of what was called.
+/// A server: its folder, the shell its `sh` is, and the release's artifact its stand-ins serve.
 pub struct Host {
     pub root: PathBuf,
     shell: &'static str,
@@ -31,22 +31,12 @@ impl Host {
         for folder in ["h", "release"] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }
-        let calls = root.join("calls");
-        stand_ins::programs(&root.join("made"), "0.3.0", &calls, state.linger);
+        stand_ins::programs(&root.join("made"), "0.3.0", &root.join("calls"));
         let (sha256, bytes) = release::artifact(
             &root.join("made"),
             &root.join("release/koyo-0.3.0-x86_64-unknown-linux-gnu.tar.gz"),
         );
-        stand_ins::app(&root.join("app/Koyo.app"), &calls);
-        std::fs::write(root.join("release/Koyo-0.3.1.dmg"), "signed koyo image").unwrap();
-        std::fs::write(
-            root.join("release/feed.json"),
-            "{\n  \"version\": \"0.3.1\",\n  \"minimum_macos\": \"14.0\",\n  \"bytes\": 17\n}\n",
-        )
-        .unwrap();
-        let bin = root.join("bin");
-        let (release, app) = (root.join("release"), root.join("app/Koyo.app"));
-        stand_ins::write(&bin, state, &calls, &release, &app, shell);
+        stand_ins::write(&root, state, shell);
         stand_ins::system(&root.join("system"));
         Host {
             root,
@@ -59,8 +49,30 @@ impl Host {
         }
     }
 
+    /// The home of the user SSH signs in as.
     pub fn home(&self) -> PathBuf {
         self.root.join("h")
+    }
+
+    /// Has Koyo run as the user SSH signs in as, from an earlier Add Host: its gateway's job
+    /// registered with that user's service manager.
+    pub fn with_earlier_koyo(self) -> Host {
+        let units = self.home().join(".config/systemd/user");
+        std::fs::create_dir_all(&units).unwrap();
+        std::fs::write(units.join("codes.koyo.desktop.gateway.service"), "").unwrap();
+        self
+    }
+
+    /// The user `koyo`'s home.
+    pub fn koyo_home(&self) -> PathBuf {
+        self.root.join("k")
+    }
+
+    /// What the server keeps as `name` of its state, if it has it: `drop-in`, the drop-in for
+    /// the user `koyo`'s service manager; `groups`, `koyo`'s; `linger`, `manager` and `lxcfs`,
+    /// there when `koyo` lingers, its manager runs and lxcfs does.
+    pub fn kept(&self, name: &str) -> Option<String> {
+        std::fs::read_to_string(self.root.join("kept").join(name)).ok()
     }
 
     pub fn facts(&self) -> Facts {
@@ -79,8 +91,9 @@ impl Host {
         }
     }
 
-    /// Runs the script with `facts` as `ssh` has the host's login shell run its command, its
-    /// stand-ins first on the `PATH`, then the system's own programs it has.
+    /// Runs the script with `facts` as `ssh` has the server's login shell run its command, its
+    /// stand-ins first on the `PATH`, then the system's own programs it has; on a Mac, in a
+    /// sandbox that keeps it out of `/Applications`.
     pub fn run(&self, facts: &Facts) -> Ran {
         let command = enrol::command(&enrol::script(facts).unwrap());
         let mut run = if cfg!(target_os = "macos") {
@@ -113,9 +126,9 @@ impl Host {
         }
     }
 
-    /// The names in `folder` under the home.
+    /// The names in `folder` under the user `koyo`'s home.
     pub fn names(&self, folder: &str) -> Vec<String> {
-        let mut names: Vec<String> = match std::fs::read_dir(self.home().join(folder)) {
+        let mut names: Vec<String> = match std::fs::read_dir(self.koyo_home().join(folder)) {
             Ok(entries) => (entries.map(|entry| entry.unwrap().file_name()))
                 .map(|name| name.to_string_lossy().into_owned())
                 .collect(),
@@ -142,6 +155,35 @@ impl Ran {
                     .iter()
                     .any(|program| call.split(' ').next() == Some(program))
             })
+            .collect()
+    }
+
+    /// The calls of `program`, and those of `sudo` that ran it.
+    pub fn as_root(&self, program: &str) -> Vec<&str> {
+        let sudo = format!("sudo {program} ");
+        (self.calls.iter())
+            .map(String::as_str)
+            .filter(|call| call.split(' ').next() == Some(program) || call.starts_with(&sudo))
+            .collect()
+    }
+
+    /// The calls that change the server, as root or as the user `koyo`: those of the programs
+    /// that make and change users, install packages and files, and fetch Koyo; `systemctl`'s
+    /// and `loginctl`'s but their questions; and every switch of user, `sudo`'s and `runuser`'s.
+    pub fn changes(&self) -> Vec<&str> {
+        let questions = [
+            "systemctl --user show-environment",
+            "systemctl is-active ",
+            "systemctl is-enabled ",
+            "systemctl show ",
+            "loginctl show-user ",
+        ];
+        let changing = [
+            "useradd", "usermod", "install", "systemctl", "loginctl", "sudo", "runuser", "curl",
+            "koyo", "apt-get", "dnf", "zypper", "pacman",
+        ];
+        (self.of(&changing).into_iter())
+            .filter(|call| !questions.iter().any(|question| call.starts_with(question)))
             .collect()
     }
 }
