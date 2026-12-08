@@ -17,8 +17,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
+    Pixels, Rems, SharedString, StatefulInteractiveElement as _, Styled as _, TextStyle, Window,
+    div, px, rems,
 };
 
 use super::edge_fade::edge_fade;
@@ -31,19 +32,58 @@ use crate::place::Key;
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
 use crate::shell::{moves, update_prompt};
+use crate::theme;
 use crate::shell::{
     List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
     on_move, project_error, row_shape, sidebar_menu, with_menu,
 };
 
 /// What every project's rows are drawn by, read once for them all as the sidebar is: its shades,
-/// whether the tabs are in it, each branch's under the branch's row, and the checkout's tab in
-/// front among them, if one is, the pill.
+/// whether the tabs are in it, each branch's under the branch's row, the checkout's tab in
+/// front among them, if one is, the pill, and how wide "checkout" is drawn.
 #[derive(Clone, Copy)]
 struct Shared {
     look: Look,
     tabs: bool,
     shown: Option<(usize, usize, usize)>,
+    checkout: Checkout,
+}
+
+/// The size of what a branch's row says quietly after its branch: "checkout", its host's name and
+/// how its link stands.
+const QUIET: Rems = rems(0.75);
+/// The gap before each of those words, which goes with it as it gives way.
+pub(super) const GAP: Rems = rems(0.5);
+/// What a main checkout's row says after its branch.
+const CHECKOUT: &str = "checkout";
+
+/// How wide "checkout" is drawn after a main checkout's branch, the gap before it included: in
+/// full, and at least, as the ellipsis it's cut to last. With less room than that it shows
+/// nothing, so it gives its room up.
+#[derive(Clone, Copy)]
+pub(super) struct Checkout {
+    pub(super) full: Pixels,
+    pub(super) least: Pixels,
+}
+
+impl Checkout {
+    /// "checkout" measured as the sidebar draws it, in the window's own text, before it's drawn.
+    pub(super) fn measured(window: &Window, cx: &App) -> Self {
+        let style = TextStyle {
+            font_family: theme::fonts::interface(cx).into(),
+            ..TextStyle::default()
+        };
+        let (size, gap) = (QUIET.to_pixels(window.rem_size()), GAP.to_pixels(window.rem_size()));
+        let width = |text: &'static str| {
+            let run = style.to_run(text.len());
+            let shaped = window.text_system().shape_line(text.into(), size, &[run], None);
+            gap + shaped.width.ceil()
+        };
+        Checkout {
+            full: width(CHECKOUT),
+            least: width("…"),
+        }
+    }
 }
 
 pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl IntoElement {
@@ -55,6 +95,7 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         look,
         tabs,
         shown: front.and_then(Front::checkout),
+        checkout: Checkout::measured(window, cx),
     };
     let projects = shell.space_projects(cx);
     let rows = if projects.is_empty() {
@@ -262,9 +303,8 @@ fn branch_rows(
 /// where the one shown is, and saying what goes on in it but for what they say, its title leaving off the prefix the person's own
 /// branches carry in its project. On another host it says after its branch, as quietly as
 /// "checkout", the host's name and how its link stands while it isn't online (`Hosts::on_row`,
-/// `docs/hosts.md` 6.1). Short of room, "checkout" gives way first, then the host's name, which
-/// tells two main checkouts apart, then the branch's name, as how the link stands and its mark at
-/// the end keep their places. Clicked with the tabs on the top rail it's selected; with them in
+/// `docs/hosts.md` 6.1), giving way in turn when short of room (`branch_words`), as its mark at
+/// the end keeps its place. Clicked with the tabs on the top rail it's selected; with them in
 /// the sidebar its tabs collapse or come back (`BranchUnit::toggle_collapsed`), kept with the
 /// window for the next launch, and nothing's selected: a tab picked selects its branch
 /// (`docs/layout.md`, Sidebar). A branch with no tab has none to collapse, and is selected
@@ -301,28 +341,7 @@ fn branch_row(
             worktree_menu((&at, &seat), is_main, terminals, move_to)
         })
     };
-    let quiet = |words: SharedString| ellipsized(words).text_xs().text_color(p.muted);
-    let title = ellipsized(branch.title(prefix))
-        .debug_selector(move || format!("sidebar-branch-title-{project_index}-{branch_index}"));
-    let host = Hosts::global(cx).on_row(&branch.host);
-    let after_name = host.name.is_some().then_some("·");
-    let checkout = branch.is_main().then(|| {
-        let place = move || format!("sidebar-branch-checkout-{project_index}-{branch_index}");
-        gap_before(quiet("checkout".into()).debug_selector(place))
-    });
-    let name = host.name.map(|name| {
-        let place = move || format!("sidebar-branch-host-{project_index}-{branch_index}");
-        kept(gap_before(quiet(name).debug_selector(place)))
-    });
-    let after = div().flex().items_center().min_w_0().children(checkout).children(name);
-    let words = div().flex().items_center().min_w_0().child(kept(title)).child(after);
-    let link = host.link.map(|link| {
-        let place = move || format!("sidebar-branch-link-{project_index}-{branch_index}");
-        (div().flex().flex_shrink_0().gap_2().text_xs().text_color(p.muted))
-            .children(after_name)
-            .child(link)
-            .debug_selector(place)
-    });
+    let words = branch_words(branch, (project_index, branch_index), (prefix, shared), cx);
     let row = row
         .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
         .when(!selected, |row| row.text_color(p.muted))
@@ -343,12 +362,60 @@ fn branch_row(
             .child(icon(IconName::GitBranch, 13.)),
     )
     .child(words)
-    .children(link)
     .when(waiting > 0, |row| {
         row.child(crate::terminals::waiting_badge(waiting, p))
     })
     .child(div().flex_1())
     .children(mark.map(|mark| end_place().child(mark)))
+}
+
+/// What the row of `branch`, the `branch_index`th of project `project_index`'s, says after its
+/// glyph, its title leaving off `prefix`: its title, then quietly "checkout" on a main checkout,
+/// its host's name and how the host's link stands. Short of room, "checkout" gives way first,
+/// ellipsized, then gone with the gap before it once it has less room than its ellipsis: the
+/// words after the title wrap it onto a line of their own, below the row and out of sight, and
+/// its room goes to what's after it (`Checkout`). Then the host's name gives way, then how the
+/// link stands, then the title.
+fn branch_words(
+    branch: &BranchUnit,
+    (project_index, branch_index): (usize, usize),
+    (prefix, shared): (Option<&str>, Shared),
+    cx: &App,
+) -> Div {
+    let p = shared.look.p;
+    let quiet = |words: SharedString| ellipsized(words).text_size(QUIET).text_color(p.muted);
+    let title = ellipsized(branch.title(prefix))
+        .debug_selector(move || format!("sidebar-branch-title-{project_index}-{branch_index}"));
+    let host = Hosts::global(cx).on_row(&branch.host);
+    let after_name = host.name.is_some().then_some("·");
+    let name = host.name.map(|name| {
+        let place = move || format!("sidebar-branch-host-{project_index}-{branch_index}");
+        gap_before(quiet(name).debug_selector(place))
+    });
+    let link = host.link.map(|link| {
+        let place = move || format!("sidebar-branch-link-{project_index}-{branch_index}");
+        let link = (div().min_w_0().flex().items_center().gap(GAP))
+            .text_size(QUIET)
+            .text_color(p.muted)
+            .children(after_name)
+            .child(ellipsized(link));
+        kept(gap_before(link.debug_selector(place)))
+    });
+    let checkout = branch.is_main().then(|| {
+        let place = move || format!("sidebar-branch-checkout-{project_index}-{branch_index}");
+        let Checkout { full, least } = shared.checkout;
+        let word = gap_before(quiet(CHECKOUT.into()).debug_selector(place));
+        word.h_full().flex_basis(least).flex_grow(1.).max_w(full)
+    });
+    let ends = kept(div().h_full().flex().items_center().children(name).children(link));
+    let after = (div().h_full().min_w_0().flex().flex_row_reverse().flex_wrap())
+        .justify_start()
+        .overflow_hidden()
+        .child(ends)
+        .children(checkout);
+    (div().h_full().min_w_0().flex().items_center())
+        .child(kept(title))
+        .child(after)
 }
 
 /// `word`, keeping its room on its line while what's beside it gives way, and ellipsized only when
@@ -360,6 +427,6 @@ fn kept(word: Div) -> Div {
 /// `word` after the gap before it, which goes with it as it gives way.
 fn gap_before(word: Div) -> Div {
     (div().flex().items_center().min_w_0())
-        .child(div().w_2().flex_shrink_0())
+        .child(div().w(GAP).flex_shrink_0())
         .child(word)
 }

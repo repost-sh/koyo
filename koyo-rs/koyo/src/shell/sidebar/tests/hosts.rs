@@ -8,12 +8,13 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, Entity, MenuItem, TestAppContext, px};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, MenuItem, Pixels, TestAppContext, px};
 use koyo_agent::protocol::model::{Status, ThreadSummary};
 use koyo_gateway_control::{DeviceId, Service};
 use koyo_workspace_control::Listing;
 
 use super::drag;
+use super::super::projects::{Checkout, GAP};
 use crate::hosts::{self, Heard, Host, Hosts, Member};
 use crate::place::{HostId, Key, Seat};
 use crate::projects::{AddProject, WorktreeRead};
@@ -135,9 +136,11 @@ fn a_worktree_on_another_host_has_its_hosts_name_on_its_row(cx: &mut TestAppCont
 
 /// A row short of room for all it says keeps, in this order, its branch's name, as wide as on
 /// this Mac's row above; how its host's link stands, as wide before a chat's mark as without it;
-/// and its host's name, which tells two main checkouts apart: "checkout" gives way first, so an
-/// offline main checkout with a chat's mark keeps its host's name, in full or ellipsized once
-/// "checkout" is gone.
+/// and its host's name, which tells two main checkouts apart. "checkout" gives way first: cut to
+/// its ellipsis, then gone with the gap before it, its room going to the host's name, so an
+/// offline main checkout, with a chat's mark or without, keeps its host's name, in full or
+/// ellipsized once "checkout" is gone. This Mac's row says "checkout" in full. The host's name
+/// grows a letter at a time through every room "checkout" can be left.
 #[gpui_kit::test]
 fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
     cx: &mut TestAppContext,
@@ -147,7 +150,21 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
     let bounds = |selector: &str, cx: &mut TestAppContext| {
         drawn(window, selector, cx).unwrap_or_else(|| panic!("{selector} is drawn"))
     };
+    let measured = cx.update_window(window, |_, window, cx| {
+        (Checkout::measured(window, cx), GAP.to_pixels(window.rem_size()))
+    });
+    let (word, gap) = measured.expect("the window");
+    let ours = bounds("sidebar-branch-checkout-0-0", cx);
+    assert_eq!(ours.size.width, word.full - gap, "this Mac's \"checkout\", {ours:?}");
+    let longest = "Second Mac Studio";
+    for letters in 1..=longest.len() {
+        let name = &longest[..letters];
+        cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(7), name)]));
+        gives_its_room_up(window, (word.least - gap, gap), cx);
+    }
+    cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(7), "Second Mac")]));
     let alone = (bounds("sidebar-branch-link-0-1", cx), bounds("sidebar-branch-host-0-1", cx));
+
     let chats = shell.read_with(cx, |shell, _| shell.chat_tabs.of(&member).cloned());
     let summary = ThreadSummary {
         status: Status::Working,
@@ -165,9 +182,32 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
     let name = bounds("sidebar-branch-host-0-1", cx);
     assert!(name.size.width > px(0.), "the host's name, {name:?}, on {row:?}");
     assert!(name.right() <= link.left(), "{name:?} before {link:?}");
-    let checkout = bounds("sidebar-branch-checkout-0-1", cx);
+    let shown = gives_its_room_up(window, (word.least - gap, gap), cx);
     let full = name.size.width == alone.1.size.width;
-    assert!(full || checkout.size.width == px(0.), "{name:?} after {checkout:?}");
+    assert!(full || !shown, "{name:?} ellipsized while \"checkout\" shows");
+}
+
+/// Whether the member's main checkout's row, the second of the first project's, shows its
+/// "checkout": at least as wide as `ellipsis` on the row's line, or with its room given up, the
+/// host's name then one `gap` after the branch's.
+fn gives_its_room_up(
+    window: AnyWindowHandle,
+    (ellipsis, gap): (Pixels, Pixels),
+    cx: &mut TestAppContext,
+) -> bool {
+    let row = drawn(window, "sidebar-branch-0-1", cx).expect("the member's row");
+    let checkout = drawn(window, "sidebar-branch-checkout-0-1", cx);
+    let shown = checkout.is_some_and(|word| word.size.width > px(0.) && word.top() < row.bottom());
+    let (title, name) = (
+        drawn(window, "sidebar-branch-title-0-1", cx).expect("the branch"),
+        drawn(window, "sidebar-branch-host-0-1", cx).expect("the host's name"),
+    );
+    if shown {
+        assert!(checkout.is_some_and(|word| word.size.width >= ellipsis), "{checkout:?} on {row:?}");
+    } else {
+        assert_eq!(name.left() - title.right(), gap, "{name:?} after {title:?}, {checkout:?} gone");
+    }
+    shown
 }
 
 #[gpui_kit::test]
