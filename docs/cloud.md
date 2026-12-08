@@ -259,6 +259,8 @@ beside every folder on three wires, which says what the folder already says.
 - **The server's facts** (`host.facts`) say its system, and for Cloud: Incus's version, the
   pool's size and free space, and readiness: ready, being prepared (and what it is doing), or not
   ready (and why).
+- **Each device of the pool says its system** when it joins, and the pool keeps it, so a Linux
+  server offline when Koyo opens is still listed under Cloud ("Offline"), and a Mac never is.
 
 ### 3.2 A worktree on a server
 
@@ -273,9 +275,10 @@ beside every folder on three wires, which says what the folder already says.
   is kept as itself: a branch is the current one of one worktree on a server at a time, as git
   keeps a branch in one checkout, so New Worktree and an arrival refuse a branch another of the
   server's worktrees has ("vmi3823688 has fix-login in another worktree."). Every other branch
-  the container has (one an agent made) is kept under `refs/koyo/worktrees/<id>/`. The workspace
-  service fetches them whenever they move and once more before the container is deleted, so
-  another worktree can be based on the work and nothing is lost with the container.
+  the container has (one an agent made) is kept under `refs/koyo/worktrees/<id>/`, and so is the
+  branch an agent switched the checkout to while another of the server's worktrees has it. The
+  workspace service fetches them whenever they move and once more before the container is
+  deleted, so another worktree can be based on the work and nothing is lost with the container.
 - **Its record** is Koyo's record as today, in the checkout's git folder, read and written
   through Incus: the worktree's id, its moves, current or parked, the hosts holding parked copies.
   The workspace service lists a server's worktrees from the containers in Incus's project `koyo`,
@@ -306,12 +309,15 @@ beside every folder on three wires, which says what the folder already says.
   it starts, and a signal is a second exec that sends it to the foreground process group of that
   process's terminal.
 - **Shared into each container, read-only, at the server's own paths** (so links between them
-  resolve, F16): Koyo's install (its `koyo`, for the watcher and Claude's synced files); the
+  resolve, F16): Koyo's install (its `koyo`, for the watcher of the container's git, the CLI
+  chats' reporter and the splice of `mcpServers`); the
   harnesses' programs (`docs/hosts.md` 5.2); the server's repositories of the project.
 - **A harness's configuration folder is the container's own**: `CLAUDE_CONFIG_DIR` is
   `/home/koyo/.claude`, and OpenCode's are under `/home/koyo`. When the container starts, and when
   the main machine's synced files change while it runs, the workspace service writes the server
-  copy's synced files (5.2's list, and `mcpServers` into `.claude.json`) into it through Incus.
+  copy's synced files (5.2's list) into it through Incus, and has Koyo's own program in the
+  container splice `mcpServers` into `.claude.json` under Claude's own lock, as on a host, so it
+  never writes over what a running Claude writes.
 - **Koyo's terminal resources** (its `TERMINFO` and shell integration, which the terminal library
   writes once per version) are written into the container each time it starts.
 - **Git identity:** the container's git config has the `user.name` and `user.email` of this
@@ -370,7 +376,9 @@ start: |                                   # each time the worktree's container 
   snapshot of it. Ones no worktree was made from in 30 days are deleted.
 - **Making a worktree's container**: a copy of that snapshot (copy-on-write, F05), started; the
   missing commits fetched from the server's repository; the checkout made on its branch; the
-  `.env` files written (C7); Koyo's terminal resources, git identity and the harnesses' synced
+  `.env` files written (C7), which reach the server through a repository of the making's own,
+  never the project's shared one, so no other container can read a file this worktree's maker
+  left unticked; Koyo's terminal resources, git identity and the harnesses' synced
   files written; `install` run; `start` run. Each step is said on the worktree's row (6.1); a
   failed step says what failed, with **Try Again**, which takes it from that step.
 - **Each later start** of the container (the server's boot, **Restart Container**) makes the
@@ -475,8 +483,9 @@ In the voice of the existing sheets. Draft wording.
 
 - A worktree in Cloud carries its server's name after its branch, as a host's does
   (`docs/hosts.md` 6.1).
-- While its container is made: "Making the container…", "Installing dependencies…", "Starting…",
-  then nothing. "Couldn't install dependencies" (or the step that failed) and **Try Again**.
+- While its container is made: "Making monorepo's environment…" (when the project's snapshot
+  for its `.koyo/` is made first), "Making the container…", "Installing dependencies…",
+  "Starting…", then nothing. "Couldn't install dependencies" (or the step that failed) and **Try Again**.
 - A later start that failed: "Couldn't start: start exited with 1." and **Try Again**.
 - Its menu has **Restart Container**.
 
