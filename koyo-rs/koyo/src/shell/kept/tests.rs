@@ -82,13 +82,15 @@ fn file(name: &str, kept: &Kept) -> PathBuf {
 }
 
 /// The shell keeps its window at `path`, read as at launch, and git lists `roots`' worktrees
-/// again, as it does once the app has started.
+/// again: the window comes back for the checkouts listed, as it does once the app has started,
+/// where git's first listing is new to the window.
 fn launch(shell: &Entity<Shell>, path: &Path, roots: &[&Path], cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
         shell.keep_window_at(path);
         for root in roots {
             shell.show_worktrees(root, read_worktrees(root), cx);
         }
+        shell.worktrees_listed(cx);
     });
     cx.run_until_parked();
 }
@@ -353,7 +355,7 @@ fn the_browser_tabs_an_earlier_build_kept_come_back_the_first_time(cx: &mut Test
     assert!(before.exists());
     shell.update(cx, |shell, cx| {
         shell.keep_window_at(&path);
-        shell.show_worktrees(&root, read_worktrees(&root), cx);
+        shell.worktrees_listed(cx);
     });
     assert_eq!(
         read_file(&path),

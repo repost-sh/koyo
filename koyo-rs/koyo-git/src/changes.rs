@@ -31,7 +31,7 @@ const PATHS_PER_COMMAND: usize = 500;
 
 /// A checkout, its main one or a linked worktree, opened for reading its changes.
 pub struct Checkout {
-    repo: gix::ThreadSafeRepository,
+    pub(crate) repo: gix::ThreadSafeRepository,
     root: PathBuf,
 }
 
@@ -667,7 +667,7 @@ fn head_tree(repo: &gix::Repository) -> Result<gix::Tree<'_>> {
     repo.find_tree(id).map_err(failed)
 }
 
-fn failed(error: impl std::fmt::Display) -> GitError {
+pub(crate) fn failed(error: impl std::fmt::Display) -> GitError {
     GitError::refused(error.to_string())
 }
 

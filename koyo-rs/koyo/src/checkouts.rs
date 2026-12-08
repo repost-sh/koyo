@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use gpui_kit::{App, Global};
-use koyo_git::Checkout as Git;
+use koyo_git::{Checkout as Git, HeadAt};
 use koyo_project::{GitDirs, Options, Project};
 
 use crate::blocking::Blocking;
@@ -23,11 +23,13 @@ impl Global for Checkouts {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckoutRoot(PathBuf);
 
-/// Git opened on a checkout, its folders as its project takes them, and its root.
+/// Git opened on a checkout, its folders as its project takes them, its root, and where its
+/// `HEAD` is, none where git can't say.
 pub struct Opened {
     pub git: Git,
     pub dirs: GitDirs,
     pub root: CheckoutRoot,
+    pub head: Option<HeadAt>,
 }
 
 /// The project for the checkout at `root`, opened unless a panel has it open already.
@@ -53,7 +55,13 @@ pub fn open_git(path: &Path, _: Blocking<'_>) -> koyo_git::Result<Opened> {
     let root = CheckoutRoot(
         std::fs::canonicalize(git.root()).unwrap_or_else(|_| git.root().to_owned()),
     );
-    Ok(Opened { git, dirs, root })
+    let head = git.head().ok();
+    Ok(Opened {
+        git,
+        dirs,
+        root,
+        head,
+    })
 }
 
 #[cfg(test)]

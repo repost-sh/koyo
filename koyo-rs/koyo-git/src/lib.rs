@@ -12,6 +12,7 @@
 mod changes;
 mod command;
 mod create;
+mod head;
 mod publish;
 mod refs;
 mod remove;
@@ -26,6 +27,7 @@ pub use changes::{
 use command::Git;
 pub use command::{GitError, Result};
 pub use create::{NewWorktree, Start, slugify};
+pub use head::HeadAt;
 pub use publish::{Published, PullRequest, PullRequestState};
 pub use refs::Ref;
 pub use remove::Loss;

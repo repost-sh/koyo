@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Div, Entity, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Subscription, Task, Window, div, px,
 };
@@ -124,8 +124,7 @@ pub(in super::super) fn keep_fresh(
     window: &Window,
     cx: &mut Context<ChatView>,
 ) {
-    let shown = view.details.is_up(cx) && settings::get(cx).chat_details.shows(DetailsItem::Git);
-    if view.details.git.fresh.is_some() || !shown || !crate::sight::window_seen(window) {
+    if view.details.git.fresh.is_some() || !shown(view, cx) || !crate::sight::window_seen(window) {
         return;
     }
     let Some(git) = view
@@ -167,10 +166,18 @@ pub(in super::super) fn keep_fresh(
     }));
 }
 
-/// What's known of the branch is to be read again, by the next drawing.
+/// Whether the card is up and shows the branch's git.
+fn shown(view: &ChatView, cx: &App) -> bool {
+    view.details.is_up(cx) && settings::get(cx).chat_details.shows(DetailsItem::Git)
+}
+
+/// What's known of the branch is to be read again, by the next drawing: drawn now if the card
+/// shows it, and otherwise once the card's up.
 pub(in crate::chat) fn went_old(view: &mut ChatView, cx: &mut Context<ChatView>) {
     view.details.git.fresh = None;
-    cx.notify();
+    if shown(view, cx) {
+        cx.notify();
+    }
 }
 
 /// The window's active again: a person may have done something with the branch elsewhere.
@@ -185,8 +192,8 @@ pub(in super::super) fn window_active_again(view: &mut ChatView, cx: &mut Contex
     }
 }
 
-/// Does `does`, called `what`, and says if it went wrong. The checkout says `HEAD` moved after,
-/// which has the branch read again.
+/// Does `does`, called `what`, and says if it went wrong. What's known of the branch is read
+/// again after: a push or a pull request moves no `HEAD` for the checkout to say it moved.
 fn act(
     view: &mut ChatView,
     what: &'static str,
@@ -217,6 +224,7 @@ fn act(
             if let Err(error) = done {
                 modal::fail(&mut git.error, what, error.message);
             }
+            went_old(view, cx);
             cx.notify();
         })
         .ok();

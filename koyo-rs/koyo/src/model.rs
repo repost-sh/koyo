@@ -266,11 +266,20 @@ impl Workspace {
     /// Takes what git now reports for `project`, in `order` by the worktrees' folders, those it
     /// doesn't name after them in git's order (`docs/sidebar.md` 5). Checkouts it still has
     /// keep their tabs, and the selected one stays selected; if it went away, the main checkout
-    /// is selected.
-    pub fn set_worktrees(&mut self, project: usize, worktrees: Vec<Worktree>, order: &[PathBuf]) {
+    /// is selected. Returns whether the project shows anything new: another worktree, one on
+    /// another head, another order, or an error gone.
+    pub fn set_worktrees(
+        &mut self,
+        project: usize,
+        worktrees: Vec<Worktree>,
+        order: &[PathBuf],
+    ) -> bool {
         let project = &mut self.projects[project];
         let selected = project.branch().map(|unit| unit.worktree.path.clone());
         let mut previous = std::mem::take(&mut project.branches);
+        let shown: Vec<Worktree> = (previous.iter())
+            .map(|unit| unit.worktree.clone())
+            .collect();
         project.branches = worktrees
             .into_iter()
             .map(|worktree| {
@@ -290,7 +299,8 @@ impl Workspace {
             });
         }
         project.reselect(selected);
-        project.error = None;
+        let listed = (project.branches.iter()).map(|unit| &unit.worktree);
+        project.error.take().is_some() || !listed.eq(shown.iter())
     }
 
     pub fn set_error(&mut self, project: usize, error: impl Into<SharedString>) {

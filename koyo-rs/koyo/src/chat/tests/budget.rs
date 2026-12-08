@@ -2,7 +2,9 @@
 //! its view changing and what's typed in its prompt build the chat and leave the shell alone.
 //! What the sidebar shows of it, its summary, renders the shell once when it changes.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
@@ -21,8 +23,11 @@ use super::drawing::{settled, shell_with_chat_set, tool};
 use super::{answer, appended, at, chats_of, hears, run, snapshot};
 use crate::beat::IN_FRONT;
 use crate::budget::{
-    Built, built_after, built_again, built_for, frame_of, held_behind_and_in_front, ratchet, within,
+    Built, built_after, built_again, built_for, frame_of, held_behind_and_in_front, ratchet,
+    settle, within,
 };
+use crate::changes::Touched;
+use crate::checkout::HeadMoved;
 use crate::settings::{self, ChatActivity};
 use crate::shell::Shell;
 use crate::terminals::budget::terminal_shown;
@@ -104,6 +109,31 @@ fn what_is_typed_in_a_chats_prompt_leaves_the_shell_alone(cx: &mut TestAppContex
         frames: 1,
     };
     within(built_again(window, cx, key), budget, "a key typed");
+}
+
+/// The platform losing track of the chat's checkout, which has it read whole again with its git
+/// folder, builds nothing where nothing changed, the chat's card down: macOS loses track of every
+/// checkout of the app at once when it's flooded. `HEAD`, read again, is where it was, so
+/// nothing hears it moved.
+#[gpui_kit::test]
+fn the_chats_checkout_read_again_unchanged_builds_nothing(cx: &mut TestAppContext) {
+    let (window, shell, _, _) = chat_card_down("budget-lost-track", settled("0001"), cx);
+    settle(cx);
+    let checkout = shell.read_with(cx, |shell, _| shell.right_panel.checkout().unwrap().clone());
+    let moved = Rc::new(Cell::new(false));
+    let _heard = cx.update(|cx| {
+        let moved = moved.clone();
+        cx.subscribe(&checkout, move |_, _: &HeadMoved, _| moved.set(true))
+    });
+    let lost = |cx: &mut TestAppContext| {
+        checkout.update(cx, |checkout, cx| {
+            checkout.touched(vec![Touched::Everything, Touched::Index, Touched::Head], cx);
+        });
+    };
+
+    let built = built_after(window, cx, lost);
+    within(built, Built::default(), "the checkout read again, nothing changed");
+    assert!(!moved.get(), "HEAD is where it was");
 }
 
 #[gpui_kit::test]
@@ -400,17 +430,12 @@ fn a_running_items_time_builds_the_timeline_each_second_where_it_is_seen(cx: &mu
     let timeline = view.read_with(cx, |view, _| view.showing().unwrap().timeline.clone());
     let drawn = |cx: &TestAppContext| timeline.read_with(cx, |timeline, _| timeline.renders);
 
-    let held_behind = Built {
-        shell: 0,
-        views: 7,
-        frames: 2,
-    };
-    let held_in_front = Built {
+    let held = Built {
         shell: 0,
         views: 6,
         frames: 2,
     };
-    held_behind_and_in_front(window, 2 * SECOND, held_behind, held_in_front, cx);
+    held_behind_and_in_front(window, 2 * SECOND, held, held, cx);
 
     on_screen(window, false, cx);
     built_for(window, cx, SECOND);
@@ -419,7 +444,7 @@ fn a_running_items_time_builds_the_timeline_each_second_where_it_is_seen(cx: &mu
     let was = drawn(cx);
     on_screen(window, true, cx);
     assert!(drawn(cx) > was, "drawn as it is now once it's seen again");
-    ratchet(built_for(window, cx, 2 * SECOND), held_behind, "seen again");
+    ratchet(built_for(window, cx, 2 * SECOND), held, "seen again");
 }
 
 /// The composer's caret blinks while it has the keyboard, each turn building the composer

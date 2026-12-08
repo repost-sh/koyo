@@ -14,7 +14,7 @@ use gpui_kit::gpui::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
     Window,
 };
-use koyo_git::{Change, Checkout as Git};
+use koyo_git::{Change, Checkout as Git, HeadAt};
 use koyo_project::{Feed, Project};
 
 use documents::Documents;
@@ -43,7 +43,7 @@ impl Waits {
     }
 }
 
-/// `HEAD` or a branch moved: what the checkout's on, or how that stands, may be something else.
+/// `HEAD` moved: the checkout is on another branch or at another commit.
 pub struct HeadMoved;
 
 impl EventEmitter<HeadMoved> for Checkout {}
@@ -61,6 +61,11 @@ impl EventEmitter<Seen> for Checkout {}
 pub struct Checkout {
     root: PathBuf,
     git: Option<Arc<Git>>,
+    /// Where `HEAD` was when it was read last, once git's open; none where git couldn't say,
+    /// as the changes then can't be read either, which says why.
+    head: Option<HeadAt>,
+    /// Reads `HEAD` again after it was touched ([`HeadMoved`]).
+    reading_head: Option<Task<()>>,
     /// Its project once git's open, which the file tree lists and the changes follow.
     project: Option<Arc<Project>>,
     documents: Documents,
@@ -106,6 +111,8 @@ impl Checkout {
         Checkout {
             root,
             git: None,
+            head: None,
+            reading_head: None,
             project: None,
             documents: Documents::default(),
             listed: Vec::new(),
@@ -253,8 +260,8 @@ impl Checkout {
         self.run_touching(touched, move |git| act(git, &changes), cx)
     }
 
-    /// Runs `work`, which commits, pushes or pulls, in the background, then says `HEAD` moved
-    /// rather than waiting for the watcher to.
+    /// Runs `work`, which commits, pushes or pulls, in the background, then reads `HEAD` again
+    /// rather than waiting for the watcher to say it was touched.
     pub fn run(
         &mut self,
         work: impl FnOnce(&Git) -> koyo_git::Result<()> + Send + 'static,
@@ -290,7 +297,12 @@ impl Checkout {
         self.reading = None;
         match opened {
             Err(error) => self.failed(error.message),
-            Ok(checkouts::Opened { git, dirs, root }) => {
+            Ok(checkouts::Opened {
+                git,
+                dirs,
+                root,
+                head,
+            }) => {
                 let project = checkouts::project(&root, dirs, cx);
                 log::info!("following the changes in {}", self.root.display());
                 let updates = project.subscribe(Feed::Written);
@@ -298,6 +310,7 @@ impl Checkout {
                     Some(cx.spawn(async move |this, cx| follow(this, updates, cx).await));
                 self.project = Some(project);
                 self.git = Some(Arc::new(git));
+                self.head = head;
             }
         }
         self.read(cx);
@@ -322,11 +335,31 @@ impl Checkout {
             .iter()
             .any(|touched| matches!(touched, Touched::Head | Touched::Everything))
         {
-            cx.emit(HeadMoved);
+            self.read_head(cx);
         }
         self.documents.touched(&touched, &self.root, cx);
         self.stale.add(touched);
         self.read(cx);
+    }
+
+    /// Reads `HEAD` again, whether a person can see the checkout or not, and says it moved if
+    /// it's elsewhere now: a branch written, or the platform losing track of the checkout, may
+    /// have left it where it was. A read under way gives way to this one.
+    fn read_head(&mut self, cx: &mut Context<Self>) {
+        let Some(git) = self.git.clone() else {
+            return;
+        };
+        self.reading_head = Some(cx.spawn(async move |this, cx| {
+            let head = cx.background_spawn(async move { git.head().ok() }).await;
+            this.update(cx, |this, cx| {
+                this.reading_head = None;
+                if this.head != head {
+                    this.head = head;
+                    cx.emit(HeadMoved);
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Reads what's stale, unless a read is under way, which reads again when it's done.

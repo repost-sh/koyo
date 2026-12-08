@@ -259,7 +259,8 @@ impl Shell {
     }
 
     /// Puts what git reported for the project at `path` in the sidebar, unless the project
-    /// was removed while git was busy or a listing that started later is already shown.
+    /// was removed while git was busy or a listing that started later is already shown; one
+    /// of what the sidebar shows already changes nothing, and the window builds nothing.
     pub fn show_worktrees(&mut self, path: &Path, read: WorktreeRead, cx: &mut Context<Self>) {
         let Some(project) = self.workspace.project_index(path) else {
             return;
@@ -271,39 +272,57 @@ impl Shell {
         *shown = read.number;
         match read.worktrees {
             Ok(worktrees) => {
-                self.workspace.projects[project].user = read.user.map(SharedString::from);
-                self.set_worktrees(project, worktrees, cx);
-                let checkouts: Vec<(PathBuf, PathBuf)> = (self.workspace.projects.iter())
-                    .flat_map(|project| {
-                        let main = &project.path;
-                        project
-                            .branches
-                            .iter()
-                            .map(|unit| (unit.worktree.path.clone(), main.clone()))
-                    })
-                    .collect();
-                crate::history::know_checkouts(checkouts, cx);
-                self.restore_window(cx);
-                self.restore_terminals(cx);
-                self.follow_chats(cx);
+                let user = read.user.map(SharedString::from);
+                let known = &mut self.workspace.projects[project].user;
+                let user_changed = std::mem::replace(known, user) != *known;
+                if !self.set_worktrees(project, worktrees, cx) && !user_changed {
+                    return;
+                }
+                self.worktrees_listed(cx);
             }
             Err(error) => self.workspace.set_error(project, error.message),
         }
         cx.notify();
     }
 
+    /// Follows the worktrees git lists now: the history learns which project each checkout is
+    /// of, and the window, its terminals and its chats come back where their checkouts are
+    /// listed.
+    pub(crate) fn worktrees_listed(&mut self, cx: &mut Context<Self>) {
+        let checkouts: Vec<(PathBuf, PathBuf)> = (self.workspace.projects.iter())
+            .flat_map(|project| {
+                let main = &project.path;
+                project
+                    .branches
+                    .iter()
+                    .map(|unit| (unit.worktree.path.clone(), main.clone()))
+            })
+            .collect();
+        crate::history::know_checkouts(checkouts, cx);
+        self.restore_window(cx);
+        self.restore_terminals(cx);
+        self.follow_chats(cx);
+    }
+
     /// Takes what git now reports as the worktrees of the project at `project`, in the order
     /// the person put them in, and forgets the order and folding of those it no longer lists.
-    fn set_worktrees(&mut self, project: usize, worktrees: Vec<Worktree>, cx: &mut Context<Self>) {
+    /// Returns whether the project shows anything new.
+    fn set_worktrees(
+        &mut self,
+        project: usize,
+        worktrees: Vec<Worktree>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let path = &self.workspace.projects[project].path;
         let order = settings::get(cx).worktree_order(path);
-        self.workspace.set_worktrees(project, worktrees, order);
+        let changed = self.workspace.set_worktrees(project, worktrees, order);
         let project = &self.workspace.projects[project];
         let listed = project.worktree_paths();
         if settings::get(cx).keeps_gone_worktrees(&project.path, &listed) {
             let path = project.path.clone();
             settings::update(cx, |settings| settings.keep_worktrees(&path, &listed));
         }
+        changed
     }
 
     /// The prefix the person's own branches carry in the project at `project`, which
