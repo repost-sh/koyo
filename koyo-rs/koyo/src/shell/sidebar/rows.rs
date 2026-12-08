@@ -5,8 +5,8 @@
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, ParentElement as _,
-    Stateful, Styled as _, Window, div, px,
+    AnyElement, App, Axis, Context, Div, ElementId, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Stateful, Styled as _, Window, div, px,
 };
 
 use super::pinned::takes_pins;
@@ -14,9 +14,9 @@ use super::{Look, noted, shown_on_hover};
 use crate::chat::{Activity, Sign};
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
+use crate::shell::elements::pane_close_button;
 use crate::shell::{
-    MOTION, Shell, row_shape, tab_area, tab_close_button, tab_list, tab_row,
-    title_with_end,
+    Face, MOTION, Shell, row_shape, tab_area, tab_close_button, tab_list, tab_row, title_with_end,
 };
 
 /// A tab's row, and an unpinned page's.
@@ -92,11 +92,6 @@ fn tab_row_of(
     let first = tab.first().id;
     let place = || format!("sidebar-tab-{first}");
     let says = sign(shell.tab_activity(tab, cx), place, look, cx);
-    let (split_says, says) = match tab {
-        Tab::Split(_) => (says, None),
-        Tab::Single(_) => (None, says),
-    };
-    let split_end = split_says.map(|sign| end_place().child(sign.in_column()));
     let row = sidebar_row(("sidebar-tab", branch_index * 100 + tab_index)).group("sidebar-tab");
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = takes_pins(row, look, cx, move |this, key, cx| {
@@ -104,7 +99,11 @@ fn tab_row_of(
     });
     let row = noted(row, move || format!("sidebar-tab-{project_index}-{branch_index}-{tab_index}"));
     let list = (Axis::Vertical, &shell.tab_hand);
-    tab_row(row, (at, tab), list, split_end, p, cx, |row, face, cx| {
+    tab_row(row, (at, tab), list, p, cx, |row, faces, cx| {
+        let (Tab::Single(_), Some(face)) = (tab, faces.first()) else {
+            let end = says.map(|sign| end_place().child(sign.in_column()));
+            return row.child(split_halves(faces, look, cx)).children(end);
+        };
         let close = ("sidebar-tab-close", branch_index * 100 + tab_index);
         let mark = says.map(|sign| at_end(sign.in_column(), "sidebar-tab"));
         let hidden = !face.dirty && (!active || mark.is_some());
@@ -123,6 +122,45 @@ fn tab_row_of(
         let title = title_with_end(title, end, shown, "sidebar-tab");
         row.child(icon).child(title)
     })
+}
+
+/// A split tab's panes, by their `faces`, side by side in its row, as Arc has them
+/// (`docs/sidebar.md` 5): each pane's icon on its badge, as a single tab's row has it, then its
+/// title and, under the pointer, its close button, with a hairline between the panes.
+fn split_halves(faces: &[Face], look: Look, cx: &mut Context<Shell>) -> Div {
+    let p = look.p;
+    let mut parts: Vec<AnyElement> = Vec::new();
+    for (at, face) in faces.iter().enumerate() {
+        if at > 0 {
+            let hairline = div().w(px(1.)).h(px(16.)).flex_shrink_0().bg(p.text.opacity(0.2));
+            parts.push(hairline.into_any_element());
+        }
+        let close = pane_close_button("pane-chip-close", face.id, (face.dirty, ROW_GLYPH), p, cx);
+        let close = row_sized(close).when(!face.dirty, |close| shown_on_hover(close, "pane-half"));
+        let title = div()
+            .id(("pane-half-title", face.id))
+            .flex()
+            .child(face.label().flex_1());
+        let half = div()
+            .group("pane-half")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(look.badge(face.icon(TAB_ICON)))
+            .child(title_with_end(title, close, face.dirty, "pane-half"));
+        parts.push(half.into_any_element());
+    }
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .children(parts)
 }
 
 /// What a row of the sidebar, known as `place`, says of its `activity` (`docs/activity.md`): its

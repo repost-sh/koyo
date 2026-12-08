@@ -14,7 +14,7 @@ use gpui_kit::{
 use super::Shell;
 use super::reorder::{Drop, List, Reorder, TabHand};
 use super::splits::{Dragged, DraggedPane};
-use super::tab_face::{Face, split_chips};
+use super::tab_face::Face;
 use crate::model::Tab;
 use crate::pane::ROW_BUTTON;
 use crate::theme::Palette;
@@ -41,26 +41,19 @@ pub fn tab_list(
 }
 
 /// The tab `tab` at `at`, as `(project, branch, tab)`, in its list along `axis`, keyed by
-/// what it keeps as it moves: `row` showing a split's panes as chips and `split_end` after them,
-/// and a single pane as `single` has it. Dragged, it's taken up by the list, and what's dropped on it from a
-/// split goes where it is.
+/// what it keeps as it moves: `row` showing its panes as `shown` has them, a single pane's or a
+/// split's. Dragged, it's taken up by the list, and what's dropped on it from a split goes where
+/// it is.
 pub fn tab_row(
     row: Stateful<Div>,
     (at, tab): ((usize, usize, usize), &Tab),
     (axis, hand): (Axis, &Rc<TabHand>),
-    split_end: Option<Div>,
     p: Palette,
     cx: &mut Context<Shell>,
-    single: impl FnOnce(Stateful<Div>, &Face, &mut Context<Shell>) -> Stateful<Div>,
+    shown: impl FnOnce(Stateful<Div>, &[Face], &mut Context<Shell>) -> Stateful<Div>,
 ) -> (u64, AnyElement) {
     let faces = Face::all(tab, cx);
-    let row = match (tab, faces.first()) {
-        (Tab::Single(_), Some(face)) => single(row, face, cx),
-        _ => row
-            .when(axis == Axis::Horizontal, |row| row.px(px(3.)))
-            .child(split_chips(&faces, axis, p, cx))
-            .children(split_end),
-    };
+    let row = shown(row, &faces, cx);
     let key = tab.first().id;
     let row = tab_drag(row, (at, key), (axis, hand), faces, p, cx);
     (key, row.into_any_element())

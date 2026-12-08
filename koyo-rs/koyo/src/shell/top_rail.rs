@@ -18,6 +18,8 @@ use gpui_kit::{
     px,
 };
 
+use super::elements::pane_close_button;
+use super::tab_face::Face;
 use crate::chat::Sign;
 use crate::model::{BranchUnit, Front, Tab};
 use crate::pane::{CLOSE, ROW_BUTTON};
@@ -132,11 +134,14 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
                 row.on_prepaint(crate::visual::noting(format!("rail-tab-{tab_index}")))
             };
             let list = (Axis::Horizontal, &shell.tab_hand);
-            let (sign, split_end) = signs(shell, tab, p, cx);
-            tab_row(row, (at, tab), list, split_end, p, cx, |row, face, cx| {
-                let close = ("rail-tab-close", tab_index);
-                let close = tab_close_button(close, at, (face.dirty, CLOSE), p, cx);
-                single_page(row, (face.icon(13.), face.label()), sign, close)
+            let sign = sign(shell, tab, p, cx);
+            tab_row(row, (at, tab), list, p, cx, |row, faces, cx| match (tab, faces.first()) {
+                (Tab::Single(_), Some(face)) => {
+                    let close = ("rail-tab-close", tab_index);
+                    let close = tab_close_button(close, at, (face.dirty, CLOSE), p, cx);
+                    single_page(row, (face.icon(13.), face.label()), sign, close)
+                }
+                _ => row.px(px(3.)).child(split_chips(faces, p, cx)).children(sign),
             })
         })
         .collect::<Vec<_>>();
@@ -164,11 +169,11 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
     sliding(tabs, narrowest)
 }
 
-/// A tab's sign where its row shows it: after a single pane's icon (the first), or one for
-/// all of a split's panes, after them (the second). Its spinner says its chats' work (`docs/activity.md`). Its dot says
-/// what's most urgent: a terminal that waits for the person, then what a chat has for them, then
-/// whatever a terminal's doing.
-fn signs(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> (Option<Div>, Option<Div>) {
+/// A tab's sign, which its row shows after a single pane's icon, or after all of a split's
+/// panes. Its spinner says its chats' work (`docs/activity.md`). Its dot says what's most urgent:
+/// a terminal that waits for the person, then what a chat has for them, then whatever a
+/// terminal's doing.
+fn sign(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> Option<Div> {
     let chats = shell.tab_chats_activity(tab, cx);
     let chat = chats.attention.map(|attention| attention.colour(p));
     let dot = match shell.tab_terminal_colour(tab, p) {
@@ -177,11 +182,31 @@ fn signs(shell: &Shell, tab: &Tab, p: Palette, cx: &mut App) -> (Option<Div>, Op
         None => chat,
     };
     let name = || format!("tab-{}", tab.first().id);
-    let sign = Sign::new(name, chats.work, dot, cx).map(Sign::in_line);
-    match tab {
-        Tab::Single(_) => (sign, None),
-        Tab::Split(_) => (None, sign),
-    }
+    Sign::new(name, chats.work, dot, cx).map(Sign::in_line)
+}
+
+/// The widest a chip of a split gets in the strip.
+const CHIP_MAX: f32 = 180.;
+
+/// A split tab's panes, by their `faces`: chips, each as wide as its title, to a point, each with
+/// its close button.
+fn split_chips(faces: &[Face], p: Palette, cx: &mut Context<Shell>) -> Div {
+    let chips = faces.iter().map(|face| {
+        let close = pane_close_button("pane-chip-close", face.id, (face.dirty, CLOSE), p, cx);
+        face.chip()
+            .max_w(px(CHIP_MAX))
+            .pl_1p5()
+            .pr_0p5()
+            .bg(p.hover)
+            .child(close)
+    });
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap_1()
+        .children(chips)
 }
 
 /// `piece`, the space's own on the top rail, carried with the sidebar's space on a switch

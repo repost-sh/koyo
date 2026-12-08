@@ -1,27 +1,21 @@
 //! How a tab shows in a list: its pane's icon, a page's own icon for a browser or the
-//! file's for a file, and its title, in italics for a preview; a split shows each of its
-//! panes as a chip in one capsule, side by side, each with its own button that closes that
-//! pane alone, a dot in its place while the pane's file has unsaved edits.
+//! file's for a file, and its title, in italics for a preview. How a split's panes show is each
+//! list's own: chips along the top rail (`top_rail.rs`), halves down the sidebar
+//! (`sidebar/rows.rs`).
 
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Context, Div, Image, Img, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, Styled, StyledImage as _, div, img, px,
+    AnyElement, App, Div, Image, Img, IntoElement, ParentElement as _, SharedString, Styled,
+    StyledImage as _, div, img, px,
 };
 
-use super::Shell;
-use super::elements::{ellipsized, icon, pane_close_button};
-use super::tab_list::title_with_end;
+use super::elements::{ellipsized, icon};
 use crate::files::{FilePane, file_icon};
 use crate::model::{Content, Editor, Pane, Tab};
-use crate::pane::{CLOSE, ROW_GLYPH, row_sized};
-use crate::theme::Palette;
 
-/// The widest a chip of a split gets in the strip.
-const CHIP_MAX: f32 = 180.;
 /// How round the corners of a page's own icon are, wherever a tab shows it: a row down the
 /// sidebar, a tab along the top rail, a pinned page's tile.
 const FAVICON_CORNERS: f32 = 2.;
@@ -108,84 +102,6 @@ impl Face {
             .child(self.icon(13.))
             .child(self.label().flex_grow(1.))
     }
-}
-
-/// A split tab's panes, by their `faces`, in a list along `axis`. Down the sidebar they're as
-/// Arc has them (`split_halves`); along the strip they're chips, each as wide as its title, to a
-/// point, each with its close button.
-pub fn split_chips(faces: &[Face], axis: Axis, p: Palette, cx: &mut Context<Shell>) -> Div {
-    if axis == Axis::Vertical {
-        return split_halves(faces, p, cx);
-    }
-    let chips = faces.iter().map(|face| {
-        let close = pane_close_button("pane-chip-close", face.id, (face.dirty, CLOSE), p, cx);
-        face.chip()
-            .max_w(px(CHIP_MAX))
-            .pl_1p5()
-            .pr_0p5()
-            .bg(p.hover)
-            .child(close)
-    });
-    div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap_1()
-        .children(chips)
-}
-
-/// A split tab's panes down the sidebar, as Arc has them (`docs/sidebar.md` 5).
-fn split_halves(faces: &[Face], p: Palette, cx: &mut Context<Shell>) -> Div {
-    let mut parts: Vec<AnyElement> = Vec::new();
-    for (at, face) in faces.iter().enumerate() {
-        if at > 0 {
-            parts.push(
-                div()
-                    .w(px(1.))
-                    .h(px(16.))
-                    .flex_shrink_0()
-                    .bg(p.text.opacity(0.2))
-                    .into_any_element(),
-            );
-        }
-        let close = pane_close_button("pane-chip-close", face.id, (face.dirty, ROW_GLYPH), p, cx);
-        let close = row_sized(close).when(!face.dirty, |close| {
-            close
-                .opacity(0.)
-                .group_hover("pane-half", |style| style.opacity(1.))
-        });
-        let title = div()
-            .id(("pane-half-title", face.id))
-            .flex()
-            .child(face.label().flex_1());
-        parts.push(
-            div()
-                .group("pane-half")
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_color(p.text.opacity(0.75))
-                        .child(face.icon(16.)),
-                )
-                .child(title_with_end(title, close, face.dirty, "pane-half"))
-                .into_any_element(),
-        );
-    }
-    div()
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .children(parts)
 }
 
 #[cfg(test)]
