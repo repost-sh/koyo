@@ -9,7 +9,7 @@ use koyo_term_control::exec::{Done, Executor};
 use koyo_term_control::{ClientKind, ErrorCode, ProtocolError};
 use serde_json::{Value, json};
 
-use super::{StopOnDrop, connect, connect_from, test_dir, wait_until};
+use super::{StopOnDrop, connect, connect_from, test_dir};
 
 fn lines(read: &Value) -> Vec<&str> {
     (read["lines"].as_array().unwrap().iter())
@@ -126,17 +126,13 @@ fn an_agent_drives_a_shell_through_the_catalog() {
     the_person_takes_it_back(&dir, &agent, handle);
 }
 
-/// The person typing takes the terminal: the agent is told to leave it alone.
+/// The person's Take control takes the terminal: the agent is told to leave it alone.
 fn the_person_takes_it_back(dir: &koyo_term_control::TermDir, agent: &Executor, handle: &str) {
     let call = |name: &str, args: Value| agent.call(name, args);
     let person = connect(dir, ClientKind::App);
-    let handle = koyo_term_control::Handle(handle.to_owned());
-    let (index, _) = person.attach(&handle, None);
-    person.connection.input(index, b" ").unwrap();
-    wait_until("the agent to be refused", || {
-        call("terminal_send", json!({ "keys": ["backspace"] }))
-            .is_err_and(|error| error.code == ErrorCode::PersonHasControl)
-    });
+    person.claim(&koyo_term_control::Handle(handle.to_owned()), false).unwrap();
+    let refused = call("terminal_send", json!({ "keys": ["backspace"] })).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::PersonHasControl);
     let control = call("terminal_control", json!({})).unwrap();
     assert_eq!(control.structured["control"]["holder"]["kind"], "human");
     assert!(

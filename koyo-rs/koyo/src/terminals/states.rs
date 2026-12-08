@@ -4,15 +4,10 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use koyo_term_control::{
-    Actor, CliChat, Control, ControlChange, Controller, Event, EventKind, Handle, Status,
-    TerminalRecord,
+    Actor, CliChat, Control, Controller, Event, EventKind, Handle, Status, TerminalRecord,
 };
-
-/// How long the notice of a takeover by typing stays up.
-pub const NOTICE_SECS: u64 = 12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
@@ -57,15 +52,6 @@ impl State {
     }
 }
 
-/// The person took a terminal from an agent by typing in it: shown until it's given back,
-/// something else changes control, or it's been up a while.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Takeover {
-    pub handle: Handle,
-    pub from: String,
-    pub at: Instant,
-}
-
 /// What an event changed of what the window shows of the terminals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -80,7 +66,6 @@ pub enum Change {
 #[derive(Default)]
 pub struct States {
     by_handle: HashMap<Handle, State>,
-    pub takeover: Option<Takeover>,
 }
 
 impl States {
@@ -141,30 +126,12 @@ impl States {
                 state.pid = None;
                 Change::Nothing
             }
-            EventKind::Control { change, control } => {
-                let before = state.agent().map(|agent| agent.label.clone());
+            EventKind::Control { control, .. } => {
                 state.control = control.clone();
-                self.takeover = match change {
-                    ControlChange::HumanTook { implicit: true, .. } => Some(Takeover {
-                        handle: event.handle.clone(),
-                        from: before.unwrap_or_else(|| "an agent".to_owned()),
-                        at: Instant::now(),
-                    }),
-                    _ => self
-                        .takeover
-                        .take()
-                        .filter(|shown| shown.handle != event.handle),
-                };
                 Change::Terminal
             }
             _ => Change::Nothing,
         }
-    }
-
-    /// The takeover notice for `handle`, while it's up.
-    pub fn takeover(&self, handle: &Handle) -> Option<&Takeover> {
-        (self.takeover.as_ref())
-            .filter(|shown| shown.handle == *handle && shown.at.elapsed().as_secs() < NOTICE_SECS)
     }
 
     /// The terminals of the checkout at `worktree`, by name.

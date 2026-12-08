@@ -145,6 +145,10 @@ pub(crate) unsafe fn build_overlay_view_class() {
                 sel!(hitTest:),
                 overlay_hit_test as extern "C" fn(_, Sel, NSPoint) -> Id,
             );
+            decl.add_method(
+                sel!(acceptsFirstMouse:),
+                overlay_accepts_first_mouse as extern "C" fn(_, Sel, Id) -> Bool,
+            );
             for selector in [
                 sel!(mouseDown:),
                 sel!(mouseUp:),
@@ -645,6 +649,16 @@ unsafe fn native_scroll_target(native: Id, location: NSPoint) -> Id {
         selected = parent;
     }
     NIL
+}
+
+/// Koyo: a press on an overlay in a window that isn't key is taken as the window's own view
+/// takes one, the press it activates the window with going through to what's under it.
+/// Upstream's overlay answers `NSView`'s no, so the first press on an overlay, a button over a
+/// browser page, only brought the window forward.
+extern "C" fn overlay_accepts_first_mouse(this: &AnyObject, _: Sel, native_event: Id) -> Bool {
+    let window_state = unsafe { get_window_state(this) };
+    let native_view = window_state.lock().native_view;
+    unsafe { msg_send![native_view.as_ptr(), acceptsFirstMouse: native_event] }
 }
 
 extern "C" fn handle_overlay_event(this: &AnyObject, selector: Sel, native_event: Id) {

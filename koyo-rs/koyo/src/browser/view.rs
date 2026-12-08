@@ -467,9 +467,11 @@ impl BrowserView {
         Some(if bar { Part::Bar(self.pane) } else { Part::Other })
     }
 
-    /// What the render has to do first, with the window: focus, menus and dialogs asked
-    /// for since the last one, and the address once the person is done editing it.
+    /// What the render has to do first, with the window: the keyboard kept out of a page an
+    /// agent holds, focus, menus and dialogs asked for since the last one, and the address
+    /// once the person is done editing it.
     pub(super) fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::keyboard::page_watched(self.pane, self.agent_holding().is_some());
         if std::mem::take(&mut self.settle.focus_page) {
             window.focus(&self.focus, cx);
         }

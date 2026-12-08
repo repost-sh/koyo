@@ -215,3 +215,24 @@ use super::testing as fake;
 mod pressed;
 mod reconciler;
 mod told;
+
+#[test]
+fn a_page_an_agent_holds_gives_its_keys_to_gpui_until_it_is_free() {
+    let mut keyboards = holding(Surface::Page(PAGE));
+    let held = keyboards.watched(PAGE, true);
+    let to_gpui = Change {
+        window: WINDOW,
+        from: Holder::Page(PAGE),
+        to: Holder::Gpui(Part::Watched(PAGE)),
+        cause: Cause::AgentHolds,
+    };
+    assert_eq!(held, [to_gpui]);
+    assert_eq!(keyboards.surface(WINDOW), Some(Surface::Page(PAGE)), "still where they put it");
+    assert!(keyboards.watched(OTHER_PAGE, true).is_empty(), "nobody's keyboard is there");
+    let back = keyboards.watched(PAGE, false);
+    assert_eq!(back.iter().map(|change| change.to).collect::<Vec<_>>(), [Holder::Page(PAGE)]);
+    keyboards.watched(PAGE, true);
+    keyboards.page_closed(PAGE);
+    keyboards.set(WINDOW, Surface::Page(PAGE), Cause::Focused);
+    assert_eq!(holder(&keyboards), Holder::Page(PAGE), "a closed page is held by nobody");
+}

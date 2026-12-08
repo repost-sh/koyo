@@ -86,6 +86,13 @@ pub fn page_closed(pane: PaneId) {
     change(|keyboards| keyboards.page_closed(pane));
 }
 
+/// An agent holds the page in `pane`, or no longer does. While it does the page takes none of
+/// the person's keys: they go to GPUI's view, and come back to the page once it's free or the
+/// person took it.
+pub fn page_watched(pane: PaneId, watched: bool) {
+    change(|keyboards| keyboards.watched(pane, watched));
+}
+
 /// A dialog of the app's opened over `window`, or closed: open, it has that window's keys.
 pub fn dialog(window: WindowKey, open: bool) {
     change(|keyboards| keyboards.dialog(window, open));

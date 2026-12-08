@@ -15,7 +15,7 @@ use koyo_desk_wire::link::{
 };
 
 use crate::blocking::Blocking;
-use crate::browser::control::{Lease, Leased as _, Mode};
+use crate::browser::control::{Lease, Leased as _};
 use crate::browser::pointer::Pointer;
 use crate::hosted::host::{Host, follow};
 use crate::settings;
@@ -371,18 +371,22 @@ impl Desk {
     }
 
     /// The person's input in the tab, passed on; it makes the desktop theirs while they're
-    /// at it ([`Desk::person_acts`]). Only to
-    /// a host that runs: what is pressed while it starts isn't kept for later.
+    /// at it ([`crate::browser::control::Leased::person_uses`]), and goes nowhere while an
+    /// agent holds it. Only to a host that runs: what is pressed while it starts isn't kept
+    /// for later.
     pub fn input(&mut self, input: Input, cx: &mut Context<Self>) {
         if self.state != State::Running {
             return;
         }
         let now = Instant::now();
-        if !self.person_holds() {
+        let held = self.person_holds();
+        if !self.person_uses(cx) {
+            return;
+        }
+        if !held {
             self.pointer.dismiss(now);
             cx.notify();
         }
-        self.person_acts(Mode::Implicit, cx);
         self.tell(ToHost::Input { input });
     }
 

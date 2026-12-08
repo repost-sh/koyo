@@ -1,15 +1,16 @@
 //! The view in a window: a start page nobody holds that starts the host, the lease once the
-//! person acts, and the questions it asks one at a time.
+//! person acts or takes control, and the questions it asks one at a time.
 
 use gpui_kit::{AnyWindowHandle, TestAppContext, px, size};
 use koyo_browser_ipc::Dialog;
 
 use super::*;
-use crate::browser::control::{Leased as _, Mode};
+use crate::browser::control::Leased as _;
 use crate::browser::host::HostStatus;
 use crate::test_support::{draw, in_window};
 
 mod keys;
+mod watched;
 
 /// A start page in a window of its own. A test names no engine, so the host it starts
 /// fails to.
@@ -31,7 +32,7 @@ fn a_new_tab_is_a_start_page_nobody_holds_until_the_person_acts(cx: &mut TestApp
         assert!(!view.is_inspector());
         assert!(view.lease.control.holder.is_none());
     });
-    view.update(cx, |view, cx| view.person_acts(Mode::Implicit, cx));
+    view.update(cx, BrowserView::person_uses);
     view.read_with(cx, |view, _| assert!(view.lease.control.person_holds()));
     view.update(cx, BrowserView::give_back);
     view.read_with(cx, |view, _| assert!(view.lease.control.holder.is_none()));
@@ -135,10 +136,10 @@ fn a_page_the_person_only_uses_goes_back_once_they_have_been_still_a_while(
             .advance_clock(std::time::Duration::from_secs(secs));
         cx.run_until_parked();
     };
-    view.update(cx, |view, cx| view.person_acts(Mode::Implicit, cx));
+    view.update(cx, BrowserView::person_uses);
     still(cx, 3);
     view.read_with(cx, |view, _| assert!(view.lease.control.person_holds()));
-    view.update(cx, |view, cx| view.person_acts(Mode::Implicit, cx));
+    view.update(cx, BrowserView::person_uses);
     still(cx, 3);
     view.read_with(cx, |view, _| {
         assert!(view.lease.control.person_holds(), "still at it");
@@ -147,7 +148,7 @@ fn a_page_the_person_only_uses_goes_back_once_they_have_been_still_a_while(
     view.read_with(cx, |view, _| {
         assert!(view.lease.control.holder.is_none(), "gone back");
     });
-    view.update(cx, |view, cx| view.person_acts(Mode::Explicit, cx));
+    view.update(cx, BrowserView::take_control);
     still(cx, 60);
     view.read_with(cx, |view, _| assert!(view.lease.control.person_holds()));
     view.update(cx, BrowserView::give_back);
@@ -281,43 +282,6 @@ fn command_option_i_out_of_the_devtools_gives_the_keyboard_back_to_the_page(
     view.read_with(cx, |view, _| assert!(view.devtools().is_none(), "hidden"));
     let in_page = cx.update_window(window, |_, window, cx| view.read(cx).focus.is_focused(window));
     assert!(in_page.unwrap());
-}
-
-#[gpui_kit::test]
-fn the_persons_right_click_in_a_page_an_agent_holds_takes_it_back_and_shows_its_menu(
-    cx: &mut TestAppContext,
-) {
-    use crate::browser::control::Actor;
-    use crate::native::menus::Refusal;
-    use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, point};
-
-    let (window, view) = start_page(cx);
-    let agent = Actor {
-        id: "a".into(),
-        label: "claude-code:7f3a".into(),
-    };
-    view.update(cx, |view, cx| view.agent_claims(agent, false, None, cx))
-        .unwrap();
-    let gate = |cx: &mut TestAppContext| {
-        window
-            .update(cx, |_, window, cx| view.read(cx).menu_gate(window))
-            .unwrap()
-    };
-    assert_eq!(gate(cx), Err(Refusal::Agent));
-    let press = MouseDownEvent {
-        position: point(px(200.), px(150.)),
-        button: MouseButton::Right,
-        modifiers: Modifiers::default(),
-        click_count: 1,
-        first_mouse: false,
-    };
-    window
-        .update(cx, |_, window, cx| {
-            view.update(cx, |view, cx| view.pressed_at(&press, window, cx));
-        })
-        .unwrap();
-    view.read_with(cx, |view, _| assert!(view.lease.control.person_holds()));
-    assert_eq!(gate(cx), Ok(()), "the person's menu shows");
 }
 
 /// A page made in a window, its host the fake one, `serve`d as `name`.

@@ -96,10 +96,9 @@ pub enum ControlChange {
         from: Actor,
         reason: Option<String>,
     },
-    /// A person took it, by typing (`implicit`) or by asking.
+    /// A person took it with Take control.
     HumanTook {
         by: Actor,
-        implicit: bool,
     },
     HumanReleased {
         by: Actor,

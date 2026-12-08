@@ -6,7 +6,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, ClipboardItem, Context, Div, InteractiveElement as _, Window};
 use koyo_browser_ipc::{self as ipc, AppRequest, MenuEntry, MenuTarget, PaneId};
 
-use super::control::{Leased as _, Mode};
+use super::control::Leased as _;
 use super::host::Browsers;
 use super::search::SearchEngine;
 use super::view::{BrowserEvent, BrowserView};
@@ -291,7 +291,7 @@ impl BrowserView {
 
     /// Whether the menu the page asked for may show now: only for the person's own press or
     /// key, in a window on their screen (`docs/browser.md` 14). Never while an agent drives
-    /// the page, as its act asked for it; the person's press in the page takes it back first.
+    /// the page, as its act asked for it; the person takes control first.
     pub(super) fn menu_gate(&self, window: &Window) -> Result<(), Refusal> {
         match self.lease.control.agent() {
             Some(_) => Err(Refusal::Agent),
@@ -316,7 +316,10 @@ impl BrowserView {
             }
             None => ipc::Point::default(),
         };
-        self.person_acts(Mode::Implicit, cx);
+        if !self.person_uses(cx) {
+            self.menu_command(menu, None, cx);
+            return;
+        }
         let command = match pick {
             Pick::Engine(command) => Some(command),
             _ => None,

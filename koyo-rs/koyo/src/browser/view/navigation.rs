@@ -9,7 +9,7 @@ use gpui_kit::{App, Context};
 use koyo_browser_ipc::{AppRequest, Go, Scroll, Session, SessionEntry};
 
 use super::{BrowserEvent, BrowserView, Notice};
-use crate::browser::control::{Leased as _, Mode};
+use crate::browser::control::Leased as _;
 use crate::browser::{Address, read_address};
 use crate::history::How;
 
@@ -38,9 +38,9 @@ pub struct Controls {
 }
 
 impl BrowserView {
-    /// What the buttons can do for the page now.
+    /// What the buttons can do for the page now: nothing while an agent holds it.
     pub fn controls(&self, cx: &App) -> Controls {
-        let open = self.is_open(cx);
+        let open = self.is_open(cx) && self.agent_holding().is_none();
         Controls {
             back: open && self.page.can_go_back,
             forward: open && self.page.can_go_forward,
@@ -126,7 +126,9 @@ impl BrowserView {
     /// the launcher opened on the page (⌘L): to the page, or a search for the words, which
     /// the history keeps. The page takes the keyboard after.
     pub(crate) fn go_to(&mut self, address: Address, cx: &mut Context<Self>) {
-        self.person_acts(Mode::Implicit, cx);
+        if !self.person_uses(cx) {
+            return;
+        }
         match address {
             Address::Page(url) => self.navigate_typed(url, cx),
             Address::Search(words) => {
@@ -166,7 +168,9 @@ impl BrowserView {
     /// has that page's browser, which Chromium gives a new renderer as it loads a page, told again
     /// what responsive mode emulates.
     pub(crate) fn go(&mut self, to: Go, cx: &mut Context<Self>) {
-        self.person_acts(Mode::Implicit, cx);
+        if !self.person_uses(cx) {
+            return;
+        }
         if matches!(to, Go::Back | Go::Forward) {
             self.goes_through_history();
         }

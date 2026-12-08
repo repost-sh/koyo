@@ -296,8 +296,8 @@ impl Session {
         reply.ok(ResponseBody::Done);
     }
 
-    /// A signal is writing to the terminal: a person's takes it from an agent, an agent's
-    /// needs its lease.
+    /// A signal is writing to the terminal: a person's is refused while an agent holds it, an
+    /// agent's needs its lease.
     fn signal(&mut self, reply: &Reply, signal: Signal) {
         let actor = reply.client.actor.clone();
         let outcome = self.may_act(&actor);

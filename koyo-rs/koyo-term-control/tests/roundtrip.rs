@@ -258,7 +258,6 @@ fn responses() -> Vec<Outcome> {
                     holder: Controller::Human {
                         actor: human(),
                         since_ms: 5,
-                        implicit: true,
                     },
                 }),
         ),
@@ -328,10 +327,7 @@ fn events() -> Vec<EventKind> {
             control: Control::default(),
         },
         EventKind::Control {
-            change: ControlChange::HumanTook {
-                by: human(),
-                implicit: true,
-            },
+            change: ControlChange::HumanTook { by: human() },
             control: Control::default(),
         },
         EventKind::Control {

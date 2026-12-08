@@ -2,7 +2,7 @@
 //! away from what the person put it in. Pure: what the app hears goes in, the change it makes
 //! comes out, for the log and for `AppKit`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A page's pane, by the browser host's id of it.
 pub type PaneId = u64;
@@ -51,6 +51,9 @@ pub enum Part {
     Pane(u64),
     /// The address or the find bar of the page in pane `PaneId`.
     Bar(PaneId),
+    /// The page in pane `PaneId`, which the person put the keyboard in, while an agent holds
+    /// it: its keys go to GPUI's view, none of them to the page, until it's free or theirs.
+    Watched(PaneId),
     /// Somewhere else of GPUI's, or somewhere it didn't say: a dialog's field, a settings page.
     Other,
 }
@@ -96,6 +99,9 @@ pub enum Cause {
     DialogClosed,
     /// The page that had it closed.
     PageClosed,
+    /// An agent came to hold the page the person put it in, or no longer does.
+    AgentHolds,
+    AgentLetGo,
     /// A native menu began tracking the keys, or ended.
     MenuOpened,
     MenuClosed,
@@ -147,14 +153,18 @@ impl Held {
         }
     }
 
-    /// What has the keyboard, with the app in front or not.
-    fn holder(&self, inactive: bool) -> Holder {
+    /// What has the keyboard, with the app in front or not, and the pages agents hold
+    /// `watched`.
+    fn holder(&self, inactive: bool, watched: &HashSet<PaneId>) -> Holder {
         if self.menus > 0 {
             Holder::Menu
         } else if self.dialog || !self.key || inactive {
             Holder::Away
         } else {
-            self.surface.into()
+            match self.surface {
+                Surface::Page(pane) if watched.contains(&pane) => Holder::Gpui(Part::Watched(pane)),
+                surface => surface.into(),
+            }
         }
     }
 }
@@ -165,12 +175,14 @@ pub struct Keyboards {
     windows: HashMap<WindowKey, Held>,
     /// Whether another app is in front: no window of Koyo's has the keys then.
     inactive: bool,
+    /// The pages an agent holds, which take none of the person's keys.
+    watched: HashSet<PaneId>,
 }
 
 impl Keyboards {
     /// What has the keyboard in `window`, if it's known.
     pub fn holder(&self, window: WindowKey) -> Option<Holder> {
-        Some(self.windows.get(&window)?.holder(self.inactive))
+        Some(self.windows.get(&window)?.holder(self.inactive, &self.watched))
     }
 
     /// What the person put the keyboard in, in `window`, if it's known.
@@ -185,11 +197,11 @@ impl Keyboards {
         cause: Cause,
         with: impl FnOnce(&mut Held),
     ) -> Option<Change> {
-        let inactive = self.inactive;
+        let (inactive, watched) = (self.inactive, &self.watched);
         let held = self.windows.entry(window).or_insert_with(Held::new);
-        let from = held.holder(inactive);
+        let from = held.holder(inactive, watched);
         with(held);
-        let to = held.holder(inactive);
+        let to = held.holder(inactive, watched);
         (from != to).then_some(Change {
             window,
             from,
@@ -250,6 +262,7 @@ impl Keyboards {
     /// at the window's own keys, until GPUI's focus says where it is now, and no tab has it
     /// kept.
     pub fn page_closed(&mut self, pane: PaneId) -> Vec<Change> {
+        self.watched.remove(&pane);
         for held in self.windows.values_mut() {
             held.tabs.retain(|_, surface| *surface != Surface::Page(pane));
         }
@@ -297,10 +310,32 @@ impl Keyboards {
         } else {
             Cause::AppInactive
         };
-        let before: Vec<(WindowKey, Holder)> = (self.windows.iter())
-            .map(|(window, held)| (*window, held.holder(self.inactive)))
+        self.each_window(cause, |keyboards| keyboards.inactive = !active)
+    }
+
+    /// An agent came to hold the page in `pane`, or no longer does: a window whose keyboard
+    /// the person put in it has GPUI's view take its keys meanwhile.
+    pub fn watched(&mut self, pane: PaneId, watched: bool) -> Vec<Change> {
+        let cause = if watched {
+            Cause::AgentHolds
+        } else {
+            Cause::AgentLetGo
+        };
+        self.each_window(cause, |keyboards| {
+            if watched {
+                keyboards.watched.insert(pane);
+            } else {
+                keyboards.watched.remove(&pane);
+            }
+        })
+    }
+
+    /// Runs `with` on every window's keyboard at once, and says how each holder changed.
+    fn each_window(&mut self, cause: Cause, with: impl FnOnce(&mut Keyboards)) -> Vec<Change> {
+        let before: Vec<(WindowKey, Holder)> = (self.windows.keys())
+            .filter_map(|window| Some((*window, self.holder(*window)?)))
             .collect();
-        self.inactive = !active;
+        with(self);
         (before.into_iter())
             .filter_map(|(window, from)| {
                 let to = self.holder(window)?;

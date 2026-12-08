@@ -192,7 +192,7 @@ impl DeviceView {
                 said,
                 id: "device-take-control",
                 on_click: Box::new(move |_, _, cx| {
-                    let _ = weak.update(cx, |link, cx| link.person_acts(crate::browser::control::Mode::Explicit, cx));
+                    let _ = weak.update(cx, Link::take_control);
                 }),
             },
             (None, Some(said)) => Held {

@@ -19,7 +19,7 @@ pub const PROTOCOL: u32 = 4;
 /// The daemon's version, in `Welcome::daemon_version`: the app has a daemon of another one
 /// restarted for its own (`docs/terminals.md` 5.1). Any change to what the daemon runs bumps
 /// it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 6;
+pub const DAEMON_VERSION: u32 = 7;
 /// The engine snapshot format carried in `Snapshot` frames.
 pub const SNAPSHOT_FORMAT: u16 = 1;
 
@@ -276,8 +276,8 @@ pub enum RequestBody {
         handle: Handle,
         text: String,
     },
-    /// Take control: a person's claim is an explicit takeover; an agent's `takeover` only
-    /// displaces another agent.
+    /// Take control: a person's claim takes the terminal from whoever holds it; an agent's
+    /// `takeover` only displaces another agent.
     Claim {
         handle: Handle,
         takeover: bool,
@@ -291,8 +291,8 @@ pub enum RequestBody {
     Renew {
         handle: Handle,
     },
-    /// Writes as typing does, without attaching: a person takes the terminal, an agent needs
-    /// its lease. Answered with `Sent`.
+    /// Writes as typing does, without attaching: a person's is refused while an agent holds
+    /// the terminal, an agent needs its lease. Answered with `Sent`.
     Send(SendRequest),
     /// The screen as text with what's around it; anyone may read. Answered with `Screen`.
     ReadScreen {

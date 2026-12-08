@@ -9,7 +9,7 @@ use koyo_app_control::ops::browser::{DialogAction, DialogKind};
 use koyo_browser_ipc::{Answer, AppRequest, Dialog, FileMode, HostEvent, PaneId};
 
 use crate::browser::agent::{Actor, Unanswered};
-use crate::browser::control::{Leased as _, Mode};
+use crate::browser::control::Leased as _;
 use crate::browser::host::fake::FakeHost;
 use crate::browser::view::BrowserView;
 use crate::test_support::{draw, in_window};
@@ -136,7 +136,7 @@ fn an_agents_chooser_is_cancelled_when_it_says_so_lets_go_or_the_person_takes_th
     view.update(cx, |view, cx| view.agent_claims(agent(), false, None, cx))
         .expect("free");
     asks_files(&host, pane, 3, FileMode::Open, cx);
-    view.update(cx, |view, cx| view.person_acts(Mode::Implicit, cx));
+    view.update(cx, BrowserView::take_control);
     assert_eq!(
         answers(&host, cx),
         [(3, Answer::Dismiss)],

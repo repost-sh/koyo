@@ -1,7 +1,7 @@
 //! The person's input to a page, as far as the app hears of it: `AppKit` hands a page its
 //! pointer, keys and text itself, and the app hears a press on its way there, a key of the
-//! person's the host tells of, and the edit commands the app binds. Each takes the page for
-//! the person (`control`).
+//! person's the host tells of, and the edit commands the app binds. Each is the person using
+//! the page (`control`), and does nothing while an agent holds it.
 
 use gpui_kit::{
     Context, CursorStyle, Div, InteractiveElement as _, MouseButton, MouseDownEvent,
@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use koyo_browser_ipc::{self as ipc, AppRequest, Cursor, Go};
 
-use super::control::{Leased as _, Mode};
+use super::control::Leased as _;
 use super::view::BrowserView;
 use super::{
     Back, Copy, Cut, Forward, Paste, Print, Redo, Reload, SelectAll, ToggleDevTools,
@@ -18,8 +18,9 @@ use super::{
 
 impl BrowserView {
     /// A press on the page, on its way to it: GPUI's focus follows it into the page, and the
-    /// person has the page. The mouse's side buttons step through the page's history, as in
-    /// any browser; `DevTools` have none worth stepping through.
+    /// person has the page, unless an agent holds it, when a press reaches nothing of it but
+    /// Take control. The mouse's side buttons step through the page's history, as in any
+    /// browser; `DevTools` have none worth stepping through.
     pub(super) fn pressed_at(
         &mut self,
         event: &MouseDownEvent,
@@ -32,8 +33,10 @@ impl BrowserView {
             }
             return;
         }
+        if !self.person_uses(cx) {
+            return;
+        }
         window.focus(&self.focus, cx);
-        self.person_acts(Mode::Implicit, cx);
         self.resolve_menu(cx);
     }
 
@@ -41,11 +44,13 @@ impl BrowserView {
     /// hands the page its keys without GPUI hearing of them. They're at the page, as when they
     /// press on it.
     pub(super) fn typed(&mut self, cx: &mut Context<Self>) {
-        self.person_acts(Mode::Implicit, cx);
+        self.person_uses(cx);
     }
 
     fn edit(&mut self, command: ipc::Edit, cx: &mut Context<Self>) {
-        self.person_acts(Mode::Implicit, cx);
+        if !self.person_uses(cx) {
+            return;
+        }
         let pane = self.pane;
         self.send_to_page(AppRequest::Edit { pane, command }, cx);
     }

@@ -12,7 +12,7 @@ use gpui_kit::{
 use koyo_browser_ipc::PaneId;
 use serde::Deserialize;
 
-use super::control::{Leased as _, Mode};
+use super::control::Leased as _;
 use super::view::BrowserView;
 
 /// How long a press on back or forward is held before its list shows instead.
@@ -194,7 +194,9 @@ impl BrowserView {
 
     /// Goes straight to `entry` of the page's history, picked from a list.
     pub(super) fn go_to_entry(&mut self, entry: i64, cx: &mut Context<Self>) {
-        self.person_acts(Mode::Implicit, cx);
+        if !self.person_uses(cx) {
+            return;
+        }
         self.goes_through_history();
         let pane = self.pane;
         drop(self.browsers.update(cx, |browsers, _| {

@@ -1,7 +1,8 @@
-//! Who may write to the terminal (`docs/terminals.md` 5.6, D11). A person may always; their
-//! input takes the terminal from an agent that holds it, and from then on agents stay out
-//! until they give it back. An agent writes under a lease it claims, renews by acting, and
-//! loses when it lapses, its connection closes, or another agent takes over.
+//! Who may write to the terminal (`docs/terminals.md` 5.6, D11). A person may while no agent
+//! holds it. While one does, their input is refused: only their Take control, a claim, takes
+//! the terminal, and from then on agents stay out until they give it back. An agent writes
+//! under a lease it claims, renews by acting, and loses when it lapses, its connection closes,
+//! or another agent takes over.
 
 use koyo_term_control::{
     Actor, ActorKind, AttachMode, ControlChange, Controller, ErrorCode, ErrorDetails, EventKind,
@@ -14,8 +15,9 @@ use super::Session;
 pub const LEASE_MS: u64 = 120_000;
 
 /// Input that only reports what the person's view did, a focus change (`CSI I`, `CSI O`) or
-/// a wheel turn in a program tracking the mouse (SGR buttons 64 to 67), and so takes nothing:
-/// looking at a terminal or scrolling it isn't typing in it (7.3).
+/// a wheel turn in a program tracking the mouse (SGR buttons 64 to 67), and so goes through
+/// even while an agent holds the terminal: looking at a terminal or scrolling it isn't typing
+/// in it (7.3).
 pub fn is_passive(mut bytes: &[u8]) -> bool {
     if bytes.is_empty() {
         return false;
@@ -44,22 +46,22 @@ pub fn is_passive(mut bytes: &[u8]) -> bool {
 }
 
 impl Session {
-    /// Whether `actor` may write to the terminal now: a person always may, taking it from an
-    /// agent that holds it; an agent under its own lease, which acting renews.
+    /// Whether `actor` may write to the terminal now: a person while no agent holds it, taking
+    /// nothing by writing; an agent under its own lease, which acting renews.
     pub(super) fn may_act(&mut self, actor: &Actor) -> Result<(), ProtocolError> {
         self.expire_lease();
         match actor.kind {
-            ActorKind::Human => {
-                self.human_takes(actor, true);
-                Ok(())
-            }
+            ActorKind::Human => match &self.record.control.holder {
+                Some(Controller::Agent { .. }) => Err(self.refusal(actor)),
+                _ => Ok(()),
+            },
             ActorKind::System => Ok(()),
             ActorKind::Agent => self.renew(actor),
         }
     }
 
-    /// A person's claim is the explicit takeover; an agent's takes a free terminal, or with
-    /// `takeover` another agent's, never a person's.
+    /// A person's claim, their Take control, takes the terminal from whoever holds it; an
+    /// agent's takes a free terminal, or with `takeover` another agent's, never a person's.
     pub(super) fn claim(
         &mut self,
         actor: &Actor,
@@ -68,7 +70,7 @@ impl Session {
     ) -> Result<(), ProtocolError> {
         self.expire_lease();
         if actor.kind != ActorKind::Agent {
-            self.human_takes(actor, false);
+            self.human_takes(actor);
             return Ok(());
         }
         let previous = self.record.control.holder.clone();
@@ -184,30 +186,29 @@ impl Session {
         self.record.control.observers = observers;
     }
 
-    /// A person takes the terminal: by asking, always; by typing (`implicit`), only from an
-    /// agent, since typing in a terminal no one holds takes nothing.
-    fn human_takes(&mut self, actor: &Actor, implicit: bool) {
-        match &self.record.control.holder {
-            Some(Controller::Human { .. }) => return,
-            None if implicit => return,
-            _ => {}
+    /// A person takes the terminal, from an agent or from no one, until they give it back.
+    fn human_takes(&mut self, actor: &Actor) {
+        if matches!(self.record.control.holder, Some(Controller::Human { .. })) {
+            return;
         }
         let controller = Controller::Human {
             actor: actor.clone(),
             since_ms: now_ms(),
-            implicit,
         };
-        let change = ControlChange::HumanTook {
-            by: actor.clone(),
-            implicit,
-        };
+        let change = ControlChange::HumanTook { by: actor.clone() };
         self.set_control(Some(controller), change);
     }
 
-    /// Why `agent` may not write, naming who holds the terminal.
-    fn refusal(&self, agent: &Actor) -> ProtocolError {
+    /// Why `actor` may not write, naming who holds the terminal: a person, while an agent
+    /// does; an agent, while the person or another agent does.
+    fn refusal(&self, actor: &Actor) -> ProtocolError {
         let holder = self.record.control.holder.clone();
-        let (code, message, holder) = match (holder, self.taken.get(&agent.id)) {
+        let (code, message, holder) = match (holder, self.taken.get(&actor.id)) {
+            (Some(holder @ Controller::Agent { .. }), _) if actor.kind == ActorKind::Human => (
+                ErrorCode::ControlRequired,
+                format!("{} holds this terminal; take control to type in it", holder.actor().label),
+                Some(holder),
+            ),
             (Some(holder @ Controller::Human { .. }), _) => (
                 ErrorCode::PersonHasControl,
                 "a person took this terminal over; leave it alone and open another in the \

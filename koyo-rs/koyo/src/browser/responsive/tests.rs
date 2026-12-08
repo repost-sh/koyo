@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::devices::find;
 use super::*;
-use crate::browser::control::{Actor, Leased as _, Mode, Refused};
+use crate::browser::control::{Actor, Leased as _, Refused};
 use crate::browser::host::Browsers;
 use crate::browser::view::BrowserView;
 use crate::responsive::GUTTER;
@@ -446,7 +446,7 @@ fn the_persons_change_takes_nothing_and_an_agents_needs_the_lease(cx: &mut TestA
         );
         assert_eq!((facts.width, facts.height), (390, 852));
     });
-    view.update(cx, |view, cx| view.person_acts(Mode::Implicit, cx));
+    view.update(cx, BrowserView::take_control);
     let refused = view.update(cx, |view, cx| view.agent_viewport(&agent, &width, cx));
     assert!(matches!(
         refused,

@@ -221,13 +221,9 @@ pub struct Control {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum Controller {
-    /// A person took the terminal, by typing (`implicit`) or by asking (`explicit`); agents
-    /// stay out until the person gives it back.
-    Human {
-        actor: Actor,
-        since_ms: u64,
-        implicit: bool,
-    },
+    /// A person took the terminal with Take control; agents stay out until the person gives it
+    /// back.
+    Human { actor: Actor, since_ms: u64 },
     /// An agent holds a lease it renews by acting; it lapses at `lease_until_ms`.
     Agent {
         actor: Actor,

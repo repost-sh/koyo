@@ -1,6 +1,6 @@
 //! The device tools through the pipeline (`docs/devices.md` 9), against a stand-in host: which
 //! device a call finds, what is asked of the host, its answers and refusals in app control's
-//! words, and the lease the person pre-empts.
+//! words, and the lease the person holds while they use a device no agent does.
 
 use std::sync::mpsc::Receiver;
 
@@ -13,7 +13,7 @@ use koyo_device_wire::{
 use serde_json::{Value, json};
 
 use super::{DENIAL, activity, allow, call, controlled, external, op, send, taken, terminal};
-use crate::browser::control::{Leased as _, Mode};
+use crate::browser::control::Leased as _;
 use crate::control::Caller;
 use crate::control::activity::{ActivityKind, Decision};
 use crate::devices::{Chosen, Link};
@@ -128,7 +128,7 @@ fn a_snapshot_and_a_tap_go_to_the_shown_device_and_answer_in_app_controls_words(
 fn the_person_using_the_device_turns_an_agent_away_and_nothing_is_asked(cx: &mut TestAppContext) {
     let rig = rig("device-tools-person", cx);
     let (link, told) = device("U-2", &rig, cx);
-    link.update(cx, |link, cx| link.person_acts(Mode::Implicit, cx));
+    link.update(cx, Link::person_uses);
     let error = call(&terminal("t1"), "device_tap", json!({ "x": 10, "y": 20 }), cx).unwrap_err();
     assert_eq!(error.code, ErrorCode::PersonHasControl);
     assert!(error.retryable, "{}", error.message);

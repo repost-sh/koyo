@@ -100,10 +100,10 @@ lapses after two minutes without acting; terminal_release gives it up. Another a
 terminal answers `control_taken_by`: open your own instead, or claim with `takeover: \
 true` only when the work is yours to take over.
 
-`person_has_control` means the person took this terminal, by typing in it or by taking \
-control. Do not wait for it, do not retry, do not claim it with takeover. Read it if you \
-need its output, and open or pick another terminal for your own work. Return to it only \
-after the person gives it back (terminal_control shows who holds it) or tells you to.
+`person_has_control` means the person took this terminal with Take control. Do not wait \
+for it, do not retry, do not claim it with takeover. Read it if you need its output, and \
+open or pick another terminal for your own work. Return to it only after the person gives \
+it back (terminal_control shows who holds it) or tells you to.
 
 ## Sizes
 

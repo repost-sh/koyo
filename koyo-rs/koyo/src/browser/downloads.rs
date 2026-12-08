@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, AppContext as _, Context, Entity, Global};
 use koyo_browser_ipc::{self as ipc, AppRequest, DownloadAct, DownloadState, PaneId, Print};
 
-use super::control::{Leased as _, Mode};
+use super::control::Leased as _;
 use super::host::Browsers;
 use super::view::BrowserView;
 use crate::blocking::{self, Blocking};
@@ -337,20 +337,18 @@ impl BrowserView {
     /// Prints the page in Chrome's print preview, as its own `window.print()` does: the
     /// person's act on it. `DevTools` print nothing.
     pub(super) fn print(&mut self, cx: &mut Context<Self>) {
-        if self.is_inspector() || !self.is_open(cx) {
+        if self.is_inspector() || !self.is_open(cx) || !self.person_uses(cx) {
             return;
         }
-        self.person_acts(Mode::Implicit, cx);
         let pane = self.pane;
         self.send_to_page(AppRequest::Print { pane, print: Print::Preview }, cx);
     }
 
     /// Saves the page as a PDF where the person picks, as it would print.
     pub(super) fn save_as_pdf(&mut self, cx: &mut Context<Self>) {
-        if self.is_inspector() || !self.is_open(cx) {
+        if self.is_inspector() || !self.is_open(cx) || !self.person_uses(cx) {
             return;
         }
-        self.person_acts(Mode::Implicit, cx);
         let (pane, title) = (self.pane, self.title());
         Downloads::global(cx).update(cx, |downloads, cx| downloads.save_pdf(pane, &title, cx));
     }

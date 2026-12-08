@@ -1,8 +1,7 @@
 //! What a terminal shows of its state: a dot on its tab; in its pane's header its status, who
-//! watches, the notice of a takeover by typing, and Stop (Close once the program ended); and
-//! at its pane's foot, while an agent holds it or the person took it from one, the pill with
-//! Take control or Stop (`held`). The buttons ask the daemon straight away; what changes comes
-//! back as its events.
+//! watches, and Stop (Close once the program ended); and at its pane's foot, while an agent
+//! holds it or the person took it from one, the pill with Take control or Stop (`held`). The
+//! buttons ask the daemon straight away; what changes comes back as its events.
 
 use std::sync::Arc;
 
@@ -91,14 +90,8 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let handle = self.terminals.handle_of(id)?;
         let state = self.terminal_state(id)?;
         let key = usize::try_from(id).unwrap_or(usize::MAX);
-        let takeover = self
-            .terminals
-            .states
-            .takeover(handle)
-            .map(|t| t.from.clone());
         let observers = state.control.observers.len();
         Some(
             div()
@@ -120,11 +113,6 @@ impl Shell {
                     bar.child(ellipsized(state.reason.clone()))
                 })
                 .child(div().flex_1())
-                .when_some(takeover, |bar, from| {
-                    bar.child(
-                        ellipsized(format!("You took over from {from}")).text_color(p.modified),
-                    )
-                })
                 .when(observers > 0, |bar| {
                     bar.child(ellipsized(format!("watching: {observers}")))
                 })

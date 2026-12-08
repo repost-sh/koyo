@@ -318,6 +318,7 @@ impl BrowserView {
         let start = self.is_start_page();
         let responsive = self.responsive.mode.is_some();
         let overlay = toolbar::overlay(self, &status, cx);
+        let watched = toolbar::watched(self);
         let bar = toolbar::control_bar(self, cx);
         let marks = pointer::overlay(self, window, cx);
         let page = div()
@@ -335,6 +336,7 @@ impl BrowserView {
             })
             .when(start, |page| page.child(toolbar::start_page(p)))
             .children(marks)
+            .children(watched)
             .children(bar)
             .children(overlay)
             .children(self.responsive.mode.as_ref().and_then(|mode| {

@@ -15,7 +15,7 @@ use gpui_kit::{AppContext as _, AsyncApp, Context, WeakEntity};
 use koyo_term::{Notice, Source, TermClient};
 use koyo_term_control::{ActorKind, Event, EventKind, RequestBody, ResponseBody, TerminalRecord};
 
-use super::states::{Change, NOTICE_SECS};
+use super::states::Change;
 use crate::shell::Shell;
 
 impl Shell {
@@ -61,8 +61,6 @@ impl Shell {
             }
             _ => {}
         }
-        let before = matches!(event.kind, EventKind::Control { .. })
-            .then(|| self.terminals.states.takeover.clone());
         let change = self.terminals.states.apply(event);
         if change != Change::Nothing {
             self.type_waiting(cx);
@@ -74,15 +72,6 @@ impl Shell {
         };
         if shown {
             cx.notify();
-        }
-        let after = &self.terminals.states.takeover;
-        if before.is_some_and(|before| after.is_some() && *after != before) {
-            cx.spawn(async move |this, cx| {
-                let due = Duration::from_secs(NOTICE_SECS) + Duration::from_millis(100);
-                cx.background_executor().timer(due).await;
-                this.update(cx, |_, cx| cx.notify()).ok();
-            })
-            .detach();
         }
     }
 

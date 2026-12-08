@@ -114,12 +114,7 @@ impl Session {
                 let action = format!("took control from {}{words}", from.id);
                 (by.clone(), format!("claim --takeover{flag}"), action)
             }
-            ControlChange::HumanTook { by, implicit: true } => (
-                by.clone(),
-                "type".into(),
-                format!("took control{from} by typing"),
-            ),
-            ControlChange::HumanTook { by, .. } => (
+            ControlChange::HumanTook { by } => (
                 by.clone(),
                 "take control".into(),
                 format!("took control{from}"),

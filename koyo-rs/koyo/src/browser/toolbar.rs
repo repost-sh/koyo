@@ -1,7 +1,8 @@
 //! The toolbar in a page's pane header: history, reload, the address, responsive mode and the
 //! inspector; none while the address bar is in the sidebar, which has them with the window's top
 //! row (`docs/layout.md`). And what's shown over the page itself: the start page, a notice when the
-//! engine or the page failed, and the bar that says who has the page when it's contested.
+//! engine or the page failed, and the bar that says who has the page when it's contested, over
+//! what keeps the person's pointer from a page an agent holds.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -14,11 +15,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, Empty, Focusable as _,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
+    StatefulInteractiveElement as _, Styled as _, Window, deferred, div, px, relative,
 };
 use koyo_browser_ipc::Go;
 
-use super::control::{Leased as _, Mode};
+use super::control::Leased as _;
 use super::host::HostStatus;
 use super::view::{BrowserView, Notice};
 use crate::theme::held::{self, Held, Said};
@@ -265,13 +266,22 @@ fn address(
 pub(super) fn control_bar(view: &BrowserView, cx: &mut Context<BrowserView>) -> Option<AnyElement> {
     let said = view.lease.control.said()?;
     let held = if matches!(said, Said::Watching) {
-        let take = cx.listener(|this, _: &ClickEvent, _, cx| this.person_acts(Mode::Explicit, cx));
+        let take = cx.listener(|this, _: &ClickEvent, _, cx| this.take_control(cx));
         Held { said, id: "browser-take-control", on_click: Box::new(take) }
     } else {
         let give_back = cx.listener(|this, _: &ClickEvent, _, cx| this.give_back(cx));
         Held { said, id: "browser-give-back", on_click: Box::new(give_back) }
     };
     Some(held::bar(held))
+}
+
+/// What lies over the page while an agent holds it, under the pill: it takes the pointer,
+/// presses, hovers and the wheel alike, so nothing the person does reaches the page until they
+/// take control.
+pub(super) fn watched(view: &BrowserView) -> Option<AnyElement> {
+    view.agent_holding()?;
+    let glass = div().id("browser-watched").absolute().inset_0().occlude();
+    Some(deferred(glass).into_any_element())
 }
 
 /// What a notice's button does.

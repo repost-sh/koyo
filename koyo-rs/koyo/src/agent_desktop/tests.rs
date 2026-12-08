@@ -356,11 +356,14 @@ fn a_loader_inside_koyos_bundle_is_run_from_a_copy_standing_alone() {
     assert_eq!(in_test(|may| super::host::standing_alone(&copy, &state, may)).unwrap(), copy);
 }
 
-/// The desktop's lease is a browser page's: an agent's while it acts, the person's once
-/// they do, theirs to keep when they ask for it, and nobody's once an agent rests.
+/// The desktop's lease is a browser page's: an agent's while it acts, the person's input
+/// going nowhere meanwhile; the person's while they use it once it's free; theirs to keep when
+/// they take control; and nobody's once an agent rests.
 #[gpui_kit::test]
-fn the_desktop_is_an_agents_while_it_acts_and_the_persons_once_they_do(cx: &mut TestAppContext) {
-    let (desk, _told) = running(cx);
+fn the_desktop_is_an_agents_while_it_acts_and_the_persons_only_once_they_take_it(
+    cx: &mut TestAppContext,
+) {
+    let (desk, told) = running(cx);
     let agent = Actor {
         id: "claude-code:7f3a".into(),
         label: "Claude Code".into(),
@@ -372,13 +375,23 @@ fn the_desktop_is_an_agents_while_it_acts_and_the_persons_once_they_do(cx: &mut 
 
     let input = Input::Text { text: "x".into() };
     desk.update(cx, |desk, cx| {
-        desk.input(input, cx);
+        desk.input(input.clone(), cx);
+        assert_eq!(desk.lease.control.agent(), Some(&agent), "the person only watches");
+        assert_eq!(desk.lease.control.displaced, None);
+    });
+    assert!(told.try_recv().is_err(), "nothing reached the desktop");
+    cx.executor()
+        .advance_clock(RESTS_AFTER + Duration::from_millis(100));
+    cx.run_until_parked();
+
+    desk.update(cx, |desk, cx| {
+        desk.input(input.clone(), cx);
         assert!(desk.person_holds());
-        assert_eq!(desk.lease.control.displaced, Some(agent.clone()));
         let refused = desk.agent_acts(agent.clone(), cx).unwrap_err();
         let implicit = Mode::Implicit;
         assert!(matches!(refused, Refused::PersonHasControl { mode, .. } if mode == implicit));
     });
+    assert_eq!(told.try_recv(), Ok(ToHost::Input { input }));
     cx.executor()
         .advance_clock(IMPLICIT_HOLD + Duration::from_millis(100));
     cx.run_until_parked();
@@ -387,7 +400,7 @@ fn the_desktop_is_an_agents_while_it_acts_and_the_persons_once_they_do(cx: &mut 
         assert_eq!(desk.agent_acts(agent.clone(), cx), Ok(()));
     });
 
-    desk.update(cx, |desk, cx| desk.person_acts(Mode::Explicit, cx));
+    desk.update(cx, Desk::take_control);
     cx.executor().advance_clock(IMPLICIT_HOLD * 3);
     cx.run_until_parked();
     desk.update(cx, |desk, cx| {
