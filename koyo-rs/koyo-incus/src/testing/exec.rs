@@ -6,7 +6,8 @@
 //! or on a ^D in its terminal. [`Program::Exits`] writes its output and exits at once. A signal
 //! on the control socket ends either with 128 and the signal; the control socket closing first
 //! kills it (137). [`Program::Missing`] exits 127 and [`Program::Unstartable`] never starts, as
-//! Incus reports them.
+//! Incus reports them. [`Program::Real`] is a process of this machine's (`run`), which the
+//! control socket's signals, window sizes and closing reach.
 //!
 //! Each connection is read by one thread, and written by any through a writer of its own, which
 //! sends whole frames.
@@ -15,7 +16,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Write as _;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 
 use parking_lot::Mutex;
@@ -26,7 +28,9 @@ use tungstenite::protocol::frame::Frame;
 use tungstenite::protocol::frame::coding::{Data, OpCode};
 use tungstenite::{Message, WebSocket};
 
+use super::run::{self, Real};
 use super::{Request, Shared};
+use crate::Config;
 
 /// What an exec runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +47,12 @@ pub enum Program {
     Missing,
     /// A program Incus can't start, in a folder that isn't there.
     Unstartable,
+    /// `argv`, run for real on this machine, in the folder `cwd`, with `environment` alone.
+    Real {
+        argv: Vec<String>,
+        environment: Config,
+        cwd: PathBuf,
+    },
 }
 
 impl Program {
@@ -76,7 +86,9 @@ pub struct Exec {
     pub project: String,
     pub instance: String,
     pub argv: Vec<String>,
+    pub environment: Config,
     pub user: u32,
+    pub group: u32,
     pub cwd: String,
 }
 
@@ -95,7 +107,9 @@ impl Exec {
             project: request.project(),
             instance: instance.to_owned(),
             argv: serde_json::from_value(body["command"].clone()).ok()?,
+            environment: serde_json::from_value(body["environment"].clone()).unwrap_or_default(),
             user: body["user"].as_u64().and_then(|user| u32::try_from(user).ok())?,
+            group: body["group"].as_u64().and_then(|group| u32::try_from(group).ok())?,
             cwd: body["cwd"].as_str().unwrap_or_default().to_owned(),
         })
     }
@@ -106,14 +120,18 @@ pub(super) struct Execs {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
 }
 
-struct Session {
+pub(super) struct Session {
     id: String,
-    interactive: bool,
+    pub(super) interactive: bool,
+    /// Its terminal's size, as the request asked: columns and rows.
+    pub(super) size: (u16, u16),
     program: Program,
     /// Each websocket's secret, by its fd: "0", "1", "2", "control".
     secrets: BTreeMap<String, String>,
     conns: Mutex<HashMap<String, Arc<Conn>>>,
     progress: Mutex<Progress>,
+    /// The process of a [`Program::Real`], once it has started.
+    pub(super) real: OnceLock<Arc<Real>>,
 }
 
 #[derive(Default)]
@@ -124,7 +142,7 @@ struct Progress {
     completed: bool,
 }
 
-struct Conn {
+pub(super) struct Conn {
     writer: Mutex<UnixStream>,
     reader: Mutex<Option<WebSocket<UnixStream>>>,
 }
@@ -137,7 +155,7 @@ impl Conn {
         }
     }
 
-    fn binary(&self, data: &[u8]) {
+    pub(super) fn binary(&self, data: &[u8]) {
         self.send(Frame::message(data.to_vec(), OpCode::Data(Data::Binary), true));
     }
 
@@ -161,6 +179,8 @@ impl Execs {
     pub fn start(&self, shared: &Shared, request: &Request, program: Program) -> Value {
         let body = request.json();
         let interactive = body["interactive"].as_bool().unwrap_or(false);
+        let cells = |key: &str| body[key].as_u64().and_then(|cells| u16::try_from(cells).ok());
+        let size = (cells("width").unwrap_or(0), cells("height").unwrap_or(0));
         let fds: &[&str] = if interactive {
             &["0", "control"]
         } else {
@@ -175,10 +195,12 @@ impl Execs {
         let session = Session {
             id: id.clone(),
             interactive,
+            size,
             program,
             secrets,
             conns: Mutex::new(HashMap::new()),
             progress: Mutex::new(Progress::default()),
+            real: OnceLock::new(),
         };
         self.sessions.lock().insert(id, Arc::new(session));
         started
@@ -241,23 +263,28 @@ fn run(shared: &Arc<Shared>, session: &Arc<Session>) {
             }
             finish(shared, session, *status);
         }
-        Program::Echo { .. } => {
+        Program::Echo { status } => {
             take_control(shared, session);
             if !session.interactive
                 && let Some(conn) = session.conn("2")
             {
                 conn.binary(b"to stderr\n");
             }
-            let (shared, session) = (shared.clone(), session.clone());
+            let (shared, session, status) = (shared.clone(), session.clone(), *status);
             let _ = thread::Builder::new()
                 .name("incus-standin-input".to_owned())
-                .spawn(move || input(&shared, &session));
+                .spawn(move || echo(&shared, &session, status));
         }
+        Program::Real {
+            argv,
+            environment,
+            cwd,
+        } => run::start(shared, session, argv, environment, cwd),
     }
 }
 
 /// Reads the session's control channel, on a thread of its own.
-fn take_control(shared: &Arc<Shared>, session: &Arc<Session>) {
+pub(super) fn take_control(shared: &Arc<Shared>, session: &Arc<Session>) {
     let (shared, session) = (shared.clone(), session.clone());
     let _ = thread::Builder::new()
         .name("incus-standin-control".to_owned())
@@ -265,16 +292,8 @@ fn take_control(shared: &Arc<Shared>, session: &Arc<Session>) {
 }
 
 impl Session {
-    fn conn(&self, fd: &str) -> Option<Arc<Conn>> {
+    pub(super) fn conn(&self, fd: &str) -> Option<Arc<Conn>> {
         self.conns.lock().get(fd).cloned()
-    }
-
-    fn status(&self) -> i32 {
-        match self.program {
-            Program::Echo { status } | Program::Exits { status, .. } => status,
-            Program::Missing => 127,
-            Program::Unstartable => -1,
-        }
     }
 }
 
@@ -292,14 +311,21 @@ fn control(shared: &Arc<Shared>, session: &Arc<Session>) {
                 match message["command"].as_str() {
                     Some("signal") => {
                         let signal = message["signal"].as_i64().unwrap_or(0) as i32;
-                        finish(shared, session, 128 + signal);
+                        match session.real.get() {
+                            Some(real) => real.kill(signal),
+                            None => finish(shared, session, 128 + signal),
+                        }
                     }
                     Some("window-resize") if session.interactive => {
                         let args = &message["args"];
                         let width = args["width"].as_str().unwrap_or_default();
                         let height = args["height"].as_str().unwrap_or_default();
-                        let said = format!("resized {width}x{height}\r\n");
-                        if let Some(conn) = session.conn("0") {
+                        if let Some(real) = session.real.get() {
+                            let cells = |cells: &str| cells.parse().unwrap_or(0);
+                            real.resize(cells(width), cells(height));
+                            shared.event(format!("resized {width}x{height}"));
+                        } else if let Some(conn) = session.conn("0") {
+                            let said = format!("resized {width}x{height}\r\n");
                             conn.binary(said.as_bytes());
                         }
                     }
@@ -310,7 +336,10 @@ fn control(shared: &Arc<Shared>, session: &Arc<Session>) {
             Err(_) => {
                 if session.progress.lock().status.is_none() {
                     shared.event("killed");
-                    finish(shared, session, 137);
+                    match session.real.get() {
+                        Some(real) => real.kill(libc::SIGKILL),
+                        None => finish(shared, session, 137),
+                    }
                 }
                 return;
             }
@@ -318,20 +347,33 @@ fn control(shared: &Arc<Shared>, session: &Arc<Session>) {
     }
 }
 
-/// The program's input: echoed back to its output, to its end, or a ^D in its terminal.
-fn input(shared: &Arc<Shared>, session: &Arc<Session>) {
-    let Some(mut socket) = session.conn("0").and_then(|conn| conn.reader()) else {
+/// An [`Program::Echo`]'s input: echoed back to its output, to its end, or a ^D in its
+/// terminal; it exits with `status` then.
+fn echo(shared: &Arc<Shared>, session: &Arc<Session>, status: i32) {
+    let Some(output) = session.conn(if session.interactive { "0" } else { "1" }) else {
         return;
     };
-    let Some(output) = session.conn(if session.interactive { "0" } else { "1" }) else {
+    input(shared, session, |data| {
+        if session.interactive && data.contains(&4) {
+            finish(shared, session, status);
+        } else {
+            output.binary(data);
+        }
+    });
+    if !session.interactive {
+        finish(shared, session, status);
+    }
+}
+
+/// The program's input, each message of it given to `received`, to its end. A terminal's exec
+/// is done once its program has ended and its input has.
+pub(super) fn input(shared: &Arc<Shared>, session: &Arc<Session>, mut received: impl FnMut(&[u8])) {
+    let Some(mut socket) = session.conn("0").and_then(|conn| conn.reader()) else {
         return;
     };
     loop {
         match socket.read() {
-            Ok(Message::Binary(data)) if session.interactive && data.contains(&4) => {
-                finish(shared, session, session.status());
-            }
-            Ok(Message::Binary(data)) => output.binary(&data),
+            Ok(Message::Binary(data)) => received(&data),
             Ok(Message::Pong(_)) => shared.event("pong 0"),
             Ok(Message::Text(_) | Message::Close(_)) | Err(_) => break,
             Ok(_) => {}
@@ -347,15 +389,13 @@ fn input(shared: &Arc<Shared>, session: &Arc<Session>) {
         if ready {
             complete(shared, session);
         }
-    } else {
-        finish(shared, session, session.status());
     }
 }
 
 /// The program's end with `status`: its output ends, and its control connection closes, as
 /// Incus closes it. The exec is done then, but for a terminal whose input the client hasn't
 /// ended yet.
-fn finish(shared: &Arc<Shared>, session: &Arc<Session>, status: i32) {
+pub(super) fn finish(shared: &Arc<Shared>, session: &Arc<Session>, status: i32) {
     let ready = {
         let mut progress = session.progress.lock();
         if progress.status.is_some() {

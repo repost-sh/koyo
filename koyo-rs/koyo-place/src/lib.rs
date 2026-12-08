@@ -1,0 +1,127 @@
+//! Where a checkout is, and Koyo's one way to run a process and read or write a file there
+//! (`docs/cloud.md` 3.3): this machine, or a worktree's container on a server, reached through
+//! Incus's API (C9).
+//!
+//! A folder in the work folder, `/var/lib/koyo/work/<name>/…`, is the container `<name>`'s
+//! (C11); any other is this machine's, whose processes and files the caller runs and reads as it
+//! always has. In a container:
+//!
+//! - every process runs as its user `koyo`, uid and gid 1000, in the folder it is given;
+//! - its environment is the one Koyo gives it, the container's `HOME`, `USER` and `LOGNAME` set
+//!   over it, never the server's own, and none of it goes on a command line;
+//! - Koyo's own work (git, a folder made, a file's size), which Koyo waits on and never signals,
+//!   runs its argv as it is ([`Container::run`]);
+//! - the person's programs (a terminal, a harness) run in a login shell, which loads the
+//!   project's environment, or plain ([`Shell`]), and record their process id in the container
+//!   as they start, so a later signal, by name, a second exec of `/bin/sh`'s builtins, reaches
+//!   the foreground job of their terminal, or their own process group ([`Container::start`],
+//!   [`Running::signal`]);
+//! - files are read, written as `koyo`, and removed through Incus, never on the server's disk
+//!   (C8).
+//!
+//! Where a container keeps these, its [`Layout`], is a value, a server's or a test's.
+//!
+//! Requests block the calling thread, as koyo-incus's do.
+
+mod exec;
+mod files;
+mod recorded;
+mod signal;
+
+use std::path::{Component, Path};
+
+pub use exec::{Exec, Process, Run};
+pub use koyo_incus::{Client, Config, IncusError, Input, Output, Size, Window};
+pub use recorded::{Piped, Running, Shell, Terminal};
+pub use signal::SignalError;
+
+/// The Incus project that holds a server's worktrees' containers, and nothing else (3.2).
+pub const PROJECT: &str = "koyo";
+
+/// The user every process in a container runs as, `koyo`: its uid and gid.
+pub const UID: u32 = 1000;
+pub const GID: u32 = 1000;
+
+/// `koyo`'s name in a container, which its processes' `USER` and `LOGNAME` say.
+const USER: &str = "koyo";
+
+/// The folders a container's processes are given, as paths in the container.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Layout {
+    /// Where the worktrees are, each the folder `<work>/<name>` in its container `<name>`
+    /// (C11).
+    pub work: String,
+    /// `koyo`'s home, its processes' `HOME`.
+    pub home: String,
+    /// Where a process that can be signalled records its id.
+    pub records: String,
+}
+
+/// The places of one machine's checkouts: this machine's own, and its worktrees' containers.
+#[derive(Clone, Debug)]
+pub struct Places {
+    incus: Client,
+    layout: Layout,
+}
+
+/// Where a checkout is.
+#[derive(Clone, Debug)]
+pub enum Place {
+    /// This machine.
+    Here,
+    /// A worktree's container.
+    Container(Container),
+}
+
+/// A worktree's container, through Incus.
+#[derive(Clone, Debug)]
+pub struct Container {
+    incus: Client,
+    name: String,
+    layout: Layout,
+}
+
+impl Layout {
+    /// A server's containers': `/var/lib/koyo/work`, `/home/koyo`, and `/tmp`.
+    pub fn server() -> Layout {
+        Layout {
+            work: "/var/lib/koyo/work".to_owned(),
+            home: "/home/koyo".to_owned(),
+            records: "/tmp".to_owned(),
+        }
+    }
+}
+
+impl Places {
+    /// A server's: Incus on its socket, for the project [`PROJECT`], its containers laid out as
+    /// [`Layout::server`] says.
+    pub fn server() -> Places {
+        Places::new(Client::new(koyo_incus::SOCKET, PROJECT), Layout::server())
+    }
+
+    /// `incus`'s containers, laid out as `layout` says.
+    pub fn new(incus: Client, layout: Layout) -> Places {
+        Places { incus, layout }
+    }
+
+    /// The place of `folder`: the container `<name>` for a folder in the work folder's
+    /// `<name>`, this machine for any other.
+    pub fn of(&self, folder: &Path) -> Place {
+        let inside = folder.strip_prefix(&self.layout.work).ok();
+        match inside.and_then(|inside| inside.components().next()) {
+            Some(Component::Normal(name)) => Place::Container(Container {
+                incus: self.incus.clone(),
+                name: name.to_string_lossy().into_owned(),
+                layout: self.layout.clone(),
+            }),
+            _ => Place::Here,
+        }
+    }
+}
+
+impl Container {
+    /// Its name in Incus, which is its worktree's folder's in the work folder.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "koyo-place"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Where a checkout is, this machine or a worktree's container (docs/cloud.md C11), and Koyo's one way to run a process and read or write a file there (3.3)."
+
+[dependencies]
+# A container's execs and files, through Incus's API (C9).
+koyo-incus = { path = "../koyo-incus" }
+
+[dev-dependencies]
+# The stand-in Incus whose containers run their execs here, which the tests run against.
+koyo-incus = { path = "../koyo-incus", features = ["testing"] }
+
+[lints]
+workspace = true

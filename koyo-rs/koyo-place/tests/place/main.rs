@@ -1,0 +1,109 @@
+//! Places against a stand-in Incus that runs every exec here, exactly as it is asked for, and
+//! acts on this machine's files at the paths given, so a container's layout is a folder in the
+//! test's scratch (`docs/cloud.md` 9, "Places"). A piped exec that can be signalled starts
+//! through `setsid`, which macOS doesn't have, and a signal reads `/proc`, so their tests run in
+//! Linux alone (`script/linux`).
+
+#![expect(clippy::unwrap_used, reason = "a test fails loudly at the step that broke")]
+
+mod files;
+mod of;
+#[cfg(target_os = "linux")]
+mod piped;
+mod run;
+#[cfg(target_os = "linux")]
+mod signals;
+mod terminal;
+
+use std::fs;
+use std::io::Read as _;
+use std::path::Path;
+
+use koyo_incus::testing::Standin;
+use koyo_place::{Config, Container, Exec, Layout, Output, Place, Places, Shell, Size, Terminal};
+
+/// A stand-in, the layout its container `web` is given in the test's scratch, the checkout
+/// `<work>/web`, and the container's place.
+struct Web {
+    standin: Standin,
+    layout: Layout,
+    checkout: String,
+    container: Container,
+}
+
+fn web(name: &str) -> Web {
+    let standin = Standin::here(name).unwrap();
+    let root = standin.socket.with_file_name("layout");
+    fs::create_dir(&root).unwrap();
+    let root = fs::canonicalize(root).unwrap();
+    let layout = Layout {
+        work: folder(&root, "work"),
+        home: folder(&root, "home"),
+        records: folder(&root, "records"),
+    };
+    let checkout = format!("{}/web", layout.work);
+    fs::create_dir(&checkout).unwrap();
+    let places = Places::new(standin.client(), layout.clone());
+    let container = match places.of(Path::new(&checkout)) {
+        Place::Container(container) => Some(container),
+        Place::Here => None,
+    };
+    Web {
+        standin,
+        layout,
+        checkout,
+        container: container.unwrap(),
+    }
+}
+
+fn folder(root: &Path, name: &str) -> String {
+    let folder = root.join(name);
+    fs::create_dir(&folder).unwrap();
+    folder.into_os_string().into_string().unwrap()
+}
+
+/// The names of the pid records in `web`'s records folder.
+fn records(web: &Web) -> Vec<String> {
+    let entries = fs::read_dir(&web.layout.records).unwrap();
+    (entries.map(|entry| entry.unwrap().file_name().into_string().unwrap())).collect()
+}
+
+/// Runs `exec` in a terminal of `web`'s, in `shell`, to its end: what it wrote, and its status.
+fn in_terminal(web: &Web, exec: &Exec<'_>, shell: Shell) -> (String, i32) {
+    let size = Size { width: 80, height: 24 };
+    let Terminal { input, output, running } =
+        web.container.start_terminal(exec, shell, size).unwrap();
+    let written = String::from_utf8(read_to_end(output)).unwrap();
+    drop(input);
+    (written, running.wait().unwrap())
+}
+
+fn strings(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+fn config(pairs: &[(&str, &str)]) -> Config {
+    pairs
+        .iter()
+        .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+fn read_to_end(mut output: Output) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+/// Reads `output` until what it has read holds `expected`, which a terminal may follow with its
+/// prompt at once; returns what it has read.
+fn read_until(output: &mut Output, expected: &[u8]) -> Vec<u8> {
+    let mut read = Vec::new();
+    let mut chunk = [0; 4096];
+    while !read.windows(expected.len()).any(|window| window == expected) {
+        let count = output.read(&mut chunk).unwrap();
+        assert!(count > 0, "the output ended at {:?}", String::from_utf8_lossy(&read));
+        read.extend_from_slice(&chunk[..count]);
+    }
+    read
+}

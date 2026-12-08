@@ -5900,6 +5900,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "percent-encoding",
+ "portable-pty",
  "serde",
  "serde_json",
  "tungstenite 0.26.2",
@@ -5936,6 +5937,13 @@ dependencies = [
  "parking_lot",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "koyo-place"
+version = "0.1.0"
+dependencies = [
+ "koyo-incus",
 ]
 
 [[package]]

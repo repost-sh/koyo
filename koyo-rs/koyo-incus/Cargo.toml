@@ -16,6 +16,8 @@ libc = "0.2"
 parking_lot = "0.12"
 # Names and file paths in a request's address: the version the terminal already builds.
 percent-encoding = "2.3"
+# The terminal of an exec the stand-in runs here (`testing`), as the terminal daemon opens one.
+portable-pty = { version = "0.9", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # An exec's websockets over the socket's own connections, their frames and their handshake's
@@ -27,9 +29,10 @@ tungstenite = { version = "0.26", default-features = false, features = ["handsha
 koyo-incus = { path = ".", features = ["testing"] }
 
 [features]
-# The stand-in Incus on a socket and the model of its objects (`testing`), for this crate's
-# tests and those of the crates that drive Incus through it.
-testing = []
+# The stand-in Incus on a socket, the model of its objects, and its containers as folders here
+# whose execs run for real (`testing`), for this crate's tests and those of the crates that drive
+# Incus through it.
+testing = ["dep:portable-pty"]
 
 [lints]
 workspace = true

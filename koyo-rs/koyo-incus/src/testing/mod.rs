@@ -2,10 +2,13 @@
 //! Incus through it; built with the `testing` feature. It records every request, answers each
 //! as the test's route says, as Incus answers (its JSON envelope, operations waited for), and
 //! runs the execs a route starts, each a [`Program`] whose websockets carry what it does
-//! (`exec`). [`Model`] is a route that keeps what it's asked to make, as Incus keeps it.
+//! (`exec`). [`Model`] is a route that keeps what it's asked to make, as Incus keeps it;
+//! [`Standin::here`] answers with this machine's processes and files instead (`here`, `run`).
 
 mod exec;
+mod here;
 mod model;
+mod run;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -87,6 +90,8 @@ pub enum Reply {
     Error(u16, &'static str),
     /// A file's contents, of an `X-Incus-type`.
     File(&'static [u8], &'static str),
+    /// A file's contents, read here.
+    Read(Vec<u8>),
     /// An exec started, running `Program` once its websockets are joined.
     Exec(Program),
 }
@@ -119,14 +124,14 @@ impl Standin {
         name: &str,
         route: impl Fn(&Request) -> Reply + Send + Sync + 'static,
     ) -> io::Result<Standin> {
-        let mut hasher = DefaultHasher::new();
-        name.hash(&mut hasher);
-        let folder = Path::new(env!("KOYO_TARGET_DIR"))
-            .join("ti")
-            .join(format!("{:06x}", hasher.finish() & 0xff_ffff));
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(&folder)?;
-        Standin::at(&folder.join("incus.sock"), route)
+        Standin::at(&scratch(name)?.join("incus.sock"), route)
+    }
+
+    /// A stand-in whose every instance runs its execs for real on this machine, exactly as they
+    /// are asked for, and acts on this machine's files at the paths given (`here`); in the
+    /// folder of its own `start` makes for `name`, where a test keeps what its execs use.
+    pub fn here(name: &str) -> io::Result<Standin> {
+        Standin::start(name, here::answer)
     }
 
     /// A stand-in listening at `socket`, answering as `route` says.
@@ -181,6 +186,25 @@ impl Standin {
         self.shared.events.lock().clone()
     }
 
+    /// The execs it was asked for, in order, as their requests said.
+    pub fn execs(&self) -> Vec<Exec> {
+        self.requests().iter().filter_map(Exec::of).collect()
+    }
+
+    /// Checks that none of `values` is in any exec's command line.
+    ///
+    /// # Panics
+    ///
+    /// When one is: the test fails there.
+    pub fn assert_nothing_in_argv(&self, values: &[&str]) {
+        for exec in self.execs() {
+            for value in values {
+                let carried = exec.argv.iter().any(|arg| arg.contains(value));
+                assert!(!carried, "{value:?} is on the command line {:?}", exec.argv);
+            }
+        }
+    }
+
     /// Waits until the stand-in has seen `event`.
     ///
     /// # Panics
@@ -194,6 +218,19 @@ impl Standin {
             assert!(!late, "the stand-in never saw {event:?}; it saw {:?}", *events);
         }
     }
+}
+
+/// A folder of its own for the stand-in `name`, emptied, under the build's target folder, named
+/// by a few digits of a hash of `name`, as a socket's path holds about a hundred bytes.
+fn scratch(name: &str) -> io::Result<PathBuf> {
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    let folder = Path::new(env!("KOYO_TARGET_DIR"))
+        .join("ti")
+        .join(format!("{:06x}", hasher.finish() & 0xff_ffff));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)?;
+    Ok(folder)
 }
 
 impl Shared {
@@ -301,14 +338,8 @@ fn answer(shared: &Shared, reply: Reply) -> Answer {
             });
             (code, Vec::new(), body.to_string().into_bytes(), false)
         }
-        Reply::File(contents, kind) => {
-            let headers = vec![
-                ("X-Incus-type", kind.to_owned()),
-                ("X-Incus-uid", "1000".to_owned()),
-                ("Content-Type", "application/octet-stream".to_owned()),
-            ];
-            (200, headers, contents.to_vec(), false)
-        }
+        Reply::File(contents, kind) => (200, file_headers(kind), contents.to_vec(), false),
+        Reply::Read(contents) => (200, file_headers("file"), contents, false),
         Reply::Exec(_) => {
             let body = json!({
                 "type": "error", "status": "", "status_code": 0, "operation": "",
@@ -317,6 +348,14 @@ fn answer(shared: &Shared, reply: Reply) -> Answer {
             (400, Vec::new(), body.to_string().into_bytes(), false)
         }
     }
+}
+
+fn file_headers(kind: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("X-Incus-type", kind.to_owned()),
+        ("X-Incus-uid", "1000".to_owned()),
+        ("Content-Type", "application/octet-stream".to_owned()),
+    ]
 }
 
 fn write_answer(mut stream: &UnixStream, (status, headers, body, chunked): Answer) {
