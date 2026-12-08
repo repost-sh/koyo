@@ -15,7 +15,7 @@ use crate::shell::noted;
 use crate::chat::{Activity, Sign};
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
-use crate::place::HostId;
+use crate::hosts::Hosts;
 use crate::shell::{
     MOTION, Shell, row_shape, tab_area, tab_close_button, tab_list, tab_row,
     title_with_end,
@@ -60,10 +60,11 @@ pub(super) fn branch_tabs(
     if open == 0. || unit.tabs().is_empty() {
         return None;
     }
+    let link = Hosts::global(cx).on_row(&unit.host).link;
     let rows: Vec<_> = (unit.tabs().iter().enumerate())
         .map(|(tab_index, tab)| {
             let at = (project_index, branch_index, tab_index);
-            tab_row_of(shell, at, (tab, &unit.host), shown == Some(at), look, cx)
+            tab_row_of(shell, at, (tab, link), shown == Some(at), look, cx)
         })
         .collect();
     let list = ((project_index, branch_index), Axis::Vertical);
@@ -77,14 +78,14 @@ pub(super) fn branch_tabs(
     Some(tab_area(sliding))
 }
 
-/// The tab `tab` at `at`, of a worktree on `host`, as its row in the sidebar, its title alone: the
+/// The tab `tab` at `at`, saying `link` after its title (`Face::of`), as its row in the sidebar, its title alone: the
 /// one shown (`active`) a pill, the others tinted while hovered, and at its end how it's doing
 /// (`sign`), or its × while it's hovered, or shown with nothing to say; a split's says it after
 /// its panes, whose own × are theirs. A pinned page's tile let go on it is unpinned there.
 fn tab_row_of(
     shell: &Shell,
     at: (usize, usize, usize),
-    (tab, host): (&Tab, &HostId),
+    (tab, link): (&Tab, Option<&'static str>),
     active: bool,
     look: Look,
     cx: &mut Context<Shell>,
@@ -106,7 +107,7 @@ fn tab_row_of(
     });
     let row = noted(row, move || format!("sidebar-tab-{project_index}-{branch_index}-{tab_index}"));
     let list = (Axis::Vertical, &shell.tab_hand);
-    tab_row(row, (at, tab, host), list, split_end, p, cx, |row, face, cx| {
+    tab_row(row, (at, tab, link), list, split_end, p, cx, |row, face, cx| {
         let close = ("sidebar-tab-close", branch_index * 100 + tab_index);
         let mark = says.map(|sign| at_end(sign.in_column(), "sidebar-tab"));
         let hidden = !face.dirty && (!active || mark.is_some());

@@ -20,6 +20,7 @@ use super::splits::{Dragged, DraggedPane};
 use super::splitting::{SplitDown, SplitRight};
 use super::tab_face::Face;
 use super::{CloseTab, Shell};
+use crate::hosts::Hosts;
 use crate::model::{Content, Edge, Editor, EditorFile, Pane};
 use crate::pane::unsaved_dot;
 use crate::settings;
@@ -50,7 +51,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let checkout = self.workspace.branch().filter(|_| self.workspace.checkout_shown());
-        let (id, face) = (pane.id, Face::of(pane, checkout.map(|unit| &unit.host), cx));
+        let link = checkout.and_then(|unit| Hosts::global(cx).on_row(&unit.host).link);
+        let (id, face) = (pane.id, Face::of(pane, link, cx));
         let moves = in_split && !self.workspace.apart_shown();
         let current = self.is_current(id);
         let title = header::title(face.icon(header::TITLE_ICON), face.label("pane-header", p), p);

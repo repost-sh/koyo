@@ -14,13 +14,11 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::elements::{QUIET, ellipsized, gap_before, icon, kept, pane_close_button};
+use super::elements::{ellipsized, gap_before, icon, kept, pane_close_button, quiet};
 use super::tab_list::title_with_end;
 use crate::files::{FilePane, file_icon};
-use crate::hosts::Hosts;
 use crate::model::{Content, Editor, Pane, Tab};
 use crate::pane::{CLOSE, ROW_GLYPH, row_sized};
-use crate::place::HostId;
 use crate::theme::Palette;
 
 /// The widest a chip of a split gets in the strip.
@@ -58,9 +56,9 @@ pub struct Face {
 }
 
 impl Face {
-    /// `pane` as it shows in a tab, in a worktree on `host`: none for a page, which is no
-    /// worktree's.
-    pub fn of(pane: &Pane, host: Option<&HostId>, cx: &App) -> Self {
+    /// `pane` as it shows in a tab, saying `link` after its title: how its worktree's host's
+    /// link stands (`Hosts::on_row`), none for a page, which is no worktree's.
+    pub fn of(pane: &Pane, link: Option<&'static str>, cx: &App) -> Self {
         let file = pane.file().map(|file| file.read(cx));
         Face {
             id: pane.id,
@@ -81,7 +79,7 @@ impl Face {
             preview: file.is_some_and(FilePane::is_preview),
             dirty: file.is_some_and(FilePane::is_dirty),
             asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
-            link: host.and_then(|host| Hosts::global(cx).on_row(host).link),
+            link,
         }
     }
 
@@ -95,18 +93,17 @@ impl Face {
             return title;
         };
         let id = self.id;
-        let link = ellipsized(link).text_size(QUIET).text_color(p.muted);
-        let link = gap_before(link).debug_selector(move || format!("{place}-link-{id}"));
+        let link = gap_before(quiet(link, p)).debug_selector(move || format!("{place}-link-{id}"));
         (div().min_w_0().flex().items_center())
             .child(kept(title))
             .child(link)
     }
 
-    /// Each pane of `tab`, in a worktree on `host`, left to right.
-    pub fn all(tab: &Tab, host: Option<&HostId>, cx: &App) -> Vec<Self> {
+    /// Each pane of `tab`, left to right, saying `link` (`of`).
+    pub fn all(tab: &Tab, link: Option<&'static str>, cx: &App) -> Vec<Self> {
         tab.panes()
             .into_iter()
-            .map(|pane| Face::of(pane, host, cx))
+            .map(|pane| Face::of(pane, link, cx))
             .collect()
     }
 
@@ -221,7 +218,6 @@ mod tests {
     use crate::files::tests::support::{editing, typed, with_shell};
     use crate::files::{At, Place};
     use crate::model::{Pane, PaneKind};
-    use crate::place::HostId;
     use crate::test_support::{repo, select, shell_with};
 
     /// A tab shows the icon of what its pane shows: a file's own, the diffs', else its kind's,
@@ -258,7 +254,7 @@ mod tests {
             cx.read(|cx| {
                 let shell = shell.read(cx);
                 let pane = shell.workspace.tab_shown().expect("the file's tab").first();
-                let face = Face::of(pane, Some(&HostId::This), cx);
+                let face = Face::of(pane, None, cx);
                 (face.icon, face.preview, face.dirty)
             })
         };

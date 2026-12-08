@@ -18,11 +18,10 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, Axis, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, TextStyle, Window, div,
-    px,
+    Pixels, StatefulInteractiveElement as _, Styled as _, TextStyle, Window, div, px,
 };
 
-use super::super::elements::{QUIET, QUIET_GAP, gap_before, kept};
+use super::super::elements::{QUIET, QUIET_GAP, gap_before, kept, quiet};
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
 use super::{Look, ROUNDED, pill, shown_on_hover, tab_rows};
@@ -380,14 +379,13 @@ fn branch_words(
     cx: &App,
 ) -> Div {
     let p = shared.look.p;
-    let quiet = |words: SharedString| ellipsized(words).text_size(QUIET).text_color(p.muted);
     let title = ellipsized(branch.title(prefix))
         .debug_selector(move || format!("sidebar-branch-title-{project_index}-{branch_index}"));
     let host = Hosts::global(cx).on_row(&branch.host);
     let after_name = host.name.is_some().then_some("·");
     let name = host.name.map(|name| {
         let place = move || format!("sidebar-branch-host-{project_index}-{branch_index}");
-        gap_before(quiet(name).debug_selector(place))
+        gap_before(quiet(name, p).debug_selector(place))
     });
     let link = host.link.map(|link| {
         let place = move || format!("sidebar-branch-link-{project_index}-{branch_index}");
@@ -401,7 +399,7 @@ fn branch_words(
     let checkout = branch.is_main().then(|| {
         let place = move || format!("sidebar-branch-checkout-{project_index}-{branch_index}");
         let Checkout { full, least } = shared.checkout;
-        let word = gap_before(quiet(CHECKOUT.into()).debug_selector(place));
+        let word = gap_before(quiet(CHECKOUT, p).debug_selector(place));
         word.h_full().flex_basis(least).flex_grow(1.).max_w(full)
     });
     let ends = kept(div().h_full().flex().items_center().children(name).children(link));

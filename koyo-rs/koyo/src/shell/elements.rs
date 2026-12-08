@@ -257,6 +257,11 @@ pub(super) fn kept(word: Div) -> Div {
     word.flex_shrink_0().max_w_full()
 }
 
+/// `words` as a row or a tab says them quietly after its title, cut short to fit.
+pub(super) fn quiet(words: impl IntoElement, p: Palette) -> Div {
+    ellipsized(words).text_size(QUIET).text_color(p.muted)
+}
+
 /// `word` after the gap before it, which goes with it as it gives way.
 pub(super) fn gap_before(word: Div) -> Div {
     (div().flex().items_center().min_w_0())

@@ -73,13 +73,7 @@ impl Card {
     /// `visited` as its card shows it in `workspace`, whose project shown its badge is told
     /// from; none for a tab with no pane, which there isn't.
     pub(super) fn of(visited: &Visited<'_>, workspace: &Workspace, cx: &mut App) -> Option<Card> {
-        let host = match visited.spot {
-            Spot::Checkout(project, branch, _) => (workspace.projects.get(project))
-                .and_then(|project| project.branches.get(branch))
-                .map(|unit| &unit.host),
-            Spot::Pinned | Spot::Loose(_) => None,
-        };
-        let faces = Face::all(visited.tab, host, cx);
+        let faces = Face::all(visited.tab, None, cx);
         let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
         let title = titles.join("  ·  ").into();
         let preview = matches!(faces.as_slice(), [only] if only.preview);
