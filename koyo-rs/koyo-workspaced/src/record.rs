@@ -243,6 +243,7 @@ mod tests {
     use std::sync::Barrier;
 
     use koyo_incus::testing::Standin;
+    use koyo_place::testing::ran;
 
     use super::*;
 
@@ -291,6 +292,7 @@ mod tests {
             records: root.join("records").to_str().unwrap().to_owned(),
         };
         let checkout = root.join("work").join("web");
+        fs::create_dir_all(&layout.records).unwrap();
         let place = koyo_place::Places::new(standin.client(), layout).of(&checkout);
         (standin, place, checkout)
     }
@@ -320,8 +322,8 @@ mod tests {
             let kept = service.existing(&place, &git_dir).unwrap().unwrap().id;
             assert_eq!(ids, [kept.clone(), kept], "round {round}");
         }
-        let moved: Vec<_> = (standin.execs().into_iter())
-            .map(|exec| exec.argv[0].clone())
+        let moved: Vec<_> = (ran(&standin).into_iter())
+            .map(|ran| ran.program[0].clone())
             .collect();
         assert_eq!(moved, ["mv"; 10]);
     }
@@ -346,16 +348,19 @@ mod tests {
         assert_eq!(left, [FILE]);
         let [record, beside] =
             [FILE, BESIDE].map(|name| git_dir.join(name).to_str().unwrap().to_owned());
+        let execs = ran(&standin);
+        let given: Vec<_> = execs.iter().filter_map(|ran| ran.given.clone()).collect();
         let written: Vec<_> = (standin.requests().into_iter())
             .filter(|request| request.method == "POST" && request.path().ends_with("/files"))
             .map(|request| request.query("path").unwrap())
+            .filter(|path| !given.contains(path))
             .collect();
         assert_eq!(written, [beside.clone(), beside.clone()]);
         let mv = ["mv", "-f", "--", &beside, &record].map(str::to_owned).to_vec();
-        let ran: Vec<_> = (standin.execs().into_iter())
-            .map(|exec| (exec.argv, exec.cwd, exec.user, exec.group))
+        let moved: Vec<_> = (execs.into_iter())
+            .map(|ran| (ran.program, ran.exec.cwd, ran.exec.user, ran.exec.group))
             .collect();
-        assert_eq!(ran, vec![(mv, "/".to_owned(), 1000, 1000); 2]);
+        assert_eq!(moved, vec![(mv, "/".to_owned(), 1000, 1000); 2]);
     }
 
     /// The record's place taken by a folder that holds one of the name of the file written beside

@@ -3,10 +3,12 @@
 //! keepers standing aside first.
 
 use std::io::{self, Write as _};
+use std::path::PathBuf;
 
 use koyo_place::Layout;
 
 use crate::agents::Agents;
+use crate::cloud;
 use crate::config::Config;
 use crate::connection;
 use crate::host::Host;
@@ -36,6 +38,7 @@ pub fn run(config: Config) -> io::Result<()> {
         agents: Agents::new(config.agents, config.release.clone()),
         gateway: config.gateway,
         incus: config.incus,
+        meminfo: PathBuf::from(cloud::MEMINFO),
         layout: Layout::server(),
         own: config.own,
     };

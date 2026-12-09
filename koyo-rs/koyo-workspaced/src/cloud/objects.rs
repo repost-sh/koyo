@@ -6,7 +6,7 @@
 //! machine but its first core and 3 GiB, its disk in the pool, and its network the bridge, each
 //! container's port isolated from the others'.
 
-use koyo_incus::{Client, Config, Devices, IncusError, Resources};
+use koyo_incus::{Client, Config, Devices, IncusError};
 use koyo_workspace_control::Unready;
 
 /// Koyo's storage pool.
@@ -57,21 +57,20 @@ pub fn bridge(server: &Client) -> Result<(), IncusError> {
     }
 }
 
-/// The profile `koyo` on a machine of `resources`: containers pinned to every core but the
-/// first, none pinned on a machine of one; each one's memory capped hard at the total less what
-/// the system keeps.
-pub fn profile(resources: Resources) -> Result<Profile, Unready> {
-    let memory = (resources.memory.checked_sub(MEMORY_KEPT))
-        .filter(|memory| *memory > 0)
+/// The profile `koyo` on a machine of `cores` processor threads whose kernel has `memory`
+/// (`MemTotal`): containers pinned to every core but the first, none pinned on a machine of one;
+/// each one's memory capped hard at the kernel's total less what the system keeps.
+pub fn profile(cores: u32, memory: u64) -> Result<Profile, Unready> {
+    let shared = (memory.checked_sub(MEMORY_KEPT))
+        .filter(|shared| *shared > 0)
         .ok_or(Unready::NoMemory {
-            total: resources.memory,
+            total: memory,
             keeps: MEMORY_KEPT,
         })?;
     let mut config = settings(&[("limits.memory.enforce", "hard")]);
-    config.insert("limits.memory".to_owned(), memory.to_string());
-    if resources.cores > 1 {
-        let cores = format!("1-{}", resources.cores - 1);
-        config.insert("limits.cpu".to_owned(), cores);
+    config.insert("limits.memory".to_owned(), shared.to_string());
+    if cores > 1 {
+        config.insert("limits.cpu".to_owned(), format!("1-{}", cores - 1));
     }
     let devices = Devices::from([
         (

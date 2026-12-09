@@ -1,7 +1,8 @@
 //! A worktree's container's making, step by step (`docs/cloud.md` 3.5), on a thread of its own,
 //! each step kept in the store before it's taken and said to the project's followers:
 //!
-//! 1. the project's environment for the base's `.koyo/`, found or made (`environment::ensure`);
+//! 1. the project's environment for the base's `.koyo/`, found or made (`environment::ensure`),
+//!    its making a step of its own from the moment it's found missing, which the row says;
 //! 2. the container copied from it, named as its checkout's folder, kept running by the server's
 //!    boot, with its project and worktree in its configuration and its devices (`devices`), a
 //!    copy a step that failed left removed first;
@@ -79,7 +80,7 @@ pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
         project = Some(making.project.clone());
         log::info!("making {}: {:?}", making.name, making.stage);
         let taken = service.take(&mut making);
-        let next = (Stage::ALL.iter()).find(|stage| **stage > making.stage).copied();
+        let next = making.stage.next();
         let going = match (taken, next) {
             (Ok(()), Some(next)) => service
                 .keep_making(Making {
@@ -144,7 +145,7 @@ impl Service {
     fn take(&self, making: &mut Making) -> Result<(), String> {
         let checkout = self.checkout_of(&making.name);
         match making.stage {
-            Stage::Environment => {
+            Stage::Environment | Stage::Snapshot => {
                 making.environment = Some(self.environment(making)?);
                 Ok(())
             }
@@ -164,23 +165,34 @@ impl Service {
         }
     }
 
-    /// The environment `making`'s container is copied from, found or made.
-    fn environment(&self, making: &Making) -> Result<String, String> {
-        let repository = self.open(&making.project).map_err(|failure| failure.message)?;
-        let kept = Kept::Base(&making.fetch.0);
-        let project = (making.project.as_path(), &making.key);
-        (self.ensure_environment(&repository, project, kept, &making.tip))
+    /// The environment `making`'s container is copied from, found or made: kept at the
+    /// snapshot's step as it's found missing, so the row says the environment's making only then.
+    fn environment(&self, making: &mut Making) -> Result<String, String> {
+        let asked = making.clone();
+        let repository = self.open(&asked.project).map_err(|failure| failure.message)?;
+        let kept = Kept::Base(&asked.fetch.0);
+        let project = (asked.project.as_path(), &asked.key);
+        let mut missing = || {
+            making.stage = Stage::Snapshot;
+            log::info!("making {}: {:?}", making.name, making.stage);
+            if let Err(error) = self.keep_making(making.clone()) {
+                log::error!("couldn't keep the making of {}: {error}", making.worktree);
+            }
+        };
+        (self.ensure_environment(&repository, project, kept, &asked.tip, &mut missing))
             .map_err(|failed| failed.detail)
     }
 
     /// The environment of the commit `tip`, kept as `kept` says in `repository`, the server's
-    /// repository of the project at `project` known by its key: found, or made.
+    /// repository of the project at `project` known by its key: found, or made, `missing` told
+    /// as it's found missing.
     pub(crate) fn ensure_environment(
         &self,
         repository: &Repo,
         (project, key): (&Path, &Key),
         kept: Kept<'_>,
         tip: &str,
+        missing: &mut dyn FnMut(),
     ) -> Result<String, ScriptFailed> {
         let server = environment::Server {
             client: self.cloud.client(ENVIRONMENTS),
@@ -193,7 +205,7 @@ impl Service {
             tip,
         };
         let project = wire::name(project, key);
-        environment::ensure(&self.cloud.environments, &server, &base, &project)
+        environment::ensure(&self.cloud.environments, &server, &base, &project, missing)
     }
 
     /// Copies `making`'s container from its environment.

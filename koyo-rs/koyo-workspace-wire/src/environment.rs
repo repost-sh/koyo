@@ -70,10 +70,10 @@ pub enum Save {
 #[serde(rename_all = "camelCase")]
 pub enum SaveStep {
     /// The project's environment made from the checkout's `.koyo/`, from scratch, its install
-    /// run first.
+    /// run first, when the server has none for it.
     Environment,
-    /// A container copied from it and started, the checkout made in it, and the project's
-    /// environment made there.
+    /// `.koyo/` committed and the project's environment for it found; then a container copied
+    /// from it and started, the checkout made in it, and the project's environment made there.
     Container,
     /// `install` running there.
     Install,

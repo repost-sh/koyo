@@ -27,7 +27,7 @@ fn a_program_starts_this_terminals_size_shows_here_and_ends_as_it_did() {
     assert_eq!(status, 4);
 
     assert_eq!(web.standin.execs()[0].cwd, web.checkout);
-    let plain = ["/bin/sh", "-c", RECORD, "<record>", "/bin/sh", "-c", program];
+    let plain = ["/bin/sh", "-c", RECORD, "<given>", "<record>", "/bin/sh", "-c", program];
     assert_eq!(argv(&web, 0), strings(&plain));
 }
 

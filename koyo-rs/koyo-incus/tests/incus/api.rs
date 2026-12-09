@@ -36,7 +36,7 @@ fn the_server_says_its_versions_and_trust_in_chunks() {
 }
 
 #[test]
-fn the_server_says_its_machine_s_cores_and_memory() {
+fn the_server_says_its_machine_s_cores() {
     let standin = Standin::start("resources", |_| {
         Reply::Sync(json!({
             "cpu": { "architecture": "x86_64", "sockets": [{ "name": "AMD EPYC Processor (with IBPB)", "cores": [] }], "total": 8 },
@@ -46,7 +46,7 @@ fn the_server_says_its_machine_s_cores_and_memory() {
     })
     .unwrap();
     let resources = standin.client().resources().unwrap();
-    assert_eq!(resources, Resources { cores: 8, memory: 25769803776 });
+    assert_eq!(resources, Resources { cores: 8 });
     assert_eq!(changes(&standin), [change("GET", "/1.0/resources", json!(null))]);
 }
 

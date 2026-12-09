@@ -16,10 +16,7 @@ use serde_json::json;
 
 use super::config;
 
-const MACHINE: Resources = Resources {
-    cores: 4,
-    memory: 8 << 30,
-};
+const MACHINE: Resources = Resources { cores: 4 };
 
 const IMAGE: Source<'static> = Source::Image {
     server: "https://images.linuxcontainers.org",
@@ -30,7 +27,6 @@ const IMAGE: Source<'static> = Source::Image {
 fn command(argv: &[&str], cwd: &str) -> Command {
     Command {
         argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
-        environment: config(&[]),
         user: 0,
         group: 0,
         cwd: cwd.to_owned(),

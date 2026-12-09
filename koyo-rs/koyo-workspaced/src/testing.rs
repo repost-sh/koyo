@@ -40,6 +40,7 @@ pub fn in_process(
         agents: Agents::new(agents, release.to_owned()),
         gateway,
         incus: PathBuf::from(koyo_incus::SOCKET),
+        meminfo: PathBuf::from(crate::cloud::MEMINFO),
         layout: Layout::server(),
         own,
     };

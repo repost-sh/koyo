@@ -62,7 +62,26 @@ fn folder(root: &Path, name: &str) -> String {
     folder.into_os_string().into_string().unwrap()
 }
 
-/// The names of the pid records in `web`'s records folder.
+/// The first step of every exec given an environment: the file `$0` opened, removed, and read.
+const GIVEN: &str = r#"exec 4<"$0" && /bin/rm -- "$0" && . /dev/fd/4 && exec 4<&- && "#;
+
+/// [`GIVEN`], then `then`.
+fn given(then: &str) -> String {
+    format!("{GIVEN}{then}")
+}
+
+/// `argv` with the paths of the files in `web`'s records folder an exec was given, its
+/// environment's and then its pid record's, as `<given>` and `<record>`.
+fn placed(web: &Web, mut argv: Vec<String>) -> Vec<String> {
+    let files = format!("{}/koyo-exec-", web.layout.records);
+    let mut names = ["<given>", "<record>"].into_iter();
+    for word in argv.iter_mut().filter(|word| word.starts_with(&files)) {
+        names.next().unwrap().clone_into(word);
+    }
+    argv
+}
+
+/// The names of the files in `web`'s records folder: the pid records of what runs.
 fn records(web: &Web) -> Vec<String> {
     let entries = fs::read_dir(&web.layout.records).unwrap();
     (entries.map(|entry| entry.unwrap().file_name().into_string().unwrap())).collect()

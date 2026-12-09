@@ -4,6 +4,7 @@
 //! through the exec's own streams.
 
 use koyo_git::{Head, Ref, Repo, Snapshot};
+use koyo_place::testing::ran;
 
 use super::{git, spelled, web};
 
@@ -42,8 +43,8 @@ fn each_call_shape_runs_in_the_container_as_koyo_in_the_folder_it_is_about() {
     repo.unpark("copy").unwrap();
     assert_eq!(git(&web.repository, &["for-each-ref", "refs/koyo"]), "");
     assert!(web.ran_in(at).iter().all(|cwd| *cwd == repository));
-    let hookless = web.standin.execs().split_off(at);
-    let setting = |key: &str| hookless.iter().any(|exec| exec.environment.contains_key(key));
+    let hookless = ran(&web.standin).split_off(at);
+    let setting = |key: &str| hookless.iter().any(|ran| ran.environment.contains_key(key));
     assert!(setting("GIT_CONFIG_KEY_0") && setting("GIT_CONFIG_VALUE_0"));
 
     let at = web.execs();
@@ -59,13 +60,13 @@ fn each_call_shape_runs_in_the_container_as_koyo_in_the_folder_it_is_about() {
         .find(|request| request.method == "GET" && request.path().ends_with("/files"));
     assert_eq!(read.unwrap().query("path"), Some(format!("{checkout}/.git")));
 
-    for exec in web.standin.execs() {
-        assert_eq!(exec.argv[0], "git");
-        assert_eq!(exec.environment.get("LC_ALL").map(String::as_str), Some("C"));
-        assert_eq!(exec.environment.get("USER").map(String::as_str), Some("koyo"));
+    for ran in ran(&web.standin) {
+        assert_eq!(ran.program[0], "git");
+        assert_eq!(ran.environment.get("LC_ALL").map(String::as_str), Some("C"));
+        assert_eq!(ran.environment.get("USER").map(String::as_str), Some("koyo"));
     }
-    web.standin
-        .assert_nothing_in_argv(&["core.hooksPath", "/dev/null", "core.fsmonitor", "GIT_"]);
+    let settings = ["core.hooksPath", "/dev/null", "core.fsmonitor", "GIT_"];
+    web.standin.assert_nothing_on_a_command_line(&settings);
 }
 
 #[test]
@@ -84,9 +85,9 @@ fn a_fetch_is_served_from_the_containers_repository_through_the_execs_streams() 
     assert!(answered.contains(&main), "{answered}");
     let repository = spelled(&web.repository);
     assert_eq!(web.ran_in(at), [repository.clone(), repository.clone()]);
-    let served = web.standin.execs().pop().unwrap();
-    assert_eq!(served.argv, ["git", "upload-pack", &repository]);
+    let served = ran(&web.standin).pop().unwrap();
+    assert_eq!(served.program, ["git", "upload-pack", &repository]);
     let protocol = served.environment.get("GIT_PROTOCOL");
     assert_eq!(protocol.map(String::as_str), Some("version=2"));
-    web.standin.assert_nothing_in_argv(&["version=2", "/dev/null"]);
+    web.standin.assert_nothing_on_a_command_line(&["version=2", "/dev/null"]);
 }

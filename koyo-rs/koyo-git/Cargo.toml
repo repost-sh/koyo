@@ -22,6 +22,8 @@ koyo-place = { path = "../koyo-place" }
 libc = "0.2"
 # The stand-in Incus whose containers run their execs here, which the place tests run against.
 koyo-incus = { path = "../koyo-incus", features = ["testing"] }
+# What the place tests see of each exec there: its program and the environment its file gave it.
+koyo-place = { path = "../koyo-place", features = ["testing"] }
 
 [lints]
 workspace = true

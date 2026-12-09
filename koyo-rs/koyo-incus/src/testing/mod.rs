@@ -220,16 +220,20 @@ impl Standin {
         self.requests().iter().filter_map(Exec::of).collect()
     }
 
-    /// Checks that none of `values` is in any exec's command line.
+    /// Checks that none of `values` is on the command line of any exec: in its argv, or in its
+    /// request's environment, which Incus puts on the command line of the process it runs the
+    /// exec with (`incusd forkexec … -- env NAME=value … -- cmd …`).
     ///
     /// # Panics
     ///
     /// When one is: the test fails there.
-    pub fn assert_nothing_in_argv(&self, values: &[&str]) {
+    pub fn assert_nothing_on_a_command_line(&self, values: &[&str]) {
         for exec in self.execs() {
+            let given = exec.environment.iter().map(|(name, value)| format!("{name}={value}"));
+            let line: Vec<String> = given.chain(exec.argv.iter().cloned()).collect();
             for value in values {
-                let carried = exec.argv.iter().any(|arg| arg.contains(value));
-                assert!(!carried, "{value:?} is on the command line {:?}", exec.argv);
+                let carried = line.iter().any(|word| word.contains(value));
+                assert!(!carried, "{value:?} is on the command line {line:?}");
             }
         }
     }

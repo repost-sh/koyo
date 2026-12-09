@@ -101,8 +101,12 @@ pub enum Landing {
 pub enum Arrive {
     /// The move's commits are fetched from the source.
     Fetch,
-    /// The environment the work's `.koyo/` needs is found, or made.
+    /// The environment the work's `.koyo/` needs is found, or made when it's missing
+    /// (`Snapshot`).
     Environment,
+    /// That environment, found missing, is made first: from that moment, while another making
+    /// makes it or this move does.
+    Snapshot,
     /// The container is copied from the environment, and started.
     Container,
     /// The checkout is made, or the parked copy brought forward.

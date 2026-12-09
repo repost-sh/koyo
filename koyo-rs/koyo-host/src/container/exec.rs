@@ -29,8 +29,8 @@ pub(super) enum Failure {
     Incus(IncusError),
     /// This machine's side of it: what failed, and why.
     Here(&'static str, io::Error),
-    /// A variable of the environment whose name or value isn't UTF-8, which Incus's request
-    /// can't carry.
+    /// A variable of the environment whose name or value isn't UTF-8, which the place's file of
+    /// it can't carry.
     Environment(OsString),
 }
 
@@ -88,7 +88,7 @@ pub(super) fn failed(sentence: &str) -> ExitCode {
     ExitCode::from(FAILED)
 }
 
-/// `environment` as Incus's request carries it.
+/// `environment` as the place gives it to the program.
 fn config(environment: impl IntoIterator<Item = (OsString, OsString)>) -> Result<Config, Failure> {
     environment
         .into_iter()
@@ -107,7 +107,7 @@ impl fmt::Display for Failure {
             Failure::Here(what, error) => write!(f, "{what}: {error}"),
             Failure::Environment(name) => write!(
                 f,
-                "its environment's {} isn't UTF-8, which Incus can't be given",
+                "its environment's {} isn't UTF-8, which the container can't be given",
                 name.display()
             ),
         }

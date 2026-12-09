@@ -1,6 +1,6 @@
 //! The preparation for Cloud against a stand-in Incus that keeps what it's asked to make
-//! (`koyo_incus::testing::Model`), on a machine of the test's cores, memory and free disk, its
-//! network check and the base's recipe exiting as the test says.
+//! (`koyo_incus::testing::Model`), on a machine of the test's cores, kernel's memory and free
+//! disk, its network check and the base's recipe exiting as the test says.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -23,10 +23,10 @@ use super::{base, objects};
 const GIB: u64 = 1 << 30;
 const GB: u64 = 1_000_000_000;
 /// `vmi3823688`, as Incus counts it.
-const SERVER: Resources = Resources {
-    cores: 8,
-    memory: 24 * GIB,
-};
+const SERVER: Resources = Resources { cores: 8 };
+/// The memory `vmi3823688`'s kernel has, as `free -b` says it, its `MemTotal` of 24615728 kB:
+/// the 24 GiB installed, which Incus counts, less what the firmware and the kernel keep.
+const MEMORY: u64 = 25_206_505_472;
 /// The space free on `vmi3823688`'s `/var/lib/incus`, as `df` says it.
 const FREE: u64 = 300_368_371_712;
 
@@ -49,6 +49,7 @@ struct Server {
     network: Arc<AtomicI32>,
     recipe: Arc<AtomicI32>,
     free: u64,
+    memory: u64,
 }
 
 impl Server {
@@ -63,7 +64,7 @@ impl Server {
             Program::Exits { status, stdout: b"working\n".to_vec(), stderr }
         });
         let standin = Standin::model(name, &model).unwrap();
-        Server { model, standin, network, recipe, free: FREE }
+        Server { model, standin, network, recipe, free: FREE, memory: MEMORY }
     }
 
     /// Prepares the host as a service that just started does: how it ended, and each readiness
@@ -75,7 +76,8 @@ impl Server {
 
     fn prepare_with(&self, free_disk: &dyn Fn() -> io::Result<u64>) -> (Cloud, Vec<Readiness>) {
         let said = Mutex::new(Vec::new());
-        let incus = Incus { socket: &self.standin.socket, free_disk };
+        let memory = self.memory;
+        let incus = Incus { socket: &self.standin.socket, free_disk, memory: &move || Ok(memory) };
         let say = |now: &Cloud| said.lock().push(now.readiness.clone());
         let ended = prepare::prepare(&incus, started(), &say);
         let mut said = said.into_inner();
@@ -194,7 +196,7 @@ fn the_profile_gives_containers_every_core_but_the_first_and_the_memory_but_3_gi
     assert_eq!(server.prepare().0.readiness, Readiness::Ready);
     let config = settings(&[
         ("limits.cpu", "1-7"),
-        ("limits.memory", &(21 * GIB).to_string()),
+        ("limits.memory", "21985280000"),
         ("limits.memory.enforce", "hard"),
     ]);
     let devices = Devices::from([
@@ -209,7 +211,7 @@ fn the_profile_gives_containers_every_core_but_the_first_and_the_memory_but_3_gi
     for project in [WORKTREES, ENVIRONMENTS] {
         assert_eq!(server.model.profile(project, "koyo"), Some((config.clone(), devices.clone())));
     }
-    let profile = |cores, memory| objects::profile(Resources { cores, memory });
+    let profile = objects::profile;
     let one_core = settings(&[
         ("limits.memory", &GIB.to_string()),
         ("limits.memory.enforce", "hard"),
@@ -221,23 +223,52 @@ fn the_profile_gives_containers_every_core_but_the_first_and_the_memory_but_3_gi
 
 #[test]
 fn the_profile_follows_the_machine_it_s_on_now() {
-    let server = Server::new("cloud-profile-machine", Resources { cores: 1, memory: 4 * GIB });
-    let stale = objects::profile(SERVER).unwrap();
+    let server = Server::new("cloud-profile-machine", SERVER);
+    let from_incus = settings(&[
+        ("limits.cpu", "1-7"),
+        ("limits.memory", "22548578304"),
+        ("limits.memory.enforce", "hard"),
+    ]);
+    let devices = objects::profile(SERVER.cores, MEMORY).unwrap().devices;
     for project in [WORKTREES, ENVIRONMENTS] {
         let client = server.client(project);
         client.ensure_project(&settings(&[("features.profiles", "true")])).unwrap();
-        client.put_profile("koyo", &stale.config, &stale.devices).unwrap();
+        client.put_profile("koyo", &from_incus, &devices).unwrap();
     }
     assert_eq!(server.prepare().0.readiness, Readiness::Ready);
-    let now = settings(&[("limits.memory", &GIB.to_string()), ("limits.memory.enforce", "hard")]);
     for project in [WORKTREES, ENVIRONMENTS] {
-        assert_eq!(server.model.profile(project, "koyo").unwrap().0, now);
+        let (config, _) = server.model.profile(project, "koyo").unwrap();
+        assert_eq!(config["limits.memory"], "21985280000");
     }
 
-    let small = Server::new("cloud-profile-small", Resources { cores: 2, memory: 3 * GIB });
+    let mut one_core = Server::new("cloud-profile-one-core", Resources { cores: 1 });
+    one_core.memory = 4 * GIB;
+    let stale = objects::profile(SERVER.cores, MEMORY).unwrap();
+    for project in [WORKTREES, ENVIRONMENTS] {
+        let client = one_core.client(project);
+        client.ensure_project(&settings(&[("features.profiles", "true")])).unwrap();
+        client.put_profile("koyo", &stale.config, &stale.devices).unwrap();
+    }
+    assert_eq!(one_core.prepare().0.readiness, Readiness::Ready);
+    let now = settings(&[("limits.memory", &GIB.to_string()), ("limits.memory.enforce", "hard")]);
+    for project in [WORKTREES, ENVIRONMENTS] {
+        assert_eq!(one_core.model.profile(project, "koyo").unwrap().0, now);
+    }
+
+    let mut small = Server::new("cloud-profile-small", Resources { cores: 2 });
+    small.memory = 3 * GIB;
     let (ended, _) = small.prepare();
     assert_eq!(ended.readiness, not_ready(Unready::NoMemory { total: 3 * GIB, keeps: 3 * GIB }));
     assert_eq!(small.changes_from(0), Vec::<String>::new());
+}
+
+#[test]
+fn the_kernel_s_memory_is_its_mem_total() {
+    let scratch = Scratch::take("cloud-meminfo").unwrap();
+    let meminfo = scratch.folder().join("meminfo");
+    let said = "MemTotal:       24615728 kB\nMemFree:        19453844 kB\nMemAvailable:   23504412 kB\n";
+    std::fs::write(&meminfo, said).unwrap();
+    assert_eq!(super::memory(&meminfo).unwrap(), MEMORY);
 }
 
 #[test]
@@ -356,7 +387,7 @@ fn incus_out_of_reach_says_why() {
     let scratch = Scratch::take("unreached").unwrap();
     let folder = scratch.folder();
     let prepare = |socket: &Path| {
-        let incus = Incus { socket, free_disk: &|| Ok(FREE) };
+        let incus = Incus { socket, free_disk: &|| Ok(FREE), memory: &|| Ok(MEMORY) };
         prepare::prepare(&incus, started(), &|_| {})
     };
     let missing = prepare(&folder.join("missing.sock"));

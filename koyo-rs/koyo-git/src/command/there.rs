@@ -1,8 +1,8 @@
 //! A command of Koyo's own in a checkout's container (`docs/cloud.md` 3.3): git, or a folder
 //! made, files' kinds, a path's real spelling. It runs plain, its argv as it is, as `koyo`, in
-//! its folder, with its environment in the exec's request and none of it on its command line
-//! ([`Container::run`]), and is waited on: what it reads ends at once, unless it serves a
-//! connection.
+//! its folder, with its environment given through a file in the container, never Incus's request
+//! nor its command line ([`Container::run`]), and is waited on: what it reads ends at once,
+//! unless it serves a connection.
 
 use std::ffi::OsStr;
 use std::io::{Read, Write};

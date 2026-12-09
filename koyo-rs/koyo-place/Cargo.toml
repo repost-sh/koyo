@@ -13,6 +13,14 @@ koyo-incus = { path = "../koyo-incus" }
 [dev-dependencies]
 # The stand-in Incus whose containers run their execs here, which the tests run against.
 koyo-incus = { path = "../koyo-incus", features = ["testing"] }
+# What its tests see of a place's execs on the stand-in (`testing`).
+koyo-place = { path = ".", features = ["testing"] }
+
+[features]
+# What a test sees of a place's execs on the stand-in Incus, their programs and the environment
+# their files gave them (`testing`), for this crate's tests and those of the crates that run
+# programs in a container through it.
+testing = ["koyo-incus/testing"]
 
 [lints]
 workspace = true

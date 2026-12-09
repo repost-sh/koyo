@@ -40,7 +40,7 @@ fn term_reaches_a_piped_programs_process_group_by_name() {
     assert_eq!(status.code(), Some(0));
 
     assert_eq!(argv(&web, 1), strings(&["/bin/sh", "-c", GROUP, "TERM", "<record>"]));
-    assert_eq!(web.standin.execs()[1].argv[4], web.standin.execs()[0].argv[5]);
+    assert_eq!(web.standin.execs()[1].argv[4], web.standin.execs()[0].argv[6]);
 }
 
 fn int_reaches_the_foreground_job_of_a_terminals_program_by_name() {
@@ -58,5 +58,5 @@ fn int_reaches_the_foreground_job_of_a_terminals_program_by_name() {
     assert_eq!(status, 5);
 
     assert_eq!(argv(&web, 1), strings(&["/bin/sh", "-c", FOREGROUND, "INT", "<record>"]));
-    assert_eq!(web.standin.execs()[1].argv[4], web.standin.execs()[0].argv[3]);
+    assert_eq!(web.standin.execs()[1].argv[4], web.standin.execs()[0].argv[4]);
 }

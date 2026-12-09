@@ -8,14 +8,18 @@
 //!
 //! - every process runs as its user `koyo`, uid and gid 1000, in the folder it is given;
 //! - its environment is the one Koyo gives it, the container's `HOME`, `USER` and `LOGNAME` set
-//!   over it, never the server's own, and none of it goes on a command line;
+//!   over it, never the server's own; it reaches the process through a file of `koyo`'s alone
+//!   that the process's first step reads and removes, never through Incus's request, which Incus
+//!   would put on a command line, so none of it is ever on one (`given`);
 //! - Koyo's own work (git, a folder made, a file's size), which Koyo waits on and never signals,
 //!   runs its argv as it is ([`Container::run`]);
 //! - the person's programs (a terminal, a harness) run in a login shell, which loads the
 //!   project's environment, or plain ([`Shell`]), and record their process id in the container
 //!   as they start, so a later signal, by name, a second exec of `/bin/sh`'s builtins, reaches
-//!   the foreground job of their terminal, or their own process group ([`Container::start`],
-//!   [`Running::signal`]);
+//!   the foreground job of their terminal, or their own process group, which ends with a piped
+//!   one ([`Container::start`], [`Running::signal`]);
+//! - the person's scripts (a project's `install` and `start`) run in a login shell, waited on,
+//!   and what they leave running runs on ([`Container::run_script`]);
 //! - files are read, written as `koyo`, and removed through Incus, never on the server's disk
 //!   (C8);
 //! - a process here runs a program there, with a terminal of its own, through `koyo container
@@ -28,8 +32,12 @@
 pub mod container_exec;
 mod exec;
 mod files;
+mod given;
 mod recorded;
+mod script;
 mod signal;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 use std::path::{Component, Path};
 

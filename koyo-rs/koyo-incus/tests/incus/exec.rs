@@ -8,8 +8,6 @@ use koyo_incus::testing::{Exec, Program, Reply, Standin};
 use koyo_incus::{Cause, Command, IncusError, Output, Piped, Size, Terminal};
 use serde_json::{Value, json};
 
-use super::config;
-
 /// A stand-in whose execs run the program their command names ([`Program::named`]).
 fn standin(name: &str) -> Standin {
     Standin::start(name, |request| match Exec::of(request) {
@@ -22,7 +20,6 @@ fn standin(name: &str) -> Standin {
 fn command(argv: &[&str]) -> Command {
     Command {
         argv: argv.iter().map(|arg| (*arg).to_owned()).collect(),
-        environment: config(&[("CLAUDE_CODE_OAUTH_TOKEN", "sk-secret"), ("HOME", "/home/koyo")]),
         user: 1000,
         group: 1000,
         cwd: "/var/lib/koyo/work/web".to_owned(),
@@ -77,7 +74,6 @@ fn a_piped_exec_relays_its_streams_byte_for_byte_and_exits_with_its_status() {
     assert_eq!(requests[0].target, "/1.0/instances/web/exec?project=koyo");
     let asked = json!({
         "command": ["echo", "3"],
-        "environment": { "CLAUDE_CODE_OAUTH_TOKEN": "sk-secret", "HOME": "/home/koyo" },
         "user": 1000, "group": 1000, "cwd": "/var/lib/koyo/work/web",
         "interactive": false, "width": 0, "height": 0,
         "wait-for-websocket": true, "record-output": false,
@@ -89,7 +85,6 @@ fn a_piped_exec_relays_its_streams_byte_for_byte_and_exits_with_its_status() {
         joined,
         ["control", "0", "1", "2"].map(|fd| format!("{websocket}{fd}"))
     );
-    assert!(requests.iter().all(|request| !request.target.contains("sk-secret")));
 }
 
 #[test]

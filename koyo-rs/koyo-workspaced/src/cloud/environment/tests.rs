@@ -39,11 +39,7 @@ fn an_environment_is_named_after_its_project_its_koyo_tree_and_the_base_s_recipe
 
 #[test]
 fn an_environment_no_worktree_was_made_from_in_30_days_is_pruned_unless_it_is_in_use() {
-    let resources = Resources {
-        cores: 4,
-        memory: 8 << 30,
-    };
-    let model = Model::new("6.0.4", resources, |_| Program::exits(0));
+    let model = Model::new("6.0.4", Resources { cores: 4 }, |_| Program::exits(0));
     let standin = Standin::model("environments-pruned", &model).unwrap();
     let client = Client::new(&standin.socket, ENVIRONMENTS);
     client.ensure_project(&Config::new()).unwrap();

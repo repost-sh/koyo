@@ -2,7 +2,8 @@
 //! exactly as it's asked for (`docs/cloud.md` 9, "Places"): the container `web`'s checkout is a
 //! real folder at its layout's path, a linked worktree of the container's own repository (3.2),
 //! and git really runs there. Every exec runs as `koyo`, 1000/1000, in the folder it's about, its
-//! environment in the request and none of it on a command line. Looking at files there takes
+//! environment given through a file its first step reads, none in the request and none of it on
+//! a command line. Looking at files there takes
 //! GNU's `stat`, which a container has and macOS hasn't, so those tests run in Linux alone
 //! (`script/linux`).
 

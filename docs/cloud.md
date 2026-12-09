@@ -206,10 +206,14 @@ every other's).
 
 **C9 [proposed] Koyo talks to Incus over its API, never through its command line.** One client of
 Incus's REST API on its socket, in Rust, used by every service, and by `koyo container exec` for
-the agent host. Why: the environment a process is given (the account's token among it) goes in
-the request, where the command line would put it in arguments every user of the server can read
-(F06); and exec's control channel carries a terminal's size and signals. Rejected: the `incus`
-command.
+the agent host. Why: the command line would put the environment a process is given (the
+account's token among it) in arguments every user of the server can read (F06), and exec's
+control channel carries a terminal's size and signals. The environment goes in no exec's
+request either: Incus puts a request's environment on the command line of the process it runs
+the command with, `incusd forkexec … -- env NAME=value … -- cmd …`, which `ps` shows every user
+of the server (seen on `vmi3823688`, 2026-12-09). Koyo writes it to a file in the container
+instead, which the process's first step reads and removes (3.3). Rejected: the `incus` command;
+the environment in exec's request.
 
 **C10 [proposed] Koyo runs on a server as a user of its own, `koyo`, never as root.** Add Server
 makes it, in Incus's admin group, and installs and runs Koyo as it, whoever the person signs in
@@ -331,6 +335,13 @@ beside every folder on three wires, which says what the folder already says.
   `HOME`, `USER` and `LOGNAME`, never the server's own environment (its `HOME`, `PATH` and
   `SHELL` aren't the container's). A terminal's exec has a terminal of its own in the container;
   the others pass input and output.
+- **The environment reaches a process through a file, never a command line** (claim 13): not in
+  the exec's request, which Incus would put on one (C9). Koyo writes it through Incus's files
+  API into the container's `/tmp`, a file of `koyo`'s alone (mode 0600) under a name that says
+  nothing of it, and the process's first step, the base's `/bin/sh` with its builtins and `rm`,
+  opens the file, removes it, and reads it, before anything else of the process runs. The
+  request carries none of it, so `incusd forkexec`'s command line holds only what Incus sets,
+  its `PATH` and `LANG`.
 - **The person's programs** (a terminal, a harness) run in a login shell that loads the project's
   environment (3.5), then the program. What that shell prints goes to the program's error output,
   so a harness's protocol on its output isn't broken.
@@ -487,9 +498,11 @@ base.
 
 - **A chat** starts its harness in the container (3.3) through `koyo container exec`, which the
   agent host runs as its spawn: the program and folder as arguments, the environment Koyo gives
-  it (3.3) as the helper's own environment (never as arguments), sent on to Incus by Koyo's
-  client (C9), input, output and signals passed through. The harness gets what `docs/hosts.md`
-  5.2 says it is given, with its configuration folder the container's own (3.3).
+  it (3.3) as the helper's own environment (never as arguments), which the helper gives the
+  harness through a file in the container, as every process there is given its environment
+  (3.3), never in Incus's request (C9); input, output and signals passed through. The harness
+  gets what `docs/hosts.md` 5.2 says it is given, with its configuration folder the container's
+  own (3.3).
 - **A CLI chat** runs `koyo cli-chat run` on the server, which asks the agent host for the CLI's
   launch and becomes `koyo container exec` of it, with a terminal.
 - **The agent host's place.** Each chat's provider has a place: this machine, or a container.

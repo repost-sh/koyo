@@ -73,12 +73,15 @@ pub struct Base<'a> {
 
 /// The environment of `base` for the project called `project`, found, or made when there's none,
 /// and noted used: its container's name. One is made at a time for each `.koyo/`; a base with no
-/// `.koyo/koyo.yml` has the project's empty one.
+/// `.koyo/koyo.yml` has the project's empty one. `missing` is told once, as it's found missing:
+/// before this waits for another making of it, or, when it went while this waited, before this
+/// makes it.
 pub fn ensure(
     environments: &Environments,
     server: &Server<'_>,
     base: &Base<'_>,
     project: &str,
+    missing: &mut dyn FnMut(),
 ) -> Result<String, ScriptFailed> {
     let tree = match base.repository.environment_at(base.tip) {
         Ok(Some(environment)) => environment.tree,
@@ -86,9 +89,16 @@ pub fn ensure(
         Err(error) => return Err(error.message.into()),
     };
     let name = snapshot::name(project, &tree);
+    let found = snapshot::exists(&server.client, &name)?;
+    if !found {
+        missing();
+    }
     let lock = environments.lock(&name);
     let _held = lock.lock();
     if !snapshot::exists(&server.client, &name)? {
+        if found {
+            missing();
+        }
         snapshot::make(server, base, &name)?;
     }
     used(&server.client, &name, SystemTime::now())?;

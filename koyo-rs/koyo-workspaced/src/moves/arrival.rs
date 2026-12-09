@@ -9,7 +9,8 @@
 //!   project; when ignored files come along, into a repository of the move's own beside it first,
 //!   from which the server's takes the rest, so no other container can read them (E2).
 //! - The environment of the work's `.koyo/`, committed or not, found or made; the source is told
-//!   as that begins and ends, and says so on the worktree's row while the chats stay held.
+//!   as its making begins, from the moment it's found missing, and as it ends, and says so on the
+//!   worktree's row while the chats stay held.
 //! - The container copied from it, the server's boot not starting it until the move turns over,
 //!   `install` due at its keeper's first start, then started.
 //! - Arrive (6): the move taken into the container's own repository from the server's, shared
@@ -79,9 +80,9 @@ impl Service {
         Ok(Path::new(&self.cloud.layout.work).join(name))
     }
 
-    /// Whether the environment the move `id` needs is being found or made here now.
+    /// Whether the environment the move `id` needs is being made here now, found missing.
     pub(super) fn environment_made(&self, id: &MoveId) -> bool {
-        (self.kept_arriving(id)).is_some_and(|arriving| arriving.step == Arrive::Environment)
+        (self.kept_arriving(id)).is_some_and(|arriving| arriving.step == Arrive::Snapshot)
     }
 
     /// Steps 5 to 7 of the move `arriving` into a container, with its environment and its
@@ -98,9 +99,18 @@ impl Service {
         self.fetch_moved(&server, &own, &coming)?;
         arriving.step = Arrive::Environment;
         self.keep_told(arriving)?;
-        let (project, work) = ((arriving.project.as_path(), &coming.key), &coming.sent.work);
-        let environment = (self.ensure_environment(&server, project, Kept::Move(id), work))
-            .map_err(|failed| halted(failed.detail))?;
+        let repository = arriving.project.clone();
+        let (project, work) = ((repository.as_path(), &coming.key), &coming.sent.work);
+        let mut missing = || {
+            arriving.step = Arrive::Snapshot;
+            if let Err(failure) = self.keep_told(arriving) {
+                let why = failure.message;
+                log::error!("couldn't keep the move {id} making its environment: {why}");
+            }
+        };
+        let environment =
+            (self.ensure_environment(&server, project, Kept::Move(id), work, &mut missing))
+                .map_err(|failed| halted(failed.detail))?;
         arriving.environment = Some(environment.clone());
         arriving.step = Arrive::Container;
         self.keep_told(arriving)?;

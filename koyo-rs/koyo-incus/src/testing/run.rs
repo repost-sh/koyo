@@ -303,7 +303,7 @@ fn watch(
 #[cfg(test)]
 mod tests {
     use crate::testing::Standin;
-    use crate::{Command, Config, Piped};
+    use crate::{Command, Piped};
 
     /// Ends the child of a fork of this process before it becomes the program, as libnotify's
     /// handler did when the fork caught another thread in its one-time setup: a forked child
@@ -320,7 +320,6 @@ mod tests {
         let standin = Standin::here("run-spawned").unwrap();
         let command = Command {
             argv: vec!["sleep".to_owned(), "600".to_owned()],
-            environment: Config::new(),
             user: 1000,
             group: 1000,
             cwd: "/".to_owned(),

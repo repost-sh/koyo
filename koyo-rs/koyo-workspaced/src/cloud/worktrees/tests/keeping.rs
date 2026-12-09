@@ -5,6 +5,7 @@
 //! as it starts and as they change, the key spliced in by Koyo's program there.
 
 use koyo_incus::StateChange;
+use koyo_place::testing::ran;
 
 use super::*;
 
@@ -48,6 +49,38 @@ fn a_container_stopped_behind_koyo_s_back_is_started_and_runs_its_start_sequence
     assert_ne!(container.last_used_at, before);
     assert!(ran_for_its_start(&server));
     assert_eq!(starts(&server), 2);
+}
+
+/// Whether the process `pid` runs: it is there, and not dead and waiting to be reaped.
+fn lives(pid: &str) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.is_ok_and(|stat| stat.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with('Z')))
+}
+
+#[test]
+fn what_start_leaves_running_runs_on_after_the_making_s_start_step_and_the_keeper_s() {
+    let server = Server::new("cloud-serving");
+    let yml = server.mac.join(".koyo/koyo.yml");
+    let mut koyo_yml = fs::read_to_string(&yml).unwrap();
+    koyo_yml.push_str("  sleep 300 </dev/null >/dev/null 2>&1 &\n  echo $! >> \"$HOME/serving\"\n");
+    fs::write(&yml, koyo_yml).unwrap();
+    git(&server.mac, &["commit", "--quiet", "-am", "start leaves a service running"]);
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    let made = server.until(&project, &made, running);
+    server.gate(NAME, "start");
+
+    server.standin.client().change_state(NAME, StateChange::ForceStop).unwrap();
+    server.until(&project, &made, working(ContainerStep::Start));
+    server.pass(&format!("{NAME}-start"));
+    server.until(&project, &made, running);
+
+    let serving = fs::read_to_string(Path::new(&server.layout.home).join("serving")).unwrap();
+    let services: Vec<&str> = serving.lines().collect();
+    let alive: Vec<bool> = services.iter().map(|pid| lives(pid)).collect();
+    for pid in &services {
+        drop(Command::new("kill").arg(pid).status());
+    }
+    assert_eq!(alive, [true, true], "the services {services:?}");
 }
 
 #[test]
@@ -144,10 +177,10 @@ fn the_server_copy_s_synced_files_reach_the_container_as_it_starts_and_as_they_c
     let spliced = |server: &Server| fs::read_to_string(server.root.join("splices")).unwrap();
     let said = |name: &str| format!("claude/mcpServers {}\n", config(name)["mcpServers"]);
     assert_eq!(spliced(&server), said("a"));
-    let splice = (server.standin.execs().into_iter())
-        .find(|exec| exec.argv.get(1).map(String::as_str) == Some("splice"))
+    let splice = (ran(&server.standin).into_iter())
+        .find(|ran| ran.program.get(1).map(String::as_str) == Some("splice"))
         .unwrap();
-    assert_eq!(splice.argv[2..], ["claude/mcpServers"]);
+    assert_eq!(splice.program[2..], ["claude/mcpServers"]);
     let claude = format!("{}/.claude", server.layout.home);
     assert_eq!(splice.environment.get("CLAUDE_CONFIG_DIR"), Some(&claude));
 
@@ -156,5 +189,5 @@ fn the_server_copy_s_synced_files_reach_the_container_as_it_starts_and_as_they_c
     server.pass("splice");
     assert_eq!(fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap(), "two\n");
     assert!(spliced(&server).ends_with(&said("b")), "{}", spliced(&server));
-    server.standin.assert_nothing_in_argv(&[token]);
+    server.standin.assert_nothing_on_a_command_line(&[token]);
 }

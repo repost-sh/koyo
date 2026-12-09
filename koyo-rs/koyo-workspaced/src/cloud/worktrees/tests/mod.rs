@@ -8,7 +8,7 @@
 //! shares the test's one folder: one repository, one home (design 7). A login shell starts
 //! through `setsid`, which macOS lacks, so these run in Linux alone (`script/linux`).
 //!
-//! The server is a machine of 2 GiB, which the preparation finds too small, so it never reaches
+//! The server's kernel has 2 GiB, which the preparation finds too small, so it never reaches
 //! the network check or the base's build, which need the network: the test makes Koyo's
 //! projects, their profiles and the base itself, then says Cloud is ready. Stubs stand in for what
 //! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, or, to
@@ -146,11 +146,7 @@ fn stopped(snapshots: Vec<koyo_incus::testing::Snapshot>) -> Container {
 
 impl Server {
     fn new(name: &str) -> Server {
-        let resources = Resources {
-            cores: 2,
-            memory: 2 << 30,
-        };
-        let model = Model::here("6.0.4", resources);
+        let model = Model::here("6.0.4", Resources { cores: 2 });
         let standin = Standin::model(name, &model).unwrap();
         let root = standin.socket.with_file_name("server");
         fs::create_dir(&root).unwrap();
@@ -170,6 +166,7 @@ impl Server {
             fail = fail.display(),
         ));
         own_program(&root);
+        fs::write(root.join("meminfo"), "MemTotal:        2097152 kB\n").unwrap();
         let forgotten = agent_host(&root.join("a.sock"));
         fs::write(Path::new(&layout.home).join(".profile"), ". \"$HOME/.koyo/profile\"\n").unwrap();
         let client = |project: &str| Client::new(&standin.socket, project);
@@ -333,6 +330,7 @@ fn start_service(root: &Path, dir: &WorkspaceDir, standin: &Standin, layout: &La
         agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
         gateway: GatewayDir::at(root.join("gateway")),
         incus: standin.socket.clone(),
+        meminfo: root.join("meminfo"),
         layout: layout.clone(),
         own: Own {
             program: root.join("install").join("current").join("koyo"),

@@ -1,11 +1,14 @@
 //! Running a process in an instance (`POST /1.0/instances/{name}/exec`).
 //!
-//! The process's environment goes in the request's body, never on a command line (C9). Incus
-//! starts it once its websockets are joined: one for each of its standard streams, or one for
-//! its terminal, and one for control, which carries its terminal's size and signals. Its
-//! streams are a caller's to relay as bytes ([`Input`], [`Output`]); its [`Process`] says how
-//! it ended, and when dropped ends it as killing the `incus` client does (F06): Incus kills a
-//! process whose control connection closes before it has ended.
+//! The request carries no environment: Incus puts a request's environment on the command line
+//! of the process it runs the command with (`incusd forkexec … -- env NAME=value … -- cmd …`),
+//! which every user of the server can read, so a process is given its environment another way
+//! (`koyo_place`'s file, `docs/cloud.md` C9). Incus sets `PATH` and `LANG` itself, and for root
+//! `HOME` and `USER`. It starts the process once its websockets are joined: one for each of its
+//! standard streams, or one for its terminal, and one for control, which carries its terminal's
+//! size and signals. Its streams are a caller's to relay as bytes ([`Input`], [`Output`]); its
+//! [`Process`] says how it ended, and when dropped ends it as killing the `incus` client does
+//! (F06): Incus kills a process whose control connection closes before it has ended.
 
 mod keeper;
 mod socket;
@@ -26,11 +29,8 @@ use socket::{Incoming, Socket};
 /// A program to run in an instance, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
-    /// The program and its arguments; the program is looked for in the environment's `PATH`.
+    /// The program and its arguments; the program is looked for in Incus's `PATH`.
     pub argv: Vec<String>,
-    /// All the environment it is given beyond what Incus sets (`PATH`, `LANG`, and for root
-    /// `HOME` and `USER`): Incus leaves `HOME`, `USER` and `LOGNAME` empty for another user.
-    pub environment: Config,
     /// Its user and group ids, in the instance; it has no other groups.
     pub user: u32,
     pub group: u32,
@@ -161,7 +161,6 @@ impl Client {
         });
         let body = json!({
             "command": command.argv,
-            "environment": command.environment,
             "user": command.user,
             "group": command.group,
             "cwd": command.cwd,

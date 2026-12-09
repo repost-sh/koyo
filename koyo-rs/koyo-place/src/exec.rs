@@ -1,11 +1,12 @@
 //! Koyo's own processes in a container, as Incus's exec starts them (`docs/cloud.md` 3.3): git,
-//! a folder made, a file's size, each run plain, as its argv says, and waited on. Nothing signals
-//! one: dropping its [`Process`] ends it, as Incus ends a process whose exec's control connection
-//! closes (F06).
+//! a folder made, a file's size, each run plain, as its argv says once the first step has given
+//! it its environment (`given`), and waited on. Nothing signals one: dropping its [`Process`]
+//! ends it, as Incus ends a process whose exec's control connection closes (F06).
 
 use koyo_incus::{Command, Config, IncusError, Input, Output};
 
-use crate::{Container, GID, UID, USER};
+use crate::given::{RUN, SH, words};
+use crate::{Container, GID, UID};
 
 /// A program to run in a container.
 #[derive(Clone, Copy, Debug)]
@@ -14,8 +15,8 @@ pub struct Exec<'a> {
     pub argv: &'a [String],
     /// Its working folder, in the container.
     pub cwd: &'a str,
-    /// The environment Koyo gives it; the container's `HOME`, `USER` and `LOGNAME` are set over
-    /// it.
+    /// The environment Koyo gives it, the container's `HOME`, `USER` and `LOGNAME` set over it,
+    /// which reaches it through a file its first step reads, never through Incus's request.
     pub environment: &'a Config,
 }
 
@@ -45,34 +46,36 @@ impl Process {
     }
 }
 
-impl Container {
-    /// Runs `exec`'s argv as it is, its standard streams apart: Koyo's own work, which it waits
-    /// on.
-    pub fn run(&self, exec: &Exec<'_>) -> Result<Run, IncusError> {
-        let command = self.command(exec.argv.to_vec(), exec.cwd, exec.environment);
-        let started = self.incus.exec(&self.name, &command)?;
-        Ok(Run {
+impl Run {
+    pub(crate) fn new(started: koyo_incus::Piped) -> Run {
+        Run {
             stdin: started.stdin,
             stdout: started.stdout,
             stderr: started.stderr,
             process: Process::new(started.process),
-        })
+        }
     }
+}
 
-    /// The command that runs `argv` as `koyo`, in the folder `cwd`, with `environment` and the
-    /// container's identity over it.
-    pub(crate) fn command(&self, argv: Vec<String>, cwd: &str, environment: &Config) -> Command {
-        let mut environment = environment.clone();
-        let identity = [("HOME", self.layout.home.as_str()), ("USER", USER), ("LOGNAME", USER)];
-        for (key, value) in identity {
-            environment.insert(key.to_owned(), value.to_owned());
-        }
-        Command {
-            argv,
-            environment,
-            user: UID,
-            group: GID,
-            cwd: cwd.to_owned(),
-        }
+impl Container {
+    /// Runs `exec`'s argv as it is, once given its environment, its standard streams apart:
+    /// Koyo's own work, which it waits on.
+    pub fn run(&self, exec: &Exec<'_>) -> Result<Run, IncusError> {
+        let given = self.give(exec.environment)?;
+        let mut argv = words(&[SH, "-c", RUN, &given]);
+        argv.extend_from_slice(exec.argv);
+        let command = command(argv, exec.cwd);
+        let started = self.starting(&given, || self.incus.exec(&self.name, &command))?;
+        Ok(Run::new(started))
+    }
+}
+
+/// The command that runs `argv` as `koyo`, in the folder `cwd`.
+pub(crate) fn command(argv: Vec<String>, cwd: &str) -> Command {
+    Command {
+        argv,
+        user: UID,
+        group: GID,
+        cwd: cwd.to_owned(),
     }
 }

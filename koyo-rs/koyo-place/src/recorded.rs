@@ -1,46 +1,41 @@
 //! The person's programs in a container (a terminal, a harness), which can be signalled
 //! (`docs/cloud.md` 3.3, design 3).
 //!
-//! Their command line holds only fixed words of the place's, the path of their pid record, and
-//! the program's own argv:
+//! Their command line holds only fixed words of the place's, the paths of the file of their
+//! environment (`given`) and of their pid record, and the program's own argv:
 //!
-//! - It begins with the pid recorder, `/bin/sh -c 'echo $$ >"$0" && exec "$@"' <record>`, which
-//!   writes its process id to `<records>/koyo-exec-<id>` and becomes the program, so the id stays
-//!   the program's. The record is removed once [`Running::wait`] has seen the process end, or
-//!   when its [`Running`] is dropped, so no later signal reaches another process that has its id.
+//! - It begins with the first step, `/bin/sh -c '<given> && echo $$ >"$1" && shift && exec "$@"'
+//!   <environment> <record>`, which reads and removes the environment's file, writes its process
+//!   id to the record, `<records>/koyo-exec-<id>`, and becomes the program, so the id stays the
+//!   program's. The record is removed once [`Running::wait`] has seen the process end, or when
+//!   its [`Running`] is dropped, so no later signal reaches another process that has its id.
 //! - A piped one starts in a session of its own, through `setsid -w`, so its program leads its
 //!   own process group, which a signal reaches; a terminal's leads its terminal's session
-//!   already. Once a piped program has ended, [`Running::wait`] sends what is left of its group
-//!   TERM before it removes the record, as the agent host ends a program's group here: what the
-//!   program started and left running ends with it. A terminal's shell ends with its session.
+//!   already. A piped one is a program whose group ends with it, a harness: once it has ended,
+//!   [`Running::wait`] sends what is left of its group TERM before it removes the record, as the
+//!   agent host ends a program's group here. A terminal's shell ends with its session. The
+//!   person's scripts, whose services run on after them, are `script`'s.
 //! - [`Shell::Login`] runs the program from `/bin/bash -l -c 'exec "$@"' bash`, after the
 //!   profiles. A piped one starts that shell with its output on the error output and the
 //!   program's output kept aside on fd 3, which the shell puts back before it becomes the
 //!   program: what the profiles print never reaches the program's output.
-//! - [`Shell::Plain`] runs the program straight from the recorder, with the base's `PATH`.
+//! - [`Shell::Plain`] runs the program straight from the first step, with the base's `PATH`.
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher as _, Hasher as _};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use koyo_incus::{IncusError, Input, Output, Size, Window};
 
 use crate::Container;
-use crate::exec::{Exec, Process};
+use crate::exec::{Exec, Process, command};
+use crate::given::{RECORD, RECORD_PROFILE_ASIDE, SH, words};
 use crate::signal::{self, SignalError, Target};
 
-const SH: &str = "/bin/sh";
-const BASH: &str = "/bin/bash";
-const SETSID: &str = "/usr/bin/setsid";
-/// Records the process's id in the file `$0`, then becomes the program, `"$@"`.
-const RECORD: &str = r#"echo $$ >"$0" && exec "$@""#;
-/// [`RECORD`], for a piped login shell: the output kept on fd 3 and the error output in its
-/// place, so what the profiles print goes to the error output.
-const RECORD_PROFILE_ASIDE: &str = r#"echo $$ >"$0" && exec "$@" 3>&1 1>&2"#;
+pub(crate) const BASH: &str = "/bin/bash";
+pub(crate) const SETSID: &str = "/usr/bin/setsid";
 /// A login shell's command, run once the profiles have been: it becomes the program.
-const LOGIN: &str = r#"exec "$@""#;
+pub(crate) const LOGIN: &str = r#"exec "$@""#;
 /// [`LOGIN`], for a piped exec: the output put back first.
-const LOGIN_PROFILE_ASIDE: &str = r#"exec 1>&3 3>&-; exec "$@""#;
+pub(crate) const LOGIN_PROFILE_ASIDE: &str = r#"exec 1>&3 3>&-; exec "$@""#;
 
 /// What a program is started in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,8 +78,9 @@ pub struct Running<W = ()> {
 impl<W> Running<W> {
     /// Waits for the process to end, and says how it ended: its exit status, 128 and the
     /// signal's number for one a signal killed; then, for a piped exec, sends what is left of its
-    /// process group TERM, and removes its record. Fails, with Incus's message, for a process
-    /// Incus couldn't start, a group it couldn't signal, or a record it couldn't remove.
+    /// process group TERM, as the group ends with it, and removes its record. Fails, with Incus's
+    /// message, for a process Incus couldn't start, a group it couldn't signal, or a record it
+    /// couldn't remove.
     pub fn wait(&self) -> Result<i32, IncusError> {
         let status = self.process.wait()?;
         match self.target {
@@ -130,13 +126,17 @@ impl<W> Drop for Running<W> {
 }
 
 impl Container {
-    /// Starts `exec` in `shell`, its standard streams apart, its process able to be signalled.
+    /// Starts `exec` in `shell`, its standard streams apart, its process able to be signalled: a
+    /// program whose process group ends with it, a harness, so what it starts and leaves running
+    /// ends once it has ([`Running::wait`]). The person's scripts, whose services run on, are
+    /// [`Container::run_script`]'s.
     pub fn start(&self, exec: &Exec<'_>, shell: Shell) -> Result<Piped, IncusError> {
-        let record = self.record();
+        let given = self.give(exec.environment)?;
+        let record = self.exec_file();
         let mut argv = words(&[SETSID, "-w"]);
-        argv.extend(recorded(exec, shell, &record, true));
-        let command = self.command(argv, exec.cwd, exec.environment);
-        let started = self.incus.exec(&self.name, &command)?;
+        argv.extend(recorded(exec, shell, (&given, &record), true));
+        let command = command(argv, exec.cwd);
+        let started = self.starting(&given, || self.incus.exec(&self.name, &command))?;
         Ok(Piped {
             stdin: started.stdin,
             stdout: started.stdout,
@@ -152,10 +152,12 @@ impl Container {
         shell: Shell,
         size: Size,
     ) -> Result<Terminal, IncusError> {
-        let record = self.record();
-        let argv = recorded(exec, shell, &record, false);
-        let command = self.command(argv, exec.cwd, exec.environment);
-        let started = self.incus.exec_terminal(&self.name, &command, size)?;
+        let given = self.give(exec.environment)?;
+        let record = self.exec_file();
+        let argv = recorded(exec, shell, (&given, &record), false);
+        let command = command(argv, exec.cwd);
+        let start = || self.incus.exec_terminal(&self.name, &command, size);
+        let started = self.starting(&given, start)?;
         Ok(Terminal {
             input: started.input,
             output: started.output,
@@ -179,25 +181,19 @@ impl Container {
             removed: AtomicBool::new(false),
         }
     }
-
-    /// A new pid record's path: a name no other exec's has, in the layout's records folder.
-    fn record(&self) -> String {
-        static STARTED: AtomicU64 = AtomicU64::new(0);
-        let mut hasher = RandomState::new().build_hasher();
-        hasher.write_u64(STARTED.fetch_add(1, Ordering::Relaxed));
-        format!("{}/koyo-exec-{:016x}", self.layout.records, hasher.finish())
-    }
 }
 
-/// The recorder, the shell `shell` asks for, and `exec`'s program, for a piped exec or a
-/// terminal's.
-fn recorded(exec: &Exec<'_>, shell: Shell, record: &str, piped: bool) -> Vec<String> {
+/// The first step, given the files of the environment and the pid record, the shell `shell`
+/// asks for, and `exec`'s program, for a piped exec or a terminal's.
+fn recorded(exec: &Exec<'_>, shell: Shell, files: (&str, &str), piped: bool) -> Vec<String> {
+    let (given, record) = files;
     let mut argv = match (shell, piped) {
-        (Shell::Plain, _) => words(&[SH, "-c", RECORD, record]),
+        (Shell::Plain, _) => words(&[SH, "-c", RECORD, given, record]),
         (Shell::Login, true) => words(&[
             SH,
             "-c",
             RECORD_PROFILE_ASIDE,
+            given,
             record,
             BASH,
             "-l",
@@ -206,13 +202,9 @@ fn recorded(exec: &Exec<'_>, shell: Shell, record: &str, piped: bool) -> Vec<Str
             "bash",
         ]),
         (Shell::Login, false) => {
-            words(&[SH, "-c", RECORD, record, BASH, "-l", "-c", LOGIN, "bash"])
+            words(&[SH, "-c", RECORD, given, record, BASH, "-l", "-c", LOGIN, "bash"])
         }
     };
     argv.extend_from_slice(exec.argv);
     argv
-}
-
-fn words(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| (*word).to_owned()).collect()
 }

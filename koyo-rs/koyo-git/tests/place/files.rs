@@ -4,6 +4,7 @@
 //! among those one `stat` finds taken.
 
 use koyo_git::{Head, NewWorktree, OfferedFile, Ref, Repo, Start};
+use koyo_place::testing::ran;
 
 use super::{git, spelled, web};
 
@@ -20,9 +21,10 @@ fn the_containers_files_are_looked_at_copied_made_and_removed_there() {
         size: 8,
     };
     assert_eq!(offered, [env]);
-    let looked = web.standin.execs().pop().unwrap();
-    assert_eq!(looked.argv[..2], ["stat", "--printf"]);
-    assert_eq!((looked.argv.last().unwrap(), &looked.cwd), (&".env".to_owned(), &checkout));
+    let looked = ran(&web.standin).pop().unwrap();
+    assert_eq!(looked.program[..2], ["stat", "--printf"]);
+    let at = (looked.program.last().unwrap(), &looked.exec.cwd);
+    assert_eq!(at, (&".env".to_owned(), &checkout));
 
     let repo = Repo::open(&web.place, &web.checkout).unwrap();
     assert_eq!(repo.refusal(&web.checkout).unwrap(), None);
@@ -38,17 +40,19 @@ fn the_containers_files_are_looked_at_copied_made_and_removed_there() {
         .filter(|name| name.starts_with("koyo-"))
         .collect();
     assert_eq!(left, Vec::<String>::new());
+    let given: Vec<String> = ran(&web.standin).into_iter().filter_map(|ran| ran.given).collect();
     let files: Vec<(String, String)> = (web.standin.requests().into_iter())
         .filter(|request| request.path().ends_with("/files"))
         .map(|request| (request.method.clone(), request.query("path").unwrap()))
+        .filter(|(_, path)| !given.contains(path))
         .collect();
     let index = spelled(&git_dir.join("index"));
     assert_eq!(files[0], ("GET".to_owned(), index));
     let own = &files[1].1;
     assert_eq!(files[1..3], [("POST".into(), own.clone()), ("DELETE".into(), own.clone())]);
     assert_eq!(files[3].0, "DELETE");
-    let committed = (web.standin.execs().into_iter())
-        .find(|exec| exec.argv[1] == "commit-tree")
+    let committed = (ran(&web.standin).into_iter())
+        .find(|ran| ran.program[1] == "commit-tree")
         .unwrap();
     let identity = committed.environment.get("GIT_AUTHOR_EMAIL");
     assert_eq!(identity.map(String::as_str), Some("moves@koyo.codes"));
@@ -66,14 +70,14 @@ fn the_containers_files_are_looked_at_copied_made_and_removed_there() {
     let made = repo.create_worktree(&new).unwrap();
     assert_eq!(made.path, web.checkout.join("trees/fix-2"));
     assert_eq!(made.head, Head::Branch("fix-2".into()));
-    let ran = web.standin.execs().split_off(at);
+    let execs = ran(&web.standin).split_off(at);
     let parent = spelled(&web.checkout.join("trees"));
-    assert_eq!(ran[0].argv, ["mkdir", "-p", "--", &parent]);
-    assert_eq!(ran[0].cwd, "/");
-    assert_eq!(ran[1].argv[..3], ["stat", "-L", "--printf"]);
-    assert_eq!(ran[1].cwd, parent);
-    assert_eq!(ran.last().unwrap().argv[0], "realpath");
+    assert_eq!(execs[0].program, ["mkdir", "-p", "--", &parent]);
+    assert_eq!(execs[0].exec.cwd, "/");
+    assert_eq!(execs[1].program[..3], ["stat", "-L", "--printf"]);
+    assert_eq!(execs[1].exec.cwd, parent);
+    assert_eq!(execs.last().unwrap().program[0], "realpath");
 
     web.ran_in(0);
-    web.standin.assert_nothing_in_argv(&["moves@koyo.codes", ".index", "core.hooksPath"]);
+    web.standin.assert_nothing_on_a_command_line(&["moves@koyo.codes", ".index", "core.hooksPath"]);
 }

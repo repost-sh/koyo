@@ -212,7 +212,6 @@ impl Model {
             })),
             ("GET", ["resources"]) => Reply::Sync(json!({
                 "cpu": { "architecture": "x86_64", "total": self.resources.cores },
-                "memory": { "used": 0, "total": self.resources.memory },
             })),
             (_, ["storage-pools", rest @ ..]) => self.pools(method, rest, request),
             (_, ["networks", rest @ ..]) => self.networks(method, rest, request),

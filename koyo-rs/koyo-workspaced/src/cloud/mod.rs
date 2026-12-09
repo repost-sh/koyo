@@ -40,10 +40,15 @@ use self::worktrees::keeper::Keepers;
 use crate::follow::Subscriber;
 use crate::service::Service;
 
+/// Where a Linux kernel accounts for the host's memory.
+pub const MEMINFO: &str = "/proc/meminfo";
+
 /// Cloud on the host, as the service keeps it.
 pub struct Cloud {
     /// The socket Incus listens on.
     socket: PathBuf,
+    /// The kernel's account of the host's memory ([`MEMINFO`]).
+    meminfo: PathBuf,
     /// Where its containers keep their checkouts, their repository and `koyo`'s home.
     pub layout: Layout,
     state: Mutex<State>,
@@ -64,9 +69,10 @@ struct State {
 }
 
 impl Cloud {
-    /// Cloud on a host whose Incus listens on `socket`, its containers laid out as `layout` says:
-    /// a Linux host's is about to be prepared; any other isn't ready, and never is.
-    pub fn new(socket: PathBuf, layout: Layout) -> Cloud {
+    /// Cloud on a host whose Incus listens on `socket` and whose kernel accounts for its memory
+    /// in `meminfo`, its containers laid out as `layout` says: a Linux host's is about to be
+    /// prepared; any other isn't ready, and never is.
+    pub fn new(socket: PathBuf, meminfo: PathBuf, layout: Layout) -> Cloud {
         let readiness = if cfg!(target_os = "linux") {
             Readiness::Preparing { step: None }
         } else {
@@ -81,6 +87,7 @@ impl Cloud {
         };
         Cloud {
             socket,
+            meminfo,
             layout,
             state: Mutex::new(State {
                 now,
@@ -145,9 +152,11 @@ impl Service {
     fn run_preparation(self: &Arc<Self>) {
         let socket = &self.cloud.socket;
         let free_disk = || free_disk(socket);
+        let memory = || memory(&self.cloud.meminfo);
         let incus = prepare::Incus {
             socket,
             free_disk: &free_disk,
+            memory: &memory,
         };
         let before = self.cloud();
         let ended = prepare::prepare(&incus, before, &|now| self.say_cloud(now, true));
@@ -187,4 +196,21 @@ fn free_disk(socket: &Path) -> io::Result<u64> {
         ))
     })?;
     Ok(disk.f_bavail.saturating_mul(disk.f_frsize))
+}
+
+/// The memory the host's kernel has, as `meminfo` says it: its `MemTotal`, in bytes, the memory
+/// installed less what the firmware and the kernel itself keep, which is all it can give
+/// processes.
+fn memory(meminfo: &Path) -> io::Result<u64> {
+    let unread = |why: String| {
+        let from = meminfo.display();
+        io::Error::other(format!("couldn't read the memory's total from {from}: {why}"))
+    };
+    let said = std::fs::read_to_string(meminfo).map_err(|error| unread(error.to_string()))?;
+    let kib = (said.lines())
+        .find_map(|line| line.strip_prefix("MemTotal:"))
+        .and_then(|total| total.trim().strip_suffix("kB"))
+        .and_then(|kib| kib.trim().parse::<u64>().ok())
+        .ok_or_else(|| unread("it has no MemTotal in kB".to_owned()))?;
+    Ok(kib.saturating_mul(1024))
 }

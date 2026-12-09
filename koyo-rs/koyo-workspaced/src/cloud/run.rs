@@ -55,7 +55,6 @@ pub fn script(client: &Client, name: &str, script: &str) -> Result<Ran, IncusErr
 pub fn as_root(client: &Client, name: &str, argv: &[&str], cwd: &str) -> Result<Ran, IncusError> {
     let command = Command {
         argv: argv.iter().map(|word| (*word).to_owned()).collect(),
-        environment: Config::new(),
         user: 0,
         group: 0,
         cwd: cwd.to_owned(),

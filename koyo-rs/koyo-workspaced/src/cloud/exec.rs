@@ -1,13 +1,13 @@
 //! Running a program in a container of Koyo's, as `koyo` (`docs/cloud.md` 3.3): Koyo's own
 //! work, run plain and waited on ([`plain`]); the person's scripts, `install` and `start`, run in
-//! a login shell, which loads the project's environment ([`login`]); and a container of either of
-//! Koyo's projects reached by its name.
+//! a login shell, which loads the project's environment, and waited on, what they leave running
+//! running on ([`login`]); and a container of either of Koyo's projects reached by its name.
 
 use std::io::{Read, Write as _};
 use std::path::Path;
 
 use koyo_incus::Client;
-use koyo_place::{Config, Container, Exec, Layout, Piped, Place, Places, Run, Shell};
+use koyo_place::{Config, Container, Exec, Layout, Place, Places, Run};
 
 /// The most of what a program said that a failure keeps.
 const TAIL: usize = 2000;
@@ -76,7 +76,7 @@ pub fn plain_given(
 }
 
 /// Runs `script` with bash in a login shell in `container`, in the folder `cwd`, its input
-/// empty, to its end.
+/// empty, to its end: what it starts and leaves running, a service of `start`'s, runs on.
 pub fn login(container: &Container, script: &str, cwd: &str) -> Result<Ran, String> {
     let argv = ["bash".to_owned(), "-c".to_owned(), script.to_owned()];
     let exec = Exec {
@@ -84,17 +84,15 @@ pub fn login(container: &Container, script: &str, cwd: &str) -> Result<Ran, Stri
         cwd,
         environment: &Config::new(),
     };
-    let Piped {
+    let Run {
         stdin,
         stdout,
         stderr,
-        running,
-    } = container
-        .start(&exec, Shell::Login)
-        .map_err(|error| error.to_string())?;
+        process,
+    } = container.run_script(&exec).map_err(|error| error.to_string())?;
     drop(stdin);
     let (printed, said) = both(stdout, stderr);
-    let status = running.wait().map_err(|error| error.to_string())?;
+    let status = process.wait().map_err(|error| error.to_string())?;
     let mut all = printed;
     all.extend_from_slice(&said);
     Ok(Ran {

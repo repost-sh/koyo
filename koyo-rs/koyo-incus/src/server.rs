@@ -24,19 +24,17 @@ pub enum Auth {
     Untrusted,
 }
 
-/// The machine Incus runs on, as Incus counts it (`GET /1.0/resources`).
+/// The machine Incus runs on, as Incus counts it (`GET /1.0/resources`). Its memory isn't
+/// read: Incus counts what's installed, which is more than the kernel has (`MemTotal`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resources {
     /// Its processor threads, each a CPU a container's `limits.cpu` names by number from 0.
     pub cores: u32,
-    /// Its memory, in bytes.
-    pub memory: u64,
 }
 
 #[derive(Deserialize)]
 struct Machine {
     cpu: Total,
-    memory: Total,
 }
 
 #[derive(Deserialize)]
@@ -70,16 +68,13 @@ impl Client {
         })
     }
 
-    /// The machine Incus runs on: its processor threads and memory.
+    /// The machine Incus runs on: its processor threads.
     pub fn resources(&self) -> Result<Resources, IncusError> {
         let what = "read the server's resources";
         let machine: Machine = self.read(what, &Target::new(&["resources"]))?;
         let total = machine.cpu.total;
         let cores = u32::try_from(total)
             .map_err(|error| IncusError::answer(what, format!("{total} CPUs: {error}")))?;
-        Ok(Resources {
-            cores,
-            memory: machine.memory.total,
-        })
+        Ok(Resources { cores })
     }
 }

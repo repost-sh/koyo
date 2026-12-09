@@ -5,8 +5,8 @@
 //! container's own numbers: to a terminal's foreground job, the process group its terminal says
 //! is in front (`tpgid`, the sixth field after the command's name in `/proc/<pid>/stat`), as a
 //! signal to a terminal here reaches its job; to a piped exec's own process group, which
-//! `setsid` made it lead. Once the process has been waited for, or dropped, its record is gone,
-//! and the signal fails at its first step.
+//! `setsid` made it lead. The signal's exec is given no environment. Once the process has been
+//! waited for, or dropped, its record is gone, and the signal fails at its first step.
 //!
 //! A piped exec's group is sent TERM once its program has ended, before its record is removed:
 //! what the program left running in it ends too. That signal's exec refusing is the group's end
@@ -16,9 +16,10 @@
 use std::fmt;
 use std::io::{self, Read as _};
 
-use koyo_incus::{Cause, Config, IncusError};
+use koyo_incus::{Cause, IncusError};
 
 use crate::Container;
+use crate::exec::command;
 
 /// Sends the signal named `$0` to the foreground process group of the terminal of the process
 /// whose id the file `$1` holds.
@@ -63,7 +64,7 @@ pub(crate) fn send(
         Target::Foreground => FOREGROUND,
     };
     let argv = Vec::from(["/bin/sh", "-c", script, name, record].map(str::to_owned));
-    let command = container.command(argv, "/", &Config::new());
+    let command = command(argv, "/");
     let sending = container.incus.exec(&container.name, &command)?;
     drop(sending.stdin);
     drop(sending.stdout);

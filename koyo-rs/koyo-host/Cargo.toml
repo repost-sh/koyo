@@ -62,6 +62,9 @@ crossbeam-channel = "0.5"
 # The stand-in Incus whose containers run their execs here, which `koyo container exec` is
 # tested against.
 koyo-incus = { path = "../koyo-incus", features = ["testing"] }
+# What the container tests see of each exec there: its program and the environment its file
+# gave it.
+koyo-place = { path = "../koyo-place", features = ["testing"] }
 # The terminal `koyo container exec --terminal` and a CLI chat run in, in their tests, as the
 # terminal daemon opens one: the version it builds.
 portable-pty = "0.9"

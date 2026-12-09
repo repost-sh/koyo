@@ -70,13 +70,16 @@ pub struct Service {
 }
 
 /// What the service reaches besides git: the host's terminal daemon, its agent host, its
-/// gateway and Incus's socket, with how its containers are laid out, and the command that runs
-/// it.
+/// gateway and Incus's socket, with how its containers are laid out, the kernel's account of the
+/// host's memory, and the command that runs it.
 pub struct Reach {
     pub terminals: Terminals,
     pub agents: Agents,
     pub gateway: GatewayDir,
     pub incus: PathBuf,
+    /// Where the kernel accounts for the host's memory, which Cloud's containers share
+    /// (`crate::cloud::MEMINFO`).
+    pub meminfo: PathBuf,
     /// Where the containers on `incus` keep their worktrees, `koyo`'s home and their records.
     pub layout: Layout,
     pub own: Own,
@@ -124,7 +127,7 @@ impl Service {
             gateway: reach.gateway,
             own: reach.own,
             moves: Moves::default(),
-            cloud: Cloud::new(reach.incus, layout),
+            cloud: Cloud::new(reach.incus, reach.meminfo, layout),
             places,
             records: Records::default(),
         });

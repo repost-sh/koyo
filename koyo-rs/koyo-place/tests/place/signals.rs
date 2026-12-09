@@ -1,15 +1,16 @@
 //! A signal, by name, as a second exec that reads the first's pid record: to the foreground job
 //! of a terminal's, the shell left running; to a piped exec's own process group, which is sent
-//! TERM too once its program has ended.
+//! TERM too once its program has ended. A script of the person's is sent nothing, and what it
+//! left running runs on.
 
 use std::fs;
 use std::io::Write as _;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use koyo_place::{Config, Exec, Piped, Shell, Size, Terminal};
+use koyo_place::{Config, Exec, Piped, Run, Shell, Size, Terminal};
 
-use super::{read_to_end, read_until, records, strings, web};
+use super::{given, placed, read_to_end, read_until, records, strings, web};
 
 const FOREGROUND: &str = concat!(
     r#"read -r p <"$1" && read -r s <"/proc/$p/stat" && "#,
@@ -39,7 +40,7 @@ fn a_signal_reaches_the_foreground_job_of_a_terminal_and_the_shell_lives_on() {
     assert_eq!(running.wait(), Ok(5));
 
     let execs = web.standin.execs();
-    let record = &execs[0].argv[3];
+    let record = &execs[0].argv[4];
     let signal = &execs[1];
     assert_eq!(signal.argv, strings(&["/bin/sh", "-c", FOREGROUND, "TERM", record]));
     assert_eq!((signal.user, signal.group, signal.cwd.as_str()), (1000, 1000, "/"));
@@ -64,7 +65,7 @@ fn a_signal_reaches_a_piped_execs_process_group() {
     assert_eq!(running.wait(), Ok(0));
 
     let execs = web.standin.execs();
-    let record = &execs[0].argv[5];
+    let record = &execs[0].argv[6];
     assert_eq!(execs[1].argv, strings(&["/bin/sh", "-c", GROUP, "TERM", record]));
 }
 
@@ -86,8 +87,40 @@ fn what_a_piped_program_left_running_in_its_group_ends_with_it() {
     assert!(ends(left), "the sleep {left} outlived its program");
     assert!(records(&web).is_empty());
     let execs = web.standin.execs();
-    assert_eq!(execs[1].argv, strings(&["/bin/sh", "-c", GROUP, "TERM", &execs[0].argv[5]]));
+    assert_eq!(execs[1].argv, strings(&["/bin/sh", "-c", GROUP, "TERM", &execs[0].argv[6]]));
     assert_eq!(execs.len(), 2);
+}
+
+#[test]
+fn what_a_script_left_running_runs_on_after_it() {
+    let web = web("place-script-left");
+    let program = ["/bin/sh", "-c", "sleep 300 </dev/null >/dev/null 2>&1 & echo $!"];
+    let argv = strings(&program);
+    let environment = Config::new();
+    let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
+    let Run { stdin, stdout, stderr, process } = web.container.run_script(&exec).unwrap();
+    drop(stdin);
+    let printed = String::from_utf8(read_to_end(stdout)).unwrap();
+    assert_eq!(read_to_end(stderr), b"");
+    assert_eq!(process.wait(), Ok(0));
+
+    let left = printed.trim_end();
+    let runs = lives(left);
+    drop(std::process::Command::new("kill").arg(left).status());
+    assert!(runs, "the sleep {left} ended with its script");
+    let execs = web.standin.execs();
+    let aside = given(r#"exec "$@" 3>&1 1>&2"#);
+    let login = ["/bin/bash", "-l", "-c", r#"exec 1>&3 3>&-; exec "$@""#, "bash"];
+    let shell = [&["/bin/sh", "-c", &aside, "<given>"][..], &login[..], &program[..]].concat();
+    assert_eq!(placed(&web, execs[0].argv.clone()), strings(&shell));
+    assert_eq!(execs.len(), 1);
+    assert!(records(&web).is_empty());
+}
+
+/// Whether the process `pid` runs: it is there, and not dead and waiting to be reaped.
+fn lives(pid: &str) -> bool {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.is_ok_and(|stat| stat.rsplit_once(") ").is_some_and(|(_, rest)| !rest.starts_with('Z')))
 }
 
 /// Whether the process `pid` ends within 10 s: it is gone, or dead and not yet reaped.

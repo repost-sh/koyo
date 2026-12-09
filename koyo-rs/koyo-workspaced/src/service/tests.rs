@@ -10,6 +10,7 @@ use std::process::Command;
 use koyo_gateway_control::GatewayDir;
 use koyo_incus::testing::Standin;
 use koyo_place::Layout;
+use koyo_place::testing::ran;
 use koyo_workspace_control::{FetchId, Head, Key, Ref, Start, WorkspaceDir, WorktreeId};
 
 use super::{Reach, Service};
@@ -70,6 +71,7 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
         agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
         gateway: GatewayDir::at(root.join("gateway")),
         incus: standin.socket.clone(),
+        meminfo: root.join("meminfo"),
         layout,
         own: Own {
             program: root.join("koyo-workspaced"),
@@ -88,8 +90,10 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
     assert_eq!(kept["id"].as_str(), Some(worktree.id.0.as_str()));
     let beside = record.with_file_name("koyo-worktree.json.new");
+    let given: Vec<String> = ran(&standin).into_iter().filter_map(|ran| ran.given).collect();
     let written = (standin.requests().into_iter())
-        .find(|request| request.method == "POST" && request.path().ends_with("/files"))
+        .filter(|request| request.method == "POST" && request.path().ends_with("/files"))
+        .find(|request| request.query("path").is_none_or(|path| !given.contains(&path)))
         .unwrap();
     assert_eq!(written.query("path").as_deref(), beside.to_str());
     let owner = ["X-Incus-uid", "X-Incus-gid", "X-Incus-mode"].map(|name| written.header(name));
@@ -101,23 +105,24 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     assert_eq!(inspected.loss.head, Head::Branch("main".into()));
     assert_eq!(inspected.loss.changes, Vec::<String>::new());
 
-    let execs = standin.execs();
-    let ran = |words: &[&str], folder: &Path| {
-        (execs.iter()).any(|exec| {
-            exec.argv[1..=words.len()] == *words && Path::new(&exec.cwd) == folder
+    let execs = ran(&standin);
+    let asked = |words: &[&str], folder: &Path| {
+        (execs.iter()).any(|ran| {
+            ran.program[1..=words.len()] == *words && Path::new(&ran.exec.cwd) == folder
         })
     };
-    assert!(ran(&["worktree", "list"], &checkout) && ran(&["status"], &checkout));
-    assert!(ran(&["rev-list", "--count"], &repository));
-    let (moved, gits): (Vec<_>, Vec<_>) = execs.iter().partition(|exec| exec.argv[0] == "mv");
+    assert!(asked(&["worktree", "list"], &checkout) && asked(&["status"], &checkout));
+    assert!(asked(&["rev-list", "--count"], &repository));
+    let (moved, gits): (Vec<_>, Vec<_>) = execs.iter().partition(|ran| ran.program[0] == "mv");
     let mv = ["mv", "-f", "--", beside.to_str().unwrap(), record.to_str().unwrap()];
-    assert_eq!(moved.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mv]);
+    assert_eq!(moved.iter().map(|ran| &ran.program[..]).collect::<Vec<_>>(), [mv]);
     let folders = [checkout.to_str(), repository.to_str()].map(Option::unwrap);
-    for exec in gits {
-        assert!(folders.contains(&exec.cwd.as_str()) && exec.argv[0] == "git", "{exec:?}");
+    for ran in gits {
+        assert!(folders.contains(&ran.exec.cwd.as_str()) && ran.program[0] == "git", "{ran:?}");
     }
-    for exec in execs {
-        assert_eq!((exec.instance.as_str(), exec.user, exec.group), ("web", 1000, 1000));
+    for ran in execs {
+        let who = (ran.exec.instance.as_str(), ran.exec.user, ran.exec.group);
+        assert_eq!(who, ("web", 1000, 1000));
     }
 }
 
@@ -170,6 +175,7 @@ fn a_making_the_service_s_restart_cut_short_is_said_to_have_failed_at_its_step()
         agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
         gateway: GatewayDir::at(root.join("gateway")),
         incus: root.join("incus.sock"),
+        meminfo: root.join("meminfo"),
         layout: Layout::server(),
         own: Own {
             program: root.join("koyo-workspaced"),

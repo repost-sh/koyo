@@ -34,15 +34,19 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use koyo_incus::testing::Standin;
-use koyo_place::Layout;
+use koyo_place::{Layout, testing};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 /// Set for a run of this binary as the command: the stand-in's socket.
 const STANDIN: &str = "KOYO_CONTAINER_TEST_STANDIN";
 /// How long anything a test waits for may take.
 const WAIT: Duration = Duration::from_secs(60);
-/// The pid recorder every program the command runs starts from.
-const RECORD: &str = r#"echo $$ >"$0" && exec "$@""#;
+/// The first step every program the command runs starts from: the file of its environment, `$0`,
+/// opened, removed and read, then its process id written to its pid record, `$1`.
+const RECORD: &str = concat!(
+    r#"exec 4<"$0" && /bin/rm -- "$0" && . /dev/fd/4 && exec 4<&- && "#,
+    r#"echo $$ >"$1" && shift && exec "$@""#,
+);
 
 type Test = (&'static str, fn());
 
@@ -307,12 +311,16 @@ fn within<T: Send + 'static>(what: &str, work: impl FnOnce() -> T + Send + 'stat
         .unwrap_or_else(|error| panic!("{what} never came: {error}"))
 }
 
-/// The argv of the exec the stand-in ran `index`th, its pid record's path given as `<record>`.
+/// The argv of the exec the stand-in ran `index`th, the path of the file of its environment
+/// given as `<given>` and its pid record's as `<record>`.
 fn argv(web: &Web, index: usize) -> Vec<String> {
     let record = format!("{}/koyo-exec-", web.layout.records);
-    let mut argv = web.standin.execs()[index].argv.clone();
+    let ran = testing::ran(&web.standin).swap_remove(index);
+    let mut argv = ran.exec.argv;
     for word in &mut argv {
-        if word.starts_with(&record) {
+        if ran.given.as_ref() == Some(word) {
+            "<given>".clone_into(word);
+        } else if word.starts_with(&record) {
             "<record>".clone_into(word);
         }
     }

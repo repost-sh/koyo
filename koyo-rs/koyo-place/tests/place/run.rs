@@ -1,14 +1,16 @@
-//! Koyo's own exec: its argv run as it is, its streams apart, and its status; and every exec as
-//! the container's `koyo`, in its folder, with Koyo's environment and none of it on a command
-//! line.
+//! Koyo's own exec: its argv run as it is, its streams apart, and its status; every exec as the
+//! container's `koyo`, in its folder, with Koyo's environment and none of it on a command line,
+//! Incus's request carrying none; and the file that gives it, `koyo`'s alone and gone before the
+//! program runs.
 
 use std::fs;
 use std::io::Write as _;
 use std::thread;
 
+use koyo_place::testing::ran;
 use koyo_place::{Config, Exec, Run, Shell};
 
-use super::{config, in_terminal, read_to_end, strings, web};
+use super::{config, given, in_terminal, placed, read_to_end, records, strings, web};
 
 #[test]
 fn a_run_is_its_argv_as_it_is_its_streams_apart_and_its_status() {
@@ -25,7 +27,9 @@ fn a_run_is_its_argv_as_it_is_its_streams_apart_and_its_status() {
     assert_eq!(stdout.join().unwrap(), sent);
     assert_eq!(stderr.join().unwrap(), b"to stderr\n");
     assert_eq!(process.wait(), Ok(7));
-    assert_eq!(web.standin.execs().pop().unwrap().argv, argv);
+    let asked = web.standin.execs().pop().unwrap().argv;
+    let step = strings(&["/bin/sh", "-c", &given(r#"exec "$@""#), "<given>"]);
+    assert_eq!(placed(&web, asked), [&step[..], &argv[..]].concat());
 }
 
 #[test]
@@ -60,13 +64,55 @@ fn every_exec_runs_as_koyo_in_its_folder_with_koyos_environment_none_of_it_on_it
         ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-secret"),
         ("KOYO_TOKEN", "kt-secret"),
     ]);
-    let execs = web.standin.execs();
-    for exec in &execs {
-        assert_eq!(exec.instance, "web");
-        assert_eq!((exec.user, exec.group), (1000, 1000));
-        assert_eq!(exec.cwd, folder);
-        assert_eq!(exec.environment, sent);
+    let execs = ran(&web.standin);
+    for ran in &execs {
+        assert_eq!(ran.exec.instance, "web");
+        assert_eq!((ran.exec.user, ran.exec.group), (1000, 1000));
+        assert_eq!(ran.exec.cwd, folder);
+        assert_eq!(ran.exec.environment, Config::new());
+        assert_eq!((&ran.program, &ran.environment), (&argv, &sent));
     }
     assert_eq!(execs.len(), 3);
-    web.standin.assert_nothing_in_argv(&["sk-ant-oat-secret", "kt-secret"]);
+    assert_eq!(records(&web), Vec::<String>::new());
+    web.standin.assert_nothing_on_a_command_line(&["sk-ant-oat-secret", "kt-secret"]);
+}
+
+#[test]
+fn the_environment_s_file_is_koyo_s_alone_named_after_nothing_and_gone_before_the_program_runs() {
+    let web = web("place-given");
+    let value = "it's \"a\" $HOME `x` \\ 'b'\nthe next line\n";
+    let environment = config(&[("QUOTED", value), ("KOYO_TOKEN", "kt-secret")]);
+    let argv = strings(&["/bin/sh", "-c", r#"printf '%s|' "$QUOTED"; ls -A "$0""#]);
+    let argv = [argv, vec![web.layout.records.clone()]].concat();
+    let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
+    let Run { stdin, stdout, stderr, process } = web.container.run(&exec).unwrap();
+    drop(stdin);
+    assert_eq!(String::from_utf8(read_to_end(stdout)).unwrap(), format!("{value}|"));
+    assert_eq!(read_to_end(stderr), b"");
+    assert_eq!(process.wait(), Ok(0));
+
+    let given = ran(&web.standin).pop().unwrap().given.unwrap();
+    let name = given.strip_prefix(&format!("{}/koyo-exec-", web.layout.records)).unwrap();
+    assert!(name.len() == 16 && name.chars().all(|c| c.is_ascii_hexdigit()), "{given}");
+    let push = (web.standin.changes().into_iter())
+        .find(|request| request.method == "POST" && request.query("path") == Some(given.clone()))
+        .unwrap();
+    let owner = ["X-Incus-uid", "X-Incus-gid", "X-Incus-mode"].map(|name| push.header(name));
+    assert_eq!(owner, [Some("1000"), Some("1000"), Some("0600")]);
+    web.standin.assert_nothing_on_a_command_line(&["kt-secret", "the next line"]);
+}
+
+#[test]
+fn a_name_the_shell_cant_set_fails_the_first_step_and_its_file_is_gone() {
+    let web = web("place-given-name");
+    let environment = config(&[("NOT-A-NAME", "kt-secret")]);
+    let argv = strings(&["/bin/sh", "-c", "echo ran"]);
+    let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
+    let Run { stdin, stdout, stderr, process } = web.container.run(&exec).unwrap();
+    drop(stdin);
+    let stderr = thread::spawn(move || read_to_end(stderr));
+    assert_eq!(read_to_end(stdout), b"");
+    assert!(!stderr.join().unwrap().is_empty());
+    assert_ne!(process.wait(), Ok(0));
+    assert_eq!(records(&web), Vec::<String>::new());
 }

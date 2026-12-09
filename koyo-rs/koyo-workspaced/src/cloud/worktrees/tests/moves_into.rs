@@ -168,7 +168,29 @@ fn a_worktree_moves_into_its_own_container_with_its_status_and_its_ticked_files_
         request.method == "POST" && request.path() == snapshots
     });
     assert!(pruned < snapshotted, "the environment kept the work until its snapshot");
-    server.standin.assert_nothing_in_argv(&[SECRET, PRODUCTION]);
+    server.standin.assert_nothing_on_a_command_line(&[SECRET, PRODUCTION]);
+}
+
+#[test]
+fn work_whose_environment_the_server_has_arrives_never_saying_it_s_made() {
+    let server = Server::new("cloud-move-found");
+    let (project, made) = server.create_from_mac("docs", from_main(), &[]).unwrap();
+    server.until(&project, &made, running);
+    let (id, worktree) = (MoveId("m1".into()), WorktreeId("w1".into()));
+    let folder = server.root.join("mac-worktrees").join("fix-login");
+    git(&server.mac, &["worktree", "add", "--quiet", "-b", "fix-login", folder.to_str().unwrap()]);
+    fs::write(folder.join(".env"), format!("{SECRET}\n")).unwrap();
+    let mac = Repo::open(&Place::Here, &server.mac).unwrap();
+    let sent = mac.snapshot(&folder, &id.0, &[".env".to_owned()]).unwrap();
+
+    let receiving = server.client.receive_move(coming(&id, &worktree, &sent)).unwrap();
+    assert_eq!(receiving, Reception::Receiving { environment: false });
+    let heard = Mutex::new(Vec::new());
+    let arrived = received(&server, &id, |answer| heard.lock().push(answer.clone()));
+    let system = koyo_gateway_control::System::Linux;
+    assert_eq!(arrived, Reception::Arrived { folder: server.checkout(NAME), system });
+    let making = Reception::Receiving { environment: true };
+    assert!(!heard.lock().contains(&making), "{:?}", heard.lock());
 }
 
 #[test]

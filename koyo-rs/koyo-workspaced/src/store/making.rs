@@ -55,8 +55,11 @@ pub struct Making {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Stage {
-    /// The project's environment for its `.koyo/`, found or made.
+    /// The project's environment for its `.koyo/`, found, or made when it's missing (`Snapshot`).
     Environment,
+    /// The project's environment made first, as it was found missing: from that moment, while
+    /// another making makes it or this one does.
+    Snapshot,
     /// Its container copied from that environment, with its devices.
     Copy,
     /// The container started.
@@ -76,24 +79,29 @@ pub enum Stage {
 }
 
 impl Stage {
-    /// The steps, in order.
-    pub const ALL: [Stage; 9] = [
-        Stage::Environment,
-        Stage::Copy,
-        Stage::Boot,
-        Stage::Checkout,
-        Stage::Carried,
-        Stage::Files,
-        Stage::Develop,
-        Stage::Install,
-        Stage::Start,
-    ];
+    /// The step taken after this one; none after the last. The copy follows the environment,
+    /// found or made.
+    pub fn next(self) -> Option<Stage> {
+        match self {
+            Stage::Environment | Stage::Snapshot => Some(Stage::Copy),
+            Stage::Copy => Some(Stage::Boot),
+            Stage::Boot => Some(Stage::Checkout),
+            Stage::Checkout => Some(Stage::Carried),
+            Stage::Carried => Some(Stage::Files),
+            Stage::Files => Some(Stage::Develop),
+            Stage::Develop => Some(Stage::Install),
+            Stage::Install => Some(Stage::Start),
+            Stage::Start => None,
+        }
+    }
 
-    /// The step the worktree's row says it's at.
+    /// The step the worktree's row says it's at: the project's environment only while it's
+    /// made, the container while it's merely found.
     pub fn said(self) -> ContainerStep {
         match self {
-            Stage::Environment => ContainerStep::Environment,
-            Stage::Copy
+            Stage::Snapshot => ContainerStep::Environment,
+            Stage::Environment
+            | Stage::Copy
             | Stage::Boot
             | Stage::Checkout
             | Stage::Carried

@@ -1,8 +1,8 @@
 //! The host's preparation for Cloud, from its start, each step said as it's taken: Incus read,
 //! Koyo's storage pool found or made from the disk's free space, its bridge, its projects and
-//! their profiles, which take the machine's cores and memory as they are now, a container's
-//! network proved, and the base found or built. It changes no Incus object but these, and makes
-//! each only when it's missing.
+//! their profiles, which take the machine's cores, as Incus counts them, and the memory its
+//! kernel has, as they are now, a container's network proved, and the base found or built. It
+//! changes no Incus object but these, and makes each only when it's missing.
 
 use std::io;
 use std::path::Path;
@@ -17,13 +17,17 @@ pub const WORKTREES: &str = "koyo";
 /// The project the base, and each environment's snapshot, are in.
 pub const ENVIRONMENTS: &str = "koyo-environments";
 
-/// Incus on the host, as the preparation reaches it.
+/// Incus on the host, as the preparation reaches it, and the host's disk and memory, which
+/// Koyo's objects are sized from.
 pub struct Incus<'a> {
     /// The socket Incus listens on.
     pub socket: &'a Path,
     /// The space free on the disk Incus keeps its files on, which Koyo's storage pool is sized
     /// from.
     pub free_disk: &'a dyn Fn() -> io::Result<u64>,
+    /// The memory the host's kernel has (`MemTotal`), which its containers share but for what
+    /// the system keeps: less than the memory installed, which is what Incus counts.
+    pub memory: &'a dyn Fn() -> io::Result<u64>,
 }
 
 /// Prepares the host for Cloud from its start, Cloud on it `before` as it was, saying each
@@ -60,7 +64,10 @@ impl Preparation<'_> {
         self.now.incus = server.server().map_err(|error| unready(&error))?.version;
         self.tell();
         let resources = server.resources().map_err(|error| unready(&error))?;
-        let profile = objects::profile(resources)?;
+        let memory = (self.incus.memory)().map_err(|error| Unready::Failed {
+            detail: error.to_string(),
+        })?;
+        let profile = objects::profile(resources.cores, memory)?;
         self.pool(&server)?;
         objects::bridge(&server).map_err(|error| unready(&error))?;
         for project in [WORKTREES, ENVIRONMENTS] {

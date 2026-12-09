@@ -6,7 +6,7 @@ use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_incus::testing::Standin;
-use koyo_place::{Layout, Places};
+use koyo_place::{Layout, Places, testing};
 use koyo_term_control::{CliChat, Handle, Program, Size, WorktreeRef};
 
 use super::*;
@@ -231,12 +231,12 @@ fn the_container_says_whether_its_bash_takes_ghosttys_script() {
     let mut expected = koyos(&server, &handle, &integration);
     expected.remove("KOYO_WORKTREE");
     assert_eq!(injected.env, expected);
-    let asked = server.standin.execs().pop().unwrap();
-    assert_eq!(asked.argv, [bash.as_str(), "--version"]);
+    let asked = testing::ran(&server.standin).pop().unwrap();
+    assert_eq!(asked.program, [bash.as_str(), "--version"]);
     let read = (server.standin.requests().iter())
         .any(|request| request.query("path").as_deref() == Some(script.as_str()));
     assert!(read, "the script is looked for in the container");
-    server.standin.assert_nothing_in_argv(&[TOKEN]);
+    server.standin.assert_nothing_on_a_command_line(&[TOKEN]);
 
     fs::remove_file(&script).unwrap();
     let left = started(&start(&server, &handle, &command), &server.host);

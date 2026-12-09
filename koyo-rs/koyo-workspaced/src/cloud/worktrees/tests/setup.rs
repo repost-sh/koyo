@@ -3,7 +3,7 @@
 //! in `.koyo/` followed; and **Save**, which makes the environment from scratch, tries it in a
 //! container of its own and saves it on `koyo/environment` in the container's repository and the
 //! server's, which a second service, as this Mac's, takes; or says which step failed, and its
-//! output, committing nothing.
+//! output, committing nothing; and a save of an environment the server has says only its trial.
 
 use koyo_workspace_control::{
     ENVIRONMENT_BRANCH, Environment, KoyoScripts, Read, Save, SaveStep, Written,
@@ -104,6 +104,7 @@ fn mac_service(server: &Server) -> Arc<Service> {
         agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
         gateway: GatewayDir::at(root.join("gateway")),
         incus: root.join("incus.sock"),
+        meminfo: root.join("meminfo"),
         layout,
         own: Own {
             program: root.join("koyo"),
@@ -145,7 +146,7 @@ fn a_base_without_koyo_is_set_up_in_a_copy_of_the_project_s_empty_environment() 
     let execs = server.standin.execs();
     let flake = execs.iter().find(|exec| exec.argv.iter().any(|word| word == "print-dev-env"));
     assert!(flake.is_none(), "{flake:?}");
-    server.standin.assert_nothing_in_argv(&[SECRET, PRODUCTION]);
+    server.standin.assert_nothing_on_a_command_line(&[SECRET, PRODUCTION]);
 }
 
 #[test]
@@ -293,4 +294,36 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
         .unwrap();
     let changed = server.client.follow_environment(&project, &made.id).unwrap();
     assert_eq!(changed.save, Save::Unsaved);
+}
+
+#[test]
+fn a_save_of_an_environment_the_server_has_never_says_it_s_made() {
+    let server = Server::new("cloud-save-found");
+    let (main, docs) = server.create_from_mac("docs", from_main(), &[]).unwrap();
+    server.until(&main, &docs, running);
+    let (project, made) = set_up(&server);
+    write_koyo(&server, &server.checkout(NAME));
+    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    let environment = snapshot::name("monorepo", &followed.written.unwrap().tree);
+    let lock = server.service.cloud.environments.lock(&environment);
+    let looking = lock.lock();
+
+    let taker: Taker = Box::new(|_, _| Ok(()));
+    server.service.save(&project, &made.id, taker).unwrap();
+    let saving = environment_until(&server, |now| matches!(now.save, Save::Saving { .. }));
+    assert_eq!(saving.save, Save::Saving { step: SaveStep::Container });
+    drop(looking);
+    let said = Mutex::new(Vec::new());
+    let ended = environment_until(&server, |now| {
+        said.lock().push(now.save.clone());
+        matches!(now.save, Save::Saved | Save::Failed { .. })
+    });
+    assert_eq!(ended.save, Save::Saved);
+    let making = Save::Saving { step: SaveStep::Environment };
+    assert!(!said.lock().contains(&making), "{:?}", said.lock());
+    let made_environment = (server.standin.changes().into_iter())
+        .filter(|request| request.method == "POST" && request.path() == "/1.0/instances")
+        .filter(|request| request.json()["name"] == environment.as_str())
+        .count();
+    assert_eq!(made_environment, 1);
 }

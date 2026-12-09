@@ -9,7 +9,8 @@
 //! 2. that commit fetched into the server's repository, under the same ref, from the container's
 //!    own, which `koyo container exec` serves (`worktrees::branches`);
 //! 3. the project's environment for it, made from scratch when it's new, its `install` run once
-//!    (`environment::ensure`);
+//!    (`environment::ensure`), said as the step under way only from the moment it's found
+//!    missing: until then, the container is;
 //! 4. a container copied from it, where `install` and `start` run (`trial`);
 //! 5. the branch brought to the commit, as long as it's still where the commit was made on, and
 //!    `.koyo/`'s entries of the checkout's index made the commit's; the save noted on the
@@ -112,7 +113,7 @@ impl Service {
             if matches!(held.get(worktree), Some(Held::Saving(_))) {
                 return Err(Failure::new(Code::Refused, "Its environment is being saved."));
             }
-            held.insert(worktree.clone(), Held::Saving(SaveStep::Environment));
+            held.insert(worktree.clone(), Held::Saving(SaveStep::Container));
         }
         let saving = Saving {
             project: project.to_owned(),
@@ -200,15 +201,15 @@ impl Service {
         let at = |step| move |failed: String| (step, ScriptFailed::from(failed));
         let layout = &self.cloud.layout;
         let container = container(&self.cloud.client(WORKTREES), layout, &saving.name)
-            .map_err(at(SaveStep::Environment))?;
+            .map_err(at(SaveStep::Container))?;
         let own = Repo::open(&Place::Container(container), Path::new(&layout.repository()))
-            .map_err(|error| at(SaveStep::Environment)(error.message))?;
+            .map_err(|error| at(SaveStep::Container)(error.message))?;
         let server = self.open(&saving.project).map_err(|failure| failure.message);
-        let server = server.map_err(at(SaveStep::Environment))?;
+        let server = server.map_err(at(SaveStep::Container))?;
         let fetch = FetchId(minted());
         let checkout = self.checkout_of(&saving.name);
         let committed = (own.commit_environment(Path::new(&checkout), MESSAGE, &fetch.0))
-            .map_err(|error| at(SaveStep::Environment)(error.message))?;
+            .map_err(|error| at(SaveStep::Container)(error.message))?;
         let saved = (self.try_environment(saving, &server, &fetch, &committed))
             .and_then(|tree| self.save_branch(saving, &own, &committed, &tree, taker));
         for repository in [&own, &server] {
@@ -229,7 +230,7 @@ impl Service {
         fetch: &FetchId,
         committed: &EnvironmentCommit,
     ) -> Result<String, (SaveStep, ScriptFailed)> {
-        let at = |failed: String| (SaveStep::Environment, ScriptFailed::from(failed));
+        let at = |failed: String| (SaveStep::Container, ScriptFailed::from(failed));
         let words = self.served_from(&saving.name);
         let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
         (server.take_base_through((&self.own.program, &words), &fetch.0))
@@ -249,8 +250,12 @@ impl Service {
             tip: &committed.commit,
         };
         let project = wire::name(&saving.project, &saving.key);
-        let environment = ensure(&self.cloud.environments, &environments, &base, &project)
-            .map_err(|failed| (SaveStep::Environment, failed))?;
+        let mut step = SaveStep::Container;
+        let found = ensure(&self.cloud.environments, &environments, &base, &project, &mut || {
+            step = SaveStep::Environment;
+            self.saving(saving, step);
+        });
+        let environment = found.map_err(|failed| (step, failed))?;
         self.saving(saving, SaveStep::Container);
         let step = |step| self.saving(saving, step);
         trial::trial(&environments, server.path(), &environment, &step)?;

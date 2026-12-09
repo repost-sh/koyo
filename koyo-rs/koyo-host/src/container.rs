@@ -2,8 +2,9 @@
 //! its folder names (C11), as the agent host runs a chat's harness there and a CLI chat its CLI.
 //! Its input, output and signals pass through, and with `--terminal` the program has a terminal
 //! of its own, the size of this one, which follows this one's ([`relay`], [`signals`]). The
-//! program's environment is this command's own, whole, which goes to Incus in the exec's
-//! request, never on a command line (claim 13). It exits as the program did ([`exec`]).
+//! program's environment is this command's own, whole, which the place gives it through a file
+//! in the container, never Incus's request nor a command line (claim 13). It exits as the
+//! program did ([`exec`]).
 
 pub mod exec;
 mod relay;

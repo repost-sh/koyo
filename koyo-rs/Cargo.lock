@@ -5950,6 +5950,7 @@ name = "koyo-place"
 version = "0.1.0"
 dependencies = [
  "koyo-incus",
+ "koyo-place",
 ]
 
 [[package]]

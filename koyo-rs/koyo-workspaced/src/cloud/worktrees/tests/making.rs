@@ -1,5 +1,6 @@
-//! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), a second
-//! of the same `.koyo/` from the same environment, and **Try Again** after a step failed.
+//! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), its row
+//! saying the environment's making only while it's made, a second of the same `.koyo/` from the
+//! same environment, and **Try Again** after a step failed.
 
 use super::*;
 
@@ -17,7 +18,6 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     let (project, made) = server.create_from_mac("Fix Login", from_main(), &[".env"]).unwrap();
     assert_eq!(made.path, server.checkout(name));
     assert_eq!(made.head, Head::Branch("fix-login".into()));
-    assert!(working(ContainerStep::Environment)(&made), "{made:?}");
     server.until(&project, &made, working(ContainerStep::Environment));
     server.release(&environment, "install");
     server.until(&project, &made, working(ContainerStep::Container));
@@ -105,7 +105,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
         assert_eq!((exec.user, exec.group), (1000, 1000), "{exec:?}");
         assert!([name, environment.as_str()].contains(&exec.instance.as_str()), "{exec:?}");
     }
-    server.standin.assert_nothing_in_argv(&[SECRET, PRODUCTION]);
+    server.standin.assert_nothing_on_a_command_line(&[SECRET, PRODUCTION]);
 }
 
 #[test]
@@ -139,8 +139,14 @@ fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch(
     let refused = server.client.create_worktree(&project, "taken", from_main()).unwrap_err();
     assert_eq!(refused.to_string(), "A branch named “taken” already exists.");
 
+    let tree = git(&server.mac, &["rev-parse", "main:.koyo"]);
+    let name = snapshot::name("monorepo", tree.trim());
+    let environment = server.service.cloud.environments.lock(&name);
+    let looking = environment.lock();
     let second = server.client.create_worktree(&project, "docs", from_main()).unwrap();
     assert_eq!(second.path, server.checkout("monorepo-docs"));
+    server.until(&project, &second, working(ContainerStep::Container));
+    drop(looking);
     server.until(&project, &second, running);
     assert_eq!(copies(&server), 1);
     let listed = server.client.worktrees(&project).unwrap().worktrees;

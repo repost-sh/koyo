@@ -66,6 +66,9 @@ uuid = { version = "1", features = ["v7"] }
 [dev-dependencies]
 # The stand-in Incus the preparation for Cloud is tested against.
 koyo-incus = { path = "../koyo-incus", features = ["testing"] }
+# What the tests see of each exec in a container: its program and the environment its file gave
+# it.
+koyo-place = { path = "../koyo-place", features = ["testing"] }
 
 [features]
 # The service served in a client's own process (`in_process`), for the app's tests and its
