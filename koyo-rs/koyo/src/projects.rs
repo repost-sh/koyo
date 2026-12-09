@@ -14,12 +14,13 @@ use gpui_kit::{
 use koyo_workspace_control::ClientError;
 
 use crate::browser::BrowserView;
-use crate::model::{PaneKind, Spot};
+use crate::model::Spot;
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
+use crate::shell::containers::RestartContainer;
 use crate::workspace_service;
 use crate::{delete_worktree, modal, new_worktree};
 
@@ -117,12 +118,14 @@ pub fn project_items(
 }
 
 /// The menu the row of the worktree `at`, checked out at `seat`, opens: the folder's items on
-/// this machine, which need its files, and what its host does, moving it to another host by
-/// `move_to` when it can (`docs/hosts.md` 6.2). Git can't delete a main checkout.
+/// this machine, which need its files, and what its host does: restarting its container, when
+/// `restart` as it's in one (`docs/cloud.md` 6.1), and moving it to another host by `move_to`
+/// when it can (`docs/hosts.md` 6.2). Git can't delete a main checkout.
 pub fn worktree_menu(
     (at, seat): (&WorktreeId, &Seat),
     is_main: bool,
     terminals: bool,
+    restart: bool,
     move_to: Option<NativeMenu>,
 ) -> NativeMenu {
     let mut menu = match seat.local() {
@@ -134,6 +137,10 @@ pub fn worktree_menu(
     }
     if is_main {
         return menu;
+    }
+    if restart {
+        let restart = Box::new(RestartContainer(at.clone()));
+        menu = menu.menu("Restart Container", restart).separator();
     }
     if let Some(hosts) = move_to {
         menu = menu.submenu("Move to", hosts).separator();
@@ -353,7 +360,8 @@ impl Shell {
     }
 
     /// Shows the worktree `made` just created in the project whose main checkout on its host is
-    /// `project`, with a chat open on it.
+    /// `project`, selected, with a chat open on it once it runs: at once in a folder, as its
+    /// container runs in Cloud (`docs/cloud.md` 6.1).
     pub fn show_new_worktree(
         &mut self,
         project: &Seat,
@@ -363,7 +371,7 @@ impl Shell {
     ) {
         self.show_worktrees_on(project, read, cx);
         if self.workspace.select_worktree(made) {
-            self.new_tab(PaneKind::Chat, cx);
+            self.chat_once_running(made.clone(), cx);
         }
     }
 

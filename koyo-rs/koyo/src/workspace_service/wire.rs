@@ -1,7 +1,7 @@
 //! The service's values as the window's model has them, and back: a worktree as its host lists
 //! it, by its id, its checkout as git's (`koyo_git::Worktree`), which the sidebar and every tab go
-//! by, and its moves (`place::Listed`); and a branch and a start as git's (`koyo_git::Ref`,
-//! `koyo_git::Start`), which the New Worktree dialog lists and names.
+//! by, its moves and its container (`place::Listed`); and a branch and a start as git's
+//! (`koyo_git::Ref`, `koyo_git::Start`), which the New Worktree dialog lists and names.
 
 use koyo_workspace_control::{Head, Ref, Start, Worktree};
 
@@ -18,6 +18,7 @@ pub(crate) fn worktree(worktree: Worktree) -> Listed {
         worktree: checkout,
         moves: worktree.moves,
         moving: worktree.moving,
+        container: worktree.container,
     }
 }
 

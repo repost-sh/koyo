@@ -210,10 +210,6 @@ impl Host {
 
     /// The system it runs: this machine's own, a member's as the pool keeps it, online or not;
     /// none for a member whose entry is from before devices said their system, until it says it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "New Worktree lists Linux servers by it (docs/cloud.md 6.2)")
-    )]
     pub fn system(&self) -> Option<System> {
         match &self.reach {
             Reach::Own(_) => Some(System::THIS),

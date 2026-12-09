@@ -315,6 +315,7 @@ impl Shell {
                     part.user = read.user.map(SharedString::from);
                 }
                 self.set_worktrees((project, host), worktrees, cx);
+                self.open_chats_now_running(cx);
                 let checkouts: Vec<(WorktreeId, Key)> = (self.workspace.projects.iter())
                     .flat_map(|project| {
                         let key = &project.key;

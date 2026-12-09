@@ -1,7 +1,7 @@
 //! **Move to** in a worktree's menu (`docs/hosts.md` 6.2): every other host of the pool, "This
 //! Mac" first when the work is elsewhere, then the others by name. A host that can't take work is
-//! dimmed with why, beside its name, as New Worktree's **On** dims it too (4.6): offline, behind
-//! or with the work's host behind it, or without git. A main checkout has none.
+//! dimmed with why, beside its name, as New Worktree's **Server** dims a server too (4.6):
+//! offline, behind or with the work's host behind it, or without git. A main checkout has none.
 //!
 //! Which of two hosts is behind the other is read off this Mac's devices list, which says of
 //! each member whether it's behind this Mac or this Mac behind it, and the release the one behind
@@ -91,8 +91,8 @@ fn listed(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
 }
 
 /// Every host of the pool, this Mac first, then the others by name, each with why it can't take
-/// work from this Mac now, if it can't: as New Worktree's **On** lists them (`docs/hosts.md`
-/// 6.4).
+/// work from this Mac now, if it can't: as New Worktree's **Server** dims the Linux servers
+/// among them (`docs/cloud.md` 6.2).
 pub(crate) fn hosts(cx: &App) -> Vec<(HostId, Option<String>)> {
     listed(&HostId::This, cx)
 }

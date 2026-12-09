@@ -1,6 +1,7 @@
 //! A host's readiness for Cloud, in the sentences of Add Server's sheet (`docs/cloud.md` 6.6),
-//! each with the host's name: where its preparation is, that it's ready, or why it isn't; and,
-//! for containers a firewall cuts off, the two nftables rules that let them through.
+//! each with the host's name: where its preparation is, that it's ready, or why it isn't; why it
+//! isn't, short, as New Worktree says it of a server (6.2); and, for containers a firewall cuts
+//! off, the two nftables rules that let them through.
 
 use crate::cloud::{Check, Readiness, Step, Unready};
 
@@ -75,6 +76,27 @@ impl Unready {
                  their connections, as a firewall does. Let them through, then choose Try Again."
             ),
             Unready::Failed { detail } => format!("Couldn't prepare {server} for Cloud: {detail}"),
+        }
+    }
+
+    /// Why the host isn't ready for Cloud, short, as New Worktree says it after "Not ready for
+    /// Cloud: " beside a server (`docs/cloud.md` 6.2): "its containers get no network."
+    pub fn why(&self) -> String {
+        match self {
+            Unready::NotLinux => "it's a Mac.".to_owned(),
+            Unready::NoIncus => "Incus isn't installed or isn't running there.".to_owned(),
+            Unready::NotAllowed => "Koyo's user isn't in incus-admin.".to_owned(),
+            Unready::NoSpace { .. } => "no disk is left for its containers.".to_owned(),
+            Unready::NoMemory { .. } => "no memory is left for its containers.".to_owned(),
+            Unready::NoNetwork {
+                failed: Check::Address | Check::Name,
+                ..
+            } => "its containers get no network.".to_owned(),
+            Unready::NoNetwork {
+                failed: Check::Https,
+                ..
+            } => "its containers can't connect out over HTTPS.".to_owned(),
+            Unready::Failed { detail } => detail.clone(),
         }
     }
 
@@ -161,5 +183,42 @@ mod tests {
             "buildbox has 12 GB free, and Koyo leaves 20 GB to the system: none is left for its \
              containers."
         );
+    }
+
+    #[test]
+    fn each_reason_reads_short_as_new_worktree_says_it_of_a_server() {
+        let network = |failed| Unready::NoNetwork {
+            bridge: "koyobr0".to_owned(),
+            failed,
+        };
+        let failed = Unready::Failed {
+            detail: "Incus said the pool exists.".to_owned(),
+        };
+        let reasons = [
+            (Unready::NotLinux, "it's a Mac."),
+            (Unready::NoIncus, "Incus isn't installed or isn't running there."),
+            (Unready::NotAllowed, "Koyo's user isn't in incus-admin."),
+            (
+                Unready::NoSpace {
+                    free: 12_500_000_000,
+                    keeps: 20 * GB,
+                },
+                "no disk is left for its containers.",
+            ),
+            (
+                Unready::NoMemory {
+                    total: 2 * GIB,
+                    keeps: 3 * GIB,
+                },
+                "no memory is left for its containers.",
+            ),
+            (network(Check::Address), "its containers get no network."),
+            (network(Check::Name), "its containers get no network."),
+            (network(Check::Https), "its containers can't connect out over HTTPS."),
+            (failed, "Incus said the pool exists."),
+        ];
+        for (reason, why) in reasons {
+            assert_eq!(reason.why(), why, "{reason:?}");
+        }
     }
 }

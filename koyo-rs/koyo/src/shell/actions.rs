@@ -127,6 +127,7 @@ impl Shell {
             .map(|root| Self::handle_launcher(root, cx))
             .map(|root| projects::handle_actions(root, cx))
             .map(|root| super::moves::handle_actions(root, cx))
+            .map(|root| super::containers::handle_actions(root, cx))
             .map(|root| spaces::handle_actions(root, cx))
             .map(|root| shown_page::handle_actions(root, cx))
             .map(|root| Self::handle_pinned(root, cx))

@@ -20,7 +20,7 @@ use crate::files::Locations;
 use crate::language::ServersListed;
 use crate::model::{Front, Pane, PaneKind, SettingsTab, Tab, Workspace};
 use crate::navigation::{OpenSettings, SettingsPage};
-use crate::place::HostId;
+use crate::place::{HostId, WorktreeId};
 use crate::right_panel::RightPanel;
 use crate::settings;
 use crate::settings_view::{self, PageList};
@@ -33,6 +33,7 @@ mod browser_tabs;
 #[cfg(test)]
 mod budget;
 mod closing;
+pub(crate) mod containers;
 mod device_tabs;
 mod edges;
 mod elements;
@@ -158,6 +159,8 @@ pub struct Shell {
     pub(crate) projects_followed: HashMap<HostId, Task<()>>,
     /// What each move asked of from a worktree's menu would do, as its host answered (`moves`).
     pub(crate) moves: Entity<moves::Asks>,
+    /// The new worktrees in Cloud whose chat opens once their container runs (`containers`).
+    chats_once_running: Vec<WorktreeId>,
     _subscriptions: [Subscription; 15],
 }
 
@@ -251,6 +254,7 @@ impl Shell {
             let_go_at: gone::Keys::default(),
             projects_followed: HashMap::new(),
             moves: cx.new(|_| moves::Asks::default()),
+            chats_once_running: Vec::new(),
             _subscriptions,
         };
         shell.restore_window(cx);

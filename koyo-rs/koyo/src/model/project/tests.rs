@@ -42,6 +42,7 @@ fn feat(id: &WorktreeId, path: &str, moves: u32, moving: Option<MoveState>) -> L
             to: DeviceId::from_bytes([1; 32]),
             state,
         }),
+        container: None,
     }
 }
 

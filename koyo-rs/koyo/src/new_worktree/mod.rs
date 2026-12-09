@@ -1,10 +1,10 @@
 //! The New Worktree dialog: a name, the branch to start from, and whether to work on that
 //! branch itself rather than start a new one from it. Underneath the name it shows the branch
-//! and the folder creating would make, in the worktrees folder of the host it's made on. With
-//! other hosts in the pool, **On** says which host that is: this Mac first and chosen, a host
-//! that can't take work dimmed with why (`docs/hosts.md` 6.4). The project's host lists the
-//! branches; the host chosen makes the worktree, the base's commits sent to it first when it
-//! isn't that one (`create`). The dialog stays open with what it said if making it fails.
+//! creating would make, and on this Mac the folder, in the worktrees folder there. **On** says
+//! where it's made: this Mac, chosen at first, or Cloud, one of the person's Linux servers, in a
+//! container of its own (`docs/cloud.md` 6.2, `cloud`). The project's host lists the branches;
+//! the host chosen makes the worktree, the base's commits sent to it first when it isn't that
+//! one (`create`). The dialog stays open with what it said if making it fails.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
@@ -16,26 +16,23 @@ use koyo_git::{NewWorktree, Ref};
 use crate::hosts::Hosts;
 use crate::modal;
 use crate::place::{HostId, Key, Seat};
-use crate::shell::{Shell, moves};
+use crate::shell::Shell;
+use crate::workspace_service;
 
+mod cloud;
 mod create;
 mod render;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cloud::On;
+use cloud::{Files, Primary};
 pub(crate) use create::{Bases, create, read_branches, request};
 
 const WIDTH: f32 = 480.;
 const HEIGHT: f32 = 520.;
-/// What **On** adds to it, with other hosts in the pool.
+/// What **On** adds to it, and **Server** under Cloud.
 const ON_ROW: f32 = 54.;
-
-/// A host **On** offers: what it's called, and why it can't take work now, if it can't.
-pub(crate) struct OnHost {
-    pub id: HostId,
-    pub name: String,
-    pub why: Option<String>,
-}
 
 /// Opens the dialog for a new worktree of the project known by `key`, whose base is read on the
 /// host of `project`, its main checkout there.
@@ -55,10 +52,8 @@ pub fn open_named(
 ) {
     let behind = window.window_handle();
     let name = name.trim().to_owned();
-    let hosts = on_hosts(cx);
-    let height = if hosts.len() > 1 { HEIGHT + ON_ROW } else { HEIGHT };
-    modal::open(WIDTH, height, window, cx, |window, cx| {
-        let dialog = NewWorktreeDialog::new(shell, (key, project), hosts, behind, window, cx);
+    modal::open(WIDTH, HEIGHT + ON_ROW, window, cx, |window, cx| {
+        let dialog = NewWorktreeDialog::new(shell, (key, project), behind, window, cx);
         if !name.is_empty() {
             dialog
                 .name
@@ -68,27 +63,18 @@ pub fn open_named(
     });
 }
 
-/// The pool's hosts, as **On** offers them.
-fn on_hosts(cx: &App) -> Vec<OnHost> {
-    let hosts = Hosts::global(cx);
-    (moves::hosts(cx).into_iter())
-        .map(|(id, why)| OnHost {
-            name: hosts.get(&id).map(moves::label).unwrap_or_default(),
-            id,
-            why,
-        })
-        .collect()
-}
-
 pub(crate) struct NewWorktreeDialog {
     shell: WeakEntity<Shell>,
     /// What the project is known by on every host.
     key: Key,
     /// The project's main checkout on the host its base is read on.
     main: Seat,
-    /// The pool's hosts, and the one the worktree is made on.
-    hosts: Vec<OnHost>,
-    on: HostId,
+    /// Where the worktree is made: this Mac, or Cloud.
+    on: On,
+    /// The server the person picked under Cloud, if they did (`server`).
+    picked_server: Option<HostId>,
+    /// The files git ignores that a worktree made on a server takes along, ticked or not.
+    files: Files,
     project_name: SharedString,
     /// The window the dialog sits over, which hears if creating fails after the dialog was
     /// closed.
@@ -104,7 +90,9 @@ pub(crate) struct NewWorktreeDialog {
     project: Option<Bases>,
     creating: bool,
     error: Option<SharedString>,
-    _subscriptions: [Subscription; 3],
+    /// The height the dialog was last fitted to.
+    fitted: f32,
+    _subscriptions: [Subscription; 5],
 }
 
 impl NewWorktreeDialog {
@@ -129,7 +117,6 @@ impl NewWorktreeDialog {
     fn new(
         shell: WeakEntity<Shell>,
         (key, project): (Key, Seat),
-        hosts: Vec<OnHost>,
         behind: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -165,6 +152,8 @@ impl NewWorktreeDialog {
                 cx.stop_propagation();
                 this.update(cx, |this, cx| this.step(step, cx)).ok();
             }),
+            cx.observe_global::<Hosts>(|_, cx| cx.notify()),
+            workspace_service::observe(cx),
         ];
         let load = read_branches(project.clone(), &project_name, cx);
         cx.spawn(async move |this, cx| {
@@ -186,13 +175,13 @@ impl NewWorktreeDialog {
             .ok();
         })
         .detach();
-        let on = (hosts.iter().find(|host| host.why.is_none())).map_or(project.host, |host| host.id);
         NewWorktreeDialog {
             shell,
             key,
             main: project,
-            hosts,
-            on,
+            on: On::ThisMac,
+            picked_server: None,
+            files: Files::Unasked,
             project_name,
             behind,
             name,
@@ -203,6 +192,7 @@ impl NewWorktreeDialog {
             project: None,
             creating: false,
             error: None,
+            fitted: HEIGHT + ON_ROW,
             _subscriptions,
         }
     }
@@ -275,12 +265,6 @@ impl NewWorktreeDialog {
         }
     }
 
-    /// Makes the worktree on `on`, as its pill under **On** does.
-    pub(crate) fn choose(&mut self, on: HostId, cx: &mut Context<Self>) {
-        self.on = on;
-        cx.notify();
-    }
-
     /// The request the dialog's fields make, if they make one.
     fn request(&self, cx: &App) -> Option<NewWorktree> {
         let project = self.project.as_ref()?;
@@ -293,25 +277,30 @@ impl NewWorktreeDialog {
         ))
     }
 
-    /// The request creating would make now, if the dialog is ready to make one.
+    /// The request creating would make now, if the dialog is ready to make one: named, with a
+    /// host to make it on, and in Cloud a base with an environment and the files offered.
     fn ready(&self, cx: &App) -> Option<NewWorktree> {
+        let placed = self.host_on(cx).is_some()
+            && self.primary() == Primary::Create
+            && (!self.carries_files(cx) || self.files_offered());
         self.request(cx)
-            .filter(|request| !self.creating && !request.slug().is_empty())
+            .filter(|request| placed && !self.creating && !request.slug().is_empty())
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(request) = self.ready(cx) else {
+        let (Some(request), Some(on)) = (self.ready(cx), self.host_on(cx)) else {
             return;
         };
+        let files = if self.carries_files(cx) { self.ticked() } else { Vec::new() };
         let project = self.main.clone();
         let (shell, behind) = (self.shell.clone(), self.behind);
         self.creating = true;
         self.error = None;
         cx.notify();
-        let creating = if self.on == project.host {
+        let creating = if on == project.host {
             create(shell, project, request, true, cx)
         } else {
-            create::create_on(shell, (self.key.clone(), project), self.on, request, cx)
+            create::create_on(shell, (self.key.clone(), project), (on, files), request, cx)
         };
         cx.spawn_in(window, async move |this, cx| {
             let Err(error) = creating.await else {

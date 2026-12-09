@@ -27,7 +27,9 @@ mod tests;
 mod words;
 
 pub(crate) use asks::{Asks, Move};
-pub(crate) use menu::{hosts, label};
+pub(crate) use menu::hosts;
+#[cfg(feature = "visual-check")]
+pub(crate) use menu::label;
 pub(crate) use row::lines;
 #[cfg(feature = "visual-check")]
 pub(crate) use sheet::MoveSheet;
@@ -76,7 +78,7 @@ pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
 impl Shell {
     /// The worktree `worktree`, and its project's main checkout on the host it's on, by which
     /// that host knows the project.
-    fn moved(&self, worktree: &WorktreeId) -> Option<(&BranchUnit, Seat)> {
+    pub(super) fn moved(&self, worktree: &WorktreeId) -> Option<(&BranchUnit, Seat)> {
         let (project, branch) = self.workspace.unit_of(worktree)?;
         let project = &self.workspace.projects[project];
         let unit = &project.branches[branch];

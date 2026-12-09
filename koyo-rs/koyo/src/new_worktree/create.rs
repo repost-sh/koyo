@@ -28,6 +28,9 @@ pub(crate) struct Bases {
     pub branches: Vec<Ref>,
     /// The branch new work starts from unless another is picked.
     pub default: Option<Ref>,
+    /// Those of `branches` whose tip has a project's environment, `.koyo/`, which a worktree in
+    /// Cloud is made from (`docs/cloud.md` 3.5).
+    pub environments: Vec<Ref>,
     /// The folder the host makes this project's worktrees in.
     pub folder: PathBuf,
 }
@@ -58,6 +61,7 @@ pub(crate) fn read_branches(
             prefix: bases.prefix,
             branches: bases.branches.into_iter().map(wire::git_ref).collect(),
             default: bases.default.map(wire::git_ref),
+            environments: bases.environments.into_iter().map(wire::git_ref).collect(),
             folder,
         })
     })
@@ -99,7 +103,7 @@ pub(crate) fn request(
 }
 
 /// Has the host of `project`, the project's main checkout there, make the worktree `request`
-/// asks for, then shows it in `shell`: selected with a chat open on it when
+/// asks for, then shows it in `shell`: selected with a chat open on it, once it runs, when
 /// `select`, else only listed. Done with the new checkout, or with why it wasn't made.
 pub(crate) fn create(
     shell: WeakEntity<Shell>,
@@ -134,13 +138,14 @@ pub(crate) fn create(
 
 /// Has the host `on` make the worktree `request` asks for of the project known by `key`, its
 /// base read on the host of `project`, the project's main checkout there, which sends `on` the
-/// base's commits first; then follows the project's worktrees on `on`, a project of its maybe
-/// only now, and shows it in `shell` from what that answered, selected with a chat open on it.
-/// Done with the new checkout, or with why it wasn't made.
+/// base's commits first with `files`, ignored files of that checkout (`docs/cloud.md` C7); then
+/// follows the project's worktrees on `on`, a project of its maybe only now, and shows it in
+/// `shell` from what that answered, selected with a chat open on it once it runs. Done with the
+/// new checkout, or with why it wasn't made.
 pub(crate) fn create_on(
     shell: WeakEntity<Shell>,
     (key, project): (Key, Seat),
-    on: HostId,
+    (on, files): (HostId, Vec<String>),
     request: NewWorktree,
     cx: &mut App,
 ) -> Task<Result<Worktree, String>> {
@@ -151,7 +156,7 @@ pub(crate) fn create_on(
     };
     let creating = blocking::spawn(cx.background_executor(), move |_| {
         let start = wire::start(request.start);
-        let created = client.create_worktree_from(&key, &request.name, start, from, Vec::new())?;
+        let created = client.create_worktree_from(&key, &request.name, start, from, files)?;
         let number = WorktreeRead::number();
         let followed = client.follow(&created.project.path);
         Ok::<_, ClientError>((created, WorktreeRead::of(number, followed)))

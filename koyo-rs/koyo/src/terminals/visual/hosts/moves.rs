@@ -5,8 +5,9 @@
 //! worktree by its id, and the CLI chat's new CLI resuming its conversation there; a move that
 //! waits for a chat at work, cancelled while it waits; a move the second host refuses, its
 //! parked copy changed there, with its sentence, **Discard Its Changes** asked first and the move
-//! open again after; a worktree made on the second host through New Worktree's **On**; and the
-//! worktree deleted, its sheet saying the copy parked on the second host goes too, and it does.
+//! open again after; a worktree made in Cloud on the second host through New Worktree's **On**
+//! and **Server**; and the worktree deleted, its sheet saying the copy parked on the second host
+//! goes too, and it does.
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +21,7 @@ use super::{PATIENCE, answered, host_named, in_focus, last_said, new_worktree_on
 use crate::delete_worktree::DeleteWorktreeDialog;
 use crate::hosts::Hosts;
 use crate::modal;
-use crate::new_worktree::NewWorktreeDialog;
+use crate::new_worktree::{NewWorktreeDialog, On};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::projects::DeleteWorktree;
 use crate::shell::moves::{self, CancelMove, MoveSheet};
@@ -313,7 +314,8 @@ fn refused(
     click(drawn, "button-move-cancel")
 }
 
-/// A worktree of the project `project` made on `second` through New Worktree's **On**.
+/// A worktree of the project `project` made in Cloud on `second`, a server ready for it,
+/// through New Worktree's **On** and **Server**.
 fn made_there(
     drawn: &mut Drawn,
     (project, second): (&Seat, HostId),
@@ -338,7 +340,12 @@ fn made_there(
     }))
     .map_err(|error| format!("New Worktree didn't read the branches: {error}"))?;
     let dialog = open.ok_or("New Worktree isn't open")?;
-    drawn.cx.update(|cx| dialog.update(cx, |dialog, cx| dialog.choose(second, cx)));
+    drawn.cx.update(|cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.choose(On::Cloud, cx);
+            dialog.pick_server(second, cx);
+        });
+    });
     said.push(format!("{}", drawn.save_dialog("new-worktree-on.png")?.display()));
     click(drawn, "button-new-worktree-create")?;
     let made = |drawn: &Drawn| {

@@ -31,7 +31,7 @@ use crate::model::{BranchUnit, Front, Project};
 use crate::place::Key;
 use crate::projects::{NewWorktreeIn, project_menu, worktree_menu};
 use crate::settings;
-use crate::shell::{moves, update_prompt};
+use crate::shell::{containers, moves, update_prompt};
 use crate::theme;
 use crate::shell::{
     List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
@@ -268,9 +268,9 @@ fn project_row(
     noted(row, move || format!("sidebar-project-{project_index}"))
 }
 
-/// A branch's row, what it says under it while its worktree moves (`moves::lines`), and, while
-/// the tabs are in the sidebar, its tabs' rows under that (`rows::branch_tabs`), which go with it
-/// as it's dragged.
+/// A branch's row, what it says under it while its worktree moves (`moves::lines`) or its
+/// container is made (`containers::lines`), and, while the tabs are in the sidebar, its tabs'
+/// rows under that (`rows::branch_tabs`), which go with it as it's dragged.
 fn branch_rows(
     shell: &Shell,
     at: (usize, usize, u64),
@@ -286,11 +286,13 @@ fn branch_rows(
     });
     let tabs = tabs.flatten();
     let moving = moves::lines(branch.0, (at.0, at.1), shared.look.p, cx);
+    let project = (shell.workspace.projects.get(at.0)).map_or("", |project| project.name.as_ref());
+    let making = containers::lines(branch.0, project, (at.0, at.1), shared.look.p);
     let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, cx);
-    if tabs.is_none() && moving.is_none() {
+    if tabs.is_none() && moving.is_none() && making.is_none() {
         return row.into_any_element();
     }
-    let rows = div().flex().flex_col().child(row).children(moving);
+    let rows = div().flex().flex_col().child(row).children(moving).children(making);
     rows.children(tabs).into_any_element()
 }
 
@@ -328,13 +330,14 @@ fn branch_row(
     let row = look.lit(shape, selected && !listed);
     let row = {
         let (weak, is_main, at) = (cx.weak_entity(), branch.is_main(), branch.id.clone());
+        let restart = branch.container.is_some();
         with_menu(row, move |_, cx| {
             let held = weak.update(cx, |shell, cx| {
                 shell.ask_moves(&at, cx);
                 (shell.has_terminals(&seat), shell.move_to(&at, cx))
             });
             let (terminals, move_to) = held.unwrap_or_default();
-            worktree_menu((&at, &seat), is_main, terminals, move_to)
+            worktree_menu((&at, &seat), is_main, terminals, restart, move_to)
         })
     };
     let words = branch_words(branch, (project_index, branch_index), (prefix, shared), cx);

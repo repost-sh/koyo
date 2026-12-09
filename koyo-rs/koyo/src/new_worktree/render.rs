@@ -1,69 +1,129 @@
-//! How the New Worktree dialog looks: the name, what creating would make, the host it's made on,
-//! the branches to start from, and the buttons.
+//! How the New Worktree dialog looks: the name, what creating would make, where it's made
+//! (**On**, and **Server** under Cloud), the branches to start from, in Cloud the files git
+//! ignores that go too and what a base without an environment can't do, and the buttons.
 
 use std::path::PathBuf;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use koyo_git::{NewWorktree, Ref};
 
-use super::NewWorktreeDialog;
-use crate::modal::{self, Button, Tone};
+use super::cloud::{On, servers};
+use super::{HEIGHT, NewWorktreeDialog, ON_ROW};
+use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
+use crate::place::HostId;
 use crate::shell::{self, ellipsized, icon};
 use crate::workspace_service::{self, display_on};
 use crate::theme;
 use crate::toggle::Toggle;
 
+/// How many offered files the dialog lists at most before it scrolls them.
+const LISTED: usize = 6;
+/// Between one of the dialog's rows and the one before it.
+const GAP: f32 = 12.;
+/// The height of a row's [`label`].
+const LABEL: f32 = 18.;
+
 impl NewWorktreeDialog {
-    /// The folder the host chosen makes the project's worktrees in, once it said.
+    /// The folder this Mac makes the project's worktrees in, once it said, for a worktree made
+    /// on this Mac; none in Cloud, where the server names the container's.
     fn folder(&self, cx: &App) -> Option<PathBuf> {
-        if self.on == self.main.host {
-            return self.project.as_ref().map(|project| project.folder.clone());
+        match self.on {
+            On::Cloud => None,
+            On::ThisMac if self.main.host.is_this() => {
+                self.project.as_ref().map(|project| project.folder.clone())
+            }
+            On::ThisMac => {
+                let facts = workspace_service::facts(&HostId::This, cx)?;
+                Some(facts.worktrees_dir.join(&*self.project_name))
+            }
         }
-        let facts = workspace_service::facts(&self.on, cx)?;
-        Some(facts.worktrees_dir.join(&*self.project_name))
     }
 
-    /// **On**: the pool's hosts, the one the worktree is made on chosen, one that can't take
-    /// work dimmed with why. None with no other host in the pool.
-    fn on_row(&self, p: theme::Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if self.hosts.len() < 2 {
+    /// The height that fits what it shows: under Cloud, **Server**, the files offered, and what
+    /// a base without an environment can't do, besides the rest; the branches take what's left.
+    fn height(&self, cx: &App) -> f32 {
+        if self.on == On::ThisMac {
+            return HEIGHT + ON_ROW;
+        }
+        let files = self.files().len().min(LISTED);
+        let files = if self.carries_files(cx) && files > 0 {
+            GAP + LABEL + 4. + files as f32 * SMALL_LINE
+        } else {
+            0.
+        };
+        let no_environment = if self.no_environment().is_some() { GAP + 2. * LINE } else { 0. };
+        HEIGHT + 2. * ON_ROW + files + no_environment
+    }
+
+    /// **On**: this Mac, chosen at first, or Cloud, dimmed with where to add a server while the
+    /// person has none; under Cloud, **Server**: each Linux server, the one chosen lit, one that
+    /// can't take work dimmed with why.
+    fn on_rows(&self, p: theme::Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let cloud_why = self.cloud_why(cx);
+        let ons = [(On::ThisMac, "This Mac", None), (On::Cloud, "Cloud", cloud_why)];
+        let ons = ons.into_iter().enumerate().map(|(at, (on, name, why))| {
+            let chosen = on == self.on;
+            pill(("new-worktree-on", at), (name, why), chosen, p).when(
+                why.is_none() && !chosen,
+                |pill| pill.on_click(cx.listener(move |this, _, _, cx| this.choose(on, cx))),
+            )
+        });
+        let on = div().mt(px(GAP)).child(label("On", p)).child(pills(ons));
+        let server = (self.on == On::Cloud).then(|| {
+            let chosen = self.server(cx);
+            let listed = servers(cx).into_iter().enumerate().map(|(at, server)| {
+                let (id, picked) = (server.id, chosen == Some(server.id));
+                let why = server.why.as_deref();
+                pill(("new-worktree-server", at), (&server.name, why), picked, p).when(
+                    why.is_none() && !picked,
+                    |pill| pill.on_click(cx.listener(move |this, _, _, cx| this.pick_server(id, cx))),
+                )
+            });
+            div().mt(px(GAP)).child(label("Server", p)).child(pills(listed))
+        });
+        div().child(on).children(server)
+    }
+
+    /// The files git ignores that go too, each with a tick, for a worktree made on a server,
+    /// once the base's host offered them; none when there are none.
+    fn offered_files(&self, p: theme::Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let files = self.files();
+        if !self.carries_files(cx) || files.is_empty() {
             return None;
         }
-        let pills = self.hosts.iter().enumerate().map(|(at, host)| {
-            let (id, chosen) = (host.id, host.id == self.on);
-            let named = host.name.clone();
-            let pill = div()
-                .id(("new-worktree-on", at))
-                .debug_selector(move || format!("new-worktree-on-{named}"))
-                .h(px(26.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .gap_1()
-                .rounded(px(7.))
-                .border_1()
-                .border_color(p.hairline)
-                .when(chosen, |pill| pill.bg(p.selected))
-                .child(host.name.clone());
-            match &host.why {
-                Some(why) => (pill.text_color(p.muted).opacity(0.6))
-                    .child(div().text_xs().child(format!("· {why}"))),
-                None if chosen => pill,
-                None => (pill.text_color(p.muted).cursor_pointer())
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose(id, cx))),
-            }
+        let rows = files.iter().enumerate().map(|(at, (file, on))| {
+            small_line().pl(px(2.)).child(
+                Checkbox::new(("new-worktree-file", at))
+                    .label(SharedString::from(file.path.clone()))
+                    .checked(*on)
+                    .disabled(self.creating)
+                    .on_click(cx.listener(move |this, ticked: &bool, _, cx| {
+                        this.tick(at, *ticked);
+                        cx.notify();
+                    })),
+            )
         });
-        let pills = div().mt(px(4.)).flex().flex_wrap().gap_1().children(pills);
-        Some(div().mt(px(12.)).child(label("On", p)).child(pills))
+        let list = div()
+            .id("new-worktree-files")
+            .mt(px(4.))
+            .max_h(px(LISTED as f32 * SMALL_LINE))
+            .overflow_y_scroll()
+            .font_family(p.mono)
+            .text_color(p.muted)
+            .children(rows);
+        let said = label("These files git ignores go too:", p);
+        Some(div().mt(px(GAP)).child(said).child(list))
     }
 
-    /// The branch and folder creating would make, under the name.
+    /// The branch creating would make, under the name, and on this Mac the folder.
     fn preview(&self, p: theme::Palette, cx: &App) -> impl IntoElement {
         let line = |name: IconName, text: String, color| {
             div()
@@ -86,31 +146,26 @@ impl NewWorktreeDialog {
         };
         let request = self.request(cx);
         let slug = request.as_ref().map(NewWorktree::slug).unwrap_or_default();
+        let request = request.filter(|_| !slug.is_empty() || self.existing);
         let made_in = self.folder(cx);
-        let (branch, folder) = match (&request, &made_in) {
-            (Some(request), Some(made_in)) if !slug.is_empty() || self.existing => (
-                line(IconName::GitBranch, request.branch(), p.text),
-                line(IconName::Folder, display_on(&self.on, &made_in.join(&slug), cx), p.muted),
-            ),
+        let known = self.on == On::Cloud || made_in.is_some();
+        let branch = match &request {
+            Some(request) if known => line(IconName::GitBranch, request.branch(), p.text),
             _ => {
-                let prefix = self
-                    .project
-                    .as_ref()
-                    .and_then(|project| project.prefix.as_ref());
-                let folder = (made_in.as_ref()).map_or("…".to_owned(), |made_in| {
-                    format!("{}/…", display_on(&self.on, made_in, cx))
-                });
-                (
-                    line(
-                        IconName::GitBranch,
-                        prefix.map_or("…".to_owned(), |prefix| format!("{prefix}/…")),
-                        p.muted,
-                    ),
-                    line(IconName::Folder, folder, p.muted),
-                )
+                let prefix = (self.project.as_ref()).and_then(|project| project.prefix.as_ref());
+                let prefix = prefix.map_or("…".to_owned(), |prefix| format!("{prefix}/…"));
+                line(IconName::GitBranch, prefix, p.muted)
             }
         };
-        div().px_1().flex().flex_col().child(branch).child(folder)
+        let folder = (self.on == On::ThisMac).then(|| {
+            let folder = match (&request, &made_in) {
+                (Some(_), Some(made_in)) => display_on(&HostId::This, &made_in.join(&slug), cx),
+                (None, Some(made_in)) => format!("{}/…", display_on(&HostId::This, made_in, cx)),
+                (_, None) => "…".to_owned(),
+            };
+            line(IconName::Folder, folder, p.muted)
+        });
+        div().px_1().flex().flex_col().child(branch).children(folder)
     }
 
     fn branch_list(&self, p: theme::Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -174,10 +229,23 @@ impl NewWorktreeDialog {
 }
 
 impl Render for NewWorktreeDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fits = self.height(cx);
+        if (fits - self.fitted).abs() >= 0.5 {
+            self.fitted = fits;
+            modal::fit_height(fits, window, cx);
+        }
         let p = theme::palette(cx);
         let label = |text: &'static str| label(text, p);
         let can_create = self.ready(cx).is_some();
+        let no_environment = self.no_environment().map(|said| {
+            div()
+                .debug_selector(|| "new-worktree-no-environment".to_owned())
+                .mt(px(GAP))
+                .px_1()
+                .text_color(p.muted)
+                .child(said)
+        });
         div()
             .size_full()
             .flex()
@@ -199,7 +267,7 @@ impl Render for NewWorktreeDialog {
                 p,
             )))
             .child(div().mt(px(6.)).child(self.preview(p, cx)))
-            .children(self.on_row(p, cx))
+            .child(self.on_rows(p, cx))
             .child(div().mt(px(16.)).child(label(if self.existing {
                 "Branch"
             } else {
@@ -249,6 +317,8 @@ impl Render for NewWorktreeDialog {
                         .enabled(!self.creating),
                     ),
             )
+            .children(self.offered_files(p, cx))
+            .children(no_environment)
             .child(
                 modal::footer(self.error.clone(), p)
                     .mt(px(16.))
@@ -263,10 +333,45 @@ impl Render for NewWorktreeDialog {
     }
 }
 
+/// A pill of **On** or **Server**, `name`, lit when `chosen`; dimmed with `why` it can't be
+/// chosen, else to be clicked while it isn't.
+fn pill(
+    id: (&'static str, usize),
+    (name, why): (&str, Option<&str>),
+    chosen: bool,
+    p: theme::Palette,
+) -> Stateful<gpui_kit::Div> {
+    let named = name.to_owned();
+    let pill = div()
+        .id(id)
+        .debug_selector(move || format!("{}-{named}", id.0))
+        .h(px(26.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap_1()
+        .rounded(px(7.))
+        .border_1()
+        .border_color(p.hairline)
+        .when(chosen, |pill| pill.bg(p.selected))
+        .child(name.to_owned());
+    match why {
+        Some(why) => (pill.text_color(p.muted).opacity(0.6))
+            .child(div().text_xs().child(format!("· {why}"))),
+        None if chosen => pill,
+        None => pill.text_color(p.muted).cursor_pointer(),
+    }
+}
+
+/// A row of pills, wrapping.
+fn pills(pills: impl IntoIterator<Item = Stateful<gpui_kit::Div>>) -> gpui_kit::Div {
+    div().mt(px(4.)).flex().flex_wrap().gap_1().children(pills)
+}
+
 /// The name of one of the dialog's rows, over it.
 fn label(text: &'static str, p: theme::Palette) -> gpui_kit::Div {
     div()
-        .h(px(18.))
+        .h(px(LABEL))
         .px_1()
         .text_xs()
         .font_weight(gpui_kit::FontWeight::MEDIUM)

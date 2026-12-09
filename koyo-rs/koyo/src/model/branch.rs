@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use koyo_git::Worktree;
-use koyo_workspace_control::{MoveState, Moving};
+use koyo_workspace_control::{ContainerState, MoveState, Moving};
 
 use super::group::TabGroup;
 use super::{Content, Edge, Pane, Tab};
@@ -21,18 +21,23 @@ pub struct BranchUnit {
     pub worktree: Worktree,
     /// Its move from its host, while there's one to say (`docs/hosts.md` 6.1).
     pub moving: Option<Moving>,
+    /// How its container stands, for a worktree in one on a server (`docs/cloud.md` 6.1); none
+    /// for a folder.
+    pub container: Option<ContainerState>,
     /// Its tabs, while it has any.
     group: Option<TabGroup>,
 }
 
 impl BranchUnit {
-    /// The worktree `id`, checked out at `worktree` on `host`, with no tab yet.
+    /// The worktree `id`, checked out at `worktree` on `host`, in no container, with no tab
+    /// yet.
     pub(crate) fn new(id: WorktreeId, host: HostId, worktree: Worktree) -> Self {
         BranchUnit {
             id,
             host,
             worktree,
             moving: None,
+            container: None,
             group: None,
         }
     }
@@ -41,6 +46,7 @@ impl BranchUnit {
     pub(super) fn listed(host: HostId, listed: &Listed) -> Self {
         BranchUnit {
             moving: listed.moving.clone(),
+            container: listed.container.clone(),
             ..BranchUnit::new(listed.id.clone(), host, listed.worktree.clone())
         }
     }
@@ -69,6 +75,7 @@ impl BranchUnit {
             host,
             worktree: listed.worktree.clone(),
             moving: listed.moving.clone(),
+            container: listed.container.clone(),
             ..self
         }
     }
