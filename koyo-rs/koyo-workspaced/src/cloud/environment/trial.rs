@@ -8,13 +8,13 @@
 use std::path::Path;
 
 use koyo_git::Repo;
-use koyo_incus::{IncusError, NewInstance, Source, StateChange};
+use koyo_incus::{IncusError, NewInstance, Source};
 use koyo_place::Place;
 use koyo_workspace_control::SaveStep;
 
 use super::Server;
 use crate::cloud::base::SNAPSHOT;
-use crate::cloud::exec::container;
+use crate::cloud::exec::boot;
 use crate::cloud::objects::PROFILE;
 use crate::cloud::prepare::ENVIRONMENTS;
 use crate::cloud::run;
@@ -64,8 +64,7 @@ fn steps(
         devices: &devices::environment(repository),
     };
     client.create_instance(&new).map_err(incus)?;
-    client.change_state(name, StateChange::Start).map_err(incus)?;
-    let container = container(client, server.layout, name).map_err(at)?;
+    let container = boot(client, server.layout, name).map_err(at)?;
     let place = Place::Container(container.clone());
     let own = Repo::open(&place, Path::new(&server.layout.repository()))
         .map_err(|error| at(error.message))?;

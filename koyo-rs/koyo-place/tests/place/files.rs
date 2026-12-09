@@ -16,7 +16,7 @@ fn a_file_is_written_as_koyo_with_its_mode_read_back_and_removed() {
     assert_eq!(web.container.read(&path).unwrap().as_deref(), Some(&b"\x00one\nTWO=2\xff"[..]));
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
     let push = (web.standin.changes().into_iter())
-        .find(|request| request.method == "POST")
+        .find(|request| request.method == "POST" && request.header("X-Incus-type") == Some("file"))
         .unwrap();
     assert_eq!(push.header("X-Incus-uid"), Some("1000"));
     assert_eq!(push.header("X-Incus-gid"), Some("1000"));

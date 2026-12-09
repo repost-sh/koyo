@@ -12,7 +12,7 @@ use std::thread;
 use koyo_place::testing::ran;
 use koyo_place::{Config, Exec, Run, Shell};
 
-use super::{config, given, in_terminal, placed, read_to_end, records, strings, web};
+use super::{Web, config, given, in_terminal, placed, read_to_end, records, strings, web};
 
 #[test]
 fn a_run_is_its_argv_as_it_is_its_streams_apart_and_its_status() {
@@ -120,9 +120,22 @@ fn a_name_the_shell_cant_set_fails_the_first_step_and_its_file_is_gone() {
 }
 
 #[test]
-fn an_exec_makes_its_records_folder_in_the_home_koyos_alone_on_a_container_that_has_none() {
+fn a_started_containers_records_folder_is_koyos_alone_and_an_exec_makes_none() {
     let web = web("place-records");
-    assert_eq!(fs::read_dir(&web.layout.home).unwrap().count(), 0);
+    let koyo = format!("{}/.koyo", web.layout.home);
+    assert_eq!(web.layout.records(), format!("{koyo}/exec"));
+    for folder in [&koyo, &web.layout.records()] {
+        let mode = fs::metadata(folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{folder}");
+    }
+    let folders = |web: &Web| {
+        let requests = web.standin.requests();
+        let made = requests.iter().filter(|request| {
+            request.method == "POST" && request.header("X-Incus-type") == Some("directory")
+        });
+        made.count()
+    };
+    let before = folders(&web);
     let environment = config(&[("KOYO_TOKEN", "kt-secret")]);
     let argv = strings(&["/bin/sh", "-c", r#"printf '%s' "$KOYO_TOKEN""#]);
     let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
@@ -131,11 +144,6 @@ fn an_exec_makes_its_records_folder_in_the_home_koyos_alone_on_a_container_that_
     assert_eq!(read_to_end(stdout), b"kt-secret");
     assert_eq!(read_to_end(stderr), b"");
     assert_eq!(process.wait(), Ok(0));
-    let koyo = format!("{}/.koyo", web.layout.home);
-    assert_eq!(web.layout.records(), format!("{koyo}/exec"));
-    for folder in [&koyo, &web.layout.records()] {
-        let mode = fs::metadata(folder).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700, "{folder}");
-    }
+    assert_eq!(folders(&web), before);
     assert_eq!(records(&web), Vec::<String>::new());
 }

@@ -28,11 +28,12 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use koyo_git::{Kept, Repo};
-use koyo_incus::{Config, NewInstance, Source, StateChange};
+use koyo_incus::{Config, NewInstance, Source};
 use koyo_place::Container;
 use koyo_workspace_control::{Key, WorktreeId};
 
 use super::checkout::{own_repository, remove_own};
+use crate::cloud::exec;
 use super::devices::{self, Shared};
 use super::setup;
 use super::start::{self, Script, ScriptFailed};
@@ -264,14 +265,14 @@ impl Service {
         client.create_instance(&new).map_err(incus)
     }
 
-    /// Starts the container `name`, unless it runs.
+    /// Starts the container `name` for Koyo's execs, unless it runs.
     pub(crate) fn boot(&self, name: &str) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
         if instance.status == "Running" {
             return Ok(());
         }
-        (client.change_state(name, StateChange::Start)).map_err(|error| error.to_string())
+        exec::boot(&client, &self.cloud.layout, name).map(drop)
     }
 
     /// Writes Koyo's files in `container`, and has its repository commit as `making`'s identity.

@@ -13,9 +13,10 @@
 //! file itself.
 //!
 //! The records folder, `<home>/.koyo/exec`, is on the container's disk, where nothing its boot
-//! does hides a file, as the `/tmp` a booting container mounts anew would. The place makes it,
-//! and Koyo's folder it's in, `koyo`'s alone (mode 0700), through the files API before it writes
-//! there, so a container made any way, from any base, has it at its first exec.
+//! does hides a file, as the `/tmp` a booting container mounts anew would. It's the container's,
+//! made once, `koyo`'s alone (mode 0700) with Koyo's folder it's in, by whoever starts the
+//! container for Koyo's execs, as it starts it ([`Container::make_records`]); an exec writes
+//! straight into it.
 //!
 //! The file is a script of one `export` of every variable, each variable's name and value one
 //! word quoted whole, so it only ever sets variables: a name the shell can't set fails the
@@ -58,17 +59,23 @@ const MODE: u32 = 0o600;
 const FOLDER: u32 = 0o700;
 
 impl Container {
+    /// Makes the folder Koyo's execs keep their files in, and Koyo's folder it's in, `koyo`'s
+    /// alone, unless they're there: once, as the container is started for Koyo's execs, before
+    /// its first.
+    pub fn make_records(&self) -> Result<(), IncusError> {
+        for folder in [self.layout.koyo(), self.layout.records()] {
+            self.make_folder(&folder, FOLDER)?;
+        }
+        Ok(())
+    }
+
     /// Writes `environment`, the container's identity set over it, to a new file of `koyo`'s
-    /// alone in the records folder, made first, for a command's first step to read and remove:
-    /// its path.
+    /// alone in the records folder, for a command's first step to read and remove: its path.
     pub(crate) fn give(&self, environment: &Config) -> Result<String, IncusError> {
         let mut environment = environment.clone();
         let identity = [("HOME", self.layout.home.as_str()), ("USER", USER), ("LOGNAME", USER)];
         for (name, value) in identity {
             environment.insert(name.to_owned(), value.to_owned());
-        }
-        for folder in [self.layout.koyo(), self.layout.records()] {
-            self.make_folder(&folder, FOLDER)?;
         }
         let path = self.exec_file();
         self.write(&path, script(&environment).as_bytes(), MODE)?;

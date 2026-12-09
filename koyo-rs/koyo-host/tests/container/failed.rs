@@ -10,6 +10,7 @@ pub(super) const TESTS: &[Test] = &[(
 
 fn a_folder_outside_the_work_folder_or_a_word_amiss_ends_125_saying_why() {
     let web = web("container-failed");
+    let made = web.standin.requests().len();
     let outside = format!("{}/web", web.layout.home);
     let words = ["exec", "--cwd", &outside, "--", "/bin/sh", "-c", "echo ran"];
     let (out, err, status) = ran(piped(&web, &words, &[]), "");
@@ -22,5 +23,5 @@ fn a_folder_outside_the_work_folder_or_a_word_amiss_ends_125_saying_why() {
     assert_eq!(out, "");
     assert!(err.starts_with("usage: koyo container exec [--terminal]"), "{err}");
     assert_eq!(status.code(), Some(125));
-    assert!(web.standin.requests().is_empty());
+    assert_eq!(web.standin.requests().len(), made);
 }

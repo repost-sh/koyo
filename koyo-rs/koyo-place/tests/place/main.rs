@@ -23,7 +23,7 @@ use koyo_incus::testing::Standin;
 use koyo_place::{Config, Container, Exec, Layout, Output, Place, Places, Shell, Size, Terminal};
 
 /// A stand-in, the layout its container `web` is given in the test's scratch, the checkout
-/// `<work>/web`, and the container's place.
+/// `<work>/web`, and the container's place, started for Koyo's execs: its records folder made.
 struct Web {
     standin: Standin,
     layout: Layout,
@@ -47,11 +47,13 @@ fn web(name: &str) -> Web {
         Place::Container(container) => Some(container),
         Place::Here => None,
     };
+    let container = container.unwrap();
+    container.make_records().unwrap();
     Web {
         standin,
         layout,
         checkout,
-        container: container.unwrap(),
+        container,
     }
 }
 

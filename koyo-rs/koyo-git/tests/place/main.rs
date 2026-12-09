@@ -62,6 +62,9 @@ fn web(name: &str) -> Web {
     let commits = [commit("main~1"), commit("main")];
     let place = Places::new(standin.client(), layout).of(&checkout);
     assert!(matches!(&place, Place::Container(container) if container.name() == "web"));
+    if let Place::Container(container) = &place {
+        container.make_records().unwrap();
+    }
     Web {
         standin,
         repository,

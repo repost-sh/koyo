@@ -293,6 +293,9 @@ mod tests {
         let checkout = root.join("work").join("web");
         fs::create_dir_all(&layout.home).unwrap();
         let place = koyo_place::Places::new(standin.client(), layout).of(&checkout);
+        if let Place::Container(container) = &place {
+            container.make_records().unwrap();
+        }
         (standin, place, checkout)
     }
 

@@ -34,7 +34,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use koyo_incus::testing::Standin;
-use koyo_place::{Layout, testing};
+use koyo_place::{Layout, Place, Places, testing};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 /// Set for a run of this binary as the command: the stand-in's socket.
@@ -132,6 +132,10 @@ fn web(name: &str) -> Web {
     let layout = layout(&standin.socket);
     let checkout = format!("{}/web", layout.work);
     fs::create_dir(&checkout).unwrap();
+    let places = Places::new(standin.client(), layout.clone());
+    if let Place::Container(container) = places.of(Path::new(&checkout)) {
+        container.make_records().unwrap();
+    }
     Web {
         standin,
         layout,

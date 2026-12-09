@@ -29,7 +29,7 @@ use koyo_place::Place;
 
 use super::{Base, Server};
 use crate::cloud::base::{self, SNAPSHOT};
-use crate::cloud::exec::{container, plain};
+use crate::cloud::exec::{boot, plain};
 use crate::cloud::objects::PROFILE;
 use crate::cloud::prepare::ENVIRONMENTS;
 use crate::cloud::run;
@@ -92,13 +92,12 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), Sc
         devices: &devices::environment(repository),
     };
     client.create_instance(&new).map_err(incus)?;
-    client.change_state(name, StateChange::Start).map_err(incus)?;
+    let container = boot(client, server.layout, name)?;
     let agents = devices::agents(server.data).to_string_lossy().into_owned();
     let ran = run::as_root(client, name, &["mkdir", "-p", "--", &agents], "/").map_err(incus)?;
     if ran.status != 0 {
         return Err(format!("mkdir exited with {}: {}", ran.status, ran.said).into());
     }
-    let container = container(client, server.layout, name)?;
     let trusted = repository.to_string_lossy();
     let safe = ["git", "config", "--global", "--add", "safe.directory", &trusted];
     plain(&container, &safe, container.home())?;

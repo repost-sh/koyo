@@ -1,12 +1,13 @@
 //! Running a program in a container of Koyo's, as `koyo` (`docs/cloud.md` 3.3): Koyo's own
 //! work, run plain and waited on ([`plain`]); the person's scripts, `install` and `start`, run in
 //! a login shell, which loads the project's environment, and waited on, what they leave running
-//! running on ([`login`]); and a container of either of Koyo's projects reached by its name.
+//! running on ([`login`]); a container of either of Koyo's projects reached by its name, and
+//! started for Koyo's execs ([`boot`]).
 
 use std::io::{Read, Write as _};
 use std::path::Path;
 
-use koyo_incus::Client;
+use koyo_incus::{Client, StateChange};
 use koyo_place::{Config, Container, Exec, Layout, Place, Places, Run};
 
 /// The most of what a program said that a failure keeps.
@@ -18,6 +19,16 @@ const OUTPUT: usize = 64 * 1024;
 pub struct Ran {
     pub status: i32,
     pub output: String,
+}
+
+/// Starts the container `name` of the project `client` speaks for, laid out as `layout` says,
+/// and readies it for Koyo's execs: the folder their files go in, made now it runs
+/// (`docs/cloud.md` 3.3).
+pub fn boot(client: &Client, layout: &Layout, name: &str) -> Result<Container, String> {
+    client.change_state(name, StateChange::Start).map_err(|error| error.to_string())?;
+    let container = container(client, layout, name)?;
+    container.make_records().map_err(|error| error.to_string())?;
+    Ok(container)
 }
 
 /// The container `name` of the project `client` speaks for, laid out as `layout` says.

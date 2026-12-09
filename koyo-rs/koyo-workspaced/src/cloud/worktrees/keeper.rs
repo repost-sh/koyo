@@ -32,7 +32,6 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, after, never, select};
 use koyo_gateway::copy::CopyWatch;
-use koyo_incus::StateChange;
 use koyo_place::{Config, Exec, Run};
 use koyo_workspace_control::{ContainerStep, WorktreeId};
 use parking_lot::Mutex;
@@ -40,7 +39,7 @@ use parking_lot::Mutex;
 use self::now::Now;
 use super::start::STARTED;
 use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
-use crate::cloud::exec::container;
+use crate::cloud::exec::{self, container};
 use crate::cloud::prepare::WORKTREES;
 use crate::follow::{MOST_SETTLE, SETTLE};
 use crate::service::Service;
@@ -266,8 +265,7 @@ impl Service {
             Err(error) => return Err(error.to_string()),
         };
         if instance.status != "Running" {
-            let start = client.change_state(&kept.name, StateChange::Start);
-            start.map_err(|error| error.to_string())?;
+            exec::boot(&client, &self.cloud.layout, &kept.name)?;
             instance = client.instance(&kept.name).map_err(|error| error.to_string())?.0;
         }
         let ran = instance.config.get(STARTED) == Some(&instance.last_used_at);

@@ -6,7 +6,7 @@ use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_incus::testing::Standin;
-use koyo_place::{Layout, Places, testing};
+use koyo_place::{Layout, Place, Places, testing};
 use koyo_term_control::{CliChat, Handle, Program, Size, WorktreeRef};
 
 use super::*;
@@ -64,6 +64,9 @@ fn server(name: &str) -> Server {
     let login = "printf 'PATH=/usr/bin:/bin:/login/bin\\0HOME=/home/me\\0'";
     let shell = stub_shell("login", login);
     let places = Places::new(standin.client(), layout.clone());
+    if let Place::Container(container) = places.of(Path::new(&checkout)) {
+        container.make_records().unwrap();
+    }
     let host = Host::new("0", koyo, PathBuf::from(&data), shell, places);
     Server {
         standin,

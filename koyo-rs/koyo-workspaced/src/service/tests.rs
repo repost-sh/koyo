@@ -9,7 +9,7 @@ use std::process::Command;
 
 use koyo_gateway_control::GatewayDir;
 use koyo_incus::testing::Standin;
-use koyo_place::Layout;
+use koyo_place::{Layout, Place, Places};
 use koyo_place::testing::ran;
 use koyo_workspace_control::{FetchId, Head, Key, Ref, Start, WorkspaceDir, WorktreeId};
 
@@ -55,6 +55,11 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     git(&repository, &["config", "github.user", "someone"]);
     let checkout = Path::new(&layout.work).join("web");
     git(&repository, &["worktree", "add", "--quiet", checkout.to_str().unwrap(), "main"]);
+    if let Place::Container(container) =
+        Places::new(standin.client(), layout.clone()).of(&checkout)
+    {
+        container.make_records().unwrap();
+    }
 
     let dir = WorkspaceDir::at(root.join("workspace"));
     std::fs::create_dir(dir.root()).unwrap();

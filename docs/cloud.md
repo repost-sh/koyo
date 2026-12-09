@@ -342,11 +342,12 @@ beside every folder on three wires, which says what the folder already says.
   opens the file, removes it, and reads it, before anything else of the process runs. The
   request carries none of it, so `incusd forkexec`'s command line holds only what Incus sets,
   its `PATH` and `LANG`. The folder is on the container's disk, `koyo`'s alone (mode 0700), and
-  Koyo makes it, and `/home/koyo/.koyo`, through the files API before it writes there, so every
-  container has it at its first exec, whatever made it. Never `/tmp`: a container that has just
-  started is still booting, and Debian 13 mounts a new, empty `/tmp` over the one on its disk
-  (`tmp.mount`), hiding a file written before (seen on `vmi3823688`, 2026-12-09, up to six
-  seconds after the start).
+  Koyo makes it, and `/home/koyo/.koyo`, through the files API once, as it starts the container
+  (making a worktree's, keeping it, restarting it, making and trying an environment), so it's
+  there at the container's first exec, and an exec writes straight into it. Never `/tmp`: a
+  container that has just started is still booting, and Debian 13 mounts a new, empty `/tmp`
+  over the one on its disk (`tmp.mount`), hiding a file written before (seen on `vmi3823688`,
+  2026-12-09, up to six seconds after the start).
 - **The person's programs** (a terminal, a harness) run in a login shell that loads the project's
   environment (3.5), then the program. What that shell prints goes to the program's error output,
   so a harness's protocol on its output isn't broken.
