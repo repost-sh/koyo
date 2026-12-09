@@ -1,6 +1,14 @@
 //! Removing a worktree and, if the user wants, its branch. Git is asked first what removing
 //! would lose for good, and asked again just before removing, so nothing goes that the user
 //! wasn't told about.
+//!
+//! A worktree in a container on a server (`docs/cloud.md` 3.2) is a worktree of the container's
+//! own repository, whose branches the server's repository keeps, every one under the worktree's
+//! id and its current one as itself too while no other worktree on the server
+//! has it checked out. What removing it would lose is what its checkout has, read in the
+//! container, and the commits of its branch that nothing else the server's repository keeps
+//! holds, counted there once the container's branches and its checked out commit
+//! are fetched; those branches stay when the container goes.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -10,6 +18,31 @@ use koyo_place::Place;
 use crate::command::{Git, GitError, Result, nul_fields};
 use crate::create::base_key;
 use crate::{Head, Ref, Repo};
+
+/// The refs a server's repository keeps its worktrees' containers' branches under.
+const KEPT: &str = "refs/koyo/worktrees";
+
+/// The ref a server's repository keeps the branch `branch` of the container of the worktree `id`
+/// under: `refs/koyo/worktrees/<id>/<branch>`.
+pub(crate) fn kept_branch(id: &str, branch: &str) -> String {
+    format!("{KEPT}/{id}/{branch}")
+}
+
+/// The ref a server's repository holds the commit the container of the worktree `id` has checked
+/// out under while its removal is counted, which no removal counts as kept.
+pub(crate) fn held_head(id: &str) -> String {
+    format!("refs/koyo/removing/{id}")
+}
+
+/// The refs a server's repository keeps the branch `branch` of the container of the worktree `id`
+/// under: as itself too when `as_itself`.
+fn kept_refs(id: &str, branch: &str, as_itself: bool) -> Vec<String> {
+    let mut kept = vec![kept_branch(id, branch)];
+    if as_itself {
+        kept.push(Ref::Local(branch.to_owned()).full());
+    }
+    kept
+}
 
 /// What removing a worktree would lose for good.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +86,7 @@ impl Repo {
                 self.unmerged_commits(branch)?,
                 self.recorded_base(branch).is_some(),
             ),
-            Head::Detached(commit) => (self.commits_only_in(commit, None)?, false),
+            Head::Detached(commit) => (self.commits_only_in(commit, &[])?, false),
         };
         Ok(Loss {
             head,
@@ -63,6 +96,74 @@ impl Repo {
             unmerged,
             made_here,
         })
+    }
+
+    /// What removing the worktree at `path` of this repository, a container's, would lose, its
+    /// commits counted in `server`, which fetched them ([`Repo::fetch_kept`]) for the worktree
+    /// `id`, holding the commit it has checked out, its branch kept as itself too when
+    /// `as_itself`.
+    pub fn inspect_kept_removal(
+        &self,
+        path: &Path,
+        server: &Repo,
+        id: &str,
+        as_itself: bool,
+    ) -> Result<Loss> {
+        let (head, tip) = worktree_head(&self.place, path)?;
+        let (changes, ignored) = status(&self.place, path)?;
+        let (kept, made_here) = match &head {
+            Head::Branch(branch) => (
+                kept_refs(id, branch, as_itself),
+                self.recorded_base(branch).is_some(),
+            ),
+            Head::Detached(_) => (Vec::new(), false),
+        };
+        Ok(Loss {
+            head,
+            tip,
+            changes,
+            ignored,
+            unmerged: server.commits_only_in(&held_head(id), &kept)?,
+            made_here,
+        })
+    }
+
+    /// Deletes what this repository, a server's, keeps of the branch `branch` of the container of
+    /// the worktree `id`, as itself too when `as_itself`, as long as each ref still points at
+    /// `tip`: none goes when one doesn't. A ref already gone stays gone.
+    pub fn delete_kept(&self, id: &str, branch: &str, as_itself: bool, tip: &str) -> Result<()> {
+        let kept = kept_refs(id, branch, as_itself);
+        let mut there = Vec::new();
+        for kept in &kept {
+            match self.tip_of(kept)? {
+                Some(current) if current != tip => {
+                    return Err(GitError::refused(format!(
+                        "{branch} has new commits, so it was kept."
+                    )));
+                }
+                Some(_) => there.push(kept),
+                None => {}
+            }
+        }
+        for kept in there {
+            (self.git()).args(["update-ref", "-d", kept, tip]).run()?;
+        }
+        Ok(())
+    }
+
+    /// Lets go of the commit this repository, a server's, held for the removal of the container
+    /// of the worktree `id`.
+    pub fn forget_held(&self, id: &str) -> Result<()> {
+        (self.git()).args(["update-ref", "-d", &held_head(id)]).run()
+    }
+
+    /// The commit the ref `full`, named in full, points at; none when there's no such ref.
+    fn tip_of(&self, full: &str) -> Result<Option<String>> {
+        let tip = (self.git())
+            .args(["rev-parse", "--verify", "--quiet", "--end-of-options"])
+            .arg(format!("{full}^{{commit}}"))
+            .find()?;
+        Ok(tip.map(|tip| tip.trim().to_owned()))
     }
 
     /// Removes the worktree at `path` and, if `delete_branch`, its branch, as long as that
@@ -102,20 +203,27 @@ impl Repo {
         }
     }
 
-    /// How many of `branch`'s commits no other branch, remote branch or tag has.
+    /// How many of `branch`'s commits no other branch, remote branch, tag or container's branch
+    /// kept has.
     pub fn unmerged_commits(&self, branch: &str) -> Result<usize> {
-        self.commits_only_in(&Ref::Local(branch.to_owned()).full(), Some(branch))
+        let full = Ref::Local(branch.to_owned()).full();
+        self.commits_only_in(&full, std::slice::from_ref(&full))
     }
 
-    /// How many commits up to `tip` no branch but `except`, remote branch or tag has.
-    fn commits_only_in(&self, tip: &str, except: Option<&str>) -> Result<usize> {
+    /// How many commits up to `tip` no ref but those of `except`, each named in full, holds: no
+    /// branch, remote branch or tag, nor a branch of a container kept, which
+    /// stays when its container goes.
+    pub fn commits_only_in(&self, tip: &str, except: &[String]) -> Result<usize> {
         let mut count = self.git().args(["rev-list", "--count", tip, "--not"]);
-        if let Some(branch) = except {
+        let branches = except.iter().filter_map(|full| full.strip_prefix("refs/heads/"));
+        for branch in branches {
             count = count.arg(format!("--exclude={branch}"));
         }
-        let count = count
-            .args(["--branches", "--remotes", "--tags", "--"])
-            .read()?;
+        count = count.args(["--branches", "--remotes", "--tags"]);
+        for kept in except.iter().filter(|full| full.starts_with(KEPT)) {
+            count = count.arg(format!("--exclude={kept}"));
+        }
+        let count = count.arg(format!("--glob={KEPT}/*")).arg("--").read()?;
         parse_count(&count)
     }
 

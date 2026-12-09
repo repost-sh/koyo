@@ -127,3 +127,95 @@ fn a_container_s_checkout_is_made_at_its_own_folder_on_its_branch_or_refused() {
     own.forget_base("b1").unwrap();
     assert_eq!(git(own.path(), &["for-each-ref", "refs/koyo"]), "");
 }
+
+/// A container's own repository on `main`, and its checkout on `fix-it`: two commits of its own,
+/// and `spike` from the first with one of its own; and the server's repository, which has `main`.
+fn a_container(hosts: &Hosts) -> (Repo, Repo, PathBuf) {
+    let server = hosts.buildbox();
+    let tip = commit(hosts.mini.path(), "main");
+    let own = Repo::init_bare(&Place::Here, &hosts.root.0.join("container/repo.git"), None).unwrap();
+    let app = hosts.mini.path().to_str().unwrap();
+    for repo in [&server, &own] {
+        git(repo.path(), &["fetch", "--quiet", app, "+refs/heads/main:refs/heads/main"]);
+    }
+    let new = NewWorktree {
+        name: "Fix It".into(),
+        start: Start::NewBranch {
+            base: Ref::Local("main".into()),
+            prefix: None,
+        },
+        parent: hosts.root.0.join("container/work"),
+    };
+    let checkout = hosts.root.0.join("container/work/app-fix-it");
+    own.create_worktree_in(&new, &checkout, &tip).unwrap();
+    for name in ["c1", "c2"] {
+        git(&checkout, &["commit", "--quiet", "--allow-empty", "-m", name]);
+    }
+    git(&checkout, &["branch", "spike", "HEAD~1"]);
+    let spike = hosts.root.0.join("container/work/spike");
+    git(&checkout, &["worktree", "add", "--quiet", spike.to_str().unwrap(), "spike"]);
+    git(&spike, &["commit", "--quiet", "--allow-empty", "-m", "s1"]);
+    (server, own, checkout)
+}
+
+/// Fetches the container's branches into `server` from its checkout `checkout`, as `koyo
+/// container exec` serves it from there.
+fn keep(server: &Repo, checkout: &Path, as_itself: Option<&str>, holding: bool) {
+    let words = ["upload-pack".as_ref(), checkout.as_os_str()];
+    server.fetch_kept((Path::new("git"), &words), "w1", as_itself, holding).unwrap();
+}
+
+fn refs(repo: &Repo) -> String {
+    git(repo.path(), &["for-each-ref", "--format=%(refname)"])
+}
+
+#[test]
+fn a_container_s_branches_are_kept_by_the_server_and_its_removal_counted_there() {
+    let hosts = Hosts::new();
+    let (server, own, checkout) = a_container(&hosts);
+
+    keep(&server, &checkout, Some("fix-it"), false);
+    let kept = "refs/heads/fix-it\nrefs/heads/main\nrefs/koyo/worktrees/w1/fix-it\n\
+        refs/koyo/worktrees/w1/main\nrefs/koyo/worktrees/w1/spike\n";
+    assert_eq!(refs(&server), kept);
+    assert_eq!(commit(server.path(), "fix-it"), commit(&checkout, "HEAD"));
+
+    git(own.path(), &["worktree", "remove", "--force", "../work/spike"]);
+    git(&checkout, &["branch", "--quiet", "-D", "spike"]);
+    keep(&server, &checkout, None, true);
+    let held = "refs/heads/fix-it\nrefs/heads/main\nrefs/koyo/removing/w1\n\
+        refs/koyo/worktrees/w1/fix-it\nrefs/koyo/worktrees/w1/main\n";
+    assert_eq!(refs(&server), held);
+
+    let loss = own.inspect_kept_removal(&checkout, &server, "w1", true).unwrap();
+    assert_eq!(loss.head, koyo_git::Head::Branch("fix-it".into()));
+    assert_eq!((loss.unmerged, loss.made_here), (2, true));
+    git(server.path(), &["update-ref", "refs/koyo/worktrees/w2/x", "fix-it~1"]);
+    let loss = own.inspect_kept_removal(&checkout, &server, "w1", true).unwrap();
+    assert_eq!(loss.unmerged, 1, "another container's branch holds c1");
+
+    let tip = commit(&checkout, "HEAD");
+    git(&checkout, &["commit", "--quiet", "--allow-empty", "-m", "c3"]);
+    let moved = own.inspect_kept_removal(&checkout, &server, "w1", true).unwrap();
+    assert!(moved.exceeds(&loss));
+    keep(&server, &checkout, Some("fix-it"), false);
+    let refused = server.delete_kept("w1", "fix-it", true, &tip).unwrap_err();
+    assert_eq!(refused.message, "fix-it has new commits, so it was kept.");
+    let now = commit(&checkout, "HEAD");
+    server.delete_kept("w1", "fix-it", true, &now).unwrap();
+    server.forget_held("w1").unwrap();
+    let left = "refs/heads/main\nrefs/koyo/worktrees/w1/main\nrefs/koyo/worktrees/w2/x\n";
+    assert_eq!(refs(&server), left);
+}
+
+#[test]
+fn a_detached_container_counts_what_only_its_checked_out_commit_holds() {
+    let hosts = Hosts::new();
+    let (server, own, checkout) = a_container(&hosts);
+    git(&checkout, &["checkout", "--quiet", "--detach"]);
+    git(&checkout, &["commit", "--quiet", "--allow-empty", "-m", "d1"]);
+    keep(&server, &checkout, None, true);
+    let loss = own.inspect_kept_removal(&checkout, &server, "w1", false).unwrap();
+    assert_eq!(loss.head, koyo_git::Head::Detached(commit(&checkout, "HEAD")));
+    assert_eq!(loss.unmerged, 1, "fix-it, kept under the worktree's id, holds c1 and c2");
+}

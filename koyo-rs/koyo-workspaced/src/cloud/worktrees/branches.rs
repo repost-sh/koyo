@@ -1,0 +1,66 @@
+//! A worktree's container's branches in the server's repository of its project (`docs/cloud.md`
+//! 3.2, E6), so another worktree can be based on its work and nothing is lost with it: every
+//! branch the container has under `refs/koyo/worktrees/<id>/`, those it no longer has pruned, and
+//! the one it has checked out, read from its `HEAD`, as itself too while no other worktree on the
+//! server has it checked out. The server's repository fetches them from the container's own,
+//! which `koyo container exec` serves from the checkout, so its `HEAD` is the checkout's. They're
+//! fetched each time the container's git settles after a change, and once more, with the commit
+//! it has checked out held, as its removal is counted and carried out. One fetch at a time, so
+//! two never race for the repository's refs.
+
+use std::ffi::OsStr;
+use std::path::Path;
+
+use koyo_place::container_exec::{CWD, END, EXEC, PLAIN, SUBCOMMAND};
+use koyo_workspace_control::{Head, WorktreeId};
+
+use super::list::head_in;
+use crate::cloud::exec::container;
+use crate::cloud::prepare::WORKTREES;
+use crate::service::Service;
+
+impl Service {
+    /// Fetches the branches of the container `name`, of the worktree `worktree` of `project`,
+    /// into the server's repository of the project, and, when `holding`, the commit it has
+    /// checked out: the branch kept as itself, if one is.
+    pub(crate) fn keep_branches(
+        &self,
+        project: &Path,
+        worktree: &WorktreeId,
+        name: &str,
+        holding: bool,
+    ) -> Result<Option<String>, String> {
+        let client = self.cloud.client(WORKTREES);
+        let container = container(&client, &self.cloud.layout, name)?;
+        let head = head_in(&container, &self.cloud.layout).map_err(|error| error.to_string())?;
+        let as_itself = match head {
+            Head::Branch(branch) if !self.checked_out_elsewhere(project, worktree, &branch)? => {
+                Some(branch)
+            }
+            Head::Branch(_) | Head::Detached(_) => None,
+        };
+        let checkout = self.checkout_of(name);
+        let words = [
+            SUBCOMMAND, EXEC, PLAIN, CWD, &checkout, END, "git", "upload-pack", &checkout,
+        ];
+        let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
+        let server = self.open(project).map_err(|failure| failure.message)?;
+        let _one = self.cloud.keepers.fetching.lock();
+        (server.fetch_kept((&self.own.program, &words), &worktree.0, as_itself.as_deref(), holding))
+            .map_err(|error| error.message)?;
+        Ok(as_itself)
+    }
+
+    /// Whether a worktree of `project` on the server but `worktree` has `branch` checked out, or
+    /// is being made to.
+    fn checked_out_elsewhere(
+        &self,
+        project: &Path,
+        worktree: &WorktreeId,
+        branch: &str,
+    ) -> Result<bool, String> {
+        let listed = self.list(project).map_err(|failure| failure.message)?;
+        let head = Head::Branch(branch.to_owned());
+        Ok((listed.worktrees.iter()).any(|other| other.id != *worktree && other.head == head))
+    }
+}

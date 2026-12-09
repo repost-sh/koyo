@@ -3,7 +3,8 @@
 //! what the caller was shown, which git is asked again just before, stops what runs in it, and
 //! has git remove it, and its branch when asked, and Koyo's record of it, with its id, goes with
 //! its git folder. Followers hear the list after, whatever git said. Its parked copies on the
-//! pool's other hosts go too (`crate::moves`).
+//! pool's other hosts go too (`crate::moves`). A worktree in a container on a server is removed
+//! with its container (`cloud::worktrees::removal`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,7 +23,13 @@ impl Service {
         project: &Path,
         worktree: &WorktreeId,
     ) -> Result<Inspected, Failure> {
-        let (repo, path) = self.linked_worktree(project, worktree)?;
+        let (repo, path) = match self.linked_worktree(project, worktree) {
+            Err(failure) if failure.code == Code::NotFound => {
+                let which = self.in_container(project, worktree)?.ok_or(failure)?;
+                return self.inspect_in_container(project, worktree, &which);
+            }
+            found => found?,
+        };
         let loss = repo.inspect_removal(&path).map_err(wire::git)?;
         Ok(Inspected {
             loss: wire::loss(loss),
@@ -42,8 +49,14 @@ impl Service {
         shown: Loss,
         delete_branch: bool,
     ) -> Result<Removed, Failure> {
+        let (repo, path) = match self.linked_worktree(project, worktree) {
+            Err(failure) if failure.code == Code::NotFound => {
+                let which = self.in_container(project, worktree)?.ok_or(failure)?;
+                return self.remove_in_container(project, worktree, which, (shown, delete_branch));
+            }
+            found => found?,
+        };
         self.not_moving(worktree)?;
-        let (repo, path) = self.linked_worktree(project, worktree)?;
         let parked = parked_hosts(self, &path)?;
         let shown = wire::shown(shown);
         let now = repo.inspect_removal(&path).map_err(wire::git)?;

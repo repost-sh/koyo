@@ -1,0 +1,178 @@
+//! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), a second
+//! of the same `.koyo/` from the same environment, and **Try Again** after a step failed.
+
+use super::*;
+
+#[test]
+fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
+    let server = Server::new("cloud-making");
+    let name = "monorepo-fix-login";
+    let tree = git(&server.mac, &["rev-parse", "HEAD:.koyo"]);
+    let environment = snapshot::name("monorepo", tree.trim());
+    server.gate(&environment, "install");
+    for step in ["develop", "install", "start"] {
+        server.gate(name, step);
+    }
+
+    let (project, made) = server.create_from_mac("Fix Login", from_main(), &[".env"]).unwrap();
+    assert_eq!(made.path, server.checkout(name));
+    assert_eq!(made.head, Head::Branch("fix-login".into()));
+    assert!(working(ContainerStep::Environment)(&made), "{made:?}");
+    server.until(&project, &made, working(ContainerStep::Environment));
+    server.release(&environment, "install");
+    server.until(&project, &made, working(ContainerStep::Container));
+    server.release(name, "develop");
+    server.until(&project, &made, working(ContainerStep::Install));
+    server.release(name, "install");
+    server.until(&project, &made, working(ContainerStep::Start));
+    server.release(name, "start");
+    let listed = server.until(&project, &made, running);
+    assert_eq!(listed.head, Head::Branch("fix-login".into()));
+
+    let checkout = server.checkout(name);
+    assert_eq!(git(&checkout, &["branch", "--show-current"]).trim(), "fix-login");
+    assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
+    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "started\n");
+    assert_eq!(fs::read_to_string(checkout.join(".env")).unwrap(), format!("{SECRET}\n"));
+    assert!(!checkout.join(".env.production").exists());
+    let shared = git(&project, &["cat-file", "--batch-all-objects", "--batch"]);
+    assert!(!shared.contains(SECRET) && !shared.contains(PRODUCTION));
+    let own = server.root.join("workspace/makings");
+    assert_eq!(fs::read_dir(own).map_or(0, Iterator::count), 0);
+    let repository = server.layout.repository();
+    let config = format!("{repository}/config");
+    assert_eq!(git(&server.root, &["config", "--file", &config, "user.email"]).trim(), "ada@example.com");
+    assert!(git(Path::new(&repository), &["for-each-ref", "refs/koyo/bases"]).is_empty());
+    assert!(git(&project, &["for-each-ref", "refs/koyo"]).is_empty());
+
+    let instances = server.model.instances(WORKTREES);
+    let container = &instances[name];
+    assert_eq!(
+        container.source,
+        json!({"type": "copy", "source": format!("{environment}/ready"),
+            "project": ENVIRONMENTS})
+    );
+    assert_eq!(container.config["boot.autostart"], "true");
+    assert_eq!(container.config["user.koyo.project"], "remote:github.com/owner/monorepo");
+    assert_eq!(container.config["user.koyo.worktree"], made.id.0);
+    assert!(!container.config.contains_key("user.koyo.used"), "{:?}", container.config);
+    assert_eq!(
+        container.config.get("user.koyo.started"),
+        container.last_used_at.as_ref()
+    );
+    let devices: Vec<&str> = container.devices.keys().map(String::as_str).collect();
+    assert_eq!(devices, [
+        "koyo-harness-local-bin",
+        "koyo-harness-local-share-claude",
+        "koyo-harness-opencode-bin",
+        "koyo-install",
+        "koyo-reports",
+        "koyo-repository",
+    ]);
+    let repository_share = &container.devices["koyo-repository"];
+    assert_eq!(repository_share["source"], project.to_str().unwrap());
+    assert_eq!(repository_share["readonly"], "true");
+    let reports = &container.devices["koyo-reports"];
+    let agents = server.data.join("agents");
+    assert_eq!(reports["listen"], format!("unix:{}", agents.join("host.sock").display()));
+    let socket = agents.join("containers").join(format!("{name}.sock"));
+    assert_eq!(reports["connect"], format!("unix:{}", socket.display()));
+    assert_eq!(server.root.join("install").display().to_string(), container.devices["koyo-install"]["source"]);
+    let environments = server.model.instances(ENVIRONMENTS);
+    let made_from = &environments[&environment];
+    assert_eq!(made_from.status, "Stopped");
+    assert_eq!(made_from.config["boot.autostart"], "false");
+    assert!(made_from.config.contains_key("user.koyo.used"));
+    assert_eq!(made_from.snapshots.len(), 1);
+
+    let home = Path::new(&server.layout.home);
+    let profile = fs::read_to_string(home.join(".koyo/profile")).unwrap();
+    let config = format!("export CLAUDE_CONFIG_DIR='{}/.claude'", server.layout.home);
+    assert!(profile.contains(&config), "{profile}");
+    let programs = server.data.join("harnesses/.local/bin");
+    assert!(profile.contains(&format!("export PATH='{}", programs.display())), "{profile}");
+    let environment_sh = fs::read_to_string(home.join(".koyo/environment.sh")).unwrap();
+    assert_eq!(environment_sh, "export FROM_FLAKE=1\n");
+    assert!(home.join(".koyo/terminal/resources/shell-integration").is_dir());
+    assert!(fs::read_dir(home.join(".koyo/terminal/terminfo")).unwrap().count() > 0);
+
+    let execs = server.standin.execs();
+    let (as_root, as_koyo): (Vec<_>, Vec<_>) = execs.iter().partition(|exec| exec.user == 0);
+    let mkdir = ["mkdir", "-p", "--", agents.to_str().unwrap()];
+    assert_eq!(as_root.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mkdir]);
+    assert_eq!(as_root[0].instance, environment);
+    for exec in as_koyo {
+        assert_eq!((exec.user, exec.group), (1000, 1000), "{exec:?}");
+        assert!([name, environment.as_str()].contains(&exec.instance.as_str()), "{exec:?}");
+    }
+    server.standin.assert_nothing_in_argv(&[SECRET, PRODUCTION]);
+}
+
+#[test]
+fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch() {
+    let server = Server::new("cloud-again");
+    git(&server.mac, &["branch", "fix-login"]);
+    let (project, first) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    server.until(&project, &first, running);
+    let copies = |server: &Server| {
+        let changes = server.standin.changes().into_iter();
+        changes
+            .filter(|request| request.method == "POST")
+            .filter(|request| request.target == format!("/1.0/instances?project={ENVIRONMENTS}"))
+            .count()
+    };
+    assert_eq!(copies(&server), 1);
+
+    let taken = format!("{SERVER} has fix-login in another worktree.");
+    let existing = Start::Existing {
+        branch: Ref::Local {
+            branch: "fix-login".into(),
+        },
+    };
+    let refused = server.create_from_mac("", existing, &[]).unwrap_err();
+    assert_eq!((refused.code, refused.message), (Code::Refused, taken.clone()));
+    let refused = server.create_from_mac("fix-login", from_main(), &[]).unwrap_err();
+    assert_eq!(refused.message, taken);
+    let tip = git(&server.mac, &["rev-parse", "main"]);
+    git(&project, &["update-ref", "refs/heads/main", tip.trim()]);
+    git(&project, &["update-ref", "refs/heads/taken", tip.trim()]);
+    let refused = server.client.create_worktree(&project, "taken", from_main()).unwrap_err();
+    assert_eq!(refused.to_string(), "A branch named “taken” already exists.");
+
+    let second = server.client.create_worktree(&project, "docs", from_main()).unwrap();
+    assert_eq!(second.path, server.checkout("monorepo-docs"));
+    server.until(&project, &second, running);
+    assert_eq!(copies(&server), 1);
+    let listed = server.client.worktrees(&project).unwrap().worktrees;
+    let mut heads: Vec<&Head> = listed.iter().map(|worktree| &worktree.head).collect();
+    heads.sort_by_key(|head| format!("{head:?}"));
+    assert_eq!(heads, [&Head::Branch("docs".into()), &Head::Branch("fix-login".into())]);
+}
+
+#[test]
+fn try_again_after_install_failed_takes_the_making_from_install_without_a_second_copy() {
+    let server = Server::new("cloud-try-again");
+    let name = "monorepo-fix-login";
+    let fail = server.root.join(format!("fail-install-{name}"));
+    fs::write(&fail, "").unwrap();
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[".env"]).unwrap();
+    let failed = server.until(&project, &made, |worktree| {
+        matches!(worktree.container, Some(ContainerState::Failed { .. }))
+    });
+    let detail = "install exited with 1".to_owned();
+    let step = ContainerStep::Install;
+    assert_eq!(failed.container, Some(ContainerState::Failed { step, detail }));
+    fs::remove_file(&fail).unwrap();
+    server.client.try_container_again(&project, &made.id).unwrap();
+    server.until(&project, &made, running);
+    let copies = (server.standin.changes().into_iter())
+        .filter(|request| request.method == "POST")
+        .filter(|request| request.target == format!("/1.0/instances?project={WORKTREES}"))
+        .count();
+    assert_eq!(copies, 1);
+    let checkout = server.checkout(name);
+    assert_eq!(fs::read_to_string(checkout.join(".env")).unwrap(), format!("{SECRET}\n"));
+    assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
+    let again = server.client.try_container_again(&project, &made.id).unwrap_err();
+    assert_eq!(again.to_string(), format!("No container of {} is being made.", made.id));
+}

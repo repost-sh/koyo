@@ -15,9 +15,10 @@
 //!
 //! Each step that's done when it's taken again, after **Try Again**, is found done or done again
 //! harmlessly. A step that fails is kept with why, and the thread ends. Once the container runs,
-//! the making goes from the store, and the environments no worktree was made from in 30 days are
-//! pruned.
+//! the making goes from the store, a keeper keeps the container running (`keeper`), and the
+//! environments no worktree was made from in 30 days are pruned.
 
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use koyo_incus::{Config, NewInstance, Source, StateChange};
@@ -28,7 +29,7 @@ use super::checkout::{own_repository, remove_own};
 use super::devices::{self, Shared};
 use super::setup;
 use super::start::{self, Script};
-use super::{PROJECT_KEY, WORKTREE_ID, key_value};
+use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::base::SNAPSHOT;
 use crate::cloud::environment::{self, Base, prune};
 use crate::cloud::exec::container;
@@ -39,8 +40,11 @@ use crate::service::Service;
 use crate::store::{Making, Stage};
 use crate::wire;
 
-/// Carries out the making of `worktree` from its step, until it's done or a step fails.
-pub fn run(service: &Service, worktree: &WorktreeId) {
+/// Carries out the making of `worktree` from its step, until it's done or a step fails. The
+/// project's followers hear how it ended once it's no longer carried out, so a step that failed
+/// can be taken again, or its making removed, as soon as it's said.
+pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
+    let mut project = None;
     loop {
         let making = (service.store.lock().makings().iter())
             .find(|making| making.worktree == *worktree)
@@ -48,6 +52,7 @@ pub fn run(service: &Service, worktree: &WorktreeId) {
         let Some(mut making) = making else {
             break;
         };
+        project = Some(making.project.clone());
         log::info!("making {}: {:?}", making.name, making.stage);
         let taken = service.take(&mut making);
         let next = (Stage::ALL.iter()).find(|stage| **stage > making.stage).copied();
@@ -64,12 +69,11 @@ pub fn run(service: &Service, worktree: &WorktreeId) {
             }
             (Err(detail), _) => {
                 log::warn!("making {} failed at {:?}: {detail}", making.name, making.stage);
-                service
-                    .keep_making(Making {
-                        failed: Some(detail),
-                        ..making
-                    })
-                    .map(|()| false)
+                let failed = Making {
+                    failed: Some(detail),
+                    ..making
+                };
+                service.store.lock().keep_making(failed).map(|()| false)
             }
         };
         match going {
@@ -82,6 +86,9 @@ pub fn run(service: &Service, worktree: &WorktreeId) {
         }
     }
     service.cloud.makings.running.lock().remove(worktree);
+    if let Some(project) = project {
+        service.follows.changed(&project);
+    }
 }
 
 impl Service {
@@ -93,9 +100,9 @@ impl Service {
         Ok(())
     }
 
-    /// Lets go of `making`, whose container runs, and its own repository; prunes the
-    /// environments; tells the project's followers.
-    fn finish(&self, making: &Making) {
+    /// Lets go of `making`, whose container runs, and its own repository; keeps the container
+    /// running; prunes the environments.
+    fn finish(self: &Arc<Self>, making: &Making) {
         if let Err(error) = self.store.lock().made(&making.worktree) {
             log::error!("couldn't let go of the making of {}: {error}", making.worktree);
         }
@@ -104,14 +111,14 @@ impl Service {
             log::warn!("couldn't remove {}: {error}", own.display());
         }
         log::info!("made {}", making.name);
+        self.keep_container(&making.name, &making.project, &making.worktree);
         let environments = self.cloud.client(ENVIRONMENTS);
         prune::prune(&environments, &self.cloud.environments, SystemTime::now());
-        self.follows.changed(&making.project);
     }
 
     /// Takes `making`'s step.
     fn take(&self, making: &mut Making) -> Result<(), String> {
-        let checkout = format!("{}/{}", self.cloud.layout.work, making.name);
+        let checkout = self.checkout_of(&making.name);
         match making.stage {
             Stage::Environment => {
                 making.environment = Some(self.environment(making)?);
@@ -157,7 +164,7 @@ impl Service {
         let environment = (making.environment.as_deref())
             .ok_or_else(|| format!("{} has no environment to copy.", making.name))?;
         let config = Config::from([
-            ("boot.autostart".to_owned(), "true".to_owned()),
+            (AUTOSTART.to_owned(), "true".to_owned()),
             (PROJECT_KEY.to_owned(), key_value(&making.key)),
             (WORKTREE_ID.to_owned(), making.worktree.0.clone()),
         ]);
@@ -184,7 +191,7 @@ impl Service {
     }
 
     /// Starts the container `name`, unless it runs.
-    fn boot(&self, name: &str) -> Result<(), String> {
+    pub(super) fn boot(&self, name: &str) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
         if instance.status == "Running" {
@@ -195,8 +202,7 @@ impl Service {
 
     /// Writes Koyo's files in `container`, and has its repository commit as `making`'s identity.
     fn koyo_files(&self, making: &Making, container: &Container) -> Result<(), String> {
-        setup::terminal(container)?;
-        setup::profile(container, &self.host.data_dir)?;
+        self.home_files(container)?;
         match &making.identity {
             Some(identity) => {
                 setup::identity(container, &self.cloud.layout.repository(), identity)

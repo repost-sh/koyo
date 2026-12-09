@@ -52,6 +52,7 @@ use koyo_gateway_control::GatewayDir;
 
 use crate::config::{Config, USAGE};
 
+pub use crate::harnesses::copy;
 pub use crate::updating::{Report, Updater};
 
 /// How the daemon ended.

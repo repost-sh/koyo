@@ -1,5 +1,6 @@
 //! The service's life: it claims its folder, reads what it keeps and the host's facts, accepts
-//! connections, each on a thread of its own, and stops on a signal.
+//! connections, each on a thread of its own, and stops on a signal, its worktrees' containers'
+//! keepers standing aside first.
 
 use std::io::{self, Write as _};
 
@@ -52,6 +53,7 @@ pub fn run(config: Config) -> io::Result<()> {
     });
 
     log::info!("stopping on a signal");
+    service.stop();
     let _ = std::fs::remove_file(config.dir.socket());
     drop(claimed);
     log::info!("stopped");

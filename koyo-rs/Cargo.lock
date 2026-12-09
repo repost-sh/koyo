@@ -6126,6 +6126,7 @@ dependencies = [
  "koyo-agent-wire",
  "koyo-daemon",
  "koyo-frame",
+ "koyo-gateway",
  "koyo-gateway-control",
  "koyo-git",
  "koyo-incus",

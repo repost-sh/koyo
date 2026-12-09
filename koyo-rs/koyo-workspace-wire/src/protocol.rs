@@ -173,15 +173,17 @@ pub enum Request {
     OfferedFiles { project: PathBuf },
     /// Stops and starts the container of the worktree `worktree` of `project`, the project's
     /// environment made again from its checkout's `.koyo/` and `start` run (`docs/cloud.md`
-    /// 3.5). Refused with [`Code::Refused`] while a step of its making runs. Answers `{}`.
+    /// 3.5), its row saying it's starting until it runs or its start failed. Refused with
+    /// [`Code::Refused`] while its making or its start runs. Answers `{}`.
     #[serde(rename = "worktrees.restart")]
     RestartContainer {
         project: PathBuf,
         worktree: WorktreeId,
     },
     /// Takes the making of the container of the worktree `worktree` of `project` from the step
-    /// that failed (**Try Again**, `docs/cloud.md` 6.1). Refused with [`Code::Refused`] while a
-    /// step of it runs. Answers `{}`.
+    /// that failed, or runs the start of a made one whose start failed again (**Try Again**,
+    /// `docs/cloud.md` 6.1). Refused with [`Code::Refused`] while a step of its making runs.
+    /// Answers `{}`.
     #[serde(rename = "worktrees.tryAgain")]
     TryContainerAgain {
         project: PathBuf,

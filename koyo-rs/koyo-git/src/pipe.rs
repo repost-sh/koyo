@@ -13,6 +13,10 @@
 //! they're fetched with it into a repository of the worktree's making's own on the server, which
 //! reads the project's repository's objects as its own, so only what the server lacks comes over;
 //! the project's repository then takes the base alone from it.
+//!
+//! The server's repository keeps the branches of every container of the project (3.2): it
+//! fetches them from the container's own repository through `koyo container exec`, which serves
+//! the fetch from inside it, and prunes those the container no longer has.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
@@ -22,8 +26,9 @@ use std::path::{Path, PathBuf};
 use koyo_place::Place;
 
 use crate::carry::sent_ref;
-use crate::command::{GitError, Result, spelled};
+use crate::command::{Git, GitError, Result, spelled};
 use crate::hookless::Hookless;
+use crate::remove::{held_head, kept_branch};
 use crate::snapshot::move_refs;
 use crate::{Ref, Repo};
 
@@ -155,11 +160,50 @@ impl Repo {
         Ok(repo)
     }
 
+    /// Fetches what `refspecs` name from a repository that serves it at the other end of `pipe`,
+    /// run with `args`, all at once, and prunes the refs here they lead to that the other end no
+    /// longer has: a worktree's container's branches, into the server's repository of its
+    /// project, from its own (`docs/cloud.md` 3.2).
+    pub fn fetch_from(&self, (pipe, args): (&Path, &[&OsStr]), refspecs: &[String]) -> Result<()> {
+        let fetch = self.fetching()?.arg("--prune");
+        fetch.arg(ext_address(pipe, args)).args(refspecs).run()
+    }
+
+    /// Fetches the branches of the container of the worktree `id` into this repository, a
+    /// server's, from the container's own, which serves the fetch at the other end of `pipe`,
+    /// run with `args`: every one under the worktree's id, and `as_itself`, its
+    /// current one while no other worktree on the server has it checked out, as itself too; and,
+    /// when `holding`, the commit it has checked out, as its removal is counted.
+    /// Those it no longer has go from under its id.
+    pub fn fetch_kept(
+        &self,
+        pipe: (&Path, &[&OsStr]),
+        id: &str,
+        as_itself: Option<&str>,
+        holding: bool,
+    ) -> Result<()> {
+        let mut refspecs = vec![format!("+refs/heads/*:{}", kept_branch(id, "*"))];
+        if let Some(branch) = as_itself {
+            let full = Ref::Local(branch.to_owned()).full();
+            refspecs.push(format!("+{full}:{full}"));
+        }
+        if holding {
+            refspecs.push(format!("+HEAD:{}", held_head(id)));
+        }
+        self.fetch_from(pipe, &refspecs)
+    }
+
     /// Fetches what `refspecs` name from a repository that serves the fetch at the other end of
-    /// `pipe`, run with `args`, starting it with `GIT_PROTOCOL` set to what it is to hand the
-    /// other end: this machine's program, in this machine's repository.
+    /// `pipe`, run with `args`.
     fn fetch_through(&self, pipe: &Path, args: &[&OsStr], refspecs: &[String]) -> Result<()> {
-        Hookless::read(&Place::Here, &self.path)?
+        self.fetching()?.arg(ext_address(pipe, args)).args(refspecs).run()
+    }
+
+    /// A fetch, all at once, from a repository that serves it at the other end of a pipe, which
+    /// starts with `GIT_PROTOCOL` set to what it is to hand the other end: this machine's program,
+    /// in this machine's repository; the pipe's address and the refspecs to follow.
+    fn fetching(&self) -> Result<Git> {
+        Ok(Hookless::read(&Place::Here, &self.path)?
             .git(&self.path)
             .env("GIT_PROTOCOL", PROTOCOL)
             .args([
@@ -169,10 +213,7 @@ impl Repo {
                 "--quiet",
                 "--atomic",
             ])
-            .args(["--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
-            .arg(ext_address(pipe, args))
-            .args(refspecs)
-            .run()
+            .args(["--no-tags", "--no-write-fetch-head", "--no-auto-gc"]))
     }
 }
 

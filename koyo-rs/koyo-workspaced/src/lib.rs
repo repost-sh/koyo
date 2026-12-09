@@ -23,7 +23,9 @@
 //! folder defaults to the app's data folder (`KOYO_DATA_DIR`) plus
 //! `workspace`; `--foreground` logs to stderr, not the file. `koyo-workspaced pipe <socket>
 //! <fetch>` is the pipe a fetch of commits from another host goes through, which the service runs
-//! itself. Threads and blocking sockets throughout, as the other daemons.
+//! itself; `watch` the watcher of a worktree's git, and `splice` what splices a harness's synced
+//! key in, each of which it runs in a worktree's container on a server. Threads and blocking
+//! sockets throughout, as the other daemons.
 
 mod agents;
 mod cloud;
@@ -35,10 +37,12 @@ mod moves;
 mod record;
 mod run;
 mod service;
+mod splice;
 mod store;
 mod terminals;
 #[cfg(feature = "testing")]
 mod testing;
+mod watch;
 mod wire;
 
 use std::io::{self, Write as _};
@@ -52,7 +56,9 @@ pub use crate::testing::in_process;
 use crate::config::{Config, USAGE};
 
 /// Runs the service with `args` (what follows the program or subcommand name) until it stops,
-/// or, after `pipe`, the pipe a fetch of a move's commits goes through (`moves::pipe`).
+/// or, after `pipe`, the pipe a fetch of a move's commits goes through (`moves::pipe`); after
+/// `watch`, the watcher of a worktree's git (`watch`), and after `splice`, the splice of a
+/// harness's synced key (`splice`), in its container.
 /// `release` is the Koyo release it came with, which it says in every welcome; `own` the
 /// command that runs it. Call it before anything else in the process sets a logger or starts a
 /// thread.
@@ -64,6 +70,12 @@ pub fn main(release: &str, own: Own, args: impl IntoIterator<Item = String>) -> 
             Err(error) => fail(&error),
         };
     }
+    if args.next_if(|first| first == watch::WATCH).is_some() {
+        return ended(watch::main(args));
+    }
+    if args.next_if(|first| first == cloud::worktrees::SPLICE).is_some() {
+        return ended(splice::main(args));
+    }
     let config = match Config::from_args(release, own, args) {
         Ok(config) => config,
         Err(error) => return fail(&format!("{error}; {USAGE}")),
@@ -74,6 +86,14 @@ pub fn main(release: &str, own: Own, args: impl IntoIterator<Item = String>) -> 
             log::error!("{error}");
             fail(&error.to_string())
         }
+    }
+}
+
+/// How a command that isn't the service ended.
+fn ended(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => fail(&error),
     }
 }
 

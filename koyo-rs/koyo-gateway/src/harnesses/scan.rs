@@ -283,6 +283,32 @@ pub fn copy_hashing(mut from: impl Read, into: &mut impl Write) -> io::Result<(S
     }
 }
 
+/// What a watch of the list in `home` watches as it is now: each listed file, and each place a
+/// listed key's file may be, alone; each listed folder whole; and what the links `found` found
+/// lead to.
+pub fn watched(home: &Home, found: &Found) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
+    let mut paths = BTreeSet::new();
+    let mut whole = BTreeSet::new();
+    for entry in home.list.entries() {
+        match entry.is {
+            Is::File(file) => {
+                paths.insert(file);
+            }
+            Is::Key(file, _) => paths.extend(file.sought(&home.env)),
+            Is::Folder(dir, _) => {
+                whole.insert(dir);
+            }
+        }
+    }
+    for (target, led) in &found.led_to {
+        match led {
+            Led::File(_) => paths.insert(target.clone()),
+            Led::Folder(_) => whole.insert(target.clone()),
+        };
+    }
+    (paths, whole)
+}
+
 /// What `key` of `file` is in `home` now.
 fn keyed_seen(home: &Home, file: KeyedFile, key: &str) -> Seen {
     match keyed(home, file, key) {

@@ -21,7 +21,9 @@ use koyo_gateway_control::kinds::FILE;
 use koyo_gateway_control::{Key, Record, Value};
 
 use super::list::{Home, Is, Place};
-use super::scan::{Found, Holds, Led, Local, Scanner, Seen, copy_hashing, keyed, says};
+use super::scan::{
+    Found, Holds, Led, Local, Scanner, Seen, copy_hashing, keyed, says, watched,
+};
 use super::{Shared, named};
 use crate::gateway::{Over, Writing};
 use crate::watch::{Burst, reported_at};
@@ -164,28 +166,9 @@ impl Recording {
         self.arm(shared);
     }
 
-    /// Watches the list as it is now: each listed file, and each place a listed key's file may
-    /// be, alone; each listed folder whole; and what the links found lead to.
+    /// Watches the list as it is now ([`watched`]).
     fn arm(&self, shared: &mut Shared) {
-        let mut paths = BTreeSet::new();
-        let mut whole = BTreeSet::new();
-        for entry in self.home.list.entries() {
-            match entry.is {
-                Is::File(file) => {
-                    paths.insert(file);
-                }
-                Is::Key(file, _) => paths.extend(file.sought(&self.home.env)),
-                Is::Folder(dir, _) => {
-                    whole.insert(dir);
-                }
-            }
-        }
-        for (target, led) in &self.found.led_to {
-            match led {
-                Led::File(_) => paths.insert(target.clone()),
-                Led::Folder(_) => whole.insert(target.clone()),
-            };
-        }
+        let (paths, whole) = watched(&self.home, &self.found);
         shared.watch.arm(&paths, &whole);
     }
 

@@ -1,0 +1,160 @@
+//! A worktree's container kept running (`docs/cloud.md` 3.2, 3.5, 6.1, claim 12): started again,
+//! its start sequence with it, after a stop behind Koyo's back, after **Restart Container**, and
+//! after the server's boot, by the service that starts then, a parked one left stopped; a start
+//! that failed said, and **Try Again** after it; and the server copy's synced files written in
+//! as it starts and as they change, the key spliced in by Koyo's program there.
+
+use koyo_incus::StateChange;
+
+use super::*;
+
+/// The container of the worktree `fix-login`.
+const NAME: &str = "monorepo-fix-login";
+
+/// A server with the worktree `fix-login` made, its container running; its project, and the
+/// worktree as it's listed.
+fn made(test: &str) -> (Server, PathBuf, Worktree) {
+    let server = Server::new(test);
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    let listed = server.until(&project, &made, running);
+    (server, project, listed)
+}
+
+/// How many times `start` has run in the checkout.
+fn starts(server: &Server) -> usize {
+    let started = fs::read_to_string(server.checkout(NAME).join("started")).unwrap();
+    started.lines().count()
+}
+
+/// Whether the container's start sequence ran for the start Incus last gave it.
+fn ran_for_its_start(server: &Server) -> bool {
+    let container = &server.model.instances(WORKTREES)[NAME];
+    container.config.get("user.koyo.started") == container.last_used_at.as_ref()
+}
+
+#[test]
+fn a_container_stopped_behind_koyo_s_back_is_started_and_runs_its_start_sequence_again() {
+    let (server, project, made) = made("cloud-stopped");
+    let before = server.model.instances(WORKTREES)[NAME].last_used_at.clone();
+    server.gate(NAME, "start");
+
+    server.standin.client().change_state(NAME, StateChange::ForceStop).unwrap();
+    server.until(&project, &made, working(ContainerStep::Start));
+    server.pass(&format!("{NAME}-start"));
+    server.until(&project, &made, running);
+
+    let container = &server.model.instances(WORKTREES)[NAME];
+    assert_eq!(container.status, "Running");
+    assert_ne!(container.last_used_at, before);
+    assert!(ran_for_its_start(&server));
+    assert_eq!(starts(&server), 2);
+}
+
+#[test]
+fn restart_container_stops_and_starts_it_and_a_start_that_fails_is_tried_again() {
+    let (server, project, made) = made("cloud-restart");
+    server.gate(NAME, "start");
+
+    server.client.restart_container(&project, &made.id).unwrap();
+    server.until(&project, &made, working(ContainerStep::Start));
+    let again = server.client.restart_container(&project, &made.id).unwrap_err();
+    assert_eq!(again.to_string(), "Its container is starting.");
+    let fail = server.root.join(format!("fail-start-{NAME}"));
+    fs::write(&fail, "").unwrap();
+    server.pass(&format!("{NAME}-start"));
+    let failed = server.until(&project, &made, |worktree| {
+        matches!(worktree.container, Some(ContainerState::Failed { .. }))
+    });
+    let detail = "start exited with 1".to_owned();
+    let step = ContainerStep::Start;
+    assert_eq!(failed.container, Some(ContainerState::Failed { step, detail }));
+    let state = format!("/1.0/instances/{NAME}/state");
+    let changes: Vec<Value> = (server.standin.changes().into_iter())
+        .filter(|request| request.method == "PUT" && request.path() == state)
+        .map(|request| request.json())
+        .collect();
+    let restarted = &changes[changes.len() - 2..];
+    assert_eq!(restarted[0], json!({ "action": "stop", "timeout": 30, "force": false }));
+    assert_eq!(restarted[1], json!({ "action": "start" }));
+
+    fs::remove_file(&fail).unwrap();
+    server.client.try_container_again(&project, &made.id).unwrap();
+    server.until(&project, &made, working(ContainerStep::Start));
+    server.pass(&format!("{NAME}-start"));
+    server.until(&project, &made, running);
+    assert!(ran_for_its_start(&server));
+    assert_eq!(starts(&server), 2);
+}
+
+#[test]
+fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_one_stopped() {
+    let (mut server, project, made) = made("cloud-boot");
+    let parked = "monorepo-parked";
+    let config = Config::from([
+        ("boot.autostart".to_owned(), "false".to_owned()),
+        ("user.koyo.project".to_owned(), "remote:github.com/owner/monorepo".to_owned()),
+        ("user.koyo.worktree".to_owned(), "parked".to_owned()),
+        ("volatile.last_state.power".to_owned(), "RUNNING".to_owned()),
+    ]);
+    let parked_container = Container {
+        status: "Running".to_owned(),
+        config,
+        last_used_at: Some("2026-12-08T18:00:00Z".to_owned()),
+        ..stopped(Vec::new())
+    };
+    server.model.add_instance(WORKTREES, parked, parked_container);
+    server.gate(NAME, "start");
+
+    server.service.stop();
+    server.model.reboot();
+    let before = server.standin.execs().len();
+    server.start_again();
+    server.until(&project, &made, working(ContainerStep::Start));
+    server.pass(&format!("{NAME}-start"));
+    server.until(&project, &made, running);
+
+    assert!(ran_for_its_start(&server));
+    assert_eq!(starts(&server), 2);
+    assert_eq!(server.model.instances(WORKTREES)[parked].status, "Stopped");
+    let since = &server.standin.execs()[before..];
+    assert!(since.iter().all(|exec| exec.instance != parked), "{since:?}");
+    for (name, environment) in server.model.instances(ENVIRONMENTS) {
+        assert_eq!(environment.status, "Stopped", "{name}");
+    }
+}
+
+#[test]
+fn the_server_copy_s_synced_files_reach_the_container_as_it_starts_and_as_they_change() {
+    let server = Server::new("cloud-synced");
+    let copies = server.data.join("harnesses/.claude");
+    fs::create_dir_all(&copies).unwrap();
+    let token = "TOKEN=mcp-secret-5521";
+    let config = |name: &str| {
+        json!({ "mcpServers": { name: { "command": "x", "args": [token] } }, "userID": "never" })
+    };
+    fs::write(copies.join("CLAUDE.md"), "one\n").unwrap();
+    fs::write(copies.join(".claude.json"), config("a").to_string()).unwrap();
+    server.fifo("splice");
+
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    server.pass("splice");
+    server.until(&project, &made, running);
+    let home = Path::new(&server.layout.home);
+    assert_eq!(fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap(), "one\n");
+    let spliced = |server: &Server| fs::read_to_string(server.root.join("splices")).unwrap();
+    let said = |name: &str| format!("claude/mcpServers {}\n", config(name)["mcpServers"]);
+    assert_eq!(spliced(&server), said("a"));
+    let splice = (server.standin.execs().into_iter())
+        .find(|exec| exec.argv.get(1).map(String::as_str) == Some("splice"))
+        .unwrap();
+    assert_eq!(splice.argv[2..], ["claude/mcpServers"]);
+    let claude = format!("{}/.claude", server.layout.home);
+    assert_eq!(splice.environment.get("CLAUDE_CONFIG_DIR"), Some(&claude));
+
+    fs::write(copies.join("CLAUDE.md"), "two\n").unwrap();
+    fs::write(copies.join(".claude.json"), config("b").to_string()).unwrap();
+    server.pass("splice");
+    assert_eq!(fs::read_to_string(home.join(".claude/CLAUDE.md")).unwrap(), "two\n");
+    assert!(spliced(&server).ends_with(&said("b")), "{}", spliced(&server));
+    server.standin.assert_nothing_in_argv(&[token]);
+}

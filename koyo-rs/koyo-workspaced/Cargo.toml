@@ -26,6 +26,9 @@ koyo-daemon = { path = "../koyo-daemon" }
 # JSON lines, read and written as the app's control socket does, and which side is behind,
 # told a client of another protocol.
 koyo-frame = { path = "../koyo-frame" }
+# The harnesses' files Koyo's copies on a server have, which reach each worktree's container,
+# and the splice of a key of them under the harness's own lock, run inside it.
+koyo-gateway = { path = "../koyo-gateway" }
 # The host's gateway, through which a move reaches the host it goes to.
 koyo-gateway-control = { path = "../koyo-gateway-control" }
 koyo-git = { path = "../koyo-git" }

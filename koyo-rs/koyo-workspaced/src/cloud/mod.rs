@@ -8,7 +8,8 @@
 //!
 //! Once it's ready, each new worktree on the host is made in a container of its own
 //! (`worktrees`), copied from its project's environment (`environment`), which is pruned as
-//! Cloud turns ready and after each making.
+//! Cloud turns ready and after each making; and as it turns ready, each worktree's container the
+//! server's boot starts is kept running (`worktrees::keeper`), until the service stops.
 
 mod base;
 mod check;
@@ -34,6 +35,7 @@ use parking_lot::Mutex;
 use self::environment::Environments;
 use self::prepare::ENVIRONMENTS;
 use self::worktrees::Makings;
+use self::worktrees::keeper::Keepers;
 use crate::follow::Subscriber;
 use crate::service::Service;
 
@@ -48,6 +50,8 @@ pub struct Cloud {
     pub environments: Environments,
     /// The makings carried out now.
     pub makings: Makings,
+    /// The worktrees' containers kept running.
+    pub keepers: Keepers,
 }
 
 struct State {
@@ -81,6 +85,7 @@ impl Cloud {
             }),
             environments: Environments::default(),
             makings: Makings::default(),
+            keepers: Keepers::default(),
         }
     }
 
@@ -127,8 +132,13 @@ impl Service {
         self.follows.follow_cloud(&state.now, subscriber)
     }
 
+    /// Has every worktree's container kept running stand aside, as the service stops.
+    pub fn stop(&self) {
+        self.cloud.keepers.stop();
+    }
+
     /// Prepares the host, telling each step to Cloud's followers, then how it ended.
-    fn run_preparation(&self) {
+    fn run_preparation(self: &Arc<Self>) {
         let socket = &self.cloud.socket;
         let free_disk = || free_disk(socket);
         let incus = prepare::Incus {
@@ -146,12 +156,18 @@ impl Service {
     }
 
     /// Keeps `now` as Cloud on the host, a preparation under way while `preparing`, and sends
-    /// it to every connection that follows it.
-    fn say_cloud(&self, now: &koyo_workspace_control::Cloud, preparing: bool) {
+    /// it to every connection that follows it. Once it turns ready, the worktrees' containers
+    /// are kept running.
+    fn say_cloud(self: &Arc<Self>, now: &koyo_workspace_control::Cloud, preparing: bool) {
         let mut state = self.cloud.state.lock();
+        let ready = now.readiness == Readiness::Ready && state.now.readiness != Readiness::Ready;
         state.now = now.clone();
         state.preparing = preparing;
         self.follows.tell_cloud(&state.now);
+        drop(state);
+        if ready {
+            self.keep_containers();
+        }
     }
 }
 

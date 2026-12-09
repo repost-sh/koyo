@@ -7,14 +7,18 @@
 //! 3. the checkout's `start` run in a login shell ([`run`]), then noted on the container as run
 //!    for the start it last had ([`started`]).
 //!
-//! `install` runs the same way, once, as the container is made.
+//! `install` runs the same way, once, as the container is made. Each later start runs them all
+//! again ([`Service::start_sequence`]), with the server copy's synced files among Koyo's
+//! (`synced`).
 
 use koyo_incus::Client;
 use koyo_place::Container;
 
-use super::setup::environment_file;
+use super::setup::{self, environment_file};
 use crate::cloud::environment::yml::{self, KoyoYml};
-use crate::cloud::exec::{login, plain};
+use crate::cloud::exec::{container, login, plain};
+use crate::cloud::prepare::WORKTREES;
+use crate::service::Service;
 
 /// The key a container keeps, in its configuration, when it last started as Incus says it
 /// (`last_used_at`) once `start` has run for that start.
@@ -86,4 +90,32 @@ pub fn started(client: &Client, name: &str) -> Result<(), String> {
     let (instance, etag) = client.instance(name).map_err(|error| error.to_string())?;
     let config = koyo_incus::Config::from([(STARTED.to_owned(), instance.last_used_at)]);
     (client.update_instance_config(name, &etag, &config)).map_err(|error| error.to_string())
+}
+
+impl Service {
+    /// Runs what runs each time the container `name` starts, in it: Koyo's files in its home,
+    /// the project's environment from its checkout's `.koyo/`, its `start`, noted as run for this
+    /// start.
+    pub(crate) fn start_sequence(&self, name: &str) -> Result<(), String> {
+        let client = self.cloud.client(WORKTREES);
+        let container = container(&client, &self.cloud.layout, name)?;
+        let checkout = self.checkout_of(name);
+        self.home_files(&container)?;
+        develop(&container, &checkout)?;
+        run(&container, &checkout, Script::Start)?;
+        started(&client, name)
+    }
+
+    /// Writes Koyo's files in `container`'s home, as each start of it does: the terminal's
+    /// resources, the profile, and the server copy's synced files.
+    pub(crate) fn home_files(&self, container: &Container) -> Result<(), String> {
+        setup::terminal(container)?;
+        setup::profile(container, &self.host.data_dir)?;
+        self.sync(container)
+    }
+
+    /// The checkout of the worktree whose container is `name`, in it.
+    pub(crate) fn checkout_of(&self, name: &str) -> String {
+        format!("{}/{name}", self.cloud.layout.work)
+    }
 }

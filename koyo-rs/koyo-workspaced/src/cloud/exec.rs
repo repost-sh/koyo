@@ -3,7 +3,7 @@
 //! a login shell, which loads the project's environment ([`login`]); and a container of either of
 //! Koyo's projects reached by its name.
 
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::path::Path;
 
 use koyo_incus::Client;
@@ -30,20 +30,36 @@ pub fn container(client: &Client, layout: &Layout, name: &str) -> Result<Contain
 /// Runs `argv` plain in `container`, in the folder `cwd`, its input empty, to its end: what it
 /// printed, or, when it failed, what it said.
 pub fn plain(container: &Container, argv: &[&str], cwd: &str) -> Result<Vec<u8>, String> {
+    plain_given(container, argv, cwd, (&Config::new(), &[]))
+}
+
+/// Runs `argv` plain in `container`, in the folder `cwd`, given `environment` and `input`, its
+/// whole input, to its end: what it printed, or, when it failed, what it said. Neither goes on
+/// its command line.
+pub fn plain_given(
+    container: &Container,
+    argv: &[&str],
+    cwd: &str,
+    (environment, input): (&Config, &[u8]),
+) -> Result<Vec<u8>, String> {
     let argv: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
     let exec = Exec {
         argv: &argv,
         cwd,
-        environment: &Config::new(),
+        environment,
     };
     let Run {
-        stdin,
+        mut stdin,
         stdout,
         stderr,
         process,
     } = container.run(&exec).map_err(|error| error.to_string())?;
-    drop(stdin);
-    let (printed, said) = both(stdout, stderr);
+    let (printed, said) = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _ = stdin.write_all(input);
+        });
+        both(stdout, stderr)
+    });
     let status = process.wait().map_err(|error| error.to_string())?;
     if status == 0 {
         return Ok(printed);

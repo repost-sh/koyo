@@ -14,7 +14,11 @@
 //!
 //! It runs in the login environment of its user's shell, read once (`koyo_daemon::login`): the
 //! home it names, and the `PATH` the harnesses and their installers are found on.
+//!
+//! On a server, the workspace service takes what it wrote into Koyo's copies into each worktree's
+//! container, and has the listed keys spliced in there (`copy`).
 
+pub mod copy;
 mod install;
 mod list;
 mod recording;

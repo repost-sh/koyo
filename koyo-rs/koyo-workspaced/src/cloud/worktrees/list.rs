@@ -1,13 +1,15 @@
 //! A project's worktrees in containers, as `worktrees.list` says them (`docs/cloud.md` 3.2): those
 //! being made, as their making stands, with the branch each is to check out; then each container
 //! in Incus's project `koyo` its project's key names, made, with its record's id and moves, and its
-//! head, both read in the container through Incus, its path its checkout's in the work folder.
+//! head, both read in the container through Incus, its path its checkout's in the work folder,
+//! and how its keeper finds it (`keeper`): running, starting, or failed to start.
 
 use std::io;
 use std::path::Path;
 
 use koyo_incus::{Cause, IncusError, Instance};
-use koyo_workspace_control::{ContainerState, Head, Key, Worktree};
+use koyo_place::{Container, Layout};
+use koyo_workspace_control::{Head, Key, Worktree};
 
 use super::{PROJECT_KEY, key_value};
 use crate::cloud::exec::container;
@@ -56,29 +58,35 @@ impl Service {
         let Some(record) = self.records.existing(&place, Path::new(&git_dir))? else {
             return Ok(None);
         };
-        let head = (container.read(&format!("{git_dir}/HEAD")))
-            .map_err(io::Error::other)?
-            .ok_or_else(|| io::Error::other(format!("{git_dir} has no HEAD")))?;
-        let head = String::from_utf8_lossy(&head);
-        let head = match head.trim().strip_prefix("ref: refs/heads/") {
-            Some(branch) => Head::Branch(branch.to_owned()),
-            None => Head::Detached(head.trim().to_owned()),
-        };
         Ok(Some(Worktree {
             moving: self.moves.moving(&record.id),
             id: record.id,
             path: Path::new(&layout.work).join(&instance.name),
-            head,
+            head: head_in(&container, layout)?,
             main: false,
             moves: record.moves,
-            container: Some(ContainerState::Running),
+            container: Some(self.cloud.keepers.said(&instance.name)),
         }))
     }
 }
 
+/// What the checkout in `container`, laid out as `layout` says, has checked out now, as its
+/// `HEAD` in the container's repository says.
+pub fn head_in(container: &Container, layout: &Layout) -> io::Result<Head> {
+    let git_dir = format!("{}/worktrees/{}", layout.repository(), container.name());
+    let head = (container.read(&format!("{git_dir}/HEAD")))
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::other(format!("{git_dir} has no HEAD")))?;
+    let head = String::from_utf8_lossy(&head);
+    Ok(match head.trim().strip_prefix("ref: refs/heads/") {
+        Some(branch) => Head::Branch(branch.to_owned()),
+        None => Head::Detached(head.trim().to_owned()),
+    })
+}
+
 /// Whether `error` says Incus isn't on the host at all: nothing at its socket, or nothing
 /// listening there.
-fn no_incus(error: &IncusError) -> bool {
+pub(super) fn no_incus(error: &IncusError) -> bool {
     matches!(
         &error.cause,
         Cause::Connection {

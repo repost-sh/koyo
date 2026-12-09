@@ -21,7 +21,7 @@ impl Client {
     }
 
     /// Takes the making of the container of the worktree `worktree` of `project` from the step
-    /// that failed.
+    /// that failed, or runs its start again after one that failed.
     pub fn try_container_again(
         &self,
         project: &Path,

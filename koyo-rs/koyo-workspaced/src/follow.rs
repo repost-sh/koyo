@@ -28,9 +28,9 @@ use crate::wire;
 
 /// How long a project's git folders must be quiet before its worktrees are listed again, so a
 /// git command's many writes list them once.
-const SETTLE: Duration = Duration::from_millis(50);
+pub(crate) const SETTLE: Duration = Duration::from_millis(50);
 /// The longest a burst is let settle before they're listed anyway.
-const MOST_SETTLE: Duration = Duration::from_millis(500);
+pub(crate) const MOST_SETTLE: Duration = Duration::from_millis(500);
 
 /// A connection that follows, and where its events go.
 #[derive(Clone, Debug)]

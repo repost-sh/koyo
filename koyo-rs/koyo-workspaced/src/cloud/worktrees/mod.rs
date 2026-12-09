@@ -9,16 +9,27 @@
 //! out step by step (`make`), each step said on the worktree's listing (`list`). A step that
 //! fails says why, and **Try Again** takes it from there; a making the service's restart cut
 //! short is said to have failed so. Each step's work is its own module's: the container's
-//! devices (`devices`), its checkout (`checkout`), Koyo's files in it (`setup`), and what runs
-//! each time it starts (`start`).
+//! devices (`devices`), its checkout (`checkout`), Koyo's files in it (`setup`), the server
+//! copy's synced harness files (`synced`), and what runs each time it starts (`start`).
+//!
+//! Once made, a keeper keeps it running (`keeper`), runs its start sequence again after each
+//! start Koyo didn't make, as the server's boot, and follows its git, fetching its branches into
+//! the server's repository (`branches`). **Restart Container** stops and starts it (`restart`),
+//! and removing the worktree removes it with its container, what a making that failed left too
+//! (`removal`).
 
+mod branches;
 mod checkout;
 pub mod devices;
+pub mod keeper;
 mod list;
 mod make;
 pub mod name;
+mod removal;
+mod restart;
 pub mod setup;
 pub mod start;
+mod synced;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
 
@@ -34,6 +45,7 @@ use koyo_workspace_control::{
 use parking_lot::Mutex;
 
 pub use self::checkout::{own_repository, remove_own};
+pub use self::synced::SPLICE;
 use super::prepare::WORKTREES;
 use crate::service::{Service, no_git, stored};
 use crate::store::{Making, Stage, minted};
@@ -43,6 +55,9 @@ use crate::wire;
 pub const PROJECT_KEY: &str = "user.koyo.project";
 /// The key a worktree's container keeps its worktree's id under.
 pub const WORKTREE_ID: &str = "user.koyo.worktree";
+/// The key that says whether the server's boot starts a container: a current worktree's does, a
+/// parked one's doesn't.
+pub const AUTOSTART: &str = "boot.autostart";
 
 /// The makings whose thread runs now, and the lock new ones are named and kept under, so two
 /// asked for at once never take one name or one branch.
@@ -244,7 +259,8 @@ impl Service {
         })
     }
 
-    /// Takes the making of the worktree `worktree` of `project` from the step that failed.
+    /// Takes the making of the worktree `worktree` of `project` from the step that failed; or,
+    /// for one made whose start failed, runs its start sequence again.
     pub(crate) fn try_container_again(
         self: &Arc<Self>,
         project: &Path,
@@ -254,10 +270,19 @@ impl Service {
         let mut store = self.store.lock();
         let making = (store.makings().iter())
             .find(|making| making.worktree == *worktree && making.project == project)
-            .cloned()
-            .ok_or_else(|| {
-                Failure::new(Code::NotFound, format!("No container of {worktree} is being made."))
-            })?;
+            .cloned();
+        let Some(making) = making else {
+            drop(store);
+            let kept = self.cloud.keepers.of(project, worktree);
+            if kept.is_some_and(|kept| kept.start_again()) {
+                self.follows.changed(project);
+                return Ok(());
+            }
+            return Err(Failure::new(
+                Code::NotFound,
+                format!("No container of {worktree} is being made."),
+            ));
+        };
         if making.failed.is_none() || self.cloud.makings.running.lock().contains(worktree) {
             return Err(Failure::new(Code::Refused, "Its container is being made."));
         }
@@ -271,16 +296,6 @@ impl Service {
         self.carry_out(worktree)?;
         self.follows.changed(project);
         Ok(())
-    }
-
-    /// **Restart Container** of a worktree of `project`: refused, as this server's Koyo doesn't
-    /// restart a container yet.
-    pub(crate) fn restart_container(&self, project: &Path) -> Result<(), Failure> {
-        self.listed(project)?;
-        Err(Failure::new(
-            Code::Refused,
-            format!("Koyo on {} can't restart containers yet.", self.host.name),
-        ))
     }
 
     /// Says each making the store kept from before the service started, which nothing carries

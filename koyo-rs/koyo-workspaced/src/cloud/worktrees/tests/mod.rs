@@ -1,4 +1,6 @@
-//! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), against a
+//! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7: `making`),
+//! kept running (claim 12: `keeping`), its branches kept and its worktree removed (claim 8:
+//! `removal`), against a
 //! stand-in Incus that keeps what it's asked to make and runs every exec for real here, as the
 //! test's user, its files this machine's (`koyo_incus::testing::Model::here`), so every container
 //! shares the test's one folder: one repository, one home (design 7). A login shell starts
@@ -11,9 +13,20 @@
 //! home's `.profile`, which loads Koyo's profile as the base's `/etc/profile.d` hook does. Each
 //! step the test watches waits at a gate of its own, a FIFO a stub reads a line from, so the
 //! listing is read while that step is under way.
+//!
+//! Koyo's own program in a container is a stub too: `container exec` runs the program in the
+//! folder it names, `watch` prints the folder it runs in, then each line written into its
+//! container's watch gate, as Koyo's watcher would print a change, until the test's process
+//! ends, and `splice` keeps what it's asked, then waits at the splice gate. A stand-in agent host
+//! keeps the folders whose chats it's asked to forget.
+
+mod keeping;
+mod making;
+mod removal;
 
 use std::fs;
-use std::os::unix::net::UnixStream;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -29,7 +42,8 @@ use koyo_workspace_control::{
     Client as Workspace, Cloud, Code, ContainerState, ContainerStep, Failure, FetchId, Head,
     Identity, Key, Notice, Readiness, Ref, Sending, Start, WorkspaceDir, Worktree,
 };
-use serde_json::json;
+use parking_lot::Mutex;
+use serde_json::{Value, json};
 
 use crate::agents::Agents;
 use crate::cloud::base;
@@ -65,6 +79,9 @@ struct Server {
     client: Workspace,
     notices: Receiver<Notice>,
     mac: PathBuf,
+    dir: WorkspaceDir,
+    /// The folders whose chats the agent host was asked to forget.
+    forgotten: Arc<Mutex<Vec<String>>>,
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -124,9 +141,13 @@ impl Server {
         let gates = folder(&root, "gates");
         let nix = Path::new(&layout.home).join(".nix-profile/bin/nix");
         let gate = format!("{gates}/\"$(basename \"$PWD\")\"-develop");
+        let fail = root.join("fail-develop");
         script(&nix, &format!(
-            "#!/bin/sh\nif [ -p {gate} ]; then read _ < {gate}; fi\necho 'export FROM_FLAKE=1'\n"
+            "#!/bin/sh\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then exit 1; fi\necho 'export FROM_FLAKE=1'\n",
+            fail = fail.display(),
         ));
+        own_program(&root);
+        let forgotten = agent_host(&root.join("a.sock"));
         fs::write(Path::new(&layout.home).join(".profile"), ". \"$HOME/.koyo/profile\"\n").unwrap();
         let client = |project: &str| Client::new(&standin.socket, project);
         let profile = Profile { config: Config::new(), devices: Devices::new() };
@@ -145,7 +166,22 @@ impl Server {
         let service = start_service(&root, &dir, &standin, &layout);
         let (client, notices) = connect(&service);
         let mac = mac(&root, &gates);
-        Server { model, standin, root, layout, data, service, client, notices, mac }
+        Server { model, standin, root, layout, data, service, client, notices, mac, dir, forgotten }
+    }
+
+    /// A new service on the same folder, as the server starts again, Cloud said ready once it
+    /// has prepared, and a client of it.
+    fn start_again(&mut self) {
+        self.service = start_service(&self.root, &self.dir, &self.standin, &self.layout);
+        (self.client, self.notices) = connect(&self.service);
+    }
+
+    /// Lets what waits at the gate `gate` go on, and waits for it to come to the gate first.
+    fn pass(&self, gate: &str) {
+        let gate = self.root.join("gates").join(gate);
+        let (opened, open) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || opened.send(fs::write(gate, "go\n")));
+        open.recv_timeout(WAIT).expect("nothing came to the gate").unwrap();
     }
 
     /// The checkout of the worktree whose container is `name`.
@@ -162,7 +198,12 @@ impl Server {
 
     /// Has `name`'s `step` wait at a gate of its own.
     fn gate(&self, name: &str, step: &str) {
-        let gate = self.root.join("gates").join(format!("{name}-{step}"));
+        self.fifo(&format!("{name}-{step}"));
+    }
+
+    /// Makes the gate `gate`, which what comes to it waits at.
+    fn fifo(&self, gate: &str) {
+        let gate = self.root.join("gates").join(gate);
         assert!(Command::new("mkfifo").arg(&gate).status().unwrap().success());
     }
 
@@ -250,9 +291,8 @@ fn start_service(root: &Path, dir: &WorkspaceDir, standin: &Standin, layout: &La
     let mut cloud = client.follow_cloud().unwrap();
     let deadline = Instant::now() + WAIT;
     while matches!(cloud.readiness, Readiness::Preparing { .. }) {
-        match notices.recv_deadline(deadline).unwrap() {
-            Notice::Cloud(now) => cloud = now,
-            _ => {}
+        if let Notice::Cloud(now) = notices.recv_deadline(deadline).unwrap() {
+            cloud = now;
         }
     }
     let ready = Cloud {
@@ -286,10 +326,11 @@ fn mac(root: &Path, gates: &str) -> PathBuf {
     git(&mac, &["init", "--quiet", "-b", "main"]);
     let gate = |step: &str| format!("{gates}/\"$(basename \"$PWD\")\"-{step}");
     let yml = format!(
-        "install: |\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  echo started > started\n",
+        "install: |\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  if [ -e {failed}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\n  echo started >> started\n",
         install = gate("install"),
         start = gate("start"),
         fail = root.join("fail-install").display(),
+        failed = root.join("fail-start").display(),
     );
     fs::create_dir(mac.join(".koyo")).unwrap();
     fs::write(mac.join(".koyo/koyo.yml"), yml).unwrap();
@@ -320,176 +361,68 @@ fn running(worktree: &Worktree) -> bool {
     worktree.container == Some(ContainerState::Running)
 }
 
-#[test]
-fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
-    let server = Server::new("cloud-making");
-    let name = "monorepo-fix-login";
-    let tree = git(&server.mac, &["rev-parse", "HEAD:.koyo"]);
-    let environment = snapshot::name("monorepo", tree.trim());
-    server.gate(&environment, "install");
-    for step in ["develop", "install", "start"] {
-        server.gate(name, step);
-    }
-
-    let (project, made) = server.create_from_mac("Fix Login", from_main(), &[".env"]).unwrap();
-    assert_eq!(made.path, server.checkout(name));
-    assert_eq!(made.head, Head::Branch("fix-login".into()));
-    assert!(working(ContainerStep::Environment)(&made), "{made:?}");
-    server.until(&project, &made, working(ContainerStep::Environment));
-    server.release(&environment, "install");
-    server.until(&project, &made, working(ContainerStep::Container));
-    server.release(name, "develop");
-    server.until(&project, &made, working(ContainerStep::Install));
-    server.release(name, "install");
-    server.until(&project, &made, working(ContainerStep::Start));
-    server.release(name, "start");
-    let listed = server.until(&project, &made, running);
-    assert_eq!(listed.head, Head::Branch("fix-login".into()));
-
-    let checkout = server.checkout(name);
-    assert_eq!(git(&checkout, &["branch", "--show-current"]).trim(), "fix-login");
-    assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
-    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "started\n");
-    assert_eq!(fs::read_to_string(checkout.join(".env")).unwrap(), format!("{SECRET}\n"));
-    assert!(!checkout.join(".env.production").exists());
-    let shared = git(&project, &["cat-file", "--batch-all-objects", "--batch"]);
-    assert!(!shared.contains(SECRET) && !shared.contains(PRODUCTION));
-    let own = server.root.join("workspace/makings");
-    assert_eq!(fs::read_dir(own).map(Iterator::count).unwrap_or(0), 0);
-    let repository = server.layout.repository();
-    let config = format!("{repository}/config");
-    assert_eq!(git(&server.root, &["config", "--file", &config, "user.email"]).trim(), "ada@example.com");
-    assert!(git(Path::new(&repository), &["for-each-ref", "refs/koyo/bases"]).is_empty());
-    assert!(git(&project, &["for-each-ref", "refs/koyo"]).is_empty());
-
-    let instances = server.model.instances(WORKTREES);
-    let container = &instances[name];
-    assert_eq!(
-        container.source,
-        json!({"type": "copy", "source": format!("{environment}/ready"),
-            "project": ENVIRONMENTS})
-    );
-    assert_eq!(container.config["boot.autostart"], "true");
-    assert_eq!(container.config["user.koyo.project"], "remote:github.com/owner/monorepo");
-    assert_eq!(container.config["user.koyo.worktree"], made.id.0);
-    assert!(!container.config.contains_key("user.koyo.used"), "{:?}", container.config);
-    assert_eq!(
-        container.config.get("user.koyo.started"),
-        container.last_used_at.as_ref()
-    );
-    let devices: Vec<&str> = container.devices.keys().map(String::as_str).collect();
-    assert_eq!(devices, [
-        "koyo-harness-local-bin",
-        "koyo-harness-local-share-claude",
-        "koyo-harness-opencode-bin",
-        "koyo-install",
-        "koyo-reports",
-        "koyo-repository",
-    ]);
-    let repository_share = &container.devices["koyo-repository"];
-    assert_eq!(repository_share["source"], project.to_str().unwrap());
-    assert_eq!(repository_share["readonly"], "true");
-    let reports = &container.devices["koyo-reports"];
-    let agents = server.data.join("agents");
-    assert_eq!(reports["listen"], format!("unix:{}", agents.join("host.sock").display()));
-    let socket = agents.join("containers").join(format!("{name}.sock"));
-    assert_eq!(reports["connect"], format!("unix:{}", socket.display()));
-    assert_eq!(server.root.join("install").display().to_string(), container.devices["koyo-install"]["source"]);
-    let environments = server.model.instances(ENVIRONMENTS);
-    let made_from = &environments[&environment];
-    assert_eq!(made_from.status, "Stopped");
-    assert_eq!(made_from.config["boot.autostart"], "false");
-    assert!(made_from.config.contains_key("user.koyo.used"));
-    assert_eq!(made_from.snapshots.len(), 1);
-
-    let home = Path::new(&server.layout.home);
-    let profile = fs::read_to_string(home.join(".koyo/profile")).unwrap();
-    let config = format!("export CLAUDE_CONFIG_DIR='{}/.claude'", server.layout.home);
-    assert!(profile.contains(&config), "{profile}");
-    let programs = server.data.join("harnesses/.local/bin");
-    assert!(profile.contains(&format!("export PATH='{}", programs.display())), "{profile}");
-    let environment_sh = fs::read_to_string(home.join(".koyo/environment.sh")).unwrap();
-    assert_eq!(environment_sh, "export FROM_FLAKE=1\n");
-    assert!(home.join(".koyo/terminal/resources/shell-integration").is_dir());
-    assert!(fs::read_dir(home.join(".koyo/terminal/terminfo")).unwrap().count() > 0);
-
-    let execs = server.standin.execs();
-    let (as_root, as_koyo): (Vec<_>, Vec<_>) = execs.iter().partition(|exec| exec.user == 0);
-    let mkdir = ["mkdir", "-p", "--", agents.to_str().unwrap()];
-    assert_eq!(as_root.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mkdir]);
-    assert_eq!(as_root[0].instance, environment);
-    for exec in as_koyo {
-        assert_eq!((exec.user, exec.group), (1000, 1000), "{exec:?}");
-        assert!([name, environment.as_str()].contains(&exec.instance.as_str()), "{exec:?}");
-    }
-    server.standin.assert_nothing_in_argv(&[SECRET, PRODUCTION]);
+/// Koyo's own program, as a container runs it, in the install folder `root` shares: `container
+/// exec`, `watch` and `splice`, as the module's documentation says.
+fn own_program(root: &Path) {
+    let root = root.display();
+    script(Path::new(&format!("{root}/install/current/koyo")), &format!(r#"#!/bin/bash
+case "$1" in
+container)
+  shift 2
+  [ "$1" = --plain ] && shift
+  [ "$1" = --cwd ] && {{ cd "$2" || exit 1; shift 2; }}
+  [ "$1" = -- ] && shift
+  exec "$@";;
+watch)
+  echo "$PWD"
+  gate="{root}/gates/$(basename "$PWD")-watch"
+  [ -p "$gate" ] || mkfifo "$gate" 2>/dev/null
+  exec 3<>"$gate"
+  while kill -0 "$PPID" 2>/dev/null; do
+    if read -t 1 -r line <&3; then echo "$line"; fi
+  done;;
+splice)
+  value=$(cat)
+  printf '%s %s\n' "$2" "$value" >> "{root}/splices"
+  if [ -p "{root}/gates/splice" ]; then read _ < "{root}/gates/splice"; fi;;
+esac
+"#));
 }
 
-#[test]
-fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch() {
-    let server = Server::new("cloud-again");
-    git(&server.mac, &["branch", "fix-login"]);
-    let (project, first) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
-    server.until(&project, &first, running);
-    let copies = |server: &Server| {
-        let changes = server.standin.changes().into_iter();
-        changes
-            .filter(|request| request.method == "POST")
-            .filter(|request| request.target == format!("/1.0/instances?project={ENVIRONMENTS}"))
-            .count()
-    };
-    assert_eq!(copies(&server), 1);
-
-    let taken = format!("{SERVER} has fix-login in another worktree.");
-    let existing = Start::Existing {
-        branch: Ref::Local {
-            branch: "fix-login".into(),
-        },
-    };
-    let refused = server.create_from_mac("", existing, &[]).unwrap_err();
-    assert_eq!((refused.code, refused.message), (Code::Refused, taken.clone()));
-    let refused = server.create_from_mac("fix-login", from_main(), &[]).unwrap_err();
-    assert_eq!(refused.message, taken);
-    let tip = git(&server.mac, &["rev-parse", "main"]);
-    git(&project, &["update-ref", "refs/heads/main", tip.trim()]);
-    git(&project, &["update-ref", "refs/heads/taken", tip.trim()]);
-    let refused = server.client.create_worktree(&project, "taken", from_main()).unwrap_err();
-    assert_eq!(refused.to_string(), "A branch named “taken” already exists.");
-
-    let second = server.client.create_worktree(&project, "docs", from_main()).unwrap();
-    assert_eq!(second.path, server.checkout("monorepo-docs"));
-    server.until(&project, &second, running);
-    assert_eq!(copies(&server), 1);
-    let listed = server.client.worktrees(&project).unwrap().worktrees;
-    let mut heads: Vec<&Head> = listed.iter().map(|worktree| &worktree.head).collect();
-    heads.sort_by_key(|head| format!("{head:?}"));
-    assert_eq!(heads, [&Head::Branch("docs".into()), &Head::Branch("fix-login".into())]);
-}
-
-#[test]
-fn try_again_after_install_failed_takes_the_making_from_install_without_a_second_copy() {
-    let server = Server::new("cloud-try-again");
-    let name = "monorepo-fix-login";
-    let fail = server.root.join(format!("fail-install-{name}"));
-    fs::write(&fail, "").unwrap();
-    let (project, made) = server.create_from_mac("fix-login", from_main(), &[".env"]).unwrap();
-    let failed = server.until(&project, &made, |worktree| {
-        matches!(worktree.container, Some(ContainerState::Failed { .. }))
+/// A stand-in agent host on `socket`: it answers a hello, and each folder whose chats it's asked
+/// to forget, which it keeps.
+fn agent_host(socket: &Path) -> Arc<Mutex<Vec<String>>> {
+    let listener = UnixListener::bind(socket).unwrap();
+    let forgotten = Arc::new(Mutex::new(Vec::new()));
+    let keeping = Arc::clone(&forgotten);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let keeping = Arc::clone(&keeping);
+            std::thread::spawn(move || answer_agents(&stream, &keeping));
+        }
     });
-    let detail = "install exited with 1".to_owned();
-    let step = ContainerStep::Install;
-    assert_eq!(failed.container, Some(ContainerState::Failed { step, detail }));
-    fs::remove_file(&fail).unwrap();
-    server.client.try_container_again(&project, &made.id).unwrap();
-    server.until(&project, &made, running);
-    let copies = (server.standin.changes().into_iter())
-        .filter(|request| request.method == "POST")
-        .filter(|request| request.target == format!("/1.0/instances?project={WORKTREES}"))
-        .count();
-    assert_eq!(copies, 1);
-    let checkout = server.checkout(name);
-    assert_eq!(fs::read_to_string(checkout.join(".env")).unwrap(), format!("{SECRET}\n"));
-    assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
-    let again = server.client.try_container_again(&project, &made.id).unwrap_err();
-    assert_eq!(again.to_string(), format!("No container of {} is being made.", made.id));
+    forgotten
+}
+
+fn answer_agents(stream: &UnixStream, forgotten: &Mutex<Vec<String>>) {
+    use koyo_agent_wire::protocol::wire::{HOST_VERSION, PROTOCOL};
+    let mut answers = stream.try_clone().unwrap();
+    for line in BufReader::new(stream).lines() {
+        let Ok(line) = line else {
+            return;
+        };
+        let asked: Value = serde_json::from_str(&line).unwrap();
+        let result = match asked["method"].as_str() {
+            Some("hello") => json!({
+                "protocol": PROTOCOL, "release": "1.0.0", "version": HOST_VERSION, "pid": 1,
+                "busy": false,
+            }),
+            Some("move.forget") => {
+                forgotten.lock().push(asked["params"]["cwd"].as_str().unwrap().to_owned());
+                json!({})
+            }
+            method => panic!("the agent host wasn't to be asked {method:?}"),
+        };
+        writeln!(answers, "{}", json!({ "id": asked["id"], "result": result })).unwrap();
+    }
 }

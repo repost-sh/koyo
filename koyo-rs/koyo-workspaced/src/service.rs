@@ -191,7 +191,9 @@ impl Service {
                 files,
             } => output(&self.send_project(&key, to, &fetch, &files)?),
             Request::OfferedFiles { project } => output(&self.offered_files(&project)?),
-            Request::RestartContainer { project, .. } => done(self.restart_container(&project)),
+            Request::RestartContainer { project, worktree } => {
+                done(self.restart_container(&project, &worktree))
+            }
             Request::TryContainerAgain { project, worktree } => {
                 done(self.try_container_again(&project, &worktree))
             }
