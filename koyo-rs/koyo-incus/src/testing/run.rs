@@ -13,7 +13,8 @@
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -26,6 +27,9 @@ use super::exec::{Conn, Session, finish, input, take_control};
 use crate::Config;
 
 type Input = Box<dyn Write + Send>;
+
+/// The `PATH` Incus gives an exec whose request sets none.
+const INCUS_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// A process the stand-in started.
 pub(super) struct Real {
@@ -130,10 +134,12 @@ fn piped(
     environment: &Config,
     cwd: &Path,
 ) -> Result<(), i32> {
-    let Some((program, arguments)) = argv.split_first() else {
+    let Some((name, arguments)) = argv.split_first() else {
         return Err(127);
     };
+    let program = found(name, environment, cwd).ok_or(127)?;
     let mut child = Command::new(program)
+        .arg0(name)
         .args(arguments)
         .env_clear()
         .envs(environment)
@@ -155,6 +161,21 @@ fn piped(
     feed(shared, session, &real);
     watch(shared, session, real, outputs);
     Ok(())
+}
+
+/// The program `name` names, as Incus finds it: `name` itself when it has a `/`, else the first
+/// file of that name in the folders of the exec's `PATH`, or of Incus's own when it sets none.
+/// It's started by its path, which the standard library spawns as it is: by its name alone, with
+/// an environment of its own, it forks the test's process to start it, and the child of a fork
+/// taken while another thread held a lock of the system's own never becomes the program.
+fn found(name: &str, environment: &Config, cwd: &Path) -> Option<PathBuf> {
+    if name.contains('/') {
+        return Some(PathBuf::from(name));
+    }
+    let path = environment.get("PATH").map_or(INCUS_PATH, String::as_str);
+    std::env::split_paths(path)
+        .map(|folder| folder.join(name))
+        .find(|program| cwd.join(program).is_file())
 }
 
 fn terminal(
@@ -277,4 +298,37 @@ fn watch(
             }
             finish(&shared, &session, status);
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::Standin;
+    use crate::{Command, Config, Piped};
+
+    /// Ends the child of a fork of this process before it becomes the program, as libnotify's
+    /// handler did when the fork caught another thread in its one-time setup: a forked child
+    /// that never becomes its program ends killed (137). No other test here starts a program.
+    extern "C" fn killed() {
+        // SAFETY: `raise` is async-signal-safe and touches no memory.
+        unsafe { libc::raise(libc::SIGKILL) };
+    }
+
+    #[test]
+    fn a_program_named_by_its_name_alone_is_spawned_never_forked_from_the_tests_process() {
+        // SAFETY: the handler runs in a forked child only, and only raises a signal there.
+        unsafe { libc::pthread_atfork(None, None, Some(killed)) };
+        let standin = Standin::here("run-spawned").unwrap();
+        let command = Command {
+            argv: vec!["sleep".to_owned(), "600".to_owned()],
+            environment: Config::new(),
+            user: 1000,
+            group: 1000,
+            cwd: "/".to_owned(),
+        };
+        let Piped { stdin, process, .. } = standin.client().exec("web", &command).unwrap();
+        standin.wait_for("pong control");
+        process.signal(libc::SIGTERM).unwrap();
+        assert_eq!(process.wait(), Ok(128 + libc::SIGTERM));
+        drop(stdin);
+    }
 }
