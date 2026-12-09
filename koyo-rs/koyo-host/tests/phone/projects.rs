@@ -4,7 +4,6 @@
 //! there, and of the chats and terminals another phone makes, unasked (D13).
 
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::UnixListener;
 use std::path::Path;
 
 use koyo_frame::{Behind, Side};
@@ -18,7 +17,7 @@ use super::{HEARTBEAT, Host, PROGRAM, TestPhone, agent_host, scratch, stands, st
 /// is behind, and needs Koyo 99.0.
 fn ahead_at(socket: &Path) {
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
-    let listener = UnixListener::bind(socket).unwrap();
+    let listener = koyo_daemon::bind(socket).unwrap();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let mut hello = String::new();

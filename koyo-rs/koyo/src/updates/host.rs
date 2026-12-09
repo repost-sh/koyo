@@ -155,18 +155,17 @@ fn stage(
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use koyo_app_control::Endpoint;
+    use koyo_app_control::transport::Listener;
     use koyo_gateway_control::update::{Outcome, Request};
 
     use super::{OPEN, update};
     use crate::blocking::in_test;
+    use crate::test_support::scratch;
 
     #[test]
     fn a_mac_where_koyo_is_open_is_updated_there_and_not_by_another_device() {
-        let data = Path::new(env!("KOYO_TARGET_DIR")).join(format!("uh-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&data);
+        let data = scratch("uh");
         let request = Request {
             version: "0.2.0".parse().unwrap(),
             artifacts: Vec::new(),
@@ -175,12 +174,11 @@ mod tests {
         let asked = || in_test(|may| update(&request, &data, &mut |_| {}, may).outcome);
         let closed = asked();
         assert_ne!(closed, Outcome::Failed(OPEN.to_owned()), "{closed:?}");
-        let endpoint = Endpoint::for_data_dir_in(&data, &data).unwrap();
-        assert!(endpoint.path().starts_with(&data));
-        std::fs::create_dir_all(endpoint.path().parent().unwrap()).unwrap();
-        let open = koyo_daemon::bind(endpoint.path()).unwrap();
+        let endpoint = Endpoint::for_data_dir(&data).unwrap();
+        let open = Listener::bind(&endpoint).unwrap();
         assert_eq!(asked(), Outcome::Failed(OPEN.to_owned()));
         drop(open);
+        std::fs::remove_dir(endpoint.path().parent().unwrap()).unwrap();
         std::fs::remove_dir_all(&data).unwrap();
     }
 }

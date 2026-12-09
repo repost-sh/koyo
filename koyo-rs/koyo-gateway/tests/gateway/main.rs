@@ -35,7 +35,7 @@ mod wire;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{Read as _, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -290,7 +290,7 @@ struct FakeService {
 
 impl FakeService {
     fn at(socket: &Path) -> FakeService {
-        let listener = UnixListener::bind(socket).unwrap();
+        let listener = koyo_daemon::bind(socket).unwrap();
         let (taken, accepted) = channel();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
