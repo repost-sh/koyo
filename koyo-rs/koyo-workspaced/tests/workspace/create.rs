@@ -135,7 +135,7 @@ mod server {
             panic!("made {made:?}");
         };
         assert_eq!(failure.code, Code::Refused);
-        assert!(failure.message.contains("Koyo needs Incus on "), "{}", failure.message);
+        assert!(failure.message.contains("Incus doesn't answer on "), "{}", failure.message);
         assert_eq!(host.client.worktrees(&app).unwrap().worktrees.len(), 1);
     }
 }
