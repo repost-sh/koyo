@@ -161,3 +161,15 @@ fn dropping_the_process_ends_it_as_killing_the_client_does() {
     assert!(standin.events().contains(&"exited 137".to_owned()));
     assert!(window.resize(size).is_err());
 }
+
+#[test]
+fn an_exec_ends_as_its_own_stand_in_says_though_another_is_started_for_its_name() {
+    let first = standin("exec-twin");
+    let Piped { stdin, process, .. } = first.client().exec("web", &command(&["echo", "0"])).unwrap();
+    let second = Standin::start("exec-twin", |_| Reply::Exec(Program::exits(137))).unwrap();
+    let ended = second.client().exec("web", &command(&["echo", "0"])).unwrap();
+    second.wait_for("closed op-1");
+    process.signal(15).unwrap();
+    assert_eq!(process.wait(), Ok(143));
+    drop((stdin, ended));
+}

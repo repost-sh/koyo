@@ -13,6 +13,7 @@ mod run;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::fs::{File, OpenOptions, TryLockError};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -118,14 +119,14 @@ pub struct Standin {
 }
 
 impl Standin {
-    /// A stand-in in a folder of its own under the build's target folder, named by a few
-    /// digits of a hash of `name`, as a socket's path holds about a hundred bytes; answering as
-    /// `route` says.
+    /// A stand-in in a folder of its own for `name` under the build's target folder
+    /// (`Scratch`), answering as `route` says.
     pub fn start(
         name: &str,
         route: impl Fn(&Request) -> Reply + Send + Sync + 'static,
     ) -> io::Result<Standin> {
-        Standin::at(&scratch(name)?.join("incus.sock"), route)
+        let scratch = Scratch::take(name)?;
+        Standin::listen(&scratch.socket(), Some(scratch.held), Box::new(route))
     }
 
     /// A stand-in whose every instance runs its execs for real on this machine, exactly as they
@@ -137,16 +138,14 @@ impl Standin {
 
     /// A stand-in answering as `model` holds, in the folder of its own `start` makes for `name`.
     pub fn model(name: &str, model: &Arc<Model>) -> io::Result<Standin> {
-        Standin::model_at(&scratch(name)?.join("incus.sock"), model)
+        let scratch = Scratch::take(name)?;
+        Standin::modelled(&scratch.socket(), Some(scratch.held), model)
     }
 
     /// A stand-in listening at `socket`, answering as `model` holds: an instance's execs it
     /// runs end as the model stops the instance.
     pub fn model_at(socket: &Path, model: &Arc<Model>) -> io::Result<Standin> {
-        let answering = Arc::clone(model);
-        let standin = Standin::at(socket, move |request| answering.answer(request))?;
-        model.serve(&standin.shared);
-        Ok(standin)
+        Standin::modelled(socket, None, model)
     }
 
     /// A stand-in listening at `socket`, answering as `route` says.
@@ -154,9 +153,23 @@ impl Standin {
         socket: &Path,
         route: impl Fn(&Request) -> Reply + Send + Sync + 'static,
     ) -> io::Result<Standin> {
+        Standin::listen(socket, None, Box::new(route))
+    }
+
+    fn modelled(socket: &Path, held: Option<File>, model: &Arc<Model>) -> io::Result<Standin> {
+        let answering = Arc::clone(model);
+        let route = move |request: &Request| answering.answer(request);
+        let standin = Standin::listen(socket, held, Box::new(route))?;
+        model.serve(&standin.shared);
+        Ok(standin)
+    }
+
+    /// A stand-in listening at `socket`, answering as `route` says, which keeps `held`, the lock
+    /// on the folder it took for itself, while it listens.
+    fn listen(socket: &Path, held: Option<File>, route: Route) -> io::Result<Standin> {
         let listener = UnixListener::bind(socket)?;
         let shared = Arc::new(Shared {
-            route: Box::new(route),
+            route,
             requests: Mutex::new(Vec::new()),
             operations: Mutex::new(HashMap::new()),
             ended: Condvar::new(),
@@ -168,6 +181,7 @@ impl Standin {
         thread::Builder::new()
             .name("incus-standin".to_owned())
             .spawn(move || {
+                let _held = held;
                 for stream in listener.incoming().flatten() {
                     let shared = serving.clone();
                     let _ = thread::Builder::new()
@@ -235,17 +249,47 @@ impl Standin {
     }
 }
 
-/// A folder of its own for the stand-in `name`, emptied, under the build's target folder, named
-/// by a few digits of a hash of `name`, as a socket's path holds about a hundred bytes.
-fn scratch(name: &str) -> io::Result<PathBuf> {
-    let mut hasher = DefaultHasher::new();
-    name.hash(&mut hasher);
-    let folder = Path::new(env!("KOYO_TARGET_DIR"))
-        .join("ti")
-        .join(format!("{:06x}", hasher.finish() & 0xff_ffff));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder)?;
-    Ok(folder)
+/// A folder of its own for a stand-in for `name`, under the build's target folder, emptied: the
+/// first of the name's folders no stand-in holds, each named by a few digits of a hash of `name`
+/// and its number, as a socket's path holds about a hundred bytes. The lock beside it holds it,
+/// which its stand-in keeps while it listens, until its process ends: two processes that run one
+/// test at once, or two stand-ins started for one name, never share a folder, nor does a client
+/// of one reach the other.
+struct Scratch {
+    folder: PathBuf,
+    held: File,
+}
+
+impl Scratch {
+    fn take(name: &str) -> io::Result<Scratch> {
+        let mut hasher = DefaultHasher::new();
+        name.hash(&mut hasher);
+        let stem = format!("{:06x}", hasher.finish() & 0xff_ffff);
+        let root = Path::new(env!("KOYO_TARGET_DIR")).join("ti");
+        std::fs::create_dir_all(&root)?;
+        let mut number = 0_u32;
+        loop {
+            let held = OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(root.join(format!("{stem}.{number}.lock")))?;
+            match held.try_lock() {
+                Ok(()) => {
+                    let folder = root.join(format!("{stem}.{number}"));
+                    let _ = std::fs::remove_dir_all(&folder);
+                    std::fs::create_dir_all(&folder)?;
+                    return Ok(Scratch { folder, held });
+                }
+                Err(TryLockError::WouldBlock) => number += 1,
+                Err(TryLockError::Error(error)) => return Err(error),
+            }
+        }
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.folder.join("incus.sock")
+    }
 }
 
 impl Shared {
