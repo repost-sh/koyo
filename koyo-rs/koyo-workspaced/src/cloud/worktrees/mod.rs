@@ -36,7 +36,7 @@ mod restart;
 pub mod setup;
 pub mod start;
 mod synced;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashSet;

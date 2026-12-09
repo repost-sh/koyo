@@ -92,7 +92,7 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     let parked = "monorepo-parked";
     let config = Config::from([
         ("boot.autostart".to_owned(), "false".to_owned()),
-        ("user.koyo.project".to_owned(), "remote:github.com/owner/monorepo".to_owned()),
+        ("user.koyo.project".to_owned(), format!("minted:{PROJECT_ID}")),
         ("user.koyo.worktree".to_owned(), "parked".to_owned()),
         ("volatile.last_state.power".to_owned(), "RUNNING".to_owned()),
     ]);

@@ -24,6 +24,7 @@
 //! `pipe` serves a fetch from this Mac's repository, as the connection of a move's fetch does, or,
 //! in a pool, hands the fetch to the test to join (`gateway`). A stand-in agent host has no chats
 //! to hold or hand over, and keeps the folders whose chats it's asked to forget.
+#![cfg(target_os = "linux")]
 
 mod gateway;
 mod keeping;
@@ -76,6 +77,8 @@ const WAIT: Duration = Duration::from_secs(60);
 const SECRET: &str = "SECRET=tick-me-4471";
 /// What the unticked `.env.production` holds, which never leaves this Mac.
 const PRODUCTION: &str = "DATABASE=prod-never-9823";
+/// The id of the project's key ([`key`]), which its worktrees' containers keep as `minted:<id>`.
+const PROJECT_ID: &str = "01a25a00-0000-7000-8000-000000000001";
 
 /// A server: the stand-in, its containers' layout, the service, and a client of it; and this Mac's
 /// repository of the project, which sends the base.
@@ -307,10 +310,11 @@ impl Server {
     }
 }
 
-/// The project's key, as its remote gives it.
+/// The project's key: the one this Mac minted for it, as its repository has no remote, which
+/// each host it comes to adopts.
 fn key() -> Key {
-    Key::Remote {
-        remote: "github.com/owner/monorepo".to_owned(),
+    Key::Minted {
+        id: PROJECT_ID.to_owned(),
     }
 }
 

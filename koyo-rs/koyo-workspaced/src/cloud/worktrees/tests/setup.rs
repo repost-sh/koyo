@@ -81,8 +81,8 @@ fn taken_by(mac: &Arc<Service>, project: &Path, asked: &Arc<Mutex<Vec<String>>>)
     })
 }
 
-/// A second service, as this Mac's, with this Mac's repository of the project, its remote the
-/// project's key.
+/// A second service, as this Mac's, with this Mac's repository of the project, known by the
+/// project's key, which this Mac minted.
 fn mac_service(server: &Server) -> Arc<Service> {
     let root = server.root.join("mac-host");
     let layout = Layout {
@@ -110,11 +110,9 @@ fn mac_service(server: &Server) -> Arc<Service> {
             words: Vec::new(),
         },
     };
-    let mac = Service::new("1.0.0".into(), host, Store::load(&dir).unwrap(), reach).unwrap();
-    let origin = "https://github.com/owner/monorepo.git";
-    git(&server.mac, &["remote", "add", "origin", origin]);
-    connect(&mac).0.add_project(&server.mac).unwrap();
-    mac
+    let mut store = Store::load(&dir).unwrap();
+    store.adopt(&server.mac, &key()).unwrap();
+    Service::new("1.0.0".into(), host, store, reach).unwrap()
 }
 
 #[test]

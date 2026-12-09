@@ -53,7 +53,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
             "project": ENVIRONMENTS})
     );
     assert_eq!(container.config["boot.autostart"], "true");
-    assert_eq!(container.config["user.koyo.project"], "remote:github.com/owner/monorepo");
+    assert_eq!(container.config["user.koyo.project"], format!("minted:{PROJECT_ID}"));
     assert_eq!(container.config["user.koyo.worktree"], made.id.0);
     assert!(!container.config.contains_key("user.koyo.used"), "{:?}", container.config);
     assert_eq!(
