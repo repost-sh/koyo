@@ -33,7 +33,7 @@ use koyo_gateway_control::DEFAULT_PORT;
 use koyo_host::enrol::Facts;
 
 use host::Host;
-use stand_ins::{State, UID, User};
+use stand_ins::{NODE, State, UID, User};
 
 /// The shells a server's `sh` may be, of those here.
 const SHELLS: &[&str] = if cfg!(target_os = "macos") {
@@ -229,7 +229,7 @@ fn a_mac_and_a_koyo_of_an_earlier_add_host_each_stop_with_their_sentence_changin
     let earlier_add_host = |user: &str| {
         format!(
             "buildbox already runs Koyo as {user}, from an earlier Add Host. Remove it there \
-             (~/.local/share/koyo/current/koyo remote remove buildbox), then run this again."
+             (~/.local/share/koyo/current/koyo remote remove {NODE}), then run this again."
         )
     };
     for shell in SHELLS {

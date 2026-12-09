@@ -1,16 +1,18 @@
 //! Add Server over SSH (`docs/remote.md` 8, 10.2; `docs/cloud.md` 6.6): one sheet over Settings,
 //! through its steps. Ask takes the destination as `ssh` takes it, kept for the next time, with
-//! Copy Command for a shell the person has on the server already; Add runs the enrolment command
-//! over SSH in a terminal of this Mac's shown in the sheet (`terminal`), where SSH and the script
-//! ask what they ask; then the sheet waits for the server to join, shows each harness the pool
-//! uses as it stands there, installed, being installed at the pool's version or why it can't be,
-//! as remote access follows the pool's records of them, and Cloud there as the app follows it
+//! Copy Command for a shell the person has on the server already; either way the script calls
+//! the server by the destination's host. Add runs the enrolment command over SSH in a terminal
+//! of this Mac's shown in the sheet (`terminal`), where SSH and the script ask what they ask;
+//! then the sheet waits for the server to join, and shows Cloud there as the app follows it
 //! (`workspace_service::cloud`): being prepared and at what, or why it isn't ready, with the
-//! lines that let its containers through a firewall, Copy, and Try Again. It says it's ready for
-//! Cloud once it is and no harness is under way: a green check over the terminal that got it
-//! there, so the end reads as the success it is. What each step says is
-//! `crate::remote_access::enrolment`'s. The sheet is held: only its own Close closes it, which
-//! asks first while a terminal's program runs, and ending it ends that terminal.
+//! lines that let its containers through a firewall, Copy, and Try Again. Once the server
+//! answers, Cloud there not ready is prepared again from its start, once, as Try Again does: the
+//! script may have just repaired what kept it from being ready, as Incus that didn't answer, which
+//! the workspace service of an earlier Add Server found before. It says it's ready for
+//! Cloud once it is: a green check over the terminal that got it there, so the end reads as the
+//! success it is. What each step says is `crate::remote_access::enrolment`'s. The sheet is held:
+//! only its own Close closes it, which asks first while a terminal's program runs, and ending it
+//! ends that terminal.
 
 mod cloud;
 mod terminal;
@@ -101,7 +103,12 @@ impl AddHost {
             closing: false,
             making: false,
             said: None,
-            _subscriptions: [entered, joined, changed, workspace_service::observe(cx)],
+            _subscriptions: [
+                entered,
+                joined,
+                changed,
+                workspace_service::observe_with(cx, Self::prepare_again),
+            ],
         }
     }
 
@@ -126,33 +133,38 @@ impl AddHost {
         };
         let kept = destination.clone();
         settings::update(cx, |settings| settings.ssh_destination = Some(kept));
-        self.make(window, cx, move |this, command, window, cx| {
+        let host = enrolment::host_of(&destination).to_owned();
+        self.make(host, window, cx, move |this, command, window, cx| {
             this.run(&destination, command, window, cx);
         });
     }
 
-    /// Copies the enrolment command, for a shell the person has on the host, and waits for the
-    /// host to join.
+    /// Copies the enrolment command for the destination typed, for a shell the person has on the
+    /// host, and waits for the host to join.
     fn copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.making || !matches!(self.stage, Stage::Ask) {
             return;
         }
-        let typed = self.destination.read(cx).value().to_string();
-        let host = enrolment::destination(&typed).map_or_else(|| "the host".to_owned(), str::to_owned);
-        self.make(window, cx, move |this, command, _, cx| {
+        let Some(destination) = self.typed(cx) else {
+            return;
+        };
+        let host = enrolment::host_of(&destination).to_owned();
+        self.make(host, window, cx, move |this, command, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(command));
-            this.stage = Stage::started(&host, true);
+            this.stage = Stage::started(&destination, true);
         });
     }
 
-    /// Makes the enrolment command, then has `then` take it; why it couldn't be made is said.
+    /// Makes the enrolment command for the host the person named `host`, then has `then` take
+    /// it; why it couldn't be made is said.
     fn make(
         &mut self,
+        host: String,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let making = remote_access(cx).read(cx).enrolment_command(cx);
+        let making = remote_access(cx).read(cx).enrolment_command(host, cx);
         (self.making, self.said) = (true, None);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -214,13 +226,12 @@ impl AddHost {
         self.follow_host(cx);
     }
 
-    /// Follows the host that joined: how this Mac's harnesses stand there, as remote access
-    /// holds their records, and, until it answers, whether it waits for a login after a restart.
+    /// Follows the host that joined: until it answers, whether it waits for a login after a
+    /// restart.
     fn follow_host(&mut self, cx: &mut Context<Self>) {
         let Some(device) = self.stage.host() else {
             return;
         };
-        self.stage.agents(remote_access(cx).read(cx).agents_on(device));
         if matches!(self.stage, Stage::Joined { .. }) {
             self.ask_host(device, cx);
         }
@@ -247,8 +258,8 @@ impl AddHost {
                 this.asking = false;
                 match heard {
                     Ok(facts) => {
-                        let agents = remote_access(cx).read(cx).agents_on(device);
-                        this.stage.heard(facts.waits_for_login, agents);
+                        this.stage.heard(facts.waits_for_login);
+                        this.prepare_again(cx);
                     }
                     Err(why) => log::info!("remote access: the host that joined didn't answer yet: {why}"),
                 }
@@ -257,6 +268,15 @@ impl AddHost {
             .ok();
         })
         .detach();
+    }
+
+    /// Has the server that answered prepare for Cloud again, as Try Again does, where its stage
+    /// says to (`Stage::prepares_again`).
+    fn prepare_again(&mut self, cx: &mut Context<Self>) {
+        let cloud = self.cloud(cx).cloned();
+        if self.stage.prepares_again(cloud.as_ref()) {
+            self.try_again(cx);
+        }
     }
 
     /// Closes the sheet; while a terminal's program runs, asks first.

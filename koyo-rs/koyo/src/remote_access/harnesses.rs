@@ -1,18 +1,18 @@
 //! The pool's records of the harnesses as remote access keeps them (`docs/hosts.md` 5.2): each
 //! device's record of each harness it has, with its version, and a host's of bringing Koyo's
 //! copy to its main machine's (`koyo_daemon::harnesses::record`), followed through the gateway as
-//! `crate::pool_records` follows them, for as long as the app runs. Add Server shows by them how
-//! this Mac's harnesses stand on the host it adds (`enrolment::agents`).
+//! `crate::pool_records` follows them, for as long as the app runs. A chat on a host whose copy
+//! of a harness isn't there says by them why Koyo couldn't put it there ([`RemoteAccess::bringing`]).
 
 use std::path::Path;
 
 use futures::StreamExt as _;
 use gpui_kit::{App, Context};
-use koyo_daemon::harnesses::record::Had;
+use koyo_daemon::harnesses::Harness;
+use koyo_daemon::harnesses::record::{self, Bringing, Had};
 use koyo_gateway_control::{DeviceId, GatewayDir, kinds};
 
-use super::enrolment::{self, Agent};
-use super::{RemoteAccess, Shown, looks, remote_access};
+use super::{RemoteAccess, looks, remote_access};
 use crate::pool_records::{self, Heard, Said};
 
 /// Follows the pool's records of the harnesses through the gateway of the data folder `data`,
@@ -35,13 +35,11 @@ pub fn follow(data: &Path, cx: &mut App) {
 }
 
 impl RemoteAccess {
-    /// Each harness this Mac has, as Koyo's copy of it stands on `host`, as the pool's records
-    /// of the harnesses say; none while remote access isn't on.
-    pub fn agents_on(&self, host: DeviceId) -> Vec<Agent> {
-        let Shown::On { status, .. } = &self.shown else {
-            return Vec::new();
-        };
-        enrolment::agents(&self.harnesses, status.device, host)
+    /// Where the host `host` stands bringing Koyo's copy of `harness` to its main machine's
+    /// version, as its own record of the harness says: under way, or stopped and why; none while
+    /// there's nothing to bring it to, or nothing is known of it.
+    pub fn bringing(&self, host: DeviceId, harness: Harness) -> Option<&Bringing> {
+        self.harnesses.get(&record::name(&host, harness))?.bringing.as_ref()
     }
 
     /// Takes in what a follower of the pool's records of the harnesses heard: all of them, those

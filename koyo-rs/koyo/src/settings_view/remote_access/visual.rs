@@ -3,9 +3,9 @@
 //! devices, one connected, one offline, one that needs a newer Koyo with Update beside it, light
 //! and dark; that one updating, and failed to; the question when its update would end its
 //! terminals and chats; Servers over SSH in a build that adds none, and Add Server over SSH
-//! asking, waiting, with an agent to sign in and ready for Cloud, its green check alone and over
-//! its terminal; Add Device showing a code, light and dark; Join with a code that didn't work,
-//! and with an address that didn't answer and why. Saved as PNGs in `.artifacts/qa/remote-access/`:
+//! asking, waiting, and ready for Cloud, its green check alone and over its terminal; Add Device
+//! showing a code, light and dark; Join with a code that didn't work, and with an address that
+//! didn't answer and why. Saved as PNGs in `.artifacts/qa/remote-access/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/remote-access
@@ -20,7 +20,6 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use gpui_kit::{Action, AnyWindowHandle};
-use koyo_daemon::harnesses::{Harness, NotOnHosts};
 use koyo_gateway_control::update::{Step, Terminal};
 use koyo_gateway_control::{Code, DeviceId, Snapshot};
 use koyo_host::remote::{Held, NotJoined};
@@ -33,7 +32,7 @@ use super::{add_device, join, update, why};
 use crate::modal;
 use crate::navigation::SettingsPage;
 use crate::place::HostId;
-use crate::remote_access::enrolment::{Adds, Agent, Stage, Stands};
+use crate::remote_access::enrolment::{Adds, Stage};
 use crate::remote_access::{self, Updating, stand_in};
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result};
@@ -162,36 +161,14 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         readiness: Readiness::Ready,
     };
     drawn.cx.update(|cx| workspace_service::told_cloud(HostId::Member(device), ready, cx));
-    let agent = |harness, version: &str, stands| Agent {
-        harness,
-        version: version.to_owned(),
-        stands,
-    };
-    let agents = vec![
-        agent(Harness::Claude, "2.1.3", Stands::Installing),
-        agent(Harness::Antigravity, "1.2.0", Stands::NotOnHosts(NotOnHosts::NoVersion)),
-        agent(Harness::Gemini, "0.20.0", Stands::NotOnHosts(NotOnHosts::UpdatesItself)),
-        agent(Harness::Opencode, "2.4.3", Stands::Installed),
-    ];
-    let mut ready = agents.clone();
-    ready[0].stands = Stands::Installed;
     let stages = [
         (Stage::started("felipe@buildbox", true), "add-host-waiting.png"),
         (
-            Stage::Agents {
+            Stage::Heard {
                 device,
                 name: "buildbox".to_owned(),
-                agents,
-                waits_for_login: true,
-            },
-            "add-host-agents.png",
-        ),
-        (
-            Stage::Ready {
-                device,
-                name: "buildbox".to_owned(),
-                agents: ready,
                 waits_for_login: false,
+                looked: true,
             },
             "add-host-ready.png",
         ),

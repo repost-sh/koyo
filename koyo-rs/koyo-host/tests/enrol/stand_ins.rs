@@ -9,6 +9,7 @@
 use std::path::Path;
 
 mod firewalls;
+mod packages;
 
 /// The package managers the script installs git, Incus and btrfs-progs with.
 const MANAGERS: [&str; 4] = ["apt-get", "dnf", "zypper", "pacman"];
@@ -18,6 +19,8 @@ const FIREWALLS: [&str; 3] = ["nft", "ufw", "firewall-cmd"];
 const SYSTEM: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 /// The user `koyo`'s uid, as the server's user database has it.
 pub const UID: u32 = 999;
+/// The server's own name, as `uname -n` says it and its gateway names it in the pool.
+pub const NODE: &str = "buildbox.lan";
 
 /// How the server is, as its stand-ins answer.
 #[derive(Clone, Copy)]
@@ -51,17 +54,39 @@ pub enum Firewall {
     Nftables(&'static str),
 }
 
-/// Incus on the server, and btrfs-progs, which Koyo's storage takes.
+/// Incus on the server, and btrfs-progs, which Koyo's storage takes. Incus answers at its socket
+/// where its socket's unit, `incus.socket`, runs and the socket file it listens at is there.
 #[derive(Clone, Copy)]
 pub enum Incus {
-    /// Neither.
+    /// Neither, and no unit of Incus's.
     Missing,
-    /// Incus installed without btrfs-progs, lxcfs enabled but stopped.
+    /// Incus installed without btrfs-progs, lxcfs enabled but stopped; Incus answers.
     Alone,
-    /// Both installed, lxcfs enabled but stopped, as installing Incus leaves it.
+    /// Both installed, lxcfs enabled but stopped, as installing Incus leaves it; Incus answers.
     Installed,
     /// Installed, and lxcfs runs.
     Running,
+    /// As [`Incus::Running`], but Incus's socket unit is neither enabled nor running, as a system
+    /// whose package starts nothing leaves it: nothing answers.
+    Stopped,
+    /// Neither, as a purge of Incus leaves them, but Incus's socket unit runs on: the socket file
+    /// went with `/var/lib/incus`, and installing Incus again starts the unit, which runs already,
+    /// so nothing answers until it restarts.
+    Purged,
+    /// As [`Incus::Running`], but its socket unit runs at no socket file, and Incus's daemon
+    /// doesn't start: `systemctl` says so.
+    Failing,
+}
+
+impl Incus {
+    /// Whether Incus's socket unit runs, and whether the socket file it listens at is there.
+    fn socket(self) -> (bool, bool) {
+        match self {
+            Incus::Missing | Incus::Stopped => (false, false),
+            Incus::Alone | Incus::Installed | Incus::Running => (true, true),
+            Incus::Purged | Incus::Failing => (true, false),
+        }
+    }
 }
 
 /// Whom the script runs as.
@@ -124,18 +149,6 @@ fn stand_in(bin: &Path, calls: &Path, name: &str, body: &str) {
     executable(&bin.join(name), &logging(calls, body));
 }
 
-/// `body` that puts the stand-in `name`, which logs its call at `calls` and then runs `program`,
-/// in `bin`, as a package manager puts a program it installs.
-fn installs(bin: &Path, calls: &Path, name: &str, program: &str) -> String {
-    format!(
-        "cat >'{installed}.'$$ <<'EOF'\n\
-         {text}EOF\n\
-         chmod 755 '{installed}.'$$ && mv '{installed}.'$$ '{installed}'\n",
-        installed = bin.join(name).display(),
-        text = logging(calls, program)
-    )
-}
-
 /// Writes the stand-ins into the server's folder `root` for a server in `state`, the shell
 /// under test run as `sh`, and the server's state as `state` has it before the script runs.
 pub fn write(root: &Path, state: State, shell: &str) {
@@ -156,15 +169,25 @@ pub fn write(root: &Path, state: State, shell: &str) {
         std::fs::write(kept.join("loaded"), "-900\n").unwrap();
         std::fs::write(kept.join("linger"), "").unwrap();
     }
-    if matches!(state.incus, Incus::Running) {
+    if matches!(
+        state.incus,
+        Incus::Running | Incus::Stopped | Incus::Failing
+    ) {
         std::fs::write(kept.join("lxcfs"), "").unwrap();
+    }
+    let (unit, socket) = state.incus.socket();
+    if unit {
+        std::fs::write(kept.join("incus.socket"), "").unwrap();
+    }
+    if socket {
+        std::fs::write(kept.join("unix.socket"), "").unwrap();
     }
     executable(
         &bin.join("sh"),
         &format!("#!/bin/sh\nexec {shell} \"$@\"\n"),
     );
     probes(&bin, state, &root.join("calls"));
-    packages(&bin, state, &root.join("calls"));
+    packages::write(&bin, &kept, state, &root.join("calls"));
     users(root, state);
     services(root, state);
     firewalls::write(root, state);
@@ -192,56 +215,14 @@ pub fn system(folder: &Path) {
     }
 }
 
-/// git, Incus and btrfs-progs' `mkfs.btrfs` as the server has them, and the package manager
-/// that installs them: on `install git` (`-S git` for pacman) it puts git in `bin`, on
-/// `install` (`-S`) of Incus and btrfs-progs both, Incus's package being `incus-base` on Debian,
-/// and on `install btrfs-progs` (`-S btrfs-progs`), `mkfs.btrfs`.
-fn packages(bin: &Path, state: State, calls: &Path) {
-    let git = "echo 'git version 2.47.3'\n";
-    let incus = "echo '6.0.4'\n";
-    let mkfs = "echo 'mkfs.btrfs, part of btrfs-progs v6.14'\n";
-    if state.git {
-        stand_in(bin, calls, "git", git);
-    }
-    if !matches!(state.incus, Incus::Missing) {
-        stand_in(bin, calls, "incus", incus);
-    }
-    if matches!(state.incus, Incus::Installed | Incus::Running) {
-        stand_in(bin, calls, "mkfs.btrfs", mkfs);
-    }
-    if let Some(manager) = state.manager {
-        let install = if manager == "pacman" { "-S" } else { "install" };
-        let package = if manager == "apt-get" {
-            "incus-base"
-        } else {
-            "incus"
-        };
-        let body = format!(
-            "case $* in\n\
-             '{install} git')\n{git}\
-             ;;\n\
-             '{install} {package} btrfs-progs')\n{incus}{mkfs}\
-             ;;\n\
-             '{install} btrfs-progs')\n{mkfs}\
-             ;;\n\
-             update) [ \"$(basename \"$0\")\" = apt-get ] ;;\n\
-             *) exit 1 ;;\n\
-             esac\n",
-            git = installs(bin, calls, "git", git),
-            incus = installs(bin, calls, "incus", incus),
-            mkfs = installs(bin, calls, "mkfs.btrfs", mkfs)
-        );
-        stand_in(bin, calls, manager, &body);
-    }
-}
-
-/// The programs that say how the server is.
+/// The programs that say how the server is. Its own name, `uname -n`'s, is [`NODE`], not the name
+/// the person gave it, `buildbox`, so what the script says of the server shows which it says.
 fn probes(bin: &Path, state: State, calls: &Path) {
     let stand_in = |name: &str, body: &str| stand_in(bin, calls, name, body);
     stand_in(
         "uname",
         &format!(
-            "case $1 in -s) echo {} ;; -m) echo {} ;; -n) echo buildbox ;; esac\n",
+            "case $1 in -s) echo {} ;; -m) echo {} ;; -n) echo {NODE} ;; esac\n",
             state.system, state.machine
         ),
     );
@@ -322,7 +303,9 @@ fn users(root: &Path, state: State) {
 /// systemd, logind and the files the script writes as root, which `install` puts in place: the
 /// drop-in for the user `koyo`'s service manager, which `systemctl daemon-reload` loads; Koyo's
 /// unit for nftables and the program it runs, which `systemctl enable --now` runs as systemd
-/// would; and Koyo's zone and policy for firewalld, which `firewall-cmd --reload` loads.
+/// would; and Koyo's zone and policy for firewalld, which `firewall-cmd --reload` loads. Incus's
+/// socket unit listens at its socket file once `systemctl enable --now` starts it, and once
+/// `systemctl restart` restarts it with Incus's daemon, unless the daemon fails, as systemd says.
 fn services(root: &Path, state: State) {
     let (bin, calls, kept) = (root.join("bin"), root.join("calls"), root.join("kept"));
     let stand_in = |name: &str, body: &str| stand_in(&bin, &calls, name, body);
@@ -332,6 +315,13 @@ fn services(root: &Path, state: State) {
     } else {
         "echo 'Failed to connect to bus: No medium found' >&2; exit 1"
     };
+    let listens = format!("touch '{kept}/incus.socket' '{kept}/unix.socket'");
+    let incus_restarts = if matches!(state.incus, Incus::Failing) {
+        "echo 'Job for incus.service failed because the control process exited with error code.' >&2; exit 1"
+            .to_owned()
+    } else {
+        listens.clone()
+    };
     stand_in(
         "systemctl",
         &format!(
@@ -340,6 +330,9 @@ fn services(root: &Path, state: State) {
              'is-active --quiet user@{UID}.service') [ -e '{kept}/manager' ] ;;\n\
              'is-enabled --quiet lxcfs.service' | 'is-active --quiet lxcfs.service') [ -e '{kept}/lxcfs' ] ;;\n\
              'enable --now lxcfs.service') touch '{kept}/lxcfs' ;;\n\
+             'is-enabled --quiet incus.socket' | 'is-active --quiet incus.socket') [ -e '{kept}/incus.socket' ] ;;\n\
+             'enable --now incus.socket') {listens} ;;\n\
+             'restart incus.socket incus.service') {incus_restarts} ;;\n\
              'show --property=OOMScoreAdjust --value user@{UID}.service') cat '{kept}/loaded' 2>/dev/null || echo 100 ;;\n\
              daemon-reload) [ ! -e '{kept}/drop-in' ] || sed -n 's/^OOMScoreAdjust=//p' '{kept}/drop-in' >'{kept}/loaded' ;;\n\
              'start user@{UID}.service' | 'restart user@{UID}.service') touch '{kept}/manager' ;;\n\

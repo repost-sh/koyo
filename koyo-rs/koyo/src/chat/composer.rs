@@ -311,6 +311,7 @@ impl ChatComposer {
                     cx.notify();
                 }
             }),
+            Self::observe_harness_records(cx),
             cx.observe(text, |this, _, cx| {
                 this.style_text(cx);
                 this.follow_text(cx);

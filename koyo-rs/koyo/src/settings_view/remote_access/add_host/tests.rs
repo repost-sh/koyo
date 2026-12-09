@@ -1,9 +1,10 @@
 //! Add Server over SSH's terminal in its daemon: one the sheet lets go of before its daemon
 //! answered the open is closed there as the answer comes, so none is left running unseen. And
 //! Cloud on the server that joined, as the app follows it from the server's workspace service:
-//! said as it changes, its firewall's lines copied, and Try Again asked of the server.
+//! prepared again once the server answers, where it isn't ready; said as it changes, its
+//! firewall's lines copied, and Try Again asked of the server.
 
-use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::Program;
 use koyo_term_session::test_host::Host;
@@ -14,7 +15,10 @@ use crate::hosts::{self, Hosts, Member};
 use crate::modal;
 use crate::place::HostId;
 use crate::remote_access::enrolment::{self, Stage};
+use crate::remote_access::stand_in::member;
+use crate::shell::Shell;
 use crate::test_support::shell_on;
+use crate::workspace_service;
 use crate::workspace_service::stand_in::{StandIn, cloud, keeping, until};
 
 #[gpui_kit::test]
@@ -65,36 +69,65 @@ fn shown(sheet: &Entity<AddHost>, cx: &TestAppContext) -> (Vec<String>, bool) {
     })
 }
 
+/// Add Server's sheet over a window called `name`, its server buildbox, the pool's device
+/// `key`, whose workspace service is a stand-in, Cloud there not ready as Incus doesn't answer,
+/// as after an earlier Add Server; and buildbox joined, as after Add, and asked about itself, as
+/// the sheet asks it, once the app followed Cloud there as `readiness` says. What keeps the
+/// window, the sheet, the stand-in and buildbox's device.
+fn joined(
+    (name, key): (&str, u8),
+    readiness: Option<Readiness>,
+    cx: &mut TestAppContext,
+) -> ((AnyWindowHandle, Entity<Shell>), Entity<AddHost>, StandIn, DeviceId) {
+    let (window, shell, _) = shell_on(name, cx);
+    let buildbox = member(key, "buildbox", true, None);
+    let device = buildbox.device;
+    let (server, workspace) = StandIn::serve(keeping(&[]));
+    let reached = Member {
+        workspace,
+        ..Member::unreachable(device, "buildbox")
+    };
+    cx.update(|cx| hosts::set_members(cx, vec![reached]));
+    cx.update_window(window, |_, window, cx| open(window, cx)).unwrap();
+    let sheet = cx.read(modal::current::<AddHost>).unwrap();
+    let host = HostId::Member(device);
+    let followed = |cx: &mut TestAppContext| {
+        cx.read(|cx| workspace_service::cloud(&host, cx).map(|cloud| cloud.readiness.clone()))
+    };
+    until(cx, "Cloud on buildbox followed", |cx| followed(cx).is_some());
+    if let Some(readiness) = readiness {
+        server.tell_cloud(cloud(readiness.clone()));
+        until(cx, "Cloud on buildbox as told", |cx| followed(cx) == Some(readiness.clone()));
+    }
+    sheet.update(cx, |sheet, cx| {
+        sheet.stage = Stage::started("felipe@buildbox", true);
+        sheet.joined(&buildbox, cx);
+    });
+    ((window, shell), sheet, server, device)
+}
+
+/// How many times the stand-in `server` was asked to prepare for Cloud again.
+fn prepares(server: &StandIn) -> usize {
+    (server.asked().iter())
+        .filter(|asked| **asked == Request::PrepareCloud)
+        .count()
+}
+
 /// The sheet says Cloud on the server that joined as the server's workspace service says it:
-/// why it isn't ready, as it first answers; the lines that let its containers through a firewall,
+/// why it isn't ready, as it first answers, and has it prepare again once it answered, as the
+/// script may just have repaired it; the lines that let its containers through a firewall,
 /// which Copy copies, and Try Again, which asks the server to prepare it again; then where the
 /// preparation is, and ready for Cloud, which is done.
 #[gpui_kit::test]
 fn the_sheet_follows_cloud_on_the_server_that_joined_and_try_again_prepares_it_again(
     cx: &mut TestAppContext,
 ) {
-    let (window, _shell, _) = shell_on("add-server-cloud", cx);
-    let device = DeviceId::from_bytes([6; 32]);
-    let (server, workspace) = StandIn::serve(keeping(&[]));
-    let buildbox = Member {
-        workspace,
-        ..Member::unreachable(device, "buildbox")
-    };
-    cx.update(|cx| hosts::set_members(cx, vec![buildbox]));
-    cx.update_window(window, |_, window, cx| open(window, cx)).unwrap();
-    let sheet = cx.read(modal::current::<AddHost>).unwrap();
-    sheet.update(cx, |sheet, cx| {
-        let mut stage = Stage::started("felipe@buildbox", true);
-        stage.joined(device, "buildbox", true);
-        stage.heard(false, Vec::new());
-        sheet.stage = stage;
-        cx.notify();
-    });
-    let no_incus = "Koyo needs Incus on buildbox, and Incus isn't installed or isn't running \
-                    there. Install or start it, then choose Try Again.";
-    until(cx, "why it isn't ready, as the server answered", |cx| {
+    let (_window, sheet, server, device) = joined(("add-server-cloud", 1), None, cx);
+    let no_incus = "Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up.";
+    until(cx, "why it isn't ready, once the server answered", |cx| {
         shown(&sheet, cx) == (vec![no_incus.to_owned()], false)
     });
+    until(cx, "the server asked to prepare again, as it answered", |_| prepares(&server) == 1);
 
     server.tell_cloud(cloud(Readiness::NotReady {
         reason: Unready::NoNetwork {
@@ -118,9 +151,7 @@ fn the_sheet_follows_cloud_on_the_server_that_joined_and_try_again_prepares_it_a
         )
     );
     sheet.update(cx, AddHost::try_again);
-    until(cx, "the server asked to prepare again", |_| {
-        server.asked().contains(&Request::PrepareCloud)
-    });
+    until(cx, "the server asked to prepare again, by Try Again", |_| prepares(&server) == 2);
 
     server.tell_cloud(cloud(Readiness::Preparing {
         step: Some(Step::Network),
@@ -133,4 +164,35 @@ fn the_sheet_follows_cloud_on_the_server_that_joined_and_try_again_prepares_it_a
     until(cx, "ready for Cloud, and done", |cx| {
         shown(&sheet, cx) == (vec!["buildbox is ready for Cloud.".to_owned()], true)
     });
+    let host = HostId::Member(device);
+    assert!(
+        prepares(&server) == 2 && !cx.read(|cx| workspace_service::trying(&host, cx)),
+        "prepared again once of itself, as the server answered, and once by Try Again"
+    );
+}
+
+/// A server ready for Cloud, or being prepared, as it answers is left as it is: the sheet asks
+/// it nothing.
+#[gpui_kit::test]
+fn a_server_ready_or_being_prepared_as_it_answers_isnt_prepared_again(cx: &mut TestAppContext) {
+    for (at, readiness, says) in [
+        (("add-server-ready", 1), Readiness::Ready, "buildbox is ready for Cloud."),
+        (
+            ("add-server-preparing", 3),
+            Readiness::Preparing { step: None },
+            "Preparing buildbox for Cloud…",
+        ),
+    ] {
+        let (_window, sheet, server, device) = joined(at, Some(readiness.clone()), cx);
+        until(cx, "the server answered", |cx| {
+            cx.read(|cx| matches!(sheet.read(cx).stage, Stage::Heard { .. }))
+        });
+        assert_eq!(shown(&sheet, cx).0, [says]);
+        let host = HostId::Member(device);
+        assert!(
+            prepares(&server) == 0 && !cx.read(|cx| workspace_service::trying(&host, cx)),
+            "{readiness:?}: nothing asked"
+        );
+        cx.update(modal::close);
+    }
 }

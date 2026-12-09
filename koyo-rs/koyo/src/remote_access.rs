@@ -9,10 +9,9 @@
 //! Another device asked to update says each step it takes ([`Updating`]), until the feed shows it
 //! back on this Koyo's wire number. Read as on before the feed listed its devices, it says so
 //! ([`Event::On`]), and the gateway's followers reach it then, not at their next attempt
-//! ([`looks`]). It
-//! follows the pool's records of the harnesses too, which Add Server shows the server it adds by
-//! (`harnesses`). Who says these to the person is the crate root's affair: this module draws
-//! nothing and asks nothing.
+//! ([`looks`]). It follows the pool's records of the harnesses too, by which a chat on a host
+//! says why Koyo couldn't put a harness there (`harnesses`). Who says these to the person is the
+//! crate root's affair: this module draws nothing and asks nothing.
 
 pub mod enrolment;
 pub mod harnesses;
@@ -183,14 +182,14 @@ impl RemoteAccess {
         &self.adds
     }
 
-    /// The command that enrols a host in this Mac's pool, with a code made for it
-    /// (`enrolment`), which the host joins with from its command line, following this Mac as its
-    /// main machine; why there's none, a sentence.
-    pub fn enrolment_command(&self, cx: &App) -> Task<Result<String, String>> {
-        work(cx, |remote, may| {
+    /// The command that enrols the host the person named `host` in this Mac's pool, with a code
+    /// made for it (`enrolment`), which the host joins with from its command line, following this
+    /// Mac as its main machine; why there's none, a sentence.
+    pub fn enrolment_command(&self, host: String, cx: &App) -> Task<Result<String, String>> {
+        work(cx, move |remote, may| {
             let for_hosts = updates::for_hosts(may);
             let code = remote.mint_code(enrolment::CODE_LIFETIME, may)?;
-            enrolment::command(RELEASE, &for_hosts, code.join_code())
+            enrolment::command(RELEASE, &host, &for_hosts, code.join_code())
         })
     }
 

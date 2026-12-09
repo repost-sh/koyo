@@ -382,7 +382,8 @@ fn a_server_not_ready_for_cloud_says_why_in_its_readiness_s_words_and_move_is_of
     cx: &mut TestAppContext,
 ) {
     let said = sheet_says("moves-not-ready", not_ready, cx);
-    let why = "buildbox isn't ready for Cloud: Incus isn't installed or isn't running there.";
+    let why = "buildbox isn't ready for Cloud: Incus doesn't answer there. Run Add Server over \
+               SSH again to set it up.";
     assert_eq!(said, (vec![why.to_owned()], false));
 }
 

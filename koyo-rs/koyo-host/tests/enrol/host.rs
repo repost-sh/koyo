@@ -71,7 +71,9 @@ impl Host {
 
     /// What the server keeps as `name` of its state, if it has it: `drop-in`, the drop-in for
     /// the user `koyo`'s service manager; `groups`, `koyo`'s; `linger`, `manager` and `lxcfs`,
-    /// there when `koyo` lingers, its manager runs and lxcfs does; and its firewall's, as
+    /// there when `koyo` lingers, its manager runs and lxcfs does; `incus.socket` and
+    /// `unix.socket`, there when Incus's socket unit runs and the socket file it listens at is
+    /// there; and its firewall's, as
     /// `stand_ins::firewalls` and `stand_ins::services` keep them: `nftables-unit` and
     /// `nftables-program`, Koyo's unit for nftables and the program it runs, `koyo-nftables`,
     /// there when that unit is enabled and has run, and `nft.<family>.<table>.<chain>`, the rules
@@ -100,8 +102,11 @@ impl Host {
         self.sh(&[self.root.join("kept/nftables-program").as_os_str()])
     }
 
+    /// The facts of an enrolment of the server as the person named it, `buildbox`, which isn't
+    /// its own name ([`stand_ins::NODE`]).
     pub fn facts(&self) -> Facts {
         Facts {
+            host: "buildbox".to_owned(),
             version: "0.3.0".to_owned(),
             linux: Some(Linux {
                 artifacts: ARTIFACTS.to_owned(),
@@ -188,18 +193,19 @@ impl Ran {
 
     /// The calls of `program`, and those of `sudo` that ran it.
     pub fn as_root(&self, program: &str) -> Vec<&str> {
-        let sudo = format!("sudo {program} ");
         (self.calls.iter())
             .map(String::as_str)
-            .filter(|call| call.split(' ').next() == Some(program) || call.starts_with(&sudo))
+            .filter(|call| runs(call) == Some(program))
             .collect()
     }
 
     /// The calls that change the server, as root or as the user `koyo`: those of the programs
     /// that make and change users, install packages and files, fetch Koyo and change a
     /// firewall; `systemctl`'s, `loginctl`'s and the firewalls' but their questions, asked as they
-    /// are or through `sudo`; and every other switch of user, `sudo`'s and `runuser`'s.
+    /// are or through `sudo`; and every switch of user, `sudo`'s and `runuser`'s, but the one that
+    /// asks Incus whether it answers `koyo`.
     pub fn changes(&self) -> Vec<&str> {
+        let asks_incus = " incus info local:";
         let questions = [
             "systemctl --user show-environment",
             "systemctl is-active ",
@@ -235,6 +241,7 @@ impl Ran {
             .filter(|call| {
                 let asked = call.strip_prefix("sudo ").unwrap_or(call);
                 !questions.iter().any(|question| asked.starts_with(question))
+                    && !call.ends_with(asks_incus)
             })
             .collect()
     }
@@ -242,10 +249,21 @@ impl Ran {
     /// The changes made by `programs`, as they are or through `sudo`.
     pub fn changes_by(&self, programs: &[&str]) -> Vec<&str> {
         (self.changes().into_iter())
-            .filter(|call| {
-                let program = call.strip_prefix("sudo ").unwrap_or(call).split(' ').next();
-                programs.iter().any(|&name| program == Some(name))
-            })
+            .filter(|call| programs.iter().any(|&name| runs(call) == Some(name)))
             .collect()
     }
+}
+
+/// The program `call` runs: its own, or the one `sudo` runs, as it is or through `env` and the
+/// variables `env` sets.
+fn runs(call: &str) -> Option<&str> {
+    let mut words = call.split(' ');
+    let mut program = words.next()?;
+    if program == "sudo" {
+        program = words.next()?;
+    }
+    if program == "env" {
+        program = words.find(|word| !word.contains('='))?;
+    }
+    Some(program)
 }

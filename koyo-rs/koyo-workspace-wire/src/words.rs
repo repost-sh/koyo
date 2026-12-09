@@ -192,7 +192,8 @@ mod tests {
         };
         assert_eq!(
             said(unready),
-            "buildbox isn't ready for Cloud: Incus isn't installed or isn't running there."
+            "buildbox isn't ready for Cloud: Incus doesn't answer there. Run Add Server over SSH \
+             again to set it up."
         );
         let failed = Reason::Failed {
             detail: "fatal: bad object".to_owned(),

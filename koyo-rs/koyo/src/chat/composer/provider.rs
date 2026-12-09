@@ -4,10 +4,13 @@
 
 use gpui_kit::{Context, Entity, Subscription, Window};
 use koyo_agent::protocol::methods::{Catalog, ProviderCapabilities};
+use koyo_daemon::harnesses::Harness;
 
 use super::notes::SetupNote;
 use super::{ChatComposer, ComposerEvent};
 use crate::chat::catalog::{capabilities_in, status_of};
+use crate::place::HostId;
+use crate::remote_access::remote_access;
 
 impl ChatComposer {
     /// Cached capabilities of the chat's active provider.
@@ -15,21 +18,38 @@ impl ChatComposer {
         self.capabilities
     }
 
-    /// Recomputes cached capabilities and setup banner state from `chats.providers()`,
-    /// returning whether either changed.
+    /// Recomputes cached capabilities and setup banner state from `chats.providers()`, and, on
+    /// a host, from its record of bringing Koyo's copy of the provider's harness there, returning
+    /// whether either changed.
     pub(super) fn sync_provider_state(&mut self, cx: &mut Context<Self>) -> bool {
         let chats = self.chats.read(cx);
-        let (providers, host) = (chats.providers().clone(), chats.host());
-        let named = crate::hosts::Hosts::global(cx).get(&host).map(crate::hosts::Host::name);
+        let (providers, on) = (chats.providers().clone(), chats.host());
+        let named = crate::hosts::Hosts::global(cx).get(&on).map(crate::hosts::Host::name);
         let host = named.unwrap_or_default().to_owned();
+        let bringing = match (on, self.settings.provider.parse::<Harness>()) {
+            (HostId::Member(device), Ok(harness)) => {
+                remote_access(cx).read(cx).bringing(device, harness).cloned()
+            }
+            _ => None,
+        };
         let statuses = providers.read(cx);
         let capabilities = capabilities_in(statuses, &self.settings.provider);
         let status = status_of(statuses, &self.settings.provider);
-        let setup_note = SetupNote::of(&self.settings.provider, status, &host);
+        let setup_note = SetupNote::of(&self.settings.provider, status, &host, bringing.as_ref());
         let changed = self.capabilities != capabilities || self.setup_note != setup_note;
         self.capabilities = capabilities;
         self.setup_note = setup_note;
         changed
+    }
+
+    /// Follows the pool's records of the harnesses, as remote access keeps them, so a host's
+    /// record of bringing the provider's harness there reaches the setup banner as it changes.
+    pub(super) fn observe_harness_records(cx: &mut Context<Self>) -> Subscription {
+        cx.observe(&remote_access(cx), |this, _, cx| {
+            if this.sync_provider_state(cx) {
+                cx.notify();
+            }
+        })
     }
 
     /// Subscribes to `catalog` so updates close open menus and refresh slash commands.

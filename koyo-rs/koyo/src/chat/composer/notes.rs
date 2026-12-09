@@ -1,6 +1,8 @@
 //! Banners shown above the composer (`docs/chat.md` O2): provider setup instructions when the
 //! active provider is missing, signed out, or failing, plus send/connection error notices. What
-//! installs a provider or signs in to it is the host's to say, as it runs on its machine.
+//! installs a provider or signs in to it is the host's to say, as it runs on its machine; why
+//! Koyo couldn't put its copy of a harness on a host, the host's record of bringing it there
+//! (`docs/hosts.md` 5.2).
 
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,6 +11,7 @@ use gpui_kit::{
     IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
 };
 use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+use koyo_daemon::harnesses::record::Bringing;
 
 use super::ChatComposer;
 use crate::chat::{Chats, Connection};
@@ -27,13 +30,29 @@ pub(super) struct SetupNote {
 }
 
 impl SetupNote {
-    /// The note for `provider` as the host called `host` says it stands, `status`.
-    pub(super) fn of(provider: &str, status: Option<&ProviderStatus>, host: &str) -> Option<Self> {
+    /// The note for `provider` as the host called `host` says it stands, `status`. Missing on a
+    /// host that's `bringing` Koyo's copy of it there and stopped, it says why, as the host's
+    /// record has it, in place of what the host says of a copy it hasn't yet.
+    pub(super) fn of(
+        provider: &str,
+        status: Option<&ProviderStatus>,
+        host: &str,
+        bringing: Option<&Bringing>,
+    ) -> Option<Self> {
         let status = status?;
         let name = if status.name.is_empty() {
             providers::display_name(provider)
         } else {
             status.name.as_str()
+        };
+        let stopped = match bringing {
+            Some(Bringing::Needs { program, .. }) => {
+                Some(format!("Its installer needs {program}, which {host} doesn't have."))
+            }
+            Some(Bringing::Failed { to, error }) => Some(format!(
+                "{name} {to} didn't install on {host}: {error}. Koyo tries again."
+            )),
+            Some(Bringing::Installing { .. }) | None => None,
         };
         let (heading, command) = match status.state {
             ProviderState::Ready => return None,
@@ -47,11 +66,11 @@ impl SetupNote {
             ),
             ProviderState::Error => (format!("{name} isn't ready"), None),
         };
-        let detail = status
-            .message
-            .as_deref()
-            .filter(|message| !message.is_empty())
-            .map(|message| SharedString::from(message.to_owned()));
+        let said = (status.message.as_deref()).filter(|message| !message.is_empty());
+        let detail = match (status.state, stopped) {
+            (ProviderState::Missing, Some(why)) => Some(SharedString::from(why)),
+            _ => said.map(|message| SharedString::from(message.to_owned())),
+        };
         Some(Self {
             heading: heading.into(),
             detail,
@@ -61,7 +80,7 @@ impl SetupNote {
     }
 }
 
-#[cfg(feature = "visual-check")]
+#[cfg(any(test, feature = "visual-check"))]
 impl SetupNote {
     /// What the banner says, a line each, as it shows them.
     pub(super) fn words(&self) -> Vec<String> {
@@ -185,6 +204,7 @@ impl ChatComposer {
 #[cfg(test)]
 mod tests {
     use koyo_agent::protocol::methods::{ProviderState, ProviderStatus};
+    use koyo_daemon::harnesses::record::Bringing;
 
     use super::SetupNote;
 
@@ -206,7 +226,7 @@ mod tests {
     }
 
     fn command(status: &ProviderStatus) -> Option<String> {
-        let note = SetupNote::of("claude", Some(status), "This Mac")?;
+        let note = SetupNote::of("claude", Some(status), "This Mac", None)?;
         note.command.map(|command| command.to_string())
     }
 
@@ -223,7 +243,56 @@ mod tests {
         assert_eq!(command(&status(ProviderState::Missing, None, None)), None);
         assert_eq!(command(&status(ProviderState::SignedOut, None, None)), None);
         let signed_out = status(ProviderState::SignedOut, None, None);
-        let note = SetupNote::of("claude", Some(&signed_out), "This Mac");
+        let note = SetupNote::of("claude", Some(&signed_out), "This Mac", None);
         assert_eq!(note.map(|note| note.heading.to_string()).as_deref(), Some("Sign in to Claude Code"));
+    }
+
+    #[test]
+    fn a_copy_a_host_couldnt_install_is_said_with_why_from_its_record_while_its_missing() {
+        let mut missing = status(ProviderState::Missing, None, None);
+        missing.name = "OpenCode".into();
+        missing.message = Some("Koyo puts OpenCode here itself, at the version on the Mac this \
+                                host was added from."
+            .into());
+        let detail = |status: &ProviderStatus, bringing: Option<&Bringing>| {
+            let note = SetupNote::of("opencode", Some(status), "buildbox", bringing)?;
+            Some((note.heading.to_string(), note.detail?.to_string()))
+        };
+        let needs = Bringing::Needs {
+            to: "2.4.3".to_owned(),
+            program: "tar".to_owned(),
+        };
+        let failed = Bringing::Failed {
+            to: "2.4.3".to_owned(),
+            error: "it ended with exit status: 1".to_owned(),
+        };
+        let installing = Bringing::Installing {
+            to: "2.4.3".to_owned(),
+        };
+        let heading = "OpenCode isn't installed".to_owned();
+        assert_eq!(
+            detail(&missing, Some(&needs)),
+            Some((
+                heading.clone(),
+                "Its installer needs tar, which buildbox doesn't have.".to_owned()
+            ))
+        );
+        assert_eq!(
+            detail(&missing, Some(&failed)),
+            Some((
+                heading,
+                "OpenCode 2.4.3 didn't install on buildbox: it ended with exit status: 1. Koyo \
+                 tries again."
+                    .to_owned()
+            ))
+        );
+        let hosts_own = missing.message.clone();
+        assert_eq!(
+            detail(&missing, Some(&installing)).map(|(_, detail)| detail),
+            hosts_own,
+            "under way, what the host says of a copy it hasn't yet"
+        );
+        let ready = status(ProviderState::Ready, None, None);
+        assert!(SetupNote::of("opencode", Some(&ready), "buildbox", Some(&failed)).is_none());
     }
 }

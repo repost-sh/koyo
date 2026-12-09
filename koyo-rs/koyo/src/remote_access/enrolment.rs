@@ -1,30 +1,23 @@
 //! Adding a server over SSH (`docs/remote.md` 8, 10.2; `docs/cloud.md` 6.6), as Settings → Remote
 //! access does it: what this Koyo can add, the command that enrols a host, and where an
-//! enrolment stands. The command is the enrolment script with this release's facts and a code
-//! of this Mac's made for it (`koyo_host::enrol`), run as `ssh -t -- <destination> <command>` by
-//! the system's `ssh` in a terminal of this Mac's daemon of no worktree, so SSH's questions and
-//! the script's are the person's to answer there; Koyo passes no option of its own. The same
-//! command without SSH is Copy Command's.
+//! enrolment stands. The command is the enrolment script with this release's facts, the name the
+//! person gave the server and a code of this Mac's made for it (`koyo_host::enrol`), run as
+//! `ssh -t -- <destination> <command>` by the system's `ssh` in a terminal of this Mac's daemon of
+//! no worktree, so SSH's questions and the script's are the person's to answer there; Koyo
+//! passes no option of its own. The same command without SSH is Copy Command's.
 //!
 //! An enrolment waits from the command on until a host joins the pool, which the gateway's feed
 //! says: the script says the rest in the terminal, and Koyo reads nothing from it. The first
 //! host to join meanwhile is the one added; then the host is asked whether its daemons wait for
-//! a login after a restart, and each harness this Mac has, the host's main machine, is shown as
-//! Koyo's copy of it stands there ([`agents`]): never put on a host, as the harness says
-//! (`koyo_daemon::harnesses::NotOnHosts`); else as the pool's records of the harnesses say,
-//! installed at this Mac's version, being installed, or why it can't be, which the host's gateway
-//! records as it installs them (`koyo_daemon::harnesses::record`); and Cloud on it, as the app
-//! follows it: being prepared and at what, ready, or why not, in the wire's words
-//! (`koyo_workspace_control::words`). It's done once Cloud is ready there and no harness is under
-//! way. No agent is signed in here: Claude Code runs on the account's token for hosts, which
-//! reaches the host by itself (`docs/hosts.md` 5.2). Nothing here draws.
+//! a login after a restart, and Cloud on it is shown as the app follows it: being prepared and at
+//! what, ready, or why not, in the wire's words (`koyo_workspace_control::words`). It's done once
+//! Cloud is ready there. How Koyo's copy of each harness stands on the host isn't the
+//! enrolment's to say: a chat on the host says it (`docs/hosts.md` 5.2). Nothing here draws.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use koyo_daemon::harnesses::record::{self, Bringing, Had};
-use koyo_daemon::harnesses::{Harness, NotOnHosts};
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Facts};
 use koyo_term_control::{Naming, OpenRequest, Place, Program};
@@ -80,11 +73,17 @@ impl Adds {
     }
 }
 
-/// The command a host runs to enrol in this Mac's pool: the enrolment script of Koyo `release`
-/// with what `for_hosts` gives a host and the code `join`, made for this enrolment. Why there's
-/// none, a sentence.
-pub fn command(release: &str, for_hosts: &ForHosts, join: JoinCode) -> Result<String, String> {
+/// The command the host the person named `host` runs to enrol in this Mac's pool: the enrolment
+/// script of Koyo `release`, calling the host `host`, with what `for_hosts` gives a host and the
+/// code `join`, made for this enrolment. Why there's none, a sentence.
+pub fn command(
+    release: &str,
+    host: &str,
+    for_hosts: &ForHosts,
+    join: JoinCode,
+) -> Result<String, String> {
     let facts = Facts {
+        host: host.to_owned(),
         version: release.to_owned(),
         linux: for_hosts.linux.clone(),
         mac: for_hosts.mac.clone().ok(),
@@ -134,99 +133,6 @@ pub fn host_of(destination: &str) -> &str {
     destination.rsplit_once('@').map_or(destination, |(_, host)| host)
 }
 
-/// A harness this Mac has, as Koyo's copy of it stands on the host added.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Agent {
-    pub harness: Harness,
-    /// This Mac's version of it, which the host brings its copy to.
-    pub version: String,
-    pub stands: Stands,
-}
-
-/// Where Koyo's copy of a harness stands on the host added.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Stands {
-    /// It's installed there at this Mac's version.
-    Installed,
-    /// Its installer runs there.
-    Installing,
-    /// The host hasn't said yet.
-    Checking,
-    /// Koyo never puts it on a host, for this reason.
-    NotOnHosts(NotOnHosts),
-    /// Its installer needs this program, which the host hasn't.
-    Needs(String),
-    /// Its installer failed, saying this; the host tries again.
-    Failed(String),
-}
-
-impl Agent {
-    /// Whether the host is still at it: installing it, or yet to say.
-    fn under_way(&self) -> bool {
-        matches!(self.stands, Stands::Installing | Stands::Checking)
-    }
-
-    /// What the sheet says of it on `host`.
-    fn said(&self, host: &str) -> String {
-        let Agent {
-            harness, version, ..
-        } = self;
-        match &self.stands {
-            Stands::Installed => format!("{harness} {version} is installed on {host}."),
-            Stands::Installing => format!("Installing {harness} {version} on {host}…"),
-            Stands::Checking => format!("Checking {harness} on {host}…"),
-            Stands::NotOnHosts(NotOnHosts::NoVersion) => format!(
-                "{harness} isn't installed on {host}: its installer can't install {version}, only \
-                 the latest."
-            ),
-            Stands::NotOnHosts(NotOnHosts::UpdatesItself) => format!(
-                "{harness} isn't installed on {host}: Koyo can't keep it from updating itself."
-            ),
-            Stands::Needs(program) => format!(
-                "{harness} isn't installed on {host}: its installer needs {program}, which {host} \
-                 doesn't have."
-            ),
-            Stands::Failed(error) => {
-                format!("{harness} {version} didn't install on {host}: {error}. Koyo tries again.")
-            }
-        }
-    }
-}
-
-/// Each harness this Mac, `this_mac`, records it has at a version, of the pool's records of the
-/// harnesses, `harnesses` by name, as Koyo's copy of it stands on `host`: never put there, for
-/// the harness's reason; else as the host's own record of it says for that version, else yet to be
-/// said.
-pub fn agents(harnesses: &BTreeMap<String, Had>, this_mac: DeviceId, host: DeviceId) -> Vec<Agent> {
-    (Harness::ALL.into_iter())
-        .filter_map(|harness| {
-            let version = harnesses.get(&record::name(&this_mac, harness))?.version()?;
-            let there = harnesses.get(&record::name(&host, harness));
-            let bringing = there.and_then(|had| had.bringing.as_ref());
-            let stands = match (harness.copy(), bringing) {
-                (Err(why), _) => Stands::NotOnHosts(why),
-                (Ok(_), Some(bringing)) if bringing.to() == version => bringing_stands(bringing),
-                (Ok(_), _) if there.and_then(Had::version) == Some(version) => Stands::Installed,
-                (Ok(_), _) => Stands::Checking,
-            };
-            Some(Agent {
-                harness,
-                version: version.to_owned(),
-                stands,
-            })
-        })
-        .collect()
-}
-
-/// Where a copy stands on a host that's `bringing` it to a version.
-fn bringing_stands(bringing: &Bringing) -> Stands {
-    match bringing {
-        Bringing::Installing { .. } => Stands::Installing,
-        Bringing::Needs { program, .. } => Stands::Needs(program.clone()),
-        Bringing::Failed { error, .. } => Stands::Failed(error.clone()),
-    }
-}
-
 /// Where an enrolment stands (`docs/remote.md` 10.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -237,20 +143,14 @@ pub enum Stage {
     Waiting { host: String, running: bool },
     /// The host `device`, called `name`, joined, and is asked about itself.
     Joined { device: DeviceId, name: String },
-    /// This Mac's harnesses, `agents`, are being brought to it.
-    Agents {
+    /// The host answered: whether its daemons wait for a login after a restart. `looked` once
+    /// Cloud there was looked at since ([`Stage::prepares_again`]). It's done once Cloud is ready
+    /// there too ([`Stage::done`]).
+    Heard {
         device: DeviceId,
         name: String,
-        agents: Vec<Agent>,
         waits_for_login: bool,
-    },
-    /// No harness is under way there: Koyo's copy of each harness this Mac has is installed
-    /// there, or it's said why not. It's done once Cloud is ready there too ([`Stage::done`]).
-    Ready {
-        device: DeviceId,
-        name: String,
-        agents: Vec<Agent>,
-        waits_for_login: bool,
+        looked: bool,
     },
 }
 
@@ -281,70 +181,50 @@ impl Stage {
         }
     }
 
-    /// The host that joined, which this Mac's harnesses stand on as `agents` say, says whether
-    /// its daemons wait for a login after a restart.
-    pub fn heard(&mut self, waits_for_login: bool, agents: Vec<Agent>) {
+    /// The host that joined says whether its daemons wait for a login after a restart.
+    pub fn heard(&mut self, waits_for_login: bool) {
         if let Stage::Joined { device, name } = self {
-            *self = Stage::settled(*device, name.clone(), agents, waits_for_login);
-        }
-    }
-
-    /// This Mac's harnesses stand on the host that joined as `agents` say now: once none is
-    /// under way, it's ready, and stays so.
-    pub fn agents(&mut self, agents: Vec<Agent>) {
-        match self {
-            Stage::Agents {
-                device,
-                name,
+            *self = Stage::Heard {
+                device: *device,
+                name: name.clone(),
                 waits_for_login,
-                ..
-            } => *self = Stage::settled(*device, name.clone(), agents, *waits_for_login),
-            Stage::Ready { agents: shown, .. } => *shown = agents,
-            Stage::Ask | Stage::Waiting { .. } | Stage::Joined { .. } => {}
-        }
-    }
-
-    /// The host that joined, with this Mac's harnesses as `agents` say: ready once none is
-    /// under way.
-    fn settled(device: DeviceId, name: String, agents: Vec<Agent>, waits_for_login: bool) -> Stage {
-        if agents.iter().any(Agent::under_way) {
-            Stage::Agents {
-                device,
-                name,
-                agents,
-                waits_for_login,
-            }
-        } else {
-            Stage::Ready {
-                device,
-                name,
-                agents,
-                waits_for_login,
-            }
+                looked: false,
+            };
         }
     }
 
     /// The host that joined, once one has.
     pub fn host(&self) -> Option<DeviceId> {
         match self {
-            Stage::Joined { device, .. }
-            | Stage::Agents { device, .. }
-            | Stage::Ready { device, .. } => Some(*device),
+            Stage::Joined { device, .. } | Stage::Heard { device, .. } => Some(*device),
             Stage::Ask | Stage::Waiting { .. } => None,
         }
     }
 
-    /// Whether the enrolment is done: no harness is under way on the host that joined, and
-    /// it's ready for Cloud, as `cloud` says of it.
+    /// Whether the host that answered is to prepare for Cloud again from its start, as Try Again
+    /// has it, Cloud there being `cloud` once it's heard: the first time Cloud is looked at since
+    /// the host answered, where it isn't ready and isn't being prepared. What the script just did
+    /// may have made it ready, as Incus restarted, and the workspace service of an earlier Add
+    /// Server, running all along, prepared it before (`docs/cloud.md` 6.6). Looked at once.
+    pub fn prepares_again(&mut self, cloud: Option<&Readiness>) -> bool {
+        let (Stage::Heard { looked, .. }, Some(cloud)) = (self, cloud) else {
+            return false;
+        };
+        let first = !*looked;
+        *looked = true;
+        first && tries_again(cloud)
+    }
+
+    /// Whether the enrolment is done: the host that joined answered, and it's ready for Cloud, as
+    /// `cloud` says of it.
     pub fn done(&self, cloud: Option<&Readiness>) -> bool {
-        matches!(self, Stage::Ready { .. }) && cloud == Some(&Readiness::Ready)
+        matches!(self, Stage::Heard { .. }) && cloud == Some(&Readiness::Ready)
     }
 
     /// What the stage says, a line each (`docs/remote.md` 10.2, `docs/cloud.md` 6.6), Cloud on
-    /// the host that joined being `cloud` once it's heard: what's waited for, how each harness
-    /// this Mac has stands on the host, and how Cloud stands there; once it's done, that it's
-    /// ready for Cloud, with why any harness isn't installed. For a Mac with nobody at its
-    /// screen, that it's offline after a restart until someone logs in to it over SSH.
+    /// the host that joined being `cloud` once it's heard: what's waited for, and how Cloud
+    /// stands there; once it's done, that it's ready for Cloud first. For a Mac with nobody at
+    /// its screen, that it's offline after a restart until someone logs in to it over SSH.
     pub fn said(&self, cloud: Option<&Readiness>) -> Vec<String> {
         let waits = |name: &str, waits: bool| {
             waits.then(|| {
@@ -357,30 +237,16 @@ impl Stage {
             Stage::Joined { name, .. } => std::iter::once(format!("{name} joined your devices."))
                 .chain(of_cloud(name, cloud))
                 .collect(),
-            Stage::Agents {
+            Stage::Heard {
                 name,
-                agents,
-                waits_for_login,
-                ..
-            } => (agents.iter())
-                .map(|agent| agent.said(name))
-                .chain(waits(name, *waits_for_login))
-                .chain(of_cloud(name, cloud))
-                .collect(),
-            Stage::Ready {
-                name,
-                agents,
                 waits_for_login,
                 ..
             } => {
-                let left = (agents.iter())
-                    .filter(|agent| agent.stands != Stands::Installed)
-                    .map(|agent| agent.said(name))
-                    .chain(waits(name, *waits_for_login));
+                let waits = waits(name, *waits_for_login);
                 if self.done(cloud) {
-                    of_cloud(name, cloud).into_iter().chain(left).collect()
+                    of_cloud(name, cloud).into_iter().chain(waits).collect()
                 } else {
-                    left.chain(of_cloud(name, cloud)).collect()
+                    waits.into_iter().chain(of_cloud(name, cloud)).collect()
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! git on the server (`docs/hosts.md` H13): the script installs it where a Linux server has
-//! none, with the package manager the system has, as root or through `sudo`, before anything of
-//! Koyo's is fetched, and stops where it can't, saying why.
+//! none, with the package manager the system has, as root or through `sudo`, answering yes to
+//! it itself, before anything of Koyo's is fetched, and stops where it can't, saying why.
 
 use super::host::Host;
 use super::stand_ins::{Koyo, State, User};
@@ -34,8 +34,8 @@ fn a_linux_server_without_git_has_apt_get_install_it_through_sudo_and_a_rerun_in
             [
                 "sudo apt-get update",
                 "apt-get update",
-                "sudo apt-get install git",
-                "apt-get install git"
+                "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git",
+                "apt-get install -y git"
             ],
             "{shell}"
         );
@@ -55,10 +55,10 @@ fn a_linux_server_without_git_has_apt_get_install_it_through_sudo_and_a_rerun_in
 fn as_root_each_package_manager_the_script_knows_installs_git_without_sudo() {
     for shell in SHELLS {
         for (manager, calls) in [
-            ("apt-get", &["apt-get update", "apt-get install git"][..]),
-            ("dnf", &["dnf install git"][..]),
-            ("zypper", &["zypper install git"][..]),
-            ("pacman", &["pacman -S git"][..]),
+            ("apt-get", &["apt-get update", "apt-get install -y git"][..]),
+            ("dnf", &["dnf install -y git"][..]),
+            ("zypper", &["zypper --non-interactive install git"][..]),
+            ("pacman", &["pacman -S --noconfirm git"][..]),
         ] {
             let root = State {
                 manager: Some(manager),

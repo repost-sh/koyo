@@ -6,12 +6,12 @@
 //! lets Koyo's containers through the server's firewall where it's one it knows, and readies
 //! `koyo`'s service manager; then, as `koyo`, it fetches Koyo and checks it, installs
 //! it, keeps it running and joins this Mac's pool, saying in the terminal what it does and what
-//! went wrong. Each step tests its result first, so running it again repairs. A Mac stops at
-//! once (`docs/cloud.md` C2); the Mac's own steps stay in the script, frozen. The script is a
-//! fixed template, `enrol.sh`, after the facts of this enrolment, each a `name='value'` line held
-//! to a closed alphabet, so no value can end its quotes ([`script`]). It travels in base64 inside
-//! a fixed command that every login shell reads alike ([`command`]), which is how it runs itself
-//! again as `koyo`.
+//! went wrong, calling the server by the name the person gave it. Each step tests its result
+//! first, so running it again repairs. A Mac stops at once (`docs/cloud.md` C2); the Mac's own
+//! steps stay in the script, frozen. The script is a fixed template, `enrol.sh`, after the facts
+//! of this enrolment, each a `name='value'` line held to a closed alphabet, so no value can end
+//! its quotes ([`script`]). It travels in base64 inside a fixed command that every login shell
+//! reads alike ([`command`]), which is how it runs itself again as `koyo`.
 
 use std::fmt::{self, Write as _};
 
@@ -22,10 +22,13 @@ use koyo_gateway_control::JoinCode;
 /// The script after the facts.
 const TEMPLATE: &str = include_str!("enrol.sh");
 
-/// What the script is told: the release to install and how to check it, and the code that
-/// joins this Mac's pool.
+/// What the script is told: what the server is called, the release to install and how to check
+/// it, and the code that joins this Mac's pool.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Facts {
+    /// The name the person gave the server: the host part of the destination SSH reaches it at,
+    /// which is what the script calls it in all it says.
+    pub host: String,
     /// The release's version, as dotted numbers.
     pub version: String,
     /// The release's Linux artifacts; none for a Koyo that carries none, which adds no Linux
@@ -91,6 +94,8 @@ impl std::error::Error for Unfit {}
 /// The characters a fact may hold, by its kind.
 #[derive(Clone, Copy)]
 enum Alphabet {
+    /// A host as a destination names it: a name, an alias of SSH's or an address.
+    Host,
     /// Numbers with dots between: a version, a size.
     Dotted,
     /// An `https://` address.
@@ -109,6 +114,11 @@ impl Alphabet {
     fn holds(self, value: &str) -> bool {
         let bytes = value.as_bytes();
         match self {
+            Alphabet::Host => {
+                !bytes.is_empty()
+                    && (bytes.iter())
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"-._:/[]%".contains(byte))
+            }
             Alphabet::Dotted => dotted(value),
             Alphabet::Https => value.strip_prefix("https://").is_some_and(|rest| {
                 !rest.is_empty()
@@ -150,7 +160,10 @@ pub(crate) fn sha256(value: &str) -> bool {
 /// The script that enrols a host with `facts`: each fact a `name='value'` line, then the
 /// template. An error names the fact that isn't what its kind holds.
 pub fn script(facts: &Facts) -> Result<String, Unfit> {
-    let mut lines = vec![("version", facts.version.clone(), Alphabet::Dotted)];
+    let mut lines = vec![
+        ("host", facts.host.clone(), Alphabet::Host),
+        ("version", facts.version.clone(), Alphabet::Dotted),
+    ];
     if let Some(linux) = &facts.linux {
         lines.push(("artifacts", linux.artifacts.clone(), Alphabet::Https));
         for (arch, artifact) in [

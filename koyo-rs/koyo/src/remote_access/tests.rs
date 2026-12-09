@@ -2,7 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui_kit::TestAppContext;
-use koyo_daemon::harnesses::record;
+use koyo_daemon::harnesses::Harness;
+use koyo_daemon::harnesses::record::{self, Bringing};
 use koyo_gateway_control::{Behind, Key, kinds};
 use koyo_host::remote::{Held, Refused, Running};
 
@@ -187,11 +188,11 @@ fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_
     cx: &mut TestAppContext,
 ) {
     let (access, _) = hearing(cx);
-    let had = |version: &str| Had {
+    let had = |version: &str, bringing: Option<Bringing>| Had {
         installed: Some(record::Installed {
             version: Some(version.to_owned()),
         }),
-        bringing: None,
+        bringing,
     };
     let said = |name: &str, had: Option<&Had>| Said {
         key: Key {
@@ -200,21 +201,35 @@ fn the_pools_harnesses_are_what_their_records_say_and_nothing_while_the_gateway_
         },
         bytes: had.map(Had::value),
     };
-    let held = vec![said("aa/claude", Some(&had("2.1.0"))), said("bb/gemini", Some(&had("0.20.0")))];
+    let needs = Bringing::Needs {
+        to: "2.4.3".to_owned(),
+        program: "tar".to_owned(),
+    };
+    let host = DeviceId::from_bytes([0xbb; 32]);
+    let opencode = record::name(&host, Harness::Opencode);
+    let held = vec![
+        said("aa/claude", Some(&had("2.1.0", None))),
+        said(&opencode, Some(&had("2.4.0", Some(needs.clone())))),
+    ];
     let heard = |heard: Heard, cx: &mut TestAppContext| {
         access.update(cx, |access, cx| access.heard_harnesses(heard, cx));
     };
     let names = |cx: &mut TestAppContext| -> Vec<String> {
         access.read_with(cx, |access, _| access.harnesses.keys().cloned().collect())
     };
+    let bringing = |cx: &mut TestAppContext| {
+        access.read_with(cx, |access, _| access.bringing(host, Harness::Opencode).cloned())
+    };
     heard(Heard::Held(held), cx);
-    assert_eq!(names(cx), ["aa/claude", "bb/gemini"]);
-    heard(Heard::Taken(vec![said("aa/claude", Some(&had("2.1.3"))), said("bb/gemini", None)]), cx);
+    assert_eq!(names(cx), ["aa/claude".to_owned(), opencode.clone()]);
+    assert_eq!(bringing(cx), Some(needs), "the host's own record says why");
+    heard(Heard::Taken(vec![said("aa/claude", Some(&had("2.1.3", None))), said(&opencode, None)]), cx);
     assert_eq!(
         access.read_with(cx, |access, _| access.harnesses.clone()),
-        BTreeMap::from([("aa/claude".to_owned(), had("2.1.3"))]),
+        BTreeMap::from([("aa/claude".to_owned(), had("2.1.3", None))]),
         "a removed record, or one gone with its device, is none"
     );
+    assert_eq!(bringing(cx), None);
     heard(Heard::Lost, cx);
     assert_eq!(names(cx), Vec::<String>::new());
 }

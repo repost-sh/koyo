@@ -43,8 +43,7 @@ impl Unready {
         match self {
             Unready::NotLinux => format!("{server} is a Mac. Koyo's cloud runs on Linux servers."),
             Unready::NoIncus => format!(
-                "Koyo needs Incus on {server}, and Incus isn't installed or isn't running there. \
-                 Install or start it, then choose Try Again."
+                "Incus doesn't answer on {server}. Run Add Server over SSH again to set it up."
             ),
             Unready::NotAllowed => format!(
                 "Koyo's user on {server} may not use Incus: it isn't in the group incus-admin."
@@ -84,7 +83,9 @@ impl Unready {
     pub fn why(&self) -> String {
         match self {
             Unready::NotLinux => "it's a Mac.".to_owned(),
-            Unready::NoIncus => "Incus isn't installed or isn't running there.".to_owned(),
+            Unready::NoIncus => {
+                "Incus doesn't answer there. Run Add Server over SSH again to set it up.".to_owned()
+            }
             Unready::NotAllowed => "Koyo's user isn't in incus-admin.".to_owned(),
             Unready::NoSpace { .. } => "no disk is left for its containers.".to_owned(),
             Unready::NoMemory { .. } => "no memory is left for its containers.".to_owned(),
@@ -174,6 +175,10 @@ mod tests {
             Unready::NotLinux.sentence("mini"),
             "mini is a Mac. Koyo's cloud runs on Linux servers."
         );
+        assert_eq!(
+            Unready::NoIncus.sentence("buildbox"),
+            "Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up."
+        );
         let small = Unready::NoSpace {
             free: 12_500_000_000,
             keeps: 20 * GB,
@@ -196,7 +201,10 @@ mod tests {
         };
         let reasons = [
             (Unready::NotLinux, "it's a Mac."),
-            (Unready::NoIncus, "Incus isn't installed or isn't running there."),
+            (
+                Unready::NoIncus,
+                "Incus doesn't answer there. Run Add Server over SSH again to set it up.",
+            ),
             (Unready::NotAllowed, "Koyo's user isn't in incus-admin."),
             (
                 Unready::NoSpace {

@@ -265,5 +265,17 @@ pub(crate) fn on_host<T: Send + 'static>(
 
 /// Has the view `cx` is of drawn again whenever what the app heard of a host changes.
 pub(crate) fn observe<V: 'static>(cx: &mut gpui_kit::Context<V>) -> gpui_kit::Subscription {
-    cx.observe_global::<Services>(|_, cx| cx.notify())
+    observe_with(cx, |_, _| {})
+}
+
+/// Has the view `cx` is of take each change of what the app heard of a host through `heard`,
+/// then drawn again.
+pub(crate) fn observe_with<V: 'static>(
+    cx: &mut gpui_kit::Context<V>,
+    mut heard: impl FnMut(&mut V, &mut gpui_kit::Context<V>) + 'static,
+) -> gpui_kit::Subscription {
+    cx.observe_global::<Services>(move |view, cx| {
+        heard(view, cx);
+        cx.notify();
+    })
 }

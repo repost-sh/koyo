@@ -9,9 +9,8 @@ worktree is its own container, and freezes Mac hosts; it names each part it repl
 
 It builds on `docs/remote.md`, which says how hosts reach each other, and replaces these
 parts of it: 6.1 (a host in every identity), 7.7 (agents on a host), 10.5 (the sidebar),
-operation 2 of 7.2 (add a project by path on a host), the Agents step of 10.2 (Add Host), and
-6.9's line that a host's limits never drive this Mac's account switch. It rests on Koyo's code
-read that day, on T3 Code read at its source, and on the harnesses' own documentation.
+operation 2 of 7.2 (add a project by path on a host), and 6.9's line that a host's limits
+never drive this Mac's account switch. It rests on Koyo's code read that day, on T3 Code read at its source, and on the harnesses' own documentation.
 
 Status marks: `[decided]` (the owner's call), `[proposed]` (designed here, confirmed by
 implementation), `[unverified]` (a fact the design leans on that nobody has tested yet).
@@ -402,9 +401,13 @@ Gemini and OpenCode. What their own documentation says is recorded in 12 and 13.
   gateway, and tries a failed one again later; its record of each it isn't at yet says it's
   installing, the ones waiting their turn too, or why it can't be: no client tells a host
   which programs to run (`docs/remote.md` 4), the host reads it from its main machine's
-  records. Enrolment's Agents step (`docs/remote.md` 10.2) shows this. No agent's status on a
-  host offers a command to run there, to install it or sign in to it. A chat on a host whose
-  copy of Claude Code isn't there yet says so under "Claude Code isn't installed": "Koyo puts
+  records. A chat on the host whose copy isn't there says why from that record where its
+  installer needs a program the host lacks, "Its installer needs tar, which buildbox doesn't
+  have.", or failed, "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status:
+  1. Koyo tries again."; else it says the copy isn't there yet, or why Koyo doesn't put it
+  there, as below. Add Server says nothing of the harnesses (`docs/cloud.md` 6.6). No agent's
+  status on a host offers a command to run there, to install it or sign in to it. A chat on a
+  host whose copy of Claude Code isn't there yet says so under "Claude Code isn't installed": "Koyo puts
   Claude Code here itself, at the version on the Mac this host was added from." `[proposed]`
   One whose copy of OpenCode isn't there yet says so under "OpenCode isn't installed": "Koyo
   puts OpenCode here itself, at the version on the Mac this host was added from."
@@ -601,14 +604,14 @@ In the voice of the existing sidebar and sheets. Draft wording.
 | `koyo-workspace-wire`, `koyo-workspaced` | Projects with keys, worktrees with ids and current or parked. What a move would do; start, cancel and follow a move; arrive; the files of 4.4; the connection that carries git's pack. Removal on every host, remembered for hosts that are offline. Operation `projects.add` stays for this Mac's folder picker. A new protocol number. |
 | `koyo-js/koyo-agent-host` | Hold and release a worktree's chats. Hand a chat over and take one in, in pieces as attachments travel. The folders a thread has lived in. The note for the agent. A new protocol number. |
 | `koyo` (the app) | Identities (H10) through the model, the kept window, spaces, drafts and scripts. The sidebar as one list. **Move to** and its sheet. New Worktree's **On**. Removal's sheet. Paths in items read through a thread's folders. `AddProject(HostId)` for another host and its dialog go. |
-| `koyo-host`'s enrolment | git installed when the host has none (H13): on Linux with the system's package manager (apt-get, dnf, zypper, pacman) through `sudo`, in the terminal where the person answers its prompts; on a Mac the script says to run `xcode-select --install` at its screen and stops, as macOS installs git no other documented way. The Agents step shows each harness this Mac has, as Koyo's copy of it stands on the host, and why Antigravity and Gemini CLI aren't put there (5.2). |
+| `koyo-host`'s enrolment | git installed when the host has none (H13): on Linux with the system's package manager (apt-get, dnf, zypper, pacman) through `sudo`, which the script answers yes to itself, in the terminal where the person answers what `sudo` asks; on a Mac the script says to run `xcode-select --install` at its screen and stops, as macOS installs git no other documented way. |
 | `koyo-daemon`, `koyo harnesses` | One reader of the login environment, used by the gateway, the terminal daemon and the app. One rule for finding a harness and its version (on a host Koyo's copy, on a main machine the person's), which the agent host asks through `koyo harnesses`. |
 | A host's facts | Whether the host has git, and its version, read at each `host.facts`; a host without it refuses to make a worktree or take an arrival. |
 | The gateway | The pool's records beside the pool (5.2): the harnesses' files, their versions on each device, the accounts with their tokens and usage, the account in use; merged as the pool is, file contents fetched on a connection of their own; a new wire number. The main machine each host follows, a record it writes as it joins. On a device a host follows, watching the listed files and recording its harnesses; on a host, installing its main machine's harnesses at its versions in Koyo's own folder, writing its files there, and what a harness started there is given. |
 | `koyo-accounts`, the accounts panel | The accounts and the one in use become the pool's records, with each account's token for hosts, which the panel asks for, and its usage reading; a switch, by hand or by auto-switch, writes the pool's choice (H15). |
 | `koyo-js/koyo-agent-host`, the terminal daemon | What the gateway says a harness is given (the account's token, and on a host Koyo's copies first on the `PATH` with their own folders) in the environment of every agent and terminal they start, read at each start; a chat's CLI started again at its next turn after a switch; the agent host in the Claude folder given at its start, starting again when whom the device follows changes, a Claude chat's transcript there. |
 | The phone | 6.6 |
-| `docs/remote.md` | 6.1, 7.2, 7.7 and 10.5 rewritten to point here, with the Agents step of 10.2; 6.9's line on a host's limits goes; 12's limits brought up to date. |
+| `docs/remote.md` | 6.1, 7.2, 7.7 and 10.5 rewritten to point here; 6.9's line on a host's limits goes; 12's limits brought up to date. |
 
 Each daemon whose sources change has its version settled (`script/daemon-version`).
 

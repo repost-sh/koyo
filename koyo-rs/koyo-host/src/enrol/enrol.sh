@@ -1,7 +1,5 @@
 set -eu
 
-host=$(uname -n)
-
 say() {
 	printf '%s\n' "$*"
 }
@@ -60,19 +58,29 @@ package_manager() {
 	return 1
 }
 
+# Installs the packages named after the package manager $1, as root or else through sudo, and
+# answers yes to it itself, so it never waits on the person: apt-get's -y with debconf told to
+# ask nothing, dnf's -y, zypper's --non-interactive, pacman's --noconfirm. What sudo asks is the
+# person's to answer.
+install_packages() {
+	manager=$1
+	shift
+	case $manager in
+	apt-get) $as apt-get update && $as env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" ;;
+	dnf) $as dnf install -y "$@" ;;
+	zypper) $as zypper --non-interactive install "$@" ;;
+	pacman) $as pacman -S --noconfirm "$@" ;;
+	esac
+}
+
 # Installs git where the host has none (docs/hosts.md H13), with the package manager the host
-# has, as root or else through sudo. It answers nothing for the person, who answers what the
-# package manager and sudo ask.
+# has (install_packages).
 linux_git() {
 	git --version >/dev/null 2>&1 && return 0
 	manager=$(package_manager) ||
 		fail "Koyo needs git on $host, and there's no package manager here it knows. Install git, then run this again."
 	say "Installing git with $manager…"
-	case $manager in
-	apt-get) $as apt-get update && $as apt-get install git ;;
-	pacman) $as pacman -S git ;;
-	*) $as "$manager" install git ;;
-	esac || fail "Koyo needs git on $host, and $manager didn't install it."
+	install_packages "$manager" git || fail "Koyo needs git on $host, and $manager didn't install it."
 }
 
 # Installs Incus where the server has none, as git is: its containers alone where the system
@@ -99,11 +107,7 @@ linux_incus() {
 			esac
 		fi
 		say "Installing $needed with $manager…"
-		case $manager in
-		apt-get) $as apt-get update && $as apt-get install $packages ;;
-		pacman) $as pacman -S $packages ;;
-		*) $as "$manager" install $packages ;;
-		esac || fail "Koyo needs $needed on $host, and $manager didn't install it."
+		install_packages "$manager" $packages || fail "Koyo needs $needed on $host, and $manager didn't install it."
 	fi
 	if ! { systemctl is-enabled --quiet lxcfs.service && systemctl is-active --quiet lxcfs.service; }; then
 		$as systemctl enable --now lxcfs.service ||
@@ -260,12 +264,13 @@ nftables_program() {
 
 # Fails where Koyo already runs as this user, from an earlier Add Host (docs/cloud.md 6.6): its
 # gateway's job is registered with this user's service manager, as `koyo remote on` registers it
-# and `koyo remote remove` takes it away. The user koyo's own Koyo is the one this installs.
+# and `koyo remote remove` takes it away, given the name that gateway has in the pool: the
+# server's own, as uname -n says it. The user koyo's own Koyo is the one this installs.
 earlier() {
 	user=$(id -un)
 	[ "$user" != koyo ] || return 0
 	[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/codes.koyo.desktop.gateway.service" ] ||
-		fail "$host already runs Koyo as $user, from an earlier Add Host. Remove it there (~/.local/share/koyo/current/koyo remote remove $host), then run this again."
+		fail "$host already runs Koyo as $user, from an earlier Add Host. Remove it there (~/.local/share/koyo/current/koyo remote remove $(uname -n)), then run this again."
 }
 
 # Makes the user Koyo runs as on a server, koyo (docs/cloud.md C10), where there's none: a system
@@ -318,6 +323,29 @@ koyo_ready() {
 	fi
 }
 
+# Makes sure Incus answers the user koyo (docs/cloud.md 3.1): its socket enabled, to listen
+# after a restart, and listening, as root or else through sudo. Where Incus doesn't answer, as
+# where its socket's unit outlived the socket file it listens at (a purge of Incus takes the file
+# with /var/lib/incus and leaves the unit running, which installing Incus again doesn't restart),
+# its socket and daemon are restarted, and it's asked again; where it still doesn't answer, what
+# systemctl and Incus said stands above the sentence.
+incus_running() {
+	cant="Koyo couldn't start Incus on $host."
+	if ! { systemctl is-enabled --quiet incus.socket && systemctl is-active --quiet incus.socket; }; then
+		$as systemctl enable --now incus.socket || fail "$cant"
+	fi
+	incus_answers 2>/dev/null && return 0
+	say "Restarting Incus, which doesn't answer on $host…"
+	{ $as systemctl restart incus.socket incus.service && incus_answers; } || fail "$cant"
+}
+
+# Whether Incus answers the user koyo as the workspace service asks it: its REST API at its
+# socket, /var/lib/incus/unix.socket, asked by Incus's own client as koyo, in an environment of
+# koyo's own, of the group incus-admin, which may use that socket (koyo_ready).
+incus_answers() {
+	$to env -i HOME="$home" PATH="$PATH" incus info local: >/dev/null
+}
+
 # The release's artifact for this processor: its hash, its size and the oldest glibc it runs on.
 artifact() {
 	machine=$(uname -m)
@@ -337,8 +365,8 @@ artifact() {
 }
 
 # Probes the server, then, as root or else through sudo, makes and readies the user koyo, installs
-# git and Incus and lets Koyo's containers through the server's firewall; each step tests its
-# result first. Then runs this script again as koyo
+# git and Incus, lets Koyo's containers through the server's firewall and makes sure Incus answers
+# koyo; each step tests its result first. Then runs this script again as koyo
 # (koyo_install): this script is the command's $0, in base64 (koyo_host::enrol::command). koyo
 # gets an environment of its own: its home and shell, its user manager's folder, and this PATH.
 linux() {
@@ -360,12 +388,6 @@ linux() {
 
 	as=
 	[ "$(id -u)" -eq 0 ] || as=sudo
-	koyo_user
-	linux_git
-	linux_incus
-	linux_firewall
-	koyo_ready
-
 	if [ "$(id -un)" = koyo ]; then
 		to=
 	elif [ -z "$as" ]; then
@@ -373,6 +395,13 @@ linux() {
 	else
 		to='sudo -u koyo'
 	fi
+	koyo_user
+	linux_git
+	linux_incus
+	linux_firewall
+	koyo_ready
+	incus_running
+
 	exec $to env -i HOME="$home" USER=koyo LOGNAME=koyo SHELL="$shell" PATH="$PATH" \
 		XDG_RUNTIME_DIR="/run/user/$uid" sh -c 'eval "$(printf %s "$0" | base64 -d)"' "$0" koyo
 }

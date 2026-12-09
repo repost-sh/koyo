@@ -1,4 +1,3 @@
-use koyo_daemon::harnesses::record::Installed;
 use koyo_gateway_control::{DeviceId, JoinCode};
 use koyo_host::enrol::{self, Artifact, Facts, Linux, Mac};
 use koyo_term_control::Program;
@@ -50,8 +49,10 @@ fn built_here(linux: Option<Linux>) -> ForHosts {
 #[test]
 fn the_command_is_the_enrolment_script_of_this_release_run_by_ssh_and_nothing_else() {
     let given = for_hosts(Some(linux()));
-    let enrols = command("0.2.0", &given, join()).unwrap();
+    let host = host_of("felipe@buildbox");
+    let enrols = command("0.2.0", host, &given, join()).unwrap();
     let facts = Facts {
+        host: "buildbox".to_owned(),
         version: "0.2.0".to_owned(),
         linux: given.linux,
         mac: Some(mac()),
@@ -74,9 +75,9 @@ fn the_command_is_the_enrolment_script_of_this_release_run_by_ssh_and_nothing_el
             ],
         }
     );
-    let macs = command("0.2.0", &for_hosts(None), join());
+    let macs = command("0.2.0", host, &for_hosts(None), join());
     assert!(macs.is_ok(), "a Mac needs only the feed and the requirement");
-    let linux = command("0.2.0", &built_here(Some(linux())), join());
+    let linux = command("0.2.0", host, &built_here(Some(linux())), join());
     assert!(linux.is_ok(), "a Linux host needs only the artifacts");
 }
 
@@ -103,92 +104,10 @@ fn a_destination_is_a_word_and_names_its_host() {
     assert_eq!(host_of("koyo-studio"), "koyo-studio");
 }
 
-const MAC: DeviceId = DeviceId::from_bytes([1; 32]);
 const BUILDBOX: DeviceId = DeviceId::from_bytes([3; 32]);
 
-/// What a device records of a harness it has at `version`, bringing it to `bringing`.
-fn had(version: Option<&str>, bringing: Option<Bringing>) -> Had {
-    Had {
-        installed: version.map(|version| Installed {
-            version: Some(version.to_owned()),
-        }),
-        bringing,
-    }
-}
-
-/// The pool's records of the harnesses, `(device, harness, had)` each.
-fn records(records: Vec<(DeviceId, Harness, Had)>) -> BTreeMap<String, Had> {
-    (records.into_iter())
-        .map(|(device, harness, had)| (record::name(&device, harness), had))
-        .collect()
-}
-
-fn agent(harness: Harness, version: &str, stands: Stands) -> Agent {
-    Agent {
-        harness,
-        version: version.to_owned(),
-        stands,
-    }
-}
-
 #[test]
-fn each_harness_this_mac_has_stands_on_the_host_as_its_record_of_koyos_copy_says() {
-    let failed = Bringing::Failed {
-        to: "1.4.0".to_owned(),
-        error: "it ended with exit status: 1".to_owned(),
-    };
-    let pool = records(vec![
-        (MAC, Harness::Claude, had(Some("2.1.3"), None)),
-        (BUILDBOX, Harness::Claude, had(Some("2.1.0"), None)),
-        (MAC, Harness::Antigravity, had(Some("1.2.0"), None)),
-        (MAC, Harness::Gemini, had(Some("0.20.0"), None)),
-        (MAC, Harness::Opencode, had(Some("1.4.0"), None)),
-        (BUILDBOX, Harness::Opencode, had(Some("1.3.9"), Some(failed))),
-    ]);
-    assert_eq!(
-        agents(&pool, MAC, BUILDBOX),
-        [
-            agent(Harness::Claude, "2.1.3", Stands::Checking),
-            agent(Harness::Antigravity, "1.2.0", Stands::NotOnHosts(NotOnHosts::NoVersion)),
-            agent(Harness::Gemini, "0.20.0", Stands::NotOnHosts(NotOnHosts::UpdatesItself)),
-            agent(
-                Harness::Opencode,
-                "1.4.0",
-                Stands::Failed("it ended with exit status: 1".to_owned())
-            ),
-        ]
-    );
-
-    let installing = Bringing::Installing { to: "2.1.3".to_owned() };
-    let earlier = Bringing::Installing { to: "1.4.0".to_owned() };
-    let pool = records(vec![
-        (MAC, Harness::Claude, had(Some("2.1.3"), None)),
-        (BUILDBOX, Harness::Claude, had(None, Some(installing))),
-        (MAC, Harness::Opencode, had(Some("1.4.1"), None)),
-        (BUILDBOX, Harness::Opencode, had(Some("1.3.9"), Some(earlier))),
-        (BUILDBOX, Harness::Gemini, had(Some("0.21.0"), None)),
-    ]);
-    assert_eq!(
-        agents(&pool, MAC, BUILDBOX),
-        [
-            agent(Harness::Claude, "2.1.3", Stands::Installing),
-            agent(Harness::Opencode, "1.4.1", Stands::Checking),
-        ],
-        "a copy brought to a version this Mac had before is yet to be said; a harness of the \
-         host's own and not this Mac's isn't shown"
-    );
-    let pool = records(vec![
-        (MAC, Harness::Claude, had(Some("2.1.3"), None)),
-        (BUILDBOX, Harness::Claude, had(Some("2.1.3"), None)),
-    ]);
-    assert_eq!(
-        agents(&pool, MAC, BUILDBOX),
-        [agent(Harness::Claude, "2.1.3", Stands::Installed)]
-    );
-}
-
-#[test]
-fn an_enrolment_waits_for_the_host_then_shows_this_macs_harnesses_there_until_none_is_under_way() {
+fn an_enrolment_waits_for_the_host_then_says_cloud_there_and_whether_it_waits_for_a_login() {
     let mut stage = Stage::started("felipe@buildbox", true);
     assert_eq!(stage.said(None), ["Waiting for buildbox to join…"]);
     let phone = DeviceId::from_bytes([2; 32]);
@@ -197,66 +116,19 @@ fn an_enrolment_waits_for_the_host_then_shows_this_macs_harnesses_there_until_no
     stage.joined(BUILDBOX, "buildbox", true);
     assert_eq!(stage.said(None), ["buildbox joined your devices."]);
     assert_eq!(stage.host(), Some(BUILDBOX));
-
-    let checking = vec![
-        agent(Harness::Claude, "2.1.3", Stands::Checking),
-        agent(Harness::Opencode, "1.4.1", Stands::Needs("tar".to_owned())),
-    ];
-    stage.agents(checking.clone());
-    assert_eq!(stage.said(None), ["buildbox joined your devices."], "the host hasn't answered");
-    stage.heard(true, checking);
-    let restart = "After a restart, buildbox stays offline until you log in to it over SSH.";
-    let needs = "OpenCode isn't installed on buildbox: its installer needs tar, which buildbox \
-                 doesn't have.";
-    assert_eq!(
-        stage.said(None),
-        ["Checking Claude Code on buildbox…", needs, restart]
-    );
-
-    stage.agents(vec![
-        agent(Harness::Claude, "2.1.3", Stands::Installing),
-        agent(Harness::Opencode, "1.4.1", Stands::Needs("tar".to_owned())),
-    ]);
-    assert_eq!(
-        stage.said(None),
-        ["Installing Claude Code 2.1.3 on buildbox…", needs, restart]
-    );
-
-    stage.agents(vec![
-        agent(Harness::Claude, "2.1.3", Stands::Failed("it ended with exit status: 1".to_owned())),
-        agent(Harness::Antigravity, "1.2.0", Stands::NotOnHosts(NotOnHosts::NoVersion)),
-        agent(Harness::Gemini, "0.20.0", Stands::NotOnHosts(NotOnHosts::UpdatesItself)),
-    ]);
     let ready = Some(&Readiness::Ready);
+    assert!(!stage.done(ready), "the host hasn't answered");
+
+    stage.heard(true);
+    let restart = "After a restart, buildbox stays offline until you log in to it over SSH.";
+    assert_eq!(stage.said(None), [restart]);
     assert!(stage.done(ready));
-    assert_eq!(
-        stage.said(ready),
-        [
-            "buildbox is ready for Cloud.",
-            "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo \
-             tries again.",
-            "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, \
-             only the latest.",
-            "Gemini CLI isn't installed on buildbox: Koyo can't keep it from updating itself.",
-            restart,
-        ]
-    );
-    stage.agents(vec![agent(Harness::Claude, "2.1.3", Stands::Installed)]);
-    assert_eq!(stage.said(ready), ["buildbox is ready for Cloud.", restart], "it stays ready");
+    assert_eq!(stage.said(ready), ["buildbox is ready for Cloud.", restart]);
 }
 
-#[test]
-fn a_host_where_every_harness_is_installed_is_ready_as_it_answers() {
-    let mut stage = Stage::started("felipe@buildbox", true);
-    stage.joined(BUILDBOX, "buildbox", true);
-    stage.heard(false, vec![agent(Harness::Claude, "2.1.3", Stands::Installed)]);
-    assert_eq!(stage.said(Some(&Readiness::Ready)), ["buildbox is ready for Cloud."]);
-}
-
-/// Cloud on the server that joined, as the sheet says it: being prepared, at each step, while
-/// its harnesses are brought to it; ready, done once none is under way; or why not, with the
-/// rules that let its containers through a firewall, and Try Again where preparing it again
-/// may make it ready.
+/// Cloud on the server that joined, as the sheet says it: being prepared, at each step; ready,
+/// which is done; or why not, with the rules that let its containers through a firewall, and Try
+/// Again where preparing it again may make it ready.
 #[test]
 fn the_sheet_says_how_cloud_stands_on_the_server_that_joined() {
     let mut stage = Stage::started("felipe@buildbox", true);
@@ -267,8 +139,7 @@ fn the_sheet_says_how_cloud_stands_on_the_server_that_joined() {
         stage.said(Some(&preparing(None))),
         ["buildbox joined your devices.", prepares]
     );
-    stage.heard(false, vec![agent(Harness::Claude, "2.1.3", Stands::Installing)]);
-    let installing = "Installing Claude Code 2.1.3 on buildbox…";
+    stage.heard(false);
     let storage = Step::Storage {
         size: 260_400_000_000,
         left: 20_000_000_000,
@@ -279,14 +150,13 @@ fn the_sheet_says_how_cloud_stands_on_the_server_that_joined() {
         (Step::Base, "Building the base image…"),
     ] {
         let at = preparing(Some(step));
-        assert_eq!(stage.said(Some(&at)), [installing, prepares, says]);
+        assert_eq!(stage.said(Some(&at)), [prepares, says]);
         assert!(!stage.done(Some(&at)) && rules(&at).is_none() && !tries_again(&at));
     }
     let ready = Readiness::Ready;
-    assert_eq!(stage.said(Some(&ready)), [installing, "buildbox is ready for Cloud."]);
-    assert!(!stage.done(Some(&ready)), "a harness is under way");
+    assert_eq!(stage.said(Some(&ready)), ["buildbox is ready for Cloud."]);
+    assert!(stage.done(Some(&ready)));
 
-    stage.agents(vec![agent(Harness::Claude, "2.1.3", Stands::Installed)]);
     let cut_off = Readiness::NotReady {
         reason: Unready::NoNetwork {
             bridge: "koyobr0".to_owned(),
@@ -314,10 +184,7 @@ fn the_sheet_says_how_cloud_stands_on_the_server_that_joined() {
     };
     assert_eq!(
         stage.said(Some(&no_incus)),
-        [
-            "Koyo needs Incus on buildbox, and Incus isn't installed or isn't running there. \
-             Install or start it, then choose Try Again."
-        ]
+        ["Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up."]
     );
     assert!(rules(&no_incus).is_none() && tries_again(&no_incus));
     let a_mac = Readiness::NotReady {
@@ -325,6 +192,29 @@ fn the_sheet_says_how_cloud_stands_on_the_server_that_joined() {
     };
     assert!(!tries_again(&a_mac), "a Mac is never prepared");
     assert!(stage.said(None).is_empty(), "nothing of Cloud until it's heard");
+}
+
+/// The host that answered is prepared again where Cloud there, first heard since, isn't ready
+/// and isn't being prepared; looked at once, so a later change is the person's to try again.
+#[test]
+fn the_host_that_answered_is_prepared_again_once_where_cloud_first_heard_isnt_ready() {
+    let no_incus = Readiness::NotReady {
+        reason: Unready::NoIncus,
+    };
+    let answered = || {
+        let mut stage = Stage::started("felipe@buildbox", true);
+        stage.joined(BUILDBOX, "buildbox", true);
+        assert!(!stage.prepares_again(Some(&no_incus)), "not before it answered");
+        stage.heard(false);
+        stage
+    };
+    let mut stage = answered();
+    assert!(!stage.prepares_again(None), "Cloud there not heard yet");
+    assert!(stage.prepares_again(Some(&no_incus)));
+    assert!(!stage.prepares_again(Some(&no_incus)), "once");
+    let mut stage = answered();
+    assert!(!stage.prepares_again(Some(&Readiness::Preparing { step: None })));
+    assert!(!stage.prepares_again(Some(&no_incus)), "what it was first heard as decides");
 }
 
 #[test]

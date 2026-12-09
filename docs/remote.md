@@ -713,9 +713,9 @@ Beyond compiling:
   `bash -s <version>`; OpenCode's (`opencode.ai/v2/install`) takes `--version <version>`.
   Antigravity's `install.sh` installs only its latest, and nothing keeps Gemini CLI from
   updating itself, so neither is put on a host, and a host records nothing of either: the window
-  says why from the harness itself (10.2). Where an install stops, the host's record says why,
-  for the window to say, and it goes on with the other harnesses. A main machine installs
-  nothing.
+  says why from the harness itself, in a chat on the host (`docs/hosts.md` 5.2). Where an
+  install stops, the host's record says why, which a chat on the host says, and it goes on with
+  the other harnesses. A main machine installs nothing.
 - **The harnesses' files.** A device a host follows records the listed files of its harnesses.
   A host takes its main machine's records of them alone, into its copies' folders, never the
   person's own; Claude Code's `mcpServers` into the copy's `.claude/.claude.json`. It records no
@@ -797,9 +797,10 @@ connection. Koyo keeps the destination as typed, to offer the same command again
   with the person's config, agents, jump hosts and hardware keys.
 - The script is the command's argument, so standard input stays the terminal and the
   script can ask for `sudo`'s password.
-- It carries two things: the hashes of the release's Linux artifacts, and a code of this
-  Mac's (4), made for this enrolment and good until it ends. The code shows in the host's
-  process list for a moment; it is spent as soon as the host joins.
+- It carries three things: the name the person gave the host, the host of the destination,
+  which it calls the host by in all it says; the hashes of the release's Linux artifacts; and a
+  code of this Mac's (4), made for this enrolment and good until it ends. The code shows in the
+  host's process list for a moment; it is spent as soon as the host joins.
 - Every step is safe to repeat. Running the command again, with a new code, is the repair.
 - Koyo doesn't answer the host-key question, and doesn't switch checking off.
 - **Copy Command** gives the script alone, for a shell the person already has on the host.
@@ -810,12 +811,12 @@ connection. Koyo keeps the destination as typed, to offer the same command again
 |---|---|---|
 | 1 | Connect, in a Koyo terminal | Host key, password, one-time code, jump host |
 | 2 | Probe: system, processor, libc, service manager, free space, Tailscale | Unsupported system; no systemd; Tailscale isn't up |
-| 3 | git, when the host has none (`docs/hosts.md` H13): on Linux the system's package manager (apt-get, dnf, zypper or pacman) through `sudo`, its prompts answered by the person in this terminal; on a Mac the script says to run `xcode-select --install` at the Mac's screen and stops, as macOS installs git no other documented way | No package manager it knows; `sudo` refused; a Mac without git |
+| 3 | git, when the host has none (`docs/hosts.md` H13): on Linux the system's package manager (apt-get, dnf, zypper or pacman) through `sudo`, which the script answers yes to itself, what `sudo` asks answered by the person in this terminal; on a Mac the script says to run `xcode-select --install` at the Mac's screen and stops, as macOS installs git no other documented way | No package manager it knows; `sudo` refused; a Mac without git |
 | 4 | Fetch Koyo on the host and check it: a Linux artifact by the hash the command carries, the Mac app by Apple's signature | No route to the release; the check fails |
 | 5 | Install, run it once, mark it complete | It won't run |
 | 6 | Set it to keep running (8.4, 8.5), asking for `sudo` where it must | No rights to |
 | 7 | Join: the host's gateway calls this Mac with the code, and the two pools merge | The host can't reach this Mac on the tailnet |
-| 8 | Agents: the host's gateway installs Koyo's own copy of each harness its main machine has, at that machine's version (7.7), and its chats and terminals run as the account in use with that account's token (`docs/hosts.md` 5.2) | A harness Koyo doesn't put on a host, as its installer can't take the version or nothing keeps it from updating itself; one whose installer needs what the host lacks, or fails; which the Agents step names |
+| 8 | Agents: the host's gateway installs Koyo's own copy of each harness its main machine has, at that machine's version (7.7), and its chats and terminals run as the account in use with that account's token (`docs/hosts.md` 5.2) | A harness Koyo doesn't put on a host, as its installer can't take the version or nothing keeps it from updating itself; one whose installer needs what the host lacks, or fails |
 
 - Steps 2 to 7 are the script, and what goes wrong it says in the terminal.
 - The hash travels on the authenticated connection, so fetching on the host is as good as
@@ -936,12 +937,11 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 |---|---|
 | Ask | A field: `user@host`. **Add**. Beside it: **Copy Command** |
 | Running | A terminal, where SSH and the script ask what they ask and say what they do. |
-| No git, on Linux | In the terminal, before Koyo is fetched: "Installing git with apt-get…", then what the package manager and `sudo` ask (`docs/hosts.md` H13). The script knows `apt-get`, `dnf`, `zypper` and `pacman`, and runs it as root, else through `sudo` |
+| No git, on Linux | In the terminal, before Koyo is fetched: "Installing git with apt-get…", then what the package manager says as it installs (`docs/hosts.md` H13). The script knows `apt-get`, `dnf`, `zypper` and `pacman`, runs it as root, else through `sudo`, and answers yes to it itself, as Add Server does for Incus (`docs/cloud.md` 6.6); only what `sudo` asks is the person's |
 | No git, where it can't be installed | "Koyo needs git on buildbox, and there's no package manager here it knows. Install git, then run this again." / "Koyo needs git on buildbox, and apt-get didn't install it." The script stops |
 | No git, on a Mac | "Koyo needs git on mini, and macOS installs it only at the Mac's screen: run xcode-select --install there, then run this again." The script stops: Apple's developer tools, which have git, install only through a window there |
 | Waiting | "Waiting for buildbox to join…" |
-| Agents | Each harness this Mac has, as Koyo's copy of it stands on buildbox: "Claude Code 2.1.3 is installed on buildbox." / "Installing Claude Code 2.1.3 on buildbox…" / "Checking Claude Code on buildbox…" until it says / "OpenCode isn't installed on buildbox: its installer needs tar, which buildbox doesn't have." / "Gemini CLI isn't installed on buildbox: Koyo can't keep it from updating itself." / "Google Antigravity isn't installed on buildbox: its installer can't install 1.2.0, only the latest." / "Claude Code 2.1.3 didn't install on buildbox: it ended with exit status: 1. Koyo tries again." No **Sign In**: Claude Code runs on the account's token for hosts (`docs/hosts.md` 5.2) |
-| Done | "buildbox is ready.", once no harness is being installed or checked there, with the line of each that isn't installed |
+| Done | "buildbox is ready for Cloud." (`docs/cloud.md` 6.6). Nothing of the harnesses: how Koyo's copy of each stands on buildbox is a chat's there to say (`docs/hosts.md` 5.2), and the sheet waits for none |
 | A Mac with no screen | "After a restart, buildbox stays offline until you log in to it over SSH." |
 
 ### 10.3 The phone

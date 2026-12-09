@@ -239,7 +239,12 @@ beside every folder on three wires, which says what the folder already says.
   manager and every unit under it a kill order of -900 (3.4). Koyo is installed in its home and
   its four services run as its user units, as `docs/remote.md` 8.4 says of any user.
 - **Incus**, from the system's package manager (`incus-base` where there is one, else `incus`,
-  with `btrfs-progs`), and `lxcfs` running.
+  with `btrfs-progs`), and `lxcfs` running. Incus answers the user `koyo` as the workspace
+  service asks it: its REST API at `/var/lib/incus/unix.socket`, which Add Server asks as
+  `koyo` with Incus's own client (`incus info local:`) once `koyo` is in `incus-admin`. Add
+  Server enables and starts `incus.socket` where it isn't, and where nothing answers, restarts
+  `incus.socket` and `incus.service` and asks again: a purge of Incus takes the socket file with
+  `/var/lib/incus` and leaves the unit running, which installing Incus again doesn't restart.
 - **The firewall lets the containers through.** Add Server lets Koyo's containers reach the
   server's DHCP and DNS on `koyobr0` (UDP 53, 67 and 547, TCP 53), and no other service of the
   server, as agents with every right run in them, through the firewall the server runs, where it's
@@ -569,12 +574,23 @@ The **Environment** panel:
 | A Mac | "mini is a Mac. Koyo's cloud runs on Linux servers." The script stops |
 | Koyo already there as the user | "buildbox already runs Koyo as root, from an earlier Add Host. Remove it there (~/.local/share/koyo/current/koyo remote remove buildbox), then run this again." The script stops |
 | Koyo's user | "Making the user koyo, which Koyo runs as on buildbox…" |
-| No Incus | "Installing Incus with apt-get…", then what the package manager and `sudo` ask |
+| No Incus | "Installing Incus with apt-get…", then what the package manager says as it installs; the script answers yes to it itself (apt-get's `-y` with `DEBIAN_FRONTEND=noninteractive`, dnf's `-y`, zypper's `--non-interactive`, pacman's `--noconfirm`), and only what `sudo` asks is the person's |
 | No Incus, where it can't be installed | "Koyo needs Incus on buildbox, and there's no package manager here that has it. Install Incus, then run this again." The script stops |
+| Incus that doesn't answer (3.1) | "Restarting Incus, which doesn't answer on buildbox…", then what `sudo` asks; nothing where it answers already |
+| Incus that doesn't start | What `systemctl` and Incus say, then "Koyo couldn't start Incus on buildbox." The script stops |
 | A firewall Koyo knows (3.1) | "Letting Koyo's containers through nftables…" (or ufw, firewalld), then what `sudo` asks; nothing where it lets them through already |
 | A firewall Koyo knows, that it can't change | "Koyo couldn't let its containers through nftables on buildbox." (or ufw, firewalld) The script stops |
 | Preparing, in the sheet | "Preparing buildbox for Cloud…" with the step ("Making storage: 260 GB, leaving 20 GB to the system.", "Checking that containers get a network…", "Building the base image…"), then "buildbox is ready for Cloud." |
 | Containers without a network, in the sheet, as behind a firewall Koyo doesn't know | "Koyo's containers on buildbox get no network: something drops their requests to buildbox on koyobr0, as a firewall does. Let them through, then choose Try Again." With nftables, the two lines that do it, **Copy**, **Try Again** |
+| Incus that doesn't answer the workspace service, in the sheet and the server's row (6.5) | "Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up." The workspace service runs as `koyo`, which can't install or start Incus, and Add Server can, as root. **Try Again**, for when Incus comes back on its own |
+| The server answers, in the sheet | Where Cloud there isn't ready, and isn't being prepared, the sheet has it prepared again from its start, once, as **Try Again** does: the script may just have repaired what kept it from being ready, as Incus that didn't answer, and the workspace service of an earlier Add Server, running all along, found that before. Ready, or being prepared, it's left as it is |
+
+The script calls the server by the name the person gave it, the host of the destination
+(`buildbox` of `felipe@buildbox`), whatever the server calls itself; but for `koyo remote
+remove`, which takes the server's own name, the one its gateway has in the pool. The sheet says
+nothing of the harnesses: how Koyo's copy of each stands on the server is a chat's there to say
+(`docs/hosts.md` 5.2), and the sheet is done once the server is ready for Cloud, whatever is
+still being installed there.
 
 ---
 

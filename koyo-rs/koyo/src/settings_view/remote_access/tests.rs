@@ -210,8 +210,10 @@ fn try_again_on_a_servers_row_asks_it_to_prepare_for_cloud_again(cx: &mut TestAp
     let listening = alone().status.listening;
     fed(&stand_in::snapshot(listening, vec![stand_in::this_mac(), buildbox]), cx);
     shell.update(cx, |shell, cx| shell.open_settings_page(Some(SettingsPage::RemoteAccess), cx));
+    let no_incus = "Connected · Incus doesn't answer on buildbox. Run Add Server over SSH again to \
+                    set it up.";
     until(cx, "the row says why the server isn't ready", |cx| {
-        row_of("buildbox", cx).is_some_and(|row| row.ends_with("then choose Try Again."))
+        row_of("buildbox", cx).as_deref() == Some(no_incus)
     });
 
     let button = format!("remote-access-try-again-{device}");
