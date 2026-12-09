@@ -6,6 +6,19 @@ use serde_json::json;
 use crate::rest::{Target, json};
 use crate::{Client, Config, IncusError};
 
+/// A storage pool, as Incus describes it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct StoragePool {
+    pub name: String,
+    /// "btrfs", "dir", "zfs"…
+    pub driver: String,
+    /// "Created", once it's up.
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub config: Config,
+}
+
 /// A pool's space, in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct Space {
@@ -36,7 +49,14 @@ impl Client {
         self.change(&what, "POST", &target, Vec::new(), json(&body))
     }
 
-    /// How much of the pool `name` is used, of how much.
+    /// The pool `name`.
+    pub fn pool(&self, name: &str) -> Result<StoragePool, IncusError> {
+        let what = format!("read storage pool {name}");
+        self.read(&what, &Target::new(&["storage-pools", name]))
+    }
+
+    /// How much of the pool `name` is used, of how much. Incus refuses it for a pool that isn't
+    /// there with its 500, not its 404: [`Client::pool`] says whether one is.
     pub fn pool_space(&self, name: &str) -> Result<Space, IncusError> {
         let what = format!("read storage pool {name}'s space");
         let target = Target::new(&["storage-pools", name, "resources"]);

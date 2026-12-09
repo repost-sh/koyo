@@ -10,7 +10,9 @@
 //! - a reboot stops every instance and starts those Incus starts as it starts again
 //!   (`instanceShouldAutoStart`);
 //! - a snapshot keeps its configuration and devices as they were;
-//! - its execs and files are as the model runs them.
+//! - its execs and files are as the model runs them;
+//! - one that isn't there is refused with 404 and Incus's words, which name it and its project
+//!   (`LoadByProjectAndName`), and a project that isn't there lists none and refuses the rest.
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -35,8 +37,9 @@ impl Model {
         request: &Request,
     ) -> Reply {
         let mut objects = self.objects.lock();
-        if !objects.projects.contains_key(project) {
-            return Reply::Error(404, "Project not found");
+        let listing = (method, rest) == ("GET", &[][..]);
+        if !listing && !objects.projects.contains_key(project) {
+            return Reply::Error(404, "Project not found".to_owned());
         }
         let key = |name: &str| (project.to_owned(), name.to_owned());
         match (method, rest) {
@@ -50,21 +53,21 @@ impl Model {
             }
             ("GET", [name]) => match objects.instances.get(&key(name)) {
                 Some(instance) => Reply::Tagged(rendered(name, instance), etag(instance)),
-                None => Reply::Error(404, "Instance not found"),
+                None => no_instance(project, name),
             },
             ("PATCH", [name]) => match objects.instances.get_mut(&key(name)) {
                 Some(instance) => patch(instance, request),
-                None => Reply::Error(404, "Instance not found"),
+                None => no_instance(project, name),
             },
             ("DELETE", [name]) => match objects.instances.get(&key(name)) {
                 Some(instance) if instance.status == "Running" => {
-                    Reply::Error(400, "Instance is running")
+                    Reply::Error(400, "Instance is running".to_owned())
                 }
                 Some(_) => {
                     objects.instances.remove(&key(name));
                     succeeded()
                 }
-                None => Reply::Error(404, "Instance not found"),
+                None => no_instance(project, name),
             },
             ("PUT", [name, "state"]) => match objects.instances.get_mut(&key(name)) {
                 Some(instance) => {
@@ -76,22 +79,22 @@ impl Model {
                     }
                     succeeded()
                 }
-                None => Reply::Error(404, "Instance not found"),
+                None => no_instance(project, name),
             },
             (_, [name, "snapshots"]) => match objects.instances.get_mut(&key(name)) {
                 Some(instance) => snapshots(method, instance, request),
-                None => Reply::Error(404, "Instance not found"),
+                None => no_instance(project, name),
             },
             ("POST", [name, "exec"]) => {
                 let running = match objects.instances.get(&key(name)) {
                     Some(instance) => instance.status == "Running",
-                    None => return Reply::Error(404, "Instance not found"),
+                    None => return no_instance(project, name),
                 };
                 drop(objects);
                 match Exec::of(request) {
                     Some(exec) if running => Reply::Exec(self.program(exec)),
-                    Some(_) => Reply::Error(400, "Instance is not running"),
-                    None => Reply::Error(400, "An exec that doesn't read"),
+                    Some(_) => Reply::Error(400, "Instance is not running".to_owned()),
+                    None => Reply::Error(400, "An exec that doesn't read".to_owned()),
                 }
             }
             (_, [name, "files"]) => {
@@ -99,7 +102,7 @@ impl Model {
                 drop(objects);
                 match (&self.runs, there) {
                     (Runs::Here, true) => here::files(request),
-                    (Runs::Here, false) => Reply::Error(404, "Instance not found"),
+                    (Runs::Here, false) => no_instance(project, name),
                     (Runs::Programs(_), _) => not_found(),
                 }
             }
@@ -140,17 +143,24 @@ impl Model {
     }
 }
 
+/// What Incus answers a request for the instance `name` that `project` doesn't have
+/// (`LoadByProjectAndName`).
+fn no_instance(project: &str, name: &str) -> Reply {
+    let fetch = format!("Failed to fetch instance \"{name}\" in project \"{project}\"");
+    Reply::Error(404, format!("{fetch}: Instance not found"))
+}
+
 /// Makes the instance `body` describes in `project`, stopped.
 fn create(objects: &mut Objects, project: &str, body: &Value) -> Reply {
     let key = |name: &str| (project.to_owned(), name.to_owned());
     let name = body["name"].as_str().unwrap_or_default();
     if objects.instances.contains_key(&key(name)) {
-        return Reply::Error(409, "Instance already exists");
+        return Reply::Error(409, "Instance already exists".to_owned());
     }
     let profiles: Vec<String> = parsed(&body["profiles"]);
     let missing = (profiles.iter()).any(|profile| !objects.profiles.contains_key(&key(profile)));
     if missing {
-        return Reply::Error(400, "Requested profile doesn't exist");
+        return Reply::Error(400, "Requested profile doesn't exist".to_owned());
     }
     let mut config: Config = parsed(&body["config"]);
     let mut devices: Devices = parsed(&body["devices"]);
@@ -195,14 +205,14 @@ fn copied<'a>(
     };
     let key = (from.to_owned(), instance.to_owned());
     let Some(instance) = objects.instances.get(&key) else {
-        return Err(Reply::Error(404, "Instance not found"));
+        return Err(Reply::Error(404, "Instance not found".to_owned()));
     };
     let Some(snapshot) = snapshot else {
         return Ok((&instance.config, &instance.devices));
     };
     match instance.snapshots.iter().find(|taken| taken.name == snapshot) {
         Some(taken) => Ok((&taken.config, &taken.devices)),
-        None => Err(Reply::Error(404, "Instance snapshot not found")),
+        None => Err(Reply::Error(404, "Instance snapshot not found".to_owned())),
     }
 }
 
@@ -219,7 +229,7 @@ fn kept_in_copies(key: &str) -> bool {
 fn patch(instance: &mut Container, request: &Request) -> Reply {
     let named = request.header("If-Match").map(|tag| tag.trim_matches('"'));
     if named.is_some_and(|named| named != etag(instance)) {
-        return Reply::Error(412, "ETag doesn't match");
+        return Reply::Error(412, "ETag doesn't match".to_owned());
     }
     let body = request.json();
     instance.config.extend(parsed::<Config>(&body["config"]));

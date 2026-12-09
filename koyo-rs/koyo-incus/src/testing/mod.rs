@@ -89,7 +89,7 @@ pub enum Reply {
     Tagged(Value, String),
     /// An operation started, which ends as this rendering of it says.
     Operation(Value),
-    Error(u16, &'static str),
+    Error(u16, String),
     /// A file's contents, of an `X-Incus-type`.
     File(&'static [u8], &'static str),
     /// A file's contents, read here.
@@ -345,7 +345,7 @@ fn serve(shared: &Arc<Shared>, stream: UnixStream) {
         if let Some(id) = rest.strip_suffix("/wait") {
             let reply = match shared.wait(id) {
                 Some(ended) => Reply::Sync(ended),
-                None => Reply::Error(404, "Operation not found"),
+                None => Reply::Error(404, "Operation not found".to_owned()),
             };
             return write_answer(&stream, answer(shared, reply));
         }

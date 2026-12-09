@@ -36,7 +36,7 @@ pub use network::Network;
 pub use rest::Etag;
 pub use server::{Auth, Resources, Server};
 pub use snapshot::Snapshot;
-pub use storage::Space;
+pub use storage::{Space, StoragePool};
 
 /// Where Incus listens for its administrators: those in the group `incus-admin`.
 pub const SOCKET: &str = "/var/lib/incus/unix.socket";

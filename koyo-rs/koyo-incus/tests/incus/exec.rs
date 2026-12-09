@@ -14,7 +14,7 @@ use super::config;
 fn standin(name: &str) -> Standin {
     Standin::start(name, |request| match Exec::of(request) {
         Some(exec) => Reply::Exec(Program::named(&exec.argv)),
-        None => Reply::Error(404, "not found"),
+        None => Reply::Error(404, "not found".to_owned()),
     })
     .unwrap()
 }

@@ -3,8 +3,10 @@
 //! projects, each with its profiles and instances, and instances' snapshots. It answers what it
 //! holds, refuses what Incus refuses (a name taken, a project or profile that isn't there,
 //! deleting a running instance, an exec in a stopped one), and runs each exec as the test's
-//! programs say, or for real here ([`Model::here`]). It starts as Incus does, with the project
-//! `default` and its profile `default`. What it does to instances is `instances`'.
+//! programs say, or for real here ([`Model::here`]). What isn't there it refuses with the code
+//! and words Incus 6.0.4 gives, as a server answered them: a pool's read with 404, its space's
+//! with 500. It starts as Incus does, with the project `default` and its profile `default`.
+//! What it does to instances is `instances`'.
 
 mod instances;
 
@@ -93,7 +95,7 @@ fn done() -> Reply {
 }
 
 fn not_found() -> Reply {
-    Reply::Error(404, "not found")
+    Reply::Error(404, "not found".to_owned())
 }
 
 impl Model {
@@ -228,7 +230,7 @@ impl Model {
                 let body = request.json();
                 let name = body["name"].as_str().unwrap_or_default().to_owned();
                 if objects.pools.contains_key(&name) {
-                    return Reply::Error(409, "Storage pool already exists");
+                    return Reply::Error(409, "Storage pool already exists".to_owned());
                 }
                 let pool = Pool {
                     driver: body["driver"].as_str().unwrap_or_default().to_owned(),
@@ -238,13 +240,20 @@ impl Model {
                 objects.pools.insert(name, pool);
                 Reply::Sync(Value::Null)
             }
+            ("GET", [name]) => match objects.pools.get(*name) {
+                Some(pool) => Reply::Sync(json!({
+                    "name": name, "driver": pool.driver, "config": pool.config,
+                    "status": "Created", "used_by": [], "locations": ["none"], "description": "",
+                })),
+                None => Reply::Error(404, "Storage pool not found".to_owned()),
+            },
             ("GET", [name, "resources"]) => match objects.pools.get(*name) {
                 Some(pool) => {
                     let size = pool.config.get("size").and_then(|size| size.parse().ok());
                     let total: u64 = size.unwrap_or(0);
                     Reply::Sync(json!({ "space": { "used": pool.used, "total": total } }))
                 }
-                None => Reply::Error(404, "Storage pool not found"),
+                None => Reply::Error(500, "Storage pool not found".to_owned()),
             },
             _ => not_found(),
         }
@@ -257,7 +266,7 @@ impl Model {
                 let body = request.json();
                 let name = body["name"].as_str().unwrap_or_default().to_owned();
                 if objects.networks.contains_key(&name) {
-                    return Reply::Error(409, "The network already exists");
+                    return Reply::Error(409, "The network already exists".to_owned());
                 }
                 let config = serde_json::from_value(body["config"].clone()).unwrap_or_default();
                 objects.networks.insert(name, config);
@@ -271,7 +280,7 @@ impl Model {
                     }),
                     "n1".to_owned(),
                 ),
-                None => Reply::Error(404, "Network not found"),
+                None => Reply::Error(404, "Network not found".to_owned()),
             },
             _ => not_found(),
         }
@@ -285,7 +294,7 @@ impl Model {
             ("POST", []) => {
                 let name = body["name"].as_str().unwrap_or_default().to_owned();
                 if objects.projects.contains_key(&name) {
-                    return Reply::Error(409, "Project already exists");
+                    return Reply::Error(409, "Project already exists".to_owned());
                 }
                 if config.get("features.profiles").is_some_and(|on| on == "true") {
                     let default = (name.clone(), "default".to_owned());
@@ -298,14 +307,14 @@ impl Model {
                 Some(config) => {
                     Reply::Tagged(json!({ "name": name, "config": config }), "p1".to_owned())
                 }
-                None => Reply::Error(404, "Project not found"),
+                None => Reply::Error(404, "Project not found".to_owned()),
             },
             ("PATCH", [name]) => match objects.projects.get_mut(*name) {
                 Some(kept) => {
                     kept.extend(config);
                     done()
                 }
-                None => Reply::Error(404, "Project not found"),
+                None => Reply::Error(404, "Project not found".to_owned()),
             },
             _ => not_found(),
         }
@@ -314,7 +323,8 @@ impl Model {
     fn profiles(&self, method: &str, rest: &[&str], project: &str, request: &Request) -> Reply {
         let mut objects = self.objects.lock();
         if !objects.projects.contains_key(project) {
-            return Reply::Error(404, "Project not found");
+            let missing = format!("Failed loading project \"{project}\": Project not found");
+            return Reply::Error(404, missing);
         }
         let body = request.json();
         let config: Config = serde_json::from_value(body["config"].clone()).unwrap_or_default();
@@ -324,7 +334,7 @@ impl Model {
             ("POST", []) => {
                 let profile = key(body["name"].as_str().unwrap_or_default());
                 if objects.profiles.contains_key(&profile) {
-                    return Reply::Error(409, "Profile already exists");
+                    return Reply::Error(409, "Profile already exists".to_owned());
                 }
                 objects.profiles.insert(profile, (config, devices));
                 Reply::Sync(Value::Null)
@@ -336,14 +346,14 @@ impl Model {
                     }),
                     "f1".to_owned(),
                 ),
-                None => Reply::Error(404, "Profile not found"),
+                None => Reply::Error(404, "Fetch profile: Profile not found".to_owned()),
             },
             ("PUT", [name]) => match objects.profiles.get_mut(&key(name)) {
                 Some(kept) => {
                     *kept = (config, devices);
                     done()
                 }
-                None => Reply::Error(404, "Profile not found"),
+                None => Reply::Error(404, "Profile not found".to_owned()),
             },
             _ => not_found(),
         }

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use koyo_incus::{
     Address, Auth, Cause, Client, Devices, IncusError, Instance, Interface, Network, NewInstance,
-    Resources, Server, Snapshot, Source, Space, State, StateChange,
+    Resources, Server, Snapshot, Source, Space, State, StateChange, StoragePool,
 };
 use serde_json::json;
 
@@ -54,7 +54,7 @@ fn the_server_says_its_machine_s_cores_and_memory() {
 fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
     let features = config(&[("features.images", "true"), ("features.networks", "false")]);
     let missing = Standin::start("project-missing", |request| match request.method.as_str() {
-        "GET" => Reply::Error(404, "Project not found"),
+        "GET" => Reply::Error(404, "Project not found".to_owned()),
         _ => Reply::Sync(json!({})),
     }).unwrap();
     missing.client().ensure_project(&features).unwrap();
@@ -82,9 +82,13 @@ fn the_project_is_made_when_missing_and_its_features_set_when_they_differ() {
 }
 
 #[test]
-fn a_pool_is_made_with_its_size_and_says_its_space() {
-    let standin = Standin::start("pool", |request| match request.method.as_str() {
-        "POST" => Reply::Sync(json!(null)),
+fn a_pool_is_made_with_its_size_and_read_back_with_its_space() {
+    let standin = Standin::start("pool", |request| match (request.method.as_str(), request.path()) {
+        ("POST", _) => Reply::Sync(json!(null)),
+        (_, "/1.0/storage-pools/koyo") => Reply::Sync(json!({
+            "config": { "size": "279172874240" }, "description": "", "name": "koyo", "driver": "btrfs",
+            "used_by": [], "status": "Created", "locations": ["none"],
+        })),
         _ => Reply::Sync(json!({ "space": { "used": 450797568, "total": 279172874240_u64 }, "inodes": { "used": 0, "total": 0 } })),
     }).unwrap();
     let client = standin.client();
@@ -92,6 +96,14 @@ fn a_pool_is_made_with_its_size_and_says_its_space() {
     client
         .create_pool("koyo", "btrfs", size, &config(&[("btrfs.mount_options", "compress=zstd")]))
         .unwrap();
+    let pool = client.pool("koyo").unwrap();
+    let expected = StoragePool {
+        name: "koyo".to_owned(),
+        driver: "btrfs".to_owned(),
+        status: "Created".to_owned(),
+        config: config(&[("size", "279172874240")]),
+    };
+    assert_eq!(pool, expected);
     let space = client.pool_space("koyo").unwrap();
     assert_eq!(space, Space { used: 450797568, total: 279172874240 });
     let made = json!({
@@ -102,6 +114,7 @@ fn a_pool_is_made_with_its_size_and_says_its_space() {
         changes(&standin),
         [
             change("POST", "/1.0/storage-pools", made),
+            change("GET", "/1.0/storage-pools/koyo", json!(null)),
             change("GET", "/1.0/storage-pools/koyo/resources", json!(null)),
         ]
     );
@@ -144,7 +157,7 @@ fn a_profile_is_made_or_replaced() {
     let mut devices = Devices::new();
     devices.insert("root".to_owned(), config(&[("path", "/"), ("pool", "koyo"), ("type", "disk")]));
     let missing = Standin::start("profile-missing", |request| match request.method.as_str() {
-        "GET" => Reply::Error(404, "Profile not found"),
+        "GET" => Reply::Error(404, "Fetch profile: Profile not found".to_owned()),
         _ => Reply::Sync(json!(null)),
     }).unwrap();
     missing.client().put_profile("koyo", &profile_config, &devices).unwrap();
@@ -282,7 +295,7 @@ fn instances_are_listed_with_their_state_configuration_devices_and_last_start() 
 fn an_instance_s_configuration_changes_only_as_it_was_read() {
     let standin = Standin::start("configure", |request| match request.method.as_str() {
         "GET" => Reply::Tagged(json!({ "name": "web", "status": "Running", "config": {}, "profiles": [], "last_used_at": "0001-01-01T00:00:00Z" }), "e1".to_owned()),
-        _ => Reply::Error(412, "Precondition Failed"),
+        _ => Reply::Error(412, "Precondition Failed".to_owned()),
     }).unwrap();
     let client = standin.client();
     let (instance, etag) = client.instance("web").unwrap();
@@ -341,7 +354,7 @@ fn snapshots_are_taken_listed_and_deleted() {
 
 #[test]
 fn a_refusal_names_the_request_and_says_incus_s_message() {
-    let standin = Standin::start("refusal", |_| Reply::Error(404, "Instance not found")).unwrap();
+    let standin = Standin::start("refusal", |_| Reply::Error(404, "Instance not found".to_owned())).unwrap();
     let error = standin.client().instance("gone").unwrap_err();
     assert!(error.is_not_found());
     assert_eq!(error.to_string(), "read instance gone: Instance not found");

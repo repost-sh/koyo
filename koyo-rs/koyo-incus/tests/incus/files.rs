@@ -91,7 +91,7 @@ fn a_pull_reads_a_file_and_refuses_a_folder() {
 
 #[test]
 fn a_pull_of_nothing_says_incus_s_message() {
-    let standin = Standin::start("pull-missing", |_| Reply::Error(404, "Not found")).unwrap();
+    let standin = Standin::start("pull-missing", |_| Reply::Error(404, "Not found".to_owned())).unwrap();
     let error = standin.client().pull_file("web", "/nothing").unwrap_err();
     assert!(error.is_not_found());
     assert_eq!(error.to_string(), "pull /nothing from instance web: Not found");

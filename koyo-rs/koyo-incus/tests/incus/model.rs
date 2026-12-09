@@ -77,6 +77,11 @@ fn the_model_keeps_what_it_makes_and_refuses_what_incus_refuses() {
     let client = Client::new(&standin.socket, "work");
     assert_eq!(client.server().unwrap().version.as_deref(), Some("6.0.4"));
     assert_eq!(client.resources().unwrap(), MACHINE);
+    let incus = |code, message: &str| Cause::Incus { code, message: message.to_owned() };
+    assert_eq!(client.pool("koyo").unwrap_err().cause, incus(404, "Storage pool not found"));
+    assert_eq!(client.pool_space("koyo").unwrap_err().cause, incus(500, "Storage pool not found"));
+    assert_eq!(client.instances().unwrap(), []);
+    assert_eq!(client.instance("box").unwrap_err().cause, incus(404, "Project not found"));
 
     client.ensure_project(&config(&[("features.profiles", "true")])).unwrap();
     assert_eq!(model.profile("work", "default"), Some((config(&[]), Devices::new())));
@@ -103,7 +108,9 @@ fn the_model_keeps_what_it_makes_and_refuses_what_incus_refuses() {
     assert_eq!(model.instances("work")["box"].snapshots, [ready]);
     client.delete_instance("box").unwrap();
     assert!(model.instances("work").is_empty());
-    assert!(client.instance("box").unwrap_err().is_not_found());
+    let gone = r#"Failed to fetch instance "box" in project "work": Instance not found"#;
+    assert_eq!(client.instance("box").unwrap_err().cause, incus(404, gone));
+    assert_eq!(client.snapshots("box").unwrap_err().cause, incus(404, gone));
 }
 
 #[test]
@@ -278,5 +285,6 @@ fn the_model_here_runs_its_execs_and_files_on_this_machine() {
     assert_eq!((output.as_str(), ran.process.wait()), ("hello\n", Ok(0)));
     assert_eq!(client.pull_file("web", &greeting).unwrap(), b"hello\nthere\n");
     let elsewhere = client.pull_file("api", &greeting).unwrap_err();
-    assert_eq!(elsewhere.cause, Cause::Incus { code: 404, message: "Instance not found".to_owned() });
+    let gone = r#"Failed to fetch instance "api" in project "koyo": Instance not found"#;
+    assert_eq!(elsewhere.cause, Cause::Incus { code: 404, message: gone.to_owned() });
 }

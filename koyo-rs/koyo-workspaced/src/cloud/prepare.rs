@@ -79,10 +79,10 @@ impl Preparation<'_> {
     }
 
     /// Finds Koyo's storage pool, or makes it of the disk's free space less what the system
-    /// keeps.
+    /// keeps; then reads its space.
     fn pool(&mut self, server: &Client) -> Result<(), Unready> {
-        let space = match server.pool_space(objects::POOL) {
-            Ok(space) => space,
+        match server.pool(objects::POOL) {
+            Ok(_) => {}
             Err(error) if error.is_not_found() => {
                 let free = (self.incus.free_disk)().map_err(|error| Unready::Failed {
                     detail: error.to_string(),
@@ -93,10 +93,10 @@ impl Preparation<'_> {
                     left: objects::DISK_KEPT,
                 });
                 objects::make_pool(server, size).map_err(|error| unready(&error))?;
-                server.pool_space(objects::POOL).map_err(|error| unready(&error))?
             }
             Err(error) => return Err(unready(&error)),
-        };
+        }
+        let space = server.pool_space(objects::POOL).map_err(|error| unready(&error))?;
         self.now.pool = Some(pool(space));
         self.tell();
         Ok(())

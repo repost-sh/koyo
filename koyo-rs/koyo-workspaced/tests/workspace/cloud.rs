@@ -32,7 +32,7 @@ fn a_mac_is_never_prepared_for_cloud_even_with_incus_listening() {
     use koyo_workspace_control::Unready;
 
     let host = Host::new();
-    let incus = Standin::at(&host.incus, |_| Reply::Error(500, "not asked")).unwrap();
+    let incus = Standin::at(&host.incus, |_| Reply::Error(500, "not asked".to_owned())).unwrap();
     let mac = Cloud {
         incus: None,
         pool: None,

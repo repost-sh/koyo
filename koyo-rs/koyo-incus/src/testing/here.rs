@@ -14,7 +14,7 @@ use serde_json::json;
 use super::{Exec, Program, Reply, Request};
 
 fn not_found() -> Reply {
-    Reply::Error(404, "not found")
+    Reply::Error(404, "not found".to_owned())
 }
 
 /// Answers an exec or the files API, of any instance, here.
@@ -28,7 +28,7 @@ pub(super) fn answer(request: &Request) -> Reply {
     match (request.method.as_str(), rest) {
         ("POST", "exec") => match Exec::of(request) {
             Some(exec) => Reply::Exec(real(exec)),
-            None => Reply::Error(400, "An exec that doesn't read"),
+            None => Reply::Error(400, "An exec that doesn't read".to_owned()),
         },
         (_, "files") => files(request),
         _ => not_found(),
@@ -48,7 +48,7 @@ pub(super) fn real(exec: Exec) -> Program {
 pub(super) fn files(request: &Request) -> Reply {
     match request.query("path") {
         Some(path) => file(request.method.as_str(), Path::new(&path), request),
-        None => Reply::Error(400, "Missing path argument"),
+        None => Reply::Error(400, "Missing path argument".to_owned()),
     }
 }
 
@@ -58,7 +58,7 @@ fn file(method: &str, path: &Path, request: &Request) -> Reply {
     let done = Reply::Sync(json!({}));
     let failed = |error: &io::Error| match error.kind() {
         ErrorKind::NotFound => not_found(),
-        _ => Reply::Error(500, "the stand-in's file system refused"),
+        _ => Reply::Error(500, "the stand-in's file system refused".to_owned()),
     };
     match (method, request.header("X-Incus-type")) {
         ("GET", _) if path.is_dir() => Reply::File(b"[]", "directory"),
