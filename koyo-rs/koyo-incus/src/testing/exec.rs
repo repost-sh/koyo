@@ -168,8 +168,13 @@ impl Conn {
             writer: Mutex::new(stream),
             reader: Mutex::new(Some(WebSocket::from_raw_socket(reading, Role::Server, None))),
         });
-        conn.send(Frame::ping(b"keepalive".to_vec()));
+        conn.ping();
         Some(conn)
+    }
+
+    /// A ping, as Incus sends one to keep a websocket.
+    pub(super) fn ping(&self) {
+        self.send(Frame::ping(b"keepalive".to_vec()));
     }
 
     fn send(&self, frame: Frame) {
@@ -194,7 +199,7 @@ impl Conn {
         self.text("");
     }
 
-    fn shutdown(&self) {
+    pub(super) fn shutdown(&self) {
         let _ = self.writer.lock().shutdown(Shutdown::Both);
     }
 

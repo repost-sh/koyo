@@ -156,7 +156,7 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     let before = server.standin.execs().len();
     let heard = server.standin.events().len();
     server.start_again();
-    server.standin.wait_for_since(&format!("pong events of {WORKTREES}"), heard);
+    server.standin.wait_for_since("exited 1", heard);
     assert_eq!(server.model.instances(WORKTREES)[NAME].status, "Running");
     let early = ran_since(&server, before);
     assert!(early.len() == 1 && asks_to_say_ready(&early[0].argv), "{early:?}");
@@ -188,7 +188,7 @@ fn after_incus_restarts_the_container_s_system_asked_says_it_runs_again_and_it_s
     let heard = server.standin.events().len();
 
     server.model.restart();
-    server.standin.wait_for_since(&format!("pong events of {WORKTREES}"), heard);
+    server.standin.wait_for_since(&format!("instance-ready of {WORKTREES}/{NAME}"), heard);
     let as_root = |server: &Server| -> Vec<Exec> {
         (ran_since(server, before).into_iter()).filter(|exec| exec.user == 0).collect()
     };

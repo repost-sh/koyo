@@ -7,7 +7,8 @@
 //! the test to join (`gateway`). A stand-in agent host has no chats to hold or hand over, and
 //! keeps the folders whose chats it's asked to forget ([`agent_host`]). A container's own system
 //! answers what this machine can't ([`guest`]): this machine is up, so the wait for a container
-//! to be up ends at once, and asked to say its system runs, a container says so at once.
+//! to be up ends at once, and asked to say its system runs, a container says so at once, or,
+//! held, fails the ask.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -27,13 +28,16 @@ pub(super) fn asks_to_say_ready(argv: &[String]) -> bool {
 }
 
 /// What a container's own system answers that this machine can't: the wait for it to be up
-/// passes, and asked to say it runs again, it says so ([`Model::say_ready`]).
+/// passes, and asked to say it runs again, it says so ([`Model::say_ready`]), but for one the
+/// test holds, as a system still starting, which can't take the ask: `systemctl` fails.
 pub(super) fn guest(model: &Model, exec: &Exec) -> Option<Program> {
-    let asked = asks_to_say_ready(&exec.argv);
-    if asked {
+    if asks_to_say_ready(&exec.argv) {
         model.say_ready(&exec.project, &exec.instance);
+        let ready = (model.instances(&exec.project).get(&exec.instance))
+            .is_some_and(|container| container.status == "Ready");
+        return Some(Program::exits(if ready { 0 } else { 1 }));
     }
-    (asked || waits_for_up(&exec.argv)).then(|| Program::exits(0))
+    waits_for_up(&exec.argv).then(|| Program::exits(0))
 }
 
 /// Koyo's own program, as a container runs it, in the install folder `root` shares: `container

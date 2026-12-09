@@ -340,19 +340,24 @@ beside every folder on three wires, which says what the folder already says.
   `systemctl is-system-running --wait` both fail at once (seen on `vmi3823688`, 2026-12-09, in
   a container 0.48 s into its boot; every network check of a clean server failed so, saying no
   address came). So the container's systemd says when it runs, through Incus's guest API: Koyo's
-  unit `koyo-ready.service`, which a drop-in of `multi-user.target` wants (Incus's files API
-  makes no symlinks), sets the container's state to Ready (`PATCH /1.0` with `{"state":"Ready"}`
-  on `/dev/incus/sock`). Koyo writes the unit and the drop-in into each container it makes from
+  unit `koyo-ready.service`, which a drop-in of `multi-user.target` wants (a file like the unit,
+  where `systemctl enable` would make a link), sets the container's state to Ready
+  (`PATCH /1.0` with `{"state":"Ready"}` on `/dev/incus/sock`). Koyo writes the unit and the drop-in into each container it makes from
   Incus's image, the network check's and the base's, before it starts it. Every other container
   is a copy of one that has them: an environment's container is copied from the base, and a
   worktree's from its environment's snapshot (3.5), so each has the unit the base had, whose
   recipe's version covers it (3.1). A container made before the unit existed has none, and
-  nothing gives it one: only test servers of this unreleased branch made such containers.
+  nothing gives it one: only test servers of this unreleased branch made such containers. Koyo
+  can't start, remove, park or move one: each waits for its system to say it runs, and fails
+  after 2 minutes; `incus delete --force` removes it.
   Koyo runs nothing in a container before its systemd has said it runs, whoever started it,
   but the ask below. Each of Koyo's own starts (the network check's, the base's build, making
   and trying an environment, making a worktree's, keeping it, restarting it) follows its
   project's lifecycle events, starts the container, and goes on once Incus says
-  `instance-ready` of it. A container that already runs (the server's boot started it, or it
+  `instance-ready` of it. A thread of Koyo's reads the events as they come, answering Incus's
+  pings all the while: Incus 6.0.4 pings a listener every 10 seconds and lets go of one that
+  leaves more than two unanswered (`internal/server/events/connections.go`), so a start that
+  takes longer than that would otherwise lose them. A container that already runs (the server's boot started it, or it
   ran before Koyo's service started) is read once its project's events are followed, and is up
   to Koyo when Incus reads it as Ready. Incus forgets Ready whenever its daemon restarts
   (Incus 6.0.4 clears `volatile.last_state.ready` of every instance as it starts,
@@ -726,7 +731,9 @@ Each daemon whose sources change has its version settled (`script/daemon-version
 - **`koyo-incus`**, against a stand-in Incus server on a socket: each operation's request, exec's
   streams and control, a project's lifecycle events as the stand-in's model says them (an
   instance started, ready, stopped; a snapshot's, which names nothing; readiness held, forgotten
-  as Incus restarts, and said again), errors.
+  as Incus restarts, which ends the follow, and said again; Incus's pings answered however long
+  the client reads none, as the stand-in lets go of a listener that leaves them unanswered),
+  errors.
 - **Enrolment**, in `koyo-host`'s script tests with stand-in package managers and firewalls: Incus
   installed with each, as root and through `sudo`; the user `koyo` made once; each firewall of 3.1
   letting the containers through, as root and through `sudo`, once, Koyo's nftables unit putting

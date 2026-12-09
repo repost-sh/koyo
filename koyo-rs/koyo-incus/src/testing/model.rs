@@ -170,10 +170,25 @@ impl Model {
     }
 
     /// Tells the listeners of `project`'s events, in its stand-ins, that `action` happened to
-    /// its object at `source`, named `name` where Incus names it.
+    /// its object at `source`, named `name` where Incus names it; each stand-in sees it said
+    /// ("instance-started of <project>/<name>", or "… in <project>" of an object it doesn't
+    /// name).
     fn said(&self, project: &str, action: &str, name: Option<&str>, source: &str) {
+        let said = match name {
+            Some(name) => format!("{action} of {project}/{name}"),
+            None => format!("{action} in {project}"),
+        };
         for standin in self.standins.lock().iter().filter_map(Weak::upgrade) {
             standin.listeners.send(project, action, name, source);
+            standin.event(said.clone());
+        }
+    }
+
+    /// Closes the listeners of every project's events, in its stand-ins, as Incus's daemon
+    /// going closes them.
+    fn close_listeners(&self) {
+        for standin in self.standins.lock().iter().filter_map(Weak::upgrade) {
+            standin.listeners.close();
         }
     }
 

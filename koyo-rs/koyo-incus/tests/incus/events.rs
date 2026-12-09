@@ -1,7 +1,8 @@
 //! A project's lifecycle events through the client, as the model says them: an instance started,
 //! its system ready, at once or once the test lets it, again once asked after Incus restarted,
-//! and stopped; a snapshot's, which names nothing; a read that waits until its deadline when
-//! nothing comes; and Incus's pings answered meanwhile.
+//! which ended the follow before, and stopped; a snapshot's, which names nothing; a read that
+//! waits until its deadline when nothing comes; and Incus's pings answered meanwhile, however
+//! long the client reads nothing.
 
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,8 @@ fn the_client_hears_its_project_s_lifecycle_events_until_a_deadline() {
     assert_eq!(events.next(soon()).unwrap(), Some(heard("instance-snapshot-created", None)));
 
     model.restart();
+    events.next(soon()).unwrap_err();
+    let mut events = client.lifecycle_events().unwrap();
     let (web, _) = client.instance("web").unwrap();
     assert_eq!((web.status.as_str(), web.runs()), ("Running", true));
     assert!(!web.config.contains_key("volatile.last_state.ready"), "{:?}", web.config);
@@ -70,4 +73,31 @@ fn the_client_hears_its_project_s_lifecycle_events_until_a_deadline() {
     let (api, _) = client.instance("api").unwrap();
     assert_eq!((api.status.as_str(), api.runs()), ("Stopped", false));
     assert!(!api.config.contains_key("volatile.last_state.ready"), "{:?}", api.config);
+}
+
+#[test]
+fn the_client_follows_the_events_however_long_it_reads_none() {
+    let model = Model::new("6.0.4", Resources { cores: 4 }, |_| Program::exits(0));
+    let standin = Standin::model("events-quiet", &model).unwrap();
+    let client = standin.client();
+    client.ensure_project(&config(&[("features.profiles", "true")])).unwrap();
+    let new = NewInstance {
+        name: "web",
+        source: IMAGE,
+        profiles: &["default"],
+        config: &config(&[]),
+        devices: &Devices::new(),
+    };
+    client.create_instance(&new).unwrap();
+    let mut events = client.lifecycle_events().unwrap();
+
+    let busy = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < busy {
+        std::thread::park_timeout(busy.saturating_duration_since(Instant::now()));
+    }
+    client.change_state("web", StateChange::Start).unwrap();
+    let soon = Instant::now() + Duration::from_secs(20);
+    assert_eq!(events.next(soon).unwrap(), Some(heard("instance-started", Some("web"))));
+    let pongs = standin.events().iter().filter(|seen| *seen == "pong events of koyo").count();
+    assert!(pongs > 3, "the stand-in heard {pongs} pongs");
 }

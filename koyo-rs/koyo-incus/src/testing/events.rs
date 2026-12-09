@@ -1,11 +1,16 @@
 //! The stand-in's lifecycle events (`GET /1.0/events?type=lifecycle&project=…`): each listener
-//! is a websocket, pinged as it joins, that gets every lifecycle event of its project sent from
-//! then on, as Incus renders one, until it closes. The stand-in sees its pongs ("pong events of
-//! <project>"), which its client sends only as it reads.
+//! is a websocket that gets every lifecycle event of its project sent from then on, as Incus
+//! renders one, until it closes, or until Incus's daemon goes ([`Listeners::close`]). It's
+//! pinged as it joins and after each [`PING`] it says nothing, and let go once it leaves more
+//! than [`UNANSWERED`] pings unanswered, as Incus 6.0.4 lets one go
+//! (`internal/server/events/connections.go`), but sooner. The stand-in sees its pongs ("pong
+//! events of <project>").
 
+use std::io;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::json;
@@ -13,6 +18,11 @@ use tungstenite::Message;
 
 use super::exec::Conn;
 use super::{Request, Shared};
+
+/// How long a listener may say nothing before it's pinged: Incus waits 10 seconds.
+const PING: Duration = Duration::from_millis(200);
+/// How many pings a listener may leave unanswered, as Incus lets it.
+const UNANSWERED: u32 = 2;
 
 #[derive(Default)]
 pub(super) struct Listeners {
@@ -66,15 +76,37 @@ impl Listeners {
             }
         }
     }
+
+    /// Closes every listener, as Incus's daemon going closes its connections.
+    pub fn close(&self) {
+        for listener in self.joined.lock().iter() {
+            listener.conn.shutdown();
+        }
+    }
 }
 
-/// Reads what the listener `conn` of `project`'s events sends, its pongs, until it closes, then
-/// lets it go.
+/// Reads what the listener `conn` of `project`'s events sends, its pongs, pinging it whenever it
+/// says nothing for [`PING`], until it closes or leaves more than [`UNANSWERED`] pings
+/// unanswered, then lets it go.
 fn listen(shared: &Shared, conn: &Arc<Conn>, project: &str) {
-    if let Some(mut socket) = conn.reader() {
+    if let Some(mut socket) = conn.reader()
+        && socket.get_ref().set_read_timeout(Some(PING)).is_ok()
+    {
+        let mut unanswered = 1;
         loop {
             match socket.read() {
-                Ok(Message::Pong(_)) => shared.event(format!("pong events of {project}")),
+                Ok(Message::Pong(_)) => {
+                    unanswered = 0;
+                    shared.event(format!("pong events of {project}"));
+                }
+                Err(tungstenite::Error::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => {
+                    if unanswered > UNANSWERED {
+                        conn.shutdown();
+                        break;
+                    }
+                    conn.ping();
+                    unanswered += 1;
+                }
                 Ok(Message::Close(_)) | Err(_) => break,
                 Ok(_) => {}
             }

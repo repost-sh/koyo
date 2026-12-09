@@ -127,10 +127,11 @@ impl Model {
     }
 
     /// Reboots the machine: every instance stops, its execs ended, its last power state kept
-    /// as Incus keeps it through its own shutdown; then those Incus starts as it starts again
-    /// do, those whose expanded `boot.autostart` is true, and those that leave it unset and were
-    /// running.
+    /// as Incus keeps it through its own shutdown, and the listeners of its events closed;
+    /// then those Incus starts as it starts again do, those whose expanded `boot.autostart` is
+    /// true, and those that leave it unset and were running.
     pub fn reboot(&self) {
+        self.close_listeners();
         let mut objects = self.objects.lock();
         let Objects {
             instances,
@@ -150,11 +151,12 @@ impl Model {
     }
 
     /// Restarts Incus's daemon, as `systemctl restart incus` does, its instances left as they
-    /// are: those that run go on running, but their execs end with the daemon's connections,
-    /// and it forgets that their systems said they're ready, as Incus 6.0.4 does as it starts
-    /// (`daemon.init` clears `volatile.last_state.ready`): each is "Running" until its system
-    /// says so again ([`say_ready`](Model::say_ready)).
+    /// are: those that run go on running, but their execs and the listeners of its events end
+    /// with the daemon's connections, and it forgets that their systems said they're ready, as
+    /// Incus 6.0.4 does as it starts (`daemon.init` clears `volatile.last_state.ready`): each is
+    /// "Running" until its system says so again ([`say_ready`](Model::say_ready)).
     pub fn restart(&self) {
+        self.close_listeners();
         let mut objects = self.objects.lock();
         for ((project, name), instance) in &mut objects.instances {
             if instance.status != "Stopped" {

@@ -1,10 +1,16 @@
 //! The lifecycle events of the client's project (`GET /1.0/events?type=lifecycle`), which Incus
 //! sends on a websocket, each a JSON message, from when the websocket is joined: what happened
-//! to an object of the project, an instance started, ready or stopped among them. Whoever reads
-//! answers Incus's pings, as the next read sends the pong a ping asks for.
+//! to an object of the project, an instance started, ready or stopped among them. The
+//! websocket's own thread reads them as they come, answering Incus's pings all the while, so
+//! they're followed however long their follower is busy elsewhere: Incus 6.0.4 pings a listener
+//! every 10 seconds and lets go of one that leaves more than two unanswered
+//! (`internal/server/events/connections.go`).
 
 use std::io;
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread;
 use std::time::Instant;
 
 use serde::Deserialize;
@@ -17,7 +23,10 @@ use crate::{Client, IncusError};
 /// The lifecycle events of a project, as they come.
 pub struct Events {
     what: String,
-    websocket: WebSocket<UnixStream>,
+    /// What the websocket's thread read, in order, and last how the websocket ended.
+    read: Receiver<Result<Lifecycle, IncusError>>,
+    /// The websocket's connection, shut down as the events are let go, which ends its thread.
+    stream: UnixStream,
 }
 
 /// A lifecycle event: what happened (`instance-ready`), and to what, where Incus names it: an
@@ -42,43 +51,69 @@ impl Client {
         let what = format!("follow the lifecycle events of project {}", self.project);
         let target = self.scoped(&["events"]).query("type", "lifecycle");
         let (stream, early) = websocket::join(self, &what, &target)?;
-        let websocket = WebSocket::from_partially_read(stream, early, Role::Client, None);
-        Ok(Events { what, websocket })
+        let broken = |error: io::Error| IncusError::connection(&what, &error);
+        let reading = stream.try_clone().map_err(broken)?;
+        let websocket = WebSocket::from_partially_read(reading, early, Role::Client, None);
+        let (sent, read) = mpsc::channel();
+        let following = what.clone();
+        thread::Builder::new()
+            .name("incus-events".to_owned())
+            .spawn(move || follow(websocket, &following, &sent))
+            .map_err(broken)?;
+        Ok(Events { what, read, stream })
     }
 }
 
 impl Events {
     /// The next event, waiting for it until `deadline`: none once `deadline` has passed.
     pub fn next(&mut self, deadline: Instant) -> Result<Option<Lifecycle>, IncusError> {
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Ok(None);
-            }
-            (self.websocket.get_ref().set_read_timeout(Some(left)))
-                .map_err(|error| IncusError::connection(&self.what, &error))?;
-            let message = match self.websocket.read() {
-                Ok(message) => message,
-                Err(tungstenite::Error::Io(error)) if timed_out(&error) => continue,
-                Err(error) => return Err(IncusError::connection(&self.what, &into_io(error))),
-            };
-            let event = match message {
-                Message::Text(text) => serde_json::from_slice::<Event>(text.as_bytes()),
-                Message::Binary(bytes) => serde_json::from_slice::<Event>(&bytes),
-                Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => continue,
-                Message::Close(_) => {
-                    let closed = io::Error::new(io::ErrorKind::ConnectionAborted, "Incus closed it");
-                    return Err(IncusError::connection(&self.what, &closed));
-                }
-            };
-            return event.map(|event| Some(event.metadata)).map_err(|error| {
-                IncusError::answer(&self.what, format!("an event not as its API says: {error}"))
-            });
+        let left = deadline.saturating_duration_since(Instant::now());
+        match self.read.recv_timeout(left) {
+            Ok(read) => read.map(Some),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(closed(&self.what)),
         }
     }
 }
 
-/// Whether a read failed only as its time ran out, which a Unix socket says as `WouldBlock`.
-fn timed_out(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::WouldBlock
+impl Drop for Events {
+    fn drop(&mut self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+/// Reads `websocket`'s events, the follow `what`, into `sent` until it closes or fails, which
+/// is sent last, or its events are let go. Each read sends the pong a ping it read asks for.
+fn follow(
+    mut websocket: WebSocket<UnixStream>,
+    what: &str,
+    sent: &Sender<Result<Lifecycle, IncusError>>,
+) {
+    loop {
+        let read = match websocket.read() {
+            Ok(Message::Text(text)) => event(what, text.as_bytes()),
+            Ok(Message::Binary(bytes)) => event(what, &bytes),
+            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => continue,
+            Ok(Message::Close(_)) => Err(closed(what)),
+            Err(error) => Err(IncusError::connection(what, &into_io(error))),
+        };
+        let ended = read.is_err();
+        if sent.send(read).is_err() || ended {
+            return;
+        }
+    }
+}
+
+/// The lifecycle event `message` renders, read for the follow `what`.
+fn event(what: &str, message: &[u8]) -> Result<Lifecycle, IncusError> {
+    let event = serde_json::from_slice::<Event>(message).map_err(|error| {
+        IncusError::answer(what, format!("an event not as its API says: {error}"))
+    })?;
+    Ok(event.metadata)
+}
+
+/// That Incus closed the follow `what`.
+fn closed(what: &str) -> IncusError {
+    let closed = io::Error::new(io::ErrorKind::ConnectionAborted, "Incus closed it");
+    IncusError::connection(what, &closed)
 }

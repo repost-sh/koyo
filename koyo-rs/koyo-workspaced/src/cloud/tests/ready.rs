@@ -1,8 +1,10 @@
 //! A container Koyo starts says when its system runs (`docs/cloud.md` 3.3): the unit that says it
 //! goes in before the container starts, nothing runs in it until its system has said it, the
 //! project's other events, one that names nothing among them, going by meanwhile, and one that
-//! stops first fails its start at once. Koyo waits once the stand-in has its pong: its client
-//! answers the stand-in's ping only as it reads the events.
+//! stops first fails its start at once. Koyo follows the events from before it starts the
+//! container, so it's waiting once the stand-in said the container started. A running one whose
+//! system can't take the ask to say it again yet, as it's still starting, is waited for all the
+//! same.
 
 use std::thread;
 use std::time::Duration;
@@ -11,7 +13,7 @@ use koyo_incus::StateChange;
 use koyo_incus::testing::Request;
 
 use super::*;
-use crate::cloud::run::{READY_UNIT, READY_WANTED};
+use crate::cloud::run::{self, READY_UNIT, READY_WANTED};
 
 /// What was asked of the files and the state of the container `name`, in order: each file or
 /// folder pushed, with its type, owner, mode, content type and contents, and each change of
@@ -58,7 +60,7 @@ fn nothing_runs_in_the_network_check_s_container_until_its_system_says_it_runs()
     server.model.hold_ready(ENVIRONMENTS, CHECKER);
     thread::scope(|scope| {
         let preparing = scope.spawn(|| server.prepare());
-        server.standin.wait_for(&format!("pong events of {ENVIRONMENTS}"));
+        server.standin.wait_for(&format!("instance-started of {ENVIRONMENTS}/{CHECKER}"));
         assert_eq!(server.model.instances(ENVIRONMENTS)[CHECKER].status, "Running");
         assert!(server.standin.execs().is_empty(), "{:?}", server.standin.execs());
         server.client(ENVIRONMENTS).create_snapshot(CHECKER, "meanwhile").unwrap();
@@ -77,7 +79,7 @@ fn a_container_that_stops_before_its_system_says_it_runs_fails_its_start_at_once
     let (ended, prepared) = crossbeam_channel::bounded(1);
     thread::scope(|scope| {
         scope.spawn(|| ended.send(server.prepare()).unwrap());
-        server.standin.wait_for(&format!("pong events of {ENVIRONMENTS}"));
+        server.standin.wait_for(&format!("instance-started of {ENVIRONMENTS}/{CHECKER}"));
         let client = server.client(ENVIRONMENTS);
         client.change_state(CHECKER, StateChange::ForceStop).unwrap();
         let (cloud, _) = prepared.recv_timeout(Duration::from_secs(20)).unwrap();
@@ -90,4 +92,32 @@ fn a_container_that_stops_before_its_system_says_it_runs_fails_its_start_at_once
     });
     assert!(server.standin.execs().is_empty(), "{:?}", server.standin.execs());
     assert_eq!(server.model.instances(ENVIRONMENTS), BTreeMap::new());
+}
+
+#[test]
+fn a_running_container_whose_system_can_t_take_the_ask_yet_is_waited_for_all_the_same() {
+    let server = Server::new("cloud-ready-asked", SERVER);
+    server.recipe.store(1, Ordering::Relaxed);
+    let booting = Container {
+        status: "Running".to_owned(),
+        profiles: Vec::new(),
+        config: Config::new(),
+        devices: Devices::new(),
+        source: json!({ "type": "image", "alias": "debian/13" }),
+        last_used_at: None,
+        snapshots: Vec::new(),
+    };
+    let client = server.client(ENVIRONMENTS);
+    client.ensure_project(&Config::new()).unwrap();
+    server.model.add_instance(ENVIRONMENTS, "booting", booting);
+    server.model.hold_ready(ENVIRONMENTS, "booting");
+    thread::scope(|scope| {
+        let up = scope.spawn(|| run::until_up(&client, "booting"));
+        server.standin.wait_for("exited 1");
+        server.model.release_ready(ENVIRONMENTS, "booting");
+        up.join().unwrap().unwrap();
+    });
+    let ran: Vec<Vec<String>> = (server.standin.execs().into_iter()).map(|exec| exec.argv).collect();
+    let asked = ["systemctl", "start", "--no-block", "koyo-ready.service"].map(str::to_owned);
+    assert!(ran.len() == 2 && ran[0] == asked && waits_for_up(&ran[1]), "{ran:?}");
 }

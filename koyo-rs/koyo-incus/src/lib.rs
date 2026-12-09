@@ -7,7 +7,7 @@
 //! server's own. A request that starts an operation returns once the operation has ended, and
 //! fails with Incus's message when it failed; an exec returns at once, its process running
 //! ([`Client::exec`]). A project's lifecycle events are followed on a websocket of their own
-//! ([`Client::lifecycle_events`]).
+//! ([`Client::lifecycle_events`]), which a thread of its own reads.
 //!
 //! Requests block the calling thread, each on a connection of its own.
 
