@@ -6,7 +6,8 @@
 //! A new worktree in Cloud takes the ignored files of the project's main checkout along the same
 //! way (`docs/cloud.md` C7), committed under a ref of the fetch of its base. On the server they
 //! reach a repository of the worktree's making's own, never the project's shared one, and are
-//! read out of it and written into the worktree's container ([`write_files`]).
+//! read out of it and written into the worktree's container ([`write_files`]); so do those a move
+//! into Cloud carries, through a repository of the move's own (3.6).
 
 use std::collections::BTreeSet;
 use std::io::Write as _;
@@ -116,7 +117,7 @@ impl Repo {
 }
 
 /// Where the move `id` keeps the commit of the ignored files it carries.
-fn carried_ref(id: &str) -> String {
+pub(crate) fn carried_ref(id: &str) -> String {
     format!("{}/files", move_refs(id))
 }
 
@@ -155,8 +156,20 @@ impl Repo {
     /// The files the fetch `id` took along, fetched into this repository, each with what it
     /// holds; none when it took none.
     pub fn sent_files(&self, id: &str) -> Result<Vec<CarriedFile>> {
+        self.files_under(&sent_ref(id))
+    }
+
+    /// The files the move `id` carried ([`Repo::snapshot`]), fetched into this repository, each
+    /// with what it holds; none when it carried none.
+    pub fn moved_files(&self, id: &str) -> Result<Vec<CarriedFile>> {
+        self.files_under(&carried_ref(id))
+    }
+
+    /// The files of the commit `kept` names, each with what it holds; none when there's no such
+    /// ref.
+    fn files_under(&self, kept: &str) -> Result<Vec<CarriedFile>> {
         let hookless = Hookless::read(&self.place, &self.path)?;
-        let tree = format!("{}^{{tree}}", sent_ref(id));
+        let tree = format!("{kept}^{{tree}}");
         let Some(tree) = (hookless.git(&self.path))
             .args(["rev-parse", "--verify", "--quiet", &tree])
             .find()?

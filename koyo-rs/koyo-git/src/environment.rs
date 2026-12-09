@@ -3,11 +3,17 @@
 //! and started. A commit without that file has no environment; the project's empty environment,
 //! git's empty tree, stands for it (4.2). A checkout's `.koyo/` as an agent writes it is read
 //! here too, and saved (`save`).
+//!
+//! An environment is made from a new worktree's base, or from a move's work as it left its
+//! source, `.koyo/` uncommitted there and all (3.6). Once made, an environment made from a move's
+//! work keeps the move's tip in its place, and nothing of the work is left in it, so no worktree
+//! copied from it carries another's uncommitted work.
 
 mod save;
 
 use std::path::Path;
 
+use koyo_place::Place;
 pub use save::EnvironmentCommit;
 
 use crate::carry::index_of;
@@ -15,7 +21,7 @@ use crate::command::{Result, spelled};
 use crate::files;
 use crate::hookless::Hookless;
 use crate::pipe::base_ref;
-use crate::snapshot::OwnIndex;
+use crate::snapshot::{OwnIndex, move_refs};
 use crate::{Ref, Repo};
 
 /// The folder that holds a project's environment, in its checkout.
@@ -24,6 +30,33 @@ const FOLDER: &str = ".koyo";
 const FILE: &str = ".koyo/koyo.yml";
 /// The ref an environment's own repository keeps the commit it was made from under.
 const ENVIRONMENT: &str = "refs/koyo/environment";
+
+/// The commit an environment is made from, as the server's repository keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kept<'a> {
+    /// The base of the fetch `id` of a new worktree, under the fetch's ref.
+    Base(&'a str),
+    /// The work of the move `id`, under the move's refs: its source's working tree as it left,
+    /// committed on the branch's tip.
+    Move(&'a str),
+}
+
+impl Kept<'_> {
+    /// The ref the commit is kept under.
+    fn reference(self) -> String {
+        match self {
+            Kept::Base(id) => base_ref(id),
+            Kept::Move(id) => format!("{}/work", move_refs(id)),
+        }
+    }
+}
+
+/// Whether the checkout at `worktree`, in `place`, has an environment as it stands: a file
+/// `.koyo/koyo.yml`, committed or not, looked at where the checkout is.
+pub fn environment_in(place: &Place, worktree: &Path) -> Result<bool> {
+    let kinds = files::kinds(place, worktree, &[FILE])?;
+    Ok(kinds.first().is_some_and(|kind| kind.as_ref().is_some_and(|kind| kind.file)))
+}
 
 /// A commit's environment, as its repository holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,21 +142,41 @@ impl Repo {
             .collect())
     }
 
-    /// Fetches the base of the fetch `id` from the repository at `from`, where this one is, as
-    /// the commit an environment is made from, kept so: what a project's environment's own
+    /// Fetches the commit `kept` names from the repository at `from`, where this one is, as the
+    /// commit an environment is made from, kept so: what a project's environment's own
     /// repository holds, which every worktree's container copied from it starts with. Its tip.
-    pub fn take_environment(&self, from: &Path, id: &str) -> Result<String> {
+    pub fn take_environment(&self, from: &Path, kept: Kept<'_>) -> Result<String> {
         let hookless = Hookless::read(&self.place, &self.path)?;
         hookless
             .git(&self.path)
             .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
             .arg(spelled(from))
-            .arg(format!("+{}:{ENVIRONMENT}", base_ref(id)))
+            .arg(format!("+{}:{ENVIRONMENT}", kept.reference()))
             .run()?;
         let tip = (hookless.git(&self.path))
             .args(["rev-parse", "--verify", ENVIRONMENT])
             .read()?;
         Ok(tip.trim().to_owned())
+    }
+
+    /// Leaves in an environment's own repository, once the environment is made from the commit
+    /// `kept` names, only what every worktree copied from it may carry: a base as it is; for a
+    /// move's work, the move's tip, the work's parent, in its place, and every object only the
+    /// work held pruned.
+    pub fn settle_environment(&self, kept: Kept<'_>) -> Result<()> {
+        match kept {
+            Kept::Base(_) => Ok(()),
+            Kept::Move(_) => {
+                let hookless = Hookless::read(&self.place, &self.path)?;
+                let tip = format!("{ENVIRONMENT}^");
+                (hookless.git(&self.path))
+                    .args(["update-ref", ENVIRONMENT, &tip])
+                    .run()?;
+                (hookless.git(&self.path))
+                    .args(["gc", "--quiet", "--prune=now"])
+                    .run()
+            }
+        }
     }
 
     /// Checks the commit an environment is made from out, detached, in the folder `folder`, a

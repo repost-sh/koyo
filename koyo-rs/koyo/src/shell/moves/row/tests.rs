@@ -1,4 +1,6 @@
-//! What a worktree's row says while it moves (`docs/hosts.md` 6.1), and what it offers.
+//! What a worktree's row says while it moves (`docs/hosts.md` 6.1), and while a server it moves
+//! to makes the environment its project's work needs there (`docs/cloud.md` 3.6), and what it
+//! offers.
 
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::DeviceId;
@@ -26,7 +28,7 @@ fn the_row_says_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestApp
     let row = |(host, to): (HostId, DeviceId), state: Option<MoveState>, cx: &TestAppContext| {
         let mut unit = BranchUnit::new(WorktreeId("w".into()), host, worktree.clone());
         unit.moving = state.map(|state| Moving { to, state });
-        cx.read(|cx| said(&unit, cx))
+        cx.read(|cx| said(&unit, "monorepo", cx))
     };
     let away = (HostId::This, BUILDBOX);
     let said = |line: &str, why: Option<&str>, offers: Vec<Offer>| Said {
@@ -44,8 +46,13 @@ fn the_row_says_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestApp
         Some(said("Moves to buildbox when its 2 chats finish", None, vec![Offer::Cancel]))
     );
     assert_eq!(
-        row(away, Some(MoveState::Moving), cx),
+        row(away, Some(MoveState::Moving { environment: false }), cx),
         Some(said("Moving to buildbox…", None, Vec::new()))
+    );
+    assert_eq!(
+        row(away, Some(MoveState::Moving { environment: true }), cx),
+        Some(said("Making monorepo's environment on buildbox…", None, Vec::new())),
+        "the chats still held while the server makes it"
     );
     let failed = |reason| Some(MoveState::Failed { reason });
     assert_eq!(

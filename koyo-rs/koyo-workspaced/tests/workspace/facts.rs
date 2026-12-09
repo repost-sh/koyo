@@ -76,7 +76,7 @@ fn a_host_without_git_says_so_and_takes_no_work_until_git_is_installed_while_it_
         "{made:?}"
     );
     assert_eq!(
-        host.client.check_move(&key, &worktree, "main").unwrap(),
+        host.client.check_move(&key, &worktree, "main", false).unwrap(),
         Checked::Refused {
             reason: Reason::NoGit
         }
@@ -84,8 +84,9 @@ fn a_host_without_git_says_so_and_takes_no_work_until_git_is_installed_while_it_
 
     std::os::unix::fs::symlink(installed_git(), host.root.join("bin").join("git")).unwrap();
     assert_eq!(host.client.facts().unwrap().git, Some(version(&host)));
+    #[cfg(not(target_os = "linux"))]
     assert_eq!(
-        host.client.check_move(&key, &worktree, "main").unwrap(),
+        host.client.check_move(&key, &worktree, "main", false).unwrap(),
         Checked::First { tip: None }
     );
 }

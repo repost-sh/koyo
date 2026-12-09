@@ -17,10 +17,13 @@
 //! start Koyo didn't make, as the server's boot, and follows its git, fetching its branches into
 //! the server's repository (`branches`). **Restart Container** stops and starts it (`restart`),
 //! and removing the worktree removes it with its container, what a making that failed left too
-//! (`removal`).
+//! (`removal`). A worktree that moves into Cloud arrives in a container of its own the same way
+//! (`crate::moves`), `install` due at its keeper's first start. The branches the server's
+//! worktrees hold, and a worktree's copy among its containers, are found in `copies`.
 
 mod branches;
 mod checkout;
+mod copies;
 pub mod devices;
 pub mod keeper;
 mod list;
@@ -46,6 +49,7 @@ use koyo_workspace_control::{
 use parking_lot::Mutex;
 
 pub use self::checkout::{own_repository, remove_own};
+pub(crate) use self::make::Copied;
 pub(crate) use self::removal::InContainer;
 pub use self::synced::SPLICE;
 use super::prepare::WORKTREES;
@@ -60,13 +64,18 @@ pub const WORKTREE_ID: &str = "user.koyo.worktree";
 /// The key that says whether the server's boot starts a container: a current worktree's does, a
 /// parked one's doesn't.
 pub const AUTOSTART: &str = "boot.autostart";
+/// The key a container keeps, [`DUE`], while `install` is to run at its keeper's next start: a
+/// container a move made, until `install` succeeds there.
+pub const INSTALL: &str = "user.koyo.install";
+/// What [`INSTALL`] says while `install` is due.
+pub const DUE: &str = "due";
 
-/// The makings whose thread runs now, and the lock new ones are named and kept under, so two
-/// asked for at once never take one name or one branch.
+/// The makings whose thread runs now, and the lock new ones, and the containers moves arrive in,
+/// are named and kept under, so two asked for at once never take one name or one branch.
 #[derive(Debug, Default)]
 pub struct Makings {
     running: Mutex<HashSet<WorktreeId>>,
-    naming: Mutex<()>,
+    pub(crate) naming: Mutex<()>,
 }
 
 /// What a new worktree in a container is made for.
@@ -238,12 +247,12 @@ impl Service {
         Ok(listed)
     }
 
-    /// Refused when `branch` is the branch of another of the project's containers, or of one
-    /// being made, or, for a new branch, one the host's repository `repo` has.
+    /// Refused when `branch` is the branch of another of the project's containers, current or
+    /// parked, or of one being made or arriving, or, for a new branch, one the host's repository
+    /// `repo` has.
     fn branch_free(&self, asked: &Asked, repo: &koyo_git::Repo, branch: &str) -> Result<(), Failure> {
-        let heads = self.containers_of(&asked.project, &asked.key);
-        let taken = (heads.iter()).any(|worktree| worktree.head == Head::Branch(branch.to_owned()));
-        if taken {
+        let heads = self.heads(&asked.key, &asked.worktree)?;
+        if heads.iter().any(|head| head == branch) {
             let host = &self.host.name;
             return Err(Failure::new(
                 Code::Refused,
@@ -262,14 +271,23 @@ impl Service {
     }
 
     /// A name for a container of a worktree called `slug` of the project at `project`, known by
-    /// `key`, that no container on the server and no making has.
-    fn container_name(&self, project: &Path, key: &Key, slug: &str) -> Result<String, Failure> {
+    /// `key`, that no container on the server, no making and no move arriving here has.
+    pub(crate) fn container_name(
+        &self,
+        project: &Path,
+        key: &Key,
+        slug: &str,
+    ) -> Result<String, Failure> {
         let instances = self.cloud.client(WORKTREES).instances().map_err(|error| {
             Failure::new(Code::Internal, format!("Couldn't list the containers: {error}"))
         })?;
         let mut taken: HashSet<String> =
             (instances.into_iter()).map(|instance| instance.name).collect();
-        taken.extend(self.store.lock().makings().iter().map(|making| making.name.clone()));
+        let store = self.store.lock();
+        taken.extend(store.makings().iter().map(|making| making.name.clone()));
+        let arriving = (store.arriving().iter()).filter_map(|arriving| arriving.folder.file_name());
+        taken.extend(arriving.map(|name| name.to_string_lossy().into_owned()));
+        drop(store);
         let project = wire::name(project, key);
         name::name(&project, slug, &|name| taken.contains(name)).ok_or_else(|| {
             Failure::new(Code::Internal, format!("Every name like “{project}-{slug}” is taken."))

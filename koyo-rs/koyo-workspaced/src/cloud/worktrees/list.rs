@@ -2,7 +2,9 @@
 //! being made, as their making stands, with the branch each is to check out; then each container
 //! in Incus's project `koyo` its project's key names, made, with its record's id and moves, and its
 //! head, both read in the container through Incus, its path its checkout's in the work folder,
-//! and how its keeper finds it (`keeper`): running, starting, or failed to start.
+//! and how its keeper finds it (`keeper`): running, starting, or failed to start. A container
+//! whose record says its worktree is parked is listed by no client (`docs/hosts.md` 3.2), nor one
+//! a move is bringing here, whose record says so until the move turns over.
 
 use std::io;
 use std::path::Path;
@@ -14,6 +16,7 @@ use koyo_workspace_control::{Head, Key, Worktree};
 use super::{PROJECT_KEY, key_value};
 use crate::cloud::exec::container;
 use crate::cloud::prepare::WORKTREES;
+use crate::record::State;
 use crate::service::Service;
 
 impl Service {
@@ -47,15 +50,16 @@ impl Service {
         listed
     }
 
-    /// The worktree the container `instance` holds, made, as its record and its head say; none
-    /// when it has no record.
+    /// The worktree the container `instance` holds, made and current, as its record and its head
+    /// say; none when it has no record, or one that says it's parked.
     fn made_listed(&self, instance: &Instance) -> io::Result<Option<Worktree>> {
         let layout = &self.cloud.layout;
         let container = container(&self.cloud.client(WORKTREES), layout, &instance.name)
             .map_err(io::Error::other)?;
         let git_dir = format!("{}/worktrees/{}", layout.repository(), instance.name);
         let place = koyo_place::Place::Container(container.clone());
-        let Some(record) = self.records.existing(&place, Path::new(&git_dir))? else {
+        let record = self.records.existing(&place, Path::new(&git_dir))?;
+        let Some(record) = record.filter(|record| record.state == State::Current) else {
             return Ok(None);
         };
         Ok(Some(Worktree {

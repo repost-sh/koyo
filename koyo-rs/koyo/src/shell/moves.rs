@@ -1,8 +1,9 @@
 //! Moving a worktree to another host of the pool (`docs/hosts.md` 4, 6.1 to 6.3), as the window
-//! offers it: **Move to** in the worktree's menu (`menu`), every move there asked of the host the
-//! worktree is on at once as the menu opens (`asks`), the sheet a move is confirmed in (`sheet`), and
-//! what the worktree's row says while it moves (`row`), worded as 4.6 says (`words`). The host
-//! the worktree is on does the move, and the window hears how it stands in its listing.
+//! offers it: **Move to** in the worktree's menu (`menu`), this Mac and the person's Linux servers,
+//! which New Worktree lists too (`servers`), every move there asked of the host the worktree is on
+//! at once as the menu opens (`asks`), the sheet a move is confirmed in (`sheet`), and what the
+//! worktree's row says while it moves (`row`), worded as 4.6 says (`words`). The host the
+//! worktree is on does the move, and the window hears how it stands in its listing.
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
@@ -21,16 +22,18 @@ use super::Shell;
 mod asks;
 mod menu;
 mod row;
+mod servers;
 mod sheet;
 #[cfg(test)]
 mod tests;
 mod words;
 
 pub(crate) use asks::{Asks, Move};
-pub(crate) use menu::hosts;
-#[cfg(feature = "visual-check")]
-pub(crate) use menu::label;
+pub(crate) use menu::{Item, destinations};
 pub(crate) use row::lines;
+#[cfg(test)]
+pub(crate) use servers::Server;
+pub(crate) use servers::{NO_SERVER, servers};
 #[cfg(feature = "visual-check")]
 pub(crate) use sheet::MoveSheet;
 pub(crate) use words::named;
@@ -113,8 +116,8 @@ impl Shell {
         let Some((unit, _)) = self.moved(worktree) else {
             return;
         };
-        let destinations = menu::destinations(&unit.host, cx);
-        if !unit.is_main() && destinations.iter().any(|(_, why)| why.is_none()) {
+        let listed = destinations(&unit.host, cx);
+        if !unit.is_main() && listed.iter().any(Item::moves_the_work) {
             self.ask_move(worktree.clone(), cx);
         }
     }

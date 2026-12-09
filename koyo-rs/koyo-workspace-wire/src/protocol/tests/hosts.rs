@@ -7,6 +7,7 @@ use koyo_gateway_wire::{DeviceId, System};
 use serde_json::json;
 
 use super::{DEVICE, call, round_trip};
+use crate::cloud::{Readiness, Step};
 use crate::model::{
     CreatedIn, Head, Identity, Key, Project, Ref, Sending, Start, Worktree, WorktreeId,
 };
@@ -91,6 +92,51 @@ fn a_move_is_asked_and_started_in_these_frames() {
         },
         &json!({"to": DEVICE, "state": {"kind": "waiting", "chats": 2}}),
     );
+    round_trip(
+        &Moving {
+            to,
+            state: MoveState::Moving { environment: true },
+        },
+        &json!({"to": DEVICE, "state": {"kind": "moving", "environment": true}}),
+    );
+}
+
+#[test]
+fn a_server_says_what_stops_a_move_into_cloud_in_these_frames() {
+    round_trip(
+        &call(
+            21,
+            Request::CheckMove {
+                key: Key::Minted { id: "k1".into() },
+                worktree: WorktreeId("2222".into()),
+                branch: "fix-login".into(),
+                environment: true,
+            },
+        ),
+        &json!({"type": "call", "id": 21, "op": "moves.check", "key": {"kind": "minted",
+            "id": "k1"}, "worktree": "2222", "branch": "fix-login", "environment": true}),
+    );
+    round_trip(
+        &Checked::Refused {
+            reason: Reason::NoEnvironment,
+        },
+        &json!({"kind": "refused", "reason": {"kind": "noEnvironment"}}),
+    );
+    round_trip(
+        &Checked::Refused {
+            reason: Reason::NotReady {
+                readiness: Readiness::Preparing {
+                    step: Some(Step::Base),
+                },
+            },
+        },
+        &json!({"kind": "refused", "reason": {"kind": "notReady",
+            "readiness": {"kind": "preparing", "step": {"kind": "base"}}}}),
+    );
+    round_trip(
+        &Reception::Receiving { environment: true },
+        &json!({"kind": "receiving", "environment": true}),
+    );
 }
 
 #[test]
@@ -114,6 +160,11 @@ fn a_move_is_carried_out_between_its_hosts_in_these_frames() {
         carried: true,
         moves: 2,
         parked: vec![DEVICE.parse().unwrap()],
+        environment: true,
+        identity: Some(Identity {
+            name: "Ada".into(),
+            email: "ada@example.com".into(),
+        }),
     };
     round_trip(
         &call(
@@ -126,7 +177,8 @@ fn a_move_is_carried_out_between_its_hosts_in_these_frames() {
             "key": {"kind": "remote", "remote": "github.com/owner/app"}, "name": "app",
             "origin": "git@github.com:owner/app.git", "worktree": "2222", "folder": "fix",
             "branch": "me/fix", "sent": {"tip": "1111", "staged": null, "work": "3333"},
-            "carried": true, "moves": 2, "parked": [DEVICE]}}),
+            "carried": true, "moves": 2, "parked": [DEVICE], "environment": true,
+            "identity": {"name": "Ada", "email": "ada@example.com"}}}),
     );
     round_trip(
         &call(

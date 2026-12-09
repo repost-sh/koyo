@@ -7,8 +7,9 @@
 //! settles it (`settle`), each step written before it's taken, and the checkout it makes is kept
 //! from every listing until it turns over. Each step a source asks of here is taken one at a time;
 //! receiving a move runs on a thread of its own, and its source asks how it stands
-//! (`moves.reception`), answered once receiving ends or after a while, until it's received or
-//! isn't.
+//! (`moves.reception`), answered once receiving ends, once the environment it needs begins or
+//! ends being made, or after a while, until it's received or isn't. On a server the worktree
+//! arrives in a container of its own instead (`arrival`).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -23,13 +24,14 @@ use koyo_workspace_control::{
 };
 
 use super::repository::{made, real_folder};
+use crate::cloud::worktrees::in_containers;
 use crate::record::{Record, State};
 use crate::service::{Service, stored, unkept};
 use crate::store::{Arrive, Arriving, Landing};
 use crate::wire;
 
 /// Where a move of a worktree would land here.
-enum Place {
+pub(super) enum Place {
     /// For the first time, in `repo` if the host has a repository of the project.
     First {
         repo: Option<Repo>,
@@ -81,17 +83,17 @@ impl From<Failure> for Halt {
 }
 
 impl Service {
-    /// How the worktree `worktree` of the project known by `key`, on `branch`, would arrive
-    /// here, or what here stops it. Nothing changes.
+    /// How the worktree `worktree` of the project known by `key`, on `branch`, with an
+    /// environment or not, would arrive here, or what here stops it. Nothing changes.
     pub(crate) fn check_move(
         &self,
         key: &Key,
         worktree: &WorktreeId,
-        branch: &str,
+        (branch, environment): (&str, bool),
     ) -> Result<Checked, Failure> {
         let _one = self.moves.arriving.lock();
         let tip = |repo: &Repo| repo.tip(&Ref::Local(branch.to_owned())).map_err(wire::git);
-        Ok(match self.place(key, worktree, branch)? {
+        Ok(match self.place(key, worktree, (branch, environment))? {
             Place::Refused(reason) => Checked::Refused { reason },
             Place::Parked {
                 repo, parked_on, ..
@@ -109,11 +111,15 @@ impl Service {
 
     /// Starts receiving what `coming` says, on a thread of its own: fetching the move's commits
     /// from its source, making the worktree's checkout or bringing its parked copy forward, and
-    /// writing the ignored files that came along. A repository made for it is made now. How it
-    /// stands: receiving, unless what's here stops it.
+    /// writing the ignored files that came along. A repository made for it is made now. Its
+    /// place is chosen under the lock new worktrees' containers are named under, so on a server
+    /// neither its container's name nor its branch is taken twice. How it stands: receiving,
+    /// unless what's here stops it.
     pub(crate) fn receive_move(self: &Arc<Self>, coming: &Coming) -> Result<Reception, Failure> {
         let mut arrivals = self.moves.arriving.lock();
-        let (arriving, new) = match self.place(&coming.key, &coming.worktree, &coming.branch)? {
+        let _naming = self.cloud.makings.naming.lock();
+        let branch = (coming.branch.as_str(), coming.environment);
+        let (arriving, new) = match self.place(&coming.key, &coming.worktree, branch)? {
             Place::Refused(reason) => return Ok(Reception::Refused { reason }),
             Place::Parked {
                 repo,
@@ -160,24 +166,25 @@ impl Service {
             self.give_up(&arriving);
             return Err(failure);
         }
-        arrivals.receiving.insert(coming.id.clone());
-        Ok(Reception::Receiving)
+        arrivals.receiving.insert(coming.id.clone(), false);
+        Ok(Reception::Receiving { environment: false })
     }
 
-    /// How receiving the move `id` stands here, once it's no longer being received, or after
+    /// How receiving the move `id` stands here, once it's no longer being received, once the
+    /// environment it needs begins or ends being made from what the last answer said, or after
     /// [`RECEPTION_WAIT`] while it is: failed when this host stopped part way through it, or
     /// knows no such move.
     pub(crate) fn reception(&self, id: &MoveId) -> Reception {
         let deadline = Instant::now() + RECEPTION_WAIT;
         let mut arrivals = self.moves.arriving.lock();
-        while arrivals.receiving.contains(id) {
-            if (self.moves.received)
-                .wait_until(&mut arrivals, deadline)
-                .timed_out()
-                && arrivals.receiving.contains(id)
-            {
-                return Reception::Receiving;
+        let mut late = false;
+        while let Some(said) = arrivals.receiving.get(id).copied() {
+            let environment = self.environment_made(id);
+            if late || environment != said {
+                arrivals.receiving.insert(id.clone(), environment);
+                return Reception::Receiving { environment };
             }
+            late = (self.moves.received).wait_until(&mut arrivals, deadline).timed_out();
         }
         if let Some(ended) = arrivals.ended.get(id) {
             return ended.clone();
@@ -220,6 +227,9 @@ impl Service {
     /// its checkout made or its parked copy brought forward, and the ignored files that came
     /// along written.
     fn arrive(&self, arriving: &mut Arriving) -> Result<(), Halt> {
+        if in_containers() {
+            return self.arrive_in_container(arriving);
+        }
         let coming = &arriving.coming;
         let repo = Repo::open(&self.places.of(&arriving.project), &arriving.project)?;
         self.fetch(&repo, coming)?;
@@ -237,18 +247,7 @@ impl Service {
             }
         } else {
             let arrival = repo.arrive(&snapshot, &coming.branch, &arriving.folder)?;
-            let record = Record {
-                id: coming.worktree.clone(),
-                state: State::Parked {
-                    branch: coming.branch.clone(),
-                },
-                moves: coming.moves,
-                parked: coming.parked.clone(),
-            };
-            let place = self.places.of(&arrival.path);
-            let git_dir = koyo_git::git_dir(&place, &arrival.path)?;
-            (self.records.bring(&place, &git_dir, &record))
-                .map_err(|error| unkept(&arrival.path, &error))?;
+            self.record_arrived(coming, &arrival.path)?;
             if coming.carried {
                 arriving.step = Arrive::Files;
                 self.keep(arriving)?;
@@ -261,7 +260,7 @@ impl Service {
 
     /// Step 5: fetches the move's commits from the source, through this program's own pipe to
     /// the source's connection for the move (`pipe`).
-    fn fetch(&self, repo: &Repo, coming: &Coming) -> Result<(), GitError> {
+    pub(super) fn fetch(&self, repo: &Repo, coming: &Coming) -> Result<(), GitError> {
         let words = self.pipe_words(&coming.id.fetch());
         let words: Vec<&OsStr> = words.iter().map(OsString::as_os_str).collect();
         repo.fetch_move(&coming.id.0, &self.own.program, &words)
@@ -287,16 +286,25 @@ impl Service {
         }
     }
 
-    /// Where a move of the worktree `worktree` of the project known by `key`, on `branch`,
-    /// would land here: refused on a host without git, while a move of it here isn't settled or
-    /// it's current here, when its parked copy changed, and when the branch, unless the parked
-    /// copy's own, is open here.
-    fn place(&self, key: &Key, worktree: &WorktreeId, branch: &str) -> Result<Place, Failure> {
+    /// Where a move of the worktree `worktree` of the project known by `key`, on `branch`, with
+    /// an `environment` or not, would land here: refused on a host without git, while a move of
+    /// it here isn't settled or it's current here, when its parked copy changed, and when the
+    /// branch, unless the parked copy's own, is open here; on a server, as `place_in_container`
+    /// says.
+    fn place(
+        &self,
+        key: &Key,
+        worktree: &WorktreeId,
+        (branch, environment): (&str, bool),
+    ) -> Result<Place, Failure> {
         if koyo_git::version().is_none() {
             return Ok(Place::Refused(Reason::NoGit));
         }
         if self.unsettled_here(worktree) {
             return Ok(Place::Refused(Reason::Moving));
+        }
+        if in_containers() {
+            return self.place_in_container(key, worktree, branch, environment);
         }
         let listed = self.repositories(key);
         match copy_in(self, &listed, worktree)? {
@@ -366,6 +374,9 @@ impl Service {
     /// folder `folder` on the source, as `worktrees.create` names them, in a folder no other
     /// move to here is making its checkout in.
     fn new_folder(&self, project: &Path, key: &Key, folder: &str) -> Result<PathBuf, Failure> {
+        if in_containers() {
+            return self.container_folder(project, key, folder);
+        }
         let parent = self.worktrees_parent(project, key);
         let parent = real_folder(&parent).map_err(|error| made(&parent, &error))?;
         let slug = koyo_git::slugify(folder);
@@ -403,6 +414,7 @@ fn arriving(
         folder,
         was: None,
         landing,
+        environment: None,
         step: Arrive::Fetch,
     }
 }

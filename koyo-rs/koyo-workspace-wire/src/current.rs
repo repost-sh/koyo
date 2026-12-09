@@ -176,7 +176,7 @@ mod tests {
         let studio = [worktree("main", 0)];
         let moving = Moving {
             to: DeviceId::from_bytes([2; 32]),
-            state: MoveState::Moving,
+            state: MoveState::Moving { environment: false },
         };
         let waiting = Moving {
             state: MoveState::Waiting { chats: 1 },

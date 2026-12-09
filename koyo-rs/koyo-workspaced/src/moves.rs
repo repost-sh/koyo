@@ -6,8 +6,9 @@
 //! releases it or forgets the chats, and reaching the destination's service as a client through
 //! its own gateway (`reach`), and its agent host the same way to hand the chats over (`chats`);
 //! the destination takes its part
-//! (`arrive`) and fetches the move's commits over a connection the source opened (`pipe`). Each
-//! host keeps a move in its store until it's settled (`settle`, `settling`).
+//! (`arrive`), on a server in a container of its own (`arrival`), and fetches the move's commits
+//! over a connection the source opened (`pipe`). Each host keeps a move in its store until it's
+//! settled (`settle`, `settling`).
 //!
 //! The same pipe brings a new worktree's base from the host it's read on to the one the worktree
 //! is made on (`base`), and a project's environment saved on a server to this Mac's repository
@@ -15,6 +16,7 @@
 //! removed too (`parked`).
 
 mod arrive;
+mod arrival;
 pub(crate) mod base;
 mod chats;
 mod leave;
@@ -28,7 +30,7 @@ mod settle;
 mod settling;
 mod take;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -69,11 +71,12 @@ pub struct Moves {
     telling: Mutex<()>,
 }
 
-/// The moves to here being received, and how those that ended without arriving ended, until
+/// The moves to here being received, each with whether the last answer to its source said the
+/// environment it needs was being made, and how those that ended without arriving ended, until
 /// their sources settle them.
 #[derive(Default)]
 struct Arrivals {
-    receiving: HashSet<MoveId>,
+    receiving: HashMap<MoveId, bool>,
     ended: HashMap<MoveId, Reception>,
 }
 
@@ -135,7 +138,7 @@ impl Moves {
 /// none, under way, as the hold is taken at once.
 fn waiting(chats: usize) -> MoveState {
     match u32::try_from(chats) {
-        Ok(0) => MoveState::Moving,
+        Ok(0) => MoveState::Moving { environment: false },
         Ok(chats) => MoveState::Waiting { chats },
         Err(_) => MoveState::Waiting { chats: u32::MAX },
     }
@@ -341,7 +344,7 @@ impl Service {
         let mut leaving = self.moves.leaving.lock();
         let id = match leaving.get(worktree).map(|underway| (&underway.id, &underway.state)) {
             Some((id, MoveState::Waiting { .. })) => id.clone(),
-            Some((_, MoveState::Moving)) => {
+            Some((_, MoveState::Moving { .. })) => {
                 return Err(Failure::new(
                     Code::Refused,
                     "The move is under way, past the point it could be cancelled.",
@@ -380,8 +383,8 @@ impl Service {
         Ok(())
     }
 
-    /// What `found` moves as, checked here: its branch, and the project's key; or what stops
-    /// it here, whatever host it moves to.
+    /// What `found` moves as, checked here: its branch, the project's key, and whether it has an
+    /// environment as it stands; or what stops it here, whatever host it moves to.
     fn movable(&self, found: &Found) -> Result<Movable, Stop> {
         if found.worktree.main {
             return Err(Reason::MainCheckout.into());
@@ -395,9 +398,11 @@ impl Service {
         }
         let key = (self.store.lock().key(&found.project).cloned())
             .ok_or_else(|| not_listed(&found.project))?;
+        let environment = koyo_git::environment_in(&self.places.of(path), path);
         Ok(Movable {
             branch: branch.clone(),
             key,
+            environment: environment.map_err(crate::wire::git)?,
         })
     }
 
@@ -417,4 +422,6 @@ pub(super) struct Movable {
     pub branch: String,
     /// The key of its project.
     pub key: Key,
+    /// Whether it has an environment, `.koyo/koyo.yml`, as it stands: a server needs one.
+    pub environment: bool,
 }

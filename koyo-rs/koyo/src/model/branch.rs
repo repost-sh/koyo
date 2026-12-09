@@ -94,7 +94,7 @@ impl BranchUnit {
     /// (`docs/hosts.md` H2, 4.1), and its chats in a CLI start nothing.
     pub fn is_moving(&self) -> bool {
         (self.moving.as_ref()).is_some_and(|moving| {
-            matches!(moving.state, MoveState::Waiting { .. } | MoveState::Moving)
+            matches!(moving.state, MoveState::Waiting { .. } | MoveState::Moving { .. })
         })
     }
 

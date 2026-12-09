@@ -6,7 +6,8 @@
 //! 1. starts the container if it's stopped;
 //! 2. runs its start sequence (`start`) unless it ran for the start Incus last gave the container
 //!    (`user.koyo.started`), as after the server's boot, or was tried for it already, saying it's
-//!    starting meanwhile, then that it runs, or why its start failed;
+//!    installing while `install` is due, then starting, then that it runs, or which of those
+//!    failed and why (`now`);
 //! 3. runs Koyo's watcher of the container's git and its checkout's `.koyo/` in it (`koyo
 //!    workspace watch`), whose lines of its git, once they settle, have its branches fetched into
 //!    the server's repository (`branches`) and the project's followers told, and whose lines of
@@ -33,9 +34,10 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, after, never, select
 use koyo_gateway::copy::CopyWatch;
 use koyo_incus::StateChange;
 use koyo_place::{Config, Exec, Run};
-use koyo_workspace_control::{Code, ContainerState, ContainerStep, Failure, WorktreeId};
+use koyo_workspace_control::{ContainerStep, WorktreeId};
 use parking_lot::Mutex;
 
+use self::now::Now;
 use super::start::STARTED;
 use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::exec::container;
@@ -43,6 +45,8 @@ use crate::cloud::prepare::WORKTREES;
 use crate::follow::{MOST_SETTLE, SETTLE};
 use crate::service::Service;
 use crate::watch::WATCH;
+
+mod now;
 
 /// How long a keeper waits before it starts a stopped container again: first, and at most.
 const FIRST: Duration = Duration::from_secs(1);
@@ -68,16 +72,6 @@ pub struct Kept {
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// How its keeper finds a container.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Now {
-    Running,
-    /// Its start sequence runs, or it restarts.
-    Starting,
-    /// Its start sequence failed, saying this.
-    Failed(String),
-}
-
 /// What a keeper is asked.
 enum Ask {
     Restart,
@@ -99,22 +93,6 @@ enum Ended {
 }
 
 impl Keepers {
-    /// The container `name` as its row says it: running, starting, or failed to start, as its
-    /// keeper finds it; running when it has none.
-    pub fn said(&self, name: &str) -> ContainerState {
-        let now = (self.kept.lock().get(name)).map(|kept| kept.now.lock().clone());
-        match now {
-            Some(Now::Starting) => ContainerState::Working {
-                step: ContainerStep::Start,
-            },
-            Some(Now::Failed(detail)) => ContainerState::Failed {
-                step: ContainerStep::Start,
-                detail,
-            },
-            Some(Now::Running) | None => ContainerState::Running,
-        }
-    }
-
     /// The keeper of the container of the worktree `worktree` of `project`, if it has one.
     pub fn of(&self, project: &Path, worktree: &WorktreeId) -> Option<Arc<Kept>> {
         let kept = self.kept.lock();
@@ -143,31 +121,6 @@ impl Keepers {
         for name in names {
             self.stand_aside(&name);
         }
-    }
-}
-
-impl Kept {
-    /// Asks its keeper to restart the container, which says it's starting from now on: refused
-    /// while it is.
-    pub fn restart(&self) -> Result<(), Failure> {
-        let mut now = self.now.lock();
-        if *now == Now::Starting {
-            return Err(Failure::new(Code::Refused, "Its container is starting."));
-        }
-        *now = Now::Starting;
-        let _ = self.asks.send(Ask::Restart);
-        Ok(())
-    }
-
-    /// Asks its keeper to run the start sequence again, after one that failed: whether it had.
-    pub fn start_again(&self) -> bool {
-        let mut now = self.now.lock();
-        if !matches!(*now, Now::Failed(_)) {
-            return false;
-        }
-        *now = Now::Starting;
-        let _ = self.asks.send(Ask::StartAgain);
-        true
     }
 }
 
@@ -267,8 +220,13 @@ impl Service {
                 Ok(Ended::Unasked) => log::info!("{} stopped", kept.name),
                 Err(error) => {
                     log::warn!("couldn't keep {} running: {error}", kept.name);
-                    if *kept.now.lock() == Now::Starting {
-                        self.say(kept, Now::Failed(error));
+                    let working = match *kept.now.lock() {
+                        Now::Working(step) => Some(step),
+                        Now::Running | Now::Failed { .. } => None,
+                    };
+                    if let Some(step) = working {
+                        let detail = error;
+                        self.say(kept, Now::Failed { step, detail });
                     }
                 }
             }
@@ -297,7 +255,9 @@ impl Service {
     ) -> Result<Ended, String> {
         let client = self.cloud.client(WORKTREES);
         if restart && let Err(error) = self.restart(&kept.name) {
-            self.say(kept, Now::Failed(error.clone()));
+            let step = ContainerStep::Start;
+            let detail = error.clone();
+            self.say(kept, Now::Failed { step, detail });
             return Err(error);
         }
         let mut instance = match client.instance(&kept.name) {
@@ -316,19 +276,6 @@ impl Service {
             self.start_kept(kept);
         }
         self.watch(kept, asks)
-    }
-
-    /// Runs `kept`'s container's start sequence, saying it's starting meanwhile.
-    fn start_kept(&self, kept: &Kept) {
-        self.say(kept, Now::Starting);
-        let now = match self.start_sequence(&kept.name) {
-            Ok(()) => Now::Running,
-            Err(detail) => {
-                log::warn!("{} didn't start: {detail}", kept.name);
-                Now::Failed(detail)
-            }
-        };
-        self.say(kept, now);
     }
 
     /// Runs Koyo's watcher of the git and the checkout's `.koyo/` of `kept`'s container in it,
@@ -430,19 +377,6 @@ impl Service {
             .and_then(|container| self.sync(&container));
         if let Err(error) = synced {
             log::warn!("couldn't write the synced files into {}: {error}", kept.name);
-        }
-    }
-
-    /// Says `kept`'s container is `now`, telling the project's followers when it wasn't.
-    fn say(&self, kept: &Kept, now: Now) {
-        let changed = {
-            let mut was = kept.now.lock();
-            let changed = *was != now;
-            *was = now;
-            changed
-        };
-        if changed {
-            self.follows.changed(&kept.project);
         }
     }
 

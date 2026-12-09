@@ -57,16 +57,17 @@ impl Service {
             .map(str::to_owned)
     }
 
-    /// Whether a worktree of `project` on the server but `worktree` has `branch` checked out, or
-    /// is being made to.
+    /// Whether a worktree of `project` on the server but `worktree`, current or parked, has
+    /// `branch` checked out, or is being made or arriving to.
     fn checked_out_elsewhere(
         &self,
         project: &Path,
         worktree: &WorktreeId,
         branch: &str,
     ) -> Result<bool, String> {
-        let listed = self.list(project).map_err(|failure| failure.message)?;
-        let head = Head::Branch(branch.to_owned());
-        Ok((listed.worktrees.iter()).any(|other| other.id != *worktree && other.head == head))
+        let key = self.store.lock().key(project).cloned();
+        let key = key.ok_or_else(|| crate::service::not_listed(project).message)?;
+        let heads = self.heads(&key, worktree).map_err(|failure| failure.message)?;
+        Ok(heads.iter().any(|head| head == branch))
     }
 }

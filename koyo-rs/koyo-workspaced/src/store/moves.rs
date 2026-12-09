@@ -75,6 +75,10 @@ pub struct Arriving {
     /// Where the branch it arrives on was before, if it was here, as its commits are fetched.
     pub was: Option<String>,
     pub landing: Landing,
+    /// On a server, the environment the container it arrives in is copied from, once it's found
+    /// or made.
+    #[serde(default)]
+    pub environment: Option<String>,
     /// The step about to be taken, or taken.
     pub step: Arrive,
 }
@@ -89,15 +93,21 @@ pub enum Landing {
     Parked { parked_on: String },
 }
 
-/// The steps of a move on its destination that the store says it reached.
+/// The steps of a move on its destination that the store says it reached. On a server, the
+/// checkout is in a container of its own, copied from the environment of the work that arrives
+/// (`docs/cloud.md` 3.6); a host with no containers takes neither of those steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Arrive {
     /// The move's commits are fetched from the source.
     Fetch,
+    /// The environment the work's `.koyo/` needs is found, or made.
+    Environment,
+    /// The container is copied from the environment, and started.
+    Container,
     /// The checkout is made, or the parked copy brought forward.
     Checkout,
-    /// The ignored files that came along are written.
+    /// The ignored files that came along are written, and in a container Koyo's own.
     Files,
     /// It's all here, kept from every listing until it turns over.
     Arrived,

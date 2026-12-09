@@ -66,7 +66,7 @@ fn the_copy_that_moved_most_is_current_however_late_the_other_is_listed() {
     let arrived = feat(&id, "/srv/work/feat", 1, None);
     workspace.set_worktrees((0, MEMBER), vec![arrived], &[]);
     assert_eq!(where_is(&workspace, &id), Some((MEMBER, 1)), "where it moved, with its tab");
-    let left = feat(&id, "/work/feat", 0, Some(MoveState::Moving));
+    let left = feat(&id, "/work/feat", 0, Some(MoveState::Moving { environment: false }));
     let listed = here(&workspace, Some(left));
     workspace.set_worktrees((0, HostId::This), listed, &[]);
     assert_eq!(
@@ -80,7 +80,7 @@ fn the_copy_that_moved_most_is_current_however_late_the_other_is_listed() {
 #[test]
 fn a_worktree_under_way_stays_with_its_chats_until_the_host_it_went_to_lists_it() {
     let (mut workspace, id) = feat_with_a_chat();
-    let under_way = feat(&id, "/work/feat", 0, Some(MoveState::Moving));
+    let under_way = feat(&id, "/work/feat", 0, Some(MoveState::Moving { environment: false }));
     let listed = here(&workspace, Some(under_way));
     workspace.set_worktrees((0, HostId::This), listed, &[]);
     workspace.close_chat_panes(HostId::This, &ThreadId("t".into()));

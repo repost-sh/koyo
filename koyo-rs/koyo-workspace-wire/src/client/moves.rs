@@ -60,17 +60,19 @@ impl Client {
     }
 
     /// Of a move to the host: how the worktree `worktree` of the project known by `key`, on
-    /// `branch`, would arrive there.
+    /// `branch`, with an environment or not, would arrive there.
     pub fn check_move(
         &self,
         key: &Key,
         worktree: &WorktreeId,
         branch: &str,
+        environment: bool,
     ) -> Result<Checked, ClientError> {
         self.call(Request::CheckMove {
             key: key.clone(),
             worktree: worktree.clone(),
             branch: branch.to_owned(),
+            environment,
         })
     }
 

@@ -1,129 +1,123 @@
-//! **Move to** in a worktree's menu (`docs/hosts.md` 6.2): every other host of the pool, "This
-//! Mac" first when the work is elsewhere, then the others by name. A host that can't take work is
-//! dimmed with why, beside its name, as New Worktree's **Server** dims a server too (4.6):
-//! offline, behind or with the work's host behind it, or without git. A main checkout has none.
-//!
-//! Which of two hosts is behind the other is read off this Mac's devices list, which says of
-//! each member whether it's behind this Mac or this Mac behind it, and the release the one behind
-//! needs: two members on the same side of this Mac aren't told apart, and are left to the move's
-//! own question to the host the work is on (`moves.ask`).
+//! **Move to** in a worktree's menu (`docs/cloud.md` 6.4, `docs/hosts.md` 6.2): "This Mac" when
+//! the work is elsewhere, then **Cloud**, a submenu of the person's Linux servers but the one the
+//! work is on, as New Worktree's **Server** lists them (`servers`). A host that can't take the
+//! work is dimmed with why, beside its name. With no server, Cloud itself is dimmed with where to
+//! add one; with none but the one the work is on, it's left out. A Mac host is never offered
+//! (C2). A main checkout has none.
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{App, NoAction};
-use koyo_gateway_control::{Behind, Release};
-use koyo_workspace_control::Reason;
 
 use super::MoveWorktreeTo;
-use super::words::naming;
-use crate::hosts::{Host, Hosts, Link};
+use super::servers::{NO_SERVER, servers, why};
+use crate::hosts::Hosts;
 use crate::model::BranchUnit;
-use crate::place::HostId;
-use crate::workspace_service;
+use crate::place::{HostId, WorktreeId};
 
-/// What a menu calls `host`: "This Mac", or a member by its name.
-pub(crate) fn label(host: &Host) -> String {
-    match host.id() {
-        HostId::This => "This Mac".to_owned(),
-        HostId::Member(_) => host.name().to_owned(),
+/// What **Move to** lists: an entry, or **Cloud**, a submenu of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Item {
+    Entry(Entry),
+    Cloud(Vec<Entry>),
+}
+
+impl Item {
+    /// Whether it moves the work somewhere, or a server under it does.
+    pub(crate) fn moves_the_work(&self) -> bool {
+        match self {
+            Item::Entry(entry) => entry.to.is_some(),
+            Item::Cloud(servers) => servers.iter().any(|server| server.to.is_some()),
+        }
     }
 }
 
-/// Why `host` can't take work from `from` now: it's offline, one of the two is behind the
-/// other, or it has no git, as it said of itself.
-fn why_not(from: &Host, host: &Host, cx: &App) -> Option<Reason> {
-    if host.link() == Some(Link::Offline) {
-        return Some(Reason::Offline);
-    }
-    if let Some((behind, needs)) = behind(from, host) {
-        let host = Hosts::global(cx).key_of(&behind.id())?;
-        let needs = needs.to_string();
-        return Some(Reason::Behind { host, needs });
-    }
-    let facts = workspace_service::facts(&host.id(), cx)?;
-    facts.git.is_none().then_some(Reason::NoGit)
+/// One of **Move to**'s entries, as it reads: a host by its name, "buildbox", which it moves the
+/// work to; or dimmed, with why beside the name, "vault · Not ready for Cloud: its containers get
+/// no network.", which moves nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Entry {
+    pub label: String,
+    /// The host it moves the work to; none while it's dimmed.
+    pub to: Option<HostId>,
 }
 
-/// How a host's Koyo stands to this Mac's, as the devices list says it.
-enum Stands<'a> {
-    /// Behind this Mac, needing this release.
-    Older(&'a Release),
-    Even,
-    /// Ahead of this Mac, which needs this release.
-    Newer(&'a Release),
-}
-
-fn stands(host: &Host) -> Stands<'_> {
-    match host.behind() {
-        Some(Behind::ThatDevice { needs }) => Stands::Older(needs),
-        Some(Behind::ThisDevice { needs }) => Stands::Newer(needs),
-        None => Stands::Even,
+impl Entry {
+    /// The host `id`, called `name`, dimmed while it can't take the work, as `why` says.
+    fn host(name: &str, id: HostId, why: Option<String>) -> Self {
+        match why {
+            Some(why) => Entry {
+                label: format!("{name} · {why}"),
+                to: None,
+            },
+            None => Entry {
+                label: name.to_owned(),
+                to: Some(id),
+            },
+        }
     }
-}
 
-/// Which of `to` and `from`, where the work is, is behind the other, and the release it needs.
-/// None when neither is, or the devices list doesn't tell them apart.
-fn behind<'a>(from: &'a Host, to: &'a Host) -> Option<(&'a Host, &'a Release)> {
-    match (stands(from), stands(to)) {
-        (Stands::Newer(needs), Stands::Even | Stands::Older(_))
-        | (Stands::Even, Stands::Older(needs)) => Some((to, needs)),
-        (Stands::Even | Stands::Older(_), Stands::Newer(needs))
-        | (Stands::Older(needs), Stands::Even) => Some((from, needs)),
-        (Stands::Even, Stands::Even)
-        | (Stands::Older(_), Stands::Older(_))
-        | (Stands::Newer(_), Stands::Newer(_)) => None,
+    /// `menu` with it at its end, moving the worktree `worktree` where it moves the work.
+    fn added_to(self, menu: NativeMenu, worktree: &WorktreeId) -> NativeMenu {
+        match self.to {
+            Some(to) => menu.menu(self.label, Box::new(MoveWorktreeTo(worktree.clone(), to))),
+            None => menu.menu_with_disabled(self.label, true, Box::new(NoAction)),
+        }
     }
 }
 
-/// Every host of the pool, this Mac first, then the others by name, each with why it can't take
-/// work from `from` now, if it can't, worded as 4.6 says it, with no branch, which none of those
-/// reasons names; none when the pool doesn't list `from`.
-fn listed(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
+/// What **Move to** lists for a worktree on `from`: this Mac when the work is elsewhere, then
+/// Cloud's servers but `from`; Cloud dimmed with where to add a server while the person has
+/// none, and left out with none but `from`. Nothing when the pool doesn't list `from`, which no
+/// move then starts from.
+pub(crate) fn destinations(from: &HostId, cx: &App) -> Vec<Item> {
     let pool = Hosts::global(cx);
-    let Some(from) = pool.get(from) else {
+    let Some(source) = pool.get(from) else {
         return Vec::new();
     };
-    let mut hosts: Vec<&Host> = pool.all().collect();
-    hosts.sort_by_key(|host| (!host.id().is_this(), host.name().to_owned()));
-    let said = |host: &Host, why: Reason| why.sentence(&naming("", &from.id(), &host.id(), cx));
-    (hosts.into_iter())
-        .map(|host| (host.id(), why_not(from, host, cx).map(|why| said(host, why))))
-        .collect()
+    let mut listed = Vec::new();
+    if !from.is_this() {
+        let this_mac = Entry::host("This Mac", HostId::This, why(source, pool.this(), cx));
+        listed.push(Item::Entry(this_mac));
+    }
+    let servers = servers(from, cx);
+    if servers.is_empty() {
+        let cloud = Entry {
+            label: format!("Cloud · {NO_SERVER}"),
+            to: None,
+        };
+        listed.push(Item::Entry(cloud));
+        return listed;
+    }
+    let others: Vec<Entry> = (servers.into_iter())
+        .filter(|server| server.id != *from)
+        .map(|server| Entry::host(&server.name, server.id, server.why))
+        .collect();
+    if !others.is_empty() {
+        listed.push(Item::Cloud(others));
+    }
+    listed
 }
 
-/// Every host of the pool, this Mac first, then the others by name, each with why it can't take
-/// work from this Mac now, if it can't: as New Worktree's **Server** dims the Linux servers
-/// among them (`docs/cloud.md` 6.2).
-pub(crate) fn hosts(cx: &App) -> Vec<(HostId, Option<String>)> {
-    listed(&HostId::This, cx)
-}
-
-/// The hosts a worktree on `from` can move to, each with why it can't take it, if it can't:
-/// this Mac first when the work is elsewhere, then the others by name. None when the pool
-/// doesn't list `from`, which no move then starts from.
-pub(crate) fn destinations(from: &HostId, cx: &App) -> Vec<(HostId, Option<String>)> {
-    let mut hosts = listed(from, cx);
-    hosts.retain(|(host, _)| host != from);
-    hosts
-}
-
-/// **Move to**, for the worktree `unit`, with the hosts it can go to: none for a main checkout,
-/// or with no other host in the pool.
+/// **Move to**, for the worktree `unit`, with what it lists there, This Mac and Cloud apart:
+/// none for a main checkout, nor in a pool that doesn't list its host.
 pub(crate) fn move_to(unit: &BranchUnit, cx: &App) -> Option<NativeMenu> {
     if unit.is_main() {
         return None;
     }
-    let hosts = Hosts::global(cx);
     let destinations = destinations(&unit.host, cx);
     if destinations.is_empty() {
         return None;
     }
-    let menu = (destinations.into_iter()).fold(NativeMenu::new(), |menu, (to, why)| {
-        let name = hosts.get(&to).map(label).unwrap_or_default();
-        match why {
-            Some(why) => {
-                menu.menu_with_disabled(format!("{name} · {why}"), true, Box::new(NoAction))
+    let listed = destinations.into_iter().enumerate();
+    let menu = listed.fold(NativeMenu::new(), |menu, (at, item)| {
+        let menu = if at == 0 { menu } else { menu.separator() };
+        match item {
+            Item::Entry(entry) => entry.added_to(menu, &unit.id),
+            Item::Cloud(servers) => {
+                let cloud = (servers.into_iter())
+                    .fold(NativeMenu::new(), |cloud, entry| entry.added_to(cloud, &unit.id));
+                menu.submenu("Cloud", cloud)
             }
-            None => menu.menu(name, Box::new(MoveWorktreeTo(unit.id.clone(), to))),
         }
     });
     Some(menu)

@@ -18,7 +18,7 @@ use std::sync::Arc;
 use koyo_gateway_control::{DeviceId, System};
 use koyo_git::{MoveError, Ref, Repo};
 use koyo_workspace_control::{
-    Checked, Client, ClientError, Coming, MoveId, MoveState, Reason, Reception, Sent,
+    Checked, Client, ClientError, Coming, Identity, MoveId, MoveState, Reason, Reception, Sent,
 };
 
 use super::parked::parked_hosts;
@@ -54,9 +54,13 @@ impl Service {
         movable: &Movable,
         names: Names,
     ) -> Result<Ready, Stop> {
-        let Movable { branch, key } = movable;
+        let Movable {
+            branch,
+            key,
+            environment,
+        } = movable;
         let client = reach::reach(&self.gateway, &self.release, &names)?;
-        let checked = client.check_move(key, &found.worktree.id, branch);
+        let checked = client.check_move(key, &found.worktree.id, branch, *environment);
         let (arrival, there) = match checked.map_err(unanswered)? {
             Checked::Refused { reason } => return Err(reason.into()),
             Checked::Parked { tip } => (Arrival::Parked, tip),
@@ -149,7 +153,8 @@ impl Departure {
             }
         };
         let taken = hold.take(waits).map_err(|failure| failed(failure.message))?;
-        let going = taken && (self.service.moves).set(worktree, id, MoveState::Moving);
+        let moving = MoveState::Moving { environment: false };
+        let going = taken && (self.service.moves).set(worktree, id, moving);
         if going {
             self.service.follows.changed(&self.found.project);
         }
@@ -204,7 +209,8 @@ impl Departure {
     ) -> Result<(), Reason> {
         let (names, id, to) = (&ready.names, leaving.id.clone(), leaving.to);
         let receiving = ready.client.receive_move(coming);
-        let (folder, system) = match received(&ready.client, &id, receiving) {
+        let making = |environment| self.making_environment(environment);
+        let (folder, system) = match received(&ready.client, &id, receiving, &making) {
             Ok(there) => there,
             Err(reason) => return settle(&self.service, &ready.client, &leaving, reason),
         };
@@ -228,8 +234,20 @@ impl Departure {
         settle(&self.service, &ready.client, &leaving, cut)
     }
 
+    /// Says the move under way, as its destination says it is, making the environment the work
+    /// needs there or not, the project's followers told when that changed.
+    fn making_environment(&self, environment: bool) {
+        let (worktree, id) = (&self.leaving.worktree, &self.leaving.id);
+        let moving = MoveState::Moving { environment };
+        let was = (self.service.moves.moving(worktree)).map(|underway| underway.state);
+        if was.as_ref() != Some(&moving) && (self.service.moves).set(worktree, id, moving) {
+            self.service.follows.changed(&self.found.project);
+        }
+    }
+
     /// What the destination is to receive of the move `leaving` between the hosts `names`
-    /// names, whose work left as `sent`.
+    /// names, whose work left as `sent`: with whether the work has an environment, and who
+    /// commits here.
     fn coming(
         &self,
         leaving: &Leaving,
@@ -246,6 +264,10 @@ impl Departure {
             .unwrap_or_default();
         let parked =
             parked_hosts(&self.service, &leaving.folder).map_err(|error| failed(error.message))?;
+        let environment = (self.found.repo.environment_at(&sent.work))
+            .map_err(|error| failed(error.message))?
+            .is_some();
+        let identity = (self.found.repo.identity()).map(|(name, email)| Identity { name, email });
         Ok(Coming {
             id: leaving.id.clone(),
             name: wire::name(&leaving.project, &key),
@@ -258,6 +280,8 @@ impl Departure {
             carried,
             moves: leaving.moves,
             parked: parked_after(parked, names),
+            environment,
+            identity,
         })
     }
 
@@ -291,20 +315,25 @@ fn snapshot(repo: &Repo, leaving: &Leaving, files: &[String]) -> Result<Sent, Mo
 }
 
 /// Steps 5 to 7 as the destination takes them, from its answer `receiving` to `moves.receive`
-/// on: asked again at once while it's receiving, which it answers once it no longer is or after
-/// a while, and after a wait growing as [`ASKING`] says while it can't be reached; until the
-/// move is received, in the folder it's in there on a host of the system it says, or isn't, as
-/// the move then ends.
+/// on: asked again at once while it's receiving, which it answers once it no longer is, once it
+/// begins or ends making the environment the work needs, which `making` hears, or after a while,
+/// and after a wait growing as [`ASKING`] says while it can't be reached; until the move is
+/// received, in the folder it's in there on a host of the system it says, or isn't, as the move
+/// then ends.
 fn received(
     client: &Client,
     id: &MoveId,
     receiving: Result<Reception, ClientError>,
+    making: &dyn Fn(bool),
 ) -> Result<(PathBuf, System), Reason> {
     let mut backoff = ASKING;
     let mut answer = receiving;
     loop {
         match answer {
-            Ok(Reception::Receiving) => backoff.reset(),
+            Ok(Reception::Receiving { environment }) => {
+                backoff.reset();
+                making(environment);
+            }
             Ok(Reception::Arrived { folder, system }) => return Ok((folder, system)),
             Ok(Reception::Refused { reason }) => return Err(reason),
             Ok(Reception::Failed { detail }) => return Err(failed(detail)),

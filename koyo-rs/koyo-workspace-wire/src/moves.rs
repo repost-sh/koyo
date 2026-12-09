@@ -10,7 +10,8 @@ use koyo_agent_wire::protocol::moves::Chat;
 use koyo_gateway_wire::{DeviceId, System};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Key, Terminal, WorktreeId};
+use crate::cloud::Readiness;
+use crate::model::{Identity, Key, Terminal, WorktreeId};
 
 /// A move, by the id the source gave it, which both hosts keep it under until it's settled.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -57,7 +58,7 @@ impl Moving {
     /// more, before its destination lists it, so a list keeps it where it was meanwhile
     /// (`crate::current`).
     pub fn under_way(&self) -> bool {
-        self.state == MoveState::Moving
+        matches!(self.state, MoveState::Moving { .. })
     }
 }
 
@@ -68,8 +69,9 @@ pub enum MoveState {
     /// It waits for the worktree's chats to finish, and can be cancelled: how many are at work,
     /// as the agent host says while they finish.
     Waiting { chats: u32 },
-    /// It's under way.
-    Moving,
+    /// It's under way; `environment` while its destination makes the environment the work
+    /// needs there (`docs/cloud.md` 3.6), the chats still held.
+    Moving { environment: bool },
     /// It couldn't be made, and was undone: why, which each client words (`crate::words`).
     Failed { reason: Reason },
 }
@@ -92,6 +94,13 @@ pub enum Reason {
     },
     /// The destination has no git, and takes no work (`docs/hosts.md` H13).
     NoGit,
+    /// The destination is a server whose Cloud isn't ready, as `readiness` says.
+    NotReady {
+        readiness: Readiness,
+    },
+    /// The destination is a server, where a worktree is a container, and the worktree has no
+    /// `.koyo/` environment (`docs/cloud.md` 3.6).
+    NoEnvironment,
     /// An operation git stops part way through is under way in it.
     UnderWay {
         operation: Operation,
@@ -235,6 +244,11 @@ pub struct Coming {
     /// The hosts that hold a parked copy of the worktree once it's current on the destination:
     /// those the source's record names, and the source, but not the destination (6.5).
     pub parked: Vec<DeviceId>,
+    /// Whether the work as it left has an environment, `.koyo/koyo.yml`, which a server needs.
+    pub environment: bool,
+    /// Who commits in the source's repository, which a container the work arrives in commits
+    /// as (`docs/cloud.md` 3.3).
+    pub identity: Option<Identity>,
 }
 
 /// How a move stands on its destination: `moves.receive`'s answer, given at once, and
@@ -243,8 +257,9 @@ pub struct Coming {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Reception {
-    /// It's being received.
-    Receiving,
+    /// It's being received; `environment` while the environment the work needs is made there,
+    /// which its answer says as soon as that begins or ends.
+    Receiving { environment: bool },
     /// It's there, in this folder, on a host of this system, as `macOS` or `Linux`, kept from
     /// every listing until it turns over: where the chats that come with it are told it is.
     Arrived { folder: PathBuf, system: System },

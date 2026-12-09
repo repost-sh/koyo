@@ -12,6 +12,7 @@ mod environment;
 
 use koyo_gateway_wire::DeviceId;
 
+use crate::cloud::Readiness;
 use crate::moves::{MoveState, Operation, Reason};
 
 /// A host as a move's sentences name it: within a sentence, and at its start.
@@ -66,6 +67,13 @@ impl Reason {
                 format!("{} needs Koyo {needs} or later", from.starting)
             }
             Reason::NoGit => format!("git isn't installed on {}.", to.within),
+            Reason::NotReady {
+                readiness: Readiness::NotReady { reason },
+            } => format!("{} isn't ready for Cloud: {}", to.within, reason.why()),
+            Reason::NotReady { readiness } => readiness.sentence(&to.within),
+            Reason::NoEnvironment => {
+                format!("{branch} has no .koyo/ environment. Cloud needs one.")
+            }
             Reason::UnderWay { operation } => {
                 format!("Finish the {} in {branch} first.", operation.name())
             }
@@ -103,7 +111,7 @@ impl MoveState {
                 "{branch} waits to move to {}. Cancel the move first.",
                 to.within
             )),
-            MoveState::Moving => Some(format!("{branch} is moving to {}.", to.within)),
+            MoveState::Moving { .. } => Some(format!("{branch} is moving to {}.", to.within)),
             MoveState::Failed { .. } => None,
         }
     }
@@ -124,6 +132,7 @@ impl Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cloud::{Readiness, Unready};
 
     const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
     const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
@@ -168,6 +177,23 @@ mod tests {
         );
         assert_eq!(said(Reason::Offline), "Offline");
         assert_eq!(said(Reason::NoGit), "git isn't installed on buildbox.");
+        assert_eq!(
+            said(Reason::NoEnvironment),
+            "fix-login has no .koyo/ environment. Cloud needs one."
+        );
+        let preparing = Reason::NotReady {
+            readiness: Readiness::Preparing { step: None },
+        };
+        assert_eq!(said(preparing), "Preparing buildbox for Cloud…");
+        let unready = Reason::NotReady {
+            readiness: Readiness::NotReady {
+                reason: Unready::NoIncus,
+            },
+        };
+        assert_eq!(
+            said(unready),
+            "buildbox isn't ready for Cloud: Incus isn't installed or isn't running there."
+        );
         let failed = Reason::Failed {
             detail: "fatal: bad object".to_owned(),
         };

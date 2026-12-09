@@ -2,8 +2,10 @@
 //! that it waits for its chats while they're at work, the terminals that stop by name, and on a
 //! first arrival the ignored files offered, each with a tick. **Move** starts it with the files
 //! ticked. It says what the host the worktree is on answered (`asks`), "Checking…" until it has;
-//! of a move that can't be made, why, as 4.6 says it, with **Discard Its Changes** where a parked
-//! copy that changed stops it.
+//! of a move that can't be made, why, as 4.6 says it, **Move** off: to Cloud, that the worktree
+//! has no `.koyo/` environment, or that the server isn't ready, in its readiness's words
+//! (`docs/cloud.md` 6.4). **Discard Its Changes** takes its place where a parked copy that changed
+//! stops it.
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::checkbox::Checkbox;
@@ -124,6 +126,13 @@ impl MoveSheet {
         }
     }
 
+    /// Whether **Move** starts it: the host answered that it arrives where it goes. Off while
+    /// it's asked, and for a move that can't be made, as for a worktree with no `.koyo/`
+    /// environment to Cloud (`docs/cloud.md` 6.4).
+    pub(crate) fn movable(&self, cx: &gpui_kit::App) -> bool {
+        self.arrival(cx).is_some()
+    }
+
     /// What the host answered of the move's destination, when it answered that it can move.
     fn going<'a>(&self, cx: &'a gpui_kit::App) -> Option<&'a Going> {
         let Asked::Movable { destinations, .. } = self.asked(cx)? else {
@@ -219,7 +228,7 @@ impl MoveSheet {
 
     /// Starts the move with the files ticked: done once its host has it under way.
     pub(crate) fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.starting || self.arrival(cx).is_none() {
+        if self.starting || !self.movable(cx) {
             return;
         }
         let (of, files) = (self.of.clone(), self.ticked());
@@ -280,7 +289,7 @@ impl Render for MoveSheet {
         }
         let p = theme::palette(cx);
         let parked_changed = self.unmovable(cx) == Some(&Reason::ParkedChanged);
-        let movable = self.arrival(cx).is_some();
+        let movable = self.movable(cx);
         let lines = self.lines(cx).into_iter().map(|line| div().line_height(px(LINE)).child(line));
         let footer = modal::footer(self.error(cx), p).child(modal::cancel("move-cancel"));
         let footer = if parked_changed {

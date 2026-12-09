@@ -109,7 +109,7 @@ fn opens(terminals: &Terminals) -> Option<(HostId, Place, Naming)> {
 #[test]
 fn a_shell_tab_gets_a_new_shell_of_its_name_where_its_checkout_arrives() {
     let (mut workspace, mut terminals) = feat_with_a_shell();
-    moves(&mut workspace, Some(MoveState::Moving));
+    moves(&mut workspace, Some(MoveState::Moving { environment: false }));
     assert!(terminals.follow_moves(&workspace).left.is_empty(), "under way, it stays");
     assert_eq!(opens(&terminals), None, "its terminal is where it was until it arrives");
 
@@ -127,7 +127,7 @@ fn a_shell_tab_gets_a_new_shell_of_its_name_where_its_checkout_arrives() {
 #[test]
 fn a_tab_whose_terminal_ended_as_its_move_failed_closes_and_one_dragged_away_stays() {
     let (mut workspace, mut terminals) = feat_with_a_shell();
-    moves(&mut workspace, Some(MoveState::Moving));
+    moves(&mut workspace, Some(MoveState::Moving { environment: false }));
     terminals.ended_moving.insert(7);
     assert!(terminals.follow_moves(&workspace).left.is_empty(), "kept while it moves");
     moves(&mut workspace, Some(failed()));
@@ -149,7 +149,7 @@ fn a_cli_chats_tab_opens_its_chat_again_where_its_checkout_arrives_or_where_a_fa
 {
     let (mut workspace, mut terminals) = feat_with_a_shell();
     and_a_cli_chat(&mut workspace, &mut terminals);
-    moves(&mut workspace, Some(MoveState::Moving));
+    moves(&mut workspace, Some(MoveState::Moving { environment: false }));
     terminals.ended_moving.extend([7, 9]);
     assert!(terminals.follow_moves(&workspace).left.is_empty(), "kept while it moves");
     assert!(terminals.sources.contains_key(&9), "where it was until it arrives");
@@ -159,7 +159,7 @@ fn a_cli_chats_tab_opens_its_chat_again_where_its_checkout_arrives_or_where_a_fa
 
     let (mut workspace, mut terminals) = feat_with_a_shell();
     and_a_cli_chat(&mut workspace, &mut terminals);
-    moves(&mut workspace, Some(MoveState::Moving));
+    moves(&mut workspace, Some(MoveState::Moving { environment: false }));
     terminals.ended_moving.extend([7, 9]);
     terminals.follow_moves(&workspace);
     moves(&mut workspace, Some(failed()));
@@ -190,7 +190,7 @@ fn a_cli_chat_opens_as_the_same_chat_on_the_host_its_checkout_moved_to_and_not_w
         let (project, branch) = shell.workspace.unit_of(&at).unwrap();
         shell.workspace.unit_mut(project, branch).unwrap().moving = Some(Moving {
             to: BUILDBOX,
-            state: MoveState::Moving,
+            state: MoveState::Moving { environment: false },
         });
         assert!(shell.chat_source(id, cx).is_none(), "its chats start nothing while it moves");
 

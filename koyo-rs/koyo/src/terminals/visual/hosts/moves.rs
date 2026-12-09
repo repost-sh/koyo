@@ -19,12 +19,11 @@ use koyo_workspace_control::MoveState;
 use super::super::drive::act;
 use super::{PATIENCE, answered, host_named, in_focus, last_said, new_worktree_on, shell_on};
 use crate::delete_worktree::DeleteWorktreeDialog;
-use crate::hosts::Hosts;
 use crate::modal;
 use crate::new_worktree::{NewWorktreeDialog, On};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::projects::DeleteWorktree;
-use crate::shell::moves::{self, CancelMove, MoveSheet};
+use crate::shell::moves::{self, CancelMove, Item, MoveSheet};
 use crate::visual::{Drawn, Result, prompt};
 
 mod cli;
@@ -136,12 +135,13 @@ fn offered(drawn: &mut Drawn, id: &WorktreeId, said: &mut Vec<String>) -> Result
         return Err("the worktree's menu has no Move to".into());
     }
     let offered: Vec<String> = drawn.cx.read(|cx| {
-        let hosts = Hosts::global(cx);
-        (moves::hosts(cx).into_iter())
-            .filter(|(host, _)| *host != HostId::This)
-            .map(|(host, why)| {
-                let name = hosts.get(&host).map(moves::label).unwrap_or_default();
-                why.map_or_else(|| name.clone(), |why| format!("{name} · {why}"))
+        (moves::destinations(&HostId::This, cx).into_iter())
+            .map(|item| match item {
+                Item::Entry(entry) => entry.label,
+                Item::Cloud(servers) => {
+                    let each: Vec<String> = servers.into_iter().map(|entry| entry.label).collect();
+                    format!("Cloud: {}", each.join(", "))
+                }
             })
             .collect()
     });
@@ -212,9 +212,10 @@ fn arrived(
         if let Some(stands) = stands.filter(|stands| seen.last() != Some(stands)) {
             seen.push(stands);
         }
-        if let (Some(MoveState::Moving), Some(name), None) = (&now.2, moving, &pictured) {
+        if let (Some(MoveState::Moving { .. }), Some(name), None) = (&now.2, moving, &pictured) {
             in_focus(drawn)?;
-            let still = where_now(drawn, id).is_some_and(|now| now.2 == Some(MoveState::Moving));
+            let still = where_now(drawn, id)
+                .is_some_and(|now| matches!(now.2, Some(MoveState::Moving { .. })));
             pictured = if still { Some(drawn.save(name)?) } else { None };
         }
         Ok(now.0 == to && now.2.is_none())

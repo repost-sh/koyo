@@ -121,7 +121,7 @@ fn a_worktree_under_way_stays_where_it_was_until_the_host_it_went_to_lists_it() 
     let mut leaving = worktree("w-fix", "/Users/me/.koyo/worktrees/koyo/fix", "fix", 0);
     leaving.moving = Some(workspace::Moving {
         to: buildbox,
-        state: workspace::MoveState::Moving,
+        state: workspace::MoveState::Moving { environment: false },
     });
     answered(&mut held, buildbox, "/home/me/koyo", &[]);
     answered(&mut held, mac, "/Users/me/koyo", &[&leaving]);

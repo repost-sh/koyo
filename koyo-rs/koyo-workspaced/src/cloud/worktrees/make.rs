@@ -17,19 +17,25 @@
 //! harmlessly. A step that fails is kept with why, and the thread ends. Once the container runs,
 //! the making goes from the store, a keeper keeps the container running (`keeper`), and the
 //! environments no worktree was made from in 30 days are pruned.
+//!
+//! A move into Cloud (`docs/cloud.md` 3.6) finds or makes its environment, copies its container
+//! and starts it the same way, the container kept from the server's boot until the move turns
+//! over, and `install` due at its keeper's first start.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use koyo_git::{Kept, Repo};
 use koyo_incus::{Config, NewInstance, Source, StateChange};
 use koyo_place::Container;
-use koyo_workspace_control::WorktreeId;
+use koyo_workspace_control::{Key, WorktreeId};
 
 use super::checkout::{own_repository, remove_own};
 use super::devices::{self, Shared};
 use super::setup;
-use super::start::{self, Script};
-use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
+use super::start::{self, Script, ScriptFailed};
+use super::{AUTOSTART, DUE, INSTALL, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::base::SNAPSHOT;
 use crate::cloud::environment::{self, Base, prune};
 use crate::cloud::exec::container;
@@ -39,6 +45,22 @@ use crate::cloud::run;
 use crate::service::Service;
 use crate::store::{Making, Stage};
 use crate::wire;
+
+/// A worktree's container to copy from its environment: its name, the environment, and the
+/// worktree `worktree` of the project at `project`, known by `key`, it's of.
+pub(crate) struct Copied<'a> {
+    pub name: &'a str,
+    pub environment: &'a str,
+    pub project: &'a Path,
+    pub key: &'a Key,
+    pub worktree: &'a WorktreeId,
+    /// Whether the server's boot starts it: a made worktree's does, an arriving one's not until
+    /// the move turns over.
+    pub autostart: bool,
+    /// Whether `install` is due at its keeper's first start: an arriving worktree's, which no
+    /// making installed.
+    pub install: bool,
+}
 
 /// Carries out the making of `worktree` from its step, until it's done or a step fails. The
 /// project's followers hear how it ended once it's no longer carried out, so a step that failed
@@ -143,47 +165,78 @@ impl Service {
     /// The environment `making`'s container is copied from, found or made.
     fn environment(&self, making: &Making) -> Result<String, String> {
         let repository = self.open(&making.project).map_err(|failure| failure.message)?;
+        let kept = Kept::Base(&making.fetch.0);
+        let project = (making.project.as_path(), &making.key);
+        (self.ensure_environment(&repository, project, kept, &making.tip))
+            .map_err(|failed| failed.detail)
+    }
+
+    /// The environment of the commit `tip`, kept as `kept` says in `repository`, the server's
+    /// repository of the project at `project` known by its key: found, or made.
+    pub(crate) fn ensure_environment(
+        &self,
+        repository: &Repo,
+        (project, key): (&Path, &Key),
+        kept: Kept<'_>,
+        tip: &str,
+    ) -> Result<String, ScriptFailed> {
         let server = environment::Server {
             client: self.cloud.client(ENVIRONMENTS),
             layout: &self.cloud.layout,
             data: &self.host.data_dir,
         };
         let base = Base {
-            repository: &repository,
-            fetch: &making.fetch.0,
-            tip: &making.tip,
+            repository,
+            kept,
+            tip,
         };
-        let project = wire::name(&making.project, &making.key);
+        let project = wire::name(project, key);
         environment::ensure(&self.cloud.environments, &server, &base, &project)
-            .map_err(|failed| failed.detail)
     }
 
-    /// Copies `making`'s container from its environment, a copy a step that failed left removed
-    /// first.
+    /// Copies `making`'s container from its environment.
     fn copy(&self, making: &Making) -> Result<(), String> {
-        let client = self.cloud.client(WORKTREES);
-        let incus = |error: koyo_incus::IncusError| error.to_string();
-        run::remove(&client, &making.name).map_err(incus)?;
         let environment = (making.environment.as_deref())
             .ok_or_else(|| format!("{} has no environment to copy.", making.name))?;
-        let config = Config::from([
-            (AUTOSTART.to_owned(), "true".to_owned()),
-            (PROJECT_KEY.to_owned(), key_value(&making.key)),
-            (WORKTREE_ID.to_owned(), making.worktree.0.clone()),
+        self.copy_container(&Copied {
+            name: &making.name,
+            environment,
+            project: &making.project,
+            key: &making.key,
+            worktree: &making.worktree,
+            autostart: true,
+            install: false,
+        })
+    }
+
+    /// Copies the container `copied` describes from its environment, a copy a step that failed
+    /// left removed first: its project and worktree in its configuration, whether the server's
+    /// boot starts it, `install` due when it is, and its devices.
+    pub(crate) fn copy_container(&self, copied: &Copied<'_>) -> Result<(), String> {
+        let client = self.cloud.client(WORKTREES);
+        let incus = |error: koyo_incus::IncusError| error.to_string();
+        run::remove(&client, copied.name).map_err(incus)?;
+        let mut config = Config::from([
+            (AUTOSTART.to_owned(), copied.autostart.to_string()),
+            (PROJECT_KEY.to_owned(), key_value(copied.key)),
+            (WORKTREE_ID.to_owned(), copied.worktree.0.clone()),
         ]);
+        if copied.install {
+            config.insert(INSTALL.to_owned(), DUE.to_owned());
+        }
         let install = (self.own.install())
             .ok_or_else(|| format!("{} is in no install folder.", self.own.program.display()))?;
         let shared = Shared {
             install: install.to_owned(),
             data: self.host.data_dir.clone(),
         };
-        let devices = devices::worktree(&shared, &making.project, &making.name)
+        let devices = devices::worktree(&shared, copied.project, copied.name)
             .map_err(|error| format!("Couldn't make the harnesses' folders: {error}"))?;
         let new = NewInstance {
-            name: &making.name,
+            name: copied.name,
             source: Source::Snapshot {
                 project: ENVIRONMENTS,
-                instance: environment,
+                instance: copied.environment,
                 snapshot: SNAPSHOT,
             },
             profiles: &[PROFILE],
@@ -194,7 +247,7 @@ impl Service {
     }
 
     /// Starts the container `name`, unless it runs.
-    pub(super) fn boot(&self, name: &str) -> Result<(), String> {
+    pub(crate) fn boot(&self, name: &str) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
         if instance.status == "Running" {
@@ -216,6 +269,24 @@ impl Service {
 
     /// `making`'s container.
     fn container(&self, making: &Making) -> Result<Container, String> {
-        container(&self.cloud.client(WORKTREES), &self.cloud.layout, &making.name)
+        self.worktree_container(&making.name)
+    }
+
+    /// The container `name` of a worktree.
+    pub(crate) fn worktree_container(&self, name: &str) -> Result<Container, String> {
+        container(&self.cloud.client(WORKTREES), &self.cloud.layout, name)
+    }
+
+    /// Has the server's boot start the container `name`, as a current worktree's, or not.
+    pub(crate) fn set_autostart(&self, name: &str, autostart: bool) -> Result<(), String> {
+        let client = self.cloud.client(WORKTREES);
+        let (_, etag) = client.instance(name).map_err(|error| error.to_string())?;
+        let config = Config::from([(AUTOSTART.to_owned(), autostart.to_string())]);
+        (client.update_instance_config(name, &etag, &config)).map_err(|error| error.to_string())
+    }
+
+    /// Removes the container `name` of a worktree, stopping it first, unless there's none.
+    pub(crate) fn remove_container(&self, name: &str) -> Result<(), String> {
+        run::remove(&self.cloud.client(WORKTREES), name).map_err(|error| error.to_string())
     }
 }

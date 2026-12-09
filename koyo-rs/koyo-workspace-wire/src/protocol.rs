@@ -28,11 +28,11 @@ use crate::moves::{Coming, FetchId, MoveId};
 
 /// The protocol this crate speaks; a service speaks exactly one, and works with a client of the
 /// same. It changes when what's on the wire changes.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 15;
+pub const DAEMON_VERSION: u32 = 16;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -290,13 +290,14 @@ pub enum Request {
         delete_branch: bool,
     },
     /// Of a move to this host, asked by its source: how the worktree `worktree` of the project
-    /// known by `key`, on `branch`, would arrive here, or what here stops it:
-    /// [`crate::Checked`].
+    /// known by `key`, on `branch`, with an environment or not, would arrive here, or what here
+    /// stops it: [`crate::Checked`].
     #[serde(rename = "moves.check")]
     CheckMove {
         key: Key,
         worktree: WorktreeId,
         branch: String,
+        environment: bool,
     },
     /// Of a move to this host, asked by its source: starts fetching the move's commits from
     /// it, making the worktree's checkout or bringing its parked copy forward, and writing the

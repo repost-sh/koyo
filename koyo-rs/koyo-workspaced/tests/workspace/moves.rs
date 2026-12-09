@@ -1,5 +1,5 @@
 use koyo_gateway_control::DeviceId;
-use koyo_workspace_control::{Checked, Code, Head, MoveId, MoveState, Reason, Settled};
+use koyo_workspace_control::{Code, Head, MoveState, Reason};
 
 use crate::{Host, failure, git, until};
 
@@ -60,7 +60,9 @@ fn a_host_whose_chats_or_gateway_cant_be_reached_moves_nothing_and_its_worktree_
 }
 
 #[test]
+#[cfg(not(target_os = "linux"))]
 fn a_host_says_how_a_worktree_would_arrive_and_settles_no_move_it_never_had() {
+    use koyo_workspace_control::{Checked, MoveId, Settled};
     let host = Host::new();
     let app = host.clone("app");
     let project = host.client.add_project(&app).unwrap().project;
@@ -69,7 +71,7 @@ fn a_host_says_how_a_worktree_would_arrive_and_settles_no_move_it_never_had() {
     git(&app, &["branch", "shared", "origin/shared"]);
     let check = |branch: &str| {
         host.client
-            .check_move(&project.key, &worktree, branch)
+            .check_move(&project.key, &worktree, branch, false)
             .unwrap()
     };
     assert_eq!(check("new"), Checked::First { tip: None });
@@ -86,7 +88,7 @@ fn a_host_says_how_a_worktree_would_arrive_and_settles_no_move_it_never_had() {
         }
     );
     let unknown = koyo_workspace_control::Key::Minted { id: "none".into() };
-    let checked = host.client.check_move(&unknown, &worktree, "main");
+    let checked = host.client.check_move(&unknown, &worktree, "main", false);
     assert_eq!(checked.unwrap(), Checked::First { tip: None });
 
     let never = MoveId("never".into());

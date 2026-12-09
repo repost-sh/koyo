@@ -84,7 +84,7 @@ fn a_checkout_with_tabs_moving_to_another_host_changes_the_tabs() {
     let unit = workspace.unit_mut(0, 0).unwrap();
     unit.moving = Some(koyo_workspace_control::Moving {
         to,
-        state: koyo_workspace_control::MoveState::Moving,
+        state: koyo_workspace_control::MoveState::Moving { environment: false },
     });
     let moving = workspace.tabs_shape();
     assert_ne!(moving, before, "its terminals' tabs stay as their terminals end");

@@ -273,10 +273,6 @@ impl Hosts {
         cx.global::<Hosts>()
     }
 
-    #[cfg_attr(
-        not(any(test, feature = "visual-check")),
-        expect(dead_code, reason = "the sidebar's sections start with it (docs/remote.md 10.5)")
-    )]
     pub fn this(&self) -> &Host {
         &self.this
     }

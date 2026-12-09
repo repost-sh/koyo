@@ -45,7 +45,7 @@ use command::Git;
 pub use command::{GitError, Result};
 pub use carry::{CarriedFile, write_files};
 pub use create::{NewWorktree, Start, free_folder, slugify};
-pub use environment::{Environment, EnvironmentCommit};
+pub use environment::{Environment, EnvironmentCommit, Kept, environment_in};
 pub use files::exists;
 use files::real_path;
 pub use key::remote_key;

@@ -13,7 +13,9 @@
 //! 6. Koyo's profile written, then the project's environment made, which fetches the flake's
 //!    tools, or the empty one for a commit with no `.koyo/koyo.yml` (`start::develop`);
 //! 7. `install` run in a login shell, when there's one;
-//! 8. the checkout removed, the repository, `/nix` and the caches kept;
+//! 8. the checkout removed, the repository, `/nix` and the caches kept; for a move's work, the
+//!    move's tip kept in its place and nothing of the work left, so no worktree copied from the
+//!    environment carries it;
 //! 9. the container stopped and its snapshot `ready` taken.
 //!
 //! When a step fails, the container goes.
@@ -104,7 +106,7 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), Sc
     let origin = base.repository.remote_url().map_err(|error| error.message)?;
     let own = Repo::init_bare(&place, Path::new(&server.layout.repository()), origin.as_deref())
         .map_err(|error| error.message)?;
-    own.take_environment(repository, base.fetch)
+    own.take_environment(repository, base.kept)
         .map_err(|error| error.message)?;
     let checkout = format!("{}/{name}", server.layout.work);
     own.check_out_environment(Path::new(&checkout))
@@ -114,6 +116,7 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), Sc
     start::run(&container, &checkout, Script::Install)?;
     own.remove_environment_checkout(Path::new(&checkout))
         .map_err(|error| error.message)?;
+    own.settle_environment(base.kept).map_err(|error| error.message)?;
     let stop = StateChange::Stop { timeout: SHUTDOWN };
     client.change_state(name, stop).map_err(incus)?;
     client.create_snapshot(name, SNAPSHOT).map_err(incus)?;

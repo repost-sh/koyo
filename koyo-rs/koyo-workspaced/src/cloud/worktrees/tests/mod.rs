@@ -1,6 +1,7 @@
 //! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7: `making`),
 //! kept running (claim 12: `keeping`), its branches kept and its worktree removed (claim 8:
-//! `removal`), and a project's environment set up, followed and saved (4.2: `setup`), against a
+//! `removal`), a project's environment set up, followed and saved (4.2: `setup`), and a worktree
+//! moved into a container of its own from this Mac (3.6, claim 9: `moves_into`), against a
 //! stand-in Incus that keeps what it's asked to make and runs every exec for real here, as the
 //! test's user, its files this machine's (`koyo_incus::testing::Model::here`), so every container
 //! shares the test's one folder: one repository, one home (design 7). A login shell starts
@@ -18,11 +19,13 @@
 //! Koyo's own program in a container is a stub too: `container exec` runs the program in the
 //! folder it names, `watch` prints the folder it runs in, then each line written into its
 //! container's watch gate, as Koyo's watcher would print a change, until the test's process
-//! ends, and `splice` keeps what it's asked, then waits at the splice gate. A stand-in agent host
-//! keeps the folders whose chats it's asked to forget.
+//! ends, and `splice` keeps what it's asked, then waits at the splice gate. On the server, its
+//! `pipe` serves a fetch from this Mac's repository, as the connection of a move's fetch does. A
+//! stand-in agent host keeps the folders whose chats it's asked to forget.
 
 mod keeping;
 mod making;
+mod moves_into;
 mod removal;
 mod setup;
 
@@ -404,7 +407,8 @@ fn running(worktree: &Worktree) -> bool {
 }
 
 /// Koyo's own program, as a container runs it, in the install folder `root` shares: `container
-/// exec`, `watch` and `splice`, as the module's documentation says.
+/// exec`, `watch` and `splice`; and as the server runs it, `pipe`, as the module's documentation
+/// says.
 fn own_program(root: &Path) {
     let root = root.display();
     script(Path::new(&format!("{root}/install/current/koyo")), &format!(r#"#!/bin/bash
@@ -423,6 +427,8 @@ watch)
   while kill -0 "$PPID" 2>/dev/null; do
     if read -t 1 -r line <&3; then echo "$line"; fi
   done;;
+pipe)
+  exec git upload-pack "{root}/mac";;
 splice)
   value=$(cat)
   printf '%s %s\n' "$2" "$value" >> "{root}/splices"

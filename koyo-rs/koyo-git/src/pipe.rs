@@ -12,7 +12,10 @@
 //! A new worktree in Cloud takes ignored files along with its base (`docs/cloud.md` C7, E2):
 //! they're fetched with it into a repository of the worktree's making's own on the server, which
 //! reads the project's repository's objects as its own, so only what the server lacks comes over;
-//! the project's repository then takes the base alone from it.
+//! the project's repository then takes the base alone from it. A move into Cloud that carries
+//! ignored files fetches them the same way, into a repository of the move's own, and the
+//! project's repository takes the rest of the move from it; the container's repository takes the
+//! move from the project's (3.6).
 //!
 //! The server's repository keeps the branches of every container of the project (3.2): it
 //! fetches them from the container's own repository through `koyo container exec`, which serves
@@ -25,7 +28,7 @@ use std::path::{Path, PathBuf};
 
 use koyo_place::Place;
 
-use crate::carry::sent_ref;
+use crate::carry::{carried_ref, sent_ref};
 use crate::command::{Git, GitError, Result, spelled};
 use crate::hookless::Hookless;
 use crate::remove::{held_head, kept_branch};
@@ -70,6 +73,20 @@ impl Repo {
     pub fn fetch_move(&self, id: &str, pipe: &Path, args: &[&OsStr]) -> Result<()> {
         let refs = move_refs(id);
         self.fetch_through(pipe, args, &[format!("{refs}/*:{refs}/*")])
+    }
+
+    /// Fetches the commits of the move `id` from the repository at `from`, where this one is,
+    /// under the move's refs here, but the ignored files it carried, which never leave the
+    /// repository of the move's own they reached: a server's repository's, from that one, and a
+    /// container's, from the server's.
+    pub fn take_move(&self, from: &Path, id: &str) -> Result<()> {
+        let refs = move_refs(id);
+        Hookless::read(&self.place, &self.path)?
+            .git(&self.path)
+            .args(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-gc"])
+            .arg(spelled(from))
+            .args([format!("+{refs}/*:{refs}/*"), format!("^{}", carried_ref(id))])
+            .run()
     }
 
     /// Fetches `branch` from a repository that serves the fetch ([`Repo::serve_fetch`]) at the

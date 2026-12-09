@@ -1,8 +1,11 @@
 //! A new worktree in Cloud (`docs/cloud.md` 3.5): the bases with an environment, the ignored files
 //! of the main checkout taken along into a repository of the making's own, the server's taking
-//! the base alone, and the checkout made in a container's repository at its own folder.
+//! the base alone, and the checkout made in a container's repository at its own folder. A move
+//! into Cloud (3.6): its ignored files in a repository of the move's own, the rest of it in the
+//! server's and the container's, and its environment made from its work, which then leaves none
+//! of the work in it.
 
-use koyo_git::{CarriedFile, NewWorktree, Ref, Start, write_files};
+use koyo_git::{CarriedFile, Kept, NewWorktree, Ref, Start, environment_in, write_files};
 
 use super::*;
 
@@ -218,4 +221,76 @@ fn a_detached_container_counts_what_only_its_checked_out_commit_holds() {
     let loss = own.inspect_kept_removal(&checkout, &server, "w1", false).unwrap();
     assert_eq!(loss.head, koyo_git::Head::Detached(commit(&checkout, "HEAD")));
     assert_eq!(loss.unmerged, 1, "fix-it, kept under the worktree's id, holds c1 and c2");
+}
+
+#[test]
+fn a_move_into_cloud_keeps_its_files_in_its_own_repository_and_arrives_in_a_container_s() {
+    let hosts = Hosts::new();
+    let sent = hosts.mini.snapshot(&hosts.worktree, "m1", &[".env".to_owned()]).unwrap();
+    let server = hosts.buildbox();
+    let own = server.init_beside(&hosts.root.0.join("buildbox/moves/w1.git")).unwrap();
+    hosts.send(&hosts.mini, &own, "m1");
+    server.take_move(own.path(), "m1").unwrap();
+
+    let moved = "refs/koyo/moves/m1/staged\nrefs/koyo/moves/m1/work\n";
+    assert_eq!(refs(&server), moved);
+    let secret = git(&hosts.worktree, &["hash-object", ".env"]);
+    let objects = git(server.path(), &["cat-file", "--batch-all-objects", "--batch-check"]);
+    assert!(!objects.contains(secret.trim()), "the server's repository has the file");
+    let env = CarriedFile {
+        path: ".env".to_owned(),
+        bytes: b"ignored .env\n".to_vec(),
+        executable: false,
+    };
+    assert_eq!(own.moved_files("m1").unwrap(), std::slice::from_ref(&env));
+    assert_eq!(server.moved_files("m1").unwrap(), Vec::<CarriedFile>::new());
+
+    let container = hosts.root.0.join("container/repo.git");
+    let container = Repo::init_bare(&Place::Here, &container, None).unwrap();
+    container.take_move(server.path(), "m1").unwrap();
+    assert_eq!(refs(&container), moved);
+    let checkout = hosts.root.0.join("container/work/app-fix-login");
+    container.arrive(&sent, BRANCH, &checkout).unwrap();
+    assert_eq!(status(&checkout), WORK);
+    assert_eq!(write_files(&Place::Here, &checkout, &[env]).unwrap(), [".env"]);
+    assert_eq!(read(&checkout, ".env"), "ignored .env\n");
+    for repo in [&server, &container] {
+        repo.forget_move("m1").unwrap();
+        assert_eq!(git(repo.path(), &["for-each-ref", "refs/koyo/moves"]), "");
+    }
+}
+
+#[test]
+fn a_move_s_environment_is_made_from_its_work_and_keeps_none_of_it_once_made() {
+    let hosts = Hosts::new();
+    let checkout = &hosts.worktree;
+    assert!(!environment_in(&Place::Here, checkout).unwrap());
+    write(checkout, ".koyo/koyo.yml", "install: make\n");
+    write(checkout, ".koyo/flake.nix", "{ }\n");
+    assert!(environment_in(&Place::Here, checkout).unwrap());
+    let sent = hosts.mini.snapshot(checkout, "m1", &[]).unwrap();
+    let server = hosts.buildbox();
+    hosts.send(&hosts.mini, &server, "m1");
+    assert_eq!(server.environment_at(&sent.tip).unwrap(), None);
+    let found = server.environment_at(&sent.work).unwrap().unwrap();
+    assert_eq!(found.tree, commit(checkout, &format!("{}:.koyo", sent.work)));
+
+    let folder = hosts.root.0.join("environment/repo.git");
+    let environment = Repo::init_bare(&Place::Here, &folder, None).unwrap();
+    let taken = environment.take_environment(server.path(), Kept::Move("m1")).unwrap();
+    assert_eq!(taken, sent.work);
+    let made_in = hosts.root.0.join("environment/work/app-env");
+    environment.check_out_environment(&made_in).unwrap();
+    assert_eq!(read(&made_in, ".koyo/koyo.yml"), "install: make\n");
+    assert_eq!(read(&made_in, "untracked.txt"), "untracked\n");
+    environment.remove_environment_checkout(&made_in).unwrap();
+    environment.settle_environment(Kept::Move("m1")).unwrap();
+
+    assert_eq!(commit(environment.path(), "refs/koyo/environment"), sent.tip);
+    let untracked = git(checkout, &["hash-object", "untracked.txt"]);
+    for work in [sent.work.as_str(), untracked.trim()] {
+        let there = git_as_the_person(environment.path(), &["cat-file", "-e", work]);
+        assert!(!there, "the environment keeps {work}");
+    }
+    assert!(git_as_the_person(environment.path(), &["cat-file", "-e", &sent.tip]));
 }

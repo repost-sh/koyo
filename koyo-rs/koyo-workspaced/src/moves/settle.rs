@@ -7,11 +7,19 @@
 //! parked copy it brought forward put back, and a repository made for it removed when nothing
 //! else arrived in it. Discard Its Changes (4.6) is here too: it puts a
 //! parked copy back to what left it, so a move back to it can be tried again.
+//!
+//! On a server, the worktree turns over in the container it arrived in, which the server's boot
+//! then starts and a keeper keeps running (`docs/cloud.md` 3.6); a whole move's refs go from the
+//! container's repository too, and an undone one's container goes, with the move's own
+//! repository (`arrival`).
+
+use std::sync::Arc;
 
 use koyo_git::{Arrival, MoveError, Repo};
 use koyo_workspace_control::{Code, Failure, Key, MoveId, Settled, WorktreeId};
 
 use super::arrive::{Copy, copy_in};
+use crate::cloud::worktrees::in_containers;
 use crate::record::{Record, State};
 use crate::service::{Service, stored};
 use crate::store::{Arrive, Arriving, Landing};
@@ -19,8 +27,9 @@ use crate::wire;
 
 impl Service {
     /// Records the worktree of the move `id`, which arrived here, current here with one move
-    /// more; the project's followers then list it.
-    pub(crate) fn turn_over(&self, id: &MoveId) -> Result<(), Failure> {
+    /// more, its container, on a server, started by the server's boot first and kept running
+    /// after; the project's followers then list it.
+    pub(crate) fn turn_over(self: &Arc<Self>, id: &MoveId) -> Result<(), Failure> {
         let _one = self.moves.arriving.lock();
         let arriving = self.kept_arriving(id).ok_or_else(|| no_move(id))?;
         if arriving.step != Arrive::Arrived {
@@ -28,6 +37,9 @@ impl Service {
                 Code::Refused,
                 format!("The move {id} hasn't arrived here."),
             ));
+        }
+        if in_containers() {
+            self.autostart_arrived(&arriving)?;
         }
         let record = Record {
             id: arriving.coming.worktree.clone(),
@@ -39,6 +51,9 @@ impl Service {
         let git_dir = koyo_git::git_dir(&place, &arriving.folder).map_err(wire::git)?;
         (self.records.bring(&place, &git_dir, &record))
             .map_err(|error| crate::service::unkept(&arriving.folder, &error))?;
+        if in_containers() {
+            self.keep_arrived(&arriving)?;
+        }
         self.follows.changed(&arriving.project);
         Ok(())
     }
@@ -54,7 +69,7 @@ impl Service {
         moves: u32,
     ) -> Result<Settled, Failure> {
         let mut arrivals = self.moves.arriving.lock();
-        if arrivals.receiving.contains(id) {
+        if arrivals.receiving.contains_key(id) {
             return Err(Failure::new(
                 Code::Refused,
                 format!("The move {id} is still arriving here."),
@@ -76,6 +91,9 @@ impl Service {
         if whole {
             let repo = self.open(&arriving.project)?;
             repo.forget_move(&id.0).map_err(wire::git)?;
+            if in_containers() {
+                self.forget_arrived(&arriving)?;
+            }
             if matches!(arriving.landing, Landing::Parked { .. }) {
                 repo.unpark(&arriving.coming.worktree.0).map_err(wire::git)?;
             }
@@ -125,17 +143,22 @@ impl Service {
 
     /// Undoes what the move `arriving` did here, each step it reached the last first: the
     /// chats taken in for its checkout forgotten, which only an arrived move has; the checkout
-    /// it made removed and its branch put back, or the parked copy it brought forward put back;
-    /// its refs removed; and a repository made for it removed when nothing else arrived in it.
+    /// it made removed and its branch put back, or the parked copy it brought forward put back,
+    /// or on a server the container it arrived in removed, with the move's own repository; its
+    /// refs removed; and a repository made for it removed when nothing else arrived in it.
     pub(super) fn undo_arriving(&self, arriving: &Arriving) -> Result<(), Failure> {
         if arriving.step == Arrive::Arrived {
             self.agents.forget(&arriving.folder)?;
         }
         let repo = self.open(&arriving.project).ok();
+        if in_containers() {
+            self.remove_arrival(arriving)?;
+        } else if let Some(repo) = &repo
+            && arriving.step >= Arrive::Checkout
+        {
+            put_back(repo, arriving)?;
+        }
         if let Some(repo) = &repo {
-            if arriving.step >= Arrive::Checkout {
-                put_back(repo, arriving)?;
-            }
             repo.forget_move(&arriving.coming.id.0).map_err(wire::git)?;
         }
         if arriving.made {
@@ -151,8 +174,13 @@ impl Service {
             .cloned()
     }
 
-    /// Whether a copy here of `worktree` has made more than `moves` moves.
+    /// Whether a copy here of `worktree`, on a server its container, has made more than `moves`
+    /// moves.
     fn moved_here(&self, worktree: &WorktreeId, moves: u32) -> Result<bool, Failure> {
+        if in_containers() {
+            let record = self.container_record(worktree)?;
+            return Ok(record.is_some_and(|record| record.moves > moves));
+        }
         let projects: Vec<_> = (self.store.lock().projects())
             .map(|(path, _)| path.to_owned())
             .collect();

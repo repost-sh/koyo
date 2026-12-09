@@ -58,7 +58,7 @@ impl Shell {
             return;
         };
         let to: Option<SharedString> = (unit.moving.as_ref())
-            .filter(|moving| moving.state == MoveState::Moving)
+            .filter(|moving| matches!(moving.state, MoveState::Moving { .. }))
             .map(|moving| named(&Hosts::global(cx).id_of(moving.to), cx).within.into());
         let Some(tab) = unit.shown_tab() else {
             return;

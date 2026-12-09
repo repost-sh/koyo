@@ -39,7 +39,7 @@ impl Service {
             let underway = Underway {
                 id: leaving.id.clone(),
                 to: leaving.to,
-                state: MoveState::Moving,
+                state: MoveState::Moving { environment: false },
             };
             (self.moves.leaving.lock()).insert(leaving.worktree.clone(), underway);
             let service = Arc::clone(self);

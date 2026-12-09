@@ -19,6 +19,7 @@ use crate::hosts::Hosts;
 use crate::modal;
 use crate::place::{HostId, Key, Seat};
 use crate::shell::Shell;
+use crate::shell::moves::servers;
 use crate::workspace_service;
 
 mod cloud;
@@ -29,7 +30,7 @@ mod set_up_environment;
 mod tests;
 
 pub(crate) use cloud::On;
-use cloud::{Files, Primary, servers};
+use cloud::{Files, Primary};
 pub(crate) use create::{Bases, create, read_branches, request};
 use set_up_environment::SetUp;
 
@@ -306,7 +307,9 @@ impl NewWorktreeDialog {
             && !self.creating
             && (!self.carries_files(cx) || self.files_offered());
         let (base, server) = (self.picked.clone()?, self.server(cx)?);
-        let named = servers(cx).into_iter().find(|listed| listed.id == server)?.name;
+        let named = (servers(&HostId::This, cx).into_iter())
+            .find(|listed| listed.id == server)?
+            .name;
         let files = if self.carries_files(cx) { self.ticked() } else { Vec::new() };
         ready.then(|| SetUp {
             key: self.key.clone(),

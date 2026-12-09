@@ -7,16 +7,19 @@
 //! 3. the checkout's `start` run in a login shell ([`run`]), then noted on the container as run
 //!    for the start it last had ([`started`]).
 //!
-//! `install` runs the same way, once, as the container is made. Each later start runs them all
-//! again ([`Service::start_sequence`]), with the server copy's synced files among Koyo's
+//! `install` runs the same way, once, as the container is made, or, for a container a move made,
+//! at its keeper's first start, while it's due there ([`INSTALL`]). Each later start runs them
+//! all again ([`Service::start_sequence`]), with the server copy's synced files among Koyo's
 //! (`synced`). A checkout with no `.koyo/koyo.yml` has the empty environment (`docs/cloud.md`
 //! 4.2): an empty `environment.sh`, and nothing to install or start. A script that fails says so
 //! with the last of what it printed ([`ScriptFailed`]).
 
-use koyo_incus::Client;
+use koyo_incus::{Client, Config};
 use koyo_place::Container;
+use koyo_workspace_control::ContainerStep;
 
 use super::setup::{self, environment_file};
+use super::{DUE, INSTALL};
 use crate::cloud::environment::yml::{self, KoyoYml};
 use crate::cloud::exec::{container, login, plain};
 use crate::cloud::prepare::WORKTREES;
@@ -123,22 +126,52 @@ fn koyo_yml(container: &Container, checkout: &str) -> Result<Option<Vec<u8>>, St
 /// had.
 pub fn started(client: &Client, name: &str) -> Result<(), String> {
     let (instance, etag) = client.instance(name).map_err(|error| error.to_string())?;
-    let config = koyo_incus::Config::from([(STARTED.to_owned(), instance.last_used_at)]);
+    let config = Config::from([(STARTED.to_owned(), instance.last_used_at)]);
+    (client.update_instance_config(name, &etag, &config)).map_err(|error| error.to_string())
+}
+
+/// Notes on the container `name`, of `client`'s project, that `install` ran there: it's due no
+/// more.
+fn installed(client: &Client, name: &str) -> Result<(), String> {
+    let (_, etag) = client.instance(name).map_err(|error| error.to_string())?;
+    let config = Config::from([(INSTALL.to_owned(), String::new())]);
     (client.update_instance_config(name, &etag, &config)).map_err(|error| error.to_string())
 }
 
 impl Service {
     /// Runs what runs each time the container `name` starts, in it: Koyo's files in its home,
-    /// the project's environment from its checkout's `.koyo/`, its `start`, noted as run for this
-    /// start.
-    pub(crate) fn start_sequence(&self, name: &str) -> Result<(), String> {
+    /// the project's environment from its checkout's `.koyo/`, `install` while it's due there,
+    /// then due no more, and its `start`, noted as run for this start. `working` hears the step
+    /// the row says as each begins: installing while `install` is due, then starting. What
+    /// failed: that step, and why.
+    pub(crate) fn start_sequence(
+        &self,
+        name: &str,
+        working: &dyn Fn(ContainerStep),
+    ) -> Result<(), (ContainerStep, String)> {
         let client = self.cloud.client(WORKTREES);
-        let container = container(&client, &self.cloud.layout, name)?;
+        let (instance, _) =
+            (client.instance(name)).map_err(|error| (ContainerStep::Start, error.to_string()))?;
+        let due = instance.config.get(INSTALL).is_some_and(|install| install == DUE);
+        let mut step = if due {
+            ContainerStep::Install
+        } else {
+            ContainerStep::Start
+        };
+        working(step);
+        let at = |step| move |detail: String| (step, detail);
+        let container = container(&client, &self.cloud.layout, name).map_err(at(step))?;
         let checkout = self.checkout_of(name);
-        self.home_files(&container)?;
-        develop(&container, &checkout)?;
-        run(&container, &checkout, Script::Start).map_err(|failed| failed.detail)?;
-        started(&client, name)
+        self.home_files(&container).map_err(at(step))?;
+        develop(&container, &checkout).map_err(at(step))?;
+        if due {
+            run(&container, &checkout, Script::Install).map_err(|failed| at(step)(failed.detail))?;
+            installed(&client, name).map_err(at(step))?;
+            step = ContainerStep::Start;
+            working(step);
+        }
+        run(&container, &checkout, Script::Start).map_err(|failed| at(step)(failed.detail))?;
+        started(&client, name).map_err(at(step))
     }
 
     /// Writes Koyo's files in `container`'s home, as each start of it does: the terminal's

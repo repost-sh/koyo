@@ -16,10 +16,11 @@ use gpui_kit::{
 use koyo_git::{NewWorktree, Ref};
 use koyo_workspace_control::ENVIRONMENT_BRANCH;
 
-use super::cloud::{On, Primary, servers};
+use super::cloud::{On, Primary};
 use super::{HEIGHT, NewWorktreeDialog, ON_ROW};
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::place::HostId;
+use crate::shell::moves::servers;
 use crate::shell::{self, ellipsized, icon};
 use crate::workspace_service::{self, display_on};
 use crate::theme;
@@ -117,7 +118,7 @@ impl NewWorktreeDialog {
         let on = div().mt(px(GAP)).child(label("On", p)).child(pills(ons));
         let server = (self.on == On::Cloud).then(|| {
             let chosen = self.server(cx);
-            let listed = servers(cx).into_iter().enumerate().map(|(at, server)| {
+            let listed = servers(&HostId::This, cx).into_iter().enumerate().map(|(at, server)| {
                 let (id, picked) = (server.id, chosen == Some(server.id));
                 let why = server.why.as_deref();
                 pill(("new-worktree-server", at), (&server.name, why), picked, p).when(

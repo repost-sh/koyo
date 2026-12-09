@@ -1,28 +1,21 @@
 //! New Worktree in Cloud (`docs/cloud.md` 6.2). **On** offers this Mac or Cloud, and under Cloud
-//! **Server** names each of the person's Linux servers, a member of the pool whose system says
-//! so, online or not, and never a Mac (C2). A server that can't take work is dimmed with why: as
-//! **Move to** says it of a host (offline, behind, without git), then as Cloud there stands,
-//! being prepared or not ready. With one server ready it's chosen; with no server, Cloud is
-//! dimmed with where to add one. A worktree made on a server takes along the files git ignores
-//! that its base's host offers, each ticked but those with `prod` in their name (C7). A base with
-//! no `.koyo/` environment makes none: an agent sets one up first (C6, 4.1), which **Set Up
-//! Environment** offers in **Create**'s place, and **Base on koyo/environment** picks the branch an
-//! environment was saved on, when the project has it.
+//! **Server** names each of the person's Linux servers as **Move to** lists them
+//! (`moves::servers`), one that can't take work from this Mac dimmed with why. With one server
+//! ready it's chosen; with no server, Cloud is dimmed with where to add one. A worktree made on a
+//! server takes along the files git ignores that its base's host offers, each ticked but those
+//! with `prod` in their name (C7). A base with no `.koyo/` environment makes none: an agent sets
+//! one up first (C6, 4.1), which **Set Up Environment** offers in **Create**'s place, and **Base
+//! on koyo/environment** picks the branch an environment was saved on, when the project has it.
 
 use gpui_kit::{App, Context};
-use koyo_gateway_control::System;
 use koyo_git::Ref;
-use koyo_workspace_control::{ENVIRONMENT_BRANCH, OfferedFile, Readiness};
+use koyo_workspace_control::{ENVIRONMENT_BRANCH, OfferedFile};
 
 use super::NewWorktreeDialog;
-use crate::hosts::{Hosts, Link};
 use crate::modal;
 use crate::place::HostId;
-use crate::shell::moves;
-use crate::workspace_service::{self, on_host};
-
-/// What Cloud says, dimmed, while the person has no Linux server.
-const NO_SERVER: &str = "Add a Linux server in Settings → Remote Access.";
+use crate::shell::moves::{NO_SERVER, servers};
+use crate::workspace_service::on_host;
 
 /// Where **On** makes the worktree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,14 +23,6 @@ pub(crate) enum On {
     ThisMac,
     /// On one of the person's servers, in a container of its own.
     Cloud,
-}
-
-/// A server **Server** offers: what it's called, and why it can't take work now, if it can't.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Server {
-    pub id: HostId,
-    pub name: String,
-    pub why: Option<String>,
 }
 
 /// What the dialog's main button does.
@@ -59,39 +44,6 @@ pub(crate) enum Files {
     Offered(Vec<(OfferedFile, bool)>),
 }
 
-/// The person's Linux servers, by name, each with why it can't take work now, if it can't.
-pub(crate) fn servers(cx: &App) -> Vec<Server> {
-    let hosts = Hosts::global(cx);
-    (moves::hosts(cx).into_iter())
-        .filter_map(|(id, why)| {
-            let HostId::Member(_) = id else {
-                return None;
-            };
-            let host = hosts.get(&id).filter(|host| host.system() == Some(System::Linux))?;
-            Some(Server {
-                id,
-                name: host.name().to_owned(),
-                why: why.or_else(|| unready(&id, cx)),
-            })
-        })
-        .collect()
-}
-
-/// Why Cloud on the server `id` can't take work, as the window last heard it: it's being
-/// prepared, or isn't ready, and why: "Not ready for Cloud: its containers get no network." Not
-/// heard yet, as the window hasn't reached the server's service, it says so as the server's
-/// worktrees' rows do.
-fn unready(id: &HostId, cx: &App) -> Option<String> {
-    let Some(cloud) = workspace_service::cloud(id, cx) else {
-        return Link::Reconnecting.label().map(str::to_owned);
-    };
-    match &cloud.readiness {
-        Readiness::Ready => None,
-        Readiness::Preparing { .. } => Some("Preparing for Cloud…".to_owned()),
-        Readiness::NotReady { reason } => Some(format!("Not ready for Cloud: {}", reason.why())),
-    }
-}
-
 /// Whether the offered file at `path` starts ticked: every one but those with `prod` in their
 /// name, as `.env.production` (C7).
 fn ticked_at_first(path: &str) -> bool {
@@ -102,7 +54,7 @@ fn ticked_at_first(path: &str) -> bool {
 impl NewWorktreeDialog {
     /// Why Cloud can't be chosen: the person has no Linux server.
     pub(crate) fn cloud_why(&self, cx: &App) -> Option<&'static str> {
-        servers(cx).is_empty().then_some(NO_SERVER)
+        servers(&HostId::This, cx).is_empty().then_some(NO_SERVER)
     }
 
     /// Makes the worktree `on` this Mac or in Cloud, as **On**'s pills do: Cloud only while the
@@ -127,7 +79,7 @@ impl NewWorktreeDialog {
     /// The server a worktree in Cloud is made on: the one picked while it can take work, else
     /// the only one that can; none with several and none picked.
     pub(crate) fn server(&self, cx: &App) -> Option<HostId> {
-        let ready: Vec<HostId> = (servers(cx).into_iter())
+        let ready: Vec<HostId> = (servers(&HostId::This, cx).into_iter())
             .filter(|server| server.why.is_none())
             .map(|server| server.id)
             .collect();

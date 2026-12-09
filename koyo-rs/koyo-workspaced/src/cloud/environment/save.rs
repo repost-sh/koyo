@@ -27,7 +27,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use koyo_git::{EnvironmentCommit, Repo};
+use koyo_git::{EnvironmentCommit, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Place;
 use koyo_workspace_control::{
@@ -245,7 +245,7 @@ impl Service {
         };
         let base = Base {
             repository: server,
-            fetch: &fetch.0,
+            kept: Kept::Base(&fetch.0),
             tip: &committed.commit,
         };
         let project = wire::name(&saving.project, &saving.key);

@@ -1,7 +1,9 @@
 //! A worktree's row while it moves (`docs/hosts.md` 6.1), under its branch's line: it waits,
 //! "Moves to buildbox when its 2 chats finish", with **Cancel**; it's moving, "Moving to
-//! buildbox…"; it couldn't move, "Couldn't move to buildbox" and why, as 4.6 says it, with
-//! **Try Again**, and **Discard Its Changes** where a parked copy that changed stopped it.
+//! buildbox…", or, while the server it moves to makes the environment its project's work needs
+//! there, "Making monorepo's environment on vmi3823688…" (`docs/cloud.md` 3.6); it couldn't move,
+//! "Couldn't move to buildbox" and why, as 4.6 says it, with **Try Again**, and **Discard Its
+//! Changes** where a parked copy that changed stopped it.
 
 use gpui_kit::{
     Action, App, Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
@@ -51,8 +53,9 @@ impl Offer {
     }
 }
 
-/// What the row of `unit` says while it moves; nothing while it doesn't.
-pub(crate) fn said(unit: &BranchUnit, cx: &App) -> Option<Said> {
+/// What the row of `unit`, a worktree of the project called `project`, says while it moves;
+/// nothing while it doesn't.
+pub(crate) fn said(unit: &BranchUnit, project: &str, cx: &App) -> Option<Said> {
     let Moving { to, state } = unit.moving.as_ref()?;
     let naming = moved_to(unit, *to, cx);
     let there = &naming.to.within;
@@ -67,8 +70,13 @@ pub(crate) fn said(unit: &BranchUnit, cx: &App) -> Option<Said> {
             why: None,
             offers: vec![Offer::Cancel],
         },
-        MoveState::Moving => Said {
+        MoveState::Moving { environment: false } => Said {
             line: format!("Moving to {there}…"),
+            why: None,
+            offers: Vec::new(),
+        },
+        MoveState::Moving { environment: true } => Said {
+            line: format!("Making {project}'s environment on {there}…"),
             why: None,
             offers: Vec::new(),
         },
@@ -83,10 +91,17 @@ pub(crate) fn said(unit: &BranchUnit, cx: &App) -> Option<Said> {
     })
 }
 
-/// The lines under the row of `unit`, the `at`th of its project's listed, while it moves, in the
-/// quiet of the row's host name, its buttons in the accent.
-pub(crate) fn lines(unit: &BranchUnit, at: (usize, usize), p: Palette, cx: &App) -> Option<Div> {
-    let said = said(unit, cx)?;
+/// The lines under the row of `unit`, a worktree of the project called `project` and the `at`th
+/// of its project's listed, while it moves, in the quiet of the row's host name, its buttons in
+/// the accent.
+pub(crate) fn lines(
+    unit: &BranchUnit,
+    project: &str,
+    at: (usize, usize),
+    p: Palette,
+    cx: &App,
+) -> Option<Div> {
+    let said = said(unit, project, cx)?;
     let (project, branch) = at;
     let buttons = said.offers.into_iter().map(|offer| {
         let label = offer.label();

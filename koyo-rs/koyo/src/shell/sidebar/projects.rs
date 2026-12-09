@@ -285,8 +285,8 @@ fn branch_rows(
         branch_tabs(shell, at, branch.0, drawn, window, cx)
     });
     let tabs = tabs.flatten();
-    let moving = moves::lines(branch.0, (at.0, at.1), shared.look.p, cx);
     let project = (shell.workspace.projects.get(at.0)).map_or("", |project| project.name.as_ref());
+    let moving = moves::lines(branch.0, project, (at.0, at.1), shared.look.p, cx);
     let making = containers::lines(branch.0, project, (at.0, at.1), shared.look.p);
     let row = branch_row(shell, at, (branch, tabs.is_some()), prefix, shared, cx);
     if tabs.is_none() && moving.is_none() && making.is_none() {

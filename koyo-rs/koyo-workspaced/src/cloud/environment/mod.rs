@@ -1,7 +1,8 @@
 //! A project's environments on a server (`docs/cloud.md` 3.5): for each `.koyo/` a worktree is
-//! made from, a stopped container in the project `koyo-environments` holding the project's
-//! repository, the flake's tools fetched and `install` run once in a checkout since removed, and
-//! its snapshot, which each worktree's container is a copy of (`snapshot`). A commit with no
+//! made from, or a move into Cloud brings (3.6), a stopped container in the project
+//! `koyo-environments` holding the project's repository, the flake's tools fetched and `install`
+//! run once in a checkout since removed, and its snapshot, which each worktree's container is a
+//! copy of (`snapshot`). A commit with no
 //! `.koyo/koyo.yml` has the project's empty environment, named after git's empty tree (4.2),
 //! which the worktree its environment is set up in is copied from. One is made at a time for
 //! each `.koyo/`, so worktrees waiting on the same one share its making; each copy made of one
@@ -28,7 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use koyo_git::Repo;
+use koyo_git::{Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Layout;
 use parking_lot::Mutex;
@@ -61,11 +62,12 @@ pub struct Server<'a> {
     pub data: &'a Path,
 }
 
-/// The commit an environment is made from: in the server's repository of the project, under the
-/// ref of the fetch `fetch`, at `tip`.
+/// The commit an environment is made from: in the server's repository of the project, kept
+/// there as `kept` says, at `tip`: a new worktree's base, or a move's work, `.koyo/` uncommitted
+/// at its source and all.
 pub struct Base<'a> {
     pub repository: &'a Repo,
-    pub fetch: &'a str,
+    pub kept: Kept<'a>,
     pub tip: &'a str,
 }
 

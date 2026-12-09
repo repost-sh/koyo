@@ -1,35 +1,32 @@
-//! Moving a worktree as the window offers it (`docs/hosts.md` 4.6, 6.1, 6.2): the hosts **Move
-//! to** lists and why one can't take it, what the sheet says and what **Move** starts, and what
-//! a row's buttons ask of the hosts.
+//! Moving a worktree as the window offers it (`docs/hosts.md` 4.6, 6.1, 6.2): what the sheet says
+//! and what **Move** starts, off for a move Cloud can't take (`docs/cloud.md` 6.4), and what a
+//! row's buttons ask of the hosts. What **Move to** lists is `menu`'s.
 
 use std::path::PathBuf;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::moves::Chat;
-use koyo_gateway_control::{Behind, DeviceId, Service, System};
+use koyo_gateway_control::DeviceId;
 use koyo_term_control::Status;
 use koyo_workspace_control::words::{Named, Naming};
 use koyo_workspace_control::{
-    Arriving, Asked, Cloud, Code, Destination, Facts, Failure, Going, Head, Listing, MoveId,
-    MoveState, Moving, OfferedFile, Readiness, Reason, Request, Started, Terminal, Unready,
-    WorktreeId,
+    Arriving, Asked, Code, Destination, Failure, Going, Head, Listing, MoveId, MoveState, Moving,
+    OfferedFile, Readiness, Reason, Request, Started, Terminal, Unready, WorktreeId,
 };
 use serde_json::Value;
 
-use super::menu::destinations;
 use super::sheet::MoveSheet;
 use super::words::sheet_lines;
 use super::{CancelMove, DiscardItsChanges};
-use crate::hosts::{self, Heard, Member};
+use crate::hosts::{self, Member};
 use crate::modal;
 use crate::place::HostId;
 use crate::shell::Shell;
-use crate::test_support::{init, shell_on};
+use crate::test_support::shell_on;
 use crate::workspace_service::stand_in::{
     StandIn, checkout, keeping, listed_by_service, main_checkout, reach_here, until,
 };
-use crate::workspace_service::told_facts;
 
 const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
 const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
@@ -38,74 +35,9 @@ fn json(value: impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
 
-/// What a host that has git says of itself.
-fn facts() -> Facts {
-    Facts {
-        home: "/home/me".into(),
-        shell: "/bin/zsh".into(),
-        data_dir: "/data".into(),
-        worktrees_dir: "/work".into(),
-        worktrees_dir_chosen: false,
-        waits_for_login: false,
-        git: Some("2.47.3".into()),
-        system: System::Linux,
-        cloud: Cloud {
-            incus: None,
-            pool: None,
-            readiness: Readiness::NotReady {
-                reason: Unready::NoIncus,
-            },
-        },
-    }
-}
-
 /// The pool: this Mac, and `members`.
 fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
     cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members));
-}
-
-#[gpui_kit::test]
-fn move_to_lists_the_other_hosts_this_mac_first_and_dims_those_that_cant_take_it(
-    cx: &mut TestAppContext,
-) {
-    cx.update(init);
-    let key = |byte| DeviceId::from_bytes([byte; 32]);
-    let (mini, studio, attic) = (key(3), key(4), key(5));
-    let behind = Member {
-        behind: Some(Behind::ThatDevice {
-            needs: "1.9".parse().unwrap(),
-        }),
-        ..Member::unreachable(studio, "studio")
-    };
-    let members = vec![
-        Member::unreachable(BUILDBOX, "buildbox"),
-        Member::unreachable(mini, "mini"),
-        behind,
-        Member::unreachable(attic, "attic"),
-    ];
-    pool(members, cx);
-    cx.update(|cx| {
-        hosts::heard(cx, &HostId::Member(mini), Service::Workspace, Heard::Failed);
-        let without_git = Facts { git: None, ..facts() };
-        told_facts(HostId::Member(attic), without_git, cx);
-        told_facts(HostId::Member(BUILDBOX), facts(), cx);
-    });
-
-    let from_buildbox = cx.read(|cx| destinations(&HostId::Member(BUILDBOX), cx));
-    let why = |words: &str| Some(words.to_owned());
-    assert_eq!(
-        from_buildbox,
-        [
-            (HostId::This, None),
-            (HostId::Member(attic), why("git isn't installed on attic.")),
-            (HostId::Member(mini), why("Offline")),
-            (HostId::Member(studio), why("Needs Koyo 1.9 or later")),
-        ],
-        "this Mac first, then by name, each that can't take it with why"
-    );
-    let from_here = cx.read(|cx| destinations(&HostId::This, cx));
-    let from_here: Vec<HostId> = from_here.into_iter().map(|(host, _)| host).collect();
-    assert_eq!(from_here, [attic, BUILDBOX, mini, studio].map(HostId::Member), "but this Mac");
 }
 
 /// A move of fix-login from `from` to `to`, the latter known in the pool by `to_device`, as the
@@ -394,21 +326,64 @@ fn discards(request: &Request) -> Option<Value> {
     }
 }
 
-/// How this Mac answers a move to buildbox, whose parked copy changed.
-fn parked_changed(request: &Request) -> Option<Value> {
+/// How this Mac answers asked of a move to buildbox, which can't be made as `reason` says.
+fn stopped(request: &Request, reason: Reason) -> Option<Value> {
     match request {
         Request::AskMove { .. } => Some(json(Asked::Movable {
             chats: Vec::new(),
             terminals: Vec::new(),
             destinations: vec![Destination {
                 host: BUILDBOX,
-                going: Going::Stopped {
-                    reason: Reason::ParkedChanged,
-                },
+                going: Going::Stopped { reason },
             }],
         })),
         _ => None,
     }
+}
+
+/// How this Mac answers a move to buildbox, whose parked copy changed.
+fn parked_changed(request: &Request) -> Option<Value> {
+    stopped(request, Reason::ParkedChanged)
+}
+
+/// How this Mac answers a move of fix-login, which has no `.koyo/` environment, to buildbox, a
+/// server.
+fn no_environment(request: &Request) -> Option<Value> {
+    stopped(request, Reason::NoEnvironment)
+}
+
+/// How this Mac answers a move to buildbox, a server where Incus isn't running.
+fn not_ready(request: &Request) -> Option<Value> {
+    let readiness = Readiness::NotReady {
+        reason: Unready::NoIncus,
+    };
+    stopped(request, Reason::NotReady { readiness })
+}
+
+/// What the sheet of fix-login's move to buildbox says once this Mac answered as `here` does,
+/// and whether **Move** starts it.
+fn sheet_says(name: &str, here: Answers, cx: &mut TestAppContext) -> (Vec<String>, bool) {
+    let moves = moves(name, (here, nothing), cx);
+    let sheet = moves.open_sheet(cx);
+    let lines = |cx: &mut TestAppContext| sheet.read_with(cx, MoveSheet::lines);
+    until(cx, "the host's answer", |cx| lines(cx) != ["Checking…"]);
+    cx.read(|cx| (sheet.read(cx).lines(cx), sheet.read(cx).movable(cx)))
+}
+
+#[gpui_kit::test]
+fn a_worktree_with_no_environment_can_t_move_to_cloud_and_move_is_off(cx: &mut TestAppContext) {
+    let said = sheet_says("moves-no-environment", no_environment, cx);
+    let why = "fix-login has no .koyo/ environment. Cloud needs one.";
+    assert_eq!(said, (vec![why.to_owned()], false));
+}
+
+#[gpui_kit::test]
+fn a_server_not_ready_for_cloud_says_why_in_its_readiness_s_words_and_move_is_off(
+    cx: &mut TestAppContext,
+) {
+    let said = sheet_says("moves-not-ready", not_ready, cx);
+    let why = "buildbox isn't ready for Cloud: Incus isn't installed or isn't running there.";
+    assert_eq!(said, (vec![why.to_owned()], false));
 }
 
 #[gpui_kit::test]

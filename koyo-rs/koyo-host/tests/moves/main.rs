@@ -391,7 +391,7 @@ fn failed(watch: &Watch, id: &WorktreeId) -> Reason {
         let moving = worktree_in(worktrees, id)?.moving?;
         match moving.state {
             MoveState::Failed { reason } => Some(reason),
-            MoveState::Waiting { .. } | MoveState::Moving => None,
+            MoveState::Waiting { .. } | MoveState::Moving { .. } => None,
         }
     })
 }

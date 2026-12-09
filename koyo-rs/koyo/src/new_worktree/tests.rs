@@ -16,12 +16,13 @@ use koyo_workspace_control::{
 use serde_json::Value;
 
 use super::NewWorktreeDialog;
-use super::cloud::{On, Primary, Server, servers};
+use super::cloud::{On, Primary};
 use crate::hosts::{self, Member};
 use crate::modal;
 use crate::model::{BranchUnit, PaneKind};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
+use crate::shell::moves::{Server, servers};
 use crate::test_support::shell_on;
 use crate::workspace_service::stand_in::{
     StandIn, checkout, cloud, keeping, listed_by_service, main_checkout, reach_here, until,
@@ -197,7 +198,7 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
         named(studio, "studio", Some("Needs Koyo 1.9 or later")),
         named(vault, "vault", Some("Not ready for Cloud: its containers get no network.")),
     ];
-    until(cx, "each server heard", |cx| cx.read(servers) == listed);
+    until(cx, "each server heard", |cx| cx.read(|cx| servers(&HostId::This, cx)) == listed);
 
     let dialog = open((window, &shell), &root, cx);
     let (on, chosen) = dialog.read_with(cx, |dialog, cx| (dialog.on, dialog.server(cx)));
@@ -233,7 +234,7 @@ fn with_no_linux_server_cloud_is_dimmed_with_where_to_add_one(cx: &mut TestAppCo
 pub(super) fn buildbox_ready(cx: &mut TestAppContext) {
     pool(vec![idle((BUILDBOX, "buildbox"), Readiness::Ready)], cx);
     let ready = |cx: &mut TestAppContext| {
-        cx.read(servers).first().is_some_and(|server| server.why.is_none())
+        cx.read(|cx| servers(&HostId::This, cx)).first().is_some_and(|server| server.why.is_none())
     };
     until(cx, "buildbox ready", ready);
 }
