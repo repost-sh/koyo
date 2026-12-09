@@ -1,9 +1,10 @@
-use koyo_gateway_control::{DeviceId, JoinCode};
+use koyo_gateway_control::{CodeId, JoinCode, Member};
 use koyo_host::enrol::{self, Artifact, Facts, Linux, Mac};
 use koyo_term_control::Program;
 use koyo_workspace_control::Check;
 
 use super::*;
+use crate::remote_access::stand_in::member;
 use crate::updates::Unreleased;
 
 fn join() -> JoinCode {
@@ -104,18 +105,27 @@ fn a_destination_is_a_word_and_names_its_host() {
     assert_eq!(host_of("koyo-studio"), "koyo-studio");
 }
 
-const BUILDBOX: DeviceId = DeviceId::from_bytes([3; 32]);
+/// The server buildbox, a member with an address.
+fn buildbox() -> Member {
+    member(3, "buildbox", true, None)
+}
+
+/// An enrolment whose command started, carrying a code.
+fn started() -> Stage {
+    Stage::started("felipe@buildbox", CodeId::new().unwrap(), true)
+}
 
 #[test]
 fn an_enrolment_waits_for_the_host_then_says_cloud_there_and_whether_it_waits_for_a_login() {
-    let mut stage = Stage::started("felipe@buildbox", true);
+    let code = CodeId::new().unwrap();
+    let mut stage = Stage::started("felipe@buildbox", code, true);
+    assert_eq!(stage.code(), Some(code));
     assert_eq!(stage.said(None), ["Waiting for buildbox to join…"]);
-    let phone = DeviceId::from_bytes([2; 32]);
-    stage.joined(phone, "Felipe's iPhone", false);
+    stage.admitted(&member(2, "Felipe's iPhone", true, None), true);
     assert_eq!(stage.said(None), ["Waiting for buildbox to join…"], "a phone isn't the host");
-    stage.joined(BUILDBOX, "buildbox", true);
+    stage.admitted(&buildbox(), true);
     assert_eq!(stage.said(None), ["buildbox joined your devices."]);
-    assert_eq!(stage.host(), Some(BUILDBOX));
+    assert_eq!((stage.host(), stage.code()), (Some(buildbox().device), None));
     let ready = Some(&Readiness::Ready);
     assert!(!stage.done(ready), "the host hasn't answered");
 
@@ -129,10 +139,21 @@ fn an_enrolment_waits_for_the_host_then_says_cloud_there_and_whether_it_waits_fo
 /// Cloud on the server that joined, as the sheet says it: being prepared, at each step; ready,
 /// which is done; or why not, with the rules that let its containers through a firewall, and Try
 /// Again where preparing it again may make it ready.
+/// A server in the pool already, as one added again is, isn't said to join: only Cloud there.
+#[test]
+fn a_server_the_code_admitted_from_the_pool_is_said_only_by_cloud_there() {
+    let mut stage = started();
+    stage.admitted(&buildbox(), false);
+    assert_eq!(stage.host(), Some(buildbox().device));
+    assert!(stage.said(None).is_empty());
+    let preparing = Readiness::Preparing { step: None };
+    assert_eq!(stage.said(Some(&preparing)), ["Preparing buildbox for Cloud…"]);
+}
+
 #[test]
 fn the_sheet_says_how_cloud_stands_on_the_server_that_joined() {
-    let mut stage = Stage::started("felipe@buildbox", true);
-    stage.joined(BUILDBOX, "buildbox", true);
+    let mut stage = started();
+    stage.admitted(&buildbox(), true);
     let preparing = |step| Readiness::Preparing { step };
     let prepares = "Preparing buildbox for Cloud…";
     assert_eq!(
@@ -202,8 +223,8 @@ fn the_host_that_answered_is_prepared_again_once_where_cloud_first_heard_isnt_re
         reason: Unready::NoIncus,
     };
     let answered = || {
-        let mut stage = Stage::started("felipe@buildbox", true);
-        stage.joined(BUILDBOX, "buildbox", true);
+        let mut stage = started();
+        stage.admitted(&buildbox(), true);
         assert!(!stage.prepares_again(Some(&no_incus)), "not before it answered");
         stage.heard(false);
         stage
@@ -219,10 +240,10 @@ fn the_host_that_answered_is_prepared_again_once_where_cloud_first_heard_isnt_re
 
 #[test]
 fn an_enrolment_whose_command_ended_says_nothing_of_waiting() {
-    let mut stage = Stage::started("felipe@buildbox", true);
+    let mut stage = started();
     stage.ended();
     assert_eq!(stage.said(None), Vec::<String>::new());
-    stage.joined(DeviceId::from_bytes([3; 32]), "buildbox", true);
+    stage.admitted(&buildbox(), true);
     assert_eq!(stage.said(None), ["buildbox joined your devices."]);
 }
 

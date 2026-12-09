@@ -249,7 +249,7 @@ member is one added and not removed. Every host holds a copy.
 
 | Caller | Result |
 |---|---|
-| A member: it proves a key that is in the pool | Admitted |
+| A member: it proves a key that is in the pool | Admitted; a code it presents must work, and is spent |
 | Anyone else, presenting a code this host showed | Joins the pool |
 | Anyone else | Told it is not in the pool, and nothing more |
 
@@ -262,6 +262,14 @@ the host that showed it (D5).
 - A code is the host's tailnet address and a one-time secret. It works once and for a
   short time: a few minutes when shown, the length of the enrolment when one carries it.
   A machine gets three wrong tries at it, and a hundred from all machines together end it.
+- A code admits one device once: one that joins the pool with it, or a member that presents
+  it, as a host added again does (8.2). Either way it is spent, and presented again it is
+  refused.
+- The host knows each code it showed by an id of its own, drawn at random, which never says
+  the secret. While a code's lifetime lasts, the host's feed (10.1) says the device it admitted
+  by that id, and whether it joined with it or was a member already. So the Mac that ran an
+  enrolment knows the host it added, whether it just joined or was in the pool before
+  (`docs/cloud.md` 6.6).
 - A host shows one when the person asks: in its window, or in a terminal (10.1, 10.4).
 - A phone scans it. On a computer the person types it. An enrolment over SSH carries one of
   the enrolling Mac's, and the new host joins with it (8.3).
@@ -690,8 +698,9 @@ Beyond compiling:
   Koyo's own under `<data>/harnesses/`, apart from anything the person has on the host. A host
   follows the device whose code it joined with from its command line (`koyo remote join`, which
   Add Host's script runs): it records so as it joins, a record of kind `follows` named after the
-  host whose value is that device's id, and joining so again with another device's code
-  rewrites it. A join in the window follows no one. Its gateway writes what the device is as a
+  host whose value is that device's id. Joining so again with the same device's code, as Add
+  Host run again does, admits it as the member it is, spends the code (4) and leaves the record
+  as it is; with another device's code it rewrites it. A join in the window follows no one. Its gateway writes what the device is as a
   host in `<data>/gateway/as-host.json`: the main machine it follows, and what a process is
   given of Koyo's copies (below). It writes it as the device joins from its command line or
   follows another, and removes it only as the device stops following or leaves the pool; the

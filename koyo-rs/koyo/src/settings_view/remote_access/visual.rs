@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use gpui_kit::{Action, AnyWindowHandle};
 use koyo_gateway_control::update::{Step, Terminal};
-use koyo_gateway_control::{Code, DeviceId, Snapshot};
+use koyo_gateway_control::{Code, CodeId, DeviceId, Snapshot};
 use koyo_host::remote::{Held, NotJoined};
 use koyo_workspace_control::{Cloud, Readiness};
 
@@ -161,8 +161,9 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         readiness: Readiness::Ready,
     };
     drawn.cx.update(|cx| workspace_service::told_cloud(HostId::Member(device), ready, cx));
+    let code = CodeId::new().map_err(|error| error.to_string())?;
     let stages = [
-        (Stage::started("felipe@buildbox", true), "add-host-waiting.png"),
+        (Stage::started("felipe@buildbox", code, true), "add-host-waiting.png"),
         (
             Stage::Heard {
                 device,
@@ -206,6 +207,7 @@ fn over(
 /// Add Device showing a code, saved as `name`.
 fn add_device(drawn: &mut Drawn, name: &str) -> Result<PathBuf> {
     let code = Code {
+        id: CodeId::new().map_err(|error| error.to_string())?,
         address: stand_in::address(),
         secret: "4821 9937".parse()?,
         lifetime: Duration::from_mins(5),

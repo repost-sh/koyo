@@ -48,6 +48,7 @@ pub fn snapshot(listening: Listening, members: Vec<Member>) -> Snapshot {
         },
         members,
         joins: 0,
+        admitted: Vec::new(),
     }
 }
 

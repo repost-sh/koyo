@@ -13,18 +13,21 @@
 //! 1 MiB at most.
 
 use std::fmt;
+use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
 use koyo_gateway_wire::records::{Bytes, Key, Kind, PAGE, Record};
-use koyo_gateway_wire::{Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256, System};
+use koyo_gateway_wire::{
+    Behind, DeviceId, JoinCode, Refusal, Secret, Service, Sha256, System, random,
+};
 use koyo_gateway_wire::update;
 use serde::{Deserialize, Serialize};
 
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 15;
+pub const DAEMON_VERSION: u32 = 16;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +50,9 @@ pub struct Welcome {
 pub enum Request {
     /// Replies [`Status`].
     Status,
-    /// A code that admits one device once, for `lifetime`. Replies [`Code`].
+    /// A code that admits one device once, for `lifetime`: one that joins the pool with it, or
+    /// a member that presents it. Replies [`Code`], whose id the feed names the device it
+    /// admitted by ([`Snapshot::admitted`]).
     MintCode { lifetime: Duration },
     /// Presents `code` to the gateway at `address`, which showed it; the two pools merge. A join
     /// that `follows` makes this device a host following the device that showed the code, which
@@ -172,11 +177,11 @@ pub struct Status {
     pub stay_awake: Option<bool>,
 }
 
-/// The gateway's state as a whole: what [`Request::Status`] and [`Request::Pool`] answer, and
-/// the count of this device's own joins. A member that joined since the snapshot before is one
-/// listed now and not then, under the same count; a snapshot under another count lists the pool
-/// this device's own join brought, which nothing joined: a reader starts from it, as from the
-/// first.
+/// The gateway's state as a whole: what [`Request::Status`] and [`Request::Pool`] answer, the
+/// count of this device's own joins, and the devices its codes admitted. A member that joined
+/// since the snapshot before is one listed now and not then, under the same count; a snapshot
+/// under another count lists the pool this device's own join brought, which nothing joined: a
+/// reader starts from it, as from the first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Snapshot {
     pub status: Status,
@@ -184,6 +189,21 @@ pub struct Snapshot {
     /// How many times this device joined a pool with a code since its gateway started, raised
     /// with the pool the join merged in and kept in memory only: equal or not is all it says.
     pub joins: u64,
+    /// The device each code this gateway showed admitted, while the code's lifetime lasts, in
+    /// the order they were admitted; each listed only once the pool lists its device. Kept in
+    /// memory only.
+    pub admitted: Vec<Admitted>,
+}
+
+/// A device a code this gateway showed admitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Admitted {
+    /// The code's id, as [`Code::id`] says it.
+    pub code: CodeId,
+    pub device: DeviceId,
+    /// Whether it joined the pool with the code; else it was a member already, as a host added
+    /// again is.
+    pub joined: bool,
 }
 
 /// Where the gateway listens.
@@ -199,12 +219,26 @@ pub enum Listening {
     Failed(String),
 }
 
-/// A code to join the pool by: the showing gateway's address and a one-time secret.
+/// A code to join the pool by: the showing gateway's address and a one-time secret, and the
+/// id its gateway names it by once it admitted a device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Code {
+    pub id: CodeId,
     pub address: SocketAddr,
     pub secret: Secret,
     pub lifetime: Duration,
+}
+
+/// A code's id: drawn at random, so neither the code's secret nor a code shown before its
+/// gateway started again can be read from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CodeId(u64);
+
+impl CodeId {
+    /// A new id, from the system's secure random source.
+    pub fn new() -> io::Result<CodeId> {
+        Ok(CodeId(u64::from_le_bytes(random()?)))
+    }
 }
 
 impl Code {
@@ -334,6 +368,7 @@ mod tests {
     #[test]
     fn a_code_reads_as_its_address_and_two_groups_of_digits() {
         let code = Code {
+            id: CodeId::new().unwrap(),
             address: "100.101.102.103:6278".parse().unwrap(),
             secret: "48219937".parse().unwrap(),
             lifetime: Duration::from_secs(300),

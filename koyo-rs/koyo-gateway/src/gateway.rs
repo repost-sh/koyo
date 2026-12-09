@@ -1,7 +1,7 @@
 //! The gateway's state, shared by its threads: its key, its copy of the pool and of the pool's
-//! records, the contents they name and the codes it showed, its control connections and
-//! forwards, where it listens, which members speak another wire number, the count of its own
-//! joins with a code, and the option to stay awake. The pool and the records are held under one
+//! records, the contents they name, the codes it showed and the devices they admitted, its
+//! control connections and forwards, where it listens, which members speak another wire number,
+//! the count of its own joins with a code, and the option to stay awake. The pool and the records are held under one
 //! lock, so a record is taken only from a device the pool holds as it's taken.
 //!
 //! Every change to the pool goes through `Gateway::change` (`pool`), every change to the
@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use koyo_gateway_control::{
-    Behind, Code, DeviceId, Entry, Failure, KeyPair, Listening, Member, Pool, Records, Refusal,
-    Service, Signer as _, Snapshot, Status, System,
+    Admitted, Behind, Code, DeviceId, Entry, Failure, KeyPair, Listening, Member, Pool, Records,
+    Refusal, Service, Signer as _, Snapshot, Status, System,
 };
 use parking_lot::Mutex;
 
@@ -111,6 +111,10 @@ struct Held {
     /// ([`Snapshot::joins`]), so no snapshot shows the pool a join merged in under the count
     /// before it.
     joins: u64,
+    /// The device each code this gateway showed admitted, and when the code's lifetime ends
+    /// ([`Snapshot::admitted`]), held with the pool so no snapshot names a device it doesn't
+    /// list.
+    admitted: Vec<(Admitted, Instant)>,
 }
 
 impl Gateway {
@@ -211,15 +215,22 @@ impl Gateway {
             .collect()
     }
 
-    /// The state as a whole, as the feed sends it: the members and the count of this device's
-    /// joins read under one lock of the pool.
+    /// The state as a whole, as the feed sends it: the members, the count of this device's
+    /// joins and the members its codes admitted, while each code's lifetime lasts, read under
+    /// one lock of the pool.
     pub fn snapshot(&self) -> Snapshot {
         let status = self.status();
+        let now = Instant::now();
         let held = self.held.lock();
+        let admitted = (held.admitted.iter())
+            .filter(|(admitted, until)| now < *until && held.pool.is_member(&admitted.device))
+            .map(|(admitted, _)| *admitted)
+            .collect();
         Snapshot {
             status,
             members: self.members_of(&held),
             joins: held.joins,
+            admitted,
         }
     }
 
@@ -262,12 +273,13 @@ impl Gateway {
             }
         }
         .ok_or(Failure::NoNetwork)?;
-        let secret = self
+        let (id, secret) = self
             .codes
             .lock()
             .mint(lifetime, Instant::now())
             .map_err(|error| Failure::Failed(error.to_string()))?;
         Ok(Code {
+            id,
             address,
             secret,
             lifetime,

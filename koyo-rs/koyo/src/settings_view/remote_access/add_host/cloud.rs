@@ -16,7 +16,7 @@ use crate::theme::Palette;
 use crate::workspace_service;
 
 impl AddHost {
-    /// Cloud on the server that joined, as the app follows it, once it's heard.
+    /// Cloud on the server the code admitted, as the app follows it, once it's heard.
     pub(super) fn cloud<'a>(&self, cx: &'a App) -> Option<&'a Readiness> {
         let device = self.stage.host()?;
         let cloud = workspace_service::cloud(&HostId::Member(device), cx)?;
@@ -31,7 +31,7 @@ impl AddHost {
         }
     }
 
-    /// Has the server that joined prepare for Cloud again from its start: Try Again
+    /// Has the server the code admitted prepare for Cloud again from its start: Try Again
     /// (`workspace_service::try_again`). Why it couldn't be asked is said.
     pub(super) fn try_again(&mut self, cx: &mut Context<Self>) {
         let Some(device) = self.stage.host() else {
@@ -51,8 +51,8 @@ impl AddHost {
         .detach();
     }
 
-    /// The footer's buttons for Cloud on the server that joined, `cloud`: Copy while it wants its
-    /// firewall's lines, and Try Again while it isn't ready.
+    /// The footer's buttons for Cloud on the server the code admitted, `cloud`: Copy while it
+    /// wants its firewall's lines, and Try Again while it isn't ready.
     pub(super) fn cloud_buttons(
         &self,
         cloud: Option<&Readiness>,

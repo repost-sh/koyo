@@ -5,7 +5,7 @@
 //! test has one of them make, by starting it again, and a link dropped stays dropped for the feeds
 //! to show.
 
-use koyo_gateway_control::{ControlMessage, DeviceId, Signer as _, framing};
+use koyo_gateway_control::{ControlMessage, DeviceId, DialError, Refusal, Signer as _, framing};
 
 use super::by_hand::Device;
 use super::{Feed, Host, joined_by_code, member_in, never_dropped, wait_until};
@@ -53,7 +53,7 @@ fn the_higher_key_joining_again_leaves_the_link_as_it_was() {
 /// Two joined gateways, of which the one with the lower key joins the other again if `lower`,
 /// the one with the higher if not: once over a link it called, once over one the other called.
 /// From each join until a device that joins after it is listed on both, every snapshot of each
-/// one's feed shows the other connected, and the code it joined with is left for another device.
+/// one's feed shows the other connected, and the code it joined with is spent.
 fn joins_again(lower: bool) {
     let alpha = Host::still("alpha");
     let beta = Host::still("beta");
@@ -91,8 +91,8 @@ fn joins_again(lower: bool) {
         let device = Device::new();
         let (_call, after) = device.call(other.address(), device.control(), Some(code.secret));
         assert!(
-            after.is_ok_and(|dialed| joined_by_code(&dialed)),
-            "the member joining again spent the code"
+            matches!(after, Err(DialError::Refused(Refusal::CodeRefused))),
+            "the code the member joined again with worked again: {after:?}"
         );
     }
 }

@@ -28,6 +28,6 @@ pub use koyo_gateway_wire::{
 };
 pub use paths::GatewayDir;
 pub use protocol::{
-    Code, DAEMON_VERSION, Failure, Followed, Joined, Listening, LocalHello, Member, Page, Put,
-    Request, Snapshot, Status, Welcome, Write, Writes,
+    Admitted, Code, CodeId, DAEMON_VERSION, Failure, Followed, Joined, Listening, LocalHello,
+    Member, Page, Put, Request, Snapshot, Status, Welcome, Write, Writes,
 };

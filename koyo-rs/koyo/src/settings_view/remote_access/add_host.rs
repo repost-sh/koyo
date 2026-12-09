@@ -3,7 +3,9 @@
 //! Copy Command for a shell the person has on the server already; either way the script calls
 //! the server by the destination's host. Add runs the enrolment command over SSH in a terminal
 //! of this Mac's shown in the sheet (`terminal`), where SSH and the script ask what they ask;
-//! then the sheet waits for the server to join, and shows Cloud there as the app follows it
+//! then the sheet waits for the code the command carries to admit the server, which the
+//! gateway's feed says by the code's id, whether the server joins the pool with it or was in it
+//! already, as a server added again is. It shows Cloud there as the app follows it
 //! (`workspace_service::cloud`): being prepared and at what, or why it isn't ready, with the
 //! lines that let its containers through a firewall, Copy, and Try Again. Once the server
 //! answers, Cloud there not ready is prepared again from its start, once, as Try Again does: the
@@ -26,15 +28,15 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, px,
 };
-use koyo_gateway_control::{DeviceId, Member};
+use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::Readiness;
 
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, SMALL_LINE, Tone};
 use crate::place::HostId;
-use crate::remote_access::enrolment::{self, Stage};
-use crate::remote_access::{Event, remote_access};
+use crate::remote_access::enrolment::{self, Enrolment, Stage};
+use crate::remote_access::remote_access;
 use crate::settings;
 use crate::shell::icon;
 use crate::theme::{self, Palette};
@@ -63,7 +65,7 @@ pub(super) struct AddHost {
     pub(super) destination: Entity<InputState>,
     /// The terminal shown: the enrolment's.
     terminal: Option<Held>,
-    /// Whether the joined host is being asked whether it waits for a login.
+    /// Whether the host the code admitted is being asked whether it waits for a login.
     asking: bool,
     /// Whether the person is asked whether to close though a terminal's program runs.
     closing: bool,
@@ -71,7 +73,7 @@ pub(super) struct AddHost {
     making: bool,
     /// Why the last act failed.
     pub(super) said: Option<SharedString>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 3],
 }
 
 impl AddHost {
@@ -88,13 +90,7 @@ impl AddHost {
                 this.add(window, cx);
             }
         });
-        let access = remote_access(cx);
-        let joined = cx.subscribe(&access, |this, _, event, cx| {
-            if let Event::Joined(member) = event {
-                this.joined(member, cx);
-            }
-        });
-        let changed = cx.observe(&access, |this, _, cx| this.follow_host(cx));
+        let changed = cx.observe(&remote_access(cx), |this, _, cx| this.follow_host(cx));
         AddHost {
             stage: Stage::Ask,
             destination,
@@ -105,7 +101,6 @@ impl AddHost {
             said: None,
             _subscriptions: [
                 entered,
-                joined,
                 changed,
                 workspace_service::observe_with(cx, Self::prepare_again),
             ],
@@ -134,13 +129,13 @@ impl AddHost {
         let kept = destination.clone();
         settings::update(cx, |settings| settings.ssh_destination = Some(kept));
         let host = enrolment::host_of(&destination).to_owned();
-        self.make(host, window, cx, move |this, command, window, cx| {
-            this.run(&destination, command, window, cx);
+        self.make(host, window, cx, move |this, enrolment, window, cx| {
+            this.run(&destination, enrolment, window, cx);
         });
     }
 
     /// Copies the enrolment command for the destination typed, for a shell the person has on the
-    /// host, and waits for the host to join.
+    /// host, and waits for its code to admit the host.
     fn copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.making || !matches!(self.stage, Stage::Ask) {
             return;
@@ -149,20 +144,20 @@ impl AddHost {
             return;
         };
         let host = enrolment::host_of(&destination).to_owned();
-        self.make(host, window, cx, move |this, command, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(command));
-            this.stage = Stage::started(&destination, true);
+        self.make(host, window, cx, move |this, enrolment, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(enrolment.command));
+            this.stage = Stage::started(&destination, enrolment.code, true);
         });
     }
 
     /// Makes the enrolment command for the host the person named `host`, then has `then` take
-    /// it; why it couldn't be made is said.
+    /// it, with its code's id; why it couldn't be made is said.
     fn make(
         &mut self,
         host: String,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, Enrolment, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let making = remote_access(cx).read(cx).enrolment_command(host, cx);
         (self.making, self.said) = (true, None);
@@ -172,7 +167,7 @@ impl AddHost {
             (this.update_in(cx, |this, window, cx| {
                 this.making = false;
                 match made {
-                    Ok(command) => then(this, command, window, cx),
+                    Ok(enrolment) => then(this, enrolment, window, cx),
                     Err(why) => this.said = Some(why.into()),
                 }
                 cx.notify();
@@ -182,17 +177,24 @@ impl AddHost {
         .detach();
     }
 
-    /// Shows `command` run over SSH to `destination` in a terminal of this Mac's, in its home.
-    fn run(&mut self, destination: &str, command: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Shows `enrolment`'s command run over SSH to `destination` in a terminal of this Mac's, in
+    /// its home.
+    fn run(
+        &mut self,
+        destination: &str,
+        enrolment: Enrolment,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let client = Hosts::global(cx).get(&HostId::This).and_then(Host::terminals).cloned();
         let (Some(client), Some(home)) = (client, dirs::home_dir()) else {
             self.said = Some("Koyo's terminals aren't running on this Mac.".into());
             return;
         };
-        let program = enrolment::over_ssh(destination, command);
+        let program = enrolment::over_ssh(destination, enrolment.command);
         let request = enrolment::terminal(program, home);
         self.show(client, request, window, cx);
-        self.stage = Stage::started(destination, true);
+        self.stage = Stage::started(destination, enrolment.code, true);
     }
 
     /// Shows the terminal `request` opens with `client`, in place of the one shown.
@@ -220,19 +222,19 @@ impl AddHost {
         cx.notify();
     }
 
-    /// `member` joined the pool: the host waited for, if it's a host, one with an address.
-    fn joined(&mut self, member: &Member, cx: &mut Context<Self>) {
-        self.stage.joined(member.device, &member.name, member.address.is_some());
-        self.follow_host(cx);
-    }
-
-    /// Follows the host that joined: until it answers, whether it waits for a login after a
-    /// restart.
+    /// Follows the host the command's code admitted, as remote access changes: the host, once
+    /// the gateway's feed says the code admitted it, whether it joined the pool with it or was in
+    /// it already; then, until it answers, whether it waits for a login after a restart.
     fn follow_host(&mut self, cx: &mut Context<Self>) {
+        if let Some(code) = self.stage.code()
+            && let Some((member, joined)) = remote_access(cx).read(cx).admitted(code)
+        {
+            self.stage.admitted(member, joined);
+        }
         let Some(device) = self.stage.host() else {
             return;
         };
-        if matches!(self.stage, Stage::Joined { .. }) {
+        if matches!(self.stage, Stage::Admitted { .. }) {
             self.ask_host(device, cx);
         }
         cx.notify();
@@ -261,7 +263,7 @@ impl AddHost {
                         this.stage.heard(facts.waits_for_login);
                         this.prepare_again(cx);
                     }
-                    Err(why) => log::info!("remote access: the host that joined didn't answer yet: {why}"),
+                    Err(why) => log::info!("remote access: the host the code admitted didn't answer yet: {why}"),
                 }
                 cx.notify();
             }))
@@ -355,7 +357,7 @@ impl AddHost {
             .child(div().text_xs().text_color(p.muted).child(adds))
     }
 
-    /// The footer: Ask's buttons; once the server joined, Copy while Cloud there, `cloud`, wants
+    /// The footer: Ask's buttons; once the command ran, Copy while Cloud there, `cloud`, wants
     /// its firewall's lines and Try Again while it isn't ready, and Close, or Done once the
     /// sheet is `done`; or, asked whether to close, the question.
     fn footer(
@@ -433,8 +435,8 @@ fn ready(said: Vec<String>, p: Palette) -> Div {
         .children(said.map(|line| div().text_sm().text_color(p.muted).child(line)))
 }
 
-/// What the sheet says, `said`, a line each; and under them, while Cloud on the server that
-/// joined, `cloud`, wants them, the lines that let its containers through its firewall.
+/// What the sheet says, `said`, a line each; and under them, while Cloud on the server the code
+/// admitted, `cloud`, wants them, the lines that let its containers through its firewall.
 fn lines(said: Vec<String>, cloud: Option<&Readiness>, p: Palette) -> Div {
     div()
         .flex()

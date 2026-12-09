@@ -31,6 +31,7 @@ fn snapshot(members: Vec<Member>) -> Snapshot {
         },
         members,
         joins: 0,
+        admitted: Vec::new(),
     }
 }
 

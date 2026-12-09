@@ -4,14 +4,15 @@
 //! install's daemons and this user's service manager, so the page and the commands can't say
 //! different things. A device that joined is said once, from two of the feed's snapshots under
 //! the same count of this device's own joins ([`Event::Joined`]): the pool this device's own join
-//! brought is where it starts from, as from the first. On a Mac, the daemons' jobs loaded over
-//! SSH are taken over at launch, once the terminals they'd end may end ([`Event::TakeOver`]).
-//! Another device asked to update says each step it takes ([`Updating`]), until the feed shows it
-//! back on this Koyo's wire number. Read as on before the feed listed its devices, it says so
-//! ([`Event::On`]), and the gateway's followers reach it then, not at their next attempt
-//! ([`looks`]). It follows the pool's records of the harnesses too, by which a chat on a host
-//! says why Koyo couldn't put a harness there (`harnesses`). Who says these to the person is the
-//! crate root's affair: this module draws nothing and asks nothing.
+//! brought is where it starts from, as from the first. The member a code of this Mac's admitted,
+//! the feed says by the code's id, as an enrolment follows it ([`RemoteAccess::admitted`]). On a
+//! Mac, the daemons' jobs loaded over SSH are taken over at launch, once the terminals they'd end
+//! may end ([`Event::TakeOver`]). Another device asked to update says each step it takes
+//! ([`Updating`]), until the feed shows it back on this Koyo's wire number. Read as on before the
+//! feed listed its devices, it says so ([`Event::On`]), and the gateway's followers reach it then,
+//! not at their next attempt ([`looks`]). It follows the pool's records of the harnesses too, by
+//! which a chat on a host says why Koyo couldn't put a harness there (`harnesses`). Who says
+//! these to the person is the crate root's affair: this module draws nothing and asks nothing.
 
 pub mod enrolment;
 pub mod harnesses;
@@ -30,13 +31,13 @@ use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task
 use koyo_daemon::harnesses::record::Had;
 use koyo_daemon::service::System;
 use koyo_gateway_control::update::{Outcome, Step};
-use koyo_gateway_control::{Code, DeviceId, JoinCode, Joined, Member, Snapshot, Status};
+use koyo_gateway_control::{Admitted, Code, DeviceId, JoinCode, Joined, Member, Snapshot, Status};
 use koyo_host::daemons::All;
 use koyo_host::remote::{self, Held, NotJoined, Refused, Remote, Running, State};
 
 use crate::blocking::{self, Blocking};
 use crate::updates;
-use enrolment::Adds;
+use enrolment::{Adds, Enrolment};
 pub use joining::{Listing, joined, joining};
 
 /// The release the app works remote access as.
@@ -89,6 +90,8 @@ pub struct RemoteAccess {
     shown: Shown,
     /// The pool as the feed last listed it, to tell who joined since: none before its first.
     known: Option<Listing>,
+    /// The device each code this Mac's gateway showed admitted, as the feed last said.
+    admitted: Vec<Admitted>,
     /// Whether a switch is under way.
     switching: bool,
     /// Why the last act failed, until the next.
@@ -114,6 +117,7 @@ pub fn init(cx: &mut App) {
     let access = cx.new(|_| RemoteAccess {
         shown: Shown::Reading,
         known: None,
+        admitted: Vec::new(),
         switching: false,
         said: None,
         updating: HashMap::new(),
@@ -185,13 +189,18 @@ impl RemoteAccess {
     /// The command that enrols the host the person named `host` in this Mac's pool, with a code
     /// made for it (`enrolment`), which the host joins with from its command line, following this
     /// Mac as its main machine; why there's none, a sentence.
-    pub fn enrolment_command(&self, host: String, cx: &App) -> Task<Result<String, String>> {
+    pub fn enrolment_command(&self, host: String, cx: &App) -> Task<Result<Enrolment, String>> {
         work(cx, move |remote, may| {
             let for_hosts = updates::for_hosts(may);
             let code = remote.mint_code(enrolment::CODE_LIFETIME, may)?;
-            enrolment::command(RELEASE, &host, &for_hosts, code.join_code())
+            let command = enrolment::command(RELEASE, &host, &for_hosts, code.join_code())?;
+            Ok(Enrolment {
+                command,
+                code: code.id,
+            })
         })
     }
+
 
     /// Reads what this Koyo's release gives a host it adds, off the main thread.
     fn read_adds(&mut self, cx: &mut Context<Self>) {
@@ -219,6 +228,7 @@ impl RemoteAccess {
             cx.emit(Event::Joined(member));
         }
         self.known = Some(Listing::of(&snapshot));
+        self.admitted = snapshot.admitted;
         self.updating.retain(|device, updating| {
             let member = (snapshot.members.iter()).find(|member| member.device == *device);
             member.is_some_and(|member| {

@@ -13,11 +13,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use koyo_gateway_control::{
-    Admission, Ask, AskRefused, ControlMessage, DeviceId, Entry, Failure, Full, Hello, Pool,
-    Refusal, Secret, System, Verdict, kept,
+    Admission, Admitted, Ask, AskRefused, ControlMessage, DeviceId, Entry, Failure, Full, Hello,
+    Pool, Refusal, Secret, System, Verdict, kept,
 };
 
 use super::{Event, Gateway};
+use crate::codes::Spent;
 use crate::dialer;
 
 /// Why the pool took no change.
@@ -62,7 +63,8 @@ impl Gateway {
 
     /// Who the caller of `hello` from `source`, its key proven, is to this host: a member, a
     /// device its code lets join, or neither. A removed key is refused whatever it presents, and
-    /// an entry that doesn't hold for the key whoever presents it.
+    /// an entry that doesn't hold for the key whoever presents it. A code presented is spent, a
+    /// member's too, and refused unless it's live: the feed says the device it admitted.
     pub fn admit(self: &Arc<Self>, source: IpAddr, hello: &Hello, code: Option<Secret>) -> Verdict {
         let (removed, member) = {
             let held = self.held.lock();
@@ -81,15 +83,23 @@ impl Gateway {
         {
             return Verdict::Refused(Refusal::BadEntry);
         }
-        if let Some(code) = code.filter(|_| !member) {
-            if !self.codes.lock().spend(code, source, Instant::now()) {
-                return Verdict::Refused(Refusal::CodeRefused);
+        let spent = match code {
+            Some(code) => {
+                let Some(spent) = self.codes.lock().spend(code, source, Instant::now()) else {
+                    return Verdict::Refused(Refusal::CodeRefused);
+                };
+                let how = if member { "presented" } else { "joined with" };
+                log::info!("{} ({}) {how} a code", hello.entry.name(), hello.key);
+                Some(spent)
             }
-            log::info!("{} ({}) joined with a code", hello.entry.name(), hello.key);
-        }
+            None => None,
+        };
         if let Err(error) = self.see(hello.key, hello.entry.clone()) {
             log::error!("couldn't take {} in: {error}", hello.key);
             return Verdict::Refused(Refusal::Unchanged(error.to_string()));
+        }
+        if let Some(spent) = spent {
+            self.admitted(spent, hello.key, !member);
         }
         self.heard(hello.key, None);
         if member {
@@ -97,6 +107,23 @@ impl Gateway {
         } else {
             Verdict::Joined(self.pool())
         }
+    }
+
+    /// Says in the feed that the code `spent` admitted `device`, which `joined` the pool with it
+    /// or was a member already, until the code's lifetime ends.
+    fn admitted(&self, spent: Spent, device: DeviceId, joined: bool) {
+        {
+            let mut held = self.held.lock();
+            let now = Instant::now();
+            held.admitted.retain(|(_, until)| now < *until);
+            let admitted = Admitted {
+                code: spent.id,
+                device,
+                joined,
+            };
+            held.admitted.push((admitted, spent.until));
+        }
+        self.feed.changed();
     }
 
     /// Takes in what the gateway `host` admitted this device with: a member's entry, or, for this

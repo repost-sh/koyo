@@ -1,7 +1,10 @@
 //! Who joined the pool, as the gateway's feed shows it: each device said once, from two of the
-//! feed's snapshots under the same count of this device's own joins ([`super::Event::Joined`]).
+//! feed's snapshots under the same count of this device's own joins ([`super::Event::Joined`]);
+//! and the member a code this Mac's gateway showed admitted, which the feed says by the code's id.
 
-use koyo_gateway_control::{DeviceId, Member, Snapshot};
+use koyo_gateway_control::{CodeId, DeviceId, Member, Snapshot};
+
+use super::{RemoteAccess, Shown};
 
 /// The pool's devices as a snapshot of the feed listed them, with the count of this device's
 /// own joins they came under: what the next snapshot is compared with.
@@ -38,4 +41,21 @@ pub fn joined(before: Option<&Listing>, now: &Snapshot) -> Vec<Member> {
 /// What's said as `member` joins the pool: "Felipe's iPhone joined your devices.".
 pub fn joining(member: &Member) -> String {
     format!("{} joined your devices.", member.name)
+}
+
+impl RemoteAccess {
+    /// The member the code `code` admitted, as the feed last said, and whether it joined the
+    /// pool with it; else it was a member already.
+    pub fn admitted(&self, code: CodeId) -> Option<(&Member, bool)> {
+        let Shown::On {
+            members: Some(members),
+            ..
+        } = &self.shown
+        else {
+            return None;
+        };
+        let admitted = (self.admitted.iter()).find(|admitted| admitted.code == code)?;
+        let member = (members.iter()).find(|member| member.device == admitted.device)?;
+        Some((member, admitted.joined))
+    }
 }
