@@ -6,7 +6,7 @@
 use std::io::Write;
 
 use koyo_daemon::service::Manager;
-use koyo_gateway_control::{Listening, Member};
+use koyo_gateway_control::{Joined, Listening, Member};
 
 use super::gateway::{CODE_LIFETIME, CODE_NOTE, listed, named};
 use super::switch::Refused;
@@ -68,7 +68,7 @@ impl<M: Manager> Remote<'_, M> {
                     self.say_on(end_terminals, out, may)?
                 };
                 let joined = self.join(code, true, may).map_err(|why| why.to_string())?;
-                let _ = writeln!(out, "Joined. {} devices.", joined.members);
+                let _ = writeln!(out, "{}", joined_said(joined));
                 Ok(done)
             }
             Asked::Devices => {
@@ -117,6 +117,16 @@ impl<M: Manager> Remote<'_, M> {
             let _ = writeln!(out, "{OFF}");
         }
         Ok(())
+    }
+}
+
+/// What `join` says of how it `joined`: that this device joined the pool, or was in it already.
+fn joined_said(joined: Joined) -> String {
+    let members = joined.members;
+    if joined.joined {
+        format!("Joined. {members} devices.")
+    } else {
+        format!("Already one of your {members} devices.")
     }
 }
 

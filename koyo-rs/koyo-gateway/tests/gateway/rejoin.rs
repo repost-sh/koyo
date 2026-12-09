@@ -1,7 +1,7 @@
 //! A member joining again while connected (`docs/remote.md` 4; 8.2, where running the command
-//! again with a new code is the repair): it is told it joined, and the link the two have stays
-//! as it was, whichever key is lower and whichever of the two called it. The gateways beat
-//! [`STILL`](super::STILL), so neither calls the other on its own: their link is the call the
+//! again with a new code is the repair): it is told it was a member already, and the link the two
+//! have stays as it was, whichever key is lower and whichever of the two called it. The gateways
+//! beat [`STILL`](super::STILL), so neither calls the other on its own: their link is the call the
 //! test has one of them make, by starting it again, and a link dropped stays dropped for the feeds
 //! to show.
 
@@ -81,6 +81,7 @@ fn joins_again(lower: bool) {
         let code = other.code();
         let joined = joining.client().join(code.address, code.secret, false).unwrap();
         assert_eq!(joined.members, members);
+        assert!(!joined.joined, "a member joining again was told it joined");
         never_dropped(
             other,
             &mut [

@@ -134,6 +134,15 @@ fn joining_turns_remote_access_on_first_and_both_list_the_other() {
 }
 
 #[test]
+fn joining_again_says_it_was_one_of_the_devices_already() {
+    let alpha = Host::new("alpha");
+    let beta = Host::new("beta");
+    alpha.said(&["on"]);
+    beta.join(&alpha);
+    assert_eq!(beta.join(&alpha), "Already one of your 2 devices.\n");
+}
+
+#[test]
 fn a_device_removed_from_another_is_off_with_its_other_daemons_left_running_and_turns_on_again() {
     let alpha = Host::new("alpha");
     let beta = Host::new("beta");

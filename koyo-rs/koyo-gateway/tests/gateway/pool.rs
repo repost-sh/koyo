@@ -37,6 +37,7 @@ fn joining_merges_two_pools() {
         joined.members, 3,
         "the join didn't bring alpha's whole pool"
     );
+    assert!(joined.joined, "gamma wasn't told it joined");
     wait_until("all three agree, each connected to both others", || {
         agree(&[&alpha, &beta, &gamma], 3)
     });

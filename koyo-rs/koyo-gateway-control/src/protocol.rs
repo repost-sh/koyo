@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 16;
+pub const DAEMON_VERSION: u32 = 17;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +262,9 @@ impl fmt::Display for Code {
 pub struct Joined {
     /// The pool's members once the two merged.
     pub members: usize,
+    /// Whether this device joined the pool with the code; else it was a member already, as a
+    /// host added again is.
+    pub joined: bool,
 }
 
 /// A device of the pool, as this gateway knows it.

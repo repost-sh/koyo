@@ -155,8 +155,8 @@ pub fn join(
 ) -> Result<Joined, Failure> {
     let (stream, dialed) = call(gateway, address, CONTROL, None, Some(code))?;
     let host = dialed.host;
-    let calling =
-        matches!(dialed.admission, Admission::Joined(_)) && gateway.links.start_dialing(host);
+    let joined = matches!(dialed.admission, Admission::Joined(_));
+    let calling = joined && gateway.links.start_dialing(host);
     let taken = (gateway.take_in(host, dialed.admission))
         .map_err(|error| error.to_string())
         .and_then(|()| {
@@ -191,6 +191,7 @@ pub fn join(
     }
     Ok(Joined {
         members: gateway.pool().members().count(),
+        joined,
     })
 }
 

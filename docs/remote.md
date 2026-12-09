@@ -982,7 +982,7 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 | `koyo remote on` | "On at 100.101.102.103." Or: "Tailscale isn't running here." |
 | `koyo remote off` | "Remote access is off." |
 | `koyo remote code` | A code, drawn for a phone and written for a computer |
-| `koyo remote join <address> <code>` | "Joined. 4 devices." |
+| `koyo remote join <address> <code>` | "Joined. 4 devices." Or, for a device in the pool already: "Already one of your 4 devices." |
 | `koyo remote devices` | The pool's devices and their states |
 | `koyo remote remove <device>` | "Removed Felipe's iPhone from your devices." |
 
