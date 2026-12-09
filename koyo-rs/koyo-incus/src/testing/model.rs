@@ -20,6 +20,7 @@ use super::{Exec, Program, Reply, Request, Shared};
 use crate::{Config, Devices, Resources};
 
 type Programs = Box<dyn Fn(&Exec) -> Program + Send + Sync>;
+type Answers = Box<dyn Fn(&Exec) -> Option<Program> + Send + Sync>;
 
 /// A stand-in Incus's objects, as a stand-in serving it answers them.
 pub struct Model {
@@ -35,8 +36,9 @@ pub struct Model {
 enum Runs {
     /// What the test's programs say; their files aren't kept.
     Programs(Programs),
-    /// This machine's processes and files, exactly as asked for (`here`).
-    Here,
+    /// This machine's processes and files, exactly as asked for (`here`), but for the execs the
+    /// test's answers answer.
+    Here(Answers),
 }
 
 #[derive(Default)]
@@ -113,7 +115,17 @@ impl Model {
     /// on this machine, and acts on this machine's files whether it runs or not, exactly as they
     /// are asked for, as [`Standin::here`](super::Standin::here)'s do.
     pub fn here(version: &str, resources: Resources) -> Arc<Model> {
-        Model::running(version, resources, Runs::Here)
+        Model::here_answering(version, resources, |_| None)
+    }
+
+    /// As [`here`](Model::here), but for the execs `answers` answers with a program: what this
+    /// machine can't run as a container would, as what waits for a container's own boot.
+    pub fn here_answering(
+        version: &str,
+        resources: Resources,
+        answers: impl Fn(&Exec) -> Option<Program> + Send + Sync + 'static,
+    ) -> Arc<Model> {
+        Model::running(version, resources, Runs::Here(Box::new(answers)))
     }
 
     fn running(version: &str, resources: Resources, runs: Runs) -> Arc<Model> {

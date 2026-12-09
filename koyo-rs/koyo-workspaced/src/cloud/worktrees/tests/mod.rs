@@ -3,10 +3,12 @@
 //! `removal`), a project's environment set up, followed and saved (4.2: `setup`), a worktree
 //! moved into a container of its own from this Mac (3.6, claim 9: `moves_into`), and from one
 //! server to another and back to its parked container (claim 10: `moves_round`, the two joined in
-//! one pool by stand-in gateways: `gateway`), against a stand-in Incus that keeps what it's asked to make and runs every exec for real here, as the
-//! test's user, its files this machine's (`koyo_incus::testing::Model::here`), so every container
-//! shares the test's one folder: one repository, one home (design 7). A login shell starts
-//! through `setsid`, which macOS lacks, so these run in Linux alone (`script/linux`).
+//! one pool by stand-in gateways: `gateway`), against a stand-in Incus that keeps what it's asked
+//! to make and runs every exec for real here, as the test's user, its files this machine's
+//! (`koyo_incus::testing::Model::here_answering`), so every container shares the test's one
+//! folder: one repository, one home (design 7). This machine is up, so the wait for a container
+//! to be up ends at once. A login shell starts through `setsid`, which macOS lacks, so these run
+//! in Linux alone (`script/linux`).
 //!
 //! The server's kernel has 2 GiB, which the preparation finds too small, so it never reaches
 //! the network check or the base's build, which need the network: the test makes Koyo's
@@ -45,7 +47,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_gateway_control::GatewayDir;
-use koyo_incus::testing::{Container, Model, Standin};
+use koyo_incus::testing::{Container, Model, Program, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
 use koyo_place::Layout;
 use koyo_workspace_control::{
@@ -61,6 +63,8 @@ use crate::cloud::worktrees::Purpose;
 use crate::cloud::environment::snapshot;
 use crate::cloud::objects::{self, Profile};
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
+use crate::cloud::run::UP;
+use crate::cloud::tests::waits_for_up;
 use crate::config::Own;
 use crate::connection;
 use crate::host::Host;
@@ -146,7 +150,9 @@ fn stopped(snapshots: Vec<koyo_incus::testing::Snapshot>) -> Container {
 
 impl Server {
     fn new(name: &str) -> Server {
-        let model = Model::here("6.0.4", Resources { cores: 2 });
+        let model = Model::here_answering("6.0.4", Resources { cores: 2 }, |exec| {
+            waits_for_up(&exec.argv).then(|| Program::exits(0))
+        });
         let standin = Standin::model(name, &model).unwrap();
         let root = standin.socket.with_file_name("server");
         fs::create_dir(&root).unwrap();

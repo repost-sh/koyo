@@ -7,8 +7,10 @@
 use std::io::{Read, Write as _};
 use std::path::Path;
 
-use koyo_incus::{Client, StateChange};
+use koyo_incus::Client;
 use koyo_place::{Config, Container, Exec, Layout, Place, Places, Run};
+
+use super::run;
 
 /// The most of what a program said that a failure keeps.
 const TAIL: usize = 2000;
@@ -22,10 +24,10 @@ pub struct Ran {
 }
 
 /// Starts the container `name` of the project `client` speaks for, laid out as `layout` says,
-/// and readies it for Koyo's execs: the folder their files go in, made now it runs
-/// (`docs/cloud.md` 3.3).
+/// up (`run::up`), and readies it for Koyo's execs: the folder their files go in, made now it
+/// runs (`docs/cloud.md` 3.3).
 pub fn boot(client: &Client, layout: &Layout, name: &str) -> Result<Container, String> {
-    client.change_state(name, StateChange::Start).map_err(|error| error.to_string())?;
+    run::up(client, name).map_err(|down| down.to_string())?;
     let container = container(client, layout, name)?;
     container.make_records().map_err(|error| error.to_string())?;
     Ok(container)

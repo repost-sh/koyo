@@ -97,10 +97,16 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     assert!(fs::read_dir(home.join(".koyo/terminal/terminfo")).unwrap().count() > 0);
 
     let execs = server.standin.execs();
+    for instance in [environment.as_str(), name] {
+        let first = execs.iter().find(|exec| exec.instance == instance).unwrap();
+        assert!(waits_for_up(&first.argv), "{instance} ran {first:?} before it was up");
+    }
     let (as_root, as_koyo): (Vec<_>, Vec<_>) = execs.iter().partition(|exec| exec.user == 0);
-    let mkdir = ["mkdir", "-p", "--", agents.to_str().unwrap()];
-    assert_eq!(as_root.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mkdir]);
-    assert_eq!(as_root[0].instance, environment);
+    let (up, mkdir) = (["sh", "-c", UP], ["mkdir", "-p", "--", agents.to_str().unwrap()]);
+    let argvs: Vec<&[String]> = as_root.iter().map(|exec| &exec.argv[..]).collect();
+    assert_eq!(argvs, [&up[..], &mkdir[..], &up[..]]);
+    let instances: Vec<&str> = as_root.iter().map(|exec| exec.instance.as_str()).collect();
+    assert_eq!(instances, [environment.as_str(), environment.as_str(), name]);
     for exec in as_koyo {
         assert_eq!((exec.user, exec.group), (1000, 1000), "{exec:?}");
         assert!([name, environment.as_str()].contains(&exec.instance.as_str()), "{exec:?}");

@@ -12,7 +12,7 @@ use koyo_workspace_control::Unready;
 use sha2::{Digest as _, Sha256};
 
 use super::prepare::unready;
-use super::run;
+use super::run::{self, Down};
 
 /// The snapshot a worktree's container is copied from.
 pub const SNAPSHOT: &str = "ready";
@@ -52,13 +52,17 @@ pub fn exists(client: &Client) -> Result<bool, IncusError> {
 pub fn build(client: &Client) -> Result<(), Unready> {
     let name = name();
     run::remove(client, &name).map_err(|error| unready(&error))?;
-    let built = run::start(client, &name).and_then(|()| run::script(client, &name, RECIPE));
+    let built = run::start(client, &name)
+        .and_then(|()| run::script(client, &name, RECIPE).map_err(Down::Incus));
     let failed = match built {
         Ok(ran) if ran.status == 0 => None,
         Ok(ran) => Some(Unready::Failed {
             detail: format!("The base image's recipe exited with {}: {}", ran.status, ran.said),
         }),
-        Err(error) => Some(unready(&error)),
+        Err(Down::Incus(error)) => Some(unready(&error)),
+        Err(down) => Some(Unready::Failed {
+            detail: format!("The base image couldn't be built. {down}"),
+        }),
     };
     if let Some(failed) = failed {
         if let Err(error) = run::remove(client, &name) {

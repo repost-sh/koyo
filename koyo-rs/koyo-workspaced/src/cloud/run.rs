@@ -2,8 +2,10 @@
 //! Incus's Debian 13 image with Koyo's profile, a command or script run in it as root, and the
 //! container removed. Every container in the project `koyo-environments` is made with
 //! `boot.autostart` false, so the server's boot never starts one, as Incus would start one that
-//! leaves it unset and was running.
+//! leaves it unset and was running. And how every container of Koyo's starts: up, its network
+//! online and its system started, before anything runs in it ([`up`]).
 
+use std::fmt;
 use std::io::Read;
 
 use koyo_incus::{Client, Command, Config, Devices, IncusError, NewInstance, Source, StateChange};
@@ -18,6 +20,8 @@ const DEBIAN: Source<'static> = Source::Image {
 };
 /// The most of what a script wrote to its standard error a failure says.
 const TAIL: usize = 2000;
+/// What a container Koyo starts runs first, as root: it ends once the container is up.
+pub const UP: &str = include_str!("up.sh");
 
 /// How a script ended: its exit status, and the end of what it wrote to its standard error.
 pub struct Ran {
@@ -25,8 +29,32 @@ pub struct Ran {
     pub said: String,
 }
 
-/// Makes the container `name` of Incus's Debian 13 image, with Koyo's profile, and starts it.
-pub fn start(client: &Client, name: &str) -> Result<(), IncusError> {
+/// Why a container Koyo started isn't up.
+#[derive(Debug)]
+pub enum Down {
+    /// Incus didn't start it, or run what waits for it, as it says.
+    Incus(IncusError),
+    /// Its network didn't come online: no IPv4 address came from the host within 30 s.
+    NoAddress,
+    /// Its system didn't finish starting, as `up.sh` said.
+    Unstarted(String),
+}
+
+impl fmt::Display for Down {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Down::Incus(error) => fmt::Display::fmt(error, f),
+            Down::NoAddress => f.write_str(
+                "The container's network didn't come up: no address came from the server within 30 seconds.",
+            ),
+            Down::Unstarted(said) => write!(f, "The container's system didn't finish starting: {said}"),
+        }
+    }
+}
+
+/// Makes the container `name` of Incus's Debian 13 image, with Koyo's profile, and starts it:
+/// up, as [`up`] says.
+pub fn start(client: &Client, name: &str) -> Result<(), Down> {
     let new = NewInstance {
         name,
         source: DEBIAN,
@@ -34,8 +62,22 @@ pub fn start(client: &Client, name: &str) -> Result<(), IncusError> {
         config: &environment_config(),
         devices: &Devices::new(),
     };
-    client.create_instance(&new)?;
-    client.change_state(name, StateChange::Start)
+    client.create_instance(&new).map_err(Down::Incus)?;
+    up(client, name)
+}
+
+/// Starts the container `name`, and returns once it's up (`up.sh`, as root): its network online
+/// and its system started, `systemd-resolved` among what started. Incus says a container runs
+/// once its init does, long before either, so what runs in it next would race its boot: a name
+/// looked up as its address comes can find no resolver yet.
+pub fn up(client: &Client, name: &str) -> Result<(), Down> {
+    client.change_state(name, StateChange::Start).map_err(Down::Incus)?;
+    let ran = script(client, name, UP).map_err(Down::Incus)?;
+    match ran.status {
+        0 => Ok(()),
+        3 => Err(Down::NoAddress),
+        _ => Err(Down::Unstarted(ran.said)),
+    }
 }
 
 /// The configuration every container in the project `koyo-environments` is made with: the

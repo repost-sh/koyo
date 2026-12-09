@@ -1,6 +1,7 @@
 //! The preparation for Cloud against a stand-in Incus that keeps what it's asked to make
 //! (`koyo_incus::testing::Model`), on a machine of the test's cores, kernel's memory and free
-//! disk, its network check and the base's recipe exiting as the test says.
+//! disk, the wait for a container to be up, its network check and the base's recipe exiting as
+//! the test says.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -18,6 +19,7 @@ use serde_json::json;
 
 use super::check::CHECKER;
 use super::prepare::{self, ENVIRONMENTS, Incus, WORKTREES};
+use super::run::UP;
 use super::{base, objects};
 
 const GIB: u64 = 1 << 30;
@@ -41,11 +43,12 @@ fn settings(pairs: &[(&str, &str)]) -> Config {
         .collect()
 }
 
-/// A stand-in Incus, its network check exiting with `network` and the base's recipe with
-/// `recipe`, each saying an error when it fails.
+/// A stand-in Incus, the wait for a container it starts to be up exiting with `up`, its network
+/// check with `network` and the base's recipe with `recipe`, each saying an error when it fails.
 struct Server {
     model: Arc<Model>,
     standin: Standin,
+    up: Arc<AtomicI32>,
     network: Arc<AtomicI32>,
     recipe: Arc<AtomicI32>,
     free: u64,
@@ -54,17 +57,22 @@ struct Server {
 
 impl Server {
     fn new(name: &str, resources: Resources) -> Server {
+        let up = Arc::new(AtomicI32::new(0));
         let network = Arc::new(AtomicI32::new(0));
         let recipe = Arc::new(AtomicI32::new(0));
-        let (checks, builds) = (network.clone(), recipe.clone());
+        let (waits, checks, builds) = (up.clone(), network.clone(), recipe.clone());
         let model = Model::new("6.0.4", resources, move |exec| {
-            let ran = if exec.instance == CHECKER { &checks } else { &builds };
+            let ran = match () {
+                () if waits_for_up(&exec.argv) => &waits,
+                () if exec.instance == CHECKER => &checks,
+                () => &builds,
+            };
             let status = ran.load(Ordering::Relaxed);
             let stderr = if status == 0 { Vec::new() } else { b"E: it broke\n".to_vec() };
             Program::Exits { status, stdout: b"working\n".to_vec(), stderr }
         });
         let standin = Standin::model(name, &model).unwrap();
-        Server { model, standin, network, recipe, free: FREE, memory: MEMORY }
+        Server { model, standin, up, network, recipe, free: FREE, memory: MEMORY }
     }
 
     /// Prepares the host as a service that just started does: how it ended, and each readiness
@@ -96,6 +104,11 @@ impl Server {
     }
 }
 
+/// Whether `argv` is the wait for a container to be up, as root.
+pub(super) fn waits_for_up(argv: &[String]) -> bool {
+    argv == ["sh", "-c", UP]
+}
+
 /// Cloud on a host whose service just started.
 fn started() -> Cloud {
     Cloud { incus: None, pool: None, readiness: preparing(&[], None) }
@@ -115,13 +128,15 @@ fn not_ready(reason: Unready) -> Readiness {
     failed(reason, &[], None)
 }
 
-/// What making the network check's container, checking and removing it asks of Incus.
+/// What making the network check's container, waiting for it to be up, checking and removing it
+/// asks of Incus.
 fn checked() -> Vec<String> {
     let instances = "/1.0/instances?project=koyo-environments";
     let checker = "/1.0/instances/network-check";
     vec![
         format!("POST {instances}"),
         format!("PUT {checker}/state?project=koyo-environments"),
+        format!("POST {checker}/exec?project=koyo-environments"),
         format!("POST {checker}/exec?project=koyo-environments"),
         format!("PUT {checker}/state?project=koyo-environments"),
         format!("DELETE {checker}?project=koyo-environments"),
@@ -174,6 +189,7 @@ fn koyo_s_objects_are_made_once_then_reused_and_the_person_s_are_left_alone() {
     made.extend([
         "POST /1.0/instances?project=koyo-environments".to_owned(),
         format!("PUT {base}/state?project=koyo-environments"),
+        format!("POST {base}/exec?project=koyo-environments"),
         format!("POST {base}/exec?project=koyo-environments"),
         format!("PUT {base}/state?project=koyo-environments"),
         format!("POST {base}/snapshots?project=koyo-environments"),
@@ -326,12 +342,13 @@ fn the_network_check_says_what_containers_lack_and_leaves_none_behind() {
         snapshots: Vec::new(),
     });
     let storage = Step::Storage { size: FREE - 20 * GB, left: 20 * GB };
-    for (status, check, made) in [
-        (3, Check::Address, &[storage][..]),
-        (4, Check::Name, &[]),
-        (5, Check::Https, &[]),
+    for (up, network, check, made) in [
+        (3, 0, Check::Address, &[storage][..]),
+        (0, 4, Check::Name, &[]),
+        (0, 5, Check::Https, &[]),
     ] {
-        server.network.store(status, Ordering::Relaxed);
+        server.up.store(up, Ordering::Relaxed);
+        server.network.store(network, Ordering::Relaxed);
         let (ended, said) = server.prepare();
         let cut_off = Unready::NoNetwork { bridge: "koyobr0".to_owned(), failed: check };
         assert_eq!(ended.readiness, failed(cut_off, made, Some(Step::Network)));
@@ -342,14 +359,23 @@ fn the_network_check_says_what_containers_lack_and_leaves_none_behind() {
     let detail = "The network check exited with 7: E: it broke".to_owned();
     let broke = failed(Unready::Failed { detail }, &[], Some(Step::Network));
     assert_eq!(server.prepare().0.readiness, broke);
+    server.up.store(2, Ordering::Relaxed);
+    let detail = "The network check couldn't run. The container's system didn't finish starting: \
+                  E: it broke"
+        .to_owned();
+    let unstarted = failed(Unready::Failed { detail }, &[], Some(Step::Network));
+    assert_eq!(server.prepare().0.readiness, unstarted);
 
-    let changes = server.standin.changes();
-    let exec = changes.iter().find(|request| request.path().ends_with("/exec")).unwrap();
-    let asked = exec.json();
-    assert_eq!((&asked["command"][0], &asked["command"][1]), (&json!("sh"), &json!("-c")));
-    assert!(asked["command"][2].as_str().unwrap().contains("https://deb.debian.org/"));
-    assert_eq!((&asked["user"], &asked["group"]), (&json!(0), &json!(0)));
+    let execs = server.standin.execs();
+    assert!(waits_for_up(&execs[0].argv), "the check ran before its container was up");
+    for ran in execs.windows(2).filter(|ran| !waits_for_up(&ran[1].argv)) {
+        assert!(waits_for_up(&ran[0].argv), "the check ran before its container was up");
+        assert_eq!(ran[1].argv[..2], ["sh", "-c"]);
+        assert!(ran[1].argv[2].contains("https://deb.debian.org/"));
+    }
+    assert!(execs.iter().all(|exec| (exec.user, exec.group) == (0, 0)));
 
+    server.up.store(0, Ordering::Relaxed);
     server.network.store(0, Ordering::Relaxed);
     assert_eq!(server.prepare().0.readiness, Readiness::Ready);
     assert_eq!(server.model.instances(ENVIRONMENTS).keys().collect::<Vec<_>>(), [&base::name()]);

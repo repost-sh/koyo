@@ -101,8 +101,8 @@ impl Model {
                 let there = objects.instances.contains_key(&key(name));
                 drop(objects);
                 match (&self.runs, there) {
-                    (Runs::Here, true) => here::files(request),
-                    (Runs::Here, false) => no_instance(project, name),
+                    (Runs::Here(_), true) => here::files(request),
+                    (Runs::Here(_), false) => no_instance(project, name),
                     (Runs::Programs(_), _) => not_found(),
                 }
             }
@@ -114,7 +114,7 @@ impl Model {
     fn program(&self, exec: Exec) -> Program {
         match &self.runs {
             Runs::Programs(programs) => programs(&exec),
-            Runs::Here => here::real(exec),
+            Runs::Here(answers) => answers(&exec).unwrap_or_else(|| here::real(exec)),
         }
     }
 

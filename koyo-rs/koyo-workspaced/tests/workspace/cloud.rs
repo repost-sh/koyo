@@ -63,6 +63,9 @@ mod linux {
     use crate::{Host, WAIT};
 
     const GB: u64 = 1_000_000_000;
+    /// What a container the service starts runs first, as root: it ends once the container is
+    /// up, or exits 3 when it got no address.
+    const UP: &str = include_str!("../../src/cloud/up.sh");
 
     /// The readiness `notices` say, once in a row, until a preparation ends.
     fn said(notices: &Receiver<Notice>) -> Vec<Readiness> {
@@ -109,10 +112,10 @@ mod linux {
 
         let (checking, checked) = crossbeam_channel::unbounded();
         let (release, released) = crossbeam_channel::unbounded::<()>();
-        let network = Arc::new(AtomicI32::new(3));
-        let status = network.clone();
+        let up = Arc::new(AtomicI32::new(3));
+        let status = up.clone();
         let model = Model::new("6.0.4", Resources { cores: 8 }, move |exec| {
-            if exec.instance == "network-check" {
+            if exec.instance == "network-check" && exec.argv.last().is_some_and(|run| run == UP) {
                 checking.send(()).unwrap();
                 released.recv_timeout(WAIT).unwrap();
                 return Program::exits(status.load(Ordering::Relaxed));
@@ -138,12 +141,12 @@ mod linux {
         let ended = failed(cut_off, &[], Some(check));
         assert_eq!(said(&notices), [steps.as_slice(), &[ended]].concat());
         let checks = || {
-            let execs = incus.changes().into_iter();
-            execs.filter(|request| request.path() == "/1.0/instances/network-check/exec").count()
+            let execs = incus.execs().into_iter();
+            execs.filter(|exec| exec.instance == "network-check" && exec.argv.last().is_some_and(|run| run == UP)).count()
         };
         assert_eq!(checks(), 1);
 
-        network.store(0, Ordering::Relaxed);
+        up.store(0, Ordering::Relaxed);
         release.send(()).unwrap();
         host.client.prepare_cloud().unwrap();
         let base = Step::Base;
