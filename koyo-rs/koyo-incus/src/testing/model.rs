@@ -6,11 +6,12 @@
 //! programs say, or for real here ([`Model::here`]). What isn't there it refuses with the code
 //! and words Incus 6.0.4 gives, as a server answered them: a pool's read with 404, its space's
 //! with 500. It starts as Incus does, with the project `default` and its profile `default`.
-//! What it does to instances is `instances`'.
+//! What it does to instances is `instances`', and each lifecycle event of theirs goes to the
+//! listeners of their project in every stand-in serving it.
 
 mod instances;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -20,7 +21,7 @@ use super::{Exec, Program, Reply, Request, Shared};
 use crate::{Config, Devices, Resources};
 
 type Programs = Box<dyn Fn(&Exec) -> Program + Send + Sync>;
-type Answers = Box<dyn Fn(&Exec) -> Option<Program> + Send + Sync>;
+type Answers = Box<dyn Fn(&Model, &Exec) -> Option<Program> + Send + Sync>;
 
 /// A stand-in Incus's objects, as a stand-in serving it answers them.
 pub struct Model {
@@ -28,13 +29,17 @@ pub struct Model {
     resources: Resources,
     objects: Mutex<Objects>,
     runs: Runs,
-    /// The stand-ins serving it, whose execs in an instance end as it stops.
+    /// The stand-ins serving it, whose execs in an instance end as it stops, and whose listeners
+    /// hear its instances' lifecycle events.
     standins: Mutex<Vec<Weak<Shared>>>,
+    /// The instances, by project and name, whose system the test keeps from saying it's ready.
+    held: Mutex<BTreeSet<(String, String)>>,
 }
 
 /// What its instances' execs run, and where their files are.
 enum Runs {
-    /// What the test's programs say; their files aren't kept.
+    /// What the test's programs say; their files aren't kept: a file pushed or a folder made is
+    /// taken, and read as nothing.
     Programs(Programs),
     /// This machine's processes and files, exactly as asked for (`here`), but for the execs the
     /// test's answers answer.
@@ -62,7 +67,7 @@ struct Pool {
 /// A container the model holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Container {
-    /// "Running" or "Stopped".
+    /// "Running", "Ready" once its system said so, or "Stopped".
     pub status: String,
     pub profiles: Vec<String>,
     /// Its own configuration, its volatile keys among it.
@@ -115,15 +120,17 @@ impl Model {
     /// on this machine, and acts on this machine's files whether it runs or not, exactly as they
     /// are asked for, as [`Standin::here`](super::Standin::here)'s do.
     pub fn here(version: &str, resources: Resources) -> Arc<Model> {
-        Model::here_answering(version, resources, |_| None)
+        Model::here_answering(version, resources, |_, _| None)
     }
 
     /// As [`here`](Model::here), but for the execs `answers` answers with a program: what this
-    /// machine can't run as a container would, as what waits for a container's own boot.
+    /// machine can't run as a container would, as what waits for a container's own boot. It's
+    /// given the model, as what a container's own system does can change it
+    /// ([`say_ready`](Model::say_ready)).
     pub fn here_answering(
         version: &str,
         resources: Resources,
-        answers: impl Fn(&Exec) -> Option<Program> + Send + Sync + 'static,
+        answers: impl Fn(&Model, &Exec) -> Option<Program> + Send + Sync + 'static,
     ) -> Arc<Model> {
         Model::running(version, resources, Runs::Here(Box::new(answers)))
     }
@@ -139,6 +146,7 @@ impl Model {
             objects: Mutex::new(objects),
             runs,
             standins: Mutex::new(Vec::new()),
+            held: Mutex::new(BTreeSet::new()),
         })
     }
 
@@ -151,6 +159,59 @@ impl Model {
     fn end_execs(&self, project: &str, name: &str) {
         for standin in self.standins.lock().iter().filter_map(Weak::upgrade) {
             standin.execs.end(&standin, project, name);
+        }
+    }
+
+    /// Tells the listeners of `project`'s events, in its stand-ins, that `action` happened to its
+    /// instance `name`.
+    fn lifecycle(&self, project: &str, action: &str, name: &str) {
+        let source = format!("/1.0/instances/{name}?project={project}");
+        self.said(project, action, Some(name), &source);
+    }
+
+    /// Tells the listeners of `project`'s events, in its stand-ins, that `action` happened to
+    /// its object at `source`, named `name` where Incus names it.
+    fn said(&self, project: &str, action: &str, name: Option<&str>, source: &str) {
+        for standin in self.standins.lock().iter().filter_map(Weak::upgrade) {
+            standin.listeners.send(project, action, name, source);
+        }
+    }
+
+    /// Keeps the system of `project`'s instance `name`, which needn't be there yet, from saying
+    /// it's ready as it starts: it runs, and isn't ready, until [`release_ready`] lets it.
+    ///
+    /// [`release_ready`]: Model::release_ready
+    pub fn hold_ready(&self, project: &str, name: &str) {
+        self.held.lock().insert((project.to_owned(), name.to_owned()));
+    }
+
+    /// Lets the system of `project`'s instance `name` say it's ready: at once if it runs, or as
+    /// it next starts.
+    pub fn release_ready(&self, project: &str, name: &str) {
+        let key = (project.to_owned(), name.to_owned());
+        let mut objects = self.objects.lock();
+        self.held.lock().remove(&key);
+        if let Some(instance) = objects.instances.get_mut(&key)
+            && instance.status == "Running"
+        {
+            self.ready(project, name, instance);
+        }
+    }
+
+    /// Has the system of `project`'s instance `name` say it's ready, as it does when it's asked
+    /// to say so again: if it runs, and the test doesn't hold it ([`hold_ready`]), it's "Ready"
+    /// and `instance-ready` is said, as Incus says it each time; otherwise nothing is said.
+    ///
+    /// [`hold_ready`]: Model::hold_ready
+    pub fn say_ready(&self, project: &str, name: &str) {
+        let key = (project.to_owned(), name.to_owned());
+        let mut objects = self.objects.lock();
+        let held = self.held.lock().contains(&key);
+        if let Some(instance) = objects.instances.get_mut(&key)
+            && instance.status != "Stopped"
+            && !held
+        {
+            self.ready(project, name, instance);
         }
     }
 

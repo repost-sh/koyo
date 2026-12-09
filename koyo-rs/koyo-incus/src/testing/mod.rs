@@ -3,18 +3,20 @@
 //! as the test's route says, as Incus answers (its JSON envelope, operations waited for), and
 //! runs the execs a route starts, each a [`Program`] whose websockets carry what it does
 //! (`exec`). A [`Model`] keeps what it's asked to make, as Incus keeps it, and a stand-in serving
-//! it ([`Standin::model`]) answers as it holds, its execs ending as their instance stops;
-//! [`Standin::here`] answers with this machine's processes and files instead (`here`, `run`).
+//! it ([`Standin::model`]) answers as it holds, its execs ending as their instance stops, and
+//! sends its listeners each lifecycle event of their project (`events`); [`Standin::here`]
+//! answers with this machine's processes and files instead (`here`, `run`).
 
+mod events;
 mod exec;
 mod here;
 mod model;
 mod run;
+mod scratch;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::fs::{File, OpenOptions, TryLockError};
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::fs::File;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -26,9 +28,11 @@ use parking_lot::{Condvar, Mutex};
 use serde_json::{Value, json};
 
 use crate::Client;
+use events::Listeners;
 use exec::Execs;
 pub use exec::{Exec, Program};
 pub use model::{Container, Model, Snapshot};
+pub use scratch::Scratch;
 
 /// How long a test waits for the stand-in to see what it expects before failing.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -110,6 +114,8 @@ struct Shared {
     events: Mutex<Vec<String>>,
     happened: Condvar,
     execs: Execs,
+    /// Who listens to a project's lifecycle events.
+    listeners: Listeners,
 }
 
 /// A stand-in Incus, listening until the test's process ends.
@@ -176,6 +182,7 @@ impl Standin {
             events: Mutex::new(Vec::new()),
             happened: Condvar::new(),
             execs: Execs::default(),
+            listeners: Listeners::default(),
         });
         let serving = shared.clone();
         thread::Builder::new()
@@ -244,61 +251,22 @@ impl Standin {
     ///
     /// When it hasn't within a while: the test fails there.
     pub fn wait_for(&self, event: &str) {
+        self.wait_for_since(event, 0);
+    }
+
+    /// Waits until the stand-in has seen `event` since the first `earlier` of its
+    /// [`events`](Standin::events).
+    ///
+    /// # Panics
+    ///
+    /// When it hasn't within a while: the test fails there.
+    pub fn wait_for_since(&self, event: &str, earlier: usize) {
         let deadline = Instant::now() + PATIENCE;
         let mut events = self.shared.events.lock();
-        while !events.iter().any(|seen| seen == event) {
+        while !events.iter().skip(earlier).any(|seen| seen == event) {
             let late = self.shared.happened.wait_until(&mut events, deadline).timed_out();
             assert!(!late, "the stand-in never saw {event:?}; it saw {:?}", *events);
         }
-    }
-}
-
-/// A folder of its own for a stand-in for `name`, under the build's target folder, emptied: the
-/// first of the name's folders no stand-in holds, each named by a few digits of a hash of `name`
-/// and its number, as a socket's path holds about a hundred bytes. The lock beside it holds it,
-/// which its stand-in keeps while it listens, until its process ends: two processes that run one
-/// test at once, or two stand-ins started for one name, never share a folder, nor does a client
-/// of one reach the other. A test that needs sockets of its own and no stand-in takes one too,
-/// and keeps it while it runs.
-pub struct Scratch {
-    folder: PathBuf,
-    held: File,
-}
-
-impl Scratch {
-    pub fn take(name: &str) -> io::Result<Scratch> {
-        let mut hasher = DefaultHasher::new();
-        name.hash(&mut hasher);
-        let stem = format!("{:06x}", hasher.finish() & 0xff_ffff);
-        let root = Path::new(env!("KOYO_TARGET_DIR")).join("ti");
-        std::fs::create_dir_all(&root)?;
-        let mut number = 0_u32;
-        loop {
-            let held = OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(root.join(format!("{stem}.{number}.lock")))?;
-            match held.try_lock() {
-                Ok(()) => {
-                    let folder = root.join(format!("{stem}.{number}"));
-                    let _ = std::fs::remove_dir_all(&folder);
-                    std::fs::create_dir_all(&folder)?;
-                    return Ok(Scratch { folder, held });
-                }
-                Err(TryLockError::WouldBlock) => number += 1,
-                Err(TryLockError::Error(error)) => return Err(error),
-            }
-        }
-    }
-
-    /// The folder, empty when it was taken.
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
-    fn socket(&self) -> PathBuf {
-        self.folder.join("incus.sock")
     }
 }
 
@@ -345,6 +313,9 @@ fn serve(shared: &Arc<Shared>, stream: UnixStream) {
     assert!(reader.buffer().is_empty(), "a request with more than its body");
     shared.requests.lock().push(request.clone());
     let path = request.path().to_owned();
+    if path == "/1.0/events" {
+        return shared.listeners.join(shared, &request, stream);
+    }
     if let Some(rest) = path.strip_prefix("/1.0/operations/") {
         if let Some(id) = rest.strip_suffix("/wait") {
             let reply = match shared.wait(id) {

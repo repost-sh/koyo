@@ -269,7 +269,7 @@ impl Service {
     pub(crate) fn boot(&self, name: &str) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
-        if instance.status == "Running" {
+        if instance.runs() {
             return run::until_up(&client, name).map_err(|down| down.to_string());
         }
         exec::boot(&client, &self.cloud.layout, name).map(drop)

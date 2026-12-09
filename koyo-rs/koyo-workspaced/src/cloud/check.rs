@@ -26,7 +26,7 @@ pub fn network(client: &Client) -> Result<(), Unready> {
     let ran = checked.map_err(|down| match down {
         Down::Incus(error) => unready(&error),
         Down::NoAddress => no_network(Check::Address),
-        Down::Unstarted(_) => Unready::Failed {
+        Down::Stopped | Down::Silent | Down::Unstarted(_) => Unready::Failed {
             detail: format!("The network check couldn't run. {down}"),
         },
     })?;

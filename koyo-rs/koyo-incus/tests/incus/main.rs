@@ -1,9 +1,10 @@
 //! koyo-incus against a stand-in Incus on a socket (`docs/cloud.md` 9): each operation's
-//! request, exec's streams and control, and errors.
+//! request, exec's streams and control, a project's lifecycle events, and errors.
 
 #![expect(clippy::unwrap_used, reason = "a test fails loudly at the step that broke")]
 
 mod api;
+mod events;
 mod exec;
 mod files;
 mod model;

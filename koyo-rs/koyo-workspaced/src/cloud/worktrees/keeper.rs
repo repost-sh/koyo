@@ -4,7 +4,8 @@
 //! Round after round, it
 //!
 //! 1. starts the container if it's stopped, and waits until it's up either way, as the server's
-//!    boot starts it too (`run::until_up`);
+//!    boot starts it too, asking a running one's system to say it runs again when Incus forgot
+//!    it had, as after Incus restarted (`run::until_up`);
 //! 2. runs its start sequence (`start`) unless it ran for the start Incus last gave the container
 //!    (`user.koyo.started`), as after the server's boot, or was tried for it already, saying it's
 //!    installing while `install` is due, then starting, then that it runs, or which of those
@@ -15,8 +16,9 @@
 //!    `.koyo/` wake its environment's followers (`environment::follow`); the first lines name
 //!    what it watches, as what changed before it watched may matter too.
 //!
-//! When the watcher ends unasked, the container stopped, and the keeper waits, from a second,
-//! twice as long each time, to a minute, until a round lasts that long, then starts the next.
+//! When the watcher ends unasked, as the container stopped or Incus restarted, the keeper waits,
+//! from a second, twice as long each time, to a minute, until a round lasts that long, then
+//! starts the next.
 //! While the watcher runs, the keeper writes the server copy's synced files into the container
 //! as they change (`synced`), and, asked to, restarts it (`restart`), or runs its start sequence
 //! again after one that failed (**Try Again**). Its worktree's removal (`removal`) and the
@@ -266,7 +268,7 @@ impl Service {
             Err(error) if error.is_not_found() => return Ok(Ended::Gone),
             Err(error) => return Err(error.to_string()),
         };
-        if instance.status == "Running" {
+        if instance.runs() {
             run::until_up(&client, &kept.name).map_err(|down| down.to_string())?;
         } else {
             exec::boot(&client, &self.cloud.layout, &kept.name)?;

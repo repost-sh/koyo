@@ -1,12 +1,17 @@
-//! A worktree's container kept running (`docs/cloud.md` 3.2, 3.5, 6.1, claim 12): started again,
-//! its start sequence with it, after a stop behind Koyo's back, after **Restart Container**, and
-//! after the server's boot, by the service that starts then, a parked one left stopped; a start
-//! that failed said, and **Try Again** after it; and the server copy's synced files written in
-//! as it starts and as they change, the key spliced in by Koyo's program there.
+//! A worktree's container kept running (`docs/cloud.md` 3.2, 3.3, 3.5, 6.1, claim 12): started
+//! again, its start sequence with it, after a stop behind Koyo's back, after **Restart
+//! Container**, and after the server's boot, by the service that starts then, once its system
+//! says it runs, a parked one left stopped; kept on after Incus restarts, which forgets its
+//! system said so, once its system, asked, says it again; a start that failed said, and **Try
+//! Again** after it; and the server copy's synced files written in as it starts and as they
+//! change, the key spliced in by Koyo's program there. Koyo waits for the container's system once
+//! the stand-in has its pong: its client answers the stand-in's ping only as it reads the events.
 
 use koyo_incus::StateChange;
+use koyo_incus::testing::Exec;
 use koyo_place::testing::ran;
 
+use super::stubs::asks_to_say_ready;
 use super::*;
 
 /// The container of the worktree `fix-login`.
@@ -27,6 +32,13 @@ fn starts(server: &Server) -> usize {
     started.lines().count()
 }
 
+/// What ran in the container since the first `before` execs, in order.
+fn ran_since(server: &Server, before: usize) -> Vec<Exec> {
+    (server.standin.execs().into_iter().skip(before))
+        .filter(|exec| exec.instance == NAME)
+        .collect()
+}
+
 /// Whether the container's start sequence ran for the start Incus last gave it.
 fn ran_for_its_start(server: &Server) -> bool {
     let container = &server.model.instances(WORKTREES)[NAME];
@@ -45,7 +57,7 @@ fn a_container_stopped_behind_koyo_s_back_is_started_and_runs_its_start_sequence
     server.until(&project, &made, running);
 
     let container = &server.model.instances(WORKTREES)[NAME];
-    assert_eq!(container.status, "Running");
+    assert_eq!(container.status, "Ready");
     assert_ne!(container.last_used_at, before);
     assert!(ran_for_its_start(&server));
     assert_eq!(starts(&server), 2);
@@ -139,9 +151,16 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     server.gate(NAME, "start");
 
     server.service.stop();
+    server.model.hold_ready(WORKTREES, NAME);
     server.model.reboot();
     let before = server.standin.execs().len();
+    let heard = server.standin.events().len();
     server.start_again();
+    server.standin.wait_for_since(&format!("pong events of {WORKTREES}"), heard);
+    assert_eq!(server.model.instances(WORKTREES)[NAME].status, "Running");
+    let early = ran_since(&server, before);
+    assert!(early.len() == 1 && asks_to_say_ready(&early[0].argv), "{early:?}");
+    server.model.release_ready(WORKTREES, NAME);
     server.until(&project, &made, working(ContainerStep::Start));
     server.pass(&format!("{NAME}-start"));
     server.until(&project, &made, running);
@@ -149,13 +168,38 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     assert!(ran_for_its_start(&server));
     assert_eq!(starts(&server), 2);
     assert_eq!(server.model.instances(WORKTREES)[parked].status, "Stopped");
+    let ran = ran_since(&server, before);
+    assert!(waits_for_up(&ran[1].argv), "{NAME} ran {ran:?} before it was up");
     let since = &server.standin.execs()[before..];
-    let first = since.iter().find(|exec| exec.instance == NAME).unwrap();
-    assert!(waits_for_up(&first.argv), "{NAME} ran {first:?} before it was up");
     assert!(since.iter().all(|exec| exec.instance != parked), "{since:?}");
     for (name, environment) in server.model.instances(ENVIRONMENTS) {
         assert_eq!(environment.status, "Stopped", "{name}");
     }
+}
+
+#[test]
+fn after_incus_restarts_the_container_s_system_asked_says_it_runs_again_and_it_s_kept_on() {
+    let server = Server::new("cloud-incus-restart");
+    server.gate(NAME, "watch");
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    server.until(&project, &made, running);
+    server.pass(&format!("{NAME}-watch"));
+    let before = server.standin.execs().len();
+    let heard = server.standin.events().len();
+
+    server.model.restart();
+    server.standin.wait_for_since(&format!("pong events of {WORKTREES}"), heard);
+    let as_root = |server: &Server| -> Vec<Exec> {
+        (ran_since(server, before).into_iter()).filter(|exec| exec.user == 0).collect()
+    };
+    let asked = as_root(&server);
+    let first = asked.first().map(|exec| &exec.argv[..]);
+    assert!(first.is_some_and(asks_to_say_ready), "its system was never asked: {asked:?}");
+    server.pass(&format!("{NAME}-watch"));
+    let ran = as_root(&server);
+    assert!(ran.len() == 2 && waits_for_up(&ran[1].argv), "{ran:?}");
+    assert_eq!(server.model.instances(WORKTREES)[NAME].status, "Ready");
+    assert_eq!(starts(&server), 1);
 }
 
 #[test]

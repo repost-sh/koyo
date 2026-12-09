@@ -1,7 +1,8 @@
 //! The base every container of Koyo's on the host is made from (`docs/cloud.md` 3.1): the
 //! container `base-<recipe>` in the project `koyo-environments`, stopped, and its snapshot
-//! `ready`. Its recipe (`base.sh`) is run as root in a new container of Incus's Debian 13 image;
-//! its name carries the recipe's digest, so a changed recipe makes a new base, and a base whose
+//! `ready`. Its recipe (`base.sh`) is run as root in a new container of Incus's Debian 13 image,
+//! which its start gave the unit that says its system runs (`run::start`); its name carries the
+//! digest of the recipe and that unit, so a change to either makes a new base, and a base whose
 //! container has no snapshot yet, an earlier build stopped part way, is built again.
 
 use std::fmt::Write as _;
@@ -26,10 +27,15 @@ pub fn name() -> String {
     format!("base-{}", recipe())
 }
 
-/// The recipe's version: the first 12 digits of its SHA-256, which names the base, and each
-/// environment made from it (`docs/cloud.md` 3.5).
+/// The recipe's version: the first 12 digits of the SHA-256 of the recipe, the unit that says a
+/// container's system runs and its drop-in, all of which the base holds; it names the base, and
+/// each environment made from it (`docs/cloud.md` 3.5).
 pub fn recipe() -> String {
-    let digest = Sha256::digest(RECIPE.as_bytes());
+    let digest = (Sha256::new())
+        .chain_update(RECIPE)
+        .chain_update(run::READY_UNIT)
+        .chain_update(run::READY_WANTED)
+        .finalize();
     let mut recipe = String::new();
     for byte in &digest[..6] {
         let _ = write!(recipe, "{byte:02x}");

@@ -12,15 +12,12 @@ use std::os::fd::{AsRawFd as _, RawFd};
 use std::os::unix::net::UnixStream;
 
 use parking_lot::{Mutex, MutexGuard};
-use tungstenite::handshake::client::generate_key;
-use tungstenite::handshake::derive_accept_key;
 use tungstenite::protocol::Role;
 use tungstenite::protocol::frame::coding::{Control, Data, OpCode};
 use tungstenite::protocol::frame::{Frame, FrameSocket};
 use tungstenite::{Bytes, Message, WebSocket};
 
-use crate::http::{self, Response, Upgrade};
-use crate::rest::refusal;
+use crate::websocket::{self, into_io};
 use crate::{Client, IncusError};
 
 /// The longest frame read, as long as tungstenite's own limit.
@@ -52,22 +49,7 @@ impl Socket {
         let target = client
             .scoped(&["operations", operation, "websocket"])
             .query("secret", secret);
-        let key = generate_key();
-        let upgrade = http::upgrade(&client.socket, target.as_str(), &key).map_err(broken)?;
-        let (stream, early) = match upgrade {
-            Upgrade::Switched {
-                stream,
-                response,
-                early,
-            } if switched(&response, &key) => (stream, early),
-            Upgrade::Switched { .. } => {
-                return Err(IncusError::answer(
-                    what,
-                    "a websocket handshake that doesn't follow RFC 6455",
-                ));
-            }
-            Upgrade::Refused(response) => return Err(refusal(what, &response)),
-        };
+        let (stream, early) = websocket::join(client, what, &target)?;
         stream.set_nonblocking(true).map_err(broken)?;
         let reader = FrameSocket::from_partially_read(stream.try_clone().map_err(broken)?, early);
         let writing = stream.try_clone().map_err(broken)?;
@@ -197,29 +179,6 @@ impl Socket {
     }
 }
 
-/// Whether Incus switched the connection to a websocket as RFC 6455 4.1 asks, its handshake
-/// answering the key `key`.
-fn switched(response: &Response, key: &str) -> bool {
-    let upgrade = response
-        .header("Upgrade")
-        .is_some_and(|protocol| protocol.eq_ignore_ascii_case("websocket"));
-    let connection = response.header("Connection").is_some_and(|options| {
-        options
-            .split(',')
-            .any(|option| option.trim().eq_ignore_ascii_case("upgrade"))
-    });
-    let accept = derive_accept_key(key.as_bytes());
-    let accepted = response.header("Sec-WebSocket-Accept") == Some(accept.as_str());
-    upgrade && connection && accepted
-}
-
 fn would_block(error: &tungstenite::Error) -> bool {
     matches!(error, tungstenite::Error::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
-}
-
-fn into_io(error: tungstenite::Error) -> io::Error {
-    match error {
-        tungstenite::Error::Io(error) => error,
-        other => io::Error::other(other),
-    }
 }

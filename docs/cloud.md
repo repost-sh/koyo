@@ -331,21 +331,46 @@ beside every folder on three wires, which says what the folder already says.
 ### 3.3 What runs in a container, and how
 
 - **Nothing runs in a container before it's up.** Incus says a container runs once its init
-  does, long before its network or its resolver: a name looked up as its address comes can find
-  nothing answering yet (seen on `vmi3823688`, 2026-12-09: the first network check on a clean
-  server, its container just unpacked onto a new pool, failed its lookup; on a scratch bridge its
-  DHCP address came 94 ms before `systemd-resolved` had started). So Koyo runs nothing in a
-  container before its own systemd says it's up, whoever started it: each of Koyo's starts (the
-  network check's, the base's build, making and trying an environment, making a worktree's,
-  keeping it, restarting it) ends only then, and a container the server's boot started is waited
-  for the same way before its start sequence runs. The wait is an exec as root, before any other:
-  the network online, `eth0` with an IPv4 address from the server
-  (`systemd-networkd-wait-online`, at most 30 seconds), then the system started,
-  `systemd-resolved` among what started (`systemctl is-system-running --wait`). Each blocks from
-  the container's first instant, before `/run/systemd` is there, so nothing is polled, and
-  returns at once in a container that's up. A container that gets no address in 30 seconds isn't
-  up: the network check says the address is what it lacks (6.6), and any other start says so as
-  its failure.
+  does, before its own systemd has set up `/run/systemd`, and long before its network or its
+  resolver: a name looked up as its address comes can find nothing answering yet (seen on
+  `vmi3823688`, 2026-12-09: the first network check on a clean server, its container just
+  unpacked onto a new pool, failed its lookup; on a scratch bridge its DHCP address came 94 ms
+  before `systemd-resolved` had started). systemd's tools can't wait for systemd itself before
+  `/run/systemd` is there: `systemd-networkd-wait-online` and
+  `systemctl is-system-running --wait` both fail at once (seen on `vmi3823688`, 2026-12-09, in
+  a container 0.48 s into its boot; every network check of a clean server failed so, saying no
+  address came). So the container's systemd says when it runs, through Incus's guest API: Koyo's
+  unit `koyo-ready.service`, which a drop-in of `multi-user.target` wants (Incus's files API
+  makes no symlinks), sets the container's state to Ready (`PATCH /1.0` with `{"state":"Ready"}`
+  on `/dev/incus/sock`). Koyo writes the unit and the drop-in into each container it makes from
+  Incus's image, the network check's and the base's, before it starts it. Every other container
+  is a copy of one that has them: an environment's container is copied from the base, and a
+  worktree's from its environment's snapshot (3.5), so each has the unit the base had, whose
+  recipe's version covers it (3.1). A container made before the unit existed has none, and
+  nothing gives it one: only test servers of this unreleased branch made such containers.
+  Koyo runs nothing in a container before its systemd has said it runs, whoever started it,
+  but the ask below. Each of Koyo's own starts (the network check's, the base's build, making
+  and trying an environment, making a worktree's, keeping it, restarting it) follows its
+  project's lifecycle events, starts the container, and goes on once Incus says
+  `instance-ready` of it. A container that already runs (the server's boot started it, or it
+  ran before Koyo's service started) is read once its project's events are followed, and is up
+  to Koyo when Incus reads it as Ready. Incus forgets Ready whenever its daemon restarts
+  (Incus 6.0.4 clears `volatile.last_state.ready` of every instance as it starts,
+  `cmd/incusd/daemon.go`), so a container that ran through a restart reads as Running from then
+  on. Koyo asks such a container's system to say it again, as root,
+  `systemctl start --no-block koyo-ready.service`, whatever its exit status: a system still
+  starting can't take the ask, and says it as it comes up. Then it waits for `instance-ready`
+  as a start does. The wait fails at once when the container is stopped, or Incus says
+  `instance-stopped` or `instance-shutdown` of it, and when nothing came within 2 minutes;
+  events of other objects, and those that name none (a snapshot's, an image's, a profile's), go
+  by. A container the server's boot started is waited for the same way before its start
+  sequence runs. Then an exec as root, before any other but the ask, waits for the network
+  online, `eth0`
+  with an IPv4 address from the server (`systemd-networkd-wait-online`, at most 30 seconds),
+  then the system started, `systemd-resolved` among what started
+  (`systemctl is-system-running --wait`), each of which returns at once in a container that's
+  up. A container that gets no address in 30 seconds isn't up: the network check says the
+  address is what it lacks (6.6), and any other start says so as its failure.
 - Every process the server's Koyo starts for a worktree is an exec through Incus's API (C9) as
   uid and gid 1000, in the given folder, with the environment Koyo gives it and the container's
   `HOME`, `USER` and `LOGNAME`, never the server's own environment (its `HOME`, `PATH` and
@@ -642,7 +667,7 @@ still being installed there.
 
 | Where | What |
 |---|---|
-| `koyo-incus` (new) | Incus's REST API on its socket: instances (make, copy, start, stop, delete, list, config), snapshots, exec with a terminal or with input and output, its control channel (size, signals), files in and out, the project, pool, network and profile. Its tests against a stand-in server on a socket. |
+| `koyo-incus` (new) | Incus's REST API on its socket: instances (make, copy, start, stop, delete, list, config), snapshots, exec with a terminal or with input and output, its control channel (size, signals), files in and out, a project's lifecycle events, the project, pool, network and profile. Its tests against a stand-in server on a socket. |
 | `koyo-host`'s enrolment | A Mac stops (C2); Koyo already running as the SSH user stops it. On Linux: the user `koyo` (C10) and its manager's drop-in; Incus installed as git is (H13), `lxcfs` started; the firewall letting the containers through (3.1); Koyo installed, switched on and joined as `koyo`. |
 | `koyo-host` | `koyo container exec` (5). |
 | `koyo-workspaced` (+ wire) | Cloud's facts and readiness; Koyo's Incus objects (the projects `koyo` and `koyo-environments`, the pool, the network, the profile) and the base (3.1); a place for every checkout, the server's folders or a container, which every git command and file read and write of a checkout goes through; worktrees as containers (3.2): make, list, follow, keep running, restart, remove; the server's repository following each branch; snapshots and environments (3.5); `.env` files and synced harness files written in; **Save** (4); moves into, out of and back to containers (3.6). A new protocol number. |
@@ -699,7 +724,9 @@ Each daemon whose sources change has its version settled (`script/daemon-version
 ## 9. Testing [proposed]
 
 - **`koyo-incus`**, against a stand-in Incus server on a socket: each operation's request, exec's
-  streams and control, errors.
+  streams and control, a project's lifecycle events as the stand-in's model says them (an
+  instance started, ready, stopped; a snapshot's, which names nothing; readiness held, forgotten
+  as Incus restarts, and said again), errors.
 - **Enrolment**, in `koyo-host`'s script tests with stand-in package managers and firewalls: Incus
   installed with each, as root and through `sudo`; the user `koyo` made once; each firewall of 3.1
   letting the containers through, as root and through `sudo`, once, Koyo's nftables unit putting
@@ -778,6 +805,17 @@ wait on the server's firewall letting its containers have a network:
 - A real project's install in a snapshot, and how long a worktree's container takes from it.
 - The kill order set for the user `koyo`'s manager by a drop-in of the system's reaching its
   units' processes.
+
+And this, read in Incus's source, not seen on a server:
+
+- Incus 6.0.4 takes a listener of its events only once it has written the handshake's answer:
+  `cmd/incusd/events.go` upgrades the connection, writing the 101, then adds the listener. An
+  event that happens between Koyo reading the 101 and Incus adding the listener would be
+  missed (3.3). Koyo's own starts can't be hurt: Incus says `instance-ready` only after their
+  start, which Koyo asks for once the 101 has come, and the container's systemd takes far longer
+  than the window. A container that already runs and doesn't read as Ready is asked to say it
+  again after the read, so its `instance-ready` comes after the window too. The proper fix is
+  in Incus: add the listener before writing the 101.
 
 ---
 

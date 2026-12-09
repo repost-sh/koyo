@@ -153,6 +153,25 @@ pub(super) struct Conn {
 }
 
 impl Conn {
+    /// Switches `stream` to the websocket `request` asks for, answering its handshake as Incus
+    /// does, and pings it, as Incus does once it's joined.
+    pub(super) fn accept(request: &Request, mut stream: UnixStream) -> Option<Arc<Conn>> {
+        let key = request.header("Sec-WebSocket-Key")?;
+        let accepted = derive_accept_key(key.as_bytes());
+        let head = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accepted}\r\n\r\n"
+        );
+        let reading = (stream.write_all(head.as_bytes()))
+            .and_then(|()| stream.try_clone())
+            .ok()?;
+        let conn = Arc::new(Conn {
+            writer: Mutex::new(stream),
+            reader: Mutex::new(Some(WebSocket::from_raw_socket(reading, Role::Server, None))),
+        });
+        conn.send(Frame::ping(b"keepalive".to_vec()));
+        Some(conn)
+    }
+
     fn send(&self, frame: Frame) {
         let mut bytes = Vec::new();
         if frame.format(&mut bytes).is_ok() {
@@ -164,16 +183,22 @@ impl Conn {
         self.send(Frame::message(data.to_vec(), OpCode::Data(Data::Binary), true));
     }
 
+    /// A text message: an event, or, empty, Incus's end of a stream ([`barrier`](Conn::barrier)).
+    pub(super) fn text(&self, text: &str) {
+        let frame = Frame::message(text.as_bytes().to_vec(), OpCode::Data(Data::Text), true);
+        self.send(frame);
+    }
+
     /// Incus's end of a stream: an empty text message.
     fn barrier(&self) {
-        self.send(Frame::message(Vec::new(), OpCode::Data(Data::Text), true));
+        self.text("");
     }
 
     fn shutdown(&self) {
         let _ = self.writer.lock().shutdown(Shutdown::Both);
     }
 
-    fn reader(&self) -> Option<WebSocket<UnixStream>> {
+    pub(super) fn reader(&self) -> Option<WebSocket<UnixStream>> {
         self.reader.lock().take()
     }
 }
@@ -213,7 +238,7 @@ impl Execs {
     }
 
     /// Takes the websocket `request` asks for, and runs the program once all are joined.
-    pub fn join(&self, shared: &Arc<Shared>, id: &str, request: &Request, mut stream: UnixStream) {
+    pub fn join(&self, shared: &Arc<Shared>, id: &str, request: &Request, stream: UnixStream) {
         let Some(session) = self.sessions.lock().get(id).cloned() else {
             return;
         };
@@ -224,22 +249,9 @@ impl Execs {
         else {
             return;
         };
-        let Some(key) = request.header("Sec-WebSocket-Key") else {
+        let Some(conn) = Conn::accept(request, stream) else {
             return;
         };
-        let accepted = derive_accept_key(key.as_bytes());
-        let head = format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accepted}\r\n\r\n"
-        );
-        let Ok(reading) = stream.write_all(head.as_bytes()).and_then(|()| stream.try_clone())
-        else {
-            return;
-        };
-        let conn = Arc::new(Conn {
-            writer: Mutex::new(stream),
-            reader: Mutex::new(Some(WebSocket::from_raw_socket(reading, Role::Server, None))),
-        });
-        conn.send(Frame::ping(b"keepalive".to_vec()));
         let all_joined = {
             let mut conns = session.conns.lock();
             conns.insert(fd, conn);

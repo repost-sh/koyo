@@ -1,0 +1,11 @@
+# What tells Incus this container's system runs (docs/cloud.md 3.3): once systemd runs it, as
+# multi-user.target comes up (koyo-ready.conf), or again as Koyo asks once Incus restarted and
+# forgot it, it sets the container's state Ready through Incus's guest API, which Koyo hears as a
+# lifecycle event before it runs anything else in it. The JSON is in systemd's single quotes: its
+# double quotes would be taken away.
+[Unit]
+Description=Tell Incus this container's system runs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/curl --silent --show-error --fail --unix-socket /dev/incus/sock --request PATCH --header "Content-Type: application/json" --data '{"state":"Ready"}' http://incus/1.0

@@ -1,7 +1,9 @@
 //! The preparation for Cloud against a stand-in Incus that keeps what it's asked to make
 //! (`koyo_incus::testing::Model`), on a machine of the test's cores, kernel's memory and free
 //! disk, the wait for a container to be up, its network check and the base's recipe exiting as
-//! the test says.
+//! the test says; and how a container Koyo starts says its system runs (`ready`).
+
+mod ready;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -128,19 +130,32 @@ fn not_ready(reason: Unready) -> Readiness {
     failed(reason, &[], None)
 }
 
+/// What giving the new container at `instance` the unit that says its system runs asks of Incus:
+/// the unit, its drop-in's folder and the drop-in.
+fn ready_unit(instance: &str) -> [String; 3] {
+    let files = format!("POST {instance}/files?project=koyo-environments&path=%2Fetc%2Fsystemd%2Fsystem%2F");
+    [
+        format!("{files}koyo-ready.service"),
+        format!("{files}multi-user.target.d"),
+        format!("{files}multi-user.target.d%2Fkoyo.conf"),
+    ]
+}
+
 /// What making the network check's container, waiting for it to be up, checking and removing it
 /// asks of Incus.
 fn checked() -> Vec<String> {
     let instances = "/1.0/instances?project=koyo-environments";
     let checker = "/1.0/instances/network-check";
-    vec![
-        format!("POST {instances}"),
+    let mut asked = vec![format!("POST {instances}")];
+    asked.extend(ready_unit(checker));
+    asked.extend([
         format!("PUT {checker}/state?project=koyo-environments"),
         format!("POST {checker}/exec?project=koyo-environments"),
         format!("POST {checker}/exec?project=koyo-environments"),
         format!("PUT {checker}/state?project=koyo-environments"),
         format!("DELETE {checker}?project=koyo-environments"),
-    ]
+    ]);
+    asked
 }
 
 #[test]
@@ -186,8 +201,9 @@ fn koyo_s_objects_are_made_once_then_reused_and_the_person_s_are_left_alone() {
         "POST /1.0/profiles?project=koyo-environments".to_owned(),
     ];
     made.extend(checked());
+    made.push("POST /1.0/instances?project=koyo-environments".to_owned());
+    made.extend(ready_unit(&base));
     made.extend([
-        "POST /1.0/instances?project=koyo-environments".to_owned(),
         format!("PUT {base}/state?project=koyo-environments"),
         format!("POST {base}/exec?project=koyo-environments"),
         format!("POST {base}/exec?project=koyo-environments"),

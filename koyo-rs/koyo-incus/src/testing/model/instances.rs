@@ -6,11 +6,17 @@
 //! - it is read with an `ETag` over what a change to it can change, its configuration, devices and
 //!   profiles, and a change names it or is refused (`instancePatch`, `EtagCheck`);
 //! - starting it says when it last started, and its last power state, in its configuration
-//!   (`recordLastState`); stopping it records the state and ends its execs;
+//!   (`recordLastState`), and `instance-started`; then its system says it's ready through
+//!   Incus's guest API (`/dev/incus`), at once unless the test holds it ([`Model::hold_ready`]):
+//!   it's "Ready", `volatile.last_state.ready` is true, and `instance-ready` is said; stopping it
+//!   records the state, clears its readiness, ends its execs, and says `instance-stopped`;
 //! - a reboot stops every instance and starts those Incus starts as it starts again
-//!   (`instanceShouldAutoStart`);
-//! - a snapshot keeps its configuration and devices as they were;
-//! - its execs and files are as the model runs them;
+//!   (`instanceShouldAutoStart`); a restart of Incus's daemon leaves them running, but ends their
+//!   execs and forgets their readiness (`daemon.init`);
+//! - a snapshot keeps its configuration and devices as they were, and `instance-snapshot-created`
+//!   is said of it, unnamed, as Incus says a snapshot's events;
+//! - its execs, in one that runs, and its files, whether it runs or not, are as the model runs
+//!   them;
 //! - one that isn't there is refused with 404 and Incus's words, which name it and its project
 //!   (`LoadByProjectAndName`), and a project that isn't there lists none and refuses the rest.
 
@@ -27,6 +33,8 @@ use crate::{Config, Devices};
 const NEVER: &str = "0001-01-01T00:00:00Z";
 /// The key Incus records an instance's last power state in.
 const POWER: &str = "volatile.last_state.power";
+/// The key Incus records, while it runs, that an instance's system said it's ready in.
+const READY: &str = "volatile.last_state.ready";
 
 impl Model {
     pub(super) fn instance(
@@ -60,7 +68,7 @@ impl Model {
                 None => no_instance(project, name),
             },
             ("DELETE", [name]) => match objects.instances.get(&key(name)) {
-                Some(instance) if instance.status == "Running" => {
+                Some(instance) if instance.status != "Stopped" => {
                     Reply::Error(400, "Instance is running".to_owned())
                 }
                 Some(_) => {
@@ -72,22 +80,21 @@ impl Model {
             ("PUT", [name, "state"]) => match objects.instances.get_mut(&key(name)) {
                 Some(instance) => {
                     if request.json()["action"].as_str() == Some("start") {
-                        start(instance);
+                        self.start(project, name, instance);
                     } else {
-                        stop(instance);
-                        self.end_execs(project, name);
+                        self.stop(project, name, instance);
                     }
                     succeeded()
                 }
                 None => no_instance(project, name),
             },
             (_, [name, "snapshots"]) => match objects.instances.get_mut(&key(name)) {
-                Some(instance) => snapshots(method, instance, request),
+                Some(instance) => self.snapshots(method, (project, name), instance, request),
                 None => no_instance(project, name),
             },
             ("POST", [name, "exec"]) => {
                 let running = match objects.instances.get(&key(name)) {
-                    Some(instance) => instance.status == "Running",
+                    Some(instance) => instance.status != "Stopped",
                     None => return no_instance(project, name),
                 };
                 drop(objects);
@@ -101,9 +108,10 @@ impl Model {
                 let there = objects.instances.contains_key(&key(name));
                 drop(objects);
                 match (&self.runs, there) {
+                    (_, false) => no_instance(project, name),
                     (Runs::Here(_), true) => here::files(request),
-                    (Runs::Here(_), false) => no_instance(project, name),
-                    (Runs::Programs(_), _) => not_found(),
+                    (Runs::Programs(_), true) if method == "POST" => done(),
+                    (Runs::Programs(_), true) => not_found(),
                 }
             }
             _ => not_found(),
@@ -114,7 +122,7 @@ impl Model {
     fn program(&self, exec: Exec) -> Program {
         match &self.runs {
             Runs::Programs(programs) => programs(&exec),
-            Runs::Here(answers) => answers(&exec).unwrap_or_else(|| here::real(exec)),
+            Runs::Here(answers) => answers(self, &exec).unwrap_or_else(|| here::real(exec)),
         }
     }
 
@@ -130,16 +138,101 @@ impl Model {
             ..
         } = &mut *objects;
         for ((project, name), instance) in instances.iter_mut() {
-            if instance.status == "Running" {
-                "Stopped".clone_into(&mut instance.status);
-                self.end_execs(project, name);
+            if instance.status != "Stopped" {
+                self.halt(project, name, instance);
             }
             let autostart = expanded(profiles, project, instance, "boot.autostart");
             let last = instance.config.get(POWER).map(String::as_str);
             if autostart.map_or(last == Some("RUNNING"), is_true) {
-                start(instance);
+                self.start(project, name, instance);
             }
         }
+    }
+
+    /// Restarts Incus's daemon, as `systemctl restart incus` does, its instances left as they
+    /// are: those that run go on running, but their execs end with the daemon's connections,
+    /// and it forgets that their systems said they're ready, as Incus 6.0.4 does as it starts
+    /// (`daemon.init` clears `volatile.last_state.ready`): each is "Running" until its system
+    /// says so again ([`say_ready`](Model::say_ready)).
+    pub fn restart(&self) {
+        let mut objects = self.objects.lock();
+        for ((project, name), instance) in &mut objects.instances {
+            if instance.status != "Stopped" {
+                "Running".clone_into(&mut instance.status);
+                instance.config.remove(READY);
+                self.end_execs(project, name);
+            }
+        }
+    }
+
+    /// Starts `project`'s instance `name`, then has its system say it's ready unless the test
+    /// holds it.
+    fn start(&self, project: &str, name: &str, instance: &mut Container) {
+        "Running".clone_into(&mut instance.status);
+        instance.config.insert(POWER.to_owned(), "RUNNING".to_owned());
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+        instance.last_used_at = Some(now);
+        self.lifecycle(project, "instance-started", name);
+        let held = (self.held.lock()).contains(&(project.to_owned(), name.to_owned()));
+        if !held {
+            self.ready(project, name, instance);
+        }
+    }
+
+    /// Has the system of `project`'s running instance `name` say it's ready, as its guest does
+    /// with a `PATCH` of `/1.0` to `{"state":"Ready"}` on `/dev/incus/sock`.
+    pub(super) fn ready(&self, project: &str, name: &str, instance: &mut Container) {
+        "Ready".clone_into(&mut instance.status);
+        instance.config.insert(READY.to_owned(), "true".to_owned());
+        self.lifecycle(project, "instance-ready", name);
+    }
+
+    /// Takes a snapshot of `project`'s instance `name`, which says `instance-snapshot-created`
+    /// of it without a name, or lists its snapshots.
+    fn snapshots(
+        &self,
+        method: &str,
+        (project, name): (&str, &str),
+        instance: &mut Container,
+        request: &Request,
+    ) -> Reply {
+        match method {
+            "POST" => {
+                let snapshot = request.json()["name"].as_str().unwrap_or_default().to_owned();
+                let path = format!("/1.0/instances/{name}/snapshots/{snapshot}");
+                let source = format!("{path}?project={project}");
+                instance.snapshots.push(Snapshot {
+                    name: snapshot,
+                    config: instance.config.clone(),
+                    devices: instance.devices.clone(),
+                });
+                self.said(project, "instance-snapshot-created", None, &source);
+                succeeded()
+            }
+            "GET" => {
+                let created = "2026-12-08T18:00:00Z";
+                let snapshots: Vec<Value> = (instance.snapshots.iter())
+                    .map(|snapshot| json!({ "name": snapshot.name, "created_at": created }))
+                    .collect();
+                Reply::Sync(Value::Array(snapshots))
+            }
+            _ => not_found(),
+        }
+    }
+
+    /// Stops `project`'s instance `name`, its last power state recorded.
+    fn stop(&self, project: &str, name: &str, instance: &mut Container) {
+        instance.config.insert(POWER.to_owned(), "STOPPED".to_owned());
+        self.halt(project, name, instance);
+    }
+
+    /// Stops `project`'s instance `name`, its last power state left as it was: its system's
+    /// readiness cleared, its execs ended.
+    fn halt(&self, project: &str, name: &str, instance: &mut Container) {
+        "Stopped".clone_into(&mut instance.status);
+        instance.config.remove(READY);
+        self.end_execs(project, name);
+        self.lifecycle(project, "instance-stopped", name);
     }
 }
 
@@ -237,38 +330,6 @@ fn patch(instance: &mut Container, request: &Request) -> Reply {
     done()
 }
 
-fn snapshots(method: &str, instance: &mut Container, request: &Request) -> Reply {
-    match method {
-        "POST" => {
-            instance.snapshots.push(Snapshot {
-                name: request.json()["name"].as_str().unwrap_or_default().to_owned(),
-                config: instance.config.clone(),
-                devices: instance.devices.clone(),
-            });
-            succeeded()
-        }
-        "GET" => {
-            let created = "2026-12-08T18:00:00Z";
-            let snapshots: Vec<Value> = (instance.snapshots.iter())
-                .map(|snapshot| json!({ "name": snapshot.name, "created_at": created }))
-                .collect();
-            Reply::Sync(Value::Array(snapshots))
-        }
-        _ => not_found(),
-    }
-}
-
-fn start(instance: &mut Container) {
-    "Running".clone_into(&mut instance.status);
-    instance.config.insert(POWER.to_owned(), "RUNNING".to_owned());
-    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
-    instance.last_used_at = Some(now);
-}
-
-fn stop(instance: &mut Container) {
-    "Stopped".clone_into(&mut instance.status);
-    instance.config.insert(POWER.to_owned(), "STOPPED".to_owned());
-}
 
 /// The value of `key` in `instance`'s expanded configuration: its own, or that of the last of
 /// its profiles, in `project`, that sets it.

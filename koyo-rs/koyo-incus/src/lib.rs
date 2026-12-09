@@ -6,11 +6,13 @@
 //! names it. The server ([`Client::server`]), the project itself, and storage pools are the
 //! server's own. A request that starts an operation returns once the operation has ended, and
 //! fails with Incus's message when it failed; an exec returns at once, its process running
-//! ([`Client::exec`]).
+//! ([`Client::exec`]). A project's lifecycle events are followed on a websocket of their own
+//! ([`Client::lifecycle_events`]).
 //!
 //! Requests block the calling thread, each on a connection of its own.
 
 mod error;
+mod events;
 mod exec;
 mod file;
 mod http;
@@ -24,11 +26,13 @@ mod snapshot;
 mod storage;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod websocket;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub use error::{Cause, IncusError};
+pub use events::{Events, Lifecycle};
 pub use exec::{Command, Input, Output, Piped, Process, Size, Terminal, Window};
 pub use file::{Contents, Folder, Push};
 pub use instance::{Address, Instance, Interface, NewInstance, Source, State, StateChange};

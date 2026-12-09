@@ -49,7 +49,8 @@ pub struct NewInstance<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Instance {
     pub name: String,
-    /// "Running", "Stopped", "Frozen", "Error".
+    /// "Running"; "Ready", running, once its system has said so through Incus's guest API
+    /// (`/dev/incus`); "Stopped", "Frozen", "Error".
     pub status: String,
     /// Its own configuration, its profiles' apart: Koyo's `user.*` keys are in it.
     #[serde(default)]
@@ -64,6 +65,13 @@ pub struct Instance {
     /// What it is doing now.
     #[serde(default)]
     pub state: Option<State>,
+}
+
+impl Instance {
+    /// Whether it runs: "Running", or "Ready".
+    pub fn runs(&self) -> bool {
+        matches!(self.status.as_str(), "Running" | "Ready")
+    }
 }
 
 /// What an instance is doing now.

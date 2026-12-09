@@ -247,7 +247,7 @@ fn a_reboot_ends_every_exec_and_starts_what_incus_starts_at_boot() {
             (name, (kept.status, moved))
         })
         .collect();
-    let started = |name: &str| (name.to_owned(), ("Running".to_owned(), true));
+    let started = |name: &str| (name.to_owned(), ("Ready".to_owned(), true));
     let stopped = |name: &str| (name.to_owned(), ("Stopped".to_owned(), false));
     let expected = [
         started("always"),

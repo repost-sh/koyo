@@ -17,15 +17,8 @@
 //! `nix eval`, the names of two packages, and the home's `.profile`, which loads Koyo's profile as
 //! the base's `/etc/profile.d` hook does. Each
 //! step the test watches waits at a gate of its own, a FIFO a stub reads a line from, so the
-//! listing is read while that step is under way.
-//!
-//! Koyo's own program in a container is a stub too: `container exec` runs the program in the
-//! folder it names, `watch` prints the folder it runs in, then each line written into its
-//! container's watch gate, as Koyo's watcher would print a change, until the test's process
-//! ends, and `splice` keeps what it's asked, then waits at the splice gate. On the server, its
-//! `pipe` serves a fetch from this Mac's repository, as the connection of a move's fetch does, or,
-//! in a pool, hands the fetch to the test to join (`gateway`). A stand-in agent host has no chats
-//! to hold or hand over, and keeps the folders whose chats it's asked to forget.
+//! listing is read while that step is under way. Koyo's own program in a container, an agent
+//! host and what a container's own system answers are stubs too (`stubs`).
 #![cfg(target_os = "linux")]
 
 mod gateway;
@@ -35,10 +28,11 @@ mod moves_into;
 mod moves_round;
 mod removal;
 mod setup;
+mod stubs;
 
 use std::fs;
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::BufReader;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -47,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_gateway_control::GatewayDir;
-use koyo_incus::testing::{Container, Model, Program, Standin};
+use koyo_incus::testing::{Container, Model, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
 use koyo_place::Layout;
 use koyo_workspace_control::{
@@ -71,6 +65,7 @@ use crate::moves::base::{Sent, set_up};
 use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
+use stubs::{agent_host, guest, own_program};
 
 /// The server's name.
 const SERVER: &str = "vmi3823688";
@@ -149,9 +144,7 @@ fn stopped(snapshots: Vec<koyo_incus::testing::Snapshot>) -> Container {
 
 impl Server {
     fn new(name: &str) -> Server {
-        let model = Model::here_answering("6.0.4", Resources { cores: 2 }, |exec| {
-            waits_for_up(&exec.argv).then(|| Program::exits(0))
-        });
+        let model = Model::here_answering("6.0.4", Resources { cores: 2 }, guest);
         let standin = Standin::model(name, &model).unwrap();
         let root = standin.socket.with_file_name("server");
         fs::create_dir(&root).unwrap();
@@ -414,83 +407,4 @@ fn working(step: ContainerStep) -> impl Fn(&Worktree) -> bool {
 
 fn running(worktree: &Worktree) -> bool {
     worktree.container == Some(ContainerState::Running)
-}
-
-/// Koyo's own program, as a container runs it, in the install folder `root` shares: `container
-/// exec`, `watch` and `splice`; and as the server runs it, `pipe`, as the module's documentation
-/// says.
-fn own_program(root: &Path) {
-    let root = root.display();
-    script(Path::new(&format!("{root}/install/current/koyo")), &format!(r#"#!/bin/bash
-case "$1" in
-container)
-  shift 2
-  [ "$1" = --plain ] && shift
-  [ "$1" = --cwd ] && {{ cd "$2" || exit 1; shift 2; }}
-  [ "$1" = -- ] && shift
-  exec "$@";;
-watch)
-  echo "$PWD"
-  gate="{root}/gates/$(basename "$PWD")-watch"
-  [ -p "$gate" ] || mkfifo "$gate" 2>/dev/null
-  exec 3<>"$gate"
-  while kill -0 "$PPID" 2>/dev/null; do
-    if read -t 1 -r line <&3; then echo "$line"; fi
-  done;;
-pipe)
-  [ -p "{root}/gates/pipe" ] || exec git upload-pack "{root}/mac"
-  pipe="{root}/pipes/$3"
-  mkdir -p "$pipe" && mkfifo "$pipe/up" "$pipe/down" || exit 1
-  echo "$2 $3 $GIT_PROTOCOL" > "{root}/gates/pipe"
-  exec 3<&0
-  cat <&3 > "$pipe/up" &
-  exec cat "$pipe/down";;
-splice)
-  value=$(cat)
-  printf '%s %s\n' "$2" "$value" >> "{root}/splices"
-  if [ -p "{root}/gates/splice" ]; then read _ < "{root}/gates/splice"; fi;;
-esac
-"#));
-}
-
-/// A stand-in agent host on `socket`: it answers a hello, and each folder whose chats it's asked
-/// to forget, which it keeps.
-fn agent_host(socket: &Path) -> Arc<Mutex<Vec<String>>> {
-    let listener = UnixListener::bind(socket).unwrap();
-    let forgotten = Arc::new(Mutex::new(Vec::new()));
-    let keeping = Arc::clone(&forgotten);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let keeping = Arc::clone(&keeping);
-            std::thread::spawn(move || answer_agents(&stream, &keeping));
-        }
-    });
-    forgotten
-}
-
-fn answer_agents(stream: &UnixStream, forgotten: &Mutex<Vec<String>>) {
-    use koyo_agent_wire::protocol::wire::{HOST_VERSION, PROTOCOL};
-    let mut answers = stream.try_clone().unwrap();
-    for line in BufReader::new(stream).lines() {
-        let Ok(line) = line else {
-            return;
-        };
-        let asked: Value = serde_json::from_str(&line).unwrap();
-        let result = match asked["method"].as_str() {
-            Some("hello") => json!({
-                "protocol": PROTOCOL, "release": "1.0.0", "version": HOST_VERSION, "pid": 1,
-                "busy": false,
-            }),
-            Some("move.chats") => json!({ "chats": [] }),
-            Some("move.hold") => json!({ "held": true }),
-            Some("move.handOver") => json!({ "piece": null }),
-            Some("move.release") => json!({}),
-            Some("move.forget") => {
-                forgotten.lock().push(asked["params"]["cwd"].as_str().unwrap().to_owned());
-                json!({})
-            }
-            method => panic!("the agent host wasn't to be asked {method:?}"),
-        };
-        writeln!(answers, "{}", json!({ "id": asked["id"], "result": result })).unwrap();
-    }
 }

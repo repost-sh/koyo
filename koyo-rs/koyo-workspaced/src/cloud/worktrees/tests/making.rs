@@ -1,6 +1,7 @@
-//! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), its row
-//! saying the environment's making only while it's made, a second of the same `.koyo/` from the
-//! same environment, and **Try Again** after a step failed.
+//! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), nothing
+//! run in it until its system says it runs (3.3), its row saying the environment's making only
+//! while it's made, a second of the same `.koyo/` from the same environment, and **Try Again**
+//! after a step failed.
 
 use koyo_incus::testing::Exec;
 
@@ -47,6 +48,25 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     assert!(git(Path::new(&repository), &["for-each-ref", "refs/koyo/bases"]).is_empty());
     assert!(git(&project, &["for-each-ref", "refs/koyo"]).is_empty());
 
+    assert_container(&server, name, &environment, &project, &made.id.0);
+
+    let home = Path::new(&server.layout.home);
+    let profile = fs::read_to_string(home.join(".koyo/profile")).unwrap();
+    let config = format!("export CLAUDE_CONFIG_DIR='{}/.claude'", server.layout.home);
+    assert!(profile.contains(&config), "{profile}");
+    let programs = server.data.join("harnesses/.local/bin");
+    assert!(profile.contains(&format!("export PATH='{}", programs.display())), "{profile}");
+    let environment_sh = fs::read_to_string(home.join(".koyo/environment.sh")).unwrap();
+    assert_eq!(environment_sh, "export FROM_FLAKE=1\n");
+    assert!(home.join(".koyo/terminal/resources/shell-integration").is_dir());
+    assert!(fs::read_dir(home.join(".koyo/terminal/terminfo")).unwrap().count() > 0);
+
+    assert_execs(&server, name, &environment);
+}
+
+/// The worktree `name`'s container as the making left it, copied from `environment`'s snapshot
+/// and sharing `project`'s repository, and the environment's own container stopped.
+fn assert_container(server: &Server, name: &str, environment: &str, project: &Path, worktree: &str) {
     let instances = server.model.instances(WORKTREES);
     let container = &instances[name];
     assert_eq!(
@@ -56,7 +76,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     );
     assert_eq!(container.config["boot.autostart"], "true");
     assert_eq!(container.config["user.koyo.project"], format!("minted:{PROJECT_ID}"));
-    assert_eq!(container.config["user.koyo.worktree"], made.id.0);
+    assert_eq!(container.config["user.koyo.worktree"], worktree);
     assert!(!container.config.contains_key("user.koyo.used"), "{:?}", container.config);
     assert_eq!(
         container.config.get("user.koyo.started"),
@@ -81,25 +101,19 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     assert_eq!(reports["connect"], format!("unix:{}", socket.display()));
     assert_eq!(server.root.join("install").display().to_string(), container.devices["koyo-install"]["source"]);
     let environments = server.model.instances(ENVIRONMENTS);
-    let made_from = &environments[&environment];
+    let made_from = &environments[environment];
     assert_eq!(made_from.status, "Stopped");
     assert_eq!(made_from.config["boot.autostart"], "false");
     assert!(made_from.config.contains_key("user.koyo.used"));
     assert_eq!(made_from.snapshots.len(), 1);
+}
 
-    let home = Path::new(&server.layout.home);
-    let profile = fs::read_to_string(home.join(".koyo/profile")).unwrap();
-    let config = format!("export CLAUDE_CONFIG_DIR='{}/.claude'", server.layout.home);
-    assert!(profile.contains(&config), "{profile}");
-    let programs = server.data.join("harnesses/.local/bin");
-    assert!(profile.contains(&format!("export PATH='{}", programs.display())), "{profile}");
-    let environment_sh = fs::read_to_string(home.join(".koyo/environment.sh")).unwrap();
-    assert_eq!(environment_sh, "export FROM_FLAKE=1\n");
-    assert!(home.join(".koyo/terminal/resources/shell-integration").is_dir());
-    assert!(fs::read_dir(home.join(".koyo/terminal/terminfo")).unwrap().count() > 0);
-
+/// Every exec the making ran: each container's first the wait for it to be up, as root only
+/// those waits and the agents' folder, the rest as koyo, and no secret on a command line.
+fn assert_execs(server: &Server, name: &str, environment: &str) {
+    let agents = server.data.join("agents");
     let execs = server.standin.execs();
-    for instance in [environment.as_str(), name] {
+    for instance in [environment, name] {
         let first = execs.iter().find(|exec| exec.instance == instance).unwrap();
         assert!(waits_for_up(&first.argv), "{instance} ran {first:?} before it was up");
     }
@@ -110,13 +124,32 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     assert_eq!(made.iter().map(|exec| &exec.argv[..]).collect::<Vec<_>>(), [mkdir]);
     assert_eq!(made[0].instance, environment);
     for exec in waits {
-        assert!([name, environment.as_str()].contains(&exec.instance.as_str()), "{exec:?}");
+        assert!([name, environment].contains(&exec.instance.as_str()), "{exec:?}");
     }
     for exec in as_koyo {
         assert_eq!((exec.user, exec.group), (1000, 1000), "{exec:?}");
-        assert!([name, environment.as_str()].contains(&exec.instance.as_str()), "{exec:?}");
+        assert!([name, environment].contains(&exec.instance.as_str()), "{exec:?}");
     }
     server.standin.assert_nothing_on_a_command_line(&[SECRET, PRODUCTION]);
+}
+
+#[test]
+fn nothing_runs_in_a_worktree_s_container_until_its_system_says_it_runs() {
+    let server = Server::new("cloud-making-ready");
+    let name = "monorepo-fix-login";
+    server.model.hold_ready(WORKTREES, name);
+    let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
+    server.standin.wait_for(&format!("pong events of {WORKTREES}"));
+    assert_eq!(server.model.instances(WORKTREES)[name].status, "Running");
+    let early: Vec<Exec> = (server.standin.execs().into_iter())
+        .filter(|exec| exec.instance == name)
+        .collect();
+    assert!(early.is_empty(), "{name} ran {early:?} before its system said it runs");
+    server.model.release_ready(WORKTREES, name);
+    server.until(&project, &made, running);
+    let execs = server.standin.execs();
+    let first = execs.iter().find(|exec| exec.instance == name).unwrap();
+    assert!(waits_for_up(&first.argv), "{name} ran {first:?} first");
 }
 
 #[test]

@@ -52,7 +52,7 @@ impl Service {
         let client = self.cloud.client(WORKTREES);
         let incus = |error: koyo_incus::IncusError| error.to_string();
         let (instance, _) = client.instance(name).map_err(incus)?;
-        if instance.status == "Running" {
+        if instance.runs() {
             let shut = client.change_state(name, StateChange::Stop { timeout: SHUTDOWN });
             if let Err(error) = shut {
                 log::info!("{name} didn't shut down: {error}");
