@@ -289,10 +289,9 @@ mod tests {
         let layout = koyo_place::Layout {
             work: root.join("work").to_str().unwrap().to_owned(),
             home: root.join("home").to_str().unwrap().to_owned(),
-            records: root.join("records").to_str().unwrap().to_owned(),
         };
         let checkout = root.join("work").join("web");
-        fs::create_dir_all(&layout.records).unwrap();
+        fs::create_dir_all(&layout.home).unwrap();
         let place = koyo_place::Places::new(standin.client(), layout).of(&checkout);
         (standin, place, checkout)
     }
@@ -351,7 +350,9 @@ mod tests {
         let execs = ran(&standin);
         let given: Vec<_> = execs.iter().filter_map(|ran| ran.given.clone()).collect();
         let written: Vec<_> = (standin.requests().into_iter())
-            .filter(|request| request.method == "POST" && request.path().ends_with("/files"))
+            .filter(|request| {
+                request.method == "POST" && request.header("X-Incus-type") == Some("file")
+            })
             .map(|request| request.query("path").unwrap())
             .filter(|path| !given.contains(path))
             .collect();

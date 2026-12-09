@@ -46,7 +46,6 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     let layout = Layout {
         work: folder("work"),
         home: folder("home"),
-        records: folder("records"),
     };
     let seed = PathBuf::from(folder("seed"));
     git(&seed, &["init", "--quiet", "-b", "main"]);
@@ -92,7 +91,9 @@ fn a_checkout_in_a_container_is_listed_recorded_and_checked_for_removal_there() 
     let beside = record.with_file_name("koyo-worktree.json.new");
     let given: Vec<String> = ran(&standin).into_iter().filter_map(|ran| ran.given).collect();
     let written = (standin.requests().into_iter())
-        .filter(|request| request.method == "POST" && request.path().ends_with("/files"))
+        .filter(|request| {
+            request.method == "POST" && request.header("X-Incus-type") == Some("file")
+        })
         .find(|request| request.query("path").is_none_or(|path| !given.contains(&path)))
         .unwrap();
     assert_eq!(written.query("path").as_deref(), beside.to_str());

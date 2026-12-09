@@ -29,7 +29,32 @@ pub struct Push<'a> {
     pub create_dirs: bool,
 }
 
+/// A folder to make in an instance, and whose it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Folder<'a> {
+    /// Its absolute path in the instance, in a folder that is there.
+    pub path: &'a str,
+    /// Its owner and mode in the instance, set when it's made: Incus leaves a folder that's
+    /// there as it is.
+    pub uid: u32,
+    pub gid: u32,
+    pub mode: u32,
+}
+
 impl Client {
+    /// Makes the folder `folder.path` in the instance `instance`, unless it's there.
+    pub fn make_folder(&self, instance: &str, folder: &Folder<'_>) -> Result<(), IncusError> {
+        let what = format!("make the folder {} in instance {instance}", folder.path);
+        let headers = vec![
+            ("X-Incus-uid", folder.uid.to_string()),
+            ("X-Incus-gid", folder.gid.to_string()),
+            ("X-Incus-mode", format!("{:04o}", folder.mode)),
+            ("X-Incus-type", "directory".to_owned()),
+        ];
+        let target = self.files(instance, folder.path);
+        self.change(&what, "POST", &target, headers, Body::Empty)
+    }
+
     /// Writes `contents` to `push.path` in the instance `instance`, replacing what it held.
     pub fn push_file(
         &self,

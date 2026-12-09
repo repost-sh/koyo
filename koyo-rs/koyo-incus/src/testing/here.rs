@@ -53,29 +53,31 @@ pub(super) fn files(request: &Request) -> Reply {
 }
 
 /// The files API on `path`: a file read, written or deleted, or a folder made, as Incus's root
-/// does them; a file written keeps its mode when it was there, as Incus keeps it.
+/// does them; a file written or a folder made is given its mode when it's new, and one that was
+/// there keeps its own, as Incus keeps it.
 fn file(method: &str, path: &Path, request: &Request) -> Reply {
     let done = Reply::Sync(json!({}));
     let failed = |error: &io::Error| match error.kind() {
         ErrorKind::NotFound => not_found(),
         _ => Reply::Error(500, "the stand-in's file system refused".to_owned()),
     };
+    let mode = (request.header("X-Incus-mode")).and_then(|mode| u32::from_str_radix(mode, 8).ok());
+    let moded = |mode: Option<u32>| match mode {
+        Some(mode) => fs::set_permissions(path, Permissions::from_mode(mode)),
+        None => Ok(()),
+    };
     match (method, request.header("X-Incus-type")) {
         ("GET", _) if path.is_dir() => Reply::File(b"[]", "directory"),
         ("GET", _) => fs::read(path).map_or_else(|error| failed(&error), Reply::Read),
-        ("POST", Some("directory")) => match fs::create_dir(path) {
+        ("POST", Some("directory")) => match fs::create_dir(path).and_then(|()| moded(mode)) {
             Ok(()) => done,
             Err(error) if error.kind() == ErrorKind::AlreadyExists => done,
             Err(error) => failed(&error),
         },
         ("POST", _) => {
             let new = !path.exists();
-            let mode = (request.header("X-Incus-mode"))
-                .and_then(|mode| u32::from_str_radix(mode, 8).ok());
-            let written = fs::write(path, &request.body).and_then(|()| match mode {
-                Some(mode) if new => fs::set_permissions(path, Permissions::from_mode(mode)),
-                _ => Ok(()),
-            });
+            let written = fs::write(path, &request.body)
+                .and_then(|()| moded(mode.filter(|_| new)));
             written.map_or_else(|error| failed(&error), |()| done)
         }
         ("DELETE", _) => {

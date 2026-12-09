@@ -126,7 +126,7 @@ struct Web {
 fn web(name: &str) -> Web {
     let standin = Standin::here(name).unwrap();
     let root = standin.socket.with_file_name("layout");
-    for folder in ["work", "home", "records"] {
+    for folder in ["work", "home"] {
         fs::create_dir_all(root.join(folder)).unwrap();
     }
     let layout = layout(&standin.socket);
@@ -146,7 +146,6 @@ fn layout(socket: &Path) -> Layout {
     Layout {
         work: folder("work"),
         home: folder("home"),
-        records: folder("records"),
     }
 }
 
@@ -314,7 +313,7 @@ fn within<T: Send + 'static>(what: &str, work: impl FnOnce() -> T + Send + 'stat
 /// The argv of the exec the stand-in ran `index`th, the path of the file of its environment
 /// given as `<given>` and its pid record's as `<record>`.
 fn argv(web: &Web, index: usize) -> Vec<String> {
-    let record = format!("{}/koyo-exec-", web.layout.records);
+    let record = format!("{}/koyo-exec-", web.layout.records());
     let ran = testing::ran(&web.standin).swap_remove(index);
     let mut argv = ran.exec.argv;
     for word in &mut argv {

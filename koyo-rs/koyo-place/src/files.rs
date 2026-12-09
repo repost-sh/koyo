@@ -1,7 +1,8 @@
 //! A container's files, read, written and removed through Incus as its root, so the server never
-//! reaches into a container's disk itself (`docs/cloud.md` C8). A file written is `koyo`'s.
+//! reaches into a container's disk itself (`docs/cloud.md` C8). A file written, and a folder
+//! made, is `koyo`'s.
 
-use koyo_incus::{Contents, IncusError, Push};
+use koyo_incus::{Contents, Folder, IncusError, Push};
 
 use crate::{Container, GID, UID};
 
@@ -26,6 +27,18 @@ impl Container {
             create_dirs: false,
         };
         self.incus.push_file(&self.name, &push, Contents::Bytes(bytes))
+    }
+
+    /// Makes the folder `path`, `koyo`'s with `mode`, in a folder that is there, unless it's
+    /// there: one that is keeps its own owner and mode, as Incus keeps them.
+    pub(crate) fn make_folder(&self, path: &str, mode: u32) -> Result<(), IncusError> {
+        let folder = Folder {
+            path,
+            uid: UID,
+            gid: GID,
+            mode,
+        };
+        self.incus.make_folder(&self.name, &folder)
     }
 
     /// Removes the file, or the empty folder, `path`.

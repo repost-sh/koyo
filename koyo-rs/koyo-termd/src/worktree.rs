@@ -292,7 +292,6 @@ pub(crate) mod tests {
         let layout = Layout {
             work: folder("work"),
             home: folder("home"),
-            records: folder("records"),
         };
         let (web, api) = (root.join("work/web"), root.join("work/api"));
         let repository = root.join("repository.git/worktrees/web");

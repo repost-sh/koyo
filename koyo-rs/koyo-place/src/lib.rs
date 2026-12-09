@@ -8,9 +8,10 @@
 //!
 //! - every process runs as its user `koyo`, uid and gid 1000, in the folder it is given;
 //! - its environment is the one Koyo gives it, the container's `HOME`, `USER` and `LOGNAME` set
-//!   over it, never the server's own; it reaches the process through a file of `koyo`'s alone
-//!   that the process's first step reads and removes, never through Incus's request, which Incus
-//!   would put on a command line, so none of it is ever on one (`given`);
+//!   over it, never the server's own; it reaches the process through a file of `koyo`'s alone,
+//!   in a folder of `koyo`'s alone in its home ([`Layout::records`]), that the process's first
+//!   step reads and removes, never through Incus's request, which Incus would put on a command
+//!   line, so none of it is ever on one (`given`);
 //! - Koyo's own work (git, a folder made, a file's size), which Koyo waits on and never signals,
 //!   runs its argv as it is ([`Container::run`]);
 //! - the person's programs (a terminal, a harness) run in a login shell, which loads the
@@ -62,10 +63,8 @@ pub struct Layout {
     /// Where the worktrees are, each the folder `<work>/<name>` in its container `<name>`
     /// (C11).
     pub work: String,
-    /// `koyo`'s home, its processes' `HOME`.
+    /// `koyo`'s home, its processes' `HOME`, on the container's disk.
     pub home: String,
-    /// Where a process that can be signalled records its id.
-    pub records: String,
 }
 
 /// The places of one machine's checkouts: this machine's own, and its worktrees' containers.
@@ -93,13 +92,25 @@ pub struct Container {
 }
 
 impl Layout {
-    /// A server's containers': `/var/lib/koyo/work`, `/home/koyo`, and `/tmp`.
+    /// A server's containers': `/var/lib/koyo/work` and `/home/koyo`.
     pub fn server() -> Layout {
         Layout {
             work: "/var/lib/koyo/work".to_owned(),
             home: "/home/koyo".to_owned(),
-            records: "/tmp".to_owned(),
         }
+    }
+
+    /// Koyo's own folder in the home, `<home>/.koyo`.
+    pub(crate) fn koyo(&self) -> String {
+        format!("{}/.koyo", self.home)
+    }
+
+    /// Where an exec's files are, the file of its environment and its pid record:
+    /// `<home>/.koyo/exec`, a folder of `koyo`'s alone on the container's disk, which the place
+    /// makes before it writes there. Never `/tmp`, over which a container that has just started
+    /// mounts a new, empty one as it boots, hiding what was written there before (3.3).
+    pub fn records(&self) -> String {
+        format!("{}/exec", self.koyo())
     }
 
     /// The container's own repository, of which each checkout in the work folder is a worktree:

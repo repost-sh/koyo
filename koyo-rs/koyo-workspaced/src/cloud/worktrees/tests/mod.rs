@@ -154,7 +154,6 @@ impl Server {
         let layout = Layout {
             work: folder(&root, "work"),
             home: folder(&root, "home"),
-            records: folder(&root, "records"),
         };
         let data = PathBuf::from(folder(&root, "data"));
         let gates = folder(&root, "gates");

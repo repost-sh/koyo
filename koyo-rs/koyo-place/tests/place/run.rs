@@ -1,10 +1,12 @@
 //! Koyo's own exec: its argv run as it is, its streams apart, and its status; every exec as the
 //! container's `koyo`, in its folder, with Koyo's environment and none of it on a command line,
 //! Incus's request carrying none; and the file that gives it, `koyo`'s alone and gone before the
-//! program runs.
+//! program runs, in a folder of `koyo`'s alone in the home that the exec makes when it isn't
+//! there.
 
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::fs::PermissionsExt as _;
 use std::thread;
 
 use koyo_place::testing::ran;
@@ -83,7 +85,7 @@ fn the_environment_s_file_is_koyo_s_alone_named_after_nothing_and_gone_before_th
     let value = "it's \"a\" $HOME `x` \\ 'b'\nthe next line\n";
     let environment = config(&[("QUOTED", value), ("KOYO_TOKEN", "kt-secret")]);
     let argv = strings(&["/bin/sh", "-c", r#"printf '%s|' "$QUOTED"; ls -A "$0""#]);
-    let argv = [argv, vec![web.layout.records.clone()]].concat();
+    let argv = [argv, vec![web.layout.records()]].concat();
     let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
     let Run { stdin, stdout, stderr, process } = web.container.run(&exec).unwrap();
     drop(stdin);
@@ -92,7 +94,7 @@ fn the_environment_s_file_is_koyo_s_alone_named_after_nothing_and_gone_before_th
     assert_eq!(process.wait(), Ok(0));
 
     let given = ran(&web.standin).pop().unwrap().given.unwrap();
-    let name = given.strip_prefix(&format!("{}/koyo-exec-", web.layout.records)).unwrap();
+    let name = given.strip_prefix(&format!("{}/koyo-exec-", web.layout.records())).unwrap();
     assert!(name.len() == 16 && name.chars().all(|c| c.is_ascii_hexdigit()), "{given}");
     let push = (web.standin.changes().into_iter())
         .find(|request| request.method == "POST" && request.query("path") == Some(given.clone()))
@@ -114,5 +116,26 @@ fn a_name_the_shell_cant_set_fails_the_first_step_and_its_file_is_gone() {
     assert_eq!(read_to_end(stdout), b"");
     assert!(!stderr.join().unwrap().is_empty());
     assert_ne!(process.wait(), Ok(0));
+    assert_eq!(records(&web), Vec::<String>::new());
+}
+
+#[test]
+fn an_exec_makes_its_records_folder_in_the_home_koyos_alone_on_a_container_that_has_none() {
+    let web = web("place-records");
+    assert_eq!(fs::read_dir(&web.layout.home).unwrap().count(), 0);
+    let environment = config(&[("KOYO_TOKEN", "kt-secret")]);
+    let argv = strings(&["/bin/sh", "-c", r#"printf '%s' "$KOYO_TOKEN""#]);
+    let exec = Exec { argv: &argv, cwd: &web.checkout, environment: &environment };
+    let Run { stdin, stdout, stderr, process } = web.container.run(&exec).unwrap();
+    drop(stdin);
+    assert_eq!(read_to_end(stdout), b"kt-secret");
+    assert_eq!(read_to_end(stderr), b"");
+    assert_eq!(process.wait(), Ok(0));
+    let koyo = format!("{}/.koyo", web.layout.home);
+    assert_eq!(web.layout.records(), format!("{koyo}/exec"));
+    for folder in [&koyo, &web.layout.records()] {
+        let mode = fs::metadata(folder).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{folder}");
+    }
     assert_eq!(records(&web), Vec::<String>::new());
 }

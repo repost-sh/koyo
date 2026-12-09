@@ -12,6 +12,11 @@
 //! scripts start a login shell (`script`). When Incus refuses the exec, the place removes the
 //! file itself.
 //!
+//! The records folder, `<home>/.koyo/exec`, is on the container's disk, where nothing its boot
+//! does hides a file, as the `/tmp` a booting container mounts anew would. The place makes it,
+//! and Koyo's folder it's in, `koyo`'s alone (mode 0700), through the files API before it writes
+//! there, so a container made any way, from any base, has it at its first exec.
+//!
 //! The file is a script of one `export` of every variable, each variable's name and value one
 //! word quoted whole, so it only ever sets variables: a name the shell can't set fails the
 //! command at its first step, the file gone already.
@@ -49,15 +54,21 @@ pub(crate) const PROFILE_ASIDE: &str = given!(r#"exec "$@" 3>&1 1>&2"#);
 
 /// What a file the place writes for a command's first step may be read by: `koyo` alone.
 const MODE: u32 = 0o600;
+/// What the folders the place keeps an exec's files in may be read by: `koyo` alone.
+const FOLDER: u32 = 0o700;
 
 impl Container {
     /// Writes `environment`, the container's identity set over it, to a new file of `koyo`'s
-    /// alone, for a command's first step to read and remove: its path.
+    /// alone in the records folder, made first, for a command's first step to read and remove:
+    /// its path.
     pub(crate) fn give(&self, environment: &Config) -> Result<String, IncusError> {
         let mut environment = environment.clone();
         let identity = [("HOME", self.layout.home.as_str()), ("USER", USER), ("LOGNAME", USER)];
         for (name, value) in identity {
             environment.insert(name.to_owned(), value.to_owned());
+        }
+        for folder in [self.layout.koyo(), self.layout.records()] {
+            self.make_folder(&folder, FOLDER)?;
         }
         let path = self.exec_file();
         self.write(&path, script(&environment).as_bytes(), MODE)?;
@@ -80,7 +91,7 @@ impl Container {
         static STARTED: AtomicU64 = AtomicU64::new(0);
         let mut hasher = RandomState::new().build_hasher();
         hasher.write_u64(STARTED.fetch_add(1, Ordering::Relaxed));
-        format!("{}/koyo-exec-{:016x}", self.layout.records, hasher.finish())
+        format!("{}/koyo-exec-{:016x}", self.layout.records(), hasher.finish())
     }
 }
 

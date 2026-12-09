@@ -43,6 +43,7 @@ fn the_containers_files_are_looked_at_copied_made_and_removed_there() {
     let given: Vec<String> = ran(&web.standin).into_iter().filter_map(|ran| ran.given).collect();
     let files: Vec<(String, String)> = (web.standin.requests().into_iter())
         .filter(|request| request.path().ends_with("/files"))
+        .filter(|request| request.header("X-Incus-type") != Some("directory"))
         .map(|request| (request.method.clone(), request.query("path").unwrap()))
         .filter(|(_, path)| !given.contains(path))
         .collect();

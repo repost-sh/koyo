@@ -30,7 +30,7 @@ use std::path::PathBuf;
 
 pub use error::{Cause, IncusError};
 pub use exec::{Command, Input, Output, Piped, Process, Size, Terminal, Window};
-pub use file::{Contents, Push};
+pub use file::{Contents, Folder, Push};
 pub use instance::{Address, Instance, Interface, NewInstance, Source, State, StateChange};
 pub use network::Network;
 pub use rest::Etag;

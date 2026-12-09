@@ -337,11 +337,16 @@ beside every folder on three wires, which says what the folder already says.
   the others pass input and output.
 - **The environment reaches a process through a file, never a command line** (claim 13): not in
   the exec's request, which Incus would put on one (C9). Koyo writes it through Incus's files
-  API into the container's `/tmp`, a file of `koyo`'s alone (mode 0600) under a name that says
+  API into `/home/koyo/.koyo/exec`, a file of `koyo`'s alone (mode 0600) under a name that says
   nothing of it, and the process's first step, the base's `/bin/sh` with its builtins and `rm`,
   opens the file, removes it, and reads it, before anything else of the process runs. The
   request carries none of it, so `incusd forkexec`'s command line holds only what Incus sets,
-  its `PATH` and `LANG`.
+  its `PATH` and `LANG`. The folder is on the container's disk, `koyo`'s alone (mode 0700), and
+  Koyo makes it, and `/home/koyo/.koyo`, through the files API before it writes there, so every
+  container has it at its first exec, whatever made it. Never `/tmp`: a container that has just
+  started is still booting, and Debian 13 mounts a new, empty `/tmp` over the one on its disk
+  (`tmp.mount`), hiding a file written before (seen on `vmi3823688`, 2026-12-09, up to six
+  seconds after the start).
 - **The person's programs** (a terminal, a harness) run in a login shell that loads the project's
   environment (3.5), then the program. What that shell prints goes to the program's error output,
   so a harness's protocol on its output isn't broken.
@@ -350,8 +355,8 @@ beside every folder on three wires, which says what the folder already says.
 - **A signal to a terminal** reaches the foreground job of its terminal in the container, as one
   to a terminal here reaches its process group. Exec's own signal reaches only the process it
   started, the shell (F06), so the terminal's program records its process id in the container as
-  it starts, and a signal is a second exec that sends it to the foreground process group of that
-  process's terminal.
+  it starts, in the same folder, and a signal is a second exec that sends it to the foreground
+  process group of that process's terminal.
 - **Shared into each container, read-only, at the server's own paths** (so links between them
   resolve, F16): Koyo's install (its `koyo`, for the watcher of the container's git, the CLI
   chats' reporter and the splice of `mcpServers`); the

@@ -206,7 +206,6 @@ pub(crate) mod tests {
         let layout = Layout {
             work: "/work".to_owned(),
             home: "/home/koyo".to_owned(),
-            records: "/tmp".to_owned(),
         };
         let places = Places::new(Client::new("/work/incus.sock", koyo_place::PROJECT), layout);
         let (koyo, data) = ("/Apps/Koyo/koyo".into(), "/data".into());
