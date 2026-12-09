@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use koyo_incus::testing::{Container, Model, Program, Standin};
+use koyo_incus::testing::{Container, Model, Program, Scratch, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
 use koyo_workspace_control::{Check, Cloud, Pool, Readiness, Step, Unready};
 use parking_lot::Mutex;
@@ -353,9 +353,8 @@ fn a_base_an_earlier_build_left_without_its_snapshot_is_built_again() {
 
 #[test]
 fn incus_out_of_reach_says_why() {
-    let folder = Path::new(env!("KOYO_TARGET_DIR")).join("ti").join("unreached");
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
+    let scratch = Scratch::take("unreached").unwrap();
+    let folder = scratch.folder();
     let prepare = |socket: &Path| {
         let incus = Incus { socket, free_disk: &|| Ok(FREE) };
         prepare::prepare(&incus, started(), &|_| {})
