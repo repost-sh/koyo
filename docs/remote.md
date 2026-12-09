@@ -3,6 +3,10 @@
 Specification, written 2026-12-06 on `main`. Author of the vision: Felipe Schulz. Drafted
 with Claude. Source of truth for remote access; update it when a decision changes.
 
+`docs/cloud.md` (2026-12-08) replaces parts of this document: the user Koyo runs as on a Linux
+host (7.5, 8.4) and the Mac half of Add Host (8.5), which is frozen. Add Host is Add Server,
+for Linux servers alone.
+
 It rests on studies made that day: Koyo's own code, T3 Code and Orca read at their sources,
 Tailscale's libraries read and built, Tailscale's admin side, a Linux port, and enrolment
 over SSH. Every external fact carries its commit or the date it was read.

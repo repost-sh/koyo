@@ -4,6 +4,9 @@ Specification, written 2026-12-07 on `schulzfel/remote-access`. Author of the vi
 Schulz. Drafted with Claude. Source of truth for where work runs; update it when a decision
 changes.
 
+`docs/cloud.md` (2026-12-08) replaces parts of this document for Linux servers, where every
+worktree is its own container, and freezes Mac hosts; it names each part it replaces.
+
 It builds on `docs/remote.md`, which says how hosts reach each other, and replaces these
 parts of it: 6.1 (a host in every identity), 7.7 (agents on a host), 10.5 (the sidebar),
 operation 2 of 7.2 (add a project by path on a host), the Agents step of 10.2 (Add Host), and
@@ -547,8 +550,9 @@ In the voice of the existing sidebar and sheets. Draft wording.
 
 ### 6.2 Moving
 
-- A worktree's menu has **Move to**, with every other host of the pool: "This Mac" when the
-  work is elsewhere, then the others by name. A host that can't take it is dimmed, with why.
+- A worktree's menu has **Move to**: "This Mac" when the work is elsewhere, then **Cloud**
+  with each Linux server by name (`docs/cloud.md` 6.4, which replaces the list of every host
+  this said). A server that can't take it is dimmed, with why.
 - The sheet:
 
 | | |
