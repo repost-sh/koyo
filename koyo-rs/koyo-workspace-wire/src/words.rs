@@ -68,7 +68,7 @@ impl Reason {
             }
             Reason::NoGit => format!("git isn't installed on {}.", to.within),
             Reason::NotReady {
-                readiness: Readiness::NotReady { reason },
+                readiness: Readiness::NotReady { reason, .. },
             } => format!("{} isn't ready for Cloud: {}", to.within, reason.why()),
             Reason::NotReady { readiness } => readiness.sentence(&to.within),
             Reason::NoEnvironment => {
@@ -182,12 +182,17 @@ mod tests {
             "fix-login has no .koyo/ environment. Cloud needs one."
         );
         let preparing = Reason::NotReady {
-            readiness: Readiness::Preparing { step: None },
+            readiness: Readiness::Preparing {
+                done: Vec::new(),
+                step: None,
+            },
         };
-        assert_eq!(said(preparing), "Preparing buildbox for Cloud…");
+        assert_eq!(said(preparing), "Preparing buildbox for Cloud");
         let unready = Reason::NotReady {
             readiness: Readiness::NotReady {
                 reason: Unready::NoIncus,
+                done: Vec::new(),
+                failed: None,
             },
         };
         assert_eq!(

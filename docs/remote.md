@@ -949,7 +949,7 @@ When a device joins, every device says so once: "Felipe's iPhone joined your dev
 | No git, on Linux | In the terminal, before Koyo is fetched: "Installing git with apt-get…", then what the package manager says as it installs (`docs/hosts.md` H13). The script knows `apt-get`, `dnf`, `zypper` and `pacman`, runs it as root, else through `sudo`, and answers yes to it itself, as Add Server does for Incus (`docs/cloud.md` 6.6); only what `sudo` asks is the person's |
 | No git, where it can't be installed | "Koyo needs git on buildbox, and there's no package manager here it knows. Install git, then run this again." / "Koyo needs git on buildbox, and apt-get didn't install it." The script stops |
 | No git, on a Mac | "Koyo needs git on mini, and macOS installs it only at the Mac's screen: run xcode-select --install there, then run this again." The script stops: Apple's developer tools, which have git, install only through a window there |
-| Waiting | "Waiting for buildbox to join…" |
+| Waiting | "Waiting for buildbox to join", a spinner turning beside it (`docs/cloud.md` 6.6) |
 | Done | "buildbox is ready for Cloud." (`docs/cloud.md` 6.6). Nothing of the harnesses: how Koyo's copy of each stands on buildbox is a chat's there to say (`docs/hosts.md` 5.2), and the sheet waits for none |
 | A Mac with no screen | "After a restart, buildbox stays offline until you log in to it over SSH." |
 

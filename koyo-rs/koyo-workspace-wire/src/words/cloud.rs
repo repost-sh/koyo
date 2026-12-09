@@ -1,7 +1,8 @@
 //! A host's readiness for Cloud, in the sentences of Add Server's sheet (`docs/cloud.md` 6.6),
-//! each with the host's name: where its preparation is, that it's ready, or why it isn't; why it
-//! isn't, short, as New Worktree says it of a server (6.2); and, for containers a firewall cuts
-//! off, the two nftables rules that let them through.
+//! each with the host's name: that it's being prepared and each step of it, as a checklist says
+//! them beside a spinner or a check, with no "…"; that it's ready; or why it isn't; why it isn't,
+//! short, as New Worktree says it of a server (6.2); and, for containers a firewall cuts off, the
+//! two nftables rules that let them through.
 
 use crate::cloud::{Check, Readiness, Step, Unready};
 
@@ -12,27 +13,33 @@ const GIB: u64 = 1 << 30;
 
 impl Readiness {
     /// What the sheet says of the host `server`: "buildbox is ready for Cloud.", "Preparing
-    /// buildbox for Cloud…", or why it isn't ready.
+    /// buildbox for Cloud", or why it isn't ready.
     pub fn sentence(&self, server: &str) -> String {
         match self {
             Readiness::Ready => format!("{server} is ready for Cloud."),
-            Readiness::Preparing { .. } => format!("Preparing {server} for Cloud…"),
-            Readiness::NotReady { reason } => reason.sentence(server),
+            Readiness::Preparing { .. } => Readiness::preparation(server),
+            Readiness::NotReady { reason, .. } => reason.sentence(server),
         }
+    }
+
+    /// The preparation of the host `server`, as the sheet's checklist says it over its steps,
+    /// under way or failed: "Preparing buildbox for Cloud".
+    pub fn preparation(server: &str) -> String {
+        format!("Preparing {server} for Cloud")
     }
 }
 
 impl Step {
-    /// The step, as the sheet says it under "Preparing buildbox for Cloud…".
+    /// The step, as the sheet says it under "Preparing buildbox for Cloud".
     pub fn sentence(&self) -> String {
         match self {
             Step::Storage { size, left } => format!(
-                "Making storage: {} GB, leaving {} GB to the system.",
+                "Making storage: {} GB, leaving {} GB to the system",
                 size / GB,
                 left / GB
             ),
-            Step::Network => "Checking that containers get a network…".to_owned(),
-            Step::Base => "Building the base image…".to_owned(),
+            Step::Network => "Checking that containers get a network".to_owned(),
+            Step::Base => "Building the base image".to_owned(),
         }
     }
 }
@@ -124,21 +131,24 @@ mod tests {
 
     #[test]
     fn the_preparation_reads_as_add_server_s_sheet_says() {
-        let preparing = Readiness::Preparing { step: None };
-        assert_eq!(preparing.sentence("buildbox"), "Preparing buildbox for Cloud…");
+        let preparing = Readiness::Preparing {
+            done: Vec::new(),
+            step: None,
+        };
+        assert_eq!(preparing.sentence("buildbox"), "Preparing buildbox for Cloud");
         let storage = Step::Storage {
             size: 260_400_000_000,
             left: 20 * GB,
         };
         assert_eq!(
             storage.sentence(),
-            "Making storage: 260 GB, leaving 20 GB to the system."
+            "Making storage: 260 GB, leaving 20 GB to the system"
         );
         assert_eq!(
             Step::Network.sentence(),
-            "Checking that containers get a network…"
+            "Checking that containers get a network"
         );
-        assert_eq!(Step::Base.sentence(), "Building the base image…");
+        assert_eq!(Step::Base.sentence(), "Building the base image");
         assert_eq!(
             Readiness::Ready.sentence("buildbox"),
             "buildbox is ready for Cloud."
@@ -153,7 +163,12 @@ mod tests {
         };
         assert_eq!(
             Readiness::NotReady {
-                reason: cut_off.clone()
+                reason: cut_off.clone(),
+                done: vec![Step::Storage {
+                    size: 260 * GB,
+                    left: 20 * GB,
+                }],
+                failed: Some(Step::Network),
             }
             .sentence("buildbox"),
             "Koyo's containers on buildbox get no network: something drops their requests to \

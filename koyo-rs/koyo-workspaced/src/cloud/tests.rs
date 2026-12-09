@@ -98,15 +98,21 @@ impl Server {
 
 /// Cloud on a host whose service just started.
 fn started() -> Cloud {
-    Cloud { incus: None, pool: None, readiness: preparing(None) }
+    Cloud { incus: None, pool: None, readiness: preparing(&[], None) }
 }
 
-fn preparing(step: Option<Step>) -> Readiness {
-    Readiness::Preparing { step }
+fn preparing(done: &[Step], step: Option<Step>) -> Readiness {
+    Readiness::Preparing { done: done.to_vec(), step }
 }
 
+/// Not ready, as `reason` says, after the steps `done`, failed at `failed`.
+fn failed(reason: Unready, done: &[Step], failed: Option<Step>) -> Readiness {
+    Readiness::NotReady { reason, done: done.to_vec(), failed }
+}
+
+/// Not ready, as `reason` says, before any step.
 fn not_ready(reason: Unready) -> Readiness {
-    Readiness::NotReady { reason }
+    failed(reason, &[], None)
 }
 
 /// What making the network check's container, checking and removing it asks of Incus.
@@ -144,7 +150,16 @@ fn koyo_s_objects_are_made_once_then_reused_and_the_person_s_are_left_alone() {
     let ready = Cloud { incus, pool: Some(pool), readiness: Readiness::Ready };
     assert_eq!(ended, ready);
     let storage = Step::Storage { size: FREE - 20 * GB, left: 20 * GB };
-    let steps = [None, Some(storage), Some(Step::Network), Some(Step::Base)].map(preparing);
+    let (network, base) = (Step::Network, Step::Base);
+    let steps = [
+        preparing(&[], None),
+        preparing(&[], Some(storage)),
+        preparing(&[storage], None),
+        preparing(&[storage], Some(network)),
+        preparing(&[storage, network], None),
+        preparing(&[storage, network], Some(base)),
+        preparing(&[storage, network, base], None),
+    ];
     assert_eq!(said, steps);
     let base = format!("/1.0/instances/{}", base::name());
     let mut made = vec![
@@ -182,7 +197,9 @@ fn koyo_s_objects_are_made_once_then_reused_and_the_person_s_are_left_alone() {
 
     let (again, said) = server.prepare();
     assert_eq!(again, ready);
-    assert_eq!(said, [None, Some(Step::Network)].map(preparing));
+    let checked_alone =
+        [preparing(&[], None), preparing(&[], Some(network)), preparing(&[network], None)];
+    assert_eq!(said, checked_alone);
     assert_eq!(server.changes_from(made.len()), checked());
     assert_eq!(server.model.instances("default"), [("theirs".to_owned(), theirs)].into());
     let size = settings(&[("size", &(260 * GIB).to_string())]);
@@ -279,8 +296,11 @@ fn the_pool_is_the_free_disk_less_20_gb_made_once() {
     assert_eq!(server.model.pool("koyo"), Some(("btrfs".to_owned(), settings(&[("size", &size)]))));
     let (again, said) = server.prepare_with(&|| Err(io::Error::other("not asked")));
     assert_eq!(again.readiness, Readiness::Ready);
-    let stored = |readiness: &Readiness| {
-        matches!(readiness, Readiness::Preparing { step: Some(Step::Storage { .. }) })
+    let stored = |readiness: &Readiness| match readiness {
+        Readiness::Preparing { done, step } => {
+            done.iter().chain(step).any(|step| matches!(step, Step::Storage { .. }))
+        }
+        Readiness::Ready | Readiness::NotReady { .. } => false,
     };
     assert!(!said.iter().any(stored));
 
@@ -288,7 +308,7 @@ fn the_pool_is_the_free_disk_less_20_gb_made_once() {
     small.free = 15 * GB;
     let (ended, said) = small.prepare();
     assert_eq!(ended.readiness, not_ready(Unready::NoSpace { free: 15 * GB, keeps: 20 * GB }));
-    assert_eq!(said, [preparing(None)]);
+    assert_eq!(said, [preparing(&[], None)]);
     assert_eq!(small.model.pool("koyo"), None);
     assert_eq!(small.changes_from(0), Vec::<String>::new());
 }
@@ -305,17 +325,23 @@ fn the_network_check_says_what_containers_lack_and_leaves_none_behind() {
         last_used_at: None,
         snapshots: Vec::new(),
     });
-    for (status, failed) in [(3, Check::Address), (4, Check::Name), (5, Check::Https)] {
+    let storage = Step::Storage { size: FREE - 20 * GB, left: 20 * GB };
+    for (status, check, made) in [
+        (3, Check::Address, &[storage][..]),
+        (4, Check::Name, &[]),
+        (5, Check::Https, &[]),
+    ] {
         server.network.store(status, Ordering::Relaxed);
         let (ended, said) = server.prepare();
-        let cut_off = Unready::NoNetwork { bridge: "koyobr0".to_owned(), failed };
-        assert_eq!(ended.readiness, not_ready(cut_off));
-        assert_eq!(said.last(), Some(&preparing(Some(Step::Network))));
+        let cut_off = Unready::NoNetwork { bridge: "koyobr0".to_owned(), failed: check };
+        assert_eq!(ended.readiness, failed(cut_off, made, Some(Step::Network)));
+        assert_eq!(said.last(), Some(&preparing(made, Some(Step::Network))));
         assert_eq!(server.model.instances(ENVIRONMENTS), BTreeMap::new());
     }
     server.network.store(7, Ordering::Relaxed);
     let detail = "The network check exited with 7: E: it broke".to_owned();
-    assert_eq!(server.prepare().0.readiness, not_ready(Unready::Failed { detail }));
+    let broke = failed(Unready::Failed { detail }, &[], Some(Step::Network));
+    assert_eq!(server.prepare().0.readiness, broke);
 
     let changes = server.standin.changes();
     let exec = changes.iter().find(|request| request.path().ends_with("/exec")).unwrap();
@@ -334,9 +360,11 @@ fn the_base_is_built_from_debian_once_and_found_again() {
     let server = Server::new("cloud-base", SERVER);
     server.recipe.store(100, Ordering::Relaxed);
     let detail = "The base image's recipe exited with 100: E: it broke".to_owned();
-    let (failed, said) = server.prepare();
-    assert_eq!(failed.readiness, not_ready(Unready::Failed { detail }));
-    assert_eq!(said.last(), Some(&preparing(Some(Step::Base))));
+    let (broke, said) = server.prepare();
+    let storage = Step::Storage { size: FREE - 20 * GB, left: 20 * GB };
+    let checked = [storage, Step::Network];
+    assert_eq!(broke.readiness, failed(Unready::Failed { detail }, &checked, Some(Step::Base)));
+    assert_eq!(said.last(), Some(&preparing(&checked, Some(Step::Base))));
     assert_eq!(server.model.instances(ENVIRONMENTS), BTreeMap::new());
 
     server.recipe.store(0, Ordering::Relaxed);
@@ -360,7 +388,10 @@ fn the_base_is_built_from_debian_once_and_found_again() {
     let before = execs();
     let (again, said) = server.prepare();
     assert_eq!(again.readiness, Readiness::Ready);
-    assert_eq!(said, [None, Some(Step::Network)].map(preparing));
+    let network = Step::Network;
+    let checked_alone =
+        [preparing(&[], None), preparing(&[], Some(network)), preparing(&[network], None)];
+    assert_eq!(said, checked_alone);
     assert_eq!(execs(), before);
 }
 
@@ -378,7 +409,10 @@ fn a_base_an_earlier_build_left_without_its_snapshot_is_built_again() {
     });
     let (ended, said) = server.prepare();
     assert_eq!(ended.readiness, Readiness::Ready);
-    assert_eq!(said.last(), Some(&preparing(Some(Step::Base))));
+    let storage = Step::Storage { size: FREE - 20 * GB, left: 20 * GB };
+    let built = [storage, Step::Network, Step::Base];
+    let base = [preparing(&built[..2], Some(Step::Base)), preparing(&built, None)];
+    assert_eq!(said[said.len() - 2..], base);
     assert_eq!(snapshots(&server.model.instances(ENVIRONMENTS)[&base::name()]), ["ready"]);
 }
 

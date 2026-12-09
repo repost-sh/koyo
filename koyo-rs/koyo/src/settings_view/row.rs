@@ -8,6 +8,8 @@ use gpui_kit::{
     px,
 };
 
+use crate::checklist::Mark;
+use crate::shell::checklist::{Scale, marked};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 
@@ -18,11 +20,14 @@ const MARK_GAP: f32 = 12.;
 /// One setting: its name and what it does on the left, the controls that change it on the
 /// right. One that stands for a thing with settings of its own, as an agent does, has its
 /// mark before its name, a word beside it, a line of code under it, and its details folded
-/// under it, opened by the chevron at its right.
+/// under it, opened by the chevron at its right. What it says of work under way, as a server
+/// updating, has a spinner turning beside it.
 #[derive(IntoElement)]
 pub struct SettingRow {
     title: SharedString,
     description: Option<SharedString>,
+    /// Whether what it says is work under way.
+    working: bool,
     controls: Vec<AnyElement>,
     disabled: bool,
     mark: Option<AnyElement>,
@@ -36,6 +41,7 @@ impl SettingRow {
         SettingRow {
             title: title.into(),
             description: None,
+            working: false,
             controls: Vec::new(),
             disabled: false,
             mark: None,
@@ -47,6 +53,12 @@ impl SettingRow {
 
     pub fn description(mut self, description: impl Into<SharedString>) -> Self {
         self.description = Some(description.into());
+        self
+    }
+
+    /// Whether what it says is work under way: a spinner turns beside its words.
+    pub fn working(mut self, working: bool) -> Self {
+        self.working = working;
         self
     }
 
@@ -132,7 +144,8 @@ impl RenderOnce for SettingRow {
             None => (None, Vec::new()),
         };
         let is_open = open.as_ref().is_some_and(|(_, open)| *open.read(cx));
-        let text = text(self.title, self.badge, self.code, self.description, self.disabled, p);
+        let description = (self.description).map(|description| said(description, self.working, p));
+        let text = text(self.title, self.badge, self.code, description, self.disabled, p);
         let chevron = open.map(|(id, open)| chevron(&id, open, is_open, p));
         let head = div()
             .min_h(px(56.))
@@ -178,12 +191,21 @@ impl RenderOnce for SettingRow {
     }
 }
 
+/// What a row says it does, `description`, beside a spinner while it says work under way.
+fn said(description: SharedString, working: bool, p: Palette) -> Div {
+    if working {
+        marked(Mark::Working, description, Scale::Small, p).text_color(p.muted)
+    } else {
+        div().text_xs().text_color(p.muted).child(description)
+    }
+}
+
 /// A row's name with the word beside it, over its line of code and what it does.
 fn text(
     title: SharedString,
     badge: Option<SharedString>,
     code: Option<SharedString>,
-    description: Option<SharedString>,
+    description: Option<Div>,
     disabled: bool,
     p: Palette,
 ) -> Div {
@@ -222,9 +244,7 @@ fn text(
                 .text_color(p.muted)
                 .child(code)
         }))
-        .when_some(description, |text, description| {
-            text.child(div().text_xs().text_color(p.muted).child(description))
-        })
+        .children(description)
 }
 
 /// The chevron at the right of a row whose details open: pressing it opens or closes them,

@@ -11,7 +11,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_gateway_control::{Behind, DeviceId, System};
 use koyo_workspace_control::{
     Bases, Check, ContainerState, ContainerStep, CreatedIn, Followed, Head, Listing, Offered,
-    OfferedFile, Readiness, Ref, Request, Start, Unready, Worktree,
+    OfferedFile, Readiness, Ref, Request, Start, Step, Unready, Worktree,
 };
 use serde_json::Value;
 
@@ -171,6 +171,15 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
         bridge: "koyobr0".into(),
         failed: Check::Name,
     };
+    let preparing = Readiness::Preparing {
+        done: Vec::new(),
+        step: None,
+    };
+    let cut_off = Readiness::NotReady {
+        reason: cut_off,
+        done: Vec::new(),
+        failed: Some(Step::Network),
+    };
     let mac = Member {
         system: Some(System::MacOs),
         ..idle((MINI, "mini"), Readiness::Ready)
@@ -179,9 +188,9 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
         vec![
             idle((BUILDBOX, "buildbox"), Readiness::Ready),
             offline,
-            idle((forge, "forge"), Readiness::Preparing { step: None }),
+            idle((forge, "forge"), preparing),
             behind,
-            idle((vault, "vault"), Readiness::NotReady { reason: cut_off }),
+            idle((vault, "vault"), cut_off),
             mac,
         ],
         cx,
@@ -194,7 +203,7 @@ fn server_lists_each_linux_server_by_name_dimmed_with_why_and_never_a_mac(
     let listed = [
         named(attic, "attic", Some("Offline")),
         named(BUILDBOX, "buildbox", None),
-        named(forge, "forge", Some("Preparing for Cloud…")),
+        named(forge, "forge", Some("Preparing for Cloud")),
         named(studio, "studio", Some("Needs Koyo 1.9 or later")),
         named(vault, "vault", Some("Not ready for Cloud: its containers get no network.")),
     ];

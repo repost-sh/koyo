@@ -1,0 +1,107 @@
+//! A checklist as Koyo draws one (`crate::checklist`): each line's mark beside its words, level
+//! with their first line: a spinner while what it says is under way (`modal::wheel`), a check
+//! once it's done, an X where it failed, the three the same size. A step's mark is under the
+//! words of the line it's a step of; a line said as it is, with no mark, starts where a marked
+//! line's words do. Add Server's sheet, the Environment panel, and the rows that say one step at a
+//! time draw their lines here.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::Size;
+use gpui_kit::{AnyElement, Div, IntoElement, ParentElement as _, Styled as _, div, px};
+
+use super::icon;
+use crate::checklist::{Line, Mark};
+use crate::modal;
+use crate::theme::Palette;
+
+/// Between a mark and its words.
+const GAP: f32 = 8.;
+/// Between a checklist's lines.
+const SPACING: f32 = 4.;
+/// How tall a line of a sheet's or a panel's checklist is.
+const TEXT_LINE: f32 = 20.;
+/// What a mark's room holds to be a line of words tall: a space of no width.
+const NO_WIDTH: &str = "\u{200B}";
+
+/// How big a checklist's words are, and its marks with them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scale {
+    /// A sheet's or a panel's words, a line each as tall as the sheet's lines.
+    Text,
+    /// A row's small words, as under a worktree's branch or a setting's name, as tall as a line
+    /// of them is wherever else they're said, so a row's line keeps its place when what it says
+    /// stops being under way.
+    Small,
+}
+
+impl Scale {
+    /// How big a mark is.
+    fn mark(self) -> f32 {
+        match self {
+            Scale::Text => 14.,
+            Scale::Small => 12.,
+        }
+    }
+
+    /// Words of this size.
+    fn words(self, words: Div) -> Div {
+        match self {
+            Scale::Text => words.text_sm().line_height(px(TEXT_LINE)),
+            Scale::Small => words.text_xs(),
+        }
+    }
+
+    /// How far a step's mark is from its line's: under that line's words.
+    fn indent(self) -> f32 {
+        self.mark() + GAP
+    }
+}
+
+/// The lines of a checklist, `lines`, in the sheet's or a panel's words.
+pub fn checklist(lines: &[Line], p: Palette) -> Div {
+    let scale = Scale::Text;
+    let line = |line: &Line| {
+        let step = if line.step { scale.indent() } else { 0. };
+        let words = line.words.clone();
+        match line.mark {
+            Some(mark) => marked(mark, words, scale, p).pl(px(step)),
+            None => scale.words(div().pl(px(step + scale.indent()))).child(words),
+        }
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(SPACING))
+        .text_color(p.text)
+        .children(lines.iter().map(line))
+}
+
+/// `words` at `scale`, beside the mark of what they say standing as `mark` says. The mark's room
+/// is a line of words of the same size with nothing in it but a space of no width, so it's as
+/// tall as the words' first line, whatever the text's style makes that, and the mark stands
+/// level with it.
+pub fn marked(mark: Mark, words: impl IntoElement, scale: Scale, p: Palette) -> Div {
+    let level = div().absolute().inset_0().flex().items_center();
+    let room = scale
+        .words(div())
+        .relative()
+        .flex_shrink_0()
+        .w(px(scale.mark()))
+        .child(NO_WIDTH)
+        .child(level.child(self::mark(mark, scale.mark(), p)));
+    div()
+        .flex()
+        .items_start()
+        .gap(px(GAP))
+        .child(room)
+        .child(scale.words(div().flex_1().min_w_0()).child(words))
+}
+
+/// The mark of what stands as `mark` says, `size` across.
+fn mark(mark: Mark, size: f32, p: Palette) -> AnyElement {
+    match mark {
+        Mark::Working => modal::wheel(Size::Size(px(size)), p.muted).into_any_element(),
+        Mark::Done => icon(IconName::CircleCheck, size).text_color(p.added).into_any_element(),
+        Mark::Failed => icon(IconName::CircleX, size).text_color(p.removed).into_any_element(),
+    }
+}

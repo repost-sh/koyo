@@ -356,6 +356,8 @@ fn no_environment(request: &Request) -> Option<Value> {
 fn not_ready(request: &Request) -> Option<Value> {
     let readiness = Readiness::NotReady {
         reason: Unready::NoIncus,
+        done: Vec::new(),
+        failed: None,
     };
     stopped(request, Reason::NotReady { readiness })
 }

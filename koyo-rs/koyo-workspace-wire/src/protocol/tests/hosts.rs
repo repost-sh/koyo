@@ -126,12 +126,13 @@ fn a_server_says_what_stops_a_move_into_cloud_in_these_frames() {
         &Checked::Refused {
             reason: Reason::NotReady {
                 readiness: Readiness::Preparing {
+                    done: vec![Step::Network],
                     step: Some(Step::Base),
                 },
             },
         },
-        &json!({"kind": "refused", "reason": {"kind": "notReady",
-            "readiness": {"kind": "preparing", "step": {"kind": "base"}}}}),
+        &json!({"kind": "refused", "reason": {"kind": "notReady", "readiness": {
+            "kind": "preparing", "done": [{"kind": "network"}], "step": {"kind": "base"}}}}),
     );
     round_trip(
         &Reception::Receiving { environment: true },

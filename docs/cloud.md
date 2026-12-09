@@ -536,9 +536,10 @@ In the voice of the existing sheets. Draft wording.
 
 - A worktree in Cloud carries its server's name after its branch, as a host's does
   (`docs/hosts.md` 6.1).
-- While its container is made: "Making monorepo's environment…" (when the project's snapshot
-  for its `.koyo/` is made first), "Making the container…", "Installing dependencies…",
-  "Starting…", then nothing. "Couldn't install dependencies" (or the step that failed) and **Try Again**.
+- While its container is made, the step it's at, a spinner turning beside it: "Making
+  monorepo's environment" (when the project's snapshot for its `.koyo/` is made first), "Making
+  the container", "Installing dependencies", "Starting", then nothing. "Couldn't install
+  dependencies" (or the step that failed) and **Try Again**.
 - A later start that failed: "Couldn't start: start exited with 1." and **Try Again**.
 - Its menu has **Restart Container**.
 
@@ -547,7 +548,7 @@ In the voice of the existing sheets. Draft wording.
 | | |
 |---|---|
 | **On** | **This Mac** (chosen) or **Cloud** |
-| **Server**, under Cloud | Each Linux server ready for Cloud by name; with one, it is chosen. A server that is offline, behind or not ready is dimmed, with why: "Offline", "Needs Koyo 1.9 or later", "Preparing for Cloud…", "Not ready for Cloud: its containers get no network." |
+| **Server**, under Cloud | Each Linux server ready for Cloud by name; with one, it is chosen. A server that is offline, behind or not ready is dimmed, with why: "Offline", "Needs Koyo 1.9 or later", "Preparing for Cloud", "Not ready for Cloud: its containers get no network." A menu's "…" says a sheet opens, so a reason has none |
 | No server | **Cloud** dimmed: "Add a Linux server in Settings → Remote Access." |
 | Files | "These files git ignores go too:" and the list, each with a tick; `.env.production` and others with `prod` in their name start unticked (C7) |
 | No environment | "main has no .koyo/ environment. An agent can set one up." **Set Up Environment** in place of **Create**; with `koyo/environment`: "koyo/environment has one." **Base on koyo/environment** |
@@ -568,13 +569,16 @@ The **Environment** panel:
 | Nothing written yet | "No environment yet. The agent is working." |
 | Written, agent working | The scripts and packages, "The agent is working." |
 | Written, agent done | The scripts and packages, **Save** |
-| Saving | "Making the environment from scratch…" and the step |
+| Saving | "Making the environment from scratch", a spinner turning beside it, and under it each step the save took, checked, and the one it's at, turning: "Making monorepo's environment" (where the server hasn't it), "Making the container", "Installing dependencies", "Starting", "Saving on koyo/environment" |
 | Saved | "Saved on koyo/environment. Merge it to use it everywhere." |
-| Save failed | "Couldn't make the environment: install failed." and its output, **Send to Agent** |
+| Save failed | An X on "Making the environment from scratch" and on the step that failed, the steps before it checked; under them "Couldn't make the environment: install failed." and its output, **Send to Agent** |
 
 ### 6.4 Move to
 
 - **This Mac** when the work is elsewhere, then **Cloud** with each server as in 6.2.
+- While it moves, the worktree's row says the step it's at, a spinner turning beside it:
+  "Moving to vmi3823688", or "Making monorepo's environment on vmi3823688" when its
+  environment is made there first.
 - A worktree with no `.koyo/`: the Move sheet says "fix-login has no .koyo/ environment. Cloud
   needs one." and **Move** is off (the menu itself can't know without reading the worktree's
   files).
@@ -583,8 +587,11 @@ The **Environment** panel:
 
 - **Add Host over SSH…** reads **Add Server over SSH…**, with "A Linux server for Koyo's cloud.",
   and the section's title, "Hosts over SSH", reads "Servers over SSH".
-- A server's row says what Cloud has: "Ready for Cloud", "Preparing for Cloud…", or why not, with
-  **Try Again** when it isn't ready (but on a Mac), as the sheet has it.
+- A server's row says what Cloud has: "Ready for Cloud", "Preparing for Cloud" with a spinner
+  turning beside it, or why not, with **Try Again** when it isn't ready (but on a Mac), as the
+  sheet has it. A server updating says the step it's at in the same place, the spinner turning
+  beside it too: "Updating to Koyo 1.9", "Installing Koyo 1.9" and the rest; one that couldn't
+  says why, with **Update**.
 
 ### 6.6 Add Server over SSH
 
@@ -599,10 +606,12 @@ The **Environment** panel:
 | Incus that doesn't start | What `systemctl` and Incus say, then "Koyo couldn't start Incus on buildbox." The script stops |
 | A firewall Koyo knows (3.1) | "Letting Koyo's containers through nftables…" (or ufw, firewalld), then what `sudo` asks; nothing where it lets them through already |
 | A firewall Koyo knows, that it can't change | "Koyo couldn't let its containers through nftables on buildbox." (or ufw, firewalld) The script stops |
-| Preparing, in the sheet | "Preparing buildbox for Cloud…" with the step ("Making storage: 260 GB, leaving 20 GB to the system.", "Checking that containers get a network…", "Building the base image…"), then "buildbox is ready for Cloud." |
-| Containers without a network, in the sheet, as behind a firewall Koyo doesn't know | "Koyo's containers on buildbox get no network: something drops their requests to buildbox on koyobr0, as a firewall does. Let them through, then choose Try Again." With nftables, the two lines that do it, **Copy**, **Try Again** |
+| Waiting, in the sheet | Under the terminal, "Waiting for buildbox to join", a spinner turning beside it, which becomes a check on "buildbox joined your devices" when it joins |
+| Preparing, in the sheet | "Preparing buildbox for Cloud", a spinner turning beside it, and under it each step the preparation took, checked, and the one it's at, turning: "Making storage: 260 GB, leaving 20 GB to the system", "Checking that containers get a network", "Building the base image". A step the server needs none of, as storage it has or a base already built, isn't said. Then "buildbox is ready for Cloud." with its green check over the terminal |
+| Not ready, in the sheet | An X on "Preparing buildbox for Cloud" and on the step it failed at, the steps before it checked, and why under them; for a failure outside the steps, as Incus that doesn't answer, the X is on the preparation alone |
+| Containers without a network, in the sheet, as behind a firewall Koyo doesn't know | An X on "Checking that containers get a network", then "Koyo's containers on buildbox get no network: something drops their requests to buildbox on koyobr0, as a firewall does. Let them through, then choose Try Again." With nftables, the two lines that do it, **Copy**, **Try Again** |
 | Incus that doesn't answer the workspace service, in the sheet and the server's row (6.5) | "Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up." The workspace service runs as `koyo`, which can't install or start Incus, and Add Server can, as root. **Try Again**, for when Incus comes back on its own |
-| The server answers, in the sheet | The sheet knows the server by the code its command carries: this Mac's gateway says, by the code's id, the device the code admitted (`docs/remote.md` 4), whether the server joined the pool with it just now or was in the pool already, from an earlier Add Server. Either way, once the server answers, where Cloud there isn't ready, and isn't being prepared, the sheet has it prepared again from its start, once, as **Try Again** does: the script may just have repaired what kept it from being ready, as Incus that didn't answer, and the workspace service of an earlier Add Server, running all along, found that before. Ready, or being prepared, it's left as it is. Then it says Cloud's state as it changes, as on the first run; "buildbox joined your devices." only when it just did |
+| The server answers, in the sheet | The sheet knows the server by the code its command carries: this Mac's gateway says, by the code's id, the device the code admitted (`docs/remote.md` 4), whether the server joined the pool with it just now or was in the pool already, from an earlier Add Server. Either way, once the server answers, where Cloud there isn't ready, and isn't being prepared, the sheet has it prepared again from its start, once, as **Try Again** does: the script may just have repaired what kept it from being ready, as Incus that didn't answer, and the workspace service of an earlier Add Server, running all along, found that before. Ready, or being prepared, it's left as it is. Then it says Cloud's state as it changes, as on the first run; "buildbox joined your devices", checked, only when it just did |
 
 The script calls the server by the name the person gave it, the host of the destination
 (`buildbox` of `felipe@buildbox`), whatever the server calls itself; but for `koyo remote

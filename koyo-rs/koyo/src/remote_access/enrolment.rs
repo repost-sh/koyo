@@ -10,9 +10,12 @@
 //! gateway's feed says by the code's id: one that joins the pool with it, or one in the pool
 //! already, as a server added again is. The script says the rest in the terminal, and Koyo reads
 //! nothing from it. Then the host is asked whether its daemons wait for a login after a restart,
-//! and Cloud on it is shown as the app follows it: being prepared and at what, ready, or why not,
-//! in the wire's words (`koyo_workspace_control::words`). It's done once Cloud is ready there. How Koyo's copy of each harness stands on the host isn't the
-//! enrolment's to say: a chat on the host says it (`docs/hosts.md` 5.2). Nothing here draws.
+//! and Cloud on it is shown as the app follows it, in the wire's words
+//! (`koyo_workspace_control::words`): being prepared, with the steps it took and the one it's
+//! at, ready, or why not. What the stage says is a checklist (`crate::checklist`), each line's
+//! words with how it stands. It's done once Cloud is ready there. How Koyo's copy of each harness
+//! stands on the host isn't the enrolment's to say: a chat on the host says it (`docs/hosts.md`
+//! 5.2). Nothing here draws.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -23,6 +26,7 @@ use koyo_host::enrol::{self, Facts};
 use koyo_term_control::{Naming, OpenRequest, Place, Program};
 use koyo_workspace_control::{Readiness, Step, Unready};
 
+use crate::checklist::{self, Line, Mark};
 use crate::updates::ForHosts;
 
 /// How long the code an enrolment carries works: as long as the person may take with SSH's
@@ -165,6 +169,7 @@ pub enum Stage {
     Heard {
         device: DeviceId,
         name: String,
+        joined: bool,
         waits_for_login: bool,
         looked: bool,
     },
@@ -211,10 +216,16 @@ impl Stage {
 
     /// The host the code admitted says whether its daemons wait for a login after a restart.
     pub fn heard(&mut self, waits_for_login: bool) {
-        if let Stage::Admitted { device, name, .. } = self {
+        if let Stage::Admitted {
+            device,
+            name,
+            joined,
+        } = self
+        {
             *self = Stage::Heard {
                 device: *device,
                 name: name.clone(),
+                joined: *joined,
                 waits_for_login,
                 looked: false,
             };
@@ -249,16 +260,22 @@ impl Stage {
         matches!(self, Stage::Heard { .. }) && cloud == Some(&Readiness::Ready)
     }
 
-    /// What the stage says, a line each (`docs/remote.md` 10.2, `docs/cloud.md` 6.6), Cloud on
-    /// the host the code admitted being `cloud` once it's heard: what's waited for, that the host
-    /// joined your devices when it just did, and how Cloud stands there; once it's done, that
-    /// it's ready for Cloud first. For a Mac with nobody at its screen, that it's offline after a
-    /// restart until someone logs in to it over SSH.
-    pub fn said(&self, cloud: Option<&Readiness>) -> Vec<String> {
+    /// What the stage says, a checklist (`docs/remote.md` 10.2, `docs/cloud.md` 6.6), Cloud on
+    /// the host the code admitted being `cloud` once it's heard: the host waited for, under way;
+    /// that it joined your devices, done, when it just did; and how Cloud stands there
+    /// (`of_cloud`); once it's done, that it's ready for Cloud, first. For a Mac with nobody at
+    /// its screen, under them, a note that it's offline after a restart until someone logs in to
+    /// it over SSH.
+    pub fn lines(&self, cloud: Option<&Readiness>) -> Vec<Line> {
         let waits = |name: &str, waits: bool| {
             waits.then(|| {
-                format!("After a restart, {name} stays offline until you log in to it over SSH.")
+                Line::said(format!(
+                    "After a restart, {name} stays offline until you log in to it over SSH."
+                ))
             })
+        };
+        let joined_now = |name: &str, joined: bool| {
+            joined.then(|| Line::marked(Mark::Done, format!("{name} joined your devices")))
         };
         match self {
             Stage::Ask | Stage::Waiting { running: false, .. } => Vec::new(),
@@ -266,45 +283,60 @@ impl Stage {
                 host,
                 running: true,
                 ..
-            } => vec![format!("Waiting for {host} to join…")],
+            } => vec![Line::marked(Mark::Working, format!("Waiting for {host} to join"))],
             Stage::Admitted { name, joined, .. } => {
-                let joined = joined.then(|| format!("{name} joined your devices."));
-                joined.into_iter().chain(of_cloud(name, cloud)).collect()
+                joined_now(name, *joined).into_iter().chain(of_cloud(name, cloud)).collect()
             }
             Stage::Heard {
                 name,
+                joined,
                 waits_for_login,
                 ..
             } => {
                 let waits = waits(name, *waits_for_login);
-                if self.done(cloud) {
-                    of_cloud(name, cloud).into_iter().chain(waits).collect()
-                } else {
-                    waits.into_iter().chain(of_cloud(name, cloud)).collect()
-                }
+                let joined = joined_now(name, *joined).filter(|_| !self.done(cloud));
+                (joined.into_iter())
+                    .chain(of_cloud(name, cloud))
+                    .chain(waits)
+                    .collect()
             }
         }
     }
 }
 
 /// What the sheet says of Cloud on the host `name`, as `cloud` says once it's heard: that it's
-/// being prepared, with the step it's at; that it's ready; or why it isn't.
-fn of_cloud(name: &str, cloud: Option<&Readiness>) -> Vec<String> {
-    let Some(cloud) = cloud else {
-        return Vec::new();
+/// being prepared, the steps it took under it, done, and the one it's at, under way; that it's
+/// ready; or that it isn't, the preparation and the step it failed at marked failed, and why
+/// under them.
+fn of_cloud(name: &str, cloud: Option<&Readiness>) -> Vec<Line> {
+    let preparation = |mark, done: &[Step], at: Option<&Step>| {
+        let done = done.iter().map(Step::sentence);
+        checklist::task(Readiness::preparation(name), mark, done, at.map(Step::sentence))
     };
-    let step = match cloud {
-        Readiness::Preparing { step } => step.as_ref().map(Step::sentence),
-        Readiness::Ready | Readiness::NotReady { .. } => None,
-    };
-    std::iter::once(cloud.sentence(name)).chain(step).collect()
+    match cloud {
+        None => Vec::new(),
+        Some(ready @ Readiness::Ready) => vec![Line::marked(Mark::Done, ready.sentence(name))],
+        Some(Readiness::Preparing { done, step }) => {
+            preparation(Mark::Working, done, step.as_ref())
+        }
+        Some(Readiness::NotReady {
+            reason,
+            done,
+            failed,
+        }) => {
+            let why = Line::said(reason.sentence(name));
+            let mut lines = preparation(Mark::Failed, done, failed.as_ref());
+            lines.push(why);
+            lines
+        }
+    }
 }
 
 /// The lines for the host's nftables that let its containers through, while Cloud there wants
 /// them (`docs/cloud.md` 6.6).
 pub fn rules(cloud: &Readiness) -> Option<[String; 2]> {
     match cloud {
-        Readiness::NotReady { reason } => reason.nftables(),
+        Readiness::NotReady { reason, .. } => reason.nftables(),
         Readiness::Ready | Readiness::Preparing { .. } => None,
     }
 }
@@ -312,7 +344,7 @@ pub fn rules(cloud: &Readiness) -> Option<[String; 2]> {
 /// Whether Try Again is offered: Cloud isn't ready on the host, a Linux server, where preparing
 /// it again from its start may make it so.
 pub fn tries_again(cloud: &Readiness) -> bool {
-    matches!(cloud, Readiness::NotReady { reason } if *reason != Unready::NotLinux)
+    matches!(cloud, Readiness::NotReady { reason, .. } if *reason != Unready::NotLinux)
 }
 
 #[cfg(test)]

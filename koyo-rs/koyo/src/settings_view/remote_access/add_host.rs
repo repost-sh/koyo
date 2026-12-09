@@ -5,16 +5,18 @@
 //! of this Mac's shown in the sheet (`terminal`), where SSH and the script ask what they ask;
 //! then the sheet waits for the code the command carries to admit the server, which the
 //! gateway's feed says by the code's id, whether the server joins the pool with it or was in it
-//! already, as a server added again is. It shows Cloud there as the app follows it
-//! (`workspace_service::cloud`): being prepared and at what, or why it isn't ready, with the
-//! lines that let its containers through a firewall, Copy, and Try Again. Once the server
-//! answers, Cloud there not ready is prepared again from its start, once, as Try Again does: the
-//! script may have just repaired what kept it from being ready, as Incus that didn't answer, which
-//! the workspace service of an earlier Add Server found before. It says it's ready for
-//! Cloud once it is: a green check over the terminal that got it there, so the end reads as the
-//! success it is. What each step says is `crate::remote_access::enrolment`'s. The sheet is held:
-//! only its own Close closes it, which asks first while a terminal's program runs, and ending it
-//! ends that terminal.
+//! already, as a server added again is. What it says is a checklist (`shell::checklist`): the
+//! server waited for, a spinner turning, then a check that it joined; and Cloud there as the app
+//! follows it (`workspace_service::cloud`): being prepared, each step it took checked under it
+//! and the one it's at turning, or, where it isn't ready, an X on the preparation and on the step
+//! it failed at, why under them, the lines that let its containers through a firewall, Copy, and
+//! Try Again. Once the server answers, Cloud there not ready is prepared again from its start,
+//! once, as Try Again does: the script may have just repaired what kept it from being ready, as
+//! Incus that didn't answer, which the workspace service of an earlier Add Server found before.
+//! It says it's ready for Cloud once it is: a green check over the terminal that got it there, so
+//! the end reads as the success it is. What each step says is `crate::remote_access::enrolment`'s.
+//! The sheet is held: only its own Close closes it, which asks first while a terminal's program
+//! runs, and ending it ends that terminal.
 
 mod cloud;
 mod terminal;
@@ -28,16 +30,18 @@ use gpui_kit::{
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, px,
 };
-use koyo_gateway_control::DeviceId;
+use koyo_gateway_control::{CodeId, DeviceId};
 use koyo_workspace_control::Readiness;
 
 use crate::blocking;
+use crate::checklist::Line;
 use crate::hosts::{Host, Hosts};
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, SMALL_LINE, Tone};
 use crate::place::HostId;
 use crate::remote_access::enrolment::{self, Enrolment, Stage};
 use crate::remote_access::remote_access;
 use crate::settings;
+use crate::shell::checklist::checklist;
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 use crate::workspace_service;
@@ -50,7 +54,8 @@ const GAP: f32 = 10.;
 const ASKING: f32 =
     2. * PADDING + HEADING_LINE + GAP + SMALL_LINE + GAP + FIELD + GAP + 2. * SMALL_LINE + GAP
         + FOOTER;
-/// How high it is from then on, with a terminal in it.
+/// How high it is from then on: a terminal in it and its checklist under it, or, the command
+/// copied, the checklist alone, with room for every line it may grow to.
 const RUNNING: f32 = 560.;
 /// How large the check is that says the host is ready.
 const CHECK: f32 = 36.;
@@ -144,10 +149,25 @@ impl AddHost {
             return;
         };
         let host = enrolment::host_of(&destination).to_owned();
-        self.make(host, window, cx, move |this, enrolment, _, cx| {
+        self.make(host, window, cx, move |this, enrolment, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(enrolment.command));
-            this.stage = Stage::started(&destination, enrolment.code, true);
+            this.copied(&destination, enrolment.code, window, cx);
         });
+    }
+
+    /// The command for `destination`, carrying the code `code`, was copied: the sheet waits for
+    /// the code to admit the host, as high as it is from then on, its checklist where a terminal
+    /// would be.
+    pub(super) fn copied(
+        &mut self,
+        destination: &str,
+        code: CodeId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stage = Stage::started(destination, code, true);
+        modal::fit_height(RUNNING, window, cx);
+        cx.notify();
     }
 
     /// Makes the enrolment command for the host the person named `host`, then has `then` take
@@ -309,12 +329,12 @@ impl Render for AddHost {
         let p = theme::palette(cx);
         let cloud = self.cloud(cx).cloned();
         let cloud = cloud.as_ref();
-        let said = self.stage.said(cloud);
+        let lines = self.stage.lines(cloud);
         let done = self.stage.done(cloud);
         let body = match (&self.stage, &self.terminal) {
             (Stage::Ask, _) => self.asking_for_destination(cx).into_any_element(),
-            (_, Some(terminal)) if done => terminal.element(Some(ready(said, p)), p),
-            (_, None) if done => div().flex_1().child(ready(said, p)).into_any_element(),
+            (_, Some(terminal)) if done => terminal.element(Some(ready(lines, p)), p),
+            (_, None) if done => div().flex_1().child(ready(lines, p)).into_any_element(),
             (_, Some(terminal)) => div()
                 .flex_1()
                 .min_h_0()
@@ -322,9 +342,9 @@ impl Render for AddHost {
                 .flex_col()
                 .gap(px(GAP))
                 .child(terminal.element(None, p))
-                .child(lines(said, cloud, p))
+                .child(says(&lines, cloud, p))
                 .into_any_element(),
-            (_, None) => div().flex_1().child(lines(said, cloud, p)).into_any_element(),
+            (_, None) => div().flex_1().child(says(&lines, cloud, p)).into_any_element(),
         };
         div()
             .size_full()
@@ -412,10 +432,10 @@ impl AddHost {
 }
 
 /// The server is ready for Cloud, said as the success it is: a green check, that it's ready
-/// under it, and under that whatever else the sheet says, `said`. It covers the terminal that got
-/// it there, or, the command copied and no terminal shown, stands where the terminal would.
-fn ready(said: Vec<String>, p: Palette) -> Div {
-    let mut said = said.into_iter();
+/// under it, and under that whatever else the sheet says, `lines`. It covers the terminal that
+/// got it there, or, the command copied and no terminal shown, stands where the terminal would.
+fn ready(lines: Vec<Line>, p: Palette) -> Div {
+    let mut said = lines.into_iter().map(|line| line.words);
     div()
         .debug_selector(|| "remote-access-add-host-ready".into())
         .size_full()
@@ -435,13 +455,13 @@ fn ready(said: Vec<String>, p: Palette) -> Div {
         .children(said.map(|line| div().text_sm().text_color(p.muted).child(line)))
 }
 
-/// What the sheet says, `said`, a line each; and under them, while Cloud on the server the code
+/// What the sheet says, `lines`, a checklist; and under it, while Cloud on the server the code
 /// admitted, `cloud`, wants them, the lines that let its containers through its firewall.
-fn lines(said: Vec<String>, cloud: Option<&Readiness>, p: Palette) -> Div {
+fn says(lines: &[Line], cloud: Option<&Readiness>, p: Palette) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(4.))
-        .children(said.into_iter().map(|line| div().text_sm().text_color(p.text).child(line)))
+        .gap(px(GAP))
+        .child(checklist(lines, p))
         .children(cloud::rules(cloud, p))
 }

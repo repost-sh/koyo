@@ -52,13 +52,15 @@ pub enum Read<T> {
 pub enum Save {
     /// What's written isn't what was saved last, or nothing was.
     Unsaved,
-    /// Being saved, at `step`.
-    Saving { step: SaveStep },
+    /// Being saved: the steps it took, `done`, in order, then the one it's at, `step`. A step it
+    /// needn't take, as an environment the server has already, is never said.
+    Saving { done: Vec<SaveStep>, step: SaveStep },
     /// What's written is what was saved last, on [`ENVIRONMENT_BRANCH`].
     Saved,
-    /// `step` failed, as `detail` says, after printing `output`, its last part: nothing was
-    /// committed.
+    /// After the steps it took, `done`, `step` failed, as `detail` says, after printing
+    /// `output`, its last part: nothing was committed.
     Failed {
+        done: Vec<SaveStep>,
         step: SaveStep,
         detail: String,
         output: String,

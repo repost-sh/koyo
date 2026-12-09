@@ -209,6 +209,8 @@ pub(crate) fn keeping(
 fn no_incus() -> Cloud {
     cloud(Readiness::NotReady {
         reason: Unready::NoIncus,
+        done: Vec::new(),
+        failed: None,
     })
 }
 

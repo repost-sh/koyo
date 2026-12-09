@@ -6,7 +6,7 @@
 
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::{Behind, DeviceId, Service, System};
-use koyo_workspace_control::{Check, Facts, Readiness, Unready};
+use koyo_workspace_control::{Check, Facts, Readiness, Step, Unready};
 
 use super::{Entry, Item, destinations};
 use crate::hosts::{self, Heard, Member};
@@ -111,14 +111,23 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
         bridge: "koyobr0".into(),
         failed: Check::Name,
     };
+    let preparing = Readiness::Preparing {
+        done: Vec::new(),
+        step: None,
+    };
+    let cut_off = Readiness::NotReady {
+        reason: cut_off,
+        done: Vec::new(),
+        failed: Some(Step::Network),
+    };
     pool(
         vec![
             (server(BUILDBOX, "buildbox"), Readiness::Ready),
             (server(attic, "attic"), Readiness::Ready),
-            (server(forge, "forge"), Readiness::Preparing { step: None }),
+            (server(forge, "forge"), preparing),
             (server(lab, "lab"), Readiness::Ready),
             (standing(studio, "studio", older), Readiness::Ready),
-            (server(vault, "vault"), Readiness::NotReady { reason: cut_off }),
+            (server(vault, "vault"), cut_off),
             (mac(), Readiness::Ready),
         ],
         cx,
@@ -132,7 +141,7 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
         let mut each = vec![dimmed("attic · git isn't installed on attic.")];
         each.extend(buildbox);
         each.extend([
-            dimmed("forge · Preparing for Cloud…"),
+            dimmed("forge · Preparing for Cloud"),
             dimmed("lab · Offline"),
             dimmed("studio · Needs Koyo 1.9 or later"),
             dimmed("vault · Not ready for Cloud: its containers get no network."),

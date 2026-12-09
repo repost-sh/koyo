@@ -32,6 +32,7 @@ mod actions;
 mod browser_tabs;
 #[cfg(test)]
 mod budget;
+pub mod checklist;
 mod closing;
 pub(crate) mod containers;
 mod device_tabs;

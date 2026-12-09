@@ -3,9 +3,11 @@
 //! devices, one connected, one offline, one that needs a newer Koyo with Update beside it, light
 //! and dark; that one updating, and failed to; the question when its update would end its
 //! terminals and chats; Servers over SSH in a build that adds none, and Add Server over SSH
-//! asking, waiting, and ready for Cloud, its green check alone and over its terminal; Add Device
-//! showing a code, light and dark; Join with a code that didn't work, and with an address that
-//! didn't answer and why. Saved as PNGs in `.artifacts/qa/remote-access/`:
+//! asking; then, the command copied and again under the terminal that ran it, waiting for the
+//! server to join; preparing it for Cloud, storage made and the network being checked, then the
+//! base being built; not ready, its containers cut off at the network check, with the firewall's
+//! lines; and ready for Cloud, its green check; Add Device showing a code, light and dark; Join
+//! with a code that didn't work, and with an address that didn't answer and why. Saved as PNGs in `.artifacts/qa/remote-access/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/remote-access
@@ -23,7 +25,7 @@ use gpui_kit::{Action, AnyWindowHandle};
 use koyo_gateway_control::update::{Step, Terminal};
 use koyo_gateway_control::{Code, CodeId, DeviceId, Snapshot};
 use koyo_host::remote::{Held, NotJoined};
-use koyo_workspace_control::{Cloud, Readiness};
+use koyo_workspace_control::{Check, Cloud, Readiness, Unready};
 
 use super::join::JoinDialog;
 use super::why::Why;
@@ -132,9 +134,9 @@ fn updating(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
 }
 
 /// Servers over SSH as a build that carries no Koyo for Linux says it; then Add Server over SSH
-/// asking for the destination, waiting for the server to join, with an agent not signed in on a
-/// Mac that waits for a login after a restart, and ready for Cloud, the command copied and then
-/// over the terminal that ran it.
+/// asking for the destination; then, the command copied and again under the terminal that ran
+/// it, waiting for the server to join, preparing it for Cloud at the network check and at the
+/// base, not ready at the network check, and ready for Cloud.
 fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     let access = drawn.cx.update(|cx| remote_access::remote_access(cx));
     drawn.cx.update(|cx| stand_in::adds(&access, Adds::None, cx));
@@ -155,42 +157,80 @@ fn add_host(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         .map_err(|error| error.to_string())?;
     saved.push(drawn.save_dialog("add-host.png")?);
     let device = DeviceId::from_bytes([4; 32]);
-    let ready = Cloud {
-        incus: Some("6.0.4".to_owned()),
-        pool: None,
-        readiness: Readiness::Ready,
-    };
-    drawn.cx.update(|cx| workspace_service::told_cloud(HostId::Member(device), ready, cx));
     let code = CodeId::new().map_err(|error| error.to_string())?;
-    let stages = [
-        (Stage::started("felipe@buildbox", code, true), "add-host-waiting.png"),
-        (
-            Stage::Heard {
-                device,
-                name: "buildbox".to_owned(),
-                waits_for_login: false,
-                looked: true,
-            },
-            "add-host-ready.png",
-        ),
-    ];
-    for (stage, name) in stages {
-        drawn.cx.update(|cx| {
-            sheet.update(cx, |sheet, cx| {
-                sheet.stage = stage;
-                cx.notify();
+    let heard = Stage::Heard {
+        device,
+        name: "buildbox".to_owned(),
+        joined: true,
+        waits_for_login: false,
+        looked: true,
+    };
+    let stages = cloud_stages(&Stage::started("felipe@buildbox", code, true), &heard);
+    for over_terminal in [false, true] {
+        (drawn.cx)
+            .update_window(sheet_window, |_, window, cx| {
+                sheet.update(cx, |sheet, cx| {
+                    if over_terminal {
+                        sheet.show_frame(window, cx);
+                    } else {
+                        sheet.copied("felipe@buildbox", code, window, cx);
+                    }
+                });
+            })
+            .map_err(|error| error.to_string())?;
+        for (stage, readiness, name) in stages.clone() {
+            drawn.cx.update(|cx| {
+                told(device, readiness, cx);
+                sheet.update(cx, |sheet, cx| {
+                    sheet.stage = stage;
+                    cx.notify();
+                });
             });
-        });
-        saved.push(drawn.save_dialog(name)?);
+            let terminal = if over_terminal { "-over-terminal" } else { "" };
+            saved.push(drawn.save_dialog(&format!("add-host-{name}{terminal}.png"))?);
+        }
     }
-    (drawn.cx)
-        .update_window(sheet_window, |_, window, cx| {
-            sheet.update(cx, |sheet, cx| sheet.show_frame(window, cx));
-        })
-        .map_err(|error| error.to_string())?;
-    saved.push(drawn.save_dialog("add-host-ready-over-terminal.png")?);
     drawn.cx.update(modal::close);
     Ok(saved)
+}
+
+/// The stages Add Server's sheet is drawn at, from `started`, waiting for the server, then
+/// `heard`, the server answered, with Cloud there as each says, and the picture's name.
+fn cloud_stages(started: &Stage, heard: &Stage) -> Vec<(Stage, Readiness, &'static str)> {
+    use koyo_workspace_control::Step;
+    let storage = Step::Storage {
+        size: 260_400_000_000,
+        left: 20_000_000_000,
+    };
+    let preparing = |done: &[Step], step| Readiness::Preparing {
+        done: done.to_vec(),
+        step: Some(step),
+    };
+    let cut_off = Readiness::NotReady {
+        reason: Unready::NoNetwork {
+            bridge: "koyobr0".to_owned(),
+            failed: Check::Address,
+        },
+        done: vec![storage],
+        failed: Some(Step::Network),
+    };
+    vec![
+        (started.clone(), Readiness::Ready, "waiting"),
+        (heard.clone(), preparing(&[storage], Step::Network), "preparing"),
+        (heard.clone(), preparing(&[storage, Step::Network], Step::Base), "base"),
+        (heard.clone(), cut_off, "not-ready"),
+        (heard.clone(), Readiness::Ready, "ready"),
+    ]
+}
+
+/// The app heard Cloud on the server `device` stand as `readiness` says.
+fn told(device: DeviceId, readiness: Readiness, cx: &mut gpui_kit::App) {
+    let cloud = Cloud {
+        incus: Some("6.0.4".to_owned()),
+        pool: None,
+        readiness,
+    };
+    workspace_service::told_cloud(HostId::Member(device), cloud, cx);
 }
 
 /// Runs `act` over the window, as a click there does.

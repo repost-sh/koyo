@@ -32,10 +32,10 @@ fn the_row_says_how_its_container_stands_and_offers_try_again_when_a_step_failed
         unit.container = container;
         said(&unit, "monorepo")
     };
-    let said = |line: &str, try_again| {
+    let said = |line: &str, working| {
         Some(Said {
             line: line.to_owned(),
-            try_again,
+            working,
         })
     };
     let working = |step| Some(ContainerState::Working { step });
@@ -48,19 +48,19 @@ fn the_row_says_how_its_container_stands_and_offers_try_again_when_a_step_failed
     assert_eq!(row(None), None, "a folder, in no container");
     assert_eq!(
         row(working(ContainerStep::Environment)),
-        said("Making monorepo's environment…", false)
+        said("Making monorepo's environment", true)
     );
-    assert_eq!(row(working(ContainerStep::Container)), said("Making the container…", false));
-    assert_eq!(row(working(ContainerStep::Install)), said("Installing dependencies…", false));
-    assert_eq!(row(working(ContainerStep::Start)), said("Starting…", false));
+    assert_eq!(row(working(ContainerStep::Container)), said("Making the container", true));
+    assert_eq!(row(working(ContainerStep::Install)), said("Installing dependencies", true));
+    assert_eq!(row(working(ContainerStep::Start)), said("Starting", true));
     assert_eq!(row(Some(ContainerState::Running)), None, "nothing once it runs");
     assert_eq!(
         row(failed(ContainerStep::Install, "npm ci exited with 1")),
-        said("Couldn't install dependencies", true)
+        said("Couldn't install dependencies", false)
     );
     assert_eq!(
         row(failed(ContainerStep::Start, "start exited with 1")),
-        said("Couldn't start: start exited with 1.", true),
+        said("Couldn't start: start exited with 1.", false),
         "a later start that failed"
     );
 }

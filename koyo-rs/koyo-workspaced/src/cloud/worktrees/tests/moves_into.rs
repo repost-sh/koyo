@@ -238,7 +238,10 @@ fn a_server_not_ready_work_without_an_environment_and_a_branch_another_worktree_
     };
     assert_eq!(check("fix-login", false), Some(Reason::NoEnvironment));
     let ready = server.service.cloud();
-    let readiness = Readiness::Preparing { step: None };
+    let readiness = Readiness::Preparing {
+        done: Vec::new(),
+        step: None,
+    };
     let preparing = Cloud { readiness: readiness.clone(), ..ready.clone() };
     server.service.say_cloud(&preparing, false);
     assert_eq!(check("fix-login", true), Some(Reason::NotReady { readiness }));

@@ -38,6 +38,8 @@ fn a_mac_is_never_prepared_for_cloud_even_with_incus_listening() {
         pool: None,
         readiness: Readiness::NotReady {
             reason: Unready::NotLinux,
+            done: Vec::new(),
+            failed: None,
         },
     };
     assert_eq!(host.client.follow_cloud().unwrap(), mac);
@@ -81,15 +83,27 @@ mod linux {
         }
     }
 
-    fn preparing(step: Option<Step>) -> Readiness {
-        Readiness::Preparing { step }
+    fn preparing(done: &[Step], step: Option<Step>) -> Readiness {
+        Readiness::Preparing {
+            done: done.to_vec(),
+            step,
+        }
+    }
+
+    /// Not ready, as `reason` says, after the steps `done`, failed at `failed`.
+    fn failed(reason: Unready, done: &[Step], failed: Option<Step>) -> Readiness {
+        Readiness::NotReady {
+            reason,
+            done: done.to_vec(),
+            failed,
+        }
     }
 
     #[test]
     fn a_client_follows_the_host_s_preparation_and_tries_again() {
         let host = Host::new();
-        let reason = Unready::NoIncus;
-        assert_eq!(settled(&host).readiness, Readiness::NotReady { reason });
+        let no_incus = failed(Unready::NoIncus, &[], None);
+        assert_eq!(settled(&host).readiness, no_incus);
         let facts = host.client.facts().unwrap();
         assert_eq!(facts.system, koyo_gateway_control::System::Linux);
 
@@ -110,7 +124,7 @@ mod linux {
 
         let notices = host.client.subscribe();
         let followed = host.client.follow_cloud().unwrap();
-        assert_eq!(followed.readiness, Readiness::NotReady { reason: Unready::NoIncus });
+        assert_eq!(followed.readiness, no_incus);
         host.client.prepare_cloud().unwrap();
         checked.recv_timeout(WAIT).unwrap();
         host.client.prepare_cloud().unwrap();
@@ -119,8 +133,9 @@ mod linux {
             bridge: "koyobr0".to_owned(),
             failed: Check::Address,
         };
-        let steps = [None, Some(Step::Network)].map(preparing);
-        let ended = Readiness::NotReady { reason: cut_off };
+        let check = Step::Network;
+        let steps = [preparing(&[], None), preparing(&[], Some(check))];
+        let ended = failed(cut_off, &[], Some(check));
         assert_eq!(said(&notices), [steps.as_slice(), &[ended]].concat());
         let checks = || {
             let execs = incus.changes().into_iter();
@@ -131,7 +146,14 @@ mod linux {
         network.store(0, Ordering::Relaxed);
         release.send(()).unwrap();
         host.client.prepare_cloud().unwrap();
-        let steps = [None, Some(Step::Network), Some(Step::Base)].map(preparing);
+        let base = Step::Base;
+        let steps = [
+            preparing(&[], None),
+            preparing(&[], Some(check)),
+            preparing(&[check], None),
+            preparing(&[check], Some(base)),
+            preparing(&[check, base], None),
+        ];
         assert_eq!(said(&notices), [steps.as_slice(), &[Readiness::Ready]].concat());
         assert_eq!(checks(), 2);
         let ready = Cloud {

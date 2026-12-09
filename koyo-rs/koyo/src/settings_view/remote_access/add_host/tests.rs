@@ -12,6 +12,7 @@ use koyo_term_session::test_host::Host;
 use koyo_workspace_control::{Check, Readiness, Request, Step, Unready};
 
 use super::{AddHost, open};
+use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Hosts, Member};
 use crate::modal;
 use crate::place::HostId;
@@ -63,12 +64,28 @@ fn a_terminal_the_sheet_let_go_of_before_its_daemon_answered_is_closed_there(
 
 /// What the sheet says, and whether it's done, as its stage and Cloud on the server the code
 /// admitted say.
-fn shown(sheet: &Entity<AddHost>, cx: &TestAppContext) -> (Vec<String>, bool) {
+fn shown(sheet: &Entity<AddHost>, cx: &TestAppContext) -> (Vec<Line>, bool) {
     cx.read(|cx| {
         let sheet = sheet.read(cx);
         let cloud = sheet.cloud(cx);
-        (sheet.stage.said(cloud), sheet.stage.done(cloud))
+        (sheet.stage.lines(cloud), sheet.stage.done(cloud))
     })
+}
+
+/// A step of the line above it, marked as `mark` says.
+fn step(mark: Mark, words: &str) -> Line {
+    Line {
+        step: true,
+        ..Line::marked(mark, words)
+    }
+}
+
+/// What the sheet says while Cloud on buildbox isn't ready, before any step, as `why` says, the
+/// server having `joined` the pool just now or not.
+fn unready(joined: bool, why: &str) -> Vec<Line> {
+    let joined = joined.then(|| Line::marked(Mark::Done, "buildbox joined your devices"));
+    let preparation = Line::marked(Mark::Failed, "Preparing buildbox for Cloud");
+    (joined.into_iter()).chain([preparation, Line::said(why)]).collect()
 }
 
 /// The gateway's feed shows `snapshot`.
@@ -141,7 +158,7 @@ fn the_sheet_follows_cloud_on_the_server_that_joined_and_try_again_prepares_it_a
     let (_window, sheet, server, fed) = admitted(("add-server-cloud", 1), true, None, cx);
     let no_incus = "Incus doesn't answer on buildbox. Run Add Server over SSH again to set it up.";
     until(cx, "why it isn't ready, once the server answered", |cx| {
-        shown(&sheet, cx) == (vec![no_incus.to_owned()], false)
+        shown(&sheet, cx) == (unready(true, no_incus), false)
     });
     until(cx, "the server asked to prepare again, as it answered", |_| prepares(&server) == 1);
 
@@ -150,13 +167,20 @@ fn the_sheet_follows_cloud_on_the_server_that_joined_and_try_again_prepares_it_a
             bridge: "koyobr0".to_owned(),
             failed: Check::Name,
         },
+        done: Vec::new(),
+        failed: Some(Step::Network),
     }));
     let cut_off = "Koyo's containers on buildbox get no network: something drops their requests \
                    to buildbox on koyobr0, as a firewall does. Let them through, then choose Try \
                    Again.";
-    until(cx, "its containers cut off", |cx| {
-        shown(&sheet, cx) == (vec![cut_off.to_owned()], false)
-    });
+    let joined = Line::marked(Mark::Done, "buildbox joined your devices");
+    let says = vec![
+        joined.clone(),
+        Line::marked(Mark::Failed, "Preparing buildbox for Cloud"),
+        step(Mark::Failed, "Checking that containers get a network"),
+        Line::said(cut_off),
+    ];
+    until(cx, "its containers cut off", |cx| shown(&sheet, cx) == (says.clone(), false));
     sheet.update(cx, AddHost::copy_rules);
     let copied = cx.read_from_clipboard().and_then(|copied| copied.text());
     assert_eq!(
@@ -170,15 +194,20 @@ fn the_sheet_follows_cloud_on_the_server_that_joined_and_try_again_prepares_it_a
     until(cx, "the server asked to prepare again, by Try Again", |_| prepares(&server) == 2);
 
     server.tell_cloud(cloud(Readiness::Preparing {
-        step: Some(Step::Network),
+        done: vec![Step::Network],
+        step: Some(Step::Base),
     }));
-    let preparing = ["Preparing buildbox for Cloud…", "Checking that containers get a network…"];
-    until(cx, "where the preparation is", |cx| {
-        shown(&sheet, cx) == (preparing.map(str::to_owned).to_vec(), false)
-    });
+    let preparing = vec![
+        joined,
+        Line::marked(Mark::Working, "Preparing buildbox for Cloud"),
+        step(Mark::Done, "Checking that containers get a network"),
+        step(Mark::Working, "Building the base image"),
+    ];
+    until(cx, "where the preparation is", |cx| shown(&sheet, cx) == (preparing.clone(), false));
     server.tell_cloud(cloud(Readiness::Ready));
     until(cx, "ready for Cloud, and done", |cx| {
-        shown(&sheet, cx) == (vec!["buildbox is ready for Cloud.".to_owned()], true)
+        let ready = Line::marked(Mark::Done, "buildbox is ready for Cloud.");
+        shown(&sheet, cx) == (vec![ready], true)
     });
     let host = HostId::Member(fed.admitted[0].device);
     assert!(
@@ -199,14 +228,18 @@ fn a_server_the_code_admits_is_prepared_again_once_whether_it_joined_or_was_in_t
     for (at, joined) in [(("add-server-joined", 5), true), (("add-server-again", 6), false)] {
         let (_window, sheet, server, fed) = admitted(at, joined, None, cx);
         until(cx, "why it isn't ready, once the server answered", |cx| {
-            shown(&sheet, cx) == (vec![no_incus.to_owned()], false)
+            shown(&sheet, cx) == (unready(joined, no_incus), false)
         });
         until(cx, "the server asked to prepare again, as it answered", |_| prepares(&server) == 1);
         take(&fed, cx);
-        server.tell_cloud(cloud(Readiness::Preparing { step: None }));
-        until(cx, "being prepared", |cx| {
-            shown(&sheet, cx) == (vec!["Preparing buildbox for Cloud…".to_owned()], false)
-        });
+        server.tell_cloud(cloud(Readiness::Preparing {
+            done: Vec::new(),
+            step: None,
+        }));
+        let joins = joined.then(|| Line::marked(Mark::Done, "buildbox joined your devices"));
+        let preparing = Line::marked(Mark::Working, "Preparing buildbox for Cloud");
+        let says: Vec<Line> = joins.into_iter().chain([preparing]).collect();
+        until(cx, "being prepared", |cx| shown(&sheet, cx) == (says.clone(), false));
         assert_eq!(prepares(&server), 1, "joined {joined}: prepared again more than once");
         cx.update(modal::close);
     }
@@ -216,20 +249,32 @@ fn a_server_the_code_admits_is_prepared_again_once_whether_it_joined_or_was_in_t
 /// it nothing, the one ready being in the pool already, as a server added again is.
 #[gpui_kit::test]
 fn a_server_ready_or_being_prepared_as_it_answers_isnt_prepared_again(cx: &mut TestAppContext) {
+    let preparing = Readiness::Preparing {
+        done: Vec::new(),
+        step: None,
+    };
     for (at, joined, readiness, says) in [
-        (("add-server-ready", 1), false, Readiness::Ready, "buildbox is ready for Cloud."),
+        (
+            ("add-server-ready", 1),
+            false,
+            Readiness::Ready,
+            vec![Line::marked(Mark::Done, "buildbox is ready for Cloud.")],
+        ),
         (
             ("add-server-preparing", 3),
             true,
-            Readiness::Preparing { step: None },
-            "Preparing buildbox for Cloud…",
+            preparing,
+            vec![
+                Line::marked(Mark::Done, "buildbox joined your devices"),
+                Line::marked(Mark::Working, "Preparing buildbox for Cloud"),
+            ],
         ),
     ] {
         let (_window, sheet, server, fed) = admitted(at, joined, Some(readiness.clone()), cx);
         until(cx, "the server answered", |cx| {
             cx.read(|cx| matches!(sheet.read(cx).stage, Stage::Heard { .. }))
         });
-        assert_eq!(shown(&sheet, cx).0, [says]);
+        assert_eq!(shown(&sheet, cx).0, says);
         let host = HostId::Member(fed.admitted[0].device);
         assert!(
             prepares(&server) == 0 && !cx.read(|cx| workspace_service::trying(&host, cx)),

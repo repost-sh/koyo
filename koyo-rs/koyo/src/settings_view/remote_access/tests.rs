@@ -137,18 +137,18 @@ fn a_device_updating_says_where_it_stands_in_its_row(cx: &mut TestAppContext) {
     let access = cx.update(|cx| remote_access(cx));
     let release = env!("CARGO_PKG_VERSION");
     for (updating, says) in [
-        (Updating::Asked, format!("Updating to Koyo {release}…")),
+        (Updating::Asked, format!("Updating to Koyo {release}")),
         (
             Updating::Step(Step::Downloading { received: 2, of: 5 }),
             format!("Downloading Koyo {release}: 40%"),
         ),
         (
             Updating::Step(Step::Restarting(Daemon::Terminals)),
-            format!("Restarting the terminal daemon on Koyo {release}…"),
+            format!("Restarting the terminal daemon on Koyo {release}"),
         ),
         (
             Updating::Reconnecting,
-            format!("Updated to Koyo {release}. Reconnecting…"),
+            format!("Updated to Koyo {release}. Reconnecting"),
         ),
         (
             Updating::Failed("Koyo is open on that Mac. Update it there.".to_owned()),
@@ -175,13 +175,16 @@ fn a_servers_row_says_how_cloud_stands_there(cx: &mut TestAppContext) {
             bridge: "koyobr0".to_owned(),
             failed: Check::Name,
         },
+        done: Vec::new(),
+        failed: Some(koyo_workspace_control::Step::Network),
     };
     let preparing = Readiness::Preparing {
+        done: vec![koyo_workspace_control::Step::Network],
         step: Some(koyo_workspace_control::Step::Base),
     };
     for (readiness, says) in [
         (Readiness::Ready, "Connected · Ready for Cloud"),
-        (preparing, "Connected · Preparing for Cloud…"),
+        (preparing, "Connected · Preparing for Cloud"),
         (
             cut_off,
             "Connected · Koyo's containers on buildbox get no network: something drops their \

@@ -104,16 +104,19 @@ fn behind<'a>(from: &'a Host, to: &'a Host) -> Option<(&'a Host, &'a Release)> {
 }
 
 /// Why Cloud on the server `id` can't take work, as the window last heard it: it's being
-/// prepared, or isn't ready, and why: "Not ready for Cloud: its containers get no network." Not
-/// heard yet, as the window hasn't reached the server's service, it says so as the server's
-/// worktrees' rows do.
+/// prepared, a status, as a menu's dimmed item says one, with no "…", which in a menu reads as an
+/// item that opens a sheet; or it isn't ready, and why: "Not ready for Cloud: its containers get
+/// no network." Not heard yet, as the window hasn't reached the server's service, it says so as
+/// the server's worktrees' rows do.
 fn unready(id: &HostId, cx: &App) -> Option<String> {
     let Some(cloud) = workspace_service::cloud(id, cx) else {
         return Link::Reconnecting.label().map(str::to_owned);
     };
     match &cloud.readiness {
         Readiness::Ready => None,
-        Readiness::Preparing { .. } => Some("Preparing for Cloud…".to_owned()),
-        Readiness::NotReady { reason } => Some(format!("Not ready for Cloud: {}", reason.why())),
+        Readiness::Preparing { .. } => Some("Preparing for Cloud".to_owned()),
+        Readiness::NotReady { reason, .. } => {
+            Some(format!("Not ready for Cloud: {}", reason.why()))
+        }
     }
 }

@@ -1,8 +1,9 @@
-//! The host's preparation for Cloud, from its start, each step said as it's taken: Incus read,
-//! Koyo's storage pool found or made from the disk's free space, its bridge, its projects and
-//! their profiles, which take the machine's cores, as Incus counts them, and the memory its
-//! kernel has, as they are now, a container's network proved, and the base found or built. It
-//! changes no Incus object but these, and makes each only when it's missing.
+//! The host's preparation for Cloud, from its start, each step said as it's taken and again once
+//! it's done, so what it says lists the steps it took, a step it needn't take never among them:
+//! Incus read, Koyo's storage pool found or made from the disk's free space, its bridge, its
+//! projects and their profiles, which take the machine's cores, as Incus counts them, and the
+//! memory its kernel has, as they are now, a container's network proved, and the base found or
+//! built. It changes no Incus object but these, and makes each only when it's missing.
 
 use std::io;
 use std::path::Path;
@@ -31,20 +32,30 @@ pub struct Incus<'a> {
 }
 
 /// Prepares the host for Cloud from its start, Cloud on it `before` as it was, saying each
-/// change to it as it goes with `say`, and returns how it ended: ready, or why not.
+/// change to it as it goes with `say`, and returns how it ended: ready, or why not, after the
+/// steps it took and at the one it failed at.
 pub fn prepare(incus: &Incus<'_>, before: Cloud, say: &dyn Fn(&Cloud)) -> Cloud {
     let mut preparation = Preparation {
         incus,
         say,
         now: Cloud {
-            readiness: Readiness::Preparing { step: None },
+            readiness: Readiness::Preparing {
+                done: Vec::new(),
+                step: None,
+            },
             ..before
         },
+        done: Vec::new(),
+        step: None,
     };
     preparation.tell();
     let readiness = match preparation.run() {
         Ok(()) => Readiness::Ready,
-        Err(reason) => Readiness::NotReady { reason },
+        Err(reason) => Readiness::NotReady {
+            reason,
+            done: preparation.done,
+            failed: preparation.step,
+        },
     };
     Cloud {
         readiness,
@@ -56,6 +67,10 @@ struct Preparation<'a> {
     incus: &'a Incus<'a>,
     say: &'a dyn Fn(&Cloud),
     now: Cloud,
+    /// The steps it took, in order.
+    done: Vec<Step>,
+    /// The step it's at, until it's done.
+    step: Option<Step>,
 }
 
 impl Preparation<'_> {
@@ -76,9 +91,11 @@ impl Preparation<'_> {
         let environments = self.client(ENVIRONMENTS);
         self.step(Step::Network);
         check::network(&environments)?;
+        self.took();
         if !base::exists(&environments).map_err(|error| unready(&error))? {
             self.step(Step::Base);
             base::build(&environments)?;
+            self.took();
         }
         let space = server.pool_space(objects::POOL).map_err(|error| unready(&error))?;
         self.now.pool = Some(pool(space));
@@ -100,6 +117,7 @@ impl Preparation<'_> {
                     left: objects::DISK_KEPT,
                 });
                 objects::make_pool(server, size).map_err(|error| unready(&error))?;
+                self.took();
             }
             Err(error) => return Err(unready(&error)),
         }
@@ -113,8 +131,23 @@ impl Preparation<'_> {
         Client::new(self.incus.socket, project)
     }
 
+    /// Says it's at `step`.
     fn step(&mut self, step: Step) {
-        self.now.readiness = Readiness::Preparing { step: Some(step) };
+        self.step = Some(step);
+        self.preparing();
+    }
+
+    /// Says it took the step it was at.
+    fn took(&mut self) {
+        self.done.extend(self.step.take());
+        self.preparing();
+    }
+
+    fn preparing(&mut self) {
+        self.now.readiness = Readiness::Preparing {
+            done: self.done.clone(),
+            step: self.step,
+        };
         self.tell();
     }
 

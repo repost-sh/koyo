@@ -258,6 +258,8 @@ fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
     };
     let no_incus = Some(Readiness::NotReady {
         reason: Unready::NoIncus,
+        done: Vec::new(),
+        failed: None,
     });
     until(cx, "Cloud as the follow answered", |cx| readiness(cx) == no_incus);
 
@@ -269,6 +271,7 @@ fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
     let follows = (host.asked().iter()).filter(|asked| **asked == Request::FollowCloud).count();
     assert_eq!(follows, 2, "followed again on the new connection");
     let network = Readiness::Preparing {
+        done: Vec::new(),
         step: Some(Step::Network),
     };
     host.tell_cloud(cloud(network.clone()));

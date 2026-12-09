@@ -1,7 +1,7 @@
 //! How the Environment panel looks: its header, then what's written, the install and start
-//! scripts and the packages, each under its name; then how it stands, the step a save is at or
-//! the output of the one that failed, and **Save** or **Send to Agent**; what went wrong last
-//! under all of it.
+//! scripts and the packages, each under its name; then how it stands, a save's checklist
+//! (`shell::checklist`), what failed and the output of the step that did, and **Save** or **Send
+//! to Agent**; what went wrong last under all of it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -13,6 +13,7 @@ use koyo_workspace_control::{KoyoScripts, Read, Written};
 
 use super::{EnvironmentPanel, Offer, Said};
 use crate::right_panel::{close_button, note, panel_bar};
+use crate::shell::checklist::checklist;
 use crate::shell::solid;
 use crate::theme::{self, Palette};
 
@@ -43,8 +44,8 @@ impl Render for EnvironmentPanel {
 impl EnvironmentPanel {
     /// What's written, then how it stands, as `said` says it.
     fn stands(&self, said: Said<'_>, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let steps = (!said.checklist.is_empty()).then(|| checklist(&said.checklist, p));
         let sentence = said.sentence.map(|sentence| div().child(sentence));
-        let step = said.step.map(|step| div().text_xs().text_color(p.muted).child(step));
         let output = said.output.map(|output| {
             div()
                 .id("environment-output")
@@ -82,8 +83,8 @@ impl EnvironmentPanel {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    .children(steps)
                     .children(sentence)
-                    .children(step)
                     .children(output)
                     .children(offer.map(|offer| div().flex().child(offer))),
             )

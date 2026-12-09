@@ -11,6 +11,7 @@ mod budget;
 mod changes;
 mod chat;
 mod chat_backdrop;
+mod checklist;
 mod checkout;
 mod checkouts;
 mod cli_chat;
@@ -369,76 +370,8 @@ fn main() -> ExitCode {
         former_name::move_data(may);
     });
     #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check") {
-        return files::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-finder") {
-        return go_to_file::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-lsp") {
-        return language::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-launcher") {
-        return launcher::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if let Some(run) = std::env::args().find_map(|arg| settings_view::visual::check(&arg)) {
-        return run();
-    }
-    #[cfg(feature = "visual-check")]
-    if let Some(draw) = std::env::args().find_map(|arg| chat::visual::check(&arg)) {
-        return visual::run(draw);
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-chat-backdrop") {
-        return chat_backdrop::visual::run();
-    }
-    #[cfg(all(target_os = "macos", feature = "visual-check"))]
-    if std::env::args().any(|arg| arg == "--visual-check-native-controls") {
-        return settings_view::native_visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-accounts") {
-        return accounts::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-accent") {
-        return theme::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-downloads") {
-        return browser::check_downloads();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-sidebar") {
-        return shell::sidebar::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-devices-serve") {
-        return devices::visual::serve::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-devices") {
-        return devices::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-terminal") {
-        return terminals::visual::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if std::env::args().any(|arg| arg == "--visual-check-opencode") {
-        return terminals::visual::opencode::run();
-    }
-    #[cfg(feature = "visual-check")]
-    if let Some(code) = terminals::visual::hosts::check() {
+    if let Some(code) = visual_check() {
         return code;
-    }
-    #[cfg(all(target_os = "macos", feature = "visual-check"))]
-    if std::env::args().any(|arg| arg == "--visual-check-switcher") {
-        return shell::check_switcher();
     }
     #[cfg(target_os = "macos")]
     stall::watch_main();
@@ -457,6 +390,72 @@ fn main() -> ExitCode {
     app.on_open_urls(move |urls| handed.take(urls));
     app.run(move |cx| launch(links, cx));
     ExitCode::SUCCESS
+}
+
+/// Runs the visual check the arguments name, if they name one.
+#[cfg(feature = "visual-check")]
+fn visual_check() -> Option<ExitCode> {
+    let named = |name: &str| std::env::args().any(|arg| arg == name);
+    if named("--visual-check") {
+        return Some(files::visual::run());
+    }
+    if named("--visual-check-finder") {
+        return Some(go_to_file::visual::run());
+    }
+    if named("--visual-check-lsp") {
+        return Some(language::visual::run());
+    }
+    if named("--visual-check-launcher") {
+        return Some(launcher::visual::run());
+    }
+    if let Some(run) = std::env::args().find_map(|arg| settings_view::visual::check(&arg)) {
+        return Some(run());
+    }
+    if let Some(draw) = std::env::args().find_map(|arg| chat::visual::check(&arg)) {
+        return Some(visual::run(draw));
+    }
+    if named("--visual-check-chat-backdrop") {
+        return Some(chat_backdrop::visual::run());
+    }
+    #[cfg(target_os = "macos")]
+    if named("--visual-check-native-controls") {
+        return Some(settings_view::native_visual::run());
+    }
+    if named("--visual-check-accounts") {
+        return Some(accounts::visual::run());
+    }
+    if named("--visual-check-accent") {
+        return Some(theme::visual::run());
+    }
+    if named("--visual-check-downloads") {
+        return Some(browser::check_downloads());
+    }
+    if named("--visual-check-sidebar") {
+        return Some(shell::sidebar::visual::run());
+    }
+    if named("--visual-check-environment") {
+        return Some(right_panel::environment::visual::run());
+    }
+    if named("--visual-check-devices-serve") {
+        return Some(devices::visual::serve::run());
+    }
+    if named("--visual-check-devices") {
+        return Some(devices::visual::run());
+    }
+    if named("--visual-check-terminal") {
+        return Some(terminals::visual::run());
+    }
+    if named("--visual-check-opencode") {
+        return Some(terminals::visual::opencode::run());
+    }
+    if let Some(code) = terminals::visual::hosts::check() {
+        return Some(code);
+    }
+    #[cfg(target_os = "macos")]
+    if named("--visual-check-switcher") {
+        return Some(shell::check_switcher());
+    }
+    None
 }
 
 /// What the app does once it runs: it sets itself up and opens its window, reading what it

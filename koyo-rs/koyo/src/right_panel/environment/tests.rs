@@ -8,6 +8,7 @@ use koyo_workspace_control::{
 };
 
 use super::{Agent, Offer, Said, said, sets_up, to_agent};
+use crate::checklist::{Line, Mark};
 
 fn written() -> Written {
     Written {
@@ -34,49 +35,98 @@ fn each_state_says_what_the_panel_says() {
     let says = |environment: &Environment, working| {
         let Said {
             written,
+            checklist,
             sentence,
-            step,
             output,
             offer,
         } = said(environment, Some(&agent(working)), "monorepo");
         let output = output.map(str::to_owned);
-        (written.is_some(), sentence, step, output, offer)
+        (written.is_some(), checklist, sentence, output, offer)
     };
     let sentence = |said: &str| Some(said.to_owned());
+    let none = Vec::new;
 
     let nothing = environment(None, Save::Unsaved);
     let unwritten = sentence("No environment yet. The agent is working.");
-    assert_eq!(says(&nothing, false), (false, unwritten, None, None, None), "nothing written yet");
+    let unwritten = (false, none(), unwritten, None, None);
+    assert_eq!(says(&nothing, false), unwritten, "nothing written yet");
 
     let unsaved = environment(Some(shown.clone()), Save::Unsaved);
     let working = sentence("The agent is working.");
-    assert_eq!(says(&unsaved, true), (true, working, None, None, None), "the agent at work");
-    let done = (true, None, None, None, Some(Offer::Save));
+    assert_eq!(says(&unsaved, true), (true, none(), working, None, None), "the agent at work");
+    let done = (true, none(), None, None, Some(Offer::Save));
     assert_eq!(says(&unsaved, false), done, "the agent done");
 
-    let install = SaveStep::Install;
-    let saving = environment(Some(shown.clone()), Save::Saving { step: install });
-    let scratch = sentence("Making the environment from scratch…");
-    let step = sentence("Installing dependencies…");
-    assert_eq!(says(&saving, false), (true, scratch, step, None, None), "being saved");
-
-    let saved = environment(Some(shown.clone()), Save::Saved);
+    let saved = environment(Some(shown), Save::Saved);
     let merge = sentence("Saved on koyo/environment. Merge it to use it everywhere.");
-    assert_eq!(says(&saved, false), (true, merge, None, None, None), "saved");
-
-    let output = "ERR_PNPM_NO_LOCKFILE".to_owned();
-    let detail = "install exited with 1".to_owned();
-    let failed = Save::Failed {
-        step: install,
-        detail,
-        output: output.clone(),
-    };
-    let failed = environment(Some(shown), failed);
-    let why = sentence("Couldn't make the environment: install failed.");
-    let send = Some(Offer::SendToAgent);
-    assert_eq!(says(&failed, false), (true, why, None, Some(output), send), "the save failed");
+    assert_eq!(says(&saved, false), (true, none(), merge, None, None), "saved");
     assert_eq!(Offer::Save.label(), "Save");
     assert_eq!(Offer::SendToAgent.label(), "Send to Agent");
+}
+
+/// A line of the save's checklist, marked as `mark` says; a step of the save's when `step`.
+fn line(mark: Mark, words: &str, step: bool) -> Line {
+    Line {
+        step,
+        ..Line::marked(mark, words)
+    }
+}
+
+#[test]
+fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
+    let environment = |save| Environment {
+        written: Some(written()),
+        save,
+    };
+    let says = |save| {
+        let environment = environment(save);
+        let Said {
+            checklist,
+            sentence,
+            output,
+            offer,
+            ..
+        } = said(&environment, Some(&agent(false)), "monorepo");
+        (checklist, sentence, output.map(str::to_owned), offer)
+    };
+    let made = [SaveStep::Environment, SaveStep::Container];
+    let saving = Save::Saving {
+        done: made.to_vec(),
+        step: SaveStep::Install,
+    };
+    let lines = vec![
+        line(Mark::Working, "Making the environment from scratch", false),
+        line(Mark::Done, "Making monorepo's environment", true),
+        line(Mark::Done, "Making the container", true),
+        line(Mark::Working, "Installing dependencies", true),
+    ];
+    assert_eq!(says(saving), (lines, None, None, None), "being saved, at install");
+    let found = Save::Saving {
+        done: Vec::new(),
+        step: SaveStep::Container,
+    };
+    let container = vec![
+        line(Mark::Working, "Making the environment from scratch", false),
+        line(Mark::Working, "Making the container", true),
+    ];
+    assert_eq!(says(found).0, container, "an environment the server has isn't said");
+
+    let output = "ERR_PNPM_NO_LOCKFILE".to_owned();
+    let failed = Save::Failed {
+        done: made.to_vec(),
+        step: SaveStep::Install,
+        detail: "install exited with 1".to_owned(),
+        output: output.clone(),
+    };
+    let lines = vec![
+        line(Mark::Failed, "Making the environment from scratch", false),
+        line(Mark::Done, "Making monorepo's environment", true),
+        line(Mark::Done, "Making the container", true),
+        line(Mark::Failed, "Installing dependencies", true),
+        Line::said("Couldn't make the environment: install failed."),
+    ];
+    let send = Some(Offer::SendToAgent);
+    assert_eq!(says(failed), (lines, None, Some(output), send), "the save failed at install");
 }
 
 #[test]

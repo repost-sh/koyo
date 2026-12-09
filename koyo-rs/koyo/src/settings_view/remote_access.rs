@@ -175,6 +175,8 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
     let host = HostId::Member(member.device);
     let cloud = workspace_service::cloud(&host, cx).map(|cloud| &cloud.readiness);
     let tries = cloud.is_some_and(enrolment::tries_again);
+    let preparing = matches!(cloud, Some(Readiness::Preparing { .. }));
+    let updates = updating.is_some_and(|updating| !matches!(updating, Updating::Failed(_)));
     let cloud = cloud.map(|readiness| of_cloud(readiness, &member.name));
     let said = |stands: String| match &cloud {
         Some(cloud) => format!("{stands} · {cloud}"),
@@ -193,6 +195,7 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
         }
         (None, None) => row.description(said(state)),
     };
+    let row = row.working(updates || preparing);
     let row = if tries {
         row.control(try_again_button(host, &member, cx))
     } else {
@@ -210,13 +213,13 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
 }
 
 /// What a server's row says of Cloud there, `readiness`, after how the server stands
-/// (`docs/cloud.md` 6.5): that it's ready, that it's being prepared, or why it isn't ready, as
-/// Add Server's sheet says it.
+/// (`docs/cloud.md` 6.5): that it's ready, that it's being prepared, beside the row's spinner, or
+/// why it isn't ready, as Add Server's sheet says it.
 fn of_cloud(readiness: &Readiness, server: &str) -> String {
     match readiness {
         Readiness::Ready => "Ready for Cloud".to_owned(),
-        Readiness::Preparing { .. } => "Preparing for Cloud…".to_owned(),
-        Readiness::NotReady { reason } => reason.sentence(server),
+        Readiness::Preparing { .. } => "Preparing for Cloud".to_owned(),
+        Readiness::NotReady { reason, .. } => reason.sentence(server),
     }
 }
 
@@ -253,20 +256,21 @@ fn update_button(member: &Member) -> PillButton {
     PillButton::new(id, "Update").on_click(move |_, _, cx| ask_to_update(member.clone(), false, cx))
 }
 
-/// What a device's row says while it updates, of this Koyo's release.
+/// What a device's row says while it updates, of this Koyo's release, beside the row's spinner
+/// until it fails.
 fn updating_words(updating: &Updating) -> String {
     let version = env!("CARGO_PKG_VERSION");
     match updating {
-        Updating::Asked => format!("Updating to Koyo {version}…"),
+        Updating::Asked => format!("Updating to Koyo {version}"),
         Updating::Step(Step::Downloading { received, of }) => {
             let percent = (received.saturating_mul(100))
                 .checked_div(*of)
                 .unwrap_or(100);
             format!("Downloading Koyo {version}: {percent}%")
         }
-        Updating::Step(Step::Checking) => format!("Checking Koyo {version}…"),
-        Updating::Step(Step::Unpacking) => format!("Unpacking Koyo {version}…"),
-        Updating::Step(Step::Installing) => format!("Installing Koyo {version}…"),
+        Updating::Step(Step::Checking) => format!("Checking Koyo {version}"),
+        Updating::Step(Step::Unpacking) => format!("Unpacking Koyo {version}"),
+        Updating::Step(Step::Installing) => format!("Installing Koyo {version}"),
         Updating::Step(Step::Installed) => format!("Koyo {version} is installed."),
         Updating::Step(Step::Restarting(daemon)) => {
             let daemon = match daemon {
@@ -275,9 +279,9 @@ fn updating_words(updating: &Updating) -> String {
                 Daemon::Workspace => "the workspace service",
                 Daemon::Gateway => "the gateway",
             };
-            format!("Restarting {daemon} on Koyo {version}…")
+            format!("Restarting {daemon} on Koyo {version}")
         }
-        Updating::Reconnecting => format!("Updated to Koyo {version}. Reconnecting…"),
+        Updating::Reconnecting => format!("Updated to Koyo {version}. Reconnecting"),
         Updating::Failed(why) => format!("Couldn't update. {why}"),
     }
 }

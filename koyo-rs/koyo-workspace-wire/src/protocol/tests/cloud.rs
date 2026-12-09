@@ -34,26 +34,33 @@ fn cloud_is_followed_and_prepared_again_in_these_frames() {
         size: 280_000_000_000,
         left: 20_000_000_000,
     };
+    let storage_wire =
+        json!({"kind": "storage", "size": 280_000_000_000_u64, "left": 20_000_000_000_u64});
     round_trip(
         &ServerFrame::Cloud(cloud(Readiness::Preparing {
+            done: Vec::new(),
             step: Some(storage),
         })),
         &json!({"type": "cloud", "incus": "6.0.4", "pool": pool, "readiness": {
-            "kind": "preparing",
-            "step": {"kind": "storage", "size": 280_000_000_000_u64, "left": 20_000_000_000_u64},
+            "kind": "preparing", "done": [], "step": storage_wire,
         }}),
     );
     for (readiness, wire) in [
         (Readiness::Ready, json!({"kind": "ready"})),
         (
-            Readiness::Preparing { step: None },
-            json!({"kind": "preparing", "step": null}),
+            Readiness::Preparing {
+                done: Vec::new(),
+                step: None,
+            },
+            json!({"kind": "preparing", "done": [], "step": null}),
         ),
         (
             Readiness::Preparing {
+                done: vec![storage, Step::Network],
                 step: Some(Step::Base),
             },
-            json!({"kind": "preparing", "step": {"kind": "base"}}),
+            json!({"kind": "preparing", "done": [storage_wire, {"kind": "network"}],
+                "step": {"kind": "base"}}),
         ),
         (
             Readiness::NotReady {
@@ -61,10 +68,12 @@ fn cloud_is_followed_and_prepared_again_in_these_frames() {
                     bridge: "koyobr0".to_owned(),
                     failed: Check::Address,
                 },
+                done: vec![storage],
+                failed: Some(Step::Network),
             },
             json!({"kind": "notReady", "reason": {
                 "kind": "noNetwork", "bridge": "koyobr0", "failed": "address",
-            }}),
+            }, "done": [storage_wire], "failed": {"kind": "network"}}),
         ),
         (
             Readiness::NotReady {
@@ -72,16 +81,21 @@ fn cloud_is_followed_and_prepared_again_in_these_frames() {
                     free: 12_000_000_000,
                     keeps: 20_000_000_000,
                 },
+                done: Vec::new(),
+                failed: None,
             },
             json!({"kind": "notReady", "reason": {
                 "kind": "noSpace", "free": 12_000_000_000_u64, "keeps": 20_000_000_000_u64,
-            }}),
+            }, "done": [], "failed": null}),
         ),
         (
             Readiness::NotReady {
                 reason: Unready::NotLinux,
+                done: Vec::new(),
+                failed: None,
             },
-            json!({"kind": "notReady", "reason": {"kind": "notLinux"}}),
+            json!({"kind": "notReady", "reason": {"kind": "notLinux"}, "done": [],
+                "failed": null}),
         ),
     ] {
         round_trip(&readiness, &wire);
@@ -104,6 +118,8 @@ fn the_facts_say_the_system_and_cloud() {
             pool: None,
             readiness: Readiness::NotReady {
                 reason: Unready::NoIncus,
+                done: Vec::new(),
+                failed: None,
             },
         },
     };
@@ -115,7 +131,7 @@ fn the_facts_say_the_system_and_cloud() {
             "worktreesDir": "/var/lib/koyo/koyo/workspaces", "worktreesDirChosen": false,
             "waitsForLogin": false, "git": "2.47.3", "system": "Linux",
             "cloud": {"incus": null, "pool": null, "readiness": {
-                "kind": "notReady", "reason": {"kind": "noIncus"},
+                "kind": "notReady", "reason": {"kind": "noIncus"}, "done": [], "failed": null,
             }},
         }),
     );

@@ -99,6 +99,7 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
             environment: Environment {
                 written: Some(written),
                 save: Save::Saving {
+                    done: vec![SaveStep::Environment, SaveStep::Container],
                     step: SaveStep::Install,
                 },
             },
@@ -108,7 +109,8 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                 "written": {"tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
                     "scripts": {"read": {"install": "pnpm install", "start": null}},
                     "packages": {"read": ["nodejs_22", "postgresql_17"]}},
-                "save": {"kind": "saving", "step": "install"}}}),
+                "save": {"kind": "saving", "done": ["environment", "container"],
+                    "step": "install"}}}),
     );
     let unread: Read<Vec<String>> = Read::Unread {
         why: "nix eval exited with 1".into(),
@@ -117,12 +119,13 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
     round_trip(&Save::Saved, &json!({"kind": "saved"}));
     round_trip(
         &Save::Failed {
+            done: vec![SaveStep::Container, SaveStep::Install],
             step: SaveStep::Start,
             detail: "start exited with 1".into(),
             output: "pg_ctl: could not start server\n".into(),
         },
-        &json!({"kind": "failed", "step": "start", "detail": "start exited with 1",
-            "output": "pg_ctl: could not start server\n"}),
+        &json!({"kind": "failed", "done": ["container", "install"], "step": "start",
+            "detail": "start exited with 1", "output": "pg_ctl: could not start server\n"}),
     );
     let steps = [
         (SaveStep::Environment, "environment"),

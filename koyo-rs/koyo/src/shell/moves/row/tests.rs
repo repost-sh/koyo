@@ -33,8 +33,13 @@ fn the_row_says_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestApp
     let away = (HostId::This, BUILDBOX);
     let said = |line: &str, why: Option<&str>, offers: Vec<Offer>| Said {
         line: line.to_owned(),
+        working: false,
         why: why.map(str::to_owned),
         offers,
+    };
+    let moving = |line: &str| Said {
+        working: true,
+        ..said(line, None, Vec::new())
     };
     assert_eq!(row(away, None, cx), None, "it doesn't move");
     assert_eq!(
@@ -47,11 +52,11 @@ fn the_row_says_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestApp
     );
     assert_eq!(
         row(away, Some(MoveState::Moving { environment: false }), cx),
-        Some(said("Moving to buildbox…", None, Vec::new()))
+        Some(moving("Moving to buildbox"))
     );
     assert_eq!(
         row(away, Some(MoveState::Moving { environment: true }), cx),
-        Some(said("Making monorepo's environment on buildbox…", None, Vec::new())),
+        Some(moving("Making monorepo's environment on buildbox")),
         "the chats still held while the server makes it"
     );
     let failed = |reason| Some(MoveState::Failed { reason });

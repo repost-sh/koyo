@@ -1,37 +1,43 @@
 //! An environment's save, in the words of the Environment panel (`docs/cloud.md` 6.3): that it's
-//! made from scratch, with the step under way said as a worktree's row says it (6.1); that it's
-//! saved; or what failed.
+//! made from scratch, with each step said as a worktree's row says it (6.1), beside a spinner or
+//! a check, with no "…"; that it's saved; or what failed.
 
 use crate::container::ContainerStep;
 use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveStep};
 
 impl Save {
-    /// What the panel says of it: "Making the environment from scratch…", its step said under
-    /// it ([`SaveStep::working`]); "Saved on koyo/environment. Merge it to use it everywhere.";
+    /// What the panel says of it: "Making the environment from scratch", its steps said under it
+    /// ([`SaveStep::working`]); "Saved on koyo/environment. Merge it to use it everywhere.";
     /// "Couldn't make the environment: install failed.", its output shown under it. Nothing while
     /// it's unsaved, where the panel offers **Save**.
     pub fn sentence(&self) -> Option<String> {
         match self {
             Save::Unsaved => None,
-            Save::Saving { .. } => Some("Making the environment from scratch…".to_owned()),
+            Save::Saving { .. } => Some(Save::making()),
             Save::Saved => Some(format!(
                 "Saved on {ENVIRONMENT_BRANCH}. Merge it to use it everywhere."
             )),
             Save::Failed { step, detail, .. } => Some(step.failed(detail)),
         }
     }
+
+    /// A save, as the panel's checklist says it over its steps, under way or failed: "Making the
+    /// environment from scratch".
+    pub fn making() -> String {
+        "Making the environment from scratch".to_owned()
+    }
 }
 
 impl SaveStep {
-    /// The step under way, in the project `project`'s environment's save, as a worktree's row
-    /// says its container's making: "Installing dependencies…".
+    /// The step, in the project `project`'s environment's save, as a worktree's row says its
+    /// container's making: "Installing dependencies".
     pub fn working(self, project: &str) -> String {
         match self {
             SaveStep::Environment => ContainerStep::Environment.working(project),
             SaveStep::Container => ContainerStep::Container.working(project),
             SaveStep::Install => ContainerStep::Install.working(project),
             SaveStep::Start => ContainerStep::Start.working(project),
-            SaveStep::Branch => format!("Saving on {ENVIRONMENT_BRANCH}…"),
+            SaveStep::Branch => format!("Saving on {ENVIRONMENT_BRANCH}"),
         }
     }
 
@@ -57,19 +63,20 @@ mod tests {
     fn a_save_reads_as_the_panel_says_it() {
         assert_eq!(Save::Unsaved.sentence(), None);
         let saving = Save::Saving {
+            done: vec![SaveStep::Environment, SaveStep::Container],
             step: SaveStep::Install,
         };
         assert_eq!(
             saving.sentence().as_deref(),
-            Some("Making the environment from scratch…")
+            Some("Making the environment from scratch")
         );
         let working = |step: SaveStep| step.working("monorepo");
         assert_eq!(
             working(SaveStep::Environment),
-            "Making monorepo's environment…"
+            "Making monorepo's environment"
         );
-        assert_eq!(working(SaveStep::Install), "Installing dependencies…");
-        assert_eq!(working(SaveStep::Branch), "Saving on koyo/environment…");
+        assert_eq!(working(SaveStep::Install), "Installing dependencies");
+        assert_eq!(working(SaveStep::Branch), "Saving on koyo/environment");
         assert_eq!(
             Save::Saved.sentence().as_deref(),
             Some("Saved on koyo/environment. Merge it to use it everywhere.")
@@ -78,6 +85,7 @@ mod tests {
             let output = String::new();
             let detail = detail.to_owned();
             (Save::Failed {
+                done: Vec::new(),
                 step,
                 detail,
                 output,

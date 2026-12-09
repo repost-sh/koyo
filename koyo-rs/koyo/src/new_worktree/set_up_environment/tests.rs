@@ -25,6 +25,7 @@ use super::render::{body, title};
 use super::{SetUp, SetUpSheet, first_message};
 use crate::chat::tests::stand_in::{Reply, StandIn as AgentHost, told};
 use crate::chat::tests::summary;
+use crate::checklist::{Line, Mark};
 use crate::hosts::Member;
 use crate::model::{BranchUnit, PaneKind};
 use crate::modal;
@@ -179,12 +180,12 @@ impl Rig {
         self.shell.read_with(cx, |shell, _| shell.right_panel.environment_at(&seat).cloned())
     }
 
-    /// What the panel says now: its sentence, the step, the output and what it offers.
+    /// What the panel says now: its sentence, a save's checklist, the output and what it offers.
     fn said(&self, cx: &TestAppContext) -> Option<Said> {
         let panel = self.panel(cx)?;
         panel.read_with(cx, |panel, _| {
             let said = panel.said()?;
-            Some((said.sentence, said.step, said.output.map(str::to_owned), said.offer))
+            Some((said.sentence, said.checklist, said.output.map(str::to_owned), said.offer))
         })
     }
 
@@ -207,7 +208,7 @@ impl Rig {
     }
 }
 
-type Said = (Option<String>, Option<String>, Option<String>, Option<Offer>);
+type Said = (Option<String>, Vec<Line>, Option<String>, Option<Offer>);
 
 /// What's written once the agent wrote `.koyo/`.
 fn written() -> Written {
@@ -360,7 +361,7 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
         shell.read_with(cx, |shell, _| shell.workspace.find_chat_pane(rig.seat().host, &thread))
     };
     until(cx, "its chat shown", |cx| chat(cx).is_some());
-    let unwritten = (Some(UNWRITTEN.to_owned()), None, None, None);
+    let unwritten = (Some(UNWRITTEN.to_owned()), Vec::new(), None, None);
     until(cx, "nothing written yet", |cx| rig.said(cx) == Some(unwritten.clone()));
     assert!(rig.agent.of("turns.send").is_empty(), "nothing told while its container is made");
 
@@ -375,7 +376,7 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
         written: Some(written()),
         save: Save::Unsaved,
     });
-    let working = (Some("The agent is working.".to_owned()), None, None, None);
+    let working = (Some("The agent is working.".to_owned()), Vec::new(), None, None);
     until(cx, "written, the agent at work", |cx| rig.said(cx) == Some(working.clone()));
     let chats = shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch();
@@ -389,7 +390,7 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
 fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppContext) {
     let rig = started("set-up-environment-save", false, cx);
     until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
-    let unwritten = (Some(UNWRITTEN.to_owned()), None, None, None);
+    let unwritten = (Some(UNWRITTEN.to_owned()), Vec::new(), None, None);
     until(cx, "the panel", |cx| rig.said(cx) == Some(unwritten.clone()));
     rig.container(ContainerState::Running);
     until(cx, "told once it runs", |_| !rig.agent.of("turns.send").is_empty());
@@ -397,7 +398,7 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
         written: Some(written()),
         save: Save::Unsaved,
     });
-    let done = (None, None, None, Some(Offer::Save));
+    let done = (None, Vec::new(), None, Some(Offer::Save));
     until(cx, "written, the agent done", |cx| rig.said(cx) == Some(done.clone()));
 
     let panel = rig.panel(cx).unwrap();
@@ -412,12 +413,21 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
     rig.tell(Environment {
         written: Some(written()),
         save: Save::Saving {
+            done: vec![SaveStep::Container],
             step: SaveStep::Install,
         },
     });
+    let step = |mark, words| Line {
+        step: true,
+        ..Line::marked(mark, words)
+    };
     let saving = (
-        Some("Making the environment from scratch…".to_owned()),
-        Some("Installing dependencies…".to_owned()),
+        None,
+        vec![
+            Line::marked(Mark::Working, "Making the environment from scratch"),
+            step(Mark::Done, "Making the container"),
+            step(Mark::Working, "Installing dependencies"),
+        ],
         None,
         None,
     );
@@ -427,14 +437,20 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
     rig.tell(Environment {
         written: Some(written()),
         save: Save::Failed {
+            done: vec![SaveStep::Container],
             step: SaveStep::Install,
             detail: "install exited with 1".into(),
             output: output.into(),
         },
     });
     let failed = (
-        Some("Couldn't make the environment: install failed.".to_owned()),
         None,
+        vec![
+            Line::marked(Mark::Failed, "Making the environment from scratch"),
+            step(Mark::Done, "Making the container"),
+            step(Mark::Failed, "Installing dependencies"),
+            Line::said("Couldn't make the environment: install failed."),
+        ],
         Some(output.to_owned()),
         Some(Offer::SendToAgent),
     );

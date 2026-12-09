@@ -74,10 +74,15 @@ impl Cloud {
     /// prepared; any other isn't ready, and never is.
     pub fn new(socket: PathBuf, meminfo: PathBuf, layout: Layout) -> Cloud {
         let readiness = if cfg!(target_os = "linux") {
-            Readiness::Preparing { step: None }
+            Readiness::Preparing {
+                done: Vec::new(),
+                step: None,
+            }
         } else {
             Readiness::NotReady {
                 reason: Unready::NotLinux,
+                done: Vec::new(),
+                failed: None,
             }
         };
         let now = koyo_workspace_control::Cloud {

@@ -10,7 +10,7 @@
 //!    own, which `koyo container exec` serves (`worktrees::branches`);
 //! 3. the project's environment for it, made from scratch when it's new, its `install` run once
 //!    (`environment::ensure`), said as the step under way only from the moment it's found
-//!    missing: until then, the container is;
+//!    missing: until then, the container is, which is done only once it's copied and started;
 //! 4. a container copied from it, where `install` and `start` run (`trial`);
 //! 5. the branch brought to the commit, as long as it's still where the commit was made on, and
 //!    `.koyo/`'s entries of the checkout's index made the commit's; the save noted on the
@@ -18,11 +18,14 @@
 //!    repository as itself (`worktrees::branches`); and the host it's saved for asked to take it
 //!    (`branches.take`).
 //!
-//! Nothing is committed on a branch before step 5. The fetch's refs go however it went. A step
-//! that fails says which, why, and the last of what its script printed; that's kept, in memory
-//! alone, for as long as `.koyo/` is what it failed for. One save of a worktree runs at a time,
-//! and none while its container is made.
+//! Each step is said as it's taken, after the steps the save took, so what's said lists those, a
+//! step it needn't take never among them. Nothing is committed on a branch before step 5. The
+//! fetch's refs go however it went. A step that fails says which, after the steps taken, why, and
+//! the last of what its script printed; that's kept, in memory alone, for as long as `.koyo/` is
+//! what it failed for. One save of a worktree runs at a time, and none while its container is
+//! made.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -64,23 +67,32 @@ pub struct Saves {
 /// A save as it's held.
 #[derive(Clone, Debug)]
 enum Held {
-    Saving(SaveStep),
-    /// The save of the `.koyo/` whose tree is `tree` failed at `step`.
+    Saving(Progress),
+    /// The save of the `.koyo/` whose tree is `tree` failed at `step`, after the steps `done`.
     Failed {
         tree: String,
+        done: Vec<SaveStep>,
         step: SaveStep,
         failed: ScriptFailed,
     },
 }
 
+/// How far a save under way is: the steps it took, in order, and the one it's at.
+#[derive(Clone, Debug)]
+struct Progress {
+    done: Vec<SaveStep>,
+    step: SaveStep,
+}
+
 /// A save under way: of the worktree `worktree` of `project`, known by `key`, whose container is
-/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for.
+/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for; and how far it is.
 struct Saving {
     project: PathBuf,
     key: Key,
     worktree: WorktreeId,
     name: String,
     tree: String,
+    progress: RefCell<Progress>,
 }
 
 impl Service {
@@ -108,12 +120,16 @@ impl Service {
         let tree = written.map(|written| written.tree).ok_or_else(|| {
             Failure::new(Code::Refused, "Nothing is written in .koyo/koyo.yml yet.")
         })?;
+        let progress = Progress {
+            done: Vec::new(),
+            step: SaveStep::Container,
+        };
         {
             let mut held = self.cloud.saves.held.lock();
             if matches!(held.get(worktree), Some(Held::Saving(_))) {
                 return Err(Failure::new(Code::Refused, "Its environment is being saved."));
             }
-            held.insert(worktree.clone(), Held::Saving(SaveStep::Container));
+            held.insert(worktree.clone(), Held::Saving(progress.clone()));
         }
         let saving = Saving {
             project: project.to_owned(),
@@ -121,6 +137,7 @@ impl Service {
             worktree: worktree.clone(),
             name,
             tree,
+            progress: RefCell::new(progress),
         };
         let service = Arc::clone(self);
         let started = std::thread::Builder::new()
@@ -145,14 +162,21 @@ impl Service {
         let written = if making { None } else { self.written(name)? };
         let held = self.cloud.saves.held.lock().get(worktree).cloned();
         let save = match (held, &written) {
-            (Some(Held::Saving(step)), _) => Save::Saving { step },
-            (Some(Held::Failed { tree, step, failed }), Some(written)) if written.tree == tree => {
-                Save::Failed {
+            (Some(Held::Saving(Progress { done, step })), _) => Save::Saving { done, step },
+            (
+                Some(Held::Failed {
+                    tree,
+                    done,
                     step,
-                    detail: failed.detail,
-                    output: failed.output,
-                }
-            }
+                    failed,
+                }),
+                Some(written),
+            ) if written.tree == tree => Save::Failed {
+                done,
+                step,
+                detail: failed.detail,
+                output: failed.output,
+            },
             (_, Some(written))
                 if saved(&self.cloud.client(WORKTREES), name)?.as_ref() == Some(&written.tree) =>
             {
@@ -182,16 +206,41 @@ impl Service {
             Err((step, failed)) => {
                 log::warn!("saving {} failed at {step:?}: {}", saving.name, failed.detail);
                 let tree = saving.tree.clone();
-                held.insert(saving.worktree.clone(), Held::Failed { tree, step, failed });
+                let done = saving.progress.borrow().done.clone();
+                let failed = Held::Failed {
+                    tree,
+                    done,
+                    step,
+                    failed,
+                };
+                held.insert(saving.worktree.clone(), failed);
             }
         }
         drop(held);
         self.environment_changed(&saving.worktree);
     }
 
-    /// Says `saving` is at `step`.
-    fn saving(&self, saving: &Saving, step: SaveStep) {
-        (self.cloud.saves.held.lock()).insert(saving.worktree.clone(), Held::Saving(step));
+    /// Says `saving` took the step it was at, and is at `step` now.
+    fn took(&self, saving: &Saving, step: SaveStep) {
+        let mut progress = saving.progress.borrow_mut();
+        let took = progress.step;
+        progress.done.push(took);
+        progress.step = step;
+        drop(progress);
+        self.saving(saving);
+    }
+
+    /// Says `saving` is at the project's environment, found missing, in place of the container:
+    /// the container's made only once the environment is.
+    fn making_environment(&self, saving: &Saving) {
+        saving.progress.borrow_mut().step = SaveStep::Environment;
+        self.saving(saving);
+    }
+
+    /// Says how far `saving` is.
+    fn saving(&self, saving: &Saving) {
+        let progress = saving.progress.borrow().clone();
+        (self.cloud.saves.held.lock()).insert(saving.worktree.clone(), Held::Saving(progress));
         self.environment_changed(&saving.worktree);
     }
 
@@ -253,11 +302,13 @@ impl Service {
         let mut step = SaveStep::Container;
         let found = ensure(&self.cloud.environments, &environments, &base, &project, &mut || {
             step = SaveStep::Environment;
-            self.saving(saving, step);
+            self.making_environment(saving);
         });
         let environment = found.map_err(|failed| (step, failed))?;
-        self.saving(saving, SaveStep::Container);
-        let step = |step| self.saving(saving, step);
+        if step == SaveStep::Environment {
+            self.took(saving, SaveStep::Container);
+        }
+        let step = |step| self.took(saving, step);
         trial::trial(&environments, server.path(), &environment, &step)?;
         Ok(tree)
     }
@@ -274,7 +325,7 @@ impl Service {
         taker: Taker,
     ) -> Result<(), (SaveStep, ScriptFailed)> {
         let at = |failed: String| (SaveStep::Branch, ScriptFailed::from(failed));
-        self.saving(saving, SaveStep::Branch);
+        self.took(saving, SaveStep::Branch);
         let checkout = self.checkout_of(&saving.name);
         (own.save_environment(Path::new(&checkout), ENVIRONMENT_BRANCH, committed))
             .map_err(|error| at(error.message))?;

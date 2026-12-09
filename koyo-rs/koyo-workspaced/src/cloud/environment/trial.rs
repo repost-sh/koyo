@@ -25,8 +25,8 @@ use crate::cloud::worktrees::start::{self, Script, ScriptFailed};
 const TRIAL: &str = "-trial";
 
 /// Tries the environment `environment` of the project whose repository on the server is
-/// `repository`, saying each step after the container's as it's taken: the step that failed, and
-/// how.
+/// `repository`, saying each step after the container's with `step` as it's taken, the one before
+/// it done: the step that failed, and how.
 pub fn trial(
     server: &Server<'_>,
     repository: &Path,

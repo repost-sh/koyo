@@ -28,11 +28,18 @@ pub struct Pool {
 pub enum Readiness {
     /// Worktrees can be made there, each in a container.
     Ready,
-    /// Being prepared, at `step`; none while it reads Incus and makes what takes no time worth
-    /// saying.
-    Preparing { step: Option<Step> },
-    /// Not ready, and why.
-    NotReady { reason: Unready },
+    /// Being prepared: the steps it took, `done`, in order, then the one it's at, `step`; none
+    /// while it reads Incus, makes what takes no time worth saying, or is between two steps. A
+    /// step it needn't take, as storage the host has already, is never said.
+    Preparing { done: Vec<Step>, step: Option<Step> },
+    /// Not ready, and why: the steps the preparation took, `done`, and the one it failed at,
+    /// `failed`; none where it failed outside the steps, as on a host that isn't Linux, has no
+    /// Incus, or has no disk or memory to give.
+    NotReady {
+        reason: Unready,
+        done: Vec<Step>,
+        failed: Option<Step>,
+    },
 }
 
 /// A step of the host's preparation worth saying (`docs/cloud.md` 6.6).

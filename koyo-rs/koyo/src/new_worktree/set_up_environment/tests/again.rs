@@ -84,13 +84,14 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
         id,
         name: "monorepo".into(),
     };
-    let working = (Some("The agent is working.".to_owned()), None, None, None);
+    let working = (Some("The agent is working.".to_owned()), Vec::new(), None, None);
     until(cx, "its agent at work", |cx| rig.said(cx) == Some(working.clone()));
 
     let output = "Error: connect ECONNREFUSED 127.0.0.1:5432";
     rig.tell(Environment {
         written: Some(written()),
         save: Save::Failed {
+            done: vec![SaveStep::Container, SaveStep::Install],
             step: SaveStep::Start,
             detail: "start exited with 1".into(),
             output: output.into(),
