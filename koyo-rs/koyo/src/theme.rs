@@ -48,6 +48,10 @@ pub const CHANGES_FILES_MAX_WIDTH: f32 = 640.;
 pub const FILES_TREE_WIDTH: f32 = 300.;
 pub const FILES_TREE_MIN_WIDTH: f32 = 180.;
 pub const FILES_TREE_MAX_WIDTH: f32 = 640.;
+/// The Environment panel's width beside the setup's chat: its scripts' and packages'.
+pub const ENVIRONMENT_WIDTH: f32 = 340.;
+pub const ENVIRONMENT_MIN_WIDTH: f32 = 240.;
+pub const ENVIRONMENT_MAX_WIDTH: f32 = 640.;
 /// What the right panel leaves of the card for the chat beside it, at its widest.
 pub const CHAT_MIN_WIDTH: f32 = 320.;
 /// How tall the Changes and Files panels' header is.

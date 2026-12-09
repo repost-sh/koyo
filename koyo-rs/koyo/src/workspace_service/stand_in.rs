@@ -1,6 +1,7 @@
 //! What a test reaches as a host's workspace service: a stand-in that welcomes the client,
 //! answers each call as the test says, remembers what it was asked, in order, and sends the
-//! host's projects, a followed project's worktrees or Cloud on the host when the test has it,
+//! host's projects, a followed project's worktrees, Cloud on the host or a followed worktree's
+//! environment when the test has it,
 //! running no git and keeping nothing; or, for a test that drives what the host does with git,
 //! the service itself, served in the test's process over a store of its own, as this machine's
 //! (`serve_here`) or a member's (`served_member`).
@@ -17,8 +18,8 @@ use koyo_app_control::frame;
 use koyo_workspace_control::protocol::{MAX_CLIENT_FRAME, MAX_SERVER_FRAME};
 use koyo_workspace_control::{
     Added, Client, ClientFrame, Cloud, Code, Connector, DAEMON_VERSION, Facts, Failure, Followed,
-    Head, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Readiness, Request, ServerFrame,
-    Unready, Welcome, Worktree, WorkspaceDir, WorktreeId,
+    FollowedEnvironment, Head, Listing, OwnWorkspace, PROTOCOL, Project, Projects, Readiness,
+    Request, ServerFrame, Unready, Welcome, Worktree, WorkspaceDir, WorktreeId,
 };
 use koyo_gateway_control::{DeviceId, GatewayDir, System};
 use serde_json::Value;
@@ -278,6 +279,12 @@ impl StandIn {
     /// follow it.
     pub(crate) fn tell_cloud(&self, cloud: Cloud) {
         self.send(&ServerFrame::Cloud(cloud));
+    }
+
+    /// Tells every connection a followed worktree's environment is as `followed` says now, as
+    /// the service tells those that follow it.
+    pub(crate) fn tell_environment(&self, followed: FollowedEnvironment) {
+        self.send(&ServerFrame::Environment(followed));
     }
 
     /// Ends every connection open now, as a service that went away does.

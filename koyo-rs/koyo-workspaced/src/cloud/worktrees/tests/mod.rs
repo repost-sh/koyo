@@ -1,6 +1,6 @@
 //! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7: `making`),
 //! kept running (claim 12: `keeping`), its branches kept and its worktree removed (claim 8:
-//! `removal`), against a
+//! `removal`), and a project's environment set up, followed and saved (4.2: `setup`), against a
 //! stand-in Incus that keeps what it's asked to make and runs every exec for real here, as the
 //! test's user, its files this machine's (`koyo_incus::testing::Model::here`), so every container
 //! shares the test's one folder: one repository, one home (design 7). A login shell starts
@@ -9,8 +9,9 @@
 //! The server is a machine of 2 GiB, which the preparation finds too small, so it never reaches
 //! the network check or the base's build, which need the network: the test makes Koyo's
 //! projects, their profiles and the base itself, then says Cloud is ready. Stubs stand in for what
-//! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, and the
-//! home's `.profile`, which loads Koyo's profile as the base's `/etc/profile.d` hook does. Each
+//! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, or, to
+//! `nix eval`, the names of two packages, and the home's `.profile`, which loads Koyo's profile as
+//! the base's `/etc/profile.d` hook does. Each
 //! step the test watches waits at a gate of its own, a FIFO a stub reads a line from, so the
 //! listing is read while that step is under way.
 //!
@@ -23,6 +24,7 @@
 mod keeping;
 mod making;
 mod removal;
+mod setup;
 
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
@@ -47,13 +49,14 @@ use serde_json::{Value, json};
 
 use crate::agents::Agents;
 use crate::cloud::base;
+use crate::cloud::worktrees::Purpose;
 use crate::cloud::environment::snapshot;
 use crate::cloud::objects::{self, Profile};
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
 use crate::config::Own;
 use crate::connection;
 use crate::host::Host;
-use crate::moves::base::Sent;
+use crate::moves::base::{Sent, set_up};
 use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
@@ -94,6 +97,16 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .unwrap();
     assert!(ran.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&ran.stderr));
     String::from_utf8_lossy(&ran.stdout).into_owned()
+}
+
+/// The commit `name` names in the repository at `repository`; none when there's no such ref.
+fn tip(repository: &Path, name: &str) -> Option<String> {
+    let ran = Command::new("git")
+        .args(["rev-parse", "--verify", "--quiet", name])
+        .current_dir(repository)
+        .output()
+        .unwrap();
+    ran.status.success().then(|| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
 }
 
 fn folder(root: &Path, name: &str) -> String {
@@ -143,7 +156,7 @@ impl Server {
         let gate = format!("{gates}/\"$(basename \"$PWD\")\"-develop");
         let fail = root.join("fail-develop");
         script(&nix, &format!(
-            "#!/bin/sh\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then exit 1; fi\necho 'export FROM_FLAKE=1'\n",
+            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[\"nodejs\",\"postgresql\"]'; exit 0; fi\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then exit 1; fi\necho 'export FROM_FLAKE=1'\n",
             fail = fail.display(),
         ));
         own_program(&root);
@@ -189,6 +202,15 @@ impl Server {
         Path::new(&self.layout.work).join(name)
     }
 
+    /// Writes `line` into the gate `gate`, once what reads it there opened it.
+    fn tell(&self, gate: &str, line: &str) {
+        let gate = self.root.join("gates").join(gate);
+        let line = format!("{line}\n");
+        let (told, telling) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || told.send(fs::write(gate, line)));
+        telling.recv_timeout(WAIT).expect("nothing read the gate").unwrap();
+    }
+
     /// Lets the step `step` of the checkout `name` go on once it comes to its gate, on a thread
     /// of its own, as opening the gate waits for it.
     fn release(&self, name: &str, step: &str) {
@@ -215,13 +237,32 @@ impl Server {
         start: Start,
         files: &[&str],
     ) -> Result<(PathBuf, Worktree), Failure> {
+        self.sent_from_mac(called.to_owned(), start, files, Purpose::Work)
+    }
+
+    /// Makes the worktree the project's environment is set up in from `base`, read on this Mac,
+    /// with `files` along, as the server does once this Mac sent them (`worktrees.setUp`).
+    fn set_up_from_mac(&self, base: Ref, files: &[&str]) -> Result<(PathBuf, Worktree), Failure> {
+        let (called, start) = set_up(base);
+        self.sent_from_mac(called, start, files, Purpose::Environment)
+    }
+
+    /// Makes the worktree `called` of the project from `start`, for `purpose`, read on this Mac,
+    /// with `files` along, as the server does once this Mac sent them.
+    fn sent_from_mac(
+        &self,
+        called: String,
+        start: Start,
+        files: &[&str],
+        purpose: Purpose,
+    ) -> Result<(PathBuf, Worktree), Failure> {
         let fetch = FetchId(crate::store::minted());
         let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
         let mac = koyo_git::Repo::open(&koyo_git::Place::Here, &self.mac).unwrap();
         mac.carry_sent(&self.mac, &fetch.0, &files).unwrap();
         let sent = Sent {
             key: &key(),
-            name: called.to_owned(),
+            name: called,
             start,
             sending: Sending {
                 name: "monorepo".to_owned(),
@@ -233,6 +274,7 @@ impl Server {
             },
             fetch: fetch.clone(),
             files: !files.is_empty(),
+            purpose,
         };
         let words = ["upload-pack".as_ref(), self.mac.as_os_str()];
         let created = self.service.container_from_sent(sent, (Path::new("git"), &words));
@@ -326,7 +368,7 @@ fn mac(root: &Path, gates: &str) -> PathBuf {
     git(&mac, &["init", "--quiet", "-b", "main"]);
     let gate = |step: &str| format!("{gates}/\"$(basename \"$PWD\")\"-{step}");
     let yml = format!(
-        "install: |\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  if [ -e {failed}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\n  echo started >> started\n",
+        "install: |\n  echo \"installing $(basename \"$PWD\")\"\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  if [ -e {failed}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\n  echo started >> started\n",
         install = gate("install"),
         start = gate("start"),
         fail = root.join("fail-install").display(),

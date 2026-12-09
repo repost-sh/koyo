@@ -112,10 +112,24 @@ pub struct Thread {
     pub folders: Vec<String>,
     /// The move its agent is told of with the next turn it takes, until that turn starts.
     pub arrival: Option<Arrival>,
+    /// What it was made for, which every session of it is briefed on; none for a chat, and for
+    /// a thread kept from before briefs.
+    #[serde(default)]
+    pub brief: Option<Brief>,
     pub created_at: Time,
     pub updated_at: Time,
     pub read_at: Option<Time>,
     pub seq: u64,
+}
+
+/// A task the host briefs a thread's agent on, in the system prompt of each of its sessions, so
+/// compaction never drops it: its text is the host's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Brief {
+    /// Set up the project's environment in the container the thread runs in, and show it runs,
+    /// without committing (`docs/cloud.md` 4.2).
+    Environment,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -447,3 +461,6 @@ pub struct Notice {
 
 /// The answers to a question request, by question id: the chosen labels, or the typed text.
 pub type Answers = BTreeMap<String, Vec<String>>;
+
+#[cfg(test)]
+mod tests;

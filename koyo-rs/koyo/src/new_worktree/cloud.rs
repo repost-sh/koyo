@@ -5,12 +5,14 @@
 //! being prepared or not ready. With one server ready it's chosen; with no server, Cloud is
 //! dimmed with where to add one. A worktree made on a server takes along the files git ignores
 //! that its base's host offers, each ticked but those with `prod` in their name (C7). A base with
-//! no `.koyo/` environment makes none: an agent sets one up first (C6), which M4 offers in
-//! **Create**'s place.
+//! no `.koyo/` environment makes none: an agent sets one up first (C6, 4.1), which **Set Up
+//! Environment** offers in **Create**'s place, and **Base on koyo/environment** picks the branch an
+//! environment was saved on, when the project has it.
 
 use gpui_kit::{App, Context};
 use koyo_gateway_control::System;
-use koyo_workspace_control::{OfferedFile, Readiness};
+use koyo_git::Ref;
+use koyo_workspace_control::{ENVIRONMENT_BRANCH, OfferedFile, Readiness};
 
 use super::NewWorktreeDialog;
 use crate::hosts::{Hosts, Link};
@@ -42,9 +44,9 @@ pub(crate) struct Server {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Primary {
     Create,
-    /// Nothing yet: the base has no `.koyo/` environment for a worktree in Cloud to be made
-    /// from, which M4's **Set Up Environment** has an agent write.
-    NoEnvironment,
+    /// **Set Up Environment**: the base has no `.koyo/` environment for a worktree in Cloud to
+    /// be made from, so an agent sets one up first (`set_up_environment`).
+    SetUp,
 }
 
 /// The files git ignores in the project's main checkout on the base's host, which a worktree
@@ -150,24 +152,47 @@ impl NewWorktreeDialog {
         self.on == On::Cloud && self.server(cx) != Some(self.main.host)
     }
 
-    /// What **Create**'s place holds: nothing in Cloud while the base picked has no
-    /// environment.
+    /// What **Create**'s place holds: **Set Up Environment** in Cloud while the base picked has
+    /// no environment.
     pub(crate) fn primary(&self) -> Primary {
         let environments = self.project.as_ref().map(|project| &project.environments);
         match (self.on, &self.picked, environments) {
             (On::Cloud, Some(base), Some(environments)) if !environments.contains(base) => {
-                Primary::NoEnvironment
+                Primary::SetUp
             }
             _ => Primary::Create,
         }
     }
 
-    /// What the dialog says in **Create**'s place of a base with no environment: "main has no
-    /// .koyo/ environment. An agent can set one up."
+    /// What the dialog says of a base with no environment, with **Set Up Environment**: "main
+    /// has no .koyo/ environment. An agent can set one up."
     pub(crate) fn no_environment(&self) -> Option<String> {
         let base = self.picked.as_ref()?;
-        (self.primary() == Primary::NoEnvironment)
+        (self.primary() == Primary::SetUp)
             .then(|| format!("{base} has no .koyo/ environment. An agent can set one up."))
+    }
+
+    /// The branch `koyo/environment`, while the base picked has no environment and the project
+    /// has that branch with one, which **Base on koyo/environment** picks.
+    pub(crate) fn environment_branch(&self) -> Option<&Ref> {
+        let project = self.project.as_ref().filter(|_| self.primary() == Primary::SetUp)?;
+        (project.environments.iter()).find(|branch| branch.to_string() == ENVIRONMENT_BRANCH)
+    }
+
+    /// What the dialog says of `koyo/environment` beside **Base on koyo/environment**, while it
+    /// offers it: "koyo/environment has one."
+    pub(crate) fn environment_offered(&self) -> Option<String> {
+        let branch = self.environment_branch()?;
+        Some(format!("{branch} has one."))
+    }
+
+    /// **Base on koyo/environment**: picks that branch to start from, which has an environment.
+    pub(crate) fn base_on_environment(&mut self, cx: &mut Context<Self>) {
+        if let Some(branch) = self.environment_branch().cloned() {
+            self.picked = Some(branch);
+            self.reveal_picked(cx);
+            cx.notify();
+        }
     }
 
     /// Asks the base's host for the files git ignores in the project's main checkout there,

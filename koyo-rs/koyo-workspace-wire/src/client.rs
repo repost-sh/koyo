@@ -28,6 +28,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::cloud::Cloud;
+use crate::environment::FollowedEnvironment;
 use crate::model::{
     Added, Bases, Created, Facts, Followed, Inspected, Listing, Loss, Prefix, Project, Projects,
     Removed, Start, Worktree, WorktreeId,
@@ -37,6 +38,7 @@ use crate::protocol::{
 };
 
 mod containers;
+mod environment;
 mod moves;
 mod pool;
 
@@ -57,6 +59,8 @@ pub enum Notice {
     Worktrees(Followed),
     /// Cloud on the host, which is followed, changed: it is this now.
     Cloud(Cloud),
+    /// A followed worktree's environment changed: it is this now.
+    Environment(FollowedEnvironment),
     /// The connection ended: nothing is followed any more until followed again.
     Disconnected,
 }
@@ -429,6 +433,9 @@ impl Connection {
                     tell(subscribers, &Notice::Worktrees(followed));
                 }
                 Ok(Some(ServerFrame::Cloud(cloud))) => tell(subscribers, &Notice::Cloud(cloud)),
+                Ok(Some(ServerFrame::Environment(followed))) => {
+                    tell(subscribers, &Notice::Environment(followed));
+                }
                 Ok(Some(ServerFrame::Error { id: None, error })) => break error.message,
                 Ok(Some(ServerFrame::Welcome(_) | ServerFrame::Behind { .. })) => {
                     break "a second answer to the hello".to_owned();

@@ -1,7 +1,9 @@
 //! The right panel beside the chat: the selected checkout's changed files, or its file tree,
 //! each opened and closed by its own button in the header of each pane (`buttons`), and closed
 //! by the one in its own header; a file picked in either opens in the workspace's tabs, its diff
-//! in the checkout's Changes tab or the file in a tab of its own. Each checkout in the sidebar
+//! in the checkout's Changes tab or the file in a tab of its own. A worktree in Cloud an agent
+//! sets its project's environment up in has the Environment panel instead (`environment`,
+//! `docs/cloud.md` 6.3), as its files and git are its server's. Each worktree in the sidebar
 //! keeps its panels while it's there, and whether its panel's open and on which (`side`), so
 //! leaving it and coming back finds its panel, its open folders, its pick and its scroll as they
 //! were. The panel follows the shell after each change to it rather than while it's drawn, so
@@ -15,7 +17,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Context, Div, DragMoveEvent, Empty, Entity,
-    FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Stateful,
+    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Stateful,
     StatefulInteractiveElement as _, Styled, Subscription, WeakEntity, Window, actions, div, px,
 };
 
@@ -28,7 +30,7 @@ use crate::settings;
 use crate::shell::{Shell, ToggleRightPanel};
 use crate::theme::{self, Palette, header};
 
-actions!(right_panel, [ShowFiles, ToggleChanges, ToggleFiles]);
+actions!(right_panel, [ShowFiles, ToggleChanges, ToggleFiles, ToggleEnvironment]);
 
 pub use crate::list::{
     Activate, Collapse, Expand, NextFile, PageDown, PageUp, PreviousFile, SelectFirst, SelectLast,
@@ -61,6 +63,8 @@ pub enum View {
     #[default]
     Changes,
     Files,
+    /// The environment an agent sets up in a worktree in Cloud.
+    Environment,
 }
 
 impl View {
@@ -76,6 +80,11 @@ impl View {
                 theme::FILES_TREE_MIN_WIDTH,
                 theme::FILES_TREE_MAX_WIDTH,
                 settings.files_tree_width,
+            ),
+            View::Environment => (
+                theme::ENVIRONMENT_MIN_WIDTH,
+                theme::ENVIRONMENT_MAX_WIDTH,
+                settings.environment_width,
             ),
         }
     }
@@ -112,14 +121,17 @@ impl Panels {
 
 #[derive(Default)]
 pub struct RightPanel {
-    /// What each checkout's panel shows, by its path: closed for one that isn't here.
-    sides: HashMap<PathBuf, side::Side>,
+    /// What each worktree's panel shows, by where it is.
+    sides: HashMap<Seat, side::Side>,
     /// Whether the panel takes the keyboard once it's next shown, as it does when opened.
     focus: bool,
-    /// The panels of each checkout in the sidebar, by its path.
+    /// The panels of each checkout on this machine in the sidebar, by its path.
     checkouts: HashMap<PathBuf, Panels>,
-    /// The checkout selected, as the panels were last told.
-    selected: Option<PathBuf>,
+    /// The Environment panel of each worktree in Cloud setting its project's environment up, by
+    /// where it is (`environment`).
+    environments: HashMap<Seat, environment::Held>,
+    /// The worktree selected, if its panel has a view, as the panels were last told.
+    selected: Option<Seat>,
     /// The widest the panel could be at the last frame and leave the chat room.
     widest: f32,
     /// The panel's width while its edge is dragged, before it's saved.
@@ -147,7 +159,7 @@ impl RightPanel {
     }
 
     fn shown(&self) -> Option<&Panels> {
-        self.checkouts.get(self.selected.as_deref()?)
+        self.checkouts.get(self.selected.as_ref()?.local()?)
     }
 
     /// The selected checkout.
@@ -161,7 +173,7 @@ impl RightPanel {
     }
 
     fn is_selected(&self, root: &Path) -> bool {
-        self.selected.as_deref() == Some(root)
+        self.selected.as_ref().and_then(Seat::local) == Some(root)
     }
 
     /// The selected checkout's changed files, once they've been shown.
@@ -195,10 +207,13 @@ impl RightPanel {
         let here = self.entered();
         self.widest = widest(beside, window);
         let side = self.selected_side();
-        let panels = self.shown().filter(|_| shown && side.open)?;
+        if !(shown && side.open) {
+            return None;
+        }
         let panel: AnyElement = match side.view {
-            View::Changes => panels.changes.clone().map(Entity::into_any_element),
-            View::Files => panels.files.clone().map(Entity::into_any_element),
+            View::Changes => self.shown()?.changes.clone().map(Entity::into_any_element),
+            View::Files => self.shown()?.files.clone().map(Entity::into_any_element),
+            View::Environment => (self.environment()).map(|held| held.panel.clone().into_any_element()),
         }
         .unwrap_or_else(|| Empty.into_any_element());
         let width = self.width(cx);
@@ -255,6 +270,7 @@ impl RightPanel {
         settings::update(cx, |settings| match view {
             View::Changes => settings.changes_files_width = width,
             View::Files => settings.files_tree_width = width,
+            View::Environment => settings.environment_width = width,
         });
     }
 
@@ -293,75 +309,43 @@ impl RightPanel {
 }
 
 impl Shell {
-    /// Lets go of the panels of checkouts gone from the sidebar, and of their language servers.
-    /// Says how many. They're all of this machine's checkouts.
+    /// The views the panel of the worktree at `at`, as `(project, branch)`, has, the one it's on
+    /// first: a checkout on this machine its changes and its files; a worktree in Cloud an agent
+    /// sets its project's environment up in, that environment; any other, none.
+    pub(crate) fn views_at(&self, (project, branch): (usize, usize)) -> &'static [View] {
+        let held = self.workspace.projects.get(project);
+        let Some(unit) = held.and_then(|held| held.branches.get(branch)) else {
+            return &[];
+        };
+        if unit.local().is_some() {
+            &[View::Changes, View::Files]
+        } else if environment::sets_up(unit.container.as_ref(), &unit.worktree.head) {
+            &[View::Environment]
+        } else {
+            &[]
+        }
+    }
+
+    /// Lets go of the panels of worktrees gone from the sidebar, and of their checkouts'
+    /// language servers. Says how many.
     pub(crate) fn let_go_of_checkouts_gone(&mut self, cx: &mut Context<Self>) -> usize {
         let (panel, workspace) = (&mut self.right_panel, &self.workspace);
-        let listed = |path: &Path| workspace.unit_at(&Seat::here(path)).is_some();
+        let listed = |seat: &Seat| workspace.unit_at(seat).is_some();
         let mut gone = Vec::new();
         panel.checkouts.retain(|path, _| {
-            let kept = listed(path);
+            let kept = listed(&Seat::here(path));
             if !kept {
                 gone.push(path.clone());
             }
             kept
         });
-        (panel.sides).retain(|path, _| listed(path));
+        let environments = panel.environments.len();
+        (panel.environments).retain(|seat, _| listed(seat));
+        (panel.sides).retain(|seat, _| listed(seat));
         for root in &gone {
             language::forget(root, cx);
         }
-        gone.len()
-    }
-
-    /// Points the right panel at the selected checkout, and its file tree at the file the
-    /// shown tab shows; makes what it shows now if it isn't made; colours the checkout's
-    /// diffs while its Changes tab is shown. Runs after each change to the shell. Its panels read
-    /// the checkout's files and git, so a checkout on another host has none.
-    pub fn follow_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (panel, workspace) = (&mut self.right_panel, &self.workspace);
-        let selected = workspace.branch().and_then(|branch| branch.local());
-        let project = (workspace.project()).and_then(|project| Some(project.here()?.path.as_path()));
-        let located = selected.zip(project);
-        self.status_bar.follow(located, cx);
-        let reselected = panel.selected.as_deref() != selected;
-        if reselected {
-            if let Some(left) = panel.shown() {
-                Checkout::show(&left.checkout, false, false, cx);
-            }
-            panel.selected = selected.map(Path::to_path_buf);
-        }
-        let Some(root) = selected else {
-            return;
-        };
-        let side::Side { open, view } = panel.side(root);
-        let diffs_shown = (workspace.tab_shown())
-            .is_some_and(|tab| tab.any_pane(&|pane| pane.changes().is_some()));
-        let mut focus = mem::take(&mut panel.focus);
-        panel.make_panels(root, window, cx);
-        let Some(panels) = panel.checkouts.get_mut(root) else {
-            return;
-        };
-        let checkout = panels.checkout.clone();
-        Checkout::show(&checkout, true, diffs_shown, cx);
-        if open && view == View::Changes {
-            let changes = panels.changes(window, cx);
-            let handle = changes.read(cx).focus_handle().clone();
-            focus_once(&mut focus, &handle, window, cx);
-        }
-        if open && view == View::Files && panels.files.is_none() {
-            let files = cx.new(|cx| FilesPanel::new(checkout.clone(), cx));
-            (panels._subscriptions).push(cx.subscribe_in(&files, window, Self::files_event));
-            panels.files = Some(files);
-        }
-        if let Some(files) = panels.files.clone() {
-            let shown = self.shown_file(window, cx);
-            let active = shown.and_then(|file| file.read(cx).relative.clone());
-            FilesPanel::set_active(&files, active, cx);
-            if open && view == View::Files {
-                let handle = files.read(cx).focus_handle().clone();
-                focus_once(&mut focus, &handle, window, cx);
-            }
-        }
+        gone.len() + environments - panel.environments.len()
     }
 
     /// The selected checkout's changes panel, made now if it isn't, as the panel would be on
@@ -371,7 +355,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<ChangesPanel>> {
-        let root = self.right_panel.selected.clone()?;
+        let root = self.right_panel.selected.as_ref()?.local()?.to_path_buf();
         let panels = self.right_panel.checkouts.get_mut(&root)?;
         Some(panels.changes(window, cx))
     }
@@ -411,13 +395,6 @@ impl Shell {
 /// left of the chat is: the left gutter and the sidebar, or in compact mode the gutter alone.
 fn widest(beside: f32, window: &Window) -> f32 {
     window.viewport_size().width.as_f32() - theme::GUTTER - beside - theme::CHAT_MIN_WIDTH
-}
-
-/// Gives `handle` the keyboard if it's `pending`, and then not again.
-fn focus_once(pending: &mut bool, handle: &FocusHandle, window: &mut Window, cx: &mut App) {
-    if mem::take(pending) {
-        window.focus(handle, cx);
-    }
 }
 
 /// The header over either panel, as over a pane (`theme::header`): its icon and `label` at its
@@ -460,6 +437,8 @@ pub fn note(p: Palette) -> Div {
 }
 
 mod buttons;
+pub(crate) mod environment;
+mod follow;
 mod side;
 #[cfg(test)]
 mod tests;

@@ -14,8 +14,9 @@ use gpui_kit::{
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use koyo_git::{NewWorktree, Ref};
+use koyo_workspace_control::ENVIRONMENT_BRANCH;
 
-use super::cloud::{On, servers};
+use super::cloud::{On, Primary, servers};
 use super::{HEIGHT, NewWorktreeDialog, ON_ROW};
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::place::HostId;
@@ -30,6 +31,8 @@ const LISTED: usize = 6;
 const GAP: f32 = 12.;
 /// The height of a row's [`label`].
 const LABEL: f32 = 18.;
+/// The height of a dialog's [`Button`].
+const BUTTON: f32 = 30.;
 
 impl NewWorktreeDialog {
     /// The folder this Mac makes the project's worktrees in, once it said, for a worktree made
@@ -60,7 +63,42 @@ impl NewWorktreeDialog {
             0.
         };
         let no_environment = if self.no_environment().is_some() { GAP + 2. * LINE } else { 0. };
-        HEIGHT + 2. * ON_ROW + files + no_environment
+        let offered = if self.environment_offered().is_some() { 4. + BUTTON } else { 0. };
+        HEIGHT + 2. * ON_ROW + files + no_environment + offered
+    }
+
+    /// What the dialog says of a base with no environment, in Cloud: "main has no .koyo/
+    /// environment. An agent can set one up."; and with `koyo/environment`, that it has one, with
+    /// **Base on koyo/environment**.
+    fn no_environment_row(
+        &self,
+        p: theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        let said = self.no_environment()?;
+        let offered = self.environment_offered().map(|offered| {
+            let base_on = format!("Base on {ENVIRONMENT_BRANCH}");
+            div()
+                .mt(px(4.))
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().flex_1().min_w_0().child(offered))
+                .child(
+                    Button::new("new-worktree-base-on-environment", base_on, Tone::Plain)
+                        .disabled(self.creating)
+                        .on_click(cx.listener(|this, _, _, cx| this.base_on_environment(cx))),
+                )
+        });
+        Some(
+            div()
+                .debug_selector(|| "new-worktree-no-environment".to_owned())
+                .mt(px(GAP))
+                .px_1()
+                .text_color(p.muted)
+                .child(said)
+                .children(offered),
+        )
     }
 
     /// **On**: this Mac, chosen at first, or Cloud, dimmed with where to add a server while the
@@ -237,15 +275,18 @@ impl Render for NewWorktreeDialog {
         }
         let p = theme::palette(cx);
         let label = |text: &'static str| label(text, p);
-        let can_create = self.ready(cx).is_some();
-        let no_environment = self.no_environment().map(|said| {
-            div()
-                .debug_selector(|| "new-worktree-no-environment".to_owned())
-                .mt(px(GAP))
-                .px_1()
-                .text_color(p.muted)
-                .child(said)
-        });
+        let main = match self.primary() {
+            Primary::Create => Button::new("new-worktree-create", "Create", Tone::Primary)
+                .busy(self.creating)
+                .disabled(self.ready(cx).is_none())
+                .on_click(cx.listener(|this, _, window, cx| this.create(window, cx))),
+            Primary::SetUp => {
+                Button::new("new-worktree-set-up", "Set Up Environment", Tone::Primary)
+                    .disabled(self.setting_up(cx).is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.set_up(cx)))
+            }
+        };
+        let no_environment = self.no_environment_row(p, cx);
         div()
             .size_full()
             .flex()
@@ -323,12 +364,7 @@ impl Render for NewWorktreeDialog {
                 modal::footer(self.error.clone(), p)
                     .mt(px(16.))
                     .child(modal::cancel("new-worktree-cancel"))
-                    .child(
-                        Button::new("new-worktree-create", "Create", Tone::Primary)
-                            .busy(self.creating)
-                            .disabled(!can_create)
-                            .on_click(cx.listener(|this, _, window, cx| this.create(window, cx))),
-                    ),
+                    .child(main),
             )
     }
 }

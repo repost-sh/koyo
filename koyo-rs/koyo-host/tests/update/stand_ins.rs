@@ -108,6 +108,7 @@ pub fn thread(title: &str, status: Status) -> ThreadSummary {
         fast: false,
         permission: None,
         plan: false,
+        brief: None,
         status,
         needs: None,
         beside: Beside::default(),

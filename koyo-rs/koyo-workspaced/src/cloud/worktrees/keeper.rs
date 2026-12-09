@@ -7,10 +7,11 @@
 //! 2. runs its start sequence (`start`) unless it ran for the start Incus last gave the container
 //!    (`user.koyo.started`), as after the server's boot, or was tried for it already, saying it's
 //!    starting meanwhile, then that it runs, or why its start failed;
-//! 3. runs Koyo's watcher of the container's git in it (`koyo workspace watch`), whose lines, once
-//!    they settle, have its branches fetched into the server's repository (`branches`) and the
-//!    project's followers told; the first lines name what it watches, as what changed before it
-//!    watched may matter too.
+//! 3. runs Koyo's watcher of the container's git and its checkout's `.koyo/` in it (`koyo
+//!    workspace watch`), whose lines of its git, once they settle, have its branches fetched into
+//!    the server's repository (`branches`) and the project's followers told, and whose lines of
+//!    `.koyo/` wake its environment's followers (`environment::follow`); the first lines name
+//!    what it watches, as what changed before it watched may matter too.
 //!
 //! When the watcher ends unasked, the container stopped, and the keeper waits, from a second,
 //! twice as long each time, to a minute, until a round lasts that long, then starts the next.
@@ -330,17 +331,20 @@ impl Service {
         self.say(kept, now);
     }
 
-    /// Runs Koyo's watcher of the git of `kept`'s container in it, fetching its branches as its
-    /// lines settle, and doing as `asks` ask meanwhile, until it ends or an ask ends it.
+    /// Runs Koyo's watcher of the git and the checkout's `.koyo/` of `kept`'s container in it,
+    /// fetching its branches as its lines of git settle, telling its environment's followers of
+    /// each of `.koyo/`, and doing as `asks` ask meanwhile, until it ends or an ask ends it.
     fn watch(&self, kept: &Kept, asks: &Receiver<Ask>) -> Result<Ended, String> {
         let client = self.cloud.client(WORKTREES);
         let container = container(&client, &self.cloud.layout, &kept.name)?;
         let repository = self.cloud.layout.repository();
+        let checkout = self.checkout_of(&kept.name);
+        let koyo = format!("{checkout}/.koyo");
         let mut argv = vec![self.own.program.to_string_lossy().into_owned()];
         argv.extend(self.own.words.iter().cloned());
         argv.extend([WATCH.to_owned(), "--recursive".to_owned(), format!("{repository}/refs")]);
         argv.extend([repository.clone(), format!("{repository}/worktrees/{}", kept.name)]);
-        let checkout = self.checkout_of(&kept.name);
+        argv.extend(["--recursive".to_owned(), koyo.clone()]);
         let exec = Exec {
             argv: &argv,
             cwd: &checkout,
@@ -360,7 +364,10 @@ impl Service {
             .spawn(move || {
                 let mut errors = String::new();
                 for line in BufReader::new(stdout).lines() {
-                    if line.is_err() || said.send(()).is_err() {
+                    let Ok(line) = line else {
+                        break;
+                    };
+                    if said.send(line).is_err() {
                         break;
                     }
                 }
@@ -387,13 +394,17 @@ impl Service {
                     Ok(Ask::Sync) => self.sync_kept(kept),
                 },
                 recv(lines) -> line => {
-                    if line.is_err() {
+                    let Ok(line) = line else {
                         let status = process.wait().map_err(|error| error.to_string())?;
                         log::info!("the watcher in {} ended with {status}", kept.name);
                         return Ok(Ended::Unasked);
+                    };
+                    if Path::new(&line).starts_with(&koyo) {
+                        self.environment_changed(&kept.worktree);
+                    } else {
+                        let now = Instant::now();
+                        burst = Some((burst.map_or(now, |(first, _)| first), now));
                     }
-                    let now = Instant::now();
-                    burst = Some((burst.map_or(now, |(first, _)| first), now));
                 },
                 recv(settled) -> _ => {
                     burst = None;

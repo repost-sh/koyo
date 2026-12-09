@@ -1,0 +1,298 @@
+//! A project's environment set up (`docs/cloud.md` 4.2): its worktree made from a base with no
+//! `.koyo/`, in a container copied from the project's empty environment; what the agent writes
+//! in `.koyo/` followed; and **Save**, which makes the environment from scratch, tries it in a
+//! container of its own and saves it on `koyo/environment` in the container's repository and the
+//! server's, which a second service, as this Mac's, takes; or says which step failed, and its
+//! output, committing nothing.
+
+use koyo_workspace_control::{
+    ENVIRONMENT_BRANCH, Environment, KoyoScripts, Read, Save, SaveStep, Written,
+};
+
+use super::*;
+use crate::cloud::environment::save::Taker;
+
+/// The container of the worktree the environment is set up in.
+const NAME: &str = "monorepo-environment";
+
+/// A branch `plain` of this Mac's repository: `main` without `.koyo/`, with a README.
+fn plain(server: &Server) -> Ref {
+    let folder = server.root.join("plain");
+    let path = folder.to_str().unwrap();
+    git(&server.mac, &["worktree", "add", "--quiet", "-b", "plain", path, "main"]);
+    git(&folder, &["rm", "-r", "--quiet", ".koyo"]);
+    fs::write(folder.join("README.md"), "monorepo\n").unwrap();
+    git(&folder, &["add", "README.md"]);
+    git(&folder, &["commit", "--quiet", "-m", "No environment"]);
+    git(&server.mac, &["worktree", "remove", path]);
+    Ref::Local {
+        branch: "plain".into(),
+    }
+}
+
+/// The worktree the environment is set up in, from [`plain`], with `.env` along, once its
+/// container runs: its project and the worktree as it's listed.
+fn set_up(server: &Server) -> (PathBuf, Worktree) {
+    let base = plain(server);
+    let (project, made) = server.set_up_from_mac(base, &[".env"]).unwrap();
+    let listed = server.until(&project, &made, running);
+    (project, listed)
+}
+
+/// Writes this Mac's `.koyo/` into the checkout `checkout`, as the agent would.
+fn write_koyo(server: &Server, checkout: &Path) {
+    fs::create_dir_all(checkout.join(".koyo")).unwrap();
+    for file in ["koyo.yml", "flake.nix"] {
+        let from = server.mac.join(".koyo").join(file);
+        fs::copy(from, checkout.join(".koyo").join(file)).unwrap();
+    }
+}
+
+/// The environment of the worktree being set up as it's sent once `holds` holds of it.
+fn environment_until(server: &Server, holds: impl Fn(&Environment) -> bool) -> Environment {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        match server.notices.recv_deadline(deadline) {
+            Ok(Notice::Environment(followed)) if holds(&followed.environment) => {
+                return followed.environment;
+            }
+            Ok(_) => {}
+            Err(error) => panic!("the environment never got there: {error}"),
+        }
+    }
+}
+
+/// `git status` in `dir`.
+fn status(dir: &Path) -> String {
+    git(dir, &["status", "--porcelain=v1", "-uall"])
+}
+
+/// What has `mac`, as this Mac's service, take a branch of the project from the server's
+/// repository at `project`, fetched as `branches.take` fetches it, and notes each branch it's
+/// asked to take in `asked`.
+fn taken_by(mac: &Arc<Service>, project: &Path, asked: &Arc<Mutex<Vec<String>>>) -> Taker {
+    let (mac, project, asked) = (Arc::clone(mac), project.to_owned(), Arc::clone(asked));
+    Box::new(move |key, branch| {
+        asked.lock().push(branch.to_owned());
+        let fetch = FetchId(crate::store::minted());
+        let words = ["upload-pack".as_ref(), project.as_os_str()];
+        (mac.take_branch_through(key, branch, &fetch, (Path::new("git"), &words)))
+            .map_err(|failure| failure.message)
+    })
+}
+
+/// A second service, as this Mac's, with this Mac's repository of the project, its remote the
+/// project's key.
+fn mac_service(server: &Server) -> Arc<Service> {
+    let root = server.root.join("mac-host");
+    let layout = Layout {
+        work: folder(&root, "work"),
+        home: folder(&root, "home"),
+        records: folder(&root, "records"),
+    };
+    let dir = WorkspaceDir::at(root.join("workspace"));
+    fs::create_dir(dir.root()).unwrap();
+    let host = Host {
+        name: "mini".to_owned(),
+        home: root.join("home"),
+        shell: PathBuf::from("/bin/sh"),
+        data_dir: root.join("data"),
+        waits_for_login: false,
+    };
+    let reach = Reach {
+        terminals: Terminals::new(root.join("t.sock"), "1.0.0".into()),
+        agents: Agents::new(root.join("a.sock"), "1.0.0".into()),
+        gateway: GatewayDir::at(root.join("gateway")),
+        incus: root.join("incus.sock"),
+        layout,
+        own: Own {
+            program: root.join("koyo"),
+            words: Vec::new(),
+        },
+    };
+    let mac = Service::new("1.0.0".into(), host, Store::load(&dir).unwrap(), reach).unwrap();
+    let origin = "https://github.com/owner/monorepo.git";
+    git(&server.mac, &["remote", "add", "origin", origin]);
+    connect(&mac).0.add_project(&server.mac).unwrap();
+    mac
+}
+
+#[test]
+fn a_base_without_koyo_is_set_up_in_a_copy_of_the_project_s_empty_environment() {
+    let server = Server::new("cloud-set-up");
+    let (_, made) = set_up(&server);
+    assert_eq!(made.path, server.checkout(NAME));
+    assert_eq!(made.head, Head::Branch(ENVIRONMENT_BRANCH.into()));
+
+    let empty = git(&server.mac, &["hash-object", "-t", "tree", "/dev/null"]);
+    let environment = snapshot::name("monorepo", empty.trim());
+    let environments = server.model.instances(ENVIRONMENTS);
+    assert_eq!(environments[&environment].snapshots.len(), 1);
+    let made_environments = (server.standin.changes().into_iter())
+        .filter(|request| request.method == "POST")
+        .filter(|request| request.target == format!("/1.0/instances?project={ENVIRONMENTS}"))
+        .count();
+    assert_eq!(made_environments, 1);
+    let container = &server.model.instances(WORKTREES)[NAME];
+    let source = json!({"type": "copy", "source": format!("{environment}/ready"),
+        "project": ENVIRONMENTS});
+    assert_eq!(container.source, source);
+
+    let checkout = server.checkout(NAME);
+    assert_eq!(git(&checkout, &["branch", "--show-current"]).trim(), ENVIRONMENT_BRANCH);
+    assert_eq!(fs::read_to_string(checkout.join(".env")).unwrap(), format!("{SECRET}\n"));
+    assert!(!checkout.join(".koyo").exists() && !checkout.join("installed").exists());
+    let home = Path::new(&server.layout.home);
+    assert_eq!(fs::read_to_string(home.join(".koyo/environment.sh")).unwrap(), "");
+    let execs = server.standin.execs();
+    let flake = execs.iter().find(|exec| exec.argv.iter().any(|word| word == "print-dev-env"));
+    assert!(flake.is_none(), "{flake:?}");
+    server.standin.assert_nothing_in_argv(&[SECRET, PRODUCTION]);
+}
+
+#[test]
+fn the_environment_followed_says_what_the_agent_writes_in_koyo() {
+    let server = Server::new("cloud-set-up-follow");
+    server.gate(NAME, "watch");
+    let (project, made) = set_up(&server);
+    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    let nothing = Environment {
+        written: None,
+        save: Save::Unsaved,
+    };
+    assert_eq!(followed, nothing);
+
+    let checkout = server.checkout(NAME);
+    write_koyo(&server, &checkout);
+    let line = checkout.join(".koyo/koyo.yml").display().to_string();
+    server.tell(&format!("{NAME}-watch"), &line);
+    let written = environment_until(&server, |environment| environment.written.is_some());
+
+    let tree = git(&server.mac, &["rev-parse", "main:.koyo"]).trim().to_owned();
+    let Some(Written {
+        tree: written_tree,
+        scripts: Read::Read(KoyoScripts { install, start }),
+        packages,
+    }) = written.written.clone()
+    else {
+        panic!("the scripts didn't read: {written:?}");
+    };
+    assert_eq!(written_tree, tree);
+    assert!(install.unwrap().contains("echo \"$FROM_FLAKE\" > installed"));
+    assert!(start.unwrap().contains("echo started >> started"));
+    assert_eq!(packages, Read::Read(vec!["nodejs".to_owned(), "postgresql".to_owned()]));
+    assert_eq!(written.save, Save::Unsaved);
+    assert_eq!(status(&checkout), "?? .koyo/flake.nix\n?? .koyo/koyo.yml\n");
+}
+
+#[test]
+fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it() {
+    let mut server = Server::new("cloud-save");
+    let mac = mac_service(&server);
+    let (project, made) = set_up(&server);
+    let checkout = server.checkout(NAME);
+    let base = git(&checkout, &["rev-parse", "HEAD"]).trim().to_owned();
+    write_koyo(&server, &checkout);
+    fs::write(checkout.join("README.md"), "monorepo, changed\n").unwrap();
+    fs::write(checkout.join("notes.md"), "staged\n").unwrap();
+    git(&checkout, &["add", "notes.md"]);
+    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    let tree = followed.written.unwrap().tree;
+    let environment = snapshot::name("monorepo", &tree);
+    server.gate(&environment, "install");
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    server.service.save(&project, &made.id, taken_by(&mac, &project, &asked)).unwrap();
+    let saving = Save::Saving {
+        step: SaveStep::Environment,
+    };
+    environment_until(&server, |environment| environment.save == saving);
+    let again = server.service.save(&project, &made.id, taken_by(&mac, &project, &asked));
+    assert_eq!(again.unwrap_err().message, "Its environment is being saved.");
+    server.pass(&format!("{environment}-install"));
+    let saved = environment_until(&server, |environment| environment.save == Save::Saved);
+    assert_eq!(saved.written.unwrap().tree, tree);
+
+    let repository = PathBuf::from(server.layout.repository());
+    let branch = format!("refs/heads/{ENVIRONMENT_BRANCH}");
+    let commit = tip(&repository, &branch).unwrap();
+    let said = git(&repository, &["log", "-1", "--format=%an <%ae>%n%s%n%P", &commit]);
+    assert_eq!(said, format!("Ada <ada@example.com>\nAdd Koyo environment\n{base}\n"));
+    let changed = git(&repository, &["diff", "--name-only", &base, &commit]);
+    assert_eq!(changed, ".koyo/flake.nix\n.koyo/koyo.yml\n");
+    assert_eq!(git(&checkout, &["rev-parse", "HEAD"]).trim(), commit);
+    assert_eq!(status(&checkout), " M README.md\nA  notes.md\n");
+    assert_eq!(tip(&project, &branch), Some(commit.clone()));
+    assert_eq!(tip(&server.mac, &branch), Some(commit));
+    assert_eq!(*asked.lock(), [ENVIRONMENT_BRANCH]);
+    for refs in [&repository, &project, &server.mac] {
+        assert_eq!(git(refs, &["for-each-ref", "refs/koyo/bases"]), "", "{}", refs.display());
+    }
+
+    let environments = server.model.instances(ENVIRONMENTS);
+    assert_eq!(environments[&environment].snapshots.len(), 1);
+    assert!(!environments.contains_key(&format!("{environment}-trial")));
+    let trial = server.checkout(&format!("{environment}-trial"));
+    assert_eq!(fs::read_to_string(trial.join("installed")).unwrap(), "1\n");
+    assert_eq!(fs::read_to_string(trial.join("started")).unwrap(), "started\n");
+    let container = &server.model.instances(WORKTREES)[NAME];
+    assert_eq!(container.config.get("user.koyo.saved"), Some(&tree));
+
+    server.service.stop();
+    server.start_again();
+    server.until(&project, &made, running);
+    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    assert_eq!(followed.save, Save::Saved);
+}
+
+#[test]
+fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothing() {
+    let server = Server::new("cloud-save-failed");
+    let (project, made) = set_up(&server);
+    let checkout = server.checkout(NAME);
+    let base = git(&checkout, &["rev-parse", "HEAD"]).trim().to_owned();
+    write_koyo(&server, &checkout);
+    let before = status(&checkout);
+    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    let tree = followed.written.unwrap().tree;
+    let trial = format!("{}-trial", snapshot::name("monorepo", &tree));
+    fs::write(server.root.join(format!("fail-install-{trial}")), "").unwrap();
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let asking = Arc::clone(&asked);
+    let never: Taker = Box::new(move |_, branch| {
+        asking.lock().push(branch.to_owned());
+        Ok(())
+    });
+    server.service.save(&project, &made.id, never).unwrap();
+    let failed = environment_until(&server, |environment| {
+        matches!(environment.save, Save::Failed { .. })
+    });
+    let said = Save::Failed {
+        step: SaveStep::Install,
+        detail: "install exited with 1".to_owned(),
+        output: format!("installing {trial}"),
+    };
+    assert_eq!(failed.save, said);
+
+    let repository = PathBuf::from(server.layout.repository());
+    let branch = format!("refs/heads/{ENVIRONMENT_BRANCH}");
+    assert_eq!(tip(&repository, &branch), Some(base.clone()));
+    assert_eq!(git(&checkout, &["rev-parse", "HEAD"]).trim(), base);
+    assert_eq!(status(&checkout), before);
+    let committed = |refs: &Path, which: &str| git(refs, &["log", which, "--format=%s"]);
+    assert!(!committed(&repository, "--branches").contains("Add Koyo environment"));
+    assert!(!committed(&project, "--all").contains("Add Koyo environment"));
+    assert!(asked.lock().is_empty());
+    for refs in [&repository, &project] {
+        assert_eq!(git(refs, &["for-each-ref", "refs/koyo/bases"]), "", "{}", refs.display());
+    }
+    assert!(!server.model.instances(ENVIRONMENTS).contains_key(&trial));
+    let container = &server.model.instances(WORKTREES)[NAME];
+    assert!(!container.config.contains_key("user.koyo.saved"));
+
+    fs::write(checkout.join(".koyo/flake.nix"), "{ outputs = _: { }; description = \"x\"; }\n")
+        .unwrap();
+    let changed = server.client.follow_environment(&project, &made.id).unwrap();
+    assert_eq!(changed.save, Save::Unsaved);
+}

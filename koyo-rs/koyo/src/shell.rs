@@ -159,8 +159,9 @@ pub struct Shell {
     pub(crate) projects_followed: HashMap<HostId, Task<()>>,
     /// What each move asked of from a worktree's menu would do, as its host answered (`moves`).
     pub(crate) moves: Entity<moves::Asks>,
-    /// The new worktrees in Cloud whose chat opens once their container runs (`containers`).
-    chats_once_running: Vec<WorktreeId>,
+    /// The new worktrees in Cloud, each with what's done on it once its container runs: its
+    /// chat opened, or told what to do (`containers`).
+    chats_once_running: Vec<(WorktreeId, containers::Opening)>,
     _subscriptions: [Subscription; 15],
 }
 

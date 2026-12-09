@@ -272,6 +272,7 @@ fn thread_of(params: CreateParams) -> Thread {
         seq: 1,
         folders: Vec::new(),
         arrival: None,
+        brief: params.brief,
     }
 }
 

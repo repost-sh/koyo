@@ -1,15 +1,26 @@
 //! A project's environments on a server (`docs/cloud.md` 3.5): for each `.koyo/` a worktree is
 //! made from, a stopped container in the project `koyo-environments` holding the project's
 //! repository, the flake's tools fetched and `install` run once in a checkout since removed, and
-//! its snapshot, which each worktree's container is a copy of (`snapshot`). One is made at a time
-//! for each `.koyo/`, so worktrees waiting on the same one share its making; each copy made of
-//! one notes it used, and those no worktree was made from in 30 days are deleted (`prune`). How
-//! the project is installed and started is its `.koyo/koyo.yml` (`yml`).
+//! its snapshot, which each worktree's container is a copy of (`snapshot`). A commit with no
+//! `.koyo/koyo.yml` has the project's empty environment, named after git's empty tree (4.2),
+//! which the worktree its environment is set up in is copied from. One is made at a time for
+//! each `.koyo/`, so worktrees waiting on the same one share its making; each copy made of one
+//! notes it used, and those no worktree was made from in 30 days are deleted (`prune`). How the
+//! project is installed and started is its `.koyo/koyo.yml` (`yml`).
+//!
+//! As an agent sets the environment up in its worktree's checkout (4.2), what it has written in
+//! `.koyo/` is read (`written`) and followed (`follow`), and **Save** makes the environment from
+//! it from scratch, tries it in a container of its own (`trial`), and saves it on its branch
+//! (`save`).
 
+pub mod follow;
 pub mod prune;
+pub mod save;
 pub mod snapshot;
 #[cfg(test)]
 mod tests;
+mod trial;
+pub mod written;
 pub mod yml;
 
 use std::collections::HashMap;
@@ -21,6 +32,8 @@ use koyo_git::Repo;
 use koyo_incus::{Client, Config};
 use koyo_place::Layout;
 use parking_lot::Mutex;
+
+use crate::cloud::worktrees::start::ScriptFailed;
 
 /// The key an environment's container keeps when a worktree's container was last copied from
 /// it, in seconds since 1970.
@@ -57,17 +70,20 @@ pub struct Base<'a> {
 }
 
 /// The environment of `base` for the project called `project`, found, or made when there's none,
-/// and noted used: its container's name. One is made at a time for each `.koyo/`.
+/// and noted used: its container's name. One is made at a time for each `.koyo/`; a base with no
+/// `.koyo/koyo.yml` has the project's empty one.
 pub fn ensure(
     environments: &Environments,
     server: &Server<'_>,
     base: &Base<'_>,
     project: &str,
-) -> Result<String, String> {
-    let environment = (base.repository.environment_at(base.tip))
-        .map_err(|error| error.message)?
-        .ok_or_else(|| format!("{} has no .koyo/koyo.yml.", base.tip))?;
-    let name = snapshot::name(project, &environment.tree);
+) -> Result<String, ScriptFailed> {
+    let tree = match base.repository.environment_at(base.tip) {
+        Ok(Some(environment)) => environment.tree,
+        Ok(None) => base.repository.empty_tree().map_err(|error| error.message)?,
+        Err(error) => return Err(error.message.into()),
+    };
+    let name = snapshot::name(project, &tree);
     let lock = environments.lock(&name);
     let _held = lock.lock();
     if !snapshot::exists(&server.client, &name)? {

@@ -1,10 +1,9 @@
-//! The selected branch's buttons for the right panel, the changes, then the files
-//! (`docs/layout.md`, Changes and Files), in the header of each pane of the tab shown, where they
-//! stay whether the panel is open or not. The changes' shows a dot while there are changes, the
-//! counts in its tooltip. Each shows the branch's panel on its view, and closes it once that
-//! view's shown, lit while it is.
-
-use std::path::Path;
+//! The selected branch's buttons for the right panel, one for each view its panel has: the
+//! changes, then the files (`docs/layout.md`, Changes and Files), or a worktree in Cloud's
+//! environment as an agent sets it up (`docs/cloud.md` 6.3), in the header of each pane of the
+//! tab shown, where they stay whether the panel is open or not. The changes' shows a dot while
+//! there are changes, the counts in its tooltip. Each shows the branch's panel on its view, and
+//! closes it once that view's shown, lit while it is.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,7 +12,8 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use super::{ToggleChanges, ToggleFiles, View};
+use super::{ToggleChanges, ToggleEnvironment, ToggleFiles, View};
+use crate::place::Seat;
 use crate::shell::Shell;
 use crate::theme::{self, header};
 
@@ -22,30 +22,24 @@ const DOT: f32 = 6.;
 const DOT_IN: f32 = 2.;
 
 impl Shell {
-    /// The selected branch's place as `(project, branch)` and its worktree's path; none with no
-    /// branch selected, or one on another host, whose files and git the panels can't read.
-    fn selected_branch(&self) -> Option<((usize, usize), &Path)> {
-        let at = self.workspace.selected_checkout()?;
-        Some((at, self.workspace.branch()?.local()?))
-    }
-
-    /// The buttons for a pane's header, the one whose panel is shown lit; none with no branch
-    /// selected.
+    /// The buttons for a pane's header, one for each view the selected branch's panel has, the
+    /// one shown lit; none with no branch selected.
     pub(crate) fn panel_buttons(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let Some(branch) = self.selected_branch() else {
+        let (Some(at), Some(unit)) = (self.workspace.selected_checkout(), self.workspace.branch())
+        else {
             return Vec::new();
         };
-        [View::Changes, View::Files]
-            .into_iter()
-            .map(|view| self.panel_button(branch, view, cx))
+        let seat = unit.seat();
+        (self.views_at(at).iter())
+            .map(|view| self.panel_button((at, &seat), *view, cx))
             .collect()
     }
 
-    /// The button of `view` for `branch`, its place as `(project, branch)` and its worktree's
-    /// path, lit while its panel's shown on its view.
+    /// The button of `view` for the branch at `at`, as `(project, branch)`, its worktree at
+    /// `seat`, lit while its panel's shown on its view.
     fn panel_button(
         &self,
-        ((project, branch), root): ((usize, usize), &Path),
+        ((project, branch), seat): ((usize, usize), &Seat),
         view: View,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -56,7 +50,7 @@ impl Shell {
                     IconName::FileDiff,
                     "Changes",
                     Box::new(ToggleChanges),
-                    self.right_panel.totals_in(root),
+                    seat.local().map_or((0, 0), |root| self.right_panel.totals_in(root)),
                 ),
                 View::Files => (
                     "toggle-files",
@@ -65,9 +59,16 @@ impl Shell {
                     Box::new(ToggleFiles),
                     (0, 0),
                 ),
+                View::Environment => (
+                    "toggle-environment",
+                    IconName::Container,
+                    "Environment",
+                    Box::new(ToggleEnvironment),
+                    (0, 0),
+                ),
             };
         let changed = added + removed > 0;
-        let shown = self.has_right_panel() && self.right_panel.shows_in(root, view);
+        let shown = self.has_right_panel() && self.right_panel.shows_in(seat, view);
         let p = theme::palette(cx);
         let tip = if changed {
             format!("{says} +{added} −{removed}")

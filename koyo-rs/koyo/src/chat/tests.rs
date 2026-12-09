@@ -41,7 +41,7 @@ mod rewind;
 mod said;
 mod seen;
 mod sight;
-pub(super) mod stand_in;
+pub(crate) mod stand_in;
 mod tabs;
 mod turn;
 
@@ -75,6 +75,7 @@ pub(crate) fn summary(id: &str, cwd: &Path, title: &str, tab_open: bool) -> Thre
         fast: false,
         permission: None,
         plan: false,
+        brief: None,
         status: Status::Idle,
         needs: None,
         beside: Beside::default(),
@@ -113,6 +114,7 @@ pub(super) fn snapshot(id: &str, seq: u64, items: Vec<Item>) -> ThreadSnapshot {
             seq,
             folders: Vec::new(),
             arrival: None,
+            brief: None,
         },
         runs: Vec::new(),
         items,

@@ -25,6 +25,7 @@ mod rows;
 mod settle;
 mod sign;
 mod spinner;
+pub(crate) mod start;
 mod status;
 mod subagent_bar;
 mod subagents;

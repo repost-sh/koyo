@@ -154,7 +154,12 @@ impl Host {
             let left = deadline.saturating_duration_since(Instant::now());
             match notices.recv_timeout(left) {
                 Ok(Notice::Disconnected) => return,
-                Ok(Notice::Projects(_) | Notice::Worktrees(_) | Notice::Cloud(_)) => {}
+                Ok(
+                    Notice::Projects(_)
+                    | Notice::Worktrees(_)
+                    | Notice::Cloud(_)
+                    | Notice::Environment(_),
+                ) => {}
                 Err(error) => panic!("the client never saw its connection end: {error}"),
             }
         }

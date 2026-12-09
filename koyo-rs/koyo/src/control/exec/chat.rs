@@ -26,6 +26,7 @@ use super::super::{Caller, policy};
 use super::{Exec, info, main_shell, output, select, try_update_shell, window_closed};
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
+use crate::chat::start::{Unstarted, start};
 use crate::settings;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
@@ -202,23 +203,24 @@ pub(crate) fn create(
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let worktree = worktree_seat(caller, shell, input.worktree.as_deref())?;
-    let cwd = worktree.path.clone();
     let provider = resolve_provider(input.provider.as_deref(), cx);
     let chats = chats_on(shell, &worktree.host)?;
     let callers = shell.chats().clone();
-    let asking = chats.update(cx, |chats, cx| chats.ask_catalog(&provider, &cwd, cx));
     let own = OptionFuture::from(caller_mode(caller, &callers, cx));
     let chat_effort = settings::get(cx).chat_effort;
     let select = policy::shows(input.select, cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
-        let catalog = asking.await.map_err(|error| refused(ASK_CHOICES, &error))?;
-        let chosen =
-            choices::chosen_for(&provider, &Asked::of(&input), &catalog, chat_effort, own.await)?;
-        let made =
-            cx.update(|cx| chats.update(cx, |chats, cx| chats.create(chosen.to_create(&cwd), cx)));
-        let thread = made
-            .await
-            .map_err(|error| refused("start a chat", &error))?;
+        let own = own.await;
+        let asked = Asked::of(&input);
+        let choose = |catalog: &Catalog| {
+            choices::chosen_for(&provider, &asked, catalog, chat_effort, own)
+        };
+        let started = start(&chats, (&provider, &worktree.path), choose, None, cx).await;
+        let (thread, catalog) = started.map_err(|unstarted| match unstarted {
+            Unstarted::Catalog(error) => refused(ASK_CHOICES, &error),
+            Unstarted::Chosen(error) => error,
+            Unstarted::Made(error) => refused("start a chat", &error),
+        })?;
         let runs_with = choices::runs_with(&Settings::of(&thread), &catalog, chat_effort);
         let thread_provider = thread.provider;
         let id = thread.id;

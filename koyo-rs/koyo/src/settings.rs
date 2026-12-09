@@ -116,6 +116,8 @@ pub struct Settings {
     pub changes_files_width: f32,
     /// The Files panel's width, its tree's.
     pub files_tree_width: f32,
+    /// The Environment panel's width.
+    pub environment_width: f32,
     /// Whether a file picked in the tree, by a click or the arrow keys, opens in a preview
     /// tab the next one picked takes over, rather than in a tab of its own.
     pub preview_files: bool,
@@ -281,6 +283,7 @@ impl Default for Settings {
             sidebar_width: theme::SIDEBAR_WIDTH,
             changes_files_width: theme::CHANGES_FILES_WIDTH,
             files_tree_width: theme::FILES_TREE_WIDTH,
+            environment_width: theme::ENVIRONMENT_WIDTH,
             preview_files: true,
             save_scope: SaveScope::default(),
             markdown_opens_as: crate::files::MarkdownMode::Preview,

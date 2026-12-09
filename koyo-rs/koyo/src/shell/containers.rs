@@ -1,9 +1,13 @@
 //! A worktree in a container on a server (`docs/cloud.md` 6.1), as the window offers it: what its
 //! row says while its container is made, and **Try Again** once a step failed (`row`); **Restart
-//! Container** in its menu; and the chat New Worktree opens on it, which waits for its container
-//! to run. The server does each, and the window hears how the container stands in its listing.
+//! Container** in its menu; the chat New Worktree opens on it, which waits for its container to
+//! run; and the chat whose agent sets the project's environment up in one, which Set Up
+//! Environment starts at once and tells what to do once its container runs (`set_up`, 4.2). The
+//! server does each, and the window hears how the container stands in its listing.
 
 use gpui_kit::{Action, Context, Div, InteractiveElement as _, Window};
+use koyo_agent::protocol::ids::ThreadId;
+use koyo_agent::protocol::model::Prompt;
 use koyo_workspace_control::ContainerState;
 
 use crate::modal;
@@ -14,6 +18,7 @@ use crate::workspace_service::on_host;
 use super::Shell;
 
 mod row;
+mod set_up;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +42,14 @@ pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     .on_action(cx.listener(|this, RestartContainer(worktree): &RestartContainer, window, cx| {
         this.ask_container(worktree, Ask::Restart, window, cx);
     }))
+}
+
+/// What the window does on a new worktree once its container runs.
+pub(crate) enum Opening {
+    /// Opens a chat on it: where the person is when it's the one selected, else among its tabs.
+    NewChat,
+    /// Says `prompt` to its chat `thread`, made already, whose agent starts then.
+    Send { thread: ThreadId, prompt: Prompt },
 }
 
 /// What the window asks of the server a worktree's container is on.
@@ -83,33 +96,55 @@ impl Shell {
         .detach();
     }
 
-    /// Opens a chat on the new worktree `made`, which is selected: at once while it runs, as a
-    /// folder does, else once its container runs (`open_chats_now_running`).
-    pub(crate) fn chat_once_running(&mut self, made: WorktreeId, cx: &mut Context<Self>) {
+    /// Does `opening` on the new worktree `made`: at once while it runs, as a folder does, else
+    /// once its container runs (`open_chats_now_running`).
+    pub(crate) fn once_running(
+        &mut self,
+        made: WorktreeId,
+        opening: Opening,
+        cx: &mut Context<Self>,
+    ) {
         if self.waits_to_run(&made) {
-            self.chats_once_running.push(made);
+            self.chats_once_running.push((made, opening));
         } else {
-            self.new_tab(PaneKind::Chat, cx);
+            self.open_now(&made, opening, cx);
         }
     }
 
-    /// Opens the chat of each new worktree that waits for its container to run, once it does:
-    /// where the person is when it's the one selected, else among its tabs. One no longer listed
-    /// has none.
+    /// Does what waits on each new worktree whose container is to run, once it does. One no
+    /// longer listed has nothing done.
     pub(crate) fn open_chats_now_running(&mut self, cx: &mut Context<Self>) {
-        for made in std::mem::take(&mut self.chats_once_running) {
-            let Some(at) = self.workspace.unit_of(&made) else {
+        for (made, opening) in std::mem::take(&mut self.chats_once_running) {
+            if self.workspace.unit_of(&made).is_none() {
                 continue;
-            };
+            }
             if self.waits_to_run(&made) {
-                self.chats_once_running.push(made);
-            } else if self.workspace.selected_checkout() == Some(at) {
-                self.new_tab(PaneKind::Chat, cx);
+                self.chats_once_running.push((made, opening));
             } else {
+                self.open_now(&made, opening, cx);
+            }
+        }
+    }
+
+    /// Does `opening` on the worktree `made`, which runs: a chat opened where the person is when
+    /// it's the one selected, else among its tabs; or its chat told what to do.
+    fn open_now(&mut self, made: &WorktreeId, opening: Opening, cx: &mut Context<Self>) {
+        let Some(at) = self.workspace.unit_of(made) else {
+            return;
+        };
+        match opening {
+            Opening::NewChat if self.workspace.selected_checkout() == Some(at) => {
+                self.new_tab(PaneKind::Chat, cx);
+            }
+            Opening::NewChat => {
                 let pane = self.chat_pane(cx);
                 if let Some(unit) = self.workspace.unit_mut(at.0, at.1) {
                     unit.open(usize::MAX, Tab::Single(pane));
                 }
+            }
+            Opening::Send { thread, prompt } => {
+                let seat = self.workspace.projects[at.0].branches[at.1].seat();
+                self.tell_agent(&seat, &thread, prompt, cx);
             }
         }
     }

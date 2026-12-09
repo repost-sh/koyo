@@ -1,13 +1,20 @@
 //! Tabs as the tab operations change them: opened of each kind, listed, selected, moved,
 //! closed (not over unsaved edits unless they're discarded) and reopened; and the window's
-//! panels and settings pages.
+//! panels, the Environment panel where a worktree has it among them, and settings pages.
+
+use std::path::Path;
 
 use gpui_kit::TestAppContext;
 use koyo_app_control::{ErrorCode, Scope};
+use koyo_gateway_control::DeviceId;
+use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 use serde_json::{Value, json};
 use koyo_daemon::harnesses;
 
 use super::{allow, call, controlled, external, op, read_shell, send, taken, terminal};
+use crate::place::{HostId, Seat};
+use crate::projects::WorktreeRead;
+use crate::workspace_service::stand_in::{checkout, main_checkout};
 use crate::browser::profiles::By;
 use crate::files::At;
 use crate::files::tests::support::{editing, typed};
@@ -263,6 +270,49 @@ fn the_window_s_panels_layout_and_settings_pages_follow_the_calls(cx: &mut TestA
     assert_eq!(pages["pages"], json!([]), "no browser page is open");
     let refused = call(&agent, "browser_read", json!({}), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound, "there's no page to read");
+}
+
+/// The Environment panel as `layout_set` opens it and `app_status` tells it: on a worktree in Cloud
+/// an agent sets its project's environment up in, `environment`; a checkout here hasn't it, so it
+/// stays closed there.
+#[gpui_kit::test]
+fn layout_set_opens_the_environment_panel_where_a_worktree_has_it(cx: &mut TestAppContext) {
+    let root = repo("control-environment", &[("README.md", "hi\n")]);
+    let rig = controlled("control-environment", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = terminal("term_1");
+    let environment = json!({ "rightPanel": "environment" });
+    let here = call(&agent, "layout_set", environment.clone(), cx).unwrap();
+    assert_eq!(here["rightPanel"], Value::Null, "a checkout here has no Environment panel");
+
+    let project = Seat {
+        host: HostId::Member(DeviceId::from_bytes([2; 32])),
+        path: "/var/lib/koyo/projects/monorepo".into(),
+    };
+    let made = Worktree {
+        container: Some(ContainerState::Running),
+        ..checkout(
+            Path::new("/var/lib/koyo/work/monorepo-environment"),
+            Head::Branch("koyo/environment".into()),
+            false,
+        )
+    };
+    rig.shell.update(cx, |shell, cx| {
+        shell.workspace.hold_project(&project.stand_in_key(), "monorepo".into(), project.clone());
+        let listing = Listing {
+            worktrees: vec![main_checkout(&project.path), made.clone()],
+            user: None,
+        };
+        let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
+        shell.show_worktrees_on(&project, read, cx);
+        assert!(shell.workspace.select_worktree(&made.id));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let there = call(&agent, "layout_set", environment, cx).unwrap();
+    assert_eq!(there["rightPanel"], json!("environment"));
+    let status = call(&agent, "app_status", json!({}), cx).unwrap();
+    assert_eq!(status["rightPanel"], json!("environment"));
 }
 
 /// A tab brought back at launch and not shown yet: listed with its address and title, its page

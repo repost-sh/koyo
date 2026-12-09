@@ -375,8 +375,8 @@ tell them what the message says.
 ## The window and settings
 
 - `app_focus` brings the window forward, opening it when it's closed.
-- `layout_set` opens or closes the sidebar, the right panel (`changes`, `files` or
-  `none`) and the bottom panel.
+- `layout_set` opens or closes the sidebar, the right panel (`changes`, `files`,
+  `environment` for a Cloud worktree on `koyo/environment`, or `none`) and the bottom panel.
 - `settings_open` shows a settings page and `settings_close` leaves it; neither changes a
   setting.
 - `settings_get` reads the settings agents may see, and `settings_set` changes them:

@@ -1,0 +1,295 @@
+//! **Save** (`environment.save`, `docs/cloud.md` 4.2 step 5): the environment a worktree's checkout
+//! has in `.koyo/`, made from scratch, tried, and saved on [`ENVIRONMENT_BRANCH`], on a thread of
+//! its own, each step said to the environment's followers (`follow`):
+//!
+//! 1. `.koyo/` committed on what the checkout has checked out, in the container's repository,
+//!    through an index of Koyo's own, as the repository's own identity, which this Mac's is, and
+//!    kept under a fetch's ref there, on no branch: the person's index, working tree and `HEAD`
+//!    stay as they were;
+//! 2. that commit fetched into the server's repository, under the same ref, from the container's
+//!    own, which `koyo container exec` serves (`worktrees::branches`);
+//! 3. the project's environment for it, made from scratch when it's new, its `install` run once
+//!    (`environment::ensure`);
+//! 4. a container copied from it, where `install` and `start` run (`trial`);
+//! 5. the branch brought to the commit, as long as it's still where the commit was made on, and
+//!    `.koyo/`'s entries of the checkout's index made the commit's; the save noted on the
+//!    container (`user.koyo.saved`, its `.koyo/`'s tree); the branch kept in the server's
+//!    repository as itself (`worktrees::branches`); and the host it's saved for asked to take it
+//!    (`branches.take`).
+//!
+//! Nothing is committed on a branch before step 5. The fetch's refs go however it went. A step
+//! that fails says which, why, and the last of what its script printed; that's kept, in memory
+//! alone, for as long as `.koyo/` is what it failed for. One save of a worktree runs at a time,
+//! and none while its container is made.
+
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use koyo_git::{EnvironmentCommit, Repo};
+use koyo_incus::{Client, Config};
+use koyo_place::Place;
+use koyo_workspace_control::{
+    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveStep, Written,
+    WorktreeId,
+};
+use parking_lot::Mutex;
+
+use super::{Base, Server, ensure, trial, written};
+use crate::cloud::exec::container;
+use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
+use crate::cloud::worktrees::InContainer;
+use crate::cloud::worktrees::start::ScriptFailed;
+use crate::service::{Service, not_listed};
+use crate::store::minted;
+use crate::wire;
+
+/// The key a worktree's container keeps the tree of the `.koyo/` saved from it last under.
+pub const SAVED: &str = "user.koyo.saved";
+/// The message of a save's commit.
+const MESSAGE: &str = "Add Koyo environment";
+
+/// What has the host a save is for take the branch it's saved on, of the project known by the
+/// key it's given: [`Service::taker`] asks it through the gateway.
+pub type Taker = Box<dyn FnOnce(&Key, &str) -> Result<(), String> + Send>;
+
+/// The saves under way, and those that failed, by the worktree saved.
+#[derive(Default)]
+pub struct Saves {
+    held: Mutex<HashMap<WorktreeId, Held>>,
+}
+
+/// A save as it's held.
+#[derive(Clone, Debug)]
+enum Held {
+    Saving(SaveStep),
+    /// The save of the `.koyo/` whose tree is `tree` failed at `step`.
+    Failed {
+        tree: String,
+        step: SaveStep,
+        failed: ScriptFailed,
+    },
+}
+
+/// A save under way: of the worktree `worktree` of `project`, known by `key`, whose container is
+/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for.
+struct Saving {
+    project: PathBuf,
+    key: Key,
+    worktree: WorktreeId,
+    name: String,
+    tree: String,
+}
+
+impl Service {
+    /// **Save** of the environment the worktree `worktree` of `project` has written in `.koyo/`,
+    /// begun on a thread of its own, `taker` having the host it's for take its branch at the end.
+    /// Refused while its container is made or a save of it runs, and while nothing is written.
+    pub(crate) fn save(
+        self: &Arc<Self>,
+        project: &Path,
+        worktree: &WorktreeId,
+        taker: Taker,
+    ) -> Result<(), Failure> {
+        self.listed(project)?;
+        self.ready_for_containers()?;
+        let name = match self.in_container(project, worktree)? {
+            Some(InContainer::Made(name)) => name,
+            Some(InContainer::Making(_)) => {
+                return Err(Failure::new(Code::Refused, "Its container is being made."));
+            }
+            None => return Err(self.no_container(worktree)),
+        };
+        let key = self.store.lock().key(project).cloned();
+        let key = key.ok_or_else(|| not_listed(project))?;
+        let written = self.written(&name).map_err(|error| Failure::new(Code::Internal, error))?;
+        let tree = written.map(|written| written.tree).ok_or_else(|| {
+            Failure::new(Code::Refused, "Nothing is written in .koyo/koyo.yml yet.")
+        })?;
+        {
+            let mut held = self.cloud.saves.held.lock();
+            if matches!(held.get(worktree), Some(Held::Saving(_))) {
+                return Err(Failure::new(Code::Refused, "Its environment is being saved."));
+            }
+            held.insert(worktree.clone(), Held::Saving(SaveStep::Environment));
+        }
+        let saving = Saving {
+            project: project.to_owned(),
+            key,
+            worktree: worktree.clone(),
+            name,
+            tree,
+        };
+        let service = Arc::clone(self);
+        let started = std::thread::Builder::new()
+            .name("workspace-save".into())
+            .spawn(move || service.run_save(&saving, taker));
+        if let Err(error) = started {
+            self.cloud.saves.held.lock().remove(worktree);
+            return Err(Failure::new(Code::Internal, format!("Couldn't save it: {error}")));
+        }
+        self.environment_changed(worktree);
+        Ok(())
+    }
+
+    /// The environment the container `name`, of the worktree `worktree`, has: what's written in
+    /// its checkout's `.koyo/`, nothing while it's made, and its save.
+    pub(crate) fn environment_of(
+        &self,
+        worktree: &WorktreeId,
+        name: &str,
+    ) -> Result<Environment, String> {
+        let making = self.store.lock().makings().iter().any(|making| making.worktree == *worktree);
+        let written = if making { None } else { self.written(name)? };
+        let held = self.cloud.saves.held.lock().get(worktree).cloned();
+        let save = match (held, &written) {
+            (Some(Held::Saving(step)), _) => Save::Saving { step },
+            (Some(Held::Failed { tree, step, failed }), Some(written)) if written.tree == tree => {
+                Save::Failed {
+                    step,
+                    detail: failed.detail,
+                    output: failed.output,
+                }
+            }
+            (_, Some(written))
+                if saved(&self.cloud.client(WORKTREES), name)?.as_ref() == Some(&written.tree) =>
+            {
+                Save::Saved
+            }
+            (_, _) => Save::Unsaved,
+        };
+        Ok(Environment { written, save })
+    }
+
+    /// What the checkout of the container `name` has written in `.koyo/`.
+    fn written(&self, name: &str) -> Result<Option<Written>, String> {
+        let layout = &self.cloud.layout;
+        let container = container(&self.cloud.client(WORKTREES), layout, name)?;
+        written::written(&container, layout, &self.checkout_of(name))
+    }
+
+    /// Carries `saving` out, then holds how it ended and tells the environment's followers.
+    fn run_save(&self, saving: &Saving, taker: Taker) {
+        let ended = self.save_steps(saving, taker);
+        let mut held = self.cloud.saves.held.lock();
+        match ended {
+            Ok(()) => {
+                log::info!("saved the environment of {}", saving.name);
+                held.remove(&saving.worktree);
+            }
+            Err((step, failed)) => {
+                log::warn!("saving {} failed at {step:?}: {}", saving.name, failed.detail);
+                let tree = saving.tree.clone();
+                held.insert(saving.worktree.clone(), Held::Failed { tree, step, failed });
+            }
+        }
+        drop(held);
+        self.environment_changed(&saving.worktree);
+    }
+
+    /// Says `saving` is at `step`.
+    fn saving(&self, saving: &Saving, step: SaveStep) {
+        (self.cloud.saves.held.lock()).insert(saving.worktree.clone(), Held::Saving(step));
+        self.environment_changed(&saving.worktree);
+    }
+
+    /// The steps of `saving`, the fetch's refs let go of after them: the step that failed, and
+    /// how.
+    fn save_steps(&self, saving: &Saving, taker: Taker) -> Result<(), (SaveStep, ScriptFailed)> {
+        let at = |step| move |failed: String| (step, ScriptFailed::from(failed));
+        let layout = &self.cloud.layout;
+        let container = container(&self.cloud.client(WORKTREES), layout, &saving.name)
+            .map_err(at(SaveStep::Environment))?;
+        let own = Repo::open(&Place::Container(container), Path::new(&layout.repository()))
+            .map_err(|error| at(SaveStep::Environment)(error.message))?;
+        let server = self.open(&saving.project).map_err(|failure| failure.message);
+        let server = server.map_err(at(SaveStep::Environment))?;
+        let fetch = FetchId(minted());
+        let checkout = self.checkout_of(&saving.name);
+        let committed = (own.commit_environment(Path::new(&checkout), MESSAGE, &fetch.0))
+            .map_err(|error| at(SaveStep::Environment)(error.message))?;
+        let saved = (self.try_environment(saving, &server, &fetch, &committed))
+            .and_then(|tree| self.save_branch(saving, &own, &committed, &tree, taker));
+        for repository in [&own, &server] {
+            if let Err(error) = repository.forget_base(&fetch.0) {
+                log::warn!("couldn't let go of a saved environment's commit: {}", error.message);
+            }
+        }
+        saved
+    }
+
+    /// Steps 2 to 4 of `saving`: the commit `committed`, kept under the ref of the fetch `fetch`
+    /// in the container's repository, fetched into the server's, `server`; the environment of it
+    /// made or found; and tried. The tree of its `.koyo/`.
+    fn try_environment(
+        &self,
+        saving: &Saving,
+        server: &Repo,
+        fetch: &FetchId,
+        committed: &EnvironmentCommit,
+    ) -> Result<String, (SaveStep, ScriptFailed)> {
+        let at = |failed: String| (SaveStep::Environment, ScriptFailed::from(failed));
+        let words = self.served_from(&saving.name);
+        let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
+        (server.take_base_through((&self.own.program, &words), &fetch.0))
+            .map_err(|error| at(error.message))?;
+        let tree = (server.environment_at(&committed.commit))
+            .map_err(|error| at(error.message))?
+            .ok_or_else(|| at(format!("{} has no .koyo/koyo.yml.", committed.commit)))?
+            .tree;
+        let environments = Server {
+            client: self.cloud.client(ENVIRONMENTS),
+            layout: &self.cloud.layout,
+            data: &self.host.data_dir,
+        };
+        let base = Base {
+            repository: server,
+            fetch: &fetch.0,
+            tip: &committed.commit,
+        };
+        let project = wire::name(&saving.project, &saving.key);
+        let environment = ensure(&self.cloud.environments, &environments, &base, &project)
+            .map_err(|failed| (SaveStep::Environment, failed))?;
+        self.saving(saving, SaveStep::Container);
+        let step = |step| self.saving(saving, step);
+        trial::trial(&environments, server.path(), &environment, &step)?;
+        Ok(tree)
+    }
+
+    /// Step 5 of `saving`: `committed`, whose `.koyo/` is the tree `tree`, saved on its branch in
+    /// the container's repository, `own`, and noted on the container; the branch kept in the
+    /// server's; and `taker` asked to take it.
+    fn save_branch(
+        &self,
+        saving: &Saving,
+        own: &Repo,
+        committed: &EnvironmentCommit,
+        tree: &str,
+        taker: Taker,
+    ) -> Result<(), (SaveStep, ScriptFailed)> {
+        let at = |failed: String| (SaveStep::Branch, ScriptFailed::from(failed));
+        self.saving(saving, SaveStep::Branch);
+        let checkout = self.checkout_of(&saving.name);
+        (own.save_environment(Path::new(&checkout), ENVIRONMENT_BRANCH, committed))
+            .map_err(|error| at(error.message))?;
+        note_saved(&self.cloud.client(WORKTREES), &saving.name, tree).map_err(at)?;
+        (self.keep_branches(&saving.project, &saving.worktree, &saving.name, false)).map_err(at)?;
+        taker(&saving.key, ENVIRONMENT_BRANCH).map_err(at)
+    }
+}
+
+/// The tree of the `.koyo/` saved last from the container `name` of `client`'s project, as it
+/// notes it; none when none was.
+fn saved(client: &Client, name: &str) -> Result<Option<String>, String> {
+    let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
+    Ok(instance.config.get(SAVED).cloned())
+}
+
+/// Notes on the container `name` of `client`'s project that the `.koyo/` whose tree is `tree` is
+/// saved.
+fn note_saved(client: &Client, name: &str, tree: &str) -> Result<(), String> {
+    let (_, etag) = client.instance(name).map_err(|error| error.to_string())?;
+    let config = Config::from([(SAVED.to_owned(), tree.to_owned())]);
+    (client.update_instance_config(name, &etag, &config)).map_err(|error| error.to_string())
+}

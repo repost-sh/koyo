@@ -24,13 +24,13 @@ use crate::test_support::scratch;
 
 /// What the stand-in sends for one request: the events first, then the result, or why it
 /// refuses.
-pub(in crate::chat) struct Reply {
+pub(crate) struct Reply {
     pub events: Vec<Value>,
     pub result: Result<Value, String>,
 }
 
 impl Reply {
-    pub(in crate::chat) fn of(result: Value) -> Reply {
+    pub(crate) fn of(result: Value) -> Reply {
         Reply {
             events: Vec::new(),
             result: Ok(result),
@@ -38,7 +38,7 @@ impl Reply {
     }
 
     /// The request refused, for the reason `why`.
-    pub(in crate::chat) fn refused(why: &str) -> Reply {
+    pub(crate) fn refused(why: &str) -> Reply {
         Reply {
             events: Vec::new(),
             result: Err(why.to_owned()),
@@ -47,7 +47,7 @@ impl Reply {
 }
 
 /// The host's event that tells of `summary`.
-pub(in crate::chat) fn told(summary: &ThreadSummary) -> Value {
+pub(crate) fn told(summary: &ThreadSummary) -> Value {
     json!({ "event": "thread.summary", "params": summary })
 }
 
@@ -55,14 +55,14 @@ pub(in crate::chat) fn told(summary: &ThreadSummary) -> Value {
 type Answer = dyn Fn(&Value) -> Reply + Send + Sync;
 
 /// A stand-in host listening in a scratch folder of its own.
-pub(in crate::chat) struct StandIn {
+pub(crate) struct StandIn {
     pub dir: DaemonDir,
     asked: Arc<Mutex<Vec<Value>>>,
 }
 
 impl StandIn {
     /// A stand-in named for `name` that answers as `answer` says.
-    pub(in crate::chat) fn start(
+    pub(crate) fn start(
         name: &str,
         answer: impl Fn(&Value) -> Reply + Send + Sync + 'static,
     ) -> StandIn {
@@ -81,14 +81,14 @@ impl StandIn {
     }
 
     /// This machine's host as the stand-in plays it, which is never started.
-    pub(in crate::chat) fn own(&self) -> OwnHost {
+    pub(crate) fn own(&self) -> OwnHost {
         let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
         let never = || Command::new("/nonexistent/koyo-agent-host");
         OwnHost::new(self.dir.clone(), hello, never).unwrap()
     }
 
     /// A client of the stand-in that only connects to it, as one of another machine's host.
-    pub(in crate::chat) fn connecting(&self) -> Arc<AgentClient> {
+    pub(crate) fn connecting(&self) -> Arc<AgentClient> {
         let socket = self.dir.socket();
         let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
         AgentClient::over(move || Client::over(koyo_daemon::connect(&socket)?, &hello)).unwrap()
@@ -96,7 +96,7 @@ impl StandIn {
 
     /// The member `key`, called `name`, whose agent host the stand-in plays, as the gateway
     /// would reach it: its terminals can't be reached.
-    pub(in crate::chat) fn member(&self, key: DeviceId, name: &str) -> Member {
+    pub(crate) fn member(&self, key: DeviceId, name: &str) -> Member {
         let socket = self.dir.socket();
         let hello = HelloParams::new(ClientKind::App, env!("CARGO_PKG_VERSION"));
         Member {
@@ -106,7 +106,7 @@ impl StandIn {
     }
 
     /// The method of every request but the hellos, in order.
-    pub(in crate::chat) fn methods(&self) -> Vec<String> {
+    pub(crate) fn methods(&self) -> Vec<String> {
         let asked = self.asked.lock().unwrap();
         (asked.iter())
             .filter_map(|request| request["method"].as_str().map(str::to_owned))
@@ -115,7 +115,7 @@ impl StandIn {
     }
 
     /// The params of every request of `method`, in order.
-    pub(in crate::chat) fn of(&self, method: &str) -> Vec<Value> {
+    pub(crate) fn of(&self, method: &str) -> Vec<Value> {
         let asked = self.asked.lock().unwrap();
         (asked.iter())
             .filter(|request| request["method"] == method)
@@ -165,7 +165,7 @@ fn serve(stream: UnixStream, asked: &Mutex<Vec<Value>>, answer: &Answer) {
 
 /// Runs the app until `done` says so, as what it waits on comes from threads of its own, failing
 /// after a while.
-pub(in crate::chat) fn until(
+pub(crate) fn until(
     cx: &mut TestAppContext,
     what: &str,
     done: impl Fn(&mut TestAppContext) -> bool,

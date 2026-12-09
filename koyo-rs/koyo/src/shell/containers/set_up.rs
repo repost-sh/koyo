@@ -1,0 +1,162 @@
+//! The chat whose agent sets a project's environment up (`docs/cloud.md` 4.2 step 3), as Set Up
+//! Environment starts it once its worktree is made: in the worktree's container, on Claude with
+//! full access, as it touches nothing outside its container, and briefed with Koyo's setup
+//! brief, which its host gives each of its sessions; shown at once beside the Environment panel,
+//! and told what to set up, with the person's words, once the container runs. The panel knows it
+//! as the chat its host lists in the worktree with that brief (`setup_agent`), and has the window
+//! say a failed save to it (**Send to Agent**), and says what couldn't be said.
+
+use std::convert::Infallible;
+
+use gpui_kit::{AnyWindowHandle, App, Context, Entity};
+use koyo_agent::client::ClientError;
+use koyo_agent::protocol::ids::{MessageId, ThreadId};
+use koyo_agent::protocol::methods::{Catalog, Delivery};
+use koyo_agent::protocol::model::{Brief, Mode, Prompt, Status, Thread};
+
+use super::Opening;
+use crate::chat::chosen::Settings;
+use crate::chat::start::{Unstarted, start};
+use crate::modal;
+use crate::place::{Seat, WorktreeId};
+use crate::projects::WorktreeRead;
+use crate::providers::CLAUDE;
+use crate::right_panel::environment::{Agent, EnvironmentEvent, EnvironmentPanel};
+use crate::settings;
+use crate::shell::Shell;
+
+impl Shell {
+    /// Shows the worktree `made`, which an agent sets the project's environment up in, as its
+    /// server listed it in `read`, in the project whose main checkout there is `project`:
+    /// selected, its Environment panel open, and its chat started at once, told `first` once its
+    /// container runs. Why the chat couldn't be started is said over `over`.
+    pub(crate) fn show_set_up(
+        &mut self,
+        (project, made): (&Seat, &WorktreeId),
+        read: WorktreeRead,
+        first: String,
+        over: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_worktrees_on(project, read, cx);
+        if !self.workspace.select_worktree(made) {
+            return;
+        }
+        let Some((at, branch)) = self.workspace.unit_of(made) else {
+            return;
+        };
+        let seat = self.workspace.projects[at].branches[branch].seat();
+        self.show_environment(seat.clone(), cx);
+        let chats = self.chats_on(&seat.host).cloned();
+        let chat_effort = settings::get(cx).chat_effort;
+        let made = made.clone();
+        cx.spawn(async move |shell, cx| {
+            let full_access = Settings {
+                permission: Some(Mode::FullAccess),
+                ..Settings::for_provider(CLAUDE)
+            };
+            let choose =
+                |catalog: &Catalog| Ok::<_, Infallible>(full_access.settled(catalog, chat_effort));
+            let brief = Some(Brief::Environment);
+            let started = match &chats {
+                Some(chats) => start(chats, (CLAUDE, &seat.path), choose, brief, cx).await,
+                None => Err(Unstarted::Catalog(ClientError::Closed)),
+            };
+            match started {
+                Ok((thread, _)) => {
+                    let started = |shell: &mut Shell, cx: &mut Context<Shell>| {
+                        shell.set_up_started(&seat, made, thread, first, cx);
+                    };
+                    shell.update(cx, started).ok();
+                }
+                Err(Unstarted::Catalog(error) | Unstarted::Made(error)) => {
+                    let said = |_, window: &mut gpui_kit::Window, cx: &mut App| {
+                        modal::alert("Couldn't start the agent", error.to_string(), window, cx);
+                    };
+                    over.update(cx, said).ok();
+                }
+                Err(Unstarted::Chosen(never)) => match never {},
+            }
+        })
+        .detach();
+    }
+
+    /// The setup's chat `thread`, just made in the worktree `made` at `seat`: shown beside its
+    /// Environment panel, and told `first` once the container runs.
+    fn set_up_started(
+        &mut self,
+        seat: &Seat,
+        made: WorktreeId,
+        thread: Thread,
+        first: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.add_chat(seat, thread.id.clone(), &thread.provider, true, cx);
+        let prompt = Prompt {
+            message_id: MessageId::fresh(),
+            text: first,
+            attachments: Vec::new(),
+        };
+        let opening = Opening::Send {
+            thread: thread.id,
+            prompt,
+        };
+        self.once_running(made, opening, cx);
+    }
+
+    /// Says `prompt` to the chat `thread` on the host of the worktree at `seat`, whose agent sets
+    /// the environment up there; its Environment panel says why if it couldn't be said.
+    pub(super) fn tell_agent(
+        &mut self,
+        seat: &Seat,
+        thread: &ThreadId,
+        prompt: Prompt,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chats) = self.chats_on(&seat.host) else {
+            return;
+        };
+        let telling = chats.read(cx).send(thread, prompt, Delivery::Auto);
+        let seat = seat.clone();
+        cx.spawn(async move |shell, cx| {
+            if let Err(error) = telling.await {
+                let why = format!("Couldn't tell the agent: {error}");
+                shell
+                    .update(cx, |shell, cx| shell.environment_failed(&seat, why, cx))
+                    .ok();
+            }
+        })
+        .detach();
+    }
+
+    /// What the window does with what an Environment panel asks: **Send to Agent** says a failed
+    /// save to the agent's chat as the person's message.
+    pub(crate) fn environment_event(
+        &mut self,
+        panel: &Entity<EnvironmentPanel>,
+        event: &EnvironmentEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let EnvironmentEvent::SendToAgent { thread, text } = event;
+        let seat = panel.read(cx).place().seat.clone();
+        let prompt = Prompt {
+            message_id: MessageId::fresh(),
+            text: text.clone(),
+            attachments: Vec::new(),
+        };
+        self.tell_agent(&seat, thread, prompt, cx);
+    }
+
+    /// The agent setting the environment up in the worktree at `seat`: the chat its host lists
+    /// there as made with the setup brief, the latest if there are more, and whether it's at
+    /// work, as that host last said.
+    pub(crate) fn setup_agent(&self, seat: &Seat, cx: &App) -> Option<Agent> {
+        let chats = self.chats_on(&seat.host)?.read(cx);
+        let listed = chats.latest_first(Some(&seat.path));
+        let setup = (listed.into_iter()).find(|chat| chat.brief == Some(Brief::Environment))?;
+        Some(Agent {
+            thread: setup.id.clone(),
+            working: setup.status == Status::Working,
+        })
+    }
+}

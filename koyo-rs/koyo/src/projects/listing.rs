@@ -7,7 +7,8 @@
 //! projects goes: the window holds each on every host it was on (`model::Project::parts`), with
 //! its space and its tabs, until that host lists its projects without it. Cloud on the host
 //! (`docs/cloud.md` 3.1) is followed with them, on the same connection, and kept as the app's
-//! (`workspace_service::cloud`).
+//! (`workspace_service::cloud`); so is each environment an Environment panel follows (6.3),
+//! followed again once the connection is back.
 
 #[cfg(any(test, feature = "visual-check"))]
 use std::path::Path;
@@ -156,6 +157,9 @@ impl Shell {
                         Some(Notice::Cloud(cloud)) => {
                             cx.update(|cx| workspace_service::told_cloud(host, cloud, cx));
                             Ok(())
+                        }
+                        Some(Notice::Environment(followed)) => {
+                            this.update(cx, |this, cx| this.hear_environment(followed, cx))
                         }
                         None => return,
                     };
@@ -384,6 +388,7 @@ async fn ask(
         for seat in &seats {
             this.follow_worktrees(seat, cx);
         }
+        this.follow_environments_on(host, cx);
     });
     if taken.is_ok() {
         Asked::Heard

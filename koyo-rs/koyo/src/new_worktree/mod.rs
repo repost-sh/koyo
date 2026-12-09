@@ -4,7 +4,9 @@
 //! where it's made: this Mac, chosen at first, or Cloud, one of the person's Linux servers, in a
 //! container of its own (`docs/cloud.md` 6.2, `cloud`). The project's host lists the branches;
 //! the host chosen makes the worktree, the base's commits sent to it first when it isn't that
-//! one (`create`). The dialog stays open with what it said if making it fails.
+//! one (`create`). The dialog stays open with what it said if making it fails. In Cloud, a base
+//! with no environment has **Set Up Environment** in **Create**'s place, which closes the dialog
+//! for the sheet that has an agent set one up (`set_up_environment`).
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
@@ -22,12 +24,14 @@ use crate::workspace_service;
 mod cloud;
 mod create;
 mod render;
+mod set_up_environment;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use cloud::On;
-use cloud::{Files, Primary};
+use cloud::{Files, Primary, servers};
 pub(crate) use create::{Bases, create, read_branches, request};
+use set_up_environment::SetUp;
 
 const WIDTH: f32 = 480.;
 const HEIGHT: f32 = 520.;
@@ -206,8 +210,16 @@ impl NewWorktreeDialog {
     ) {
         match event {
             InputEvent::Change => cx.notify(),
-            InputEvent::PressEnter { .. } => self.create(window, cx),
+            InputEvent::PressEnter { .. } => self.go(window, cx),
             _ => {}
+        }
+    }
+
+    /// What the dialog's main button does: **Create**, or **Set Up Environment**.
+    fn go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.primary() {
+            Primary::Create => self.create(window, cx),
+            Primary::SetUp => self.set_up(cx),
         }
     }
 
@@ -285,6 +297,38 @@ impl NewWorktreeDialog {
             && (!self.carries_files(cx) || self.files_offered());
         self.request(cx)
             .filter(|request| placed && !self.creating && !request.slug().is_empty())
+    }
+
+    /// What **Set Up Environment** hands its sheet now, if the dialog is ready to: in Cloud, a
+    /// server to make it on, a base with no environment, and the files offered.
+    fn setting_up(&self, cx: &App) -> Option<SetUp> {
+        let ready = self.primary() == Primary::SetUp
+            && !self.creating
+            && (!self.carries_files(cx) || self.files_offered());
+        let (base, server) = (self.picked.clone()?, self.server(cx)?);
+        let named = servers(cx).into_iter().find(|listed| listed.id == server)?.name;
+        let files = if self.carries_files(cx) { self.ticked() } else { Vec::new() };
+        ready.then(|| SetUp {
+            key: self.key.clone(),
+            main: self.main.clone(),
+            name: self.project_name.clone(),
+            server: (server, named),
+            base,
+            files,
+        })
+    }
+
+    /// **Set Up Environment**: closes the dialog for the sheet that has an agent set the
+    /// project's environment up.
+    fn set_up(&mut self, cx: &mut Context<Self>) {
+        let Some(setting_up) = self.setting_up(cx) else {
+            return;
+        };
+        let shell = self.shell.clone();
+        let opened = self.behind.update(cx, |_, window, cx| {
+            set_up_environment::open(shell, setting_up, window, cx);
+        });
+        opened.ok();
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {

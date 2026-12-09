@@ -20,7 +20,7 @@ use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Key, Listed, Seat, WorktreeId};
 use crate::settings;
 use crate::shell::Shell;
-use crate::shell::containers::RestartContainer;
+use crate::shell::containers::{Opening, RestartContainer};
 use crate::workspace_service;
 use crate::{delete_worktree, modal, new_worktree};
 
@@ -371,7 +371,7 @@ impl Shell {
     ) {
         self.show_worktrees_on(project, read, cx);
         if self.workspace.select_worktree(made) {
-            self.chat_once_running(made.clone(), cx);
+            self.once_running(made.clone(), Opening::NewChat, cx);
         }
     }
 

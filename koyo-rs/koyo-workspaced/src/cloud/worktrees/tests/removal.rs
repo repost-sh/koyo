@@ -6,16 +6,6 @@
 
 use super::*;
 
-/// The commit `name` names in the repository at `repository`; none when there's no such ref.
-fn tip(repository: &Path, name: &str) -> Option<String> {
-    let ran = Command::new("git")
-        .args(["rev-parse", "--verify", "--quiet", name])
-        .current_dir(repository)
-        .output()
-        .unwrap();
-    ran.status.success().then(|| String::from_utf8_lossy(&ran.stdout).trim().to_owned())
-}
-
 /// A commit of its own on the branch the checkout `checkout` has checked out.
 fn commit(checkout: &Path, message: &str) -> String {
     git(checkout, &["commit", "--quiet", "--allow-empty", "-m", message]);

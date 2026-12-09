@@ -108,6 +108,7 @@ impl Chats {
             fast: false,
             permission: None,
             plan: false,
+            brief: None,
         };
         self.client.request::<ThreadsCreate>(&params).unwrap().id
     }

@@ -52,6 +52,7 @@ fn create(cwd: &str) -> CreateParams {
         fast: false,
         permission: None,
         plan: false,
+        brief: None,
     }
 }
 

@@ -1,0 +1,137 @@
+//! Setting up a project's environment (`docs/cloud.md` 4.2): the setup's worktree, the
+//! Environment panel's follow of its `.koyo/` and its save, and the branch it's saved on, taken
+//! by this Mac.
+
+use koyo_gateway_wire::DeviceId;
+use serde_json::json;
+
+use super::{DEVICE, call, round_trip};
+use crate::environment::{
+    Environment, FollowedEnvironment, KoyoScripts, Read, Save, SaveStep, Written,
+};
+use crate::model::{Key, Ref, WorktreeId};
+use crate::protocol::{Request, ServerFrame};
+
+fn monorepo() -> Key {
+    Key::Remote {
+        remote: "github.com/team/monorepo".into(),
+    }
+}
+
+#[test]
+fn an_environment_is_set_up_saved_and_its_branch_taken_in_these_frames() {
+    let device: DeviceId = DEVICE.parse().unwrap();
+    let key = json!({"kind": "remote", "remote": "github.com/team/monorepo"});
+    round_trip(
+        &call(
+            24,
+            Request::SetUpEnvironment {
+                key: monorepo(),
+                base: Ref::Local {
+                    branch: "main".into(),
+                },
+                from: device,
+                files: vec![".env".into()],
+            },
+        ),
+        &json!({"type": "call", "id": 24, "op": "worktrees.setUp", "key": key,
+            "base": {"kind": "local", "branch": "main"}, "from": DEVICE, "files": [".env"]}),
+    );
+    let project = "/data/workspace/repositories/monorepo.git";
+    round_trip(
+        &call(
+            25,
+            Request::FollowEnvironment {
+                project: project.into(),
+                worktree: WorktreeId("4444".into()),
+            },
+        ),
+        &json!({"type": "call", "id": 25, "op": "environment.follow", "project": project,
+            "worktree": "4444"}),
+    );
+    round_trip(
+        &call(
+            26,
+            Request::SaveEnvironment {
+                project: project.into(),
+                worktree: WorktreeId("4444".into()),
+                to: device,
+            },
+        ),
+        &json!({"type": "call", "id": 26, "op": "environment.save", "project": project,
+            "worktree": "4444", "to": DEVICE}),
+    );
+    round_trip(
+        &call(
+            27,
+            Request::TakeBranch {
+                key: monorepo(),
+                from: device,
+                branch: "koyo/environment".into(),
+            },
+        ),
+        &json!({"type": "call", "id": 27, "op": "branches.take", "key": key, "from": DEVICE,
+            "branch": "koyo/environment"}),
+    );
+}
+
+#[test]
+fn an_environment_is_followed_as_it_is_written_and_saved() {
+    round_trip(
+        &Environment {
+            written: None,
+            save: Save::Unsaved,
+        },
+        &json!({"written": null, "save": {"kind": "unsaved"}}),
+    );
+    let written = Written {
+        tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+        scripts: Read::Read(KoyoScripts {
+            install: Some("pnpm install".into()),
+            start: None,
+        }),
+        packages: Read::Read(vec!["nodejs_22".into(), "postgresql_17".into()]),
+    };
+    round_trip(
+        &ServerFrame::Environment(FollowedEnvironment {
+            project: "/data/workspace/repositories/monorepo.git".into(),
+            worktree: WorktreeId("4444".into()),
+            environment: Environment {
+                written: Some(written),
+                save: Save::Saving {
+                    step: SaveStep::Install,
+                },
+            },
+        }),
+        &json!({"type": "environment", "project": "/data/workspace/repositories/monorepo.git",
+            "worktree": "4444", "environment": {
+                "written": {"tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+                    "scripts": {"read": {"install": "pnpm install", "start": null}},
+                    "packages": {"read": ["nodejs_22", "postgresql_17"]}},
+                "save": {"kind": "saving", "step": "install"}}}),
+    );
+    let unread: Read<Vec<String>> = Read::Unread {
+        why: "nix eval exited with 1".into(),
+    };
+    round_trip(&unread, &json!({"unread": {"why": "nix eval exited with 1"}}));
+    round_trip(&Save::Saved, &json!({"kind": "saved"}));
+    round_trip(
+        &Save::Failed {
+            step: SaveStep::Start,
+            detail: "start exited with 1".into(),
+            output: "pg_ctl: could not start server\n".into(),
+        },
+        &json!({"kind": "failed", "step": "start", "detail": "start exited with 1",
+            "output": "pg_ctl: could not start server\n"}),
+    );
+    let steps = [
+        (SaveStep::Environment, "environment"),
+        (SaveStep::Container, "container"),
+        (SaveStep::Install, "install"),
+        (SaveStep::Start, "start"),
+        (SaveStep::Branch, "branch"),
+    ];
+    for (step, wire) in steps {
+        round_trip(&step, &json!(wire));
+    }
+}

@@ -11,8 +11,8 @@
 //!    its owner;
 //! 5. the container's own repository, the commit fetched into it, and a checkout of it;
 //! 6. Koyo's profile written, then the project's environment made, which fetches the flake's
-//!    tools;
-//! 7. `install` run in a login shell;
+//!    tools, or the empty one for a commit with no `.koyo/koyo.yml` (`start::develop`);
+//! 7. `install` run in a login shell, when there's one;
 //! 8. the checkout removed, the repository, `/nix` and the caches kept;
 //! 9. the container stopped and its snapshot `ready` taken.
 //!
@@ -34,7 +34,7 @@ use crate::cloud::run;
 use crate::cloud::worktrees::devices;
 use crate::cloud::worktrees::name::stem;
 use crate::cloud::worktrees::setup;
-use crate::cloud::worktrees::start::{self, Script};
+use crate::cloud::worktrees::start::{self, Script, ScriptFailed};
 
 /// The most of a project's name an environment's name keeps.
 const PROJECT: usize = 30;
@@ -61,8 +61,9 @@ pub fn exists(client: &Client, name: &str) -> Result<bool, String> {
     }
 }
 
-/// Makes the environment `name` of `base`, its container removed when a step fails.
-pub fn make(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), String> {
+/// Makes the environment `name` of `base`, its container removed when a step fails: what
+/// `install` printed when it was that.
+pub fn make(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), ScriptFailed> {
     let made = make_steps(server, base, name);
     if made.is_err()
         && let Err(error) = run::remove(&server.client, name)
@@ -72,7 +73,7 @@ pub fn make(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), Stri
     made
 }
 
-fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), String> {
+fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), ScriptFailed> {
     let client = &server.client;
     let incus = |error: koyo_incus::IncusError| error.to_string();
     run::remove(client, name).map_err(incus)?;
@@ -93,7 +94,7 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), St
     let agents = devices::agents(server.data).to_string_lossy().into_owned();
     let ran = run::as_root(client, name, &["mkdir", "-p", "--", &agents], "/").map_err(incus)?;
     if ran.status != 0 {
-        return Err(format!("mkdir exited with {}: {}", ran.status, ran.said));
+        return Err(format!("mkdir exited with {}: {}", ran.status, ran.said).into());
     }
     let container = container(client, server.layout, name)?;
     let trusted = repository.to_string_lossy();
@@ -115,5 +116,6 @@ fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), St
         .map_err(|error| error.message)?;
     let stop = StateChange::Stop { timeout: SHUTDOWN };
     client.change_state(name, stop).map_err(incus)?;
-    client.create_snapshot(name, SNAPSHOT).map_err(incus)
+    client.create_snapshot(name, SNAPSHOT).map_err(incus)?;
+    Ok(())
 }

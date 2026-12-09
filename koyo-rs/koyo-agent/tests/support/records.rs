@@ -33,6 +33,7 @@ pub fn thread(seq: u64) -> Thread {
         progress: None,
         folders: Vec::new(),
         arrival: None,
+        brief: None,
         created_at: Time(AT.into()),
         updated_at: Time(AT.into()),
         read_at: None,

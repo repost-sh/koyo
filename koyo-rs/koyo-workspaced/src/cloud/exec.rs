@@ -11,11 +11,13 @@ use koyo_place::{Config, Container, Exec, Layout, Piped, Place, Places, Run, She
 
 /// The most of what a program said that a failure keeps.
 const TAIL: usize = 2000;
+/// The most of what a script printed and said that its failure keeps: its last 64 KiB.
+const OUTPUT: usize = 64 * 1024;
 
-/// How a script ended: its exit status, and the end of what it printed and said.
+/// How a script ended: its exit status, and the end of what it printed, then what it said.
 pub struct Ran {
     pub status: i32,
-    pub said: String,
+    pub output: String,
 }
 
 /// The container `name` of the project `client` speaks for, laid out as `layout` says.
@@ -64,7 +66,7 @@ pub fn plain_given(
     if status == 0 {
         return Ok(printed);
     }
-    let said = tail(&said);
+    let said = tail(&said, TAIL);
     let program = argv.first().map_or("", String::as_str);
     Err(if said.is_empty() {
         format!("{program} exited with {status}")
@@ -97,7 +99,7 @@ pub fn login(container: &Container, script: &str, cwd: &str) -> Result<Ran, Stri
     all.extend_from_slice(&said);
     Ok(Ran {
         status,
-        said: tail(&all),
+        output: tail(&all, OUTPUT),
     })
 }
 
@@ -116,8 +118,8 @@ fn both(mut printed: impl Read + Send, mut said: impl Read + Send) -> (Vec<u8>, 
     })
 }
 
-/// The end of `bytes`, as text, trimmed.
-fn tail(bytes: &[u8]) -> String {
-    let start = bytes.len().saturating_sub(TAIL);
+/// The last `most` of `bytes`, as text, trimmed.
+fn tail(bytes: &[u8], most: usize) -> String {
+    let start = bytes.len().saturating_sub(most);
     String::from_utf8_lossy(&bytes[start..]).trim().to_owned()
 }

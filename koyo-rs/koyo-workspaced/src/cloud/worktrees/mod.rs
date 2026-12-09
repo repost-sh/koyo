@@ -3,7 +3,8 @@
 //! `.koyo/`, its checkout on its branch in the container's own repository.
 //!
 //! Before a new one is answered, with Cloud ready on the server, the service checks its base has
-//! an environment, and that its branch is neither another of the project's containers' nor
+//! an environment, unless it's the worktree that environment is set up in (`docs/cloud.md` 4.2,
+//! [`Purpose`]), and that its branch is neither another of the project's containers' nor
 //! being made for one, nor, for a new branch, one the server's repository has; names its
 //! container (`name`); and keeps its making in the store, which a thread of its own then carries
 //! out step by step (`make`), each step said on the worktree's listing (`list`). A step that
@@ -45,6 +46,7 @@ use koyo_workspace_control::{
 use parking_lot::Mutex;
 
 pub use self::checkout::{own_repository, remove_own};
+pub(crate) use self::removal::InContainer;
 pub use self::synced::SPLICE;
 use super::prepare::WORKTREES;
 use crate::service::{Service, no_git, stored};
@@ -67,6 +69,16 @@ pub struct Makings {
     naming: Mutex<()>,
 }
 
+/// What a new worktree in a container is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// Work on the project, in the environment its base has.
+    Work,
+    /// Setting the project's environment up (`docs/cloud.md` 4.2): its base may have none, and
+    /// its container is then copied from the project's empty environment.
+    Environment,
+}
+
 /// A new worktree in a container, as asked for, its base kept in the host's repository of its
 /// project under the ref of the fetch `fetch`, at `tip`.
 pub struct Asked {
@@ -80,6 +92,7 @@ pub struct Asked {
     /// Whether ignored files came along, into the making's own repository.
     pub files: bool,
     pub identity: Option<Identity>,
+    pub purpose: Purpose,
 }
 
 /// Whether new worktrees on this host are each made in a container: on Linux, a server
@@ -128,18 +141,19 @@ impl Service {
             if koyo_git::version().is_none() {
                 return Err(no_git());
             }
-            return self.create_container(project, name, start);
+            return self.create_container(project, name, start, Purpose::Work);
         }
         self.create(project, name, start, None)
     }
 
-    /// Makes the worktree `name` of `project` from `start` in a container of its own, its base
-    /// this host's own: `worktrees.create` on a server.
+    /// Makes the worktree `name` of `project` from `start` in a container of its own, for
+    /// `purpose`, its base this host's own: `worktrees.create` on a server.
     pub(crate) fn create_container(
         self: &Arc<Self>,
         project: &Path,
         name: String,
         start: Start,
+        purpose: Purpose,
     ) -> Result<Created, Failure> {
         self.listed(project)?;
         self.ready_for_containers()?;
@@ -158,6 +172,7 @@ impl Service {
             tip,
             files: false,
             identity: None,
+            purpose,
         };
         let made = self.make_container(asked);
         if made.is_err()
@@ -169,8 +184,9 @@ impl Service {
     }
 
     /// Begins making the worktree `asked` describes in a container of its own: once its base is
-    /// found to have an environment, its branch to be free and its container named, its making
-    /// is kept and carried out on a thread of its own. The worktree as it's listed now.
+    /// found to have an environment, unless it's made to set that up, its branch to be free and
+    /// its container named, its making is kept and carried out on a thread of its own. The
+    /// worktree as it's listed now.
     pub(crate) fn make_container(self: &Arc<Self>, asked: Asked) -> Result<Worktree, Failure> {
         let repo = self.open(&asked.project)?;
         let new = NewWorktree {
@@ -182,7 +198,8 @@ impl Service {
         if slug.is_empty() {
             return Err(Failure::new(Code::Invalid, "Give the worktree a name."));
         }
-        if (repo.environment_at(&asked.tip).map_err(wire::git)?).is_none() {
+        let work = asked.purpose == Purpose::Work;
+        if work && (repo.environment_at(&asked.tip).map_err(wire::git)?).is_none() {
             let base = base_of(&asked.start);
             return Err(Failure::new(
                 Code::Refused,

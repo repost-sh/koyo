@@ -27,6 +27,7 @@ pub(super) fn summary(id: &str, cwd: &Path, at: &str) -> ThreadSummary {
         fast: false,
         permission: None,
         plan: false,
+        brief: None,
         status: Status::Working,
         needs: Some(RequestKind::Approval),
         beside: Beside::default(),

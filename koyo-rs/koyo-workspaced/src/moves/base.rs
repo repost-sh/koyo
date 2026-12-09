@@ -17,6 +17,10 @@
 //! shared into every container of the project, so no other container can read them (E2); the
 //! project's repository takes the base alone from it. The host that sends them keeps them under
 //! a ref of the fetch's until the fetch is served.
+//!
+//! The worktree a project's environment is set up in (`docs/cloud.md` 4.2, `worktrees.setUp`) is
+//! made the same way, on a server alone, called `environment` on a new branch under `koyo/`,
+//! [`koyo_workspace_control::ENVIRONMENT_BRANCH`], from a base that may have no environment.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -24,17 +28,18 @@ use std::sync::Arc;
 
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{
-    Code, CreatedIn, Failure, FetchId, Identity, Key, Offered, Sending, Start, WorktreeId,
+    Code, CreatedIn, Failure, FetchId, Identity, Key, Offered, Ref, Sending, Start, WorktreeId,
 };
 
 use super::{pipe, reach};
-use crate::cloud::worktrees::{self, Asked, base_of};
+use crate::cloud::worktrees::{self, Asked, Purpose, base_of};
 use crate::service::{Service, no_git};
 use crate::store::minted;
 use crate::wire;
 
-/// Why a host that hasn't the project can't make one of its worktrees or send it.
-const NO_REPOSITORY: &str = "This host has no repository of the project.";
+/// Why a host that hasn't the project can't make one of its worktrees, send it or take one of
+/// its branches.
+pub(super) const NO_REPOSITORY: &str = "This host has no repository of the project.";
 
 /// A new worktree in a container whose base another host sends: what it's called and starts
 /// from, of the project known by `key`, what the sending host said of the project, the fetch
@@ -46,6 +51,7 @@ pub(crate) struct Sent<'a> {
     pub sending: Sending,
     pub fetch: FetchId,
     pub files: bool,
+    pub purpose: Purpose,
 }
 
 impl Service {
@@ -69,7 +75,8 @@ impl Service {
         }
         let here = reach::this_device(&self.gateway)?;
         if worktrees::in_containers() {
-            return self.create_container_from(key, name, start, (from, here), &files);
+            let purpose = Purpose::Work;
+            return self.create_container_from(key, name, start, (from, here), &files, purpose);
         }
         if from == here {
             let (repo, _) = (self.repositories(key).into_iter().next())
@@ -112,9 +119,31 @@ impl Service {
         }
     }
 
-    /// Makes the worktree `name` of the project known by `key` in a container of its own, from
-    /// `start`, read on the host `from`, which sends `files` along, unless that's `here`: in
-    /// this host's repository of the project, or in one made for it.
+    /// Sets the environment of the project known by `key` up (`docs/cloud.md` 4.2): makes its
+    /// worktree `environment` in a container of its own, on `koyo/environment` made from `base`,
+    /// read on the host `from`, which sends `files` along, as a server makes one asked for by
+    /// `worktrees.createFrom`, though `base` may have no environment. Refused unless Cloud is
+    /// ready on this host.
+    pub(crate) fn set_up_environment(
+        self: &Arc<Self>,
+        key: &Key,
+        base: Ref,
+        (from, files): (DeviceId, Vec<String>),
+    ) -> Result<CreatedIn, Failure> {
+        if koyo_git::version().is_none() {
+            return Err(no_git());
+        }
+        let _one = self.moves.making.lock();
+        self.ready_for_containers()?;
+        let here = reach::this_device(&self.gateway)?;
+        let (name, start) = set_up(base);
+        let purpose = Purpose::Environment;
+        self.create_container_from(key, name, start, (from, here), &files, purpose)
+    }
+
+    /// Makes the worktree `name` of the project known by `key` in a container of its own, for
+    /// `purpose`, from `start`, read on the host `from`, which sends `files` along, unless that's
+    /// `here`: in this host's repository of the project, or in one made for it.
     fn create_container_from(
         self: &Arc<Self>,
         key: &Key,
@@ -122,12 +151,13 @@ impl Service {
         start: Start,
         (from, here): (DeviceId, DeviceId),
         files: &[String],
+        purpose: Purpose,
     ) -> Result<CreatedIn, Failure> {
         if from == here {
             let (repo, _) = (self.repositories(key).into_iter().next())
                 .ok_or_else(|| Failure::new(Code::NotFound, NO_REPOSITORY))?;
             let project = repo.path().to_owned();
-            let created = self.create_container(&project, name, start)?;
+            let created = self.create_container(&project, name, start, purpose)?;
             return Ok(CreatedIn {
                 project: wire::project(&project, key),
                 worktree: created.worktree,
@@ -146,6 +176,7 @@ impl Service {
             sending,
             fetch,
             files: !files.is_empty(),
+            purpose,
         };
         self.container_from_sent(sent, (self.own.program.as_path(), &words[..]))
     }
@@ -166,6 +197,7 @@ impl Service {
             sending,
             fetch,
             files,
+            purpose,
         } = sent;
         let worktree = WorktreeId(minted());
         let (project, made) = self.repository_for(key, &sending)?;
@@ -182,6 +214,7 @@ impl Service {
                     tip,
                     files,
                     identity: sending.identity,
+                    purpose,
                 })
             });
         match based {
@@ -318,4 +351,15 @@ impl Service {
             files: offered.into_iter().map(wire::offered).collect(),
         })
     }
+}
+
+/// What the worktree a project's environment is set up in is called, and what it checks out: a
+/// new branch from `base` under `koyo/`, which make it
+/// [`koyo_workspace_control::ENVIRONMENT_BRANCH`].
+pub(crate) fn set_up(base: Ref) -> (String, Start) {
+    let start = Start::NewBranch {
+        base,
+        prefix: Some("koyo".to_owned()),
+    };
+    ("environment".to_owned(), start)
 }

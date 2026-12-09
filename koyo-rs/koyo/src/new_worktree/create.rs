@@ -4,14 +4,17 @@
 //! a name and a branch make, named under the branch prefix; then the host makes it in that
 //! folder, and the new checkout is shown in the window. Made on another host of the pool, the
 //! base is still read on the project's, which sends its commits to the host that makes it, and
-//! that host makes the project's repository first if it has none (`docs/hosts.md` 6.4).
+//! that host makes the project's repository first if it has none (`docs/hosts.md` 6.4). The
+//! worktree an agent sets a project's environment up in is made on a server the same way
+//! (`set_up_on`, `docs/cloud.md` 4.2).
 
 use std::path::PathBuf;
 
-use gpui_kit::{App, Task, WeakEntity};
+use gpui_kit::{AnyWindowHandle, App, Task, WeakEntity};
 use koyo_git::{NewWorktree, Ref, Start, Worktree};
 use koyo_workspace_control::{ClientError, Prefix};
 
+use super::set_up_environment::SetUp;
 use crate::blocking;
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Key, Seat, WorktreeId};
@@ -176,6 +179,49 @@ pub(crate) fn create_on(
             })
             .ok();
         Ok(made.worktree)
+    })
+}
+
+/// Has the server of `setting_up` make the worktree an agent sets the project's environment up
+/// in, on `koyo/environment` from its base, read on the host of its main checkout, which sends
+/// the server the base's commits first with its files (`docs/cloud.md` 4.2); then follows the
+/// project's worktrees on the server and shows it in `shell` from what that answered, with its
+/// Environment panel, its chat told `first` once its container runs and `over` hearing if that
+/// chat couldn't be started. Done once it's made, or with why it wasn't.
+pub(crate) fn set_up_on(
+    shell: WeakEntity<Shell>,
+    setting_up: &SetUp,
+    (first, over): (String, AnyWindowHandle),
+    cx: &mut App,
+) -> Task<Result<(), String>> {
+    let (on, hosts) = (setting_up.server.0, Hosts::global(cx));
+    let client = hosts.get(&on).and_then(Host::workspace).cloned();
+    let (Some(client), Some(from)) = (client, hosts.key_of(&setting_up.main.host)) else {
+        return Task::ready(Err(workspace_service::unreached()));
+    };
+    let (key, files) = (setting_up.key.clone(), setting_up.files.clone());
+    let base = wire::wire_ref(setting_up.base.clone());
+    let setting = blocking::spawn(cx.background_executor(), move |_| {
+        let created = client.set_up_environment(&key, base, from, files)?;
+        let number = WorktreeRead::number();
+        let followed = client.follow(&created.project.path);
+        Ok::<_, ClientError>((created, WorktreeRead::of(number, followed)))
+    });
+    cx.spawn(async move |cx| {
+        let (created, read) = setting.await.map_err(|error| error.to_string())?;
+        let made = wire::worktree(created.worktree);
+        let seat = Seat {
+            host: on,
+            path: created.project.path,
+        };
+        let name = created.project.name.into();
+        shell
+            .update(cx, |shell, cx| {
+                shell.workspace.hold_project(&created.project.key, name, seat.clone());
+                shell.show_set_up((&seat, &made.id), read, first, over, cx);
+            })
+            .ok();
+        Ok(())
     })
 }
 

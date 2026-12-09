@@ -9,7 +9,9 @@ use super::cli::{
     AskParams, ForgetParams, Launch, LaunchParams, ReportParams, Reported, SetupParams,
 };
 use super::ids::{RequestId, RunId, ThreadId};
-use super::model::{Attachment, Beside, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary};
+use super::model::{
+    Attachment, Beside, Brief, Effort, Item, Mode, Prompt, Run, Thread, ThreadSummary,
+};
 use super::moves::{Chats, Folder, HandedOver, Held, Holding, OfMove, TakeInParams};
 pub use super::providers::{
     Account, AntigravityAuthMethod, AntigravityProfileConfig, ChatViewStatus, Machine,
@@ -276,6 +278,8 @@ pub struct CreateParams {
     pub fast: bool,
     pub permission: Option<Mode>,
     pub plan: bool,
+    /// What the thread is for, which its agent is briefed on: none for a chat.
+    pub brief: Option<Brief>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

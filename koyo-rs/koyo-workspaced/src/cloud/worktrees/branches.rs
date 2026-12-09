@@ -6,7 +6,8 @@
 //! which `koyo container exec` serves from the checkout, so its `HEAD` is the checkout's. They're
 //! fetched each time the container's git settles after a change, and once more, with the commit
 //! it has checked out held, as its removal is counted and carried out. One fetch at a time, so
-//! two never race for the repository's refs.
+//! two never race for the repository's refs. A saved environment's commit comes from the
+//! container the same way (`environment::save`).
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -39,16 +40,21 @@ impl Service {
             }
             Head::Branch(_) | Head::Detached(_) => None,
         };
-        let checkout = self.checkout_of(name);
-        let words = [
-            SUBCOMMAND, EXEC, PLAIN, CWD, &checkout, END, "git", "upload-pack", &checkout,
-        ];
+        let words = self.served_from(name);
         let words: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
         let server = self.open(project).map_err(|failure| failure.message)?;
         let _one = self.cloud.keepers.fetching.lock();
         (server.fetch_kept((&self.own.program, &words), &worktree.0, as_itself.as_deref(), holding))
             .map_err(|error| error.message)?;
         Ok(as_itself)
+    }
+
+    /// The words after this program's own that serve a fetch from the repository of the
+    /// container `name`, its checkout's, from inside it (`koyo container exec`).
+    pub(crate) fn served_from(&self, name: &str) -> [String; 9] {
+        let checkout = self.checkout_of(name);
+        [SUBCOMMAND, EXEC, PLAIN, CWD, &checkout, END, "git", "upload-pack", &checkout]
+            .map(str::to_owned)
     }
 
     /// Whether a worktree of `project` on the server but `worktree` has `branch` checked out, or

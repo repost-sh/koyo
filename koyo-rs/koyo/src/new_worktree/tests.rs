@@ -1,8 +1,9 @@
 //! New Worktree in Cloud (`docs/cloud.md` 6.2): **On** offers this Mac or Cloud, and **Server**
 //! each Linux server of the pool, dimmed with why it can't take work, never a Mac; Cloud dimmed
 //! with where to add a server while there's none; the files git ignores that go too, each
-//! ticked but those with `prod` in their name; no **Create** for a base without an environment;
-//! and a worktree made on a server, its chat opened once its container runs.
+//! ticked but those with `prod` in their name; **Set Up Environment** in **Create**'s place for a
+//! base without an environment, and **Base on koyo/environment** when the project has that
+//! branch with one; and a worktree made on a server, its chat opened once its container runs.
 
 use std::path::{Path, PathBuf};
 
@@ -26,31 +27,47 @@ use crate::workspace_service::stand_in::{
     StandIn, checkout, cloud, keeping, listed_by_service, main_checkout, reach_here, until,
 };
 
-const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
-const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
+pub(super) const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
+pub(super) const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
 const MINI: DeviceId = DeviceId::from_bytes([3; 32]);
 
-fn json(value: impl serde::Serialize) -> Value {
+pub(super) fn json(value: impl serde::Serialize) -> Value {
     serde_json::to_value(value).unwrap()
 }
 
-fn main_branch() -> Ref {
+/// The local branch `branch`, as the host lists it.
+fn local(branch: &str) -> Ref {
     Ref::Local {
-        branch: "main".into(),
+        branch: branch.into(),
     }
+}
+
+pub(super) fn main_branch() -> Ref {
+    local("main")
 }
 
 /// The project's host, this Mac, which lists `root`'s branches, `main` with a `.koyo/`
 /// environment when `environment`, and offers the files git ignores there.
-fn this_mac(root: &Path, environment: bool, cx: &mut TestAppContext) -> StandIn {
+pub(super) fn this_mac(root: &Path, environment: bool, cx: &mut TestAppContext) -> StandIn {
+    let environments = if environment { vec![main_branch()] } else { Vec::new() };
+    listing(root, (vec![main_branch()], environments), cx)
+}
+
+/// The project's host, this Mac, which lists `branches` of `root`, `main` its default, those of
+/// `environments` with a `.koyo/` environment, and offers the files git ignores there.
+fn listing(
+    root: &Path,
+    (branches, environments): (Vec<Ref>, Vec<Ref>),
+    cx: &mut TestAppContext,
+) -> StandIn {
     let keeps = keeping(&[root]);
     let offered = [".env", ".env.production", "api/.env.prod.local", "prod/.env", ".envrc"];
     let (stand_in, client) = StandIn::start(move |request| match request {
         Request::ListBranches { .. } => Ok(json(Bases {
-            branches: vec![main_branch()],
+            branches: branches.clone(),
             default: Some(main_branch()),
             prefix: None,
-            environments: if environment { vec![main_branch()] } else { Vec::new() },
+            environments: environments.clone(),
         })),
         Request::OfferedFiles { .. } => Ok(json(Offered {
             files: (offered.iter())
@@ -69,7 +86,7 @@ fn this_mac(root: &Path, environment: bool, cx: &mut TestAppContext) -> StandIn 
 /// The member `key` called `name`, a Linux server whose Cloud is `readiness`, its terminal
 /// daemon reached, answering as `answer` says where it says, as a server that holds no project
 /// otherwise.
-fn server(
+pub(super) fn server(
     (key, name): (DeviceId, &str),
     readiness: Readiness,
     answer: impl Fn(&Request) -> Option<Value> + Send + Sync + 'static,
@@ -95,13 +112,13 @@ fn idle(key: (DeviceId, &str), readiness: Readiness) -> Member {
     server(key, readiness, |_| None).1
 }
 
-fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
+pub(super) fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
     cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members));
 }
 
 /// Opens New Worktree over `window` for the project whose main checkout on this Mac is `root`,
 /// once it read the branches there.
-fn open(
+pub(super) fn open(
     (window, shell): (AnyWindowHandle, &Entity<Shell>),
     root: &Path,
     cx: &mut TestAppContext,
@@ -120,7 +137,7 @@ fn open(
 }
 
 /// Names the worktree in `dialog` "fix login".
-fn name_it(dialog: &Entity<NewWorktreeDialog>, cx: &mut TestAppContext) {
+pub(super) fn name_it(dialog: &Entity<NewWorktreeDialog>, cx: &mut TestAppContext) {
     let over = cx.read(modal::window).unwrap();
     cx.update_window(over, |_, window, cx| {
         dialog.update(cx, |dialog, cx| {
@@ -212,27 +229,67 @@ fn with_no_linux_server_cloud_is_dimmed_with_where_to_add_one(cx: &mut TestAppCo
     assert_eq!(dialog.read_with(cx, |dialog, _| dialog.on), On::ThisMac, "Cloud can't be chosen");
 }
 
-#[gpui_kit::test]
-fn a_base_without_an_environment_makes_no_worktree_in_cloud(cx: &mut TestAppContext) {
-    let (window, shell, root) = shell_on("new-worktree-no-environment", cx);
-    this_mac(&root, false, cx);
-    listed_by_service(&shell, cx);
+/// Has the pool's one server be buildbox, ready for Cloud, once the window heard so.
+pub(super) fn buildbox_ready(cx: &mut TestAppContext) {
     pool(vec![idle((BUILDBOX, "buildbox"), Readiness::Ready)], cx);
     let ready = |cx: &mut TestAppContext| {
         cx.read(servers).first().is_some_and(|server| server.why.is_none())
     };
     until(cx, "buildbox ready", ready);
+}
+
+/// What `dialog` offers in **Create**'s place, what it says of a base with no environment and
+/// of `koyo/environment`, and whether **Create** makes a worktree.
+fn offers(
+    dialog: &Entity<NewWorktreeDialog>,
+    cx: &mut TestAppContext,
+) -> (Primary, Option<String>, Option<String>, bool) {
+    dialog.read_with(cx, |dialog, cx| {
+        let (no_environment, offered) = (dialog.no_environment(), dialog.environment_offered());
+        (dialog.primary(), no_environment, offered, dialog.ready(cx).is_some())
+    })
+}
+
+#[gpui_kit::test]
+fn a_base_without_an_environment_offers_set_up_environment_in_cloud(cx: &mut TestAppContext) {
+    let (window, shell, root) = shell_on("new-worktree-no-environment", cx);
+    this_mac(&root, false, cx);
+    listed_by_service(&shell, cx);
+    buildbox_ready(cx);
     let dialog = open((window, &shell), &root, cx);
     name_it(&dialog, cx);
-    let stands = |cx: &mut TestAppContext| {
-        dialog.read_with(cx, |dialog, cx| {
-            (dialog.primary(), dialog.no_environment(), dialog.ready(cx).is_some())
-        })
-    };
-    assert_eq!(stands(cx), (Primary::Create, None, true), "on this Mac, no environment's needed");
+    let on_this_mac = (Primary::Create, None, None, true);
+    assert_eq!(offers(&dialog, cx), on_this_mac, "on this Mac, no environment's needed");
     dialog.update(cx, |dialog, cx| dialog.choose(On::Cloud, cx));
     let said = "main has no .koyo/ environment. An agent can set one up.";
-    assert_eq!(stands(cx), (Primary::NoEnvironment, Some(said.to_owned()), false));
+    assert_eq!(offers(&dialog, cx), (Primary::SetUp, Some(said.to_owned()), None, false));
+    let set_up = |cx: &mut TestAppContext| dialog.read_with(cx, NewWorktreeDialog::setting_up);
+    until(cx, "Set Up Environment, once the files are offered", |cx| set_up(cx).is_some());
+    let setting_up = set_up(cx).unwrap();
+    assert_eq!(setting_up.base, koyo_git::Ref::Local("main".into()));
+    assert_eq!(setting_up.server, (HostId::Member(BUILDBOX), "buildbox".to_owned()));
+}
+
+#[gpui_kit::test]
+fn with_koyo_environment_it_offers_to_base_on_it(cx: &mut TestAppContext) {
+    let (window, shell, root) = shell_on("new-worktree-base-on-environment", cx);
+    let environment = local("koyo/environment");
+    listing(&root, (vec![main_branch(), environment.clone()], vec![environment]), cx);
+    listed_by_service(&shell, cx);
+    buildbox_ready(cx);
+    let dialog = open((window, &shell), &root, cx);
+    name_it(&dialog, cx);
+    dialog.update(cx, |dialog, cx| dialog.choose(On::Cloud, cx));
+    let said = "main has no .koyo/ environment. An agent can set one up.".to_owned();
+    let has_one = "koyo/environment has one.".to_owned();
+    assert_eq!(offers(&dialog, cx), (Primary::SetUp, Some(said), Some(has_one), false));
+
+    dialog.update(cx, NewWorktreeDialog::base_on_environment);
+    let picked = dialog.read_with(cx, |dialog, _| dialog.picked.clone());
+    assert_eq!(picked, Some(koyo_git::Ref::Local("koyo/environment".into())));
+    let offered = |cx: &mut TestAppContext| offers(&dialog, cx);
+    until(cx, "Create, once the files are offered", |cx| offered(cx).3);
+    assert_eq!(offered(cx), (Primary::Create, None, None, true), "it has an environment");
 }
 
 /// fix-login as buildbox lists it at `made`, its container as `container` says.

@@ -8,8 +8,9 @@
 //! Then each [`ClientFrame::Call`] is answered by a [`ServerFrame::Result`] or a
 //! [`ServerFrame::Error`] with the call's `id`; the host's projects followed send
 //! [`ServerFrame::Projects`] each time one is added or removed, a project followed
-//! [`ServerFrame::Worktrees`] each time its list changes, and Cloud on the host followed
-//! [`ServerFrame::Cloud`] each time it changes, until the connection ends.
+//! [`ServerFrame::Worktrees`] each time its list changes, Cloud on the host followed
+//! [`ServerFrame::Cloud`] each time it changes, and a worktree's environment followed
+//! [`ServerFrame::Environment`] each time it changes, until the connection ends.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -21,16 +22,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cloud::Cloud;
-use crate::model::{Followed, Key, Loss, Prefix, Projects, Start, WorktreeId};
+use crate::environment::FollowedEnvironment;
+use crate::model::{Followed, Key, Loss, Prefix, Projects, Ref, Start, WorktreeId};
 use crate::moves::{Coming, FetchId, MoveId};
 
 /// The protocol this crate speaks; a service speaks exactly one, and works with a client of the
 /// same. It changes when what's on the wire changes.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 14;
+pub const DAEMON_VERSION: u32 = 15;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -188,6 +190,47 @@ pub enum Request {
     TryContainerAgain {
         project: PathBuf,
         worktree: WorktreeId,
+    },
+    /// Sets up the environment of the project known by `key` (`docs/cloud.md` 4.2): makes its
+    /// worktree `environment` on a server, on the branch [`crate::ENVIRONMENT_BRANCH`] made from
+    /// `base`, in a container copied from the project's empty environment, as
+    /// `worktrees.createFrom` makes one from `from` with `files`: [`crate::CreatedIn`].
+    #[serde(rename = "worktrees.setUp")]
+    SetUpEnvironment {
+        key: Key,
+        base: Ref,
+        from: DeviceId,
+        files: Vec<String>,
+    },
+    /// What the checkout of the worktree `worktree` of `project` has in `.koyo/` now, and its
+    /// save, [`crate::Environment`], then a [`ServerFrame::Environment`] each time either
+    /// changes, until the connection ends.
+    #[serde(rename = "environment.follow")]
+    FollowEnvironment {
+        project: PathBuf,
+        worktree: WorktreeId,
+    },
+    /// Saves the environment the checkout of the worktree `worktree` of `project` has in
+    /// `.koyo/` (`docs/cloud.md` 4.2 step 5): makes it from scratch, then a container from it,
+    /// where `install` and `start` run; when both succeed, commits `.koyo/` on its branch and
+    /// has the host `to` take that branch (`branches.take`). Its followers hear each step.
+    /// Refused with [`Code::Refused`] while the worktree's making or a save of it runs. Answers
+    /// `{}`.
+    #[serde(rename = "environment.save")]
+    SaveEnvironment {
+        project: PathBuf,
+        worktree: WorktreeId,
+        to: DeviceId,
+    },
+    /// Of an environment saved on the server `from`: fetches its branch `branch` of the project
+    /// known by `key` from there into this host's repository of the project, as that branch,
+    /// unless git refuses it, in its own words, as it does a branch that isn't a fast-forward or
+    /// one checked out here. Answers `{}`.
+    #[serde(rename = "branches.take")]
+    TakeBranch {
+        key: Key,
+        from: DeviceId,
+        branch: String,
     },
     /// The host's home, shell, data folder and worktrees folder, its git and system, and Cloud
     /// on it: [`crate::Facts`].
@@ -350,6 +393,8 @@ pub enum ServerFrame {
     Worktrees(Followed),
     /// Cloud on the host, which the connection follows, changed: it is this now.
     Cloud(Cloud),
+    /// A followed worktree's environment changed: it is this now.
+    Environment(FollowedEnvironment),
     /// The fetch joined the connection it goes over ([`ClientFrame::Pack`]), asking for this
     /// `GIT_PROTOCOL`: git's own bytes follow.
     Fetching { protocol: Option<String> },

@@ -1,12 +1,21 @@
 //! A project's environment in its commits (`docs/cloud.md` 3.5): the folder `.koyo/` of a
 //! commit, known by its tree's id, with `.koyo/koyo.yml`, which says how the project is installed
-//! and started. A commit without that file has no environment.
+//! and started. A commit without that file has no environment; the project's empty environment,
+//! git's empty tree, stands for it (4.2). A checkout's `.koyo/` as an agent writes it is read
+//! here too, and saved (`save`).
+
+mod save;
 
 use std::path::Path;
 
+pub use save::EnvironmentCommit;
+
+use crate::carry::index_of;
 use crate::command::{Result, spelled};
+use crate::files;
 use crate::hookless::Hookless;
 use crate::pipe::base_ref;
+use crate::snapshot::OwnIndex;
 use crate::{Ref, Repo};
 
 /// The folder that holds a project's environment, in its checkout.
@@ -26,6 +35,34 @@ pub struct Environment {
 }
 
 impl Repo {
+    /// Git's empty tree, in this repository's hash: the environment of a commit without
+    /// `.koyo/koyo.yml`, which the project's empty environment is known by.
+    pub fn empty_tree(&self) -> Result<String> {
+        let tree = (self.git())
+            .args(["hash-object", "-t", "tree", "/dev/null"])
+            .read()?;
+        Ok(tree.trim().to_owned())
+    }
+
+    /// The id of the tree of `.koyo/` as it stands in the checkout `checkout`, the files git
+    /// ignores left out, as [`Repo::commit_environment`] commits it: staged in an index of
+    /// Koyo's own, so the person's stays as it was. None while it has no `.koyo/koyo.yml`.
+    pub fn environment_written(&self, checkout: &Path) -> Result<Option<String>> {
+        if !files::exists(&self.place, &checkout.join(FILE))? {
+            return Ok(None);
+        }
+        let hookless = Hookless::read(&self.place, &self.path)?;
+        let own = OwnIndex::empty(&hookless, checkout, &index_of(&hookless, checkout)?);
+        (own.git(&hookless))
+            .args(["add", "--all", "--", FOLDER])
+            .run()?;
+        let tree = (own.git(&hookless))
+            .arg("write-tree")
+            .arg(format!("--prefix={FOLDER}/"))
+            .read()?;
+        Ok(Some(tree.trim().to_owned()))
+    }
+
     /// The environment of `commit`, any commit this repository has; none when it has no
     /// `.koyo/koyo.yml`.
     pub fn environment_at(&self, commit: &str) -> Result<Option<Environment>> {

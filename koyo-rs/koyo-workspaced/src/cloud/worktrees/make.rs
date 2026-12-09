@@ -130,9 +130,11 @@ impl Service {
             Stage::Carried => self.write_carried(making, &self.container(making)?, &checkout),
             Stage::Files => self.koyo_files(making, &self.container(making)?),
             Stage::Develop => start::develop(&self.container(making)?, &checkout),
-            Stage::Install => start::run(&self.container(making)?, &checkout, Script::Install),
+            Stage::Install => start::run(&self.container(making)?, &checkout, Script::Install)
+                .map_err(|failed| failed.detail),
             Stage::Start => {
-                start::run(&self.container(making)?, &checkout, Script::Start)?;
+                start::run(&self.container(making)?, &checkout, Script::Start)
+                    .map_err(|failed| failed.detail)?;
                 start::started(&self.cloud.client(WORKTREES), &making.name)
             }
         }
@@ -153,6 +155,7 @@ impl Service {
         };
         let project = wire::name(&making.project, &making.key);
         environment::ensure(&self.cloud.environments, &server, &base, &project)
+            .map_err(|failed| failed.detail)
     }
 
     /// Copies `making`'s container from its environment, a copy a step that failed left removed

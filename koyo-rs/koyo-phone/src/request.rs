@@ -111,6 +111,7 @@ pub fn handle(
                 fast: false,
                 permission: None,
                 plan: false,
+                brief: None,
             };
             let thread = shared.answer(host, services.chats.request::<ThreadsCreate>(&params))?;
             Ok(Answer::Thread(Box::new(thread)))

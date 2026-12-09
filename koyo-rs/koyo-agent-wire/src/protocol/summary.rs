@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::ids::{ThreadId, Time};
-use super::model::{Effort, Mode};
+use super::model::{Brief, Effort, Mode};
 use super::requests::RequestKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -47,6 +47,10 @@ pub struct ThreadSummary {
     pub permission: Option<Mode>,
     #[serde(default)]
     pub plan: bool,
+    /// What it was made for, which its agent is briefed on, as the thread has it: none for a
+    /// chat, and from a host from before briefs.
+    #[serde(default)]
+    pub brief: Option<Brief>,
     pub status: Status,
     /// What the oldest pending request asks of the person.
     pub needs: Option<RequestKind>,
@@ -61,3 +65,6 @@ pub struct ThreadSummary {
     #[serde(default)]
     pub said: Option<String>,
 }
+
+#[cfg(test)]
+mod tests;

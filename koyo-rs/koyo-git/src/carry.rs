@@ -266,7 +266,7 @@ fn write(place: &Place, path: &Path, bytes: &[u8], mode: u32) -> std::result::Re
 }
 
 /// The index file of the checkout at `worktree`, which an index of Koyo's own goes beside.
-fn index_of(hookless: &Hookless, worktree: &Path) -> Result<PathBuf> {
+pub(crate) fn index_of(hookless: &Hookless, worktree: &Path) -> Result<PathBuf> {
     let index = hookless
         .git(worktree)
         .args(["rev-parse", "--path-format=absolute", "--git-path", "index"])

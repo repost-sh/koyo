@@ -174,10 +174,8 @@ pub(crate) fn chosen_for(
     chat_effort: Effort,
     own: Option<Mode>,
 ) -> Result<Settings, ControlError> {
-    let mut chosen = changed_by(&Settings::for_provider(provider), asked, catalog, own)?;
-    if let Some(model) = chosen.model_in(catalog) {
-        chosen.effort = chosen.effort_on(model, chat_effort);
-    }
+    let changed = changed_by(&Settings::for_provider(provider), asked, catalog, own)?;
+    let mut chosen = changed.settled(catalog, chat_effort);
     if let Some(own) = own.filter(|own| chosen.mode_by(catalog.default_mode) > *own) {
         let runnable = own != Mode::Auto || chosen.can_auto(catalog);
         chosen.permission = Some(if runnable { own } else { Mode::Ask });

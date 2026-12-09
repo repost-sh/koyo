@@ -231,7 +231,7 @@ fn follow_workspace(
                         lists::worktrees_changed(&shared, host, followed);
                     }
                     workspace::Notice::Disconnected => lists::relist_projects(&shared, host),
-                    workspace::Notice::Cloud(_) => {}
+                    workspace::Notice::Cloud(_) | workspace::Notice::Environment(_) => {}
                 }
             }
         })

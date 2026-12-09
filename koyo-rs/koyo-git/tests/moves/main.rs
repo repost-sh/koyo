@@ -14,6 +14,7 @@
 mod common;
 
 mod cloud;
+mod environment;
 mod hooks;
 mod offered;
 mod parked;

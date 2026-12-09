@@ -9,7 +9,9 @@
 //!
 //! `install` runs the same way, once, as the container is made. Each later start runs them all
 //! again ([`Service::start_sequence`]), with the server copy's synced files among Koyo's
-//! (`synced`).
+//! (`synced`). A checkout with no `.koyo/koyo.yml` has the empty environment (`docs/cloud.md`
+//! 4.2): an empty `environment.sh`, and nothing to install or start. A script that fails says so
+//! with the last of what it printed ([`ScriptFailed`]).
 
 use koyo_incus::Client;
 use koyo_place::Container;
@@ -23,6 +25,23 @@ use crate::service::Service;
 /// The key a container keeps, in its configuration, when it last started as Incus says it
 /// (`last_used_at`) once `start` has run for that start.
 pub const STARTED: &str = "user.koyo.started";
+
+/// A step that failed: why, and the last of what the script it ran printed, then said; empty for
+/// a step that ran none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptFailed {
+    pub detail: String,
+    pub output: String,
+}
+
+impl From<String> for ScriptFailed {
+    fn from(detail: String) -> Self {
+        ScriptFailed {
+            detail,
+            output: String::new(),
+        }
+    }
+}
 
 /// A script of `.koyo/koyo.yml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,11 +68,17 @@ impl Script {
 
 /// Makes the project's environment in `container` from the `.koyo/` of its checkout at
 /// `checkout`: `nix print-dev-env` of it as a path, so files not yet committed count, run plain,
-/// what it printed written beside the environment's file, then moved over it.
+/// or nothing while it has no `.koyo/koyo.yml`; what it printed written beside the environment's
+/// file, then moved over it.
 pub fn develop(container: &Container, checkout: &str) -> Result<(), String> {
-    let nix = format!("{}/.nix-profile/bin/nix", container.home());
-    let flake = format!("path:{checkout}/.koyo");
-    let printed = plain(container, &[&nix, "print-dev-env", &flake], checkout)?;
+    let printed = match koyo_yml(container, checkout)? {
+        Some(_) => {
+            let nix = format!("{}/.nix-profile/bin/nix", container.home());
+            let flake = format!("path:{checkout}/.koyo");
+            plain(container, &[&nix, "print-dev-env", &flake], checkout)?
+        }
+        None => Vec::new(),
+    };
     let file = environment_file(container);
     let beside = format!("{file}.new");
     (container.write(&beside, &printed, 0o644)).map_err(|error| error.to_string())?;
@@ -61,12 +86,12 @@ pub fn develop(container: &Container, checkout: &str) -> Result<(), String> {
 }
 
 /// Runs `script` of the `.koyo/koyo.yml` of the checkout at `checkout` in `container`, in the
-/// checkout, by bash in a login shell: done at once when the file has none.
-pub fn run(container: &Container, checkout: &str, script: Script) -> Result<(), String> {
-    let file = format!("{checkout}/.koyo/koyo.yml");
-    let bytes = (container.read(&file))
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("{checkout} has no .koyo/koyo.yml."))?;
+/// checkout, by bash in a login shell: done at once when it has no such file, or the file no such
+/// script.
+pub fn run(container: &Container, checkout: &str, script: Script) -> Result<(), ScriptFailed> {
+    let Some(bytes) = koyo_yml(container, checkout)? else {
+        return Ok(());
+    };
     let Some(source) = script.of(yml::parse(&bytes)?) else {
         return Ok(());
     };
@@ -79,9 +104,19 @@ pub fn run(container: &Container, checkout: &str, script: Script) -> Result<(), 
         "{name} in {} exited with {}: {}",
         container.name(),
         ran.status,
-        ran.said
+        ran.output
     );
-    Err(format!("{name} exited with {}", ran.status))
+    Err(ScriptFailed {
+        detail: format!("{name} exited with {}", ran.status),
+        output: ran.output,
+    })
+}
+
+/// What the `.koyo/koyo.yml` of the checkout at `checkout` in `container` holds; none when it has
+/// none.
+fn koyo_yml(container: &Container, checkout: &str) -> Result<Option<Vec<u8>>, String> {
+    let file = format!("{checkout}/.koyo/koyo.yml");
+    container.read(&file).map_err(|error| error.to_string())
 }
 
 /// Notes on the container `name`, of `client`'s project, that `start` ran for the start it last
@@ -102,7 +137,7 @@ impl Service {
         let checkout = self.checkout_of(name);
         self.home_files(&container)?;
         develop(&container, &checkout)?;
-        run(&container, &checkout, Script::Start)?;
+        run(&container, &checkout, Script::Start).map_err(|failed| failed.detail)?;
         started(&client, name)
     }
 

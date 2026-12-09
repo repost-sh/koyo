@@ -1,0 +1,409 @@
+//! The Environment panel (`docs/cloud.md` 4.2 step 4, 6.3), beside the chat of a worktree in
+//! Cloud whose agent sets its project's environment up on `koyo/environment`: what the checkout's
+//! `.koyo/` holds as the server follows it (`environment.follow`), its install and start scripts
+//! and the packages its flake names, and how it stands. Nothing written yet; written, its agent
+//! at work, or done with **Save**; being saved from scratch, at a step; saved; or the step that
+//! failed with its output and **Send to Agent**, which puts the failure in the setup's chat as the
+//! person's message. The setup's chat is the one its server's agent host lists in the worktree as
+//! made with the setup brief, so a window opened again finds it too. **Save** has the server save it, this Mac taking its branch. The window hears
+//! each change over the server's connection (`projects/listing.rs`), and follows each panel again
+//! once that connection is back. How it looks is `render`'s.
+
+mod render;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+
+use gpui_kit::{
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription,
+};
+use koyo_agent::protocol::ids::ThreadId;
+use koyo_git::Head;
+use koyo_workspace_control::{
+    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, Written,
+};
+
+use super::follow::focus_once;
+use super::side::Side;
+use super::{RightPanel, View};
+use crate::hosts::Hosts;
+use crate::place::{HostId, Seat, WorktreeId};
+use crate::shell::Shell;
+use crate::workspace_service::{self, on_host};
+
+/// What the panel says while nothing is written yet.
+const UNWRITTEN: &str = "No environment yet. The agent is working.";
+/// What it says under what's written while the agent is at work.
+const WORKING: &str = "The agent is working.";
+
+/// Whether a worktree whose container is `container`, none for a folder, checked out at `head`,
+/// is one in Cloud an agent sets its project's environment up in: in a container, on
+/// `koyo/environment`.
+pub(crate) fn sets_up(container: Option<&ContainerState>, head: &Head) -> bool {
+    container.is_some() && head.branch() == Some(ENVIRONMENT_BRANCH)
+}
+
+/// The worktree a panel is of: where it is, the project's main checkout on its server, what
+/// it's known by, and the project's name, as a save's steps say it.
+pub(crate) struct Place {
+    pub seat: Seat,
+    pub project: PathBuf,
+    pub worktree: WorktreeId,
+    pub name: SharedString,
+}
+
+/// The chat whose agent sets the environment up, and whether that agent is at work now, as its
+/// host last said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Agent {
+    pub thread: ThreadId,
+    pub working: bool,
+}
+
+/// What the panel asks of the window.
+pub(crate) enum EnvironmentEvent {
+    /// Say `text` to the agent's chat `thread`, as the person's message.
+    SendToAgent { thread: ThreadId, text: String },
+}
+
+/// What the panel offers to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Offer {
+    Save,
+    SendToAgent,
+}
+
+impl Offer {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Offer::Save => "Save",
+            Offer::SendToAgent => "Send to Agent",
+        }
+    }
+}
+
+/// What the panel says of an environment (6.3).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Said<'a> {
+    /// What's written, its scripts and packages, shown first: none before there's a `koyo.yml`.
+    pub written: Option<&'a Written>,
+    /// How it stands: "The agent is working.", "Making the environment from scratch…".
+    pub sentence: Option<String>,
+    /// The step a save is at: "Installing dependencies…".
+    pub step: Option<String>,
+    /// What the step a save failed at printed last.
+    pub output: Option<&'a str>,
+    pub offer: Option<Offer>,
+}
+
+/// What the panel says of `environment` in the project called `project`, its setup's `agent`
+/// as the window knows it: nothing written yet; written, the agent at work, or done and to be
+/// saved; being saved, at a step; saved; or what failed and its output, to send to the agent.
+pub(crate) fn said<'a>(
+    environment: &'a Environment,
+    agent: Option<&Agent>,
+    project: &str,
+) -> Said<'a> {
+    let written = environment.written.as_ref();
+    let said = Said {
+        written,
+        sentence: None,
+        step: None,
+        output: None,
+        offer: None,
+    };
+    match (&environment.save, written) {
+        (Save::Saving { step }, _) => Said {
+            sentence: environment.save.sentence(),
+            step: Some(step.working(project)),
+            ..said
+        },
+        (Save::Failed { output, .. }, _) => Said {
+            sentence: environment.save.sentence(),
+            output: Some(output.as_str()),
+            offer: agent.map(|_| Offer::SendToAgent),
+            ..said
+        },
+        (Save::Saved, Some(_)) => Said {
+            sentence: environment.save.sentence(),
+            ..said
+        },
+        (Save::Saved | Save::Unsaved, None) => Said {
+            sentence: Some(UNWRITTEN.to_owned()),
+            ..said
+        },
+        (Save::Unsaved, Some(_)) if agent.is_some_and(|agent| agent.working) => Said {
+            sentence: Some(WORKING.to_owned()),
+            ..said
+        },
+        (Save::Unsaved, Some(_)) => Said {
+            offer: Some(Offer::Save),
+            ..said
+        },
+    }
+}
+
+/// What **Send to Agent** says to the agent of a save that failed as `detail` says, after
+/// printing `output`: "Saving the environment failed: install exited with 1." and the output,
+/// fenced as it printed it.
+pub(crate) fn to_agent(detail: &str, output: &str) -> String {
+    let longest = (output.split(|c| c != '`')).map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("Saving the environment failed: {detail}.\n\n{fence}\n{output}\n{fence}")
+}
+
+pub(crate) struct EnvironmentPanel {
+    place: Place,
+    /// What the checkout's `.koyo/` holds and its save, as the server last said: none before it
+    /// answered.
+    environment: Option<Environment>,
+    /// The agent setting it up, once its host listed its chat.
+    agent: Option<Agent>,
+    /// Whether **Save** was pressed and the server hasn't answered yet.
+    saving: bool,
+    /// What went wrong last: following it, saving it, or telling the agent.
+    error: Option<SharedString>,
+    focus: FocusHandle,
+}
+
+impl EventEmitter<EnvironmentEvent> for EnvironmentPanel {}
+
+impl EnvironmentPanel {
+    /// The panel of the worktree at `place`, following its environment from now on.
+    pub(crate) fn new(place: Place, cx: &mut Context<Self>) -> Self {
+        let mut panel = EnvironmentPanel {
+            place,
+            environment: None,
+            agent: None,
+            saving: false,
+            error: None,
+            focus: cx.focus_handle(),
+        };
+        panel.follow(cx);
+        panel
+    }
+
+    /// Asks the server for the environment and to tell of each change to it from now on.
+    pub(crate) fn follow(&mut self, cx: &mut Context<Self>) {
+        let (project, worktree) = (self.place.project.clone(), self.place.worktree.clone());
+        let following = on_host(&self.place.seat.host, cx, move |client| {
+            client.follow_environment(&project, &worktree)
+        });
+        cx.spawn(async move |this, cx| {
+            let followed = following.await;
+            this.update(cx, |this, cx| {
+                match followed {
+                    Ok(environment) => {
+                        this.environment = Some(environment);
+                        this.error = None;
+                    }
+                    Err(error) => this.failed(format!("Couldn't read the environment: {error}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The server said the environment is `environment` now.
+    pub(crate) fn heard(&mut self, environment: Environment, cx: &mut Context<Self>) {
+        self.environment = Some(environment);
+        cx.notify();
+    }
+
+    /// **Save**: has the server save the environment as it's written, from scratch, its branch
+    /// taken by this Mac. How it goes, the server tells as it follows it.
+    pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(to) = Hosts::global(cx).key_of(&HostId::This) else {
+            self.failed(workspace_service::unreached());
+            cx.notify();
+            return;
+        };
+        let (project, worktree) = (self.place.project.clone(), self.place.worktree.clone());
+        let saving = on_host(&self.place.seat.host, cx, move |client| {
+            client.save_environment(&project, &worktree, to)
+        });
+        self.saving = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let saved = saving.await;
+            this.update(cx, |this, cx| {
+                this.saving = false;
+                if let Err(error) = saved {
+                    this.failed(format!("Couldn't save the environment: {error}"));
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// **Send to Agent**: asks the window to say what failed, and its output, to the agent.
+    pub(crate) fn send_to_agent(&mut self, cx: &mut Context<Self>) {
+        let failed = self.environment.as_ref().map(|environment| &environment.save);
+        let (Some(Save::Failed { detail, output, .. }), Some(agent)) = (failed, &self.agent) else {
+            return;
+        };
+        let text = to_agent(detail, output);
+        let thread = agent.thread.clone();
+        self.error = None;
+        cx.emit(EnvironmentEvent::SendToAgent { thread, text });
+        cx.notify();
+    }
+
+    /// Says `error` as what went wrong last, and notes it in the log.
+    pub(crate) fn failed(&mut self, error: String) {
+        log::warn!("{error}");
+        self.error = Some(error.into());
+    }
+
+    /// What it's of.
+    pub(crate) fn place(&self) -> &Place {
+        &self.place
+    }
+
+    /// Notes that `agent` sets it up, as it is now, or that no agent's known to.
+    fn set_agent(&mut self, agent: Option<Agent>, cx: &mut Context<Self>) {
+        if self.agent != agent {
+            self.agent = agent;
+            cx.notify();
+        }
+    }
+
+    /// What it says now, once the server said what's written.
+    pub(crate) fn said(&self) -> Option<Said<'_>> {
+        let environment = self.environment.as_ref()?;
+        Some(said(environment, self.agent.as_ref(), &self.place.name))
+    }
+}
+
+/// An Environment panel the window holds, and its asking the window.
+pub(crate) struct Held {
+    pub panel: Entity<EnvironmentPanel>,
+    _told: Subscription,
+}
+
+impl RightPanel {
+    /// The selected worktree's Environment panel, once it's made.
+    pub(super) fn environment(&self) -> Option<&Held> {
+        self.environments.get(self.selected.as_ref()?)
+    }
+
+    /// The Environment panel of the worktree at `seat`, once it's made.
+    #[cfg(test)]
+    pub(crate) fn environment_at(&self, seat: &Seat) -> Option<&Entity<EnvironmentPanel>> {
+        self.environments.get(seat).map(|held| &held.panel)
+    }
+}
+
+impl Shell {
+    /// Points the Environment panel of the worktree at `seat`, selected, as `side` says: made
+    /// now if it's open and isn't, told its agent and whether it works, and given the keyboard
+    /// if `focus`.
+    pub(super) fn follow_environment(
+        &mut self,
+        seat: &Seat,
+        side: Side,
+        mut focus: bool,
+        window: &mut gpui_kit::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = side.open && side.view == View::Environment;
+        let panel = if open {
+            self.environment_panel(seat, cx)
+        } else {
+            (self.right_panel.environments.get(seat)).map(|held| held.panel.clone())
+        };
+        let Some(panel) = panel else {
+            return;
+        };
+        let agent = self.setup_agent(seat, cx);
+        panel.update(cx, |panel, cx| panel.set_agent(agent, cx));
+        if open {
+            let handle = panel.read(cx).focus.clone();
+            focus_once(&mut focus, &handle, window, cx);
+        }
+    }
+
+    /// The Environment panel of the worktree at `seat`, made now if it isn't, which follows its
+    /// environment on its server from then on, the server's agent host reached to list its
+    /// setup's chat: none for a worktree not listed, or of a project its server doesn't hold.
+    fn environment_panel(
+        &mut self,
+        seat: &Seat,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<EnvironmentPanel>> {
+        if let Some(held) = self.right_panel.environments.get(seat) {
+            return Some(held.panel.clone());
+        }
+        let (project, branch) = self.workspace.unit_at(seat)?;
+        let project = &self.workspace.projects[project];
+        let place = Place {
+            seat: seat.clone(),
+            project: project.part(&seat.host)?.seat.path.clone(),
+            worktree: project.branches[branch].id.clone(),
+            name: project.name.clone(),
+        };
+        self.reach_chats(&seat.host, cx);
+        let panel = cx.new(|cx| EnvironmentPanel::new(place, cx));
+        let _told = cx.subscribe(&panel, |shell, panel, event, cx| {
+            shell.environment_event(&panel, event, cx);
+        });
+        let held = Held {
+            panel: panel.clone(),
+            _told,
+        };
+        self.right_panel.environments.insert(seat.clone(), held);
+        Some(panel)
+    }
+
+    /// Takes in what a followed environment is now, as its server told.
+    pub(crate) fn hear_environment(
+        &mut self,
+        followed: FollowedEnvironment,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((project, branch)) = self.workspace.unit_of(&followed.worktree) else {
+            return;
+        };
+        let seat = self.workspace.projects[project].branches[branch].seat();
+        if let Some(held) = self.right_panel.environments.get(&seat) {
+            (held.panel).update(cx, |panel, cx| panel.heard(followed.environment, cx));
+        }
+    }
+
+    /// Follows the environment of each Environment panel of a worktree on `host` again, as the
+    /// window's connection to its service is back.
+    pub(crate) fn follow_environments_on(&mut self, host: HostId, cx: &mut Context<Self>) {
+        for (seat, held) in &self.right_panel.environments {
+            if seat.host == host {
+                held.panel.update(cx, EnvironmentPanel::follow);
+            }
+        }
+    }
+
+    /// Opens the Environment panel of the worktree at `seat`, as Set Up Environment does once
+    /// it's made.
+    pub(crate) fn show_environment(&mut self, seat: Seat, cx: &mut Context<Self>) {
+        self.set_side(seat, true, Some(View::Environment), cx);
+    }
+
+    /// Has the Environment panel of the worktree at `seat` say `error`.
+    pub(crate) fn environment_failed(
+        &mut self,
+        seat: &Seat,
+        error: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(panel) = self.environment_panel(seat, cx) {
+            panel.update(cx, |panel, cx| {
+                panel.failed(error);
+                cx.notify();
+            });
+        }
+    }
+}

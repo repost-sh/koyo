@@ -2,11 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
-use koyo_workspace_control::Failure;
+use koyo_workspace_control::{Failure, Projects};
 
 use super::{Service, not_absolute, stored};
+use crate::follow::Subscriber;
 
 impl Service {
+    /// Follows the host's projects for `subscriber`, and lists them as they are now, under the
+    /// store's lock, which every change to them is made and sent under.
+    pub(super) fn follow_projects(&self, subscriber: Subscriber) -> Projects {
+        let store = self.store.lock();
+        self.follows.follow_projects(&store, subscriber)
+    }
+
     /// Takes `project` off the host's projects, if it's there, ending every follow of it; the
     /// projects' followers are sent the new list.
     pub(super) fn remove_project(&self, project: &Path) -> Result<(), Failure> {

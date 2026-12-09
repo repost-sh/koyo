@@ -22,6 +22,7 @@ const DEVICE: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbcc
 
 mod cloud;
 mod containers;
+mod environment;
 mod hosts;
 
 #[test]

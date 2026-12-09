@@ -78,6 +78,7 @@ impl Settings {
             fast: self.fast,
             permission: self.permission,
             plan: self.plan,
+            brief: None,
         }
     }
 
@@ -110,6 +111,15 @@ impl Settings {
     /// None if it has no efforts to choose.
     pub(crate) fn effort_on(&self, model: &Model, chat_effort: Effort) -> Option<Effort> {
         model.fitted(self.effort.unwrap_or(chat_effort))
+    }
+
+    /// These for a new chat, on a model `catalog` lists, its effort taken now as the composer
+    /// takes it with the first message ([`Self::effort_on`]), so what shows is what runs.
+    pub(crate) fn settled(mut self, catalog: &Catalog, chat_effort: Effort) -> Settings {
+        if let Some(model) = self.model_in(catalog) {
+            self.effort = self.effort_on(model, chat_effort);
+        }
+        self
     }
 
     /// The mode the chat runs in: what it chose, or else what the person's and the agent's

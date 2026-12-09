@@ -145,10 +145,7 @@ impl Service {
     ) -> Result<Value, Failure> {
         match request {
             Request::ListProjects => output(&wire::projects(self.store.lock().projects())),
-            Request::FollowProjects => {
-                let store = self.store.lock();
-                output(&self.follows.follow_projects(&store, subscriber.clone()))
-            }
+            Request::FollowProjects => output(&self.follow_projects(subscriber.clone())),
             Request::AddProject { path } => output(&self.add_project(&path)?),
             Request::RemoveProject { project } => done(self.remove_project(&project)),
             Request::ListWorktrees { project } => {
@@ -197,6 +194,16 @@ impl Service {
             Request::TryContainerAgain { project, worktree } => {
                 done(self.try_container_again(&project, &worktree))
             }
+            Request::SetUpEnvironment { key, base, from, files } => {
+                output(&self.set_up_environment(&key, base, (from, files))?)
+            }
+            Request::FollowEnvironment { project, worktree } => {
+                output(&self.follow_environment(&project, &worktree, subscriber.clone())?)
+            }
+            Request::SaveEnvironment { project, worktree, to } => {
+                done(self.taker(to).and_then(|taker| self.save(&project, &worktree, taker)))
+            }
+            Request::TakeBranch { key, from, branch } => done(self.take_branch(&key, from, &branch)),
             Request::HostFacts => output(&self.facts()),
             Request::FollowCloud => output(&self.follow_cloud(subscriber.clone())),
             Request::PrepareCloud => done(self.prepare_cloud()),

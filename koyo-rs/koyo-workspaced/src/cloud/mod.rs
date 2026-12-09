@@ -33,6 +33,7 @@ use koyo_workspace_control::{Code, Failure, Readiness, Unready};
 use parking_lot::Mutex;
 
 use self::environment::Environments;
+use self::environment::save::Saves;
 use self::prepare::ENVIRONMENTS;
 use self::worktrees::Makings;
 use self::worktrees::keeper::Keepers;
@@ -48,6 +49,8 @@ pub struct Cloud {
     state: Mutex<State>,
     /// The project's environments being made or copied from.
     pub environments: Environments,
+    /// The saves of environments set up in worktrees under way, and those that failed.
+    pub saves: Saves,
     /// The makings carried out now.
     pub makings: Makings,
     /// The worktrees' containers kept running.
@@ -84,6 +87,7 @@ impl Cloud {
                 preparing: false,
             }),
             environments: Environments::default(),
+            saves: Saves::default(),
             makings: Makings::default(),
             keepers: Keepers::default(),
         }

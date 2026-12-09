@@ -112,6 +112,7 @@ pub(crate) fn layout_set(input: &LayoutSetInput, cx: &mut App) -> Result<Value, 
         match input.right_panel {
             Some(RightPanelChoice::Changes) => shell.show(View::Changes, cx),
             Some(RightPanelChoice::Files) => shell.show(View::Files, cx),
+            Some(RightPanelChoice::Environment) => shell.show(View::Environment, cx),
             Some(RightPanelChoice::None) => shell.close_right_panel(cx),
             None => {}
         }
@@ -163,6 +164,7 @@ fn right_panel(shell: &Shell) -> Option<RightPanel> {
     shown.map(|view| match view {
         View::Changes => RightPanel::Changes,
         View::Files => RightPanel::Files,
+        View::Environment => RightPanel::Environment,
     })
 }
 

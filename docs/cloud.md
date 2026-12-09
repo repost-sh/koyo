@@ -423,7 +423,8 @@ base.
 1. **Set Up Environment** opens a sheet: the project, the server, a field "Anything the agent
    should know?", and **Start**.
 2. **Start** makes a worktree on the server on the branch `koyo/environment` from the base, in a
-   container copied from the base (3.1; there is no snapshot yet), with the `.env` files (C7).
+   container copied from the project's empty environment (the snapshot of a `.koyo/` with
+   nothing in it, made once per project and base), with the `.env` files (C7).
 3. A Claude Code chat opens in it, with full access (it touches nothing outside its container),
    given Koyo's setup brief and the person's words. The brief is model-facing text, tried against
    a real model before it is kept. It asks the agent to: find what the project needs (languages,
@@ -522,8 +523,9 @@ The **Environment** panel:
 ### 6.4 Move to
 
 - **This Mac** when the work is elsewhere, then **Cloud** with each server as in 6.2.
-- A worktree with no `.koyo/` shows Cloud's servers dimmed: "fix-login has no .koyo/
-  environment."
+- A worktree with no `.koyo/`: the Move sheet says "fix-login has no .koyo/ environment. Cloud
+  needs one." and **Move** is off (the menu itself can't know without reading the worktree's
+  files).
 
 ### 6.5 Settings → Remote Access
 

@@ -18,7 +18,8 @@ impl ContainerState {
 }
 
 impl ContainerStep {
-    fn working(self, project: &str) -> String {
+    /// The step under way, as the row says it: "Making the container…".
+    pub(super) fn working(self, project: &str) -> String {
         match self {
             ContainerStep::Environment => format!("Making {project}'s environment…"),
             ContainerStep::Container => "Making the container…".to_owned(),

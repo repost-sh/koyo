@@ -122,6 +122,16 @@ impl Repo {
         self.base(id)
     }
 
+    /// Fetches the base the fetch `id` keeps in a repository that serves the fetch at the other
+    /// end of `pipe`, run with `args`, under the same ref here: a saved environment's commit
+    /// ([`Repo::commit_environment`]), from the container it was committed in, into the server's
+    /// repository. Its tip; the ref goes with [`Repo::forget_base`].
+    pub fn take_base_through(&self, (pipe, args): (&Path, &[&OsStr]), id: &str) -> Result<String> {
+        let base = base_ref(id);
+        self.fetch_through(pipe, args, &[format!("+{base}:{base}")])?;
+        self.base(id)
+    }
+
     /// The tip kept under the ref of the fetch `id`.
     fn base(&self, id: &str) -> Result<String> {
         let tip = Hookless::read(&self.place, &self.path)?

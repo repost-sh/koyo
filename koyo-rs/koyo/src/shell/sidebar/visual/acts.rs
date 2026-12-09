@@ -114,6 +114,7 @@ pub fn hear(
         fast: false,
         permission: None,
         plan: false,
+        brief: None,
         status,
         needs: None,
         beside: Beside { subagents, tasks },

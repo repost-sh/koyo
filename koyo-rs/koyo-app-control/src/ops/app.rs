@@ -23,6 +23,8 @@ pub enum RightPanel {
     Changes,
     /// The worktree's files.
     Files,
+    /// The environment an agent sets up in a worktree in Cloud on `koyo/environment`.
+    Environment,
 }
 
 /// The right panel to show, or none.
@@ -31,6 +33,7 @@ pub enum RightPanel {
 pub enum RightPanelChoice {
     Changes,
     Files,
+    Environment,
     None,
 }
 
@@ -185,7 +188,7 @@ pub struct LayoutSetInput {
     /// Open (true) or close (false) the sidebar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sidebar: Option<bool>,
-    /// The panel on the right: `changes`, `files`, or `none` to close it.
+    /// The panel on the right: `changes`, `files`, `environment`, or `none` to close it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_panel: Option<RightPanelChoice>,
     /// Open (true) or close (false) the bottom panel.
@@ -202,7 +205,7 @@ impl Operation for LayoutSet {
     const TITLE: &'static str = "Set the layout";
     const SUBJECT: &'static [&'static str] = &["rightPanel"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Opens or closes the sidebar, the selected worktree's right panel (changes or files; each worktree keeps its own, and with no worktree selected there is none) and the bottom panel. Fields left out stay as they are.";
+    const DESCRIPTION: &'static str = "Opens or closes the sidebar, the selected worktree's right panel (changes or files, or environment on a worktree in Cloud setting its project's environment up; each worktree keeps its own, a panel it hasn't stays closed, and with no worktree selected there is none) and the bottom panel. Fields left out stay as they are.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = LayoutSetInput;
     type Output = LayoutState;
@@ -211,6 +214,7 @@ impl Operation for LayoutSet {
         let right = match output.right_panel {
             Some(RightPanel::Changes) => "changes",
             Some(RightPanel::Files) => "files",
+            Some(RightPanel::Environment) => "environment",
             None => "no",
         };
         format!(

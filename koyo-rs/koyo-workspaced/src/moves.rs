@@ -10,8 +10,9 @@
 //! host keeps a move in its store until it's settled (`settle`, `settling`).
 //!
 //! The same pipe brings a new worktree's base from the host it's read on to the one the worktree
-//! is made on (`base`), and a worktree removed here has its parked copies on the hosts its record
-//! names removed too (`parked`).
+//! is made on (`base`), and a project's environment saved on a server to this Mac's repository
+//! (`take`); and a worktree removed here has its parked copies on the hosts its record names
+//! removed too (`parked`).
 
 mod arrive;
 pub(crate) mod base;
@@ -25,6 +26,7 @@ mod reach;
 mod repository;
 mod settle;
 mod settling;
+mod take;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

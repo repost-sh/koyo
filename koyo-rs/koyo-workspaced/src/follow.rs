@@ -7,7 +7,8 @@
 //! differs from the one sent last; when the repository's `config` was among them, the project's
 //! key is read again first (`Service::rekey`). A watch ends when its last follower's connection
 //! does, or the project is removed. Cloud on the host changes as its preparation goes, and each
-//! change is sent to every connection that follows it as the service keeps it.
+//! change is sent to every connection that follows it as the service keeps it. A worktree's
+//! environment, on a server, is followed as `cloud::environment::follow` says.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,7 @@ use koyo_workspace_control::{Cloud, Code, Failure, Followed, Listing, Projects, 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use parking_lot::Mutex;
 
+use crate::cloud::environment::follow::EnvironmentFollows;
 use crate::connection::Writer;
 use crate::service::Service;
 use crate::store::Store;
@@ -50,6 +52,8 @@ pub struct Follows {
     cloud: Mutex<Vec<Subscriber>>,
     watches: Watches,
     next: AtomicU64,
+    /// The worktrees' environments followed.
+    pub environments: EnvironmentFollows,
 }
 
 /// A project's watch.
@@ -183,6 +187,7 @@ impl Follows {
     pub fn forget(&self, connection: u64) {
         (self.projects.lock()).retain(|known| known.connection != connection);
         (self.cloud.lock()).retain(|known| known.connection != connection);
+        self.environments.forget(connection);
         let mut watches = self.watches.lock();
         for watch in watches.values_mut() {
             watch
