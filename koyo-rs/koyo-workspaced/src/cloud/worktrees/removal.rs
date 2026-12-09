@@ -213,7 +213,7 @@ impl Service {
     }
 
     /// The folder of the checkout in the container `name`, as the host names it.
-    fn folder_of(&self, name: &str) -> PathBuf {
+    pub(super) fn folder_of(&self, name: &str) -> PathBuf {
         Path::new(&self.cloud.layout.work).join(name)
     }
 }

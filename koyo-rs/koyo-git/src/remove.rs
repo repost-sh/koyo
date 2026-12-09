@@ -151,6 +151,12 @@ impl Repo {
         Ok(())
     }
 
+    /// The commit this repository, a server's, keeps the branch `branch` of the container of the
+    /// worktree `id` at, as it last fetched it; none when it keeps no such branch.
+    pub fn kept_tip(&self, id: &str, branch: &str) -> Result<Option<String>> {
+        self.tip_of(&kept_branch(id, branch))
+    }
+
     /// Lets go of the commit this repository, a server's, held for the removal of the container
     /// of the worktree `id`.
     pub fn forget_held(&self, id: &str) -> Result<()> {

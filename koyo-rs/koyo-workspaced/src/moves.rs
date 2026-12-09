@@ -6,9 +6,10 @@
 //! releases it or forgets the chats, and reaching the destination's service as a client through
 //! its own gateway (`reach`), and its agent host the same way to hand the chats over (`chats`);
 //! the destination takes its part
-//! (`arrive`), on a server in a container of its own (`arrival`), and fetches the move's commits
-//! over a connection the source opened (`pipe`). Each host keeps a move in its store until it's
-//! settled (`settle`, `settling`).
+//! (`arrive`), on a server in a container of its own (`arrival`), or back in the stopped
+//! container its copy was parked in (`back`), and fetches the move's commits over a connection
+//! the source opened (`pipe`), on a server served from the worktree's container. Each host keeps
+//! a move in its store until it's settled (`settle`, `settling`).
 //!
 //! The same pipe brings a new worktree's base from the host it's read on to the one the worktree
 //! is made on (`base`), and a project's environment saved on a server to this Mac's repository
@@ -17,6 +18,7 @@
 
 mod arrive;
 mod arrival;
+mod back;
 pub(crate) mod base;
 mod chats;
 mod leave;
@@ -43,6 +45,7 @@ use parking_lot::{Condvar, Mutex};
 
 use self::leave::Arrival;
 use self::pipe::Pipes;
+use crate::cloud::worktrees::Checkout;
 use crate::service::{Service, not_listed};
 use crate::store::{Leave, Leaving, minted};
 
@@ -183,8 +186,11 @@ fn failed(detail: impl Into<String>) -> Reason {
 /// A worktree of the host's, as a move from here finds it.
 pub(crate) struct Found {
     pub project: PathBuf,
+    /// The repository its checkout is a worktree of: the project's, or its container's own.
     pub repo: koyo_git::Repo,
     pub worktree: Worktree,
+    /// What it's called, which a checkout it arrives in is named after.
+    pub called: String,
 }
 
 impl Found {
@@ -406,13 +412,19 @@ impl Service {
         })
     }
 
-    /// The worktree `worktree` of `project`, one of the host's, as git lists it now.
+    /// The worktree `worktree` of `project`, current here, in a folder or in a container of its
+    /// own, as it's listed now.
     fn found(&self, project: &Path, worktree: &WorktreeId) -> Result<Found, Failure> {
-        let (repo, listed) = self.listed_worktree(project, worktree)?;
+        let Checkout {
+            repo,
+            worktree,
+            called,
+        } = self.checkout(project, worktree)?;
         Ok(Found {
             project: project.to_owned(),
             repo,
-            worktree: listed,
+            worktree,
+            called,
         })
     }
 }

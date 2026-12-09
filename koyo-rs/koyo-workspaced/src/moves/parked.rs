@@ -18,6 +18,7 @@ use koyo_workspace_control::{Code, Copies, Failure, Key, WorktreeId};
 
 use super::arrive::{Copy, copy_in};
 use super::reach;
+use crate::cloud::worktrees::in_containers;
 use crate::record::{Record, State};
 use crate::service::Service;
 use crate::store::Removal;
@@ -29,8 +30,9 @@ const AGAIN: Backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(
 
 impl Service {
     /// Of a worktree removed on another host: removes this host's parked copy of it, whatever
-    /// that loses, and its branch when `delete_branch`; nothing when it holds none. Refused
-    /// while a move of it to here isn't settled.
+    /// that loses, and its branch when `delete_branch`; nothing when it holds none. On a server
+    /// the copy goes with its container (`back`). Refused while a move of it to here isn't
+    /// settled.
     pub(crate) fn remove_parked(
         &self,
         key: &Key,
@@ -43,6 +45,9 @@ impl Service {
                 Code::Refused,
                 format!("A move of the worktree {worktree} to here isn't settled yet."),
             ));
+        }
+        if in_containers() {
+            return self.remove_parked_container(key, worktree, delete_branch);
         }
         let Some(copy) = parked_copy(self, &self.repositories(key), worktree)? else {
             return Ok(());
@@ -74,7 +79,7 @@ impl Service {
         project: &Path,
         worktree: &WorktreeId,
     ) -> Result<Copies, Failure> {
-        let (_, listed) = self.listed_worktree(project, worktree)?;
+        let listed = self.checkout(project, worktree)?.worktree;
         let mut copies = Copies {
             parked: Vec::new(),
             owed: Vec::new(),

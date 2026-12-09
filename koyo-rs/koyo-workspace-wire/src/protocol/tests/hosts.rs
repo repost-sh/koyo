@@ -150,7 +150,7 @@ fn a_move_is_carried_out_between_its_hosts_in_these_frames() {
         name: "app".into(),
         origin: Some("git@github.com:owner/app.git".into()),
         worktree: fix.clone(),
-        folder: "fix".into(),
+        called: "fix".into(),
         branch: "me/fix".into(),
         sent: Sent {
             tip: "1111".into(),
@@ -175,7 +175,7 @@ fn a_move_is_carried_out_between_its_hosts_in_these_frames() {
         ),
         &json!({"type": "call", "id": 15, "op": "moves.receive", "coming": {"move": "m1",
             "key": {"kind": "remote", "remote": "github.com/owner/app"}, "name": "app",
-            "origin": "git@github.com:owner/app.git", "worktree": "2222", "folder": "fix",
+            "origin": "git@github.com:owner/app.git", "worktree": "2222", "called": "fix",
             "branch": "me/fix", "sent": {"tip": "1111", "staged": null, "work": "3333"},
             "carried": true, "moves": 2, "parked": [DEVICE], "environment": true,
             "identity": {"name": "Ada", "email": "ada@example.com"}}}),

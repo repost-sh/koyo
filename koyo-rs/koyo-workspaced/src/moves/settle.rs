@@ -11,7 +11,8 @@
 //! On a server, the worktree turns over in the container it arrived in, which the server's boot
 //! then starts and a keeper keeps running (`docs/cloud.md` 3.6); a whole move's refs go from the
 //! container's repository too, and an undone one's container goes, with the move's own
-//! repository (`arrival`).
+//! repository (`arrival`), or, back to a copy parked here, is parked again (`back`); and a copy
+//! parked here has its changes discarded in its container.
 
 use std::sync::Arc;
 
@@ -89,13 +90,13 @@ impl Service {
             .flatten()
             .is_some_and(|record| record.id == arriving.coming.worktree && record.moves > moves);
         if whole {
-            let repo = self.open(&arriving.project)?;
-            repo.forget_move(&id.0).map_err(wire::git)?;
+            self.open(&arriving.project)?.forget_move(&id.0).map_err(wire::git)?;
+            let checkout = self.checkout_repository(&arriving.project, &arriving.folder)?;
             if in_containers() {
-                self.forget_arrived(&arriving)?;
+                checkout.forget_move(&id.0).map_err(wire::git)?;
             }
             if matches!(arriving.landing, Landing::Parked { .. }) {
-                repo.unpark(&arriving.coming.worktree.0).map_err(wire::git)?;
+                checkout.unpark(&arriving.coming.worktree.0).map_err(wire::git)?;
             }
         } else {
             self.undo_arriving(&arriving)?;
@@ -105,21 +106,18 @@ impl Service {
     }
 
     /// Discards what changed in the copy of the worktree `worktree` of the project known by
-    /// `key` parked here since the work left it.
+    /// `key` parked here since the work left it, on a server in its container (`back`).
     pub(crate) fn discard_parked_changes(
         &self,
         key: &Key,
         worktree: &WorktreeId,
     ) -> Result<(), Failure> {
         let _one = self.moves.arriving.lock();
-        let not_parked = || {
-            Failure::new(
-                Code::NotFound,
-                format!("No copy of the worktree {worktree} is parked here."),
-            )
-        };
         if self.unsettled_here(worktree) {
-            return Err(not_parked());
+            return Err(not_parked(worktree));
+        }
+        if in_containers() {
+            return self.discard_in_container(key, worktree);
         }
         let Some(Copy {
             repo,
@@ -132,27 +130,23 @@ impl Service {
             ..
         }) = copy_in(self, &self.repositories(key), worktree)?
         else {
-            return Err(not_parked());
+            return Err(not_parked(worktree));
         };
-        match repo.discard_parked_changes(&folder, &worktree.0, &branch) {
-            Ok(()) => Ok(()),
-            Err(MoveError::Refused(_)) => Err(not_parked()),
-            Err(MoveError::Failed(error)) => Err(wire::git(error)),
-        }
+        discarded(repo.discard_parked_changes(&folder, &worktree.0, &branch), worktree)
     }
 
     /// Undoes what the move `arriving` did here, each step it reached the last first: the
     /// chats taken in for its checkout forgotten, which only an arrived move has; the checkout
     /// it made removed and its branch put back, or the parked copy it brought forward put back,
-    /// or on a server the container it arrived in removed, with the move's own repository; its
-    /// refs removed; and a repository made for it removed when nothing else arrived in it.
+    /// or on a server what it did in a container (`arrival`); its refs removed; and a repository
+    /// made for it removed when nothing else arrived in it.
     pub(super) fn undo_arriving(&self, arriving: &Arriving) -> Result<(), Failure> {
         if arriving.step == Arrive::Arrived {
             self.agents.forget(&arriving.folder)?;
         }
         let repo = self.open(&arriving.project).ok();
         if in_containers() {
-            self.remove_arrival(arriving)?;
+            self.undo_in_container(arriving)?;
         } else if let Some(repo) = &repo
             && arriving.step >= Arrive::Checkout
         {
@@ -197,10 +191,10 @@ impl Service {
     }
 }
 
-/// Takes back what the move `arriving` did to its checkout, however far it got: the checkout
-/// it made removed, or the parked copy it brought forward put back to what it was parked with;
-/// and the branch it arrived on where it was.
-fn put_back(repo: &Repo, arriving: &Arriving) -> Result<(), Failure> {
+/// Takes back what the move `arriving` did to its checkout, a worktree of `repo`, however far it
+/// got: the checkout it made removed, or the parked copy it brought forward put back to what it
+/// was parked with; and the branch it arrived on where it was.
+pub(super) fn put_back(repo: &Repo, arriving: &Arriving) -> Result<(), Failure> {
     let arrival = Arrival {
         path: arriving.folder.clone(),
         branch: arriving.coming.branch.clone(),
@@ -220,6 +214,27 @@ fn put_back(repo: &Repo, arriving: &Arriving) -> Result<(), Failure> {
                 MoveError::Failed(error) => wire::git(error),
             })
         }
+    }
+}
+
+/// Why what's asked of a copy of the worktree `worktree` parked here can't be done: none is.
+pub(super) fn not_parked(worktree: &WorktreeId) -> Failure {
+    Failure::new(
+        Code::NotFound,
+        format!("No copy of the worktree {worktree} is parked here."),
+    )
+}
+
+/// How discarding the changes of the parked copy of the worktree `worktree` went, as git said in
+/// `discarded`.
+pub(super) fn discarded(
+    discarded: Result<(), MoveError>,
+    worktree: &WorktreeId,
+) -> Result<(), Failure> {
+    match discarded {
+        Ok(()) => Ok(()),
+        Err(MoveError::Refused(_)) => Err(not_parked(worktree)),
+        Err(MoveError::Failed(error)) => Err(wire::git(error)),
     }
 }
 

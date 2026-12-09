@@ -9,7 +9,12 @@
 //! terminal daemon, or one in front of its agent host (`agents`); and made by stopping a host's
 //! service. A new worktree's base and a removed worktree's parked copies reach the pool's other
 //! hosts the same way (`pool`).
+//!
+//! The moves are between folders, so the suite runs off Linux alone: on Linux, a server, every
+//! worktree that arrives arrives in a container of its own (`docs/cloud.md` 3.6), which these
+//! hosts have no Incus for. The moves between servers are `koyo-workspaced`'s to test.
 
+#![cfg(not(target_os = "linux"))]
 #![expect(
     clippy::unwrap_used,
     clippy::panic,

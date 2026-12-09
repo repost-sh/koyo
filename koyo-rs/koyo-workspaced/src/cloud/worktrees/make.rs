@@ -35,7 +35,7 @@ use super::checkout::{own_repository, remove_own};
 use super::devices::{self, Shared};
 use super::setup;
 use super::start::{self, Script, ScriptFailed};
-use super::{AUTOSTART, DUE, INSTALL, PROJECT_KEY, WORKTREE_ID, key_value};
+use super::{AUTOSTART, CALLED, DUE, INSTALL, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::base::SNAPSHOT;
 use crate::cloud::environment::{self, Base, prune};
 use crate::cloud::exec::container;
@@ -47,9 +47,11 @@ use crate::store::{Making, Stage};
 use crate::wire;
 
 /// A worktree's container to copy from its environment: its name, the environment, and the
-/// worktree `worktree` of the project at `project`, known by `key`, it's of.
+/// worktree `worktree` of the project at `project`, known by `key`, it's of, and what that's
+/// called.
 pub(crate) struct Copied<'a> {
     pub name: &'a str,
+    pub called: &'a str,
     pub environment: &'a str,
     pub project: &'a Path,
     pub key: &'a Key,
@@ -198,8 +200,10 @@ impl Service {
     fn copy(&self, making: &Making) -> Result<(), String> {
         let environment = (making.environment.as_deref())
             .ok_or_else(|| format!("{} has no environment to copy.", making.name))?;
+        let called = self.new_worktree(&making.called, &making.start).slug();
         self.copy_container(&Copied {
             name: &making.name,
+            called: &called,
             environment,
             project: &making.project,
             key: &making.key,
@@ -210,8 +214,9 @@ impl Service {
     }
 
     /// Copies the container `copied` describes from its environment, a copy a step that failed
-    /// left removed first: its project and worktree in its configuration, whether the server's
-    /// boot starts it, `install` due when it is, and its devices.
+    /// left removed first: its project, its worktree and what that's called in its
+    /// configuration, whether the server's boot starts it, `install` due when it is, and its
+    /// devices.
     pub(crate) fn copy_container(&self, copied: &Copied<'_>) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let incus = |error: koyo_incus::IncusError| error.to_string();
@@ -220,6 +225,7 @@ impl Service {
             (AUTOSTART.to_owned(), copied.autostart.to_string()),
             (PROJECT_KEY.to_owned(), key_value(copied.key)),
             (WORKTREE_ID.to_owned(), copied.worktree.0.clone()),
+            (CALLED.to_owned(), copied.called.to_owned()),
         ]);
         if copied.install {
             config.insert(INSTALL.to_owned(), DUE.to_owned());

@@ -45,7 +45,7 @@ fn coming(id: &MoveId, worktree: &WorktreeId, sent: &Snapshot) -> Coming {
         name: "monorepo".to_owned(),
         origin: None,
         worktree: worktree.clone(),
-        folder: "fix-login".to_owned(),
+        called: "fix-login".to_owned(),
         branch: "fix-login".to_owned(),
         sent: Sent {
             tip: sent.tip.clone(),
@@ -150,6 +150,7 @@ fn a_worktree_moves_into_its_own_container_with_its_status_and_its_ticked_files_
     assert_eq!(container.source, source);
     assert_eq!(container.config["boot.autostart"], "true");
     assert_eq!(container.config["user.koyo.worktree"], "w1");
+    assert_eq!(container.config["user.koyo.called"], "fix-login");
     assert_ne!(container.config.get("user.koyo.install").map(String::as_str), Some("due"));
     assert!(server.model.instances(ENVIRONMENTS).contains_key(&environment));
     assert_eq!(tip(&repository, "refs/koyo/environment"), Some(sent.tip));

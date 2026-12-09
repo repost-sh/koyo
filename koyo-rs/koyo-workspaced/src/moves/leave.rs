@@ -246,8 +246,8 @@ impl Departure {
     }
 
     /// What the destination is to receive of the move `leaving` between the hosts `names`
-    /// names, whose work left as `sent`: with whether the work has an environment, and who
-    /// commits here.
+    /// names, whose work left as `sent`: with what the worktree is called, whether the work has
+    /// an environment, and who commits here.
     fn coming(
         &self,
         leaving: &Leaving,
@@ -259,9 +259,6 @@ impl Departure {
         let key = (self.service.store.lock().key(&leaving.project).cloned())
             .ok_or_else(|| failed(not_listed(&leaving.project).message))?;
         let origin = (self.found.repo.remote_url()).map_err(|error| failed(error.message))?;
-        let folder = (leaving.folder.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
         let parked =
             parked_hosts(&self.service, &leaving.folder).map_err(|error| failed(error.message))?;
         let environment = (self.found.repo.environment_at(&sent.work))
@@ -274,7 +271,7 @@ impl Departure {
             key,
             origin,
             worktree: leaving.worktree.clone(),
-            folder,
+            called: self.found.called.clone(),
             branch: leaving.branch.clone(),
             sent,
             carried,

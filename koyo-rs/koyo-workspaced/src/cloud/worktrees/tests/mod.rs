@@ -1,8 +1,9 @@
 //! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7: `making`),
 //! kept running (claim 12: `keeping`), its branches kept and its worktree removed (claim 8:
-//! `removal`), a project's environment set up, followed and saved (4.2: `setup`), and a worktree
-//! moved into a container of its own from this Mac (3.6, claim 9: `moves_into`), against a
-//! stand-in Incus that keeps what it's asked to make and runs every exec for real here, as the
+//! `removal`), a project's environment set up, followed and saved (4.2: `setup`), a worktree
+//! moved into a container of its own from this Mac (3.6, claim 9: `moves_into`), and from one
+//! server to another and back to its parked container (claim 10: `moves_round`, the two joined in
+//! one pool by stand-in gateways: `gateway`), against a stand-in Incus that keeps what it's asked to make and runs every exec for real here, as the
 //! test's user, its files this machine's (`koyo_incus::testing::Model::here`), so every container
 //! shares the test's one folder: one repository, one home (design 7). A login shell starts
 //! through `setsid`, which macOS lacks, so these run in Linux alone (`script/linux`).
@@ -20,12 +21,15 @@
 //! folder it names, `watch` prints the folder it runs in, then each line written into its
 //! container's watch gate, as Koyo's watcher would print a change, until the test's process
 //! ends, and `splice` keeps what it's asked, then waits at the splice gate. On the server, its
-//! `pipe` serves a fetch from this Mac's repository, as the connection of a move's fetch does. A
-//! stand-in agent host keeps the folders whose chats it's asked to forget.
+//! `pipe` serves a fetch from this Mac's repository, as the connection of a move's fetch does, or,
+//! in a pool, hands the fetch to the test to join (`gateway`). A stand-in agent host has no chats
+//! to hold or hand over, and keeps the folders whose chats it's asked to forget.
 
+mod gateway;
 mod keeping;
 mod making;
 mod moves_into;
+mod moves_round;
 mod removal;
 mod setup;
 
@@ -428,7 +432,13 @@ watch)
     if read -t 1 -r line <&3; then echo "$line"; fi
   done;;
 pipe)
-  exec git upload-pack "{root}/mac";;
+  [ -p "{root}/gates/pipe" ] || exec git upload-pack "{root}/mac"
+  pipe="{root}/pipes/$3"
+  mkdir -p "$pipe" && mkfifo "$pipe/up" "$pipe/down" || exit 1
+  echo "$2 $3 $GIT_PROTOCOL" > "{root}/gates/pipe"
+  exec 3<&0
+  cat <&3 > "$pipe/up" &
+  exec cat "$pipe/down";;
 splice)
   value=$(cat)
   printf '%s %s\n' "$2" "$value" >> "{root}/splices"
@@ -465,6 +475,10 @@ fn answer_agents(stream: &UnixStream, forgotten: &Mutex<Vec<String>>) {
                 "protocol": PROTOCOL, "release": "1.0.0", "version": HOST_VERSION, "pid": 1,
                 "busy": false,
             }),
+            Some("move.chats") => json!({ "chats": [] }),
+            Some("move.hold") => json!({ "held": true }),
+            Some("move.handOver") => json!({ "piece": null }),
+            Some("move.release") => json!({}),
             Some("move.forget") => {
                 forgotten.lock().push(asked["params"]["cwd"].as_str().unwrap().to_owned());
                 json!({})

@@ -19,7 +19,8 @@
 //!
 //! Turned over (9), the server's boot starts the container, and a keeper keeps it running, whose
 //! first start runs `install`. Settled whole, the move's refs go from the container's repository
-//! too; undone, the container goes, and the move's own repository.
+//! too; undone, the container goes, and the move's own repository. A worktree whose copy is
+//! parked here in a stopped container comes back to it instead (`back`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,14 +33,15 @@ use super::arrive::{Halt, Place};
 use crate::cloud::worktrees::{Copied, own_repository, remove_own, setup};
 use crate::record::{Record, State};
 use crate::service::{Service, unkept};
-use crate::store::{Arrive, Arriving};
+use crate::store::{Arrive, Arriving, Landing};
 use crate::wire;
 
 impl Service {
     /// Where a move of the worktree `worktree` of the project known by `key`, on `branch`, with
     /// an `environment` or not, would land on this server: refused unless Cloud is ready here,
     /// when the work has no environment, and when another of the server's worktrees has the
-    /// branch; else for the first time, in the server's repository of the project if it has one.
+    /// branch; else in the copy of it parked here (`back`), or for the first time, in the
+    /// server's repository of the project if it has one.
     pub(super) fn place_in_container(
         &self,
         key: &Key,
@@ -57,20 +59,23 @@ impl Service {
         if self.heads(key, worktree)?.iter().any(|head| head == branch) {
             return Ok(Place::Refused(Reason::BranchOpen));
         }
+        if let Some(parked) = self.parked_place(key, worktree)? {
+            return Ok(parked);
+        }
         let repo = self.repositories(key).into_iter().next().map(|(repo, _)| repo);
         Ok(Place::First { repo })
     }
 
-    /// Where the checkout of a worktree arriving in the repository at `project`, known by `key`,
-    /// from the folder `folder` at its source, goes on this server: in a container of its own,
-    /// named after that folder as no other container, making or move arriving here is.
+    /// Where the checkout of a worktree called `called` arriving in the repository at `project`,
+    /// known by `key`, goes on this server: in a container of its own, named after what it's
+    /// called as no other container, making or move arriving here is.
     pub(super) fn container_folder(
         &self,
         project: &Path,
         key: &Key,
-        folder: &str,
+        called: &str,
     ) -> Result<PathBuf, Failure> {
-        let name = self.container_name(project, key, &koyo_git::slugify(folder))?;
+        let name = self.container_name(project, key, &koyo_git::slugify(called))?;
         Ok(Path::new(&self.cloud.layout.work).join(name))
     }
 
@@ -80,8 +85,12 @@ impl Service {
     }
 
     /// Steps 5 to 7 of the move `arriving` into a container, with its environment and its
-    /// container between the first two, each kept before it's taken, as the module says.
+    /// container between the first two, each kept before it's taken, as the module says; or, back
+    /// to a copy parked here, as `back` says.
     pub(super) fn arrive_in_container(&self, arriving: &mut Arriving) -> Result<(), Halt> {
+        if let Landing::Parked { parked_on } = arriving.landing.clone() {
+            return self.arrive_parked(arriving, &parked_on);
+        }
         let coming = arriving.coming.clone();
         let (id, name) = (&coming.id.0, container_named(arriving)?);
         let server = Repo::open(&koyo_git::Place::Here, &arriving.project)?;
@@ -97,6 +106,7 @@ impl Service {
         self.keep_told(arriving)?;
         self.copy_container(&Copied {
             name: &name,
+            called: &coming.called,
             environment: &environment,
             project: &arriving.project,
             key: &coming.key,
@@ -201,21 +211,13 @@ impl Service {
         Ok(())
     }
 
-    /// Removes the refs the move `arriving`, whole, kept its commits under in the repository of
-    /// the container it arrived in.
-    pub(super) fn forget_arrived(&self, arriving: &Arriving) -> Result<(), Failure> {
-        let name = container_named(arriving)?;
-        let container = (self.worktree_container(&name))
-            .map_err(|detail| Failure::new(Code::Internal, detail))?;
-        let place = koyo_git::Place::Container(container);
-        let repository = self.cloud.layout.repository();
-        let repo = Repo::open(&place, Path::new(&repository)).map_err(wire::git)?;
-        repo.forget_move(&arriving.coming.id.0).map_err(wire::git)
-    }
-
-    /// Removes what the move `arriving` made on this server for itself alone: the container it
-    /// arrives in, if it was copied, and the repository of the move's own, if it was made.
-    pub(super) fn remove_arrival(&self, arriving: &Arriving) -> Result<(), Failure> {
+    /// Undoes what the move `arriving` did in a container here: removes what it made for itself
+    /// alone, the container it arrives in, if it was copied, and the repository of the move's own,
+    /// if it was made; or, back to a copy parked here, puts that back (`back`).
+    pub(super) fn undo_in_container(&self, arriving: &Arriving) -> Result<(), Failure> {
+        if let Landing::Parked { .. } = arriving.landing {
+            return self.undo_parked_arrival(arriving);
+        }
         let name = container_named(arriving)?;
         (self.remove_container(&name)).map_err(|detail| Failure::new(Code::Internal, detail))?;
         let own = own_repository(self.store.lock().dir(), &arriving.coming.worktree);
@@ -226,7 +228,7 @@ impl Service {
 }
 
 /// The container the move `arriving` arrives in, named as its checkout's folder.
-fn container_named(arriving: &Arriving) -> Result<String, Failure> {
+pub(super) fn container_named(arriving: &Arriving) -> Result<String, Failure> {
     (arriving.folder.file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .ok_or_else(|| {
@@ -236,6 +238,6 @@ fn container_named(arriving: &Arriving) -> Result<String, Failure> {
 }
 
 /// A step of a move into a container that failed, as `detail` says.
-fn halted(detail: String) -> Halt {
+pub(super) fn halted(detail: String) -> Halt {
     Halt::Failed(Failure::new(Code::Internal, detail))
 }

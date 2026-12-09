@@ -233,8 +233,10 @@ pub struct Coming {
     pub name: String,
     pub origin: Option<String>,
     pub worktree: WorktreeId,
-    /// The checkout's folder's name at the source, which a first arrival's is named after.
-    pub folder: String,
+    /// What the worktree is called, which the checkout a first arrival makes is named after: its
+    /// checkout's folder's name on a host, `fix-login`, and the name its container keeps on a
+    /// server, never the container's own (`docs/cloud.md` C11).
+    pub called: String,
     pub branch: String,
     pub sent: Sent,
     /// Whether ignored files come along, carried in the fetch.

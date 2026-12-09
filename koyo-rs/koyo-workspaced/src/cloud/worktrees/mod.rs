@@ -18,8 +18,9 @@
 //! the server's repository (`branches`). **Restart Container** stops and starts it (`restart`),
 //! and removing the worktree removes it with its container, what a making that failed left too
 //! (`removal`). A worktree that moves into Cloud arrives in a container of its own the same way
-//! (`crate::moves`), `install` due at its keeper's first start. The branches the server's
-//! worktrees hold, and a worktree's copy among its containers, are found in `copies`.
+//! (`crate::moves`), `install` due at its keeper's first start; one that moves out leaves its
+//! container parked, stopped (`park`). The branches the server's worktrees hold, a worktree's
+//! copy among its containers, and the checkout a move leaves, are found in `copies`.
 
 mod branches;
 mod checkout;
@@ -29,6 +30,7 @@ pub mod keeper;
 mod list;
 mod make;
 pub mod name;
+mod park;
 mod removal;
 mod restart;
 pub mod setup;
@@ -49,6 +51,7 @@ use koyo_workspace_control::{
 use parking_lot::Mutex;
 
 pub use self::checkout::{own_repository, remove_own};
+pub(crate) use self::copies::{Checkout, ContainerCopy};
 pub(crate) use self::make::Copied;
 pub(crate) use self::removal::InContainer;
 pub use self::synced::SPLICE;
@@ -61,6 +64,11 @@ use crate::wire;
 pub const PROJECT_KEY: &str = "user.koyo.project";
 /// The key a worktree's container keeps its worktree's id under.
 pub const WORKTREE_ID: &str = "user.koyo.worktree";
+/// The key a worktree's container keeps what its worktree is called under, which the container
+/// is named after, as a checkout's folder is on a host, and a move of it names its checkout on
+/// another host after: from its making, the name it was given, as a folder takes it, and from an
+/// arrival, what the move said it's called.
+pub const CALLED: &str = "user.koyo.called";
 /// The key that says whether the server's boot starts a container: a current worktree's does, a
 /// parked one's doesn't.
 pub const AUTOSTART: &str = "boot.autostart";
@@ -198,11 +206,7 @@ impl Service {
     /// worktree as it's listed now.
     pub(crate) fn make_container(self: &Arc<Self>, asked: Asked) -> Result<Worktree, Failure> {
         let repo = self.open(&asked.project)?;
-        let new = NewWorktree {
-            name: asked.name.clone(),
-            start: wire::start(asked.start.clone()),
-            parent: PathBuf::from(&self.cloud.layout.work),
-        };
+        let new = self.new_worktree(&asked.name, &asked.start);
         let slug = new.slug();
         if slug.is_empty() {
             return Err(Failure::new(Code::Invalid, "Give the worktree a name."));
@@ -245,6 +249,16 @@ impl Service {
         self.carry_out(&worktree)?;
         self.follows.changed(&project);
         Ok(listed)
+    }
+
+    /// A new worktree in a container called `called`, from `start`, its checkout in the work
+    /// folder.
+    fn new_worktree(&self, called: &str, start: &Start) -> NewWorktree {
+        NewWorktree {
+            name: called.to_owned(),
+            start: wire::start(start.clone()),
+            parent: PathBuf::from(&self.cloud.layout.work),
+        }
     }
 
     /// Refused when `branch` is the branch of another of the project's containers, current or

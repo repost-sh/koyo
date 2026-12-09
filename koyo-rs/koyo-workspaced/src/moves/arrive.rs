@@ -140,7 +140,7 @@ impl Service {
                     }
                     None => (self.new_repository(&coming.name)?, true, true),
                 };
-                let folder = self.new_folder(&project, &coming.key, &coming.folder)?;
+                let folder = self.new_folder(&project, &coming.key, &coming.called)?;
                 (arriving(coming, (&project, made), Landing::First, folder), new)
             }
         };
@@ -369,17 +369,17 @@ impl Service {
         (self.store.lock().arriving().iter()).any(|arriving| arriving.coming.worktree == *worktree)
     }
 
-    /// Where the checkout of a worktree arriving for the first time in `project`, known by
-    /// `key`, goes: in the host's worktrees folder, under the project's name, named after its
-    /// folder `folder` on the source, as `worktrees.create` names them, in a folder no other
+    /// Where the checkout of a worktree called `called` arriving for the first time in
+    /// `project`, known by `key`, goes: in the host's worktrees folder, under the project's name,
+    /// named after what it's called, as `worktrees.create` names them, in a folder no other
     /// move to here is making its checkout in.
-    fn new_folder(&self, project: &Path, key: &Key, folder: &str) -> Result<PathBuf, Failure> {
+    fn new_folder(&self, project: &Path, key: &Key, called: &str) -> Result<PathBuf, Failure> {
         if in_containers() {
-            return self.container_folder(project, key, folder);
+            return self.container_folder(project, key, called);
         }
         let parent = self.worktrees_parent(project, key);
         let parent = real_folder(&parent).map_err(|error| made(&parent, &error))?;
-        let slug = koyo_git::slugify(folder);
+        let slug = koyo_git::slugify(called);
         let promised: Vec<PathBuf> = (self.store.lock().arriving().iter())
             .map(|arriving| arriving.folder.clone())
             .collect();
@@ -388,7 +388,7 @@ impl Service {
             candidate.exists() || promised.contains(&candidate)
         };
         let free = koyo_git::free_folder(&slug, taken).ok_or_else(|| {
-            Failure::new(Code::Internal, format!("No folder is free for {folder}."))
+            Failure::new(Code::Internal, format!("No folder is free for {called}."))
         })?;
         Ok(parent.join(free))
     }

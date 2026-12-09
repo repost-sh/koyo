@@ -205,7 +205,9 @@ fn a_container_s_branches_are_kept_by_the_server_and_its_removal_counted_there()
     let refused = server.delete_kept("w1", "fix-it", true, &tip).unwrap_err();
     assert_eq!(refused.message, "fix-it has new commits, so it was kept.");
     let now = commit(&checkout, "HEAD");
+    assert_eq!(server.kept_tip("w1", "fix-it").unwrap(), Some(now.clone()));
     server.delete_kept("w1", "fix-it", true, &now).unwrap();
+    assert_eq!(server.kept_tip("w1", "fix-it").unwrap(), None);
     server.forget_held("w1").unwrap();
     let left = "refs/heads/main\nrefs/koyo/worktrees/w1/main\nrefs/koyo/worktrees/w2/x\n";
     assert_eq!(refs(&server), left);

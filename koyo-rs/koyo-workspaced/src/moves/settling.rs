@@ -3,7 +3,8 @@
 //! has the worktree whole, the copy here is parked and its chats forgotten here (step 9), which
 //! ends the move's hold of them. When not, it's undone here as it was there, where the
 //! destination's agent host forgot what it took in of the chats, and the move's hold here is
-//! released.
+//! released. A copy in a container on a server is parked in the container's own repository, and
+//! the container with it, stopped (`docs/cloud.md` 3.6).
 //!
 //! So settling reaches each agent host from the service on its own host: the source's here, the
 //! destination's in `moves.settle`. Every way a move from here ends releases its hold or forgets
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use koyo_daemon::backoff::Backoff;
-use koyo_git::Repo;
+use koyo_place::Place;
 use koyo_workspace_control::{Client, MoveState, Reason};
 
 use super::{Underway, failed, reach};
@@ -107,12 +108,27 @@ pub(super) fn asked<T>(mut ask: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// Parks the copy `leaving` left: its snapshot kept under the copy's refs, its record parked,
-/// the move's refs removed, its chats forgotten and the move settled.
+/// Parks the copy `leaving` left, in its container's own repository for a copy in a container,
+/// which is parked around it (`cloud::worktrees::park`), then settles the move.
 fn park(service: &Service, leaving: &Leaving) -> Result<(), String> {
+    let parked = || park_copy(service, leaving);
+    match service.places.of(&leaving.folder) {
+        Place::Here => parked()?,
+        Place::Container(container) => {
+            let worktree = (leaving.project.as_path(), &leaving.worktree);
+            service.park_container(worktree, container.name(), parked)?;
+        }
+    }
+    (service.store.lock().settled_leaving(&leaving.id)).map_err(|error| error.to_string())
+}
+
+/// Parks the copy `leaving` left: its snapshot kept under the copy's refs in the repository it's
+/// a worktree of, its record parked, the move's refs removed, and its chats forgotten.
+fn park_copy(service: &Service, leaving: &Leaving) -> Result<(), String> {
     let sent = leaving.sent.as_ref().ok_or("The move kept no snapshot.")?;
     let copy = &leaving.worktree.0;
-    let repo = service.open(&leaving.project).map_err(|failure| failure.message)?;
+    let repo = (service.checkout_repository(&leaving.project, &leaving.folder))
+        .map_err(|failure| failure.message)?;
     (repo.park(copy, &wire::snapshot(sent))).map_err(|error| error.message)?;
     let place = service.places.of(&leaving.folder);
     let git_dir = koyo_git::git_dir(&place, &leaving.folder).map_err(|error| error.message)?;
@@ -123,7 +139,7 @@ fn park(service: &Service, leaving: &Leaving) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     (repo.forget_move(&leaving.id.0)).map_err(|error| error.message)?;
     forget_chats(service, leaving);
-    (service.store.lock().settled_leaving(&leaving.id)).map_err(|error| error.to_string())
+    Ok(())
 }
 
 /// Forgets the chats of the move `leaving` here, which the destination has whole, which ends
@@ -143,14 +159,14 @@ pub(super) fn undone_here(service: &Service, leaving: &Leaving, unmade: Reason) 
     unmade
 }
 
-/// Lets go of the move `leaving` here: its snapshot forgotten, its hold of the worktree's chats
-/// released, asked until the agent host answers, and the store's record of it with them.
+/// Lets go of the move `leaving` here: its snapshot forgotten in the repository its checkout is
+/// a worktree of, its hold of the worktree's chats released, asked until the agent host answers,
+/// and the store's record of it with them.
 fn let_go(service: &Service, leaving: &Leaving) {
-    let place = service.places.of(&leaving.project);
-    let forgotten =
-        Repo::open(&place, &leaving.project).and_then(|repo| repo.forget_move(&leaving.id.0));
-    if let Err(error) = forgotten {
-        log::warn!("couldn't forget the move {}: {}", leaving.id, error.message);
+    let forgotten = (service.checkout_repository(&leaving.project, &leaving.folder))
+        .and_then(|repo| repo.forget_move(&leaving.id.0).map_err(wire::git));
+    if let Err(failure) = forgotten {
+        log::warn!("couldn't forget the move {}: {}", leaving.id, failure.message);
     }
     asked(|| {
         (service.agents.release(&leaving.id))

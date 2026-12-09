@@ -257,7 +257,6 @@ fn a_moving_worktree_is_not_removed() {
 }
 
 /// New Worktree on a Mac host: a server makes a container of its own.
-#[cfg(not(target_os = "linux"))]
 mod from_elsewhere {
     use koyo_workspace_control::{Head, Ref, Start};
 

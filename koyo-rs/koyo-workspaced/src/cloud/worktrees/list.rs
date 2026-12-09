@@ -52,7 +52,7 @@ impl Service {
 
     /// The worktree the container `instance` holds, made and current, as its record and its head
     /// say; none when it has no record, or one that says it's parked.
-    fn made_listed(&self, instance: &Instance) -> io::Result<Option<Worktree>> {
+    pub(super) fn made_listed(&self, instance: &Instance) -> io::Result<Option<Worktree>> {
         let layout = &self.cloud.layout;
         let container = container(&self.cloud.client(WORKTREES), layout, &instance.name)
             .map_err(io::Error::other)?;
