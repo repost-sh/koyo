@@ -15,7 +15,8 @@ export interface Run {
  * A server whose containers' folders are this machine's own, in a scratch folder, and whose
  * `koyo container exec` runs the program it's given there, plainly: in the folder `--cwd`
  * names, with its own environment the program's, as the helper does in a container. What
- * each exec was asked is kept, for a test to read. `stat` there is GNU's, as a container's is.
+ * each exec was asked is kept, for a test to read. `stat` and `dd` there are GNU's, as a
+ * container's are.
  */
 export interface Server {
   readonly places: Places;
@@ -54,8 +55,36 @@ PATH='BIN':/usr/bin:/bin exec "$@"
 /** GNU's `stat` as a container's base has it, for what Koyo asks of it. */
 const STAT = `#!/bin/sh
 if /usr/bin/stat --version >/dev/null 2>&1; then exec /usr/bin/stat "$@"; fi
-[ $# = 5 ] && [ "$1" = -L ] && [ "$2" = -c ] && [ "$3" = %.3Y ] && [ "$4" = -- ] || exit 2
-exec /usr/bin/stat -L -f %Fm -- "$5"
+[ $# = 5 ] && [ "$1" = -L ] && [ "$2" = -c ] && [ "$4" = -- ] || exit 2
+case $3 in
+  %.3Y) exec /usr/bin/stat -L -f %Fm -- "$5" ;;
+  %s) exec /usr/bin/stat -L -f %z -- "$5" ;;
+  *) exit 2 ;;
+esac
+`;
+
+/**
+ * GNU's `dd` as a container's base has it, for what Koyo asks of it: a piece of a file from a
+ * byte on, a new file, or a piece written into one from a byte on.
+ */
+const DD = `#!/bin/sh
+if /bin/dd --version >/dev/null 2>&1; then exec /bin/dd "$@"; fi
+for arg; do
+  case $arg in
+    if=*) in=\${arg#if=} ;;
+    of=*) out=\${arg#of=} ;;
+    skip=*) skip=\${arg#skip=} ;;
+    seek=*) seek=\${arg#seek=} ;;
+    count=*) count=\${arg#count=} ;;
+    conv=excl) new=1 ;;
+    bs=*|status=none|iflag=skip_bytes,count_bytes|oflag=seek_bytes|conv=notrunc,nocreat) ;;
+    *) exit 2 ;;
+  esac
+done
+if [ -n "\${in-}" ]; then tail -c "+$((skip + 1))" -- "$in" | head -c "$count"; exit; fi
+if [ -n "\${new-}" ]; then set -C; exec cat >"$out"; fi
+[ -f "$out" ] || exit 1
+exec /bin/dd of="$out" bs="$seek" seek=1 conv=notrunc status=none
 `;
 
 /** A server whose processes are given `given`. */
@@ -72,6 +101,7 @@ export function server(given: () => Given): Server {
   const koyo = join(root, "koyo");
   script(koyo, KOYO.replace("LOG", log).replace("BIN", bin));
   script(join(bin, "stat"), STAT);
+  script(join(bin, "dd"), DD);
   return {
     places: new Places({ koyo, work, home, data, given }),
     work,

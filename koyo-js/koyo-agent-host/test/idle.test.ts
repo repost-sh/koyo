@@ -167,6 +167,7 @@ describe("the host's sessions", () => {
       fast: false,
       permission: null,
       plan: false,
+      brief: null,
     });
   }
 

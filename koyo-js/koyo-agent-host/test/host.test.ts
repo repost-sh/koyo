@@ -11,6 +11,7 @@ import { Moves } from "../src/move/moves";
 import { newId, RunId } from "../src/protocol/ids";
 import type { Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
+import { GeminiCliProvider } from "../src/providers/gemini/provider";
 import { OpencodeProvider } from "../src/providers/opencode/provider";
 import type { Provider } from "../src/providers/provider";
 import { serve, type Server } from "../src/server/server";
@@ -79,7 +80,7 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
     providers,
     attachments,
     uploads: Uploads.open(folder(dir).uploads, attachments),
-    moves: new Moves({ store, threads, cli, providers, attachments }),
+    moves: new Moves({ store, threads, cli, providers, attachments, places: PLACES }),
     shutdown: ignore,
     onHost,
   }));
@@ -172,7 +173,32 @@ describe("the host", () => {
         permission: "accept_edits",
         koyoTools: KOYO,
         progress: true,
+        brief: null,
       });
+    });
+
+  test("keeps the brief a chat is created with, which its summary carries", async () => {
+    const chats = host();
+    const app = await client(chats);
+    app.request(1, "threads.create", { ...CREATE, brief: "environment" });
+    const made = createdThread(await app.next());
+    expect(made.brief).toBe("environment");
+    expect(chats.store.thread(made.id)?.brief).toBe("environment");
+    app.request(2, "threads.watch", {});
+    expect(await app.next()).toMatchObject({ line: { id: 2, result: [{ brief: "environment" }] } });
+  });
+
+  test("refuses a brief on a provider that can't tell its agent one, and makes no chat",
+    async () => {
+      const gemini = new GeminiCliProvider({ onHost: false, harness: nowhere, places: PLACES });
+      const chats = host([gemini]);
+      const app = await client(chats);
+      app.request(1, "threads.create", { ...CREATE, provider: "gemini", brief: "environment" });
+      const message = "`gemini` can't tell its agent what a chat was created to do, so it can't "
+        + "take a chat with a brief.";
+      const refused = { id: 1, error: { code: "provider_unavailable", message } };
+      expect(await app.next()).toMatchObject({ line: refused });
+      expect(chats.store.threads()).toStrictEqual([]);
     });
 
   test("leaves Koyo's tools and the progress tool off while the preferences don't name them",

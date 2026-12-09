@@ -83,7 +83,9 @@ async function started(root: string): Promise<Started> {
     providers,
     attachments: dir.attachments,
     uploads: Uploads.open(dir.uploads, dir.attachments),
-    moves: new Moves({ store, threads, cli, providers, attachments: dir.attachments }),
+    moves: new Moves({
+      store, threads, cli, providers, attachments: dir.attachments, places: PLACES,
+    }),
     shutdown: ignore,
     onHost: false,
   }));

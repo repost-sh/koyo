@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { z } from "zod";
 
-import { claudeHome, realPathHere } from "../../place/here";
+import { claudeHome } from "../../place/here";
+import type { Place } from "../../place/place";
 import { projectName } from "../../place/transcripts";
 import type { Conversations } from "../provider";
 import { linesOf, parsedJson } from "../shared/files";
@@ -12,24 +13,24 @@ import { linesOf, parsedJson } from "../shared/files";
 const Placed = z.object({ cwd: z.string().min(1) });
 
 /**
- * Where Claude keeps a conversation, under its configuration folder (`claudeHome`):
- * `<session>.jsonl`, its transcript, and the folder `<session>/` beside it,
+ * Where Claude keeps a conversation, under its configuration folder in the chat's place
+ * (`Place.claude`): `<session>.jsonl`, its transcript, and the folder `<session>/` beside it,
  * which holds its subagents' transcripts and the tool results too long for the transcript, in
  * the folder Claude keeps the conversations of the session's working folder in (`deleteSession`
  * of the Agent SDK removes these two). Its file checkpoints stay where they are, as rewinding
  * files to before a move isn't offered (docs/hosts.md 5.1).
  */
 export function claudeConversations(): Conversations {
-  const folderOf = (cwd: string): string => {
-    return join(claudeHome(), "projects", projectName(realPathHere(cwd)));
+  const folderOf = async (place: Place): Promise<string> => {
+    return join(place.claude, "projects", projectName(await place.realPath()));
   };
   return {
     folder: folderOf,
-    files: (id, cwd) => {
-      const folder = folderOf(cwd);
+    files: async (place, id) => {
       const transcript = `${id}.jsonl`;
-      const beside = filesUnder(folder, id);
-      return existsSync(join(folder, transcript)) ? [transcript, ...beside] : beside;
+      const found = await place.list(await folderOf(place), [transcript, id]);
+      const beside = found.filter((path) => path !== transcript).toSorted(byName);
+      return found.includes(transcript) ? [transcript, ...beside] : beside;
     },
     owns: (id, path) => {
       const [first, ...rest] = path.split("/");
@@ -37,10 +38,9 @@ export function claudeConversations(): Conversations {
         ? first === `${id}.jsonl`
         : first === id && rest.every(isPlainName));
     },
-    remove: (id, cwd) => {
-      const folder = folderOf(cwd);
-      rmSync(join(folder, `${id}.jsonl`), { force: true });
-      rmSync(join(folder, id), { recursive: true, force: true });
+    remove: async (place, id) => {
+      const folder = await folderOf(place);
+      await place.remove([join(folder, `${id}.jsonl`), join(folder, id)]);
     },
   };
 }
@@ -71,20 +71,6 @@ function firstCwd(path: string): string | null {
     }
   }
   return null;
-}
-
-/** The files under `folder`/`name`, by their paths from `folder`, in order; none without it. */
-function filesUnder(folder: string, name: string): string[] {
-  if (!existsSync(join(folder, name))) {
-    return [];
-  }
-  return readdirSync(join(folder, name), { withFileTypes: true }).flatMap((entry) => {
-    const path = `${name}/${entry.name}`;
-    if (entry.isDirectory()) {
-      return filesUnder(folder, path);
-    }
-    return entry.isFile() ? [path] : [];
-  }).toSorted(byName);
 }
 
 function byName(a: string, b: string): number {

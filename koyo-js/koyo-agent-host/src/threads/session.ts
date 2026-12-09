@@ -18,7 +18,7 @@ const IDLE_MS = 5 * 60_000;
 /**
  * The session `thread` runs its turns in, as conversation `sessionId`: in the chat's mode, or
  * Koyo's `defaultMode` when it names none (C12), with Koyo's tools and the progress tool while
- * Koyo's settings say.
+ * Koyo's settings say, and the chat's brief whatever they say.
  */
 export function specFor(thread: Thread, sessionId: string | null, config: Config): SessionSpec {
   return {
@@ -35,6 +35,7 @@ export function specFor(thread: Thread, sessionId: string | null, config: Config
     koyoTools: config.koyoTools,
     progress: config.progress,
     instructions: config.instructions,
+    brief: thread.brief,
   };
 }
 

@@ -92,6 +92,7 @@ export async function run(options: Options): Promise<Served> {
     cli,
     providers: options.providers,
     attachments: dir.attachments,
+    places: options.places,
   });
 
   const stopped = Promise.withResolvers<undefined>();

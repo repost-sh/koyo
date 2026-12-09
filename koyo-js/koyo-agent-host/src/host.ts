@@ -190,13 +190,15 @@ export function handlers(host: Host): Handlers<Client> {
       return {};
     },
     "move.chats": ({ cwd }) => ({ chats: threads.chatsIn(cwd) }),
-    "move.handOver": ({ cwd, move }, client) => ({ piece: moves.handOver(cwd, move, client) }),
-    "move.takeIn": ({ arrival, piece }) => {
-      moves.takeIn(arrival, piece);
+    "move.handOver": async ({ cwd, move }, client) => ({
+      piece: await moves.handOver(cwd, move, client),
+    }),
+    "move.takeIn": async ({ arrival, piece }) => {
+      await moves.takeIn(arrival, piece);
       return {};
     },
-    "move.forget": ({ cwd }) => {
-      moves.forget(cwd);
+    "move.forget": async ({ cwd }) => {
+      await moves.forget(cwd);
       return {};
     },
   };

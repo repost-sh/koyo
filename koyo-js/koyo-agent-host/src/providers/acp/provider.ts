@@ -148,6 +148,8 @@ export class AcpProvider implements Provider, ChatView {
   readonly chatView: ChatView = this;
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
+  /** An ACP agent is given no system prompt of Koyo's to add a brief to. */
+  readonly briefs = false;
   readonly clientMintsSessionId = false;
   readonly cli?: ProviderCli;
 

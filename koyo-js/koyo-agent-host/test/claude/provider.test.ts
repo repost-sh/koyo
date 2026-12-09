@@ -342,7 +342,7 @@ describe("a session", () => {
     const cwd = join(dir, "work");
     mkdirSync(cwd);
     const resumed = spec({ cwd, resume: true });
-    const folder = claude.conversations.folder(cwd);
+    const folder = await claude.conversations.folder(PLACES.of(cwd));
     expect(folder.startsWith(join(copy, "projects"))).toBe(true);
     mkdirSync(folder, { recursive: true });
     const { sessionId } = resumed;

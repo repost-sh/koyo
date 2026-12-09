@@ -6,6 +6,7 @@ import type { Config } from "../providers/provider";
 import type { Env } from "../providers/shared/environment";
 import type { Given } from "../providers/shared/given";
 import type { ProcessOptions } from "../providers/shared/spawn";
+import type { ReadPiece } from "../threads/attachments";
 import { container } from "./container";
 import { here } from "./here";
 
@@ -51,6 +52,25 @@ export interface Place {
    * in a container from the transcript's bytes, read through the place (docs/cloud.md 5).
    */
   readonly conversation: (sessionId: string, limit?: number) => Promise<SessionMessage[]>;
+  /** Claude's configuration folder in the place, which it keeps its conversations in. */
+  readonly claude: string;
+  /** The real path of the place's folder there, which Claude names a folder of its after. */
+  readonly realPath: () => Promise<string>;
+  /** Up to `ATTACHMENT_PIECE_BYTES` of the file at `path` in the place, from byte `offset`. */
+  readonly readAt: (path: string, offset: number) => Promise<ReadPiece>;
+  /**
+   * Writes base64 `data` in the file at `path` in the place, from byte `offset`: at 0 it makes
+   * the file, its folders too, and refuses one that's there; further on, the file must be there.
+   */
+  readonly writeAt: (path: string, offset: number, data: string) => Promise<void>;
+  /**
+   * The files at each of `names` in the folder `folder` of the place, by their paths from it, in
+   * no order: one that's a file itself, every file under one that's a folder, following a link
+   * only as the name; none for a name with nothing there, nor without the folder.
+   */
+  readonly list: (folder: string, names: readonly string[]) => Promise<string[]>;
+  /** Removes each of `paths` in the place, a folder with all in it; one not there is gone. */
+  readonly remove: (paths: readonly string[]) => Promise<void>;
   /**
    * The folder in the place for the files a chat's CLI is started with, of those this machine
    * keeps in the folder `files`: that folder on this machine; in a container, one of the

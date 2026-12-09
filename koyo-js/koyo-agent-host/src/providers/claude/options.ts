@@ -8,6 +8,7 @@ import type {
 
 import { PROGRESS_PROMPT, PROGRESS_SERVER, PROGRESS_TOOL } from "../../progress/prompt";
 import type { Mode } from "../../protocol/model";
+import { brief } from "../../setup/brief";
 import type { SessionSpec } from "../provider";
 import type { Env } from "../shared/environment";
 import { KOYO_READS, KOYO_WITHHELD, koyoSystemPrompt } from "../shared/prompts";
@@ -176,6 +177,23 @@ export function sessionInstructions(koyo: string | null, plan: boolean): string 
 }
 
 /**
+ * What a session of the chat `spec` opens adds to Claude Code's own system prompt: Koyo's
+ * instructions while they're on, with the plan's while it keeps one (`plan`), then the chat's
+ * brief whatever Koyo's settings say, so compacting the conversation never loses it; `null`
+ * when there's neither.
+ */
+export function appended(
+  spec: Pick<SessionSpec, "instructions" | "koyoTools" | "brief">,
+  plan: boolean,
+): string | null {
+  const parts = [
+    ...(spec.instructions ? [sessionInstructions(spec.koyoTools, plan)] : []),
+    ...(spec.brief === null ? [] : [brief(spec.brief)]),
+  ];
+  return parts.length === 0 ? null : parts.join("\n\n");
+}
+
+/**
  * What makes a chat's CLI install the plugins Claude's settings enable before its first turn:
  * started headless, it otherwise skips one that isn't installed yet. Only a plugin not yet
  * installed makes the start wait, for as long as adding its marketplace and installing it take.
@@ -185,11 +203,12 @@ const PLUGINS: Env = { CLAUDE_CODE_SYNC_PLUGIN_INSTALL: "1" };
 /**
  * A chat session's options: Claude Code's own system prompt (an omitted one is empty) with,
  * while Koyo's instructions are on, what it's told of Koyo (`KOYO_PROMPT`), of Koyo's tools
- * while it has them, and of the plan while it keeps one; with the progress tool's hooks, text
- * as it streams, a subagent's words as well as its tools, what the model thought (left out
- * unless asked for, and asked for by the flag: the `thinking` option would also turn thinking
- * on for someone who has it off), and a permission mode only when the chat or Koyo names one,
- * so Claude's own settings choose otherwise (C12), and the enabled plugins installed first.
+ * while it has them, and of the plan while it keeps one, then the chat's brief whatever Koyo's
+ * settings say (`appended`); with the progress tool's hooks, text as it streams, a subagent's
+ * words as well as its tools, what the model thought (left out unless asked for, and asked for
+ * by the flag: the `thinking` option would also turn thinking on for someone who has it off),
+ * and a permission mode only when the chat or Koyo names one, so Claude's own settings choose
+ * otherwise (C12), and the enabled plugins installed first.
  */
 export function sessionOptions(
   spec: SessionSpec,
@@ -200,7 +219,7 @@ export function sessionOptions(
   const permissionMode = requested(spec.plan, mode);
   const koyo = spec.koyoTools;
   const { progress } = opening;
-  const append = sessionInstructions(koyo, progress !== null);
+  const append = appended(spec, progress !== null);
   const tools = [
     ...(koyo === null ? [] : [koyoTools(koyo, { KOYO_CHAT: spec.threadId })]),
     ...(progress === null ? [] : [planTools(progress)]),
@@ -209,9 +228,9 @@ export function sessionOptions(
     ...invoked(invocation),
     env: { ...invocation.env, ...PLUGINS },
     ...sessionArg(spec, opening.resume),
-    systemPrompt: spec.instructions
-      ? { type: "preset", preset: "claude_code", append }
-      : { type: "preset", preset: "claude_code" },
+    systemPrompt: append === null
+      ? { type: "preset", preset: "claude_code" }
+      : { type: "preset", preset: "claude_code", append },
     ...joined(tools),
     ...(progress === null ? {} : { hooks: progress.hooks }),
     includePartialMessages: true,

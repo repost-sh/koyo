@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
+import { ATTACHMENT_PIECE_BYTES } from "../protocol/model";
 import type { Env } from "../providers/shared/environment";
 import type { ProcessOptions } from "../providers/shared/spawn";
+import type { ReadPiece } from "../threads/attachments";
 import { failure, type Ran, ran } from "./exec";
 import type { Place, PlacesOptions } from "./place";
 import { projectName, storedConversation } from "./transcripts";
@@ -28,6 +30,46 @@ const WRITTEN = [
 
 /** A line of `WRITTEN`'s: seconds, and their milliseconds. */
 const WRITTEN_LINE = /^(\d+)(?:\.(\d{1,3})\d*)?$/u;
+
+/** The block GNU's `dd` reads and writes a piece of a file in. */
+const BLOCK = "bs=65536";
+
+/**
+ * Prints the size of the file `$1` on a line, then up to `$3` of its bytes from byte `$2`, as
+ * GNU's `stat` and `dd` do.
+ */
+const READ_AT = [
+  'stat -L -c %s -- "$1" &&',
+  `exec dd if="$1" ${BLOCK} skip="$2" count="$3" iflag=skip_bytes,count_bytes status=none`,
+].join(" ");
+
+/** The size line `READ_AT` prints first. */
+const SIZE_LINE = /^\d+$/u;
+
+/**
+ * Puts what comes on stdin in the file `$1` from byte `$2`, with GNU's `dd`, for the user alone:
+ * from 0 it makes the file, its folders too, and refuses one that's there; further on, it writes
+ * into the file there.
+ */
+const WRITE_AT = [
+  "umask 077;",
+  'if [ "$2" = 0 ]; then',
+  'mkdir -p -- "${1%/*}" || exit 1;',
+  `exec dd of="$1" ${BLOCK} conv=excl status=none;`,
+  "fi;",
+  `exec dd of="$1" ${BLOCK} seek="$2" oflag=seek_bytes conv=notrunc,nocreat status=none`,
+].join(" ");
+
+/**
+ * Prints the files at each name after `$1` in the folder `$1`, each by its path from there and
+ * after `./`, and a NUL: one that's a file itself, every file under one that's a folder,
+ * following a link only as the name; nothing for a name with nothing there, nor without the
+ * folder.
+ */
+const LIST = [
+  '[ -d "$1" ] || exit 0; cd -- "$1" || exit 1; shift;',
+  'for name; do if [ -e "$name" ]; then find -H "./$name" -type f -print0 || exit 1; fi; done',
+].join(" ");
 
 /** A folder of a container, as `options.koyo`'s `koyo container exec` reaches it. */
 interface Reach {
@@ -70,11 +112,22 @@ export function container(options: Omit<PlacesOptions, "work">, folder: string):
     },
     conversation: async (sessionId, limit) => {
       return await storedConversation(sessionId, folder, limit, async () => {
-        const what = "Reading a folder's real path";
-        const real = (await succeeded(at, { what, text: "pwd -P", args: [] })).toString("utf8");
-        const projects = join(claude, "projects", projectName(real.replace(/\n$/u, "")));
+        const projects = join(claude, "projects", projectName(await realPath(at)));
         return await read(at, join(projects, `${sessionId}.jsonl`));
       });
+    },
+    claude,
+    realPath: async () => await realPath(at),
+    readAt: async (path, offset) => await readAt(at, path, offset),
+    writeAt: async (path, offset, data) => {
+      const what = "Writing a piece of a file";
+      const args = [path, String(offset)];
+      await succeeded(at, { what, text: WRITE_AT, args, input: Buffer.from(data, "base64") });
+    },
+    list: async (from, names) => await list(at, from, names),
+    remove: async (paths) => {
+      const what = "Removing files";
+      await succeeded(at, { what, text: 'exec rm -rf -- "$@"', args: paths });
     },
     cliFiles: (files) => join(options.home, ".koyo", "chats", basename(files)),
     environment: () => ({
@@ -134,6 +187,36 @@ async function read(at: Reach, path: string): Promise<Buffer | null> {
   const script = { what: "Reading a file", text: READ, args: [path] };
   const run = await shell(at, script);
   return run.status.code === NO_FILE ? null : printed(script, run);
+}
+
+/** The real path of the container's folder, as `pwd -P` prints it there. */
+async function realPath(at: Reach): Promise<string> {
+  const what = "Reading a folder's real path";
+  const real = await succeeded(at, { what, text: "pwd -P", args: [] });
+  return real.toString("utf8").replace(/\n$/u, "");
+}
+
+/** Up to `ATTACHMENT_PIECE_BYTES` of the file at `path` in the container, from byte `offset`. */
+async function readAt(at: Reach, path: string, offset: number): Promise<ReadPiece> {
+  const what = "Reading a piece of a file";
+  const args = [path, String(offset), String(ATTACHMENT_PIECE_BYTES)];
+  const sized = await succeeded(at, { what, text: READ_AT, args });
+  const line = sized.indexOf("\n");
+  const size = line < 0 ? "" : sized.subarray(0, line).toString("utf8");
+  if (!SIZE_LINE.test(size)) {
+    throw new Error(`A container's \`stat\` printed ${JSON.stringify(size)} for a size.`);
+  }
+  const bytes = sized.subarray(line + 1);
+  return { data: bytes.toString("base64"), end: offset + bytes.length >= Number(size) };
+}
+
+/** The files at each of `names` in the container's folder `folder`, by their paths from it. */
+async function list(at: Reach, folder: string, names: readonly string[]): Promise<string[]> {
+  const what = "Listing files";
+  const listed = await succeeded(at, { what, text: LIST, args: [folder, ...names] });
+  return listed.toString("utf8").split("\0").filter((path) => path !== "").map((path) => {
+    return path.replace(/^\.\//u, "");
+  });
 }
 
 /** Puts `bytes` in the file at `path` in the container. */

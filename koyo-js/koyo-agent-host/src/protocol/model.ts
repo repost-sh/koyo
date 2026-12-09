@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { Arrival } from "./arrival";
+import { Brief } from "./brief";
 import { ItemId, MessageId, RequestId, RunId, ThreadId } from "./ids";
 
 export const Time = z.iso.datetime();
@@ -120,6 +121,8 @@ export const Thread = z.object({
   folders: z.array(z.string().min(1)).default([]),
   /** The move its agent is told of with the next turn it takes, until that turn starts. */
   arrival: Arrival.nullable().default(null),
+  /** What it was created to do, which every session of it is told; none for a plain chat. */
+  brief: Brief.nullable().default(null),
   createdAt: Time,
   updatedAt: Time,
   readAt: Time.nullable(),
@@ -484,6 +487,8 @@ export const ThreadSummary = z.object({
   unread: z.boolean(),
   tabOpen: z.boolean(),
   updatedAt: Time,
+  /** What the chat was created to do, as `Thread` has it; none in a summary from before briefs. */
+  brief: Brief.nullable().default(null),
   /**
    * The start of what was said last in it, the person's message or the agent's reply, on one
    * line (`opening`), as a tab's row shows it; null before anything was.

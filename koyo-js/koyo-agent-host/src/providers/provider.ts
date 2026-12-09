@@ -1,6 +1,8 @@
 import type { UUID } from "node:crypto";
 
 import type { Machine } from "../daemon/machine";
+import type { Place } from "../place/place";
+import type { Brief } from "../protocol/brief";
 import type { CliConfig } from "../protocol/cli";
 import type {
   Catalog,
@@ -106,6 +108,8 @@ export interface SessionSpec {
   readonly progress: boolean;
   /** Whether Koyo adds its own instructions to the agent's, as Koyo's settings say. */
   readonly instructions: boolean;
+  /** What the chat was created to do, which the session is told whatever Koyo's settings say. */
+  readonly brief: Brief | null;
 }
 
 /** A change to a live session's settings. */
@@ -357,6 +361,11 @@ export interface ProviderSession {
  */
 export interface ChatView {
   readonly capabilities: Capabilities;
+  /**
+   * Whether its sessions tell the agent a chat's brief after its own system prompt
+   * (`SessionSpec.brief`); a chat with a brief is refused where they don't.
+   */
+  readonly briefs: boolean;
   /** Whether the host mints a conversation id before the first turn; false when the agent does. */
   readonly clientMintsSessionId: boolean;
   /**
@@ -399,18 +408,19 @@ export interface ChatView {
 
 /**
  * The files a provider keeps a conversation in, which go with a chat when its worktree moves to
- * another host (docs/hosts.md 5.1), each by its path from the folder the provider keeps the
- * conversations of the worktree's folder in.
+ * another host or into or out of a container (docs/hosts.md 5.1, docs/cloud.md 5), each by its
+ * path from the folder the provider keeps the conversations of the worktree's folder in, all in
+ * the worktree's place.
  */
 export interface Conversations {
-  /** The folder the provider keeps the conversations of folder `cwd` in. */
-  readonly folder: (cwd: string) => string;
+  /** The folder the provider keeps the conversations of the folder of `place` in, there. */
+  readonly folder: (place: Place) => Promise<string>;
   /** The files of conversation `id` there, its transcript first; none when it has none there. */
-  readonly files: (id: string, cwd: string) => string[];
+  readonly files: (place: Place, id: string) => Promise<string[]>;
   /** Whether `path` names a file of conversation `id`, and one under the folder. */
   readonly owns: (id: string, path: string) => boolean;
-  /** Removes conversation `id`'s files from the folder of `cwd`. */
-  readonly remove: (id: string, cwd: string) => void;
+  /** Removes conversation `id`'s files from the folder of `place`'s, there. */
+  readonly remove: (place: Place, id: string) => Promise<void>;
 }
 
 /**
@@ -450,10 +460,23 @@ export function noChatView(id: ProviderId): HostError {
   );
 }
 
+/**
+ * The error returned when a chat with a brief is asked of provider `id`, whose sessions can't
+ * tell its agent the brief.
+ */
+export function noBrief(id: ProviderId): HostError {
+  return new HostError(
+    "provider_unavailable",
+    `\`${id}\` can't tell its agent what a chat was created to do, so it can't take a chat `
+    + "with a brief.",
+  );
+}
+
 /** A chat view of which everything asked fails with `refusal`. */
 export function refusingChatView(refusal: HostError): ChatView {
   return {
     capabilities: NO_CAPABILITIES,
+    briefs: false,
     clientMintsSessionId: false,
     catalog: async () => await Promise.reject(refusal),
     open: () => {

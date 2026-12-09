@@ -203,6 +203,14 @@ describe("open", () => {
     expect(store(path).thread(chat.id)).toStrictEqual({ ...chat, seq: 1 });
   });
 
+  test("reads a chat kept before chats had a brief as having none", () => {
+    const chats = store();
+    const kept = thread();
+    Reflect.deleteProperty(kept, "brief");
+    chats.commit(kept.id, { thread: kept });
+    expect(chats.thread(kept.id)?.brief).toBeNull();
+  });
+
   test("refuses chats a newer build wrote", () => {
     const dir = scratch();
     const path = join(dir, "chats.sqlite");

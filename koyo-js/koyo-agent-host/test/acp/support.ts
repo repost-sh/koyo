@@ -109,6 +109,7 @@ export function acpSpec(change: Partial<SessionSpec> = {}): SessionSpec {
     koyoTools: null,
     progress: false,
     instructions: true,
+    brief: null,
     ...change,
   };
 }

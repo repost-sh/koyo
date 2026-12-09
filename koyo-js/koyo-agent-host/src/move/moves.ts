@@ -1,4 +1,5 @@
 import type { CliChats } from "../cli/chats";
+import type { Places } from "../place/place";
 import type { Arrival } from "../protocol/arrival";
 import type { Handed } from "../protocol/moves";
 import type { Conversations, Provider } from "../providers/provider";
@@ -9,7 +10,7 @@ import type { Holder } from "./holds";
 import { takeIn } from "./takein";
 
 /** A hand-over under way: the pieces it has yet to give. */
-type Pieces = Iterator<Handed, void, undefined>;
+type Pieces = AsyncIterator<Handed, void, undefined>;
 
 export interface Options {
   readonly store: Store;
@@ -19,6 +20,8 @@ export interface Options {
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
+  /** The place of each folder, where its chats' conversations are kept. */
+  readonly places: Places;
 }
 
 /**
@@ -48,13 +51,13 @@ export class Moves {
    * The next piece of the chats of folder `cwd`, which the move `move` holds, for `holder`;
    * `null` after the last, and the next ask starts over.
    */
-  handOver(cwd: string, move: string, holder: Holder): Handed | null {
+  async handOver(cwd: string, move: string, holder: Holder): Promise<Handed | null> {
     this.#options.threads.holds.holding(cwd, move);
     const mine = this.#handOvers.get(holder) ?? new Map<string, Pieces>();
     this.#handOvers.set(holder, mine);
     const pieces = mine.get(cwd) ?? handOver(this.#kept(), cwd);
     mine.set(cwd, pieces);
-    const next = pieces.next();
+    const next = await pieces.next();
     if (next.done === true) {
       mine.delete(cwd);
       return null;
@@ -63,32 +66,38 @@ export class Moves {
   }
 
   /** Writes a piece of the chats arriving in `arrival.to.folder`. */
-  takeIn(arrival: Arrival, piece: Handed): void {
+  async takeIn(arrival: Arrival, piece: Handed): Promise<void> {
     const { threads } = this.#options;
-    takeIn({ ...this.#kept(), announce: (thread) => {
+    await takeIn({ ...this.#kept(), announce: (thread) => {
       threads.announce(thread);
     } }, arrival, piece);
   }
 
   /**
    * Deletes the chats of folder `cwd`, with what their messages attach and their conversations'
-   * files, then ends any move's hold of them.
+   * files where the folder is, then ends any move's hold of them. The conversations' files go
+   * first, so the chats are still there to forget again when that fails.
    */
-  forget(cwd: string): void {
+  async forget(cwd: string): Promise<void> {
     const { store, threads, cli } = this.#options;
     const kept = this.#kept();
-    for (const { id, provider, sessionId, parent } of store.threadsIn(cwd)) {
-      if (parent === null) {
-        threads.delete(id);
-        if (sessionId !== null) {
-          kept.conversations(provider)?.remove(sessionId, cwd);
-        }
+    const place = kept.places.of(cwd);
+    const threadsThere = store.threadsIn(cwd).filter(({ parent }) => parent === null);
+    const chats = store.cliChatsIn(cwd);
+    const said = [
+      ...threadsThere.map(({ provider, sessionId }) => ({ provider, id: sessionId })),
+      ...chats.map(({ provider, conversation }) => ({ provider, id: conversation })),
+    ];
+    for (const { provider, id } of said) {
+      const conversations = kept.conversations(provider);
+      if (id !== null && conversations !== undefined) {
+        await conversations.remove(place, id);
       }
     }
-    for (const { id, provider, conversation } of store.cliChatsIn(cwd)) {
-      if (conversation !== null) {
-        kept.conversations(provider)?.remove(conversation, cwd);
-      }
+    for (const { id } of threadsThere) {
+      threads.delete(id);
+    }
+    for (const { id } of chats) {
       cli.forget(id);
     }
     this.#end(cwd);
@@ -109,9 +118,9 @@ export class Moves {
   }
 
   #kept(): Kept {
-    const { store, attachments, providers } = this.#options;
+    const { store, attachments, providers, places } = this.#options;
     const conversations = (id: string): Conversations | undefined =>
       providers.find((provider) => provider.id === id)?.conversations;
-    return { store, attachments, conversations };
+    return { store, attachments, conversations, places };
   }
 }

@@ -9,7 +9,8 @@
       "effort": null,
       "fast": false,
       "permission": null,
-      "plan": false
+      "plan": false,
+      "brief": "environment"
     }
   },
   "response": {
@@ -34,6 +35,7 @@
       "progress": null,
       "folders": [],
       "arrival": null,
+      "brief": "environment",
       "createdAt": "2026-11-03T18:02:11.204Z",
       "updatedAt": "2026-11-03T18:02:11.204Z",
       "readAt": null,

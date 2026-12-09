@@ -1,10 +1,11 @@
-import { statSync } from "node:fs";
+import { readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 
 import { followed, keepFile } from "../providers/shared/files";
+import { readBytes, writeBytes } from "../threads/attachments";
 import type { Place } from "./place";
 
 /**
@@ -42,8 +43,47 @@ export function here(folder: string): Place {
         ...(limit === undefined ? {} : { limit }),
       });
     },
+    claude: claudeHome(),
+    realPath: async () => await Promise.resolve(realPathHere(folder)),
+    readAt: async (path, offset) => await Promise.resolve(readBytes(path, offset)),
+    writeAt: async (path, offset, data) => {
+      writeBytes(path, offset, data);
+      await Promise.resolve();
+    },
+    list: async (from, names) => {
+      return await Promise.resolve(names.flatMap((name) => filesAt(from, name)));
+    },
+    remove: async (paths) => {
+      for (const path of paths) {
+        rmSync(path, { recursive: true, force: true });
+      }
+      await Promise.resolve();
+    },
     cliFiles: (files) => files,
     environment: (env) => env,
     koyoTools: true,
   };
+}
+
+/**
+ * The files at `name` in `folder`, by their paths from it: itself if it's a file, every file under
+ * it if it's a folder, following it if it's a link; none when there's nothing there.
+ */
+function filesAt(folder: string, name: string): string[] {
+  const found = statSync(join(folder, name), { throwIfNoEntry: false });
+  if (found?.isDirectory() === true) {
+    return filesUnder(folder, name);
+  }
+  return found?.isFile() === true ? [name] : [];
+}
+
+/** The files under the folder `folder`/`name`, by their paths from `folder`, following no link. */
+function filesUnder(folder: string, name: string): string[] {
+  return readdirSync(join(folder, name), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${name}/${entry.name}`;
+    if (entry.isDirectory()) {
+      return filesUnder(folder, path);
+    }
+    return entry.isFile() ? [path] : [];
+  });
 }

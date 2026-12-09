@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { Brief } from "./brief";
 import { cliMethods, CliPreferences, CliStatus } from "./cli";
 import { RequestId, RunId, ThreadId } from "./ids";
 import {
@@ -234,6 +235,7 @@ export const methods = {
       fast: z.boolean(),
       permission: Mode.nullable(),
       plan: z.boolean(),
+      brief: Brief.nullable(),
     }),
     result: Thread,
   },

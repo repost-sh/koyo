@@ -142,6 +142,8 @@ export class ClaudeProvider implements Provider, ChatView {
   readonly chatView: ChatView = this;
   readonly id = "claude";
   readonly capabilities: Capabilities = ALL_CAPABILITIES;
+  /** Its sessions add a chat's brief to Claude Code's system prompt (`appended`). */
+  readonly briefs = true;
   readonly clientMintsSessionId = true;
   /** Its conversations' files, the chat view's and its own CLI's alike. */
   readonly conversations: Conversations;

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import type { Mode } from "../../src/protocol/model";
 import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
+import { ENVIRONMENT_BRIEF } from "../../src/setup/brief";
 import { init, success } from "../fixtures/claude/frames";
 import { backgroundTasks } from "../fixtures/claude/tasks";
 import { settle } from "../support/wait";
@@ -137,6 +138,23 @@ describe("Koyo's tools in a session", () => {
       const { options } = await bench(spec({ koyoTools: KOYO, instructions: false })).query();
       expect(options.mcpServers).toHaveProperty("koyo");
       expect(options.systemPrompt).toEqual({ type: "preset", preset: "claude_code" });
+    });
+});
+
+describe("a chat's brief", () => {
+  test("follows Claude Code's own prompt, Koyo's instructions on or off, resumed or not",
+    async () => {
+      const on = await bench(spec({ brief: "environment" })).query();
+      expect(on.options.systemPrompt).toEqual({
+        type: "preset",
+        preset: "claude_code",
+        append: `${KOYO_PROMPT}\n\n${ENVIRONMENT_BRIEF}`,
+      });
+      const resumed = spec({ brief: "environment", instructions: false, resume: true });
+      const off = await bench(resumed, { resumable: true }).query();
+      expect(off.options.resume).toBe(resumed.sessionId);
+      expect(off.options.systemPrompt)
+        .toEqual({ type: "preset", preset: "claude_code", append: ENVIRONMENT_BRIEF });
     });
 });
 

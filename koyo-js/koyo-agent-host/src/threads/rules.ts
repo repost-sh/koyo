@@ -94,6 +94,7 @@ export function summary(
     unread: unread(thread, state),
     tabOpen: thread.tabOpen,
     updatedAt: thread.updatedAt,
+    brief: thread.brief,
     said,
   };
 }

@@ -44,7 +44,10 @@ export function runningRun(thread: Thread, prompt: Prompt, at: string): Run {
 /** The row a subagent has in the timeline of the thread that started it. */
 export type SubagentRow = Extract<Item, { kind: "subagent" }>;
 
-/** A new chat on `provider`, as `threads.create` asks; its title comes with its first prompt. */
+/**
+ * A new chat on `provider`, as `threads.create` asks, with the brief it's asked with; its title
+ * comes with its first prompt.
+ */
 export function newThread(
   params: Params<"threads.create">,
   provider: ProviderId,
@@ -96,6 +99,7 @@ export function subagentThread(
     tabOpen: false,
     parent: { threadId: parent.id, itemId },
     arrival: null,
+    brief: null,
     progress: null,
     createdAt: at,
     updatedAt: at,

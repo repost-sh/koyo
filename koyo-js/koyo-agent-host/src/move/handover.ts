@@ -1,11 +1,12 @@
 import { join } from "node:path";
 
+import { here } from "../place/here";
+import type { Place, Places } from "../place/place";
 import type { ThreadId } from "../protocol/ids";
 import { ATTACHMENT_PIECE_BYTES, type Item, type Request, type Run } from "../protocol/model";
 import type { Handed } from "../protocol/moves";
 import type { Conversations } from "../providers/provider";
 import type { Store, Stored } from "../store/store";
-import { readBytes } from "../threads/attachments";
 
 /** How many rows a page of the store reads at once. */
 const PAGE = 256;
@@ -17,15 +18,18 @@ export interface Kept {
   readonly attachments: string;
   /** The conversations' files of provider `id`, if it has files that travel. */
   readonly conversations: (id: string) => Conversations | undefined;
+  /** The place of each folder, where its chats' conversations are kept. */
+  readonly places: Places;
 }
 
 /**
  * The chats of folder `cwd` as pieces, in the order the taking host writes them as they come
  * (`Handed`): each thread, oldest first, so a subagent's comes after the thread that started it,
- * with its rows; each chat in a provider's own CLI; the files their messages attach; and the
- * files of their conversations. Read as they're asked for, from the chats as they are then.
+ * with its rows; each chat in a provider's own CLI; the files their messages attach, from this
+ * machine; and the files of their conversations, from the folder's place. Read as they're asked
+ * for, from the chats as they are then.
  */
-export function* handOver(kept: Kept, cwd: string): Generator<Handed, void, undefined> {
+export async function* handOver(kept: Kept, cwd: string): AsyncGenerator<Handed, void, undefined> {
   const { store } = kept;
   const threads = store.threadsIn(cwd);
   for (const thread of threads) {
@@ -37,7 +41,7 @@ export function* handOver(kept: Kept, cwd: string): Generator<Handed, void, unde
     yield { kind: "cli", chat: id, provider, conversation };
   }
   for (const file of store.attachmentsIn(cwd)) {
-    yield* pieces(join(kept.attachments, file), (offset, data) => ({
+    yield* pieces(here(kept.attachments), join(kept.attachments, file), (offset, data) => ({
       kind: "attachment",
       file,
       offset,
@@ -48,23 +52,24 @@ export function* handOver(kept: Kept, cwd: string): Generator<Handed, void, unde
     ...threads.map(({ provider, sessionId }) => ({ provider, id: sessionId })),
     ...chats.map(({ provider, conversation }) => ({ provider, id: conversation })),
   ];
+  const place = kept.places.of(cwd);
   for (const { provider, id } of said) {
     const conversations = kept.conversations(provider);
     if (id !== null && conversations !== undefined) {
-      yield* conversationFiles(conversations, cwd, { provider, id });
+      yield* conversationFiles(conversations, place, { provider, id });
     }
   }
 }
 
-/** The files of conversation `id` of `provider` in folder `cwd`, as pieces. */
-function* conversationFiles(
+/** The files of conversation `id` of `provider` in `place`, as pieces. */
+async function* conversationFiles(
   conversations: Conversations,
-  cwd: string,
+  place: Place,
   { provider, id }: { readonly provider: string; readonly id: string },
-): Generator<Handed, void, undefined> {
-  const folder = conversations.folder(cwd);
-  for (const path of conversations.files(id, cwd)) {
-    yield* pieces(join(folder, path), (offset, data) => ({
+): AsyncGenerator<Handed, void, undefined> {
+  const folder = await conversations.folder(place);
+  for (const path of await conversations.files(place, id)) {
+    yield* pieces(place, join(folder, path), (offset, data) => ({
       kind: "conversation",
       provider,
       id,
@@ -75,14 +80,18 @@ function* conversationFiles(
   }
 }
 
-/** The file at `path` as pieces, each made by `piece` of its bytes from an offset: one at least. */
-function* pieces(
+/**
+ * The file at `path` in `place` as pieces, each made by `piece` of its bytes from an offset: one
+ * at least.
+ */
+async function* pieces(
+  place: Place,
   path: string,
   piece: (offset: number, data: string) => Handed,
-): Generator<Handed, void, undefined> {
+): AsyncGenerator<Handed, void, undefined> {
   let offset = 0;
   for (;;) {
-    const read = readBytes(path, offset);
+    const read = await place.readAt(path, offset);
     yield piece(offset, read.data);
     if (read.end) {
       return;

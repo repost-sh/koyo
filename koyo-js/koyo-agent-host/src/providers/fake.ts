@@ -43,6 +43,7 @@ export class FakeProvider implements Provider, ChatView {
   readonly chatView: ChatView = this;
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
+  readonly briefs = true;
   readonly clientMintsSessionId: boolean;
   /** Every session opened, the latest last. */
   readonly sessions: FakeSession[] = [];

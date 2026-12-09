@@ -17,9 +17,10 @@ export interface Taker extends Kept {
  * Writes `piece` of the chats arriving in `arrival.to.folder` as it comes (docs/hosts.md 4.3,
  * step 8): a thread keeps its id and lives in that folder from now on, remembering the one it
  * left; a chat this host has already is refused, as is a row of a thread that isn't arriving
- * there or a file that isn't a conversation's.
+ * there or a file that isn't a conversation's. A conversation's file is written in the folder's
+ * place, where its provider finds it there (docs/cloud.md 5).
  */
-export function takeIn(taker: Taker, arrival: Arrival, piece: Handed): void {
+export async function takeIn(taker: Taker, arrival: Arrival, piece: Handed): Promise<void> {
   const { store } = taker;
   const cwd = arrival.to.folder;
   switch (piece.kind) {
@@ -61,7 +62,9 @@ export function takeIn(taker: Taker, arrival: Arrival, piece: Handed): void {
       if (conversations?.owns(piece.id, piece.path) !== true) {
         throw new HostError("bad_request", `\`${piece.path}\` isn't a file of that conversation.`);
       }
-      writeBytes(join(conversations.folder(cwd), piece.path), piece.offset, piece.data);
+      const place = taker.places.of(cwd);
+      const folder = await conversations.folder(place);
+      await place.writeAt(join(folder, piece.path), piece.offset, piece.data);
     }
   }
 }

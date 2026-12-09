@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { events } from "../src/protocol/events";
 import { methods } from "../src/protocol/methods";
+import { ThreadSummary } from "../src/protocol/model";
 import { isMethod, readLine, WireError } from "../src/protocol/wire";
 
 const FIXTURES = new URL("fixtures/protocol/", import.meta.url);
@@ -70,6 +71,13 @@ describe("events", () => {
       expect(reencoded(schema, line.params)).toStrictEqual(line.params);
     });
   }
+});
+
+test("a thread's summary from before chats had a brief reads as having none", async () => {
+  const line = EventFixture.parse(await fixture("events/thread.summary.json"));
+  const old = z.record(z.string(), z.json()).parse(line.params);
+  Reflect.deleteProperty(old, "brief");
+  expect(ThreadSummary.parse(old).brief).toBeNull();
 });
 
 test("an error", async () => {

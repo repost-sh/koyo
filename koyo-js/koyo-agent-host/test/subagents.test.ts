@@ -403,6 +403,7 @@ describe("the host's threads", () => {
       fast: false,
       permission: null,
       plan: false,
+      brief: null,
     });
     threads.actor(parent.id).send(prompt("Go."), "auto");
     provider.session.started();

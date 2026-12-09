@@ -31,6 +31,7 @@ export function thread(): Thread {
     parent: null,
     folders: [],
     arrival: null,
+    brief: null,
     progress: null,
     createdAt: AT,
     updatedAt: AT,
@@ -84,6 +85,7 @@ export const CREATE: Params<"threads.create"> = {
   fast: false,
   permission: null,
   plan: false,
+  brief: null,
 };
 
 const PLAN: RequestPayload = { kind: "plan", markdown: "# Plan" };

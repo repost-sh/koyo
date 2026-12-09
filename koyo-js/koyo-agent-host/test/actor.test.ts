@@ -340,6 +340,17 @@ describe("the thread", () => {
       expect(chats.provider.session.spec).toMatchObject({ resume: true, model: "claude-opus-5-5" });
     });
 
+  test("gives its brief to every session, one resumed after the host started over too",
+    async () => {
+      const chats = harness({}, { thread: { ...thread(), brief: "environment" } });
+      await running(chats);
+      expect(chats.provider.session.spec).toMatchObject({ brief: "environment", resume: false });
+      chats.provider.session.finished();
+      await settle();
+      chats.load().send(prompt("Go on."), "auto");
+      expect(chats.provider.session.spec).toMatchObject({ brief: "environment", resume: true });
+    });
+
   test("a change the session can't take reopens it for a turn the same step starts", async () => {
     const chats = harness();
     await running(chats);

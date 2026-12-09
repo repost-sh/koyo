@@ -16,6 +16,7 @@ import {
   type ChatView,
   type Config,
   configOf,
+  noBrief,
   noChatView,
   noProvider,
   type Provider,
@@ -178,10 +179,13 @@ export class Threads {
     return { id: found, chatView };
   }
 
-  /** A new chat, in a folder no move holds. */
+  /** A new chat, in a folder no move holds, with a brief only on a provider that tells it. */
   create(params: Params<"threads.create">): Thread {
     this.holds.refuse(params.cwd);
-    const { id } = this.hosted(params.provider);
+    const { id, chatView } = this.hosted(params.provider);
+    if (params.brief !== null && !chatView.briefs) {
+      throw noBrief(id);
+    }
     const thread = newThread(params, id, this.#options.now());
     const actor = ThreadActor.create(this.#context(thread), thread);
     this.#actors.set(thread.id, actor);

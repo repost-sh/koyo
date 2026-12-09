@@ -78,7 +78,7 @@ function over(store: Store, attachments: string): Side {
   });
   const koyo = { program: KOYO, dataDir: dir };
   const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo });
-  const moves = new Moves({ store, threads, cli, providers, attachments });
+  const moves = new Moves({ store, threads, cli, providers, attachments, places: PLACES });
   return { store, provider, threads, moves, attachments };
 }
 
@@ -107,10 +107,10 @@ function subscriber(): { readonly lines: unknown[]; readonly send: (line: string
 }
 
 /** Every piece of the chats of `A` that `from` hands over, each as the wire carries it. */
-function handedOver(from: Side, by: Holder): Handed[] {
+async function handedOver(from: Side, by: Holder): Promise<Handed[]> {
   const pieces: Handed[] = [];
-  const next = (): Handed | null => from.moves.handOver(A, MOVE, by);
-  for (let piece = next(); piece !== null; piece = next()) {
+  const next = async (): Promise<Handed | null> => await from.moves.handOver(A, MOVE, by);
+  for (let piece = await next(); piece !== null; piece = await next()) {
     pieces.push(Handed.parse(JSON.parse(JSON.stringify(piece))));
   }
   return pieces;
@@ -120,10 +120,10 @@ function handedOver(from: Side, by: Holder): Handed[] {
 async function move(from: Side, to: Side): Promise<void> {
   const service = new Service();
   expect(await from.threads.holds.hold(A, MOVE, service)).toBe(true);
-  for (const piece of handedOver(from, service)) {
-    to.moves.takeIn(ARRIVAL, piece);
+  for (const piece of await handedOver(from, service)) {
+    await to.moves.takeIn(ARRIVAL, piece);
   }
-  from.moves.forget(A);
+  await from.moves.forget(A);
   expect([heldFolders(from), heldFolders(restarted(from))]).toStrictEqual([[], []]);
 }
 
@@ -245,17 +245,15 @@ describe("a move of a worktree's chats", () => {
     await worked(from);
     const service = new Service();
     await from.threads.holds.hold(A, MOVE, service);
-    const pieces = handedOver(from, service);
+    const pieces = await handedOver(from, service);
     for (const piece of pieces) {
-      to.moves.takeIn(ARRIVAL, piece);
+      await to.moves.takeIn(ARRIVAL, piece);
     }
     const [first] = pieces;
     if (first === undefined) {
       throw new Error("Nothing was handed over.");
     }
-    expect(() => {
-      to.moves.takeIn(ARRIVAL, first);
-    }).toThrow("This host has chat");
+    expect(to.moves.takeIn(ARRIVAL, first)).rejects.toThrow("This host has chat");
   });
 
   test("undone, leaves the taking host as it was", async () => {
@@ -266,13 +264,13 @@ describe("a move of a worktree's chats", () => {
     const before = kept(to);
     const service = new Service();
     await from.threads.holds.hold(A, MOVE, service);
-    const pieces = handedOver(from, service);
+    const pieces = await handedOver(from, service);
 
     for (const piece of pieces.slice(0, -1)) {
-      to.moves.takeIn(ARRIVAL, piece);
+      await to.moves.takeIn(ARRIVAL, piece);
     }
     expect(kept(to)).not.toStrictEqual(before);
-    to.moves.forget(B);
+    await to.moves.forget(B);
 
     expect(kept(to)).toStrictEqual(before);
     expect(from.store.threadsIn(A)).toHaveLength(2);
@@ -462,7 +460,7 @@ describe("a hold of a worktree's chats", () => {
     on.moves.drop(service);
     expect(() => on.threads.actor(thread.id).send(prompt("Go on."), "auto")).toThrow(MOVING);
     expect(await on.threads.holds.hold(A, MOVE, again)).toBe(true);
-    expect(() => on.moves.handOver(A, OTHER, again)).toThrow("doesn't hold");
+    expect(on.moves.handOver(A, OTHER, again)).rejects.toThrow("doesn't hold");
     expect(on.threads.holds.hold(A, OTHER, again)).rejects.toThrow("Another move holds");
     on.moves.release(OTHER);
     const after = restarted(on);
