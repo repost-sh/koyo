@@ -265,12 +265,12 @@ impl Service {
         client.create_instance(&new).map_err(incus)
     }
 
-    /// Starts the container `name` for Koyo's execs, unless it runs.
+    /// Starts the container `name` for Koyo's execs, or, when it runs, waits until it's up.
     pub(crate) fn boot(&self, name: &str) -> Result<(), String> {
         let client = self.cloud.client(WORKTREES);
         let (instance, _) = client.instance(name).map_err(|error| error.to_string())?;
         if instance.status == "Running" {
-            return Ok(());
+            return run::until_up(&client, name).map_err(|down| down.to_string());
         }
         exec::boot(&client, &self.cloud.layout, name).map(drop)
     }

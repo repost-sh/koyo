@@ -150,6 +150,8 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     assert_eq!(starts(&server), 2);
     assert_eq!(server.model.instances(WORKTREES)[parked].status, "Stopped");
     let since = &server.standin.execs()[before..];
+    let first = since.iter().find(|exec| exec.instance == NAME).unwrap();
+    assert!(waits_for_up(&first.argv), "{NAME} ran {first:?} before it was up");
     assert!(since.iter().all(|exec| exec.instance != parked), "{since:?}");
     for (name, environment) in server.model.instances(ENVIRONMENTS) {
         assert_eq!(environment.status, "Stopped", "{name}");

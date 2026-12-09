@@ -334,15 +334,18 @@ beside every folder on three wires, which says what the folder already says.
   does, long before its network or its resolver: a name looked up as its address comes can find
   nothing answering yet (seen on `vmi3823688`, 2026-12-09: the first network check on a clean
   server, its container just unpacked onto a new pool, failed its lookup; on a scratch bridge its
-  DHCP address came 94 ms before `systemd-resolved` had started). So each of Koyo's starts of a
-  container (the network check's, the base's build, making and trying an environment, making a
-  worktree's, keeping it, restarting it) ends only once the container's own systemd says it's up,
-  as root, before any other exec: its network online, `eth0` with an IPv4 address from the
-  server (`systemd-networkd-wait-online`, at most 30 seconds), then its system started,
+  DHCP address came 94 ms before `systemd-resolved` had started). So Koyo runs nothing in a
+  container before its own systemd says it's up, whoever started it: each of Koyo's starts (the
+  network check's, the base's build, making and trying an environment, making a worktree's,
+  keeping it, restarting it) ends only then, and a container the server's boot started is waited
+  for the same way before its start sequence runs. The wait is an exec as root, before any other:
+  the network online, `eth0` with an IPv4 address from the server
+  (`systemd-networkd-wait-online`, at most 30 seconds), then the system started,
   `systemd-resolved` among what started (`systemctl is-system-running --wait`). Each blocks from
-  the container's first instant, before `/run/systemd` is there, so nothing is polled. A
-  container that gets no address in 30 seconds isn't up: the network check says the address is
-  what it lacks (6.6), and any other start says so as its failure.
+  the container's first instant, before `/run/systemd` is there, so nothing is polled, and
+  returns at once in a container that's up. A container that gets no address in 30 seconds isn't
+  up: the network check says the address is what it lacks (6.6), and any other start says so as
+  its failure.
 - Every process the server's Koyo starts for a worktree is an exec through Incus's API (C9) as
   uid and gid 1000, in the given folder, with the environment Koyo gives it and the container's
   `HOME`, `USER` and `LOGNAME`, never the server's own environment (its `HOME`, `PATH` and

@@ -66,12 +66,18 @@ pub fn start(client: &Client, name: &str) -> Result<(), Down> {
     up(client, name)
 }
 
-/// Starts the container `name`, and returns once it's up (`up.sh`, as root): its network online
-/// and its system started, `systemd-resolved` among what started. Incus says a container runs
-/// once its init does, long before either, so what runs in it next would race its boot: a name
-/// looked up as its address comes can find no resolver yet.
+/// Starts the container `name`, and returns once it's up ([`until_up`]).
 pub fn up(client: &Client, name: &str) -> Result<(), Down> {
     client.change_state(name, StateChange::Start).map_err(Down::Incus)?;
+    until_up(client, name)
+}
+
+/// Returns once the running container `name` is up (`up.sh`, as root), at once when it is: its
+/// network online and its system started, `systemd-resolved` among what started. Incus says a
+/// container runs once its init does, long before either, whoever started it, Koyo or the
+/// server's boot, so what runs in it next would race its boot: a name looked up as its address
+/// comes can find no resolver yet.
+pub fn until_up(client: &Client, name: &str) -> Result<(), Down> {
     let ran = script(client, name, UP).map_err(Down::Incus)?;
     match ran.status {
         0 => Ok(()),

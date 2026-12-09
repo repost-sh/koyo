@@ -3,7 +3,8 @@
 //! when Cloud turns ready, after a sweep of Incus's containers, or from when its making ends.
 //! Round after round, it
 //!
-//! 1. starts the container if it's stopped;
+//! 1. starts the container if it's stopped, and waits until it's up either way, as the server's
+//!    boot starts it too (`run::until_up`);
 //! 2. runs its start sequence (`start`) unless it ran for the start Incus last gave the container
 //!    (`user.koyo.started`), as after the server's boot, or was tried for it already, saying it's
 //!    installing while `install` is due, then starting, then that it runs, or which of those
@@ -41,6 +42,7 @@ use super::start::STARTED;
 use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::exec::{self, container};
 use crate::cloud::prepare::WORKTREES;
+use crate::cloud::run;
 use crate::follow::{MOST_SETTLE, SETTLE};
 use crate::service::Service;
 use crate::watch::WATCH;
@@ -264,7 +266,9 @@ impl Service {
             Err(error) if error.is_not_found() => return Ok(Ended::Gone),
             Err(error) => return Err(error.to_string()),
         };
-        if instance.status != "Running" {
+        if instance.status == "Running" {
+            run::until_up(&client, &kept.name).map_err(|down| down.to_string())?;
+        } else {
             exec::boot(&client, &self.cloud.layout, &kept.name)?;
             instance = client.instance(&kept.name).map_err(|error| error.to_string())?.0;
         }
