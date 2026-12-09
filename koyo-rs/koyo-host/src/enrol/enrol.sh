@@ -111,6 +111,153 @@ linux_incus() {
 	fi
 }
 
+# Lets Koyo's containers reach this server's DHCP and DNS on Koyo's bridge, koyobr0, and nothing
+# else of it, through the firewall it runs, where it's one Koyo knows (docs/cloud.md 3.1):
+# firewalld, running; else ufw, active; else the ruleset nftables.service loads. What the
+# containers send on, out through Incus's NAT, stays open. The bridge isn't there yet (the
+# workspace service makes it), so every rule names it. A firewall Koyo doesn't know is left as it
+# is, and the workspace service's check of the containers' network finds what it drops (6.6).
+linux_firewall() {
+	if systemctl is-active --quiet firewalld.service; then
+		firewalld_through
+	elif ufw_active; then
+		ufw_through
+	elif systemctl is-enabled --quiet nftables.service; then
+		nftables_through
+	fi
+}
+
+# Puts koyobr0 in firewalld's zone koyo, and lets what comes from it go anywhere but this server
+# by the policy koyo-out, each written for good and then loaded by a reload (firewalld 0.9 or later,
+# which has policies). The running firewall has both once they're loaded.
+firewalld_through() {
+	$as firewall-cmd --zone=koyo --query-interface=koyobr0 >/dev/null 2>&1 &&
+		$as firewall-cmd --policy=koyo-out --query-ingress-zone=koyo >/dev/null 2>&1 && return 0
+	say "Letting Koyo's containers through firewalld…"
+	firewalld_zone | $as install -D -m 644 /dev/stdin /etc/firewalld/zones/koyo.xml &&
+		firewalld_policy | $as install -D -m 644 /dev/stdin /etc/firewalld/policies/koyo-out.xml &&
+		$as firewall-cmd --reload >/dev/null ||
+		fail "Koyo couldn't let its containers through firewalld on $host."
+}
+
+# Koyo's zone: DHCP, DHCPv6 and DNS in from koyobr0, and IPv6's neighbour discovery, without which
+# no IPv6 packet, DHCPv6's included, finds its way on the bridge; everything else in is dropped.
+firewalld_zone() {
+	cat <<-'EOF'
+	<?xml version="1.0" encoding="utf-8"?>
+	<zone target="DROP">
+	  <short>Koyo</short>
+	  <description>Koyo's containers on koyobr0: this server's DHCP and DNS, and nothing else of it.</description>
+	  <interface name="koyobr0"/>
+	  <service name="dhcp"/>
+	  <service name="dhcpv6"/>
+	  <service name="dns"/>
+	  <icmp-block-inversion/>
+	  <icmp-block name="neighbour-advertisement"/>
+	  <icmp-block name="neighbour-solicitation"/>
+	  <icmp-block name="router-solicitation"/>
+	</zone>
+	EOF
+}
+
+# Koyo's policy: what comes from the zone koyo goes on to any other zone, through Incus's NAT.
+firewalld_policy() {
+	cat <<-'EOF'
+	<?xml version="1.0" encoding="utf-8"?>
+	<policy target="ACCEPT">
+	  <short>Koyo out</short>
+	  <description>Koyo's containers on koyobr0 reach anywhere but this server.</description>
+	  <ingress-zone name="koyo"/>
+	  <egress-zone name="ANY"/>
+	</policy>
+	EOF
+}
+
+# Whether ufw is here, where root finds it, and active, which only root may ask, in words that
+# aren't translated.
+ufw_active() {
+	(PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin; command -v ufw) >/dev/null 2>&1 || return 1
+	case $($as env LC_ALL=C ufw status 2>/dev/null) in
+	'Status: active'*) ;;
+	*) return 1 ;;
+	esac
+}
+
+# Allows DHCP, DHCPv6 and DNS in on koyobr0, and routes it both ways, each rule ufw doesn't have
+# yet, in the words ufw shows them in; ufw keeps them.
+ufw_through() {
+	cant="Koyo couldn't let its containers through ufw on $host."
+	added=$($as ufw show added) || fail "$cant"
+	said=
+	for rule in 'allow in on koyobr0 to any port 53,67,547 proto udp' \
+		'allow in on koyobr0 to any port 53 proto tcp' \
+		'route allow in on koyobr0' 'route allow out on koyobr0'; do
+		printf '%s\n' "$added" | grep -qxF "ufw $rule" && continue
+		[ -n "$said" ] || say "Letting Koyo's containers through ufw…"
+		said=1
+		$as ufw $rule >/dev/null || fail "$cant"
+	done
+}
+
+# Installs and starts Koyo's own unit for nftables. nftables keeps an accept from undoing a drop
+# in another chain (docs/cloud.md 1.3), so the person's own chains must take Koyo's rules, and
+# their /etc/nftables.conf is theirs: the unit puts the rules in the ruleset each time
+# nftables.service loads it, at boot, on a restart and on a reload.
+nftables_through() {
+	systemctl is-enabled --quiet koyo-nftables.service &&
+		systemctl is-active --quiet koyo-nftables.service && return 0
+	say "Letting Koyo's containers through nftables…"
+	nftables_program | $as install -D -m 755 /dev/stdin /usr/local/lib/koyo/nftables &&
+		nftables_unit | $as install -D -m 644 /dev/stdin /etc/systemd/system/koyo-nftables.service &&
+		$as systemctl daemon-reload &&
+		$as systemctl enable --now koyo-nftables.service ||
+		fail "Koyo couldn't let its containers through nftables on $host."
+}
+
+# Koyo's unit for nftables: run after nftables.service each time it starts, restarts or reloads.
+nftables_unit() {
+	cat <<-'EOF'
+	[Unit]
+	Description=Lets Koyo's containers through nftables
+	After=nftables.service
+	PartOf=nftables.service
+	ReloadPropagatedFrom=nftables.service
+
+	[Service]
+	Type=oneshot
+	RemainAfterExit=yes
+	ExecStart=/usr/local/lib/koyo/nftables
+	ExecReload=/usr/local/lib/koyo/nftables
+
+	[Install]
+	WantedBy=nftables.service
+	EOF
+}
+
+# The program Koyo's unit for nftables runs: Koyo's two rules first in each filter chain on the
+# input hook of an ip, ip6 or inet table whose policy is drop, each where the chain hasn't it.
+nftables_program() {
+	cat <<-'EOF'
+	#!/bin/sh
+	# Koyo's, from Add Server: koyo-nftables.service runs it each time nftables.service loads the
+	# ruleset. It lets Koyo's containers on koyobr0 reach this server's DHCP and DNS through each
+	# input chain that drops what it doesn't accept, putting Koyo's two rules first in it.
+	set -eu
+	chains=$(nft list chains)
+	printf '%s\n' "$chains" |
+	    awk '$1 == "table" { family = $2; table = $3 }
+	        $1 == "chain" { chain = $2 }
+	        /type filter hook input / && /policy drop;/ && family ~ /^(inet|ip|ip6)$/ { print family, table, chain }' |
+	    while read -r family table chain; do
+	        for rule in 'iifname "koyobr0" tcp dport 53 accept comment "koyo"' \
+	            'iifname "koyobr0" udp dport { 53, 67, 547 } accept comment "koyo"'; do
+	            nft list chain "$family" "$table" "$chain" | grep -qF "$rule" ||
+	                nft insert rule "$family" "$table" "$chain" "$rule"
+	        done
+	    done
+	EOF
+}
+
 # Fails where Koyo already runs as this user, from an earlier Add Host (docs/cloud.md 6.6): its
 # gateway's job is registered with this user's service manager, as `koyo remote on` registers it
 # and `koyo remote remove` takes it away. The user koyo's own Koyo is the one this installs.
@@ -189,8 +336,9 @@ artifact() {
 	esac
 }
 
-# Probes the server, then, as root or else through sudo, makes and readies the user koyo and
-# installs git and Incus; each step tests its result first. Then runs this script again as koyo
+# Probes the server, then, as root or else through sudo, makes and readies the user koyo, installs
+# git and Incus and lets Koyo's containers through the server's firewall; each step tests its
+# result first. Then runs this script again as koyo
 # (koyo_install): this script is the command's $0, in base64 (koyo_host::enrol::command). koyo
 # gets an environment of its own: its home and shell, its user manager's folder, and this PATH.
 linux() {
@@ -215,6 +363,7 @@ linux() {
 	koyo_user
 	linux_git
 	linux_incus
+	linux_firewall
 	koyo_ready
 
 	if [ "$(id -un)" = koyo ]; then

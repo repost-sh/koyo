@@ -3,15 +3,16 @@
 //! shell a server's `sh` may be (dash and bash, and a Mac's `sh`), on a server whose homes, the
 //! user SSH signs in as's and the user `koyo`'s, are folders of its own under the checkout's
 //! `target/` and whose programs the script calls are stand-ins first on the `PATH`, then the
-//! system's own, less git, Incus, btrfs-progs and the package managers (`stand_ins`). On a Mac
-//! the run can't see or touch `/Applications`, so the Mac steps the script still carries, frozen,
-//! could never reach the Koyo installed there.
+//! system's own, less git, Incus, btrfs-progs, the package managers and the firewalls
+//! (`stand_ins`). On a Mac the run can't see or touch `/Applications`, so the Mac steps the
+//! script still carries, frozen, could never reach the Koyo installed there.
 
 #![expect(
     clippy::unwrap_used,
     reason = "a test fails loudly at the step that broke"
 )]
 
+mod firewall;
 mod git;
 mod host;
 mod incus;

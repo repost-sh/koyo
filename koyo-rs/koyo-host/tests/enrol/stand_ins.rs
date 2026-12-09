@@ -1,14 +1,19 @@
 //! The programs a server's script calls, as the tests' server has them: each a `sh` script first
 //! on the `PATH`, writing its words to the server's log of calls and answering as the server's
 //! state says, which they keep as files in the server's folder `kept`; and after them the
-//! system's own, less git, Incus, btrfs-progs and the package managers the script knows, which
-//! the server has only as its state says. The user `koyo`'s home is the server's folder `k`, wherever the script
-//! asks for it. The programs a version of Koyo holds are made here too.
+//! system's own, less git, Incus, btrfs-progs, the package managers and the firewalls the script
+//! knows, which the server has only as its state says. The user `koyo`'s home is the server's
+//! folder `k`, wherever the script asks for it. The programs a version of Koyo holds are made
+//! here too.
 
 use std::path::Path;
 
+mod firewalls;
+
 /// The package managers the script installs git, Incus and btrfs-progs with.
 const MANAGERS: [&str; 4] = ["apt-get", "dnf", "zypper", "pacman"];
+/// The programs of the firewalls the script lets Koyo's containers through.
+const FIREWALLS: [&str; 3] = ["nft", "ufw", "firewall-cmd"];
 /// The folders the system's own programs are in, in the order a `PATH` has them.
 const SYSTEM: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 /// The user `koyo`'s uid, as the server's user database has it.
@@ -30,6 +35,20 @@ pub struct State {
     pub incus: Incus,
     pub user: User,
     pub koyo: Koyo,
+    pub firewall: Firewall,
+}
+
+/// The firewall the server runs.
+#[derive(Clone, Copy)]
+pub enum Firewall {
+    /// None.
+    Absent,
+    /// ufw, installed, and active or not.
+    Ufw { active: bool },
+    /// firewalld, running.
+    Firewalld,
+    /// The ruleset `nftables.service` loads, enabled: its chains as `nft list chains` lists them.
+    Nftables(&'static str),
 }
 
 /// Incus on the server, and btrfs-progs, which Koyo's storage takes.
@@ -83,6 +102,7 @@ impl State {
         incus: Incus::Installed,
         user: User::Person,
         koyo: Koyo::Missing,
+        firewall: Firewall::Absent,
     };
 }
 
@@ -147,12 +167,13 @@ pub fn write(root: &Path, state: State, shell: &str) {
     packages(&bin, state, &root.join("calls"));
     users(root, state);
     services(root, state);
+    firewalls::write(root, state);
     tools(&bin, &root.join("calls"), &root.join("release"));
 }
 
 /// Links in `folder` to the system's own programs, each the first of its name in [`SYSTEM`], as
-/// a `PATH` finds it, less git, Incus, btrfs-progs' `mkfs.btrfs` and the [`MANAGERS`], which the
-/// server has only as its state says.
+/// a `PATH` finds it, less git, Incus, btrfs-progs' `mkfs.btrfs`, the [`MANAGERS`] and the
+/// [`FIREWALLS`], which the server has only as its state says.
 pub fn system(folder: &Path) {
     std::fs::create_dir_all(folder).unwrap();
     for place in SYSTEM {
@@ -160,7 +181,9 @@ pub fn system(folder: &Path) {
             let name = entry.unwrap().file_name();
             let link = folder.join(&name);
             let the_servers = (name.to_str()).is_some_and(|name| {
-                ["git", "incus", "mkfs.btrfs"].contains(&name) || MANAGERS.contains(&name)
+                ["git", "incus", "mkfs.btrfs"].contains(&name)
+                    || MANAGERS.contains(&name)
+                    || FIREWALLS.contains(&name)
             });
             if !the_servers && link.symlink_metadata().is_err() {
                 std::os::unix::fs::symlink(Path::new(place).join(&name), link).unwrap();
@@ -296,8 +319,10 @@ fn users(root: &Path, state: State) {
     );
 }
 
-/// systemd, logind and the one file the script writes as root, the drop-in `install` puts in
-/// place for the user `koyo`'s service manager, which `systemctl daemon-reload` loads.
+/// systemd, logind and the files the script writes as root, which `install` puts in place: the
+/// drop-in for the user `koyo`'s service manager, which `systemctl daemon-reload` loads; Koyo's
+/// unit for nftables and the program it runs, which `systemctl enable --now` runs as systemd
+/// would; and Koyo's zone and policy for firewalld, which `firewall-cmd --reload` loads.
 fn services(root: &Path, state: State) {
     let (bin, calls, kept) = (root.join("bin"), root.join("calls"), root.join("kept"));
     let stand_in = |name: &str, body: &str| stand_in(&bin, &calls, name, body);
@@ -318,6 +343,10 @@ fn services(root: &Path, state: State) {
              'show --property=OOMScoreAdjust --value user@{UID}.service') cat '{kept}/loaded' 2>/dev/null || echo 100 ;;\n\
              daemon-reload) [ ! -e '{kept}/drop-in' ] || sed -n 's/^OOMScoreAdjust=//p' '{kept}/drop-in' >'{kept}/loaded' ;;\n\
              'start user@{UID}.service' | 'restart user@{UID}.service') touch '{kept}/manager' ;;\n\
+             'is-active --quiet firewalld.service') [ -e '{kept}/firewalld' ] ;;\n\
+             'is-enabled --quiet nftables.service') [ -e '{kept}/nftables' ] ;;\n\
+             'is-enabled --quiet koyo-nftables.service' | 'is-active --quiet koyo-nftables.service') [ -e '{kept}/koyo-nftables' ] ;;\n\
+             'enable --now koyo-nftables.service') sh '{kept}/nftables-program' && touch '{kept}/koyo-nftables' ;;\n\
              *) exit 1 ;;\n\
              esac\n"
         ),
@@ -335,8 +364,14 @@ fn services(root: &Path, state: State) {
     stand_in(
         "install",
         &format!(
-            "[ \"$*\" = '-D -m 644 /dev/stdin /etc/systemd/system/user@{UID}.service.d/koyo.conf' ] || exit 1\n\
-             cat >'{kept}/drop-in'\n"
+            "case $* in\n\
+             '-D -m 644 /dev/stdin /etc/systemd/system/user@{UID}.service.d/koyo.conf') cat >'{kept}/drop-in' ;;\n\
+             '-D -m 755 /dev/stdin /usr/local/lib/koyo/nftables') cat >'{kept}/nftables-program' ;;\n\
+             '-D -m 644 /dev/stdin /etc/systemd/system/koyo-nftables.service') cat >'{kept}/nftables-unit' ;;\n\
+             '-D -m 644 /dev/stdin /etc/firewalld/zones/koyo.xml') cat >'{kept}/firewalld-zone' ;;\n\
+             '-D -m 644 /dev/stdin /etc/firewalld/policies/koyo-out.xml') cat >'{kept}/firewalld-policy' ;;\n\
+             *) exit 1 ;;\n\
+             esac\n"
         ),
     );
 }

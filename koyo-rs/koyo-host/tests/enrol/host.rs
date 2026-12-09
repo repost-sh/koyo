@@ -1,6 +1,7 @@
 //! A server for the script's run: its folder, with the home of the user SSH signs in as and the
 //! user `koyo`'s, its stand-ins and their state, the release they serve; and how a run went.
 
+use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -70,9 +71,33 @@ impl Host {
 
     /// What the server keeps as `name` of its state, if it has it: `drop-in`, the drop-in for
     /// the user `koyo`'s service manager; `groups`, `koyo`'s; `linger`, `manager` and `lxcfs`,
-    /// there when `koyo` lingers, its manager runs and lxcfs does.
+    /// there when `koyo` lingers, its manager runs and lxcfs does; and its firewall's, as
+    /// `stand_ins::firewalls` and `stand_ins::services` keep them: `nftables-unit` and
+    /// `nftables-program`, Koyo's unit for nftables and the program it runs, `koyo-nftables`,
+    /// there when that unit is enabled and has run, and `nft.<family>.<table>.<chain>`, the rules
+    /// put first in a chain; `ufw-rules`; `firewalld-zone` and `firewalld-policy`, Koyo's zone and
+    /// policy for firewalld, and `zone-loaded` and `policy-loaded`, what firewalld runs of them.
     pub fn kept(&self, name: &str) -> Option<String> {
         std::fs::read_to_string(self.root.join("kept").join(name)).ok()
+    }
+
+    /// Drops Koyo's rules from the server's nftables ruleset, as `nftables.service`'s restart
+    /// does: it flushes the ruleset, then loads `/etc/nftables.conf` again, which has none.
+    pub fn flush_nftables(&self) {
+        for entry in std::fs::read_dir(self.root.join("kept")).unwrap() {
+            let path = entry.unwrap().path();
+            if (path.file_name().and_then(OsStr::to_str))
+                .is_some_and(|name| name.starts_with("nft."))
+            {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+    }
+
+    /// Runs the program Koyo's unit for nftables runs, as the unit runs it each time
+    /// `nftables.service` starts, restarts or reloads.
+    pub fn run_nftables_unit(&self) -> Ran {
+        self.sh(&[self.root.join("kept/nftables-program").as_os_str()])
     }
 
     pub fn facts(&self) -> Facts {
@@ -91,11 +116,15 @@ impl Host {
         }
     }
 
-    /// Runs the script with `facts` as `ssh` has the server's login shell run its command, its
-    /// stand-ins first on the `PATH`, then the system's own programs it has; on a Mac, in a
-    /// sandbox that keeps it out of `/Applications`.
+    /// Runs the script with `facts` as `ssh` has the server's login shell run its command.
     pub fn run(&self, facts: &Facts) -> Ran {
         let command = enrol::command(&enrol::script(facts).unwrap());
+        self.sh(&[OsStr::new("-c"), OsStr::new(&command)])
+    }
+
+    /// Runs the shell under test with `arguments`, its stand-ins first on the `PATH`, then the
+    /// system's own programs it has; on a Mac, in a sandbox that keeps it out of `/Applications`.
+    fn sh(&self, arguments: &[&OsStr]) -> Ran {
         let mut run = if cfg!(target_os = "macos") {
             let mut sandboxed = Command::new("/usr/bin/sandbox-exec");
             sandboxed.args(["-p", SANDBOX, self.shell]);
@@ -109,8 +138,7 @@ impl Host {
             self.root.join("system").display()
         );
         let ran = run
-            .arg("-c")
-            .arg(command)
+            .args(arguments)
             .env_clear()
             .env("HOME", self.home())
             .env("PATH", path)
@@ -168,8 +196,9 @@ impl Ran {
     }
 
     /// The calls that change the server, as root or as the user `koyo`: those of the programs
-    /// that make and change users, install packages and files, and fetch Koyo; `systemctl`'s
-    /// and `loginctl`'s but their questions; and every switch of user, `sudo`'s and `runuser`'s.
+    /// that make and change users, install packages and files, fetch Koyo and change a
+    /// firewall; `systemctl`'s, `loginctl`'s and the firewalls' but their questions, asked as they
+    /// are or through `sudo`; and every other switch of user, `sudo`'s and `runuser`'s.
     pub fn changes(&self) -> Vec<&str> {
         let questions = [
             "systemctl --user show-environment",
@@ -177,13 +206,46 @@ impl Ran {
             "systemctl is-enabled ",
             "systemctl show ",
             "loginctl show-user ",
+            "env LC_ALL=C ufw status",
+            "ufw status",
+            "ufw show added",
+            "firewall-cmd --zone=koyo --query-interface=",
+            "firewall-cmd --policy=koyo-out --query-ingress-zone=",
+            "nft list ",
         ];
         let changing = [
-            "useradd", "usermod", "install", "systemctl", "loginctl", "sudo", "runuser", "curl",
-            "koyo", "apt-get", "dnf", "zypper", "pacman",
+            "useradd",
+            "usermod",
+            "install",
+            "systemctl",
+            "loginctl",
+            "sudo",
+            "runuser",
+            "curl",
+            "koyo",
+            "apt-get",
+            "dnf",
+            "zypper",
+            "pacman",
+            "nft",
+            "ufw",
+            "firewall-cmd",
         ];
         (self.of(&changing).into_iter())
-            .filter(|call| !questions.iter().any(|question| call.starts_with(question)))
+            .filter(|call| {
+                let asked = call.strip_prefix("sudo ").unwrap_or(call);
+                !questions.iter().any(|question| asked.starts_with(question))
+            })
+            .collect()
+    }
+
+    /// The changes made by `programs`, as they are or through `sudo`.
+    pub fn changes_by(&self, programs: &[&str]) -> Vec<&str> {
+        (self.changes().into_iter())
+            .filter(|call| {
+                let program = call.strip_prefix("sudo ").unwrap_or(call).split(' ').next();
+                programs.iter().any(|&name| program == Some(name))
+            })
             .collect()
     }
 }

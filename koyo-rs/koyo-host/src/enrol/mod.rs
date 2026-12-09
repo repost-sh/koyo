@@ -3,7 +3,8 @@
 //! there (Copy Command). It readies a Linux server for Koyo's cloud (`docs/cloud.md` 3.1): it
 //! probes the server, stops where Koyo already runs as the user SSH signed in as, makes the user
 //! Koyo runs as, `koyo`, installs git (`docs/hosts.md` H13) and Incus where the server has none,
-//! and readies `koyo`'s service manager; then, as `koyo`, it fetches Koyo and checks it, installs
+//! lets Koyo's containers through the server's firewall where it's one it knows, and readies
+//! `koyo`'s service manager; then, as `koyo`, it fetches Koyo and checks it, installs
 //! it, keeps it running and joins this Mac's pool, saying in the terminal what it does and what
 //! went wrong. Each step tests its result first, so running it again repairs. A Mac stops at
 //! once (`docs/cloud.md` C2); the Mac's own steps stay in the script, frozen. The script is a

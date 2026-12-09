@@ -99,8 +99,8 @@ without `/dev/kvm`), Incus 6.0.4 from Debian. Evidence: `.artifacts/cloud/m0/` (
   leaves the host's network and SSH as they were (F01).
 - **A host firewall can cut containers off.** `vmi3823688`'s own nftables input chain drops
   everything not listed, so its containers' DHCP and DNS requests to the bridge never reach
-  Incus's server: no address, no names. An accept in another table can't undo a drop, so only the
-  person's firewall can let them through (F02).
+  Incus's server: no address, no names. An accept in another table can't undo a drop, so the
+  accept has to be in the person's own chain that drops (F02), where Add Server puts it (3.1).
 - **Containers are unprivileged** (root inside is uid 1000000 on the host), and a container from a
   cached image starts in 4 s (F02).
 - **Limits are what a container sees.** With cores 1 to 7 and 20 GiB, `nproc` says 7 and `free`
@@ -240,6 +240,34 @@ beside every folder on three wires, which says what the folder already says.
   its four services run as its user units, as `docs/remote.md` 8.4 says of any user.
 - **Incus**, from the system's package manager (`incus-base` where there is one, else `incus`,
   with `btrfs-progs`), and `lxcfs` running.
+- **The firewall lets the containers through.** Add Server lets Koyo's containers reach the
+  server's DHCP and DNS on `koyobr0` (UDP 53, 67 and 547, TCP 53), and no other service of the
+  server, as agents with every right run in them, through the firewall the server runs, where it's
+  one Koyo knows. What they send on, out through Incus's NAT, stays open. The rules name the
+  bridge, which the workspace service makes later, and last through the server's restart and the
+  firewall's own.
+  - **firewalld**, running (0.9 or later, which has policies; Debian 13 ships 2.3, Fedora 44
+    2.4): a zone of Koyo's, `koyo` (`/etc/firewalld/zones/koyo.xml`), holding `koyobr0`, its
+    services `dhcp`, `dhcpv6` and `dns`, IPv6's neighbour discovery let in (neighbour
+    solicitation and advertisement, router solicitation, without which no IPv6 packet finds its
+    way on the bridge, DHCPv6's included), its target `DROP` for everything else in; and a policy
+    of Koyo's, `koyo-out` (`/etc/firewalld/policies/koyo-out.xml`), from `koyo` to `ANY`, target
+    `ACCEPT`, which lets the containers' traffic on to every other zone. A zone's own `forward`
+    is between its own interfaces, so it wouldn't. Both are written for good and loaded by
+    `firewall-cmd --reload`.
+  - **ufw**, active: `ufw allow in on koyobr0 to any port 53,67,547 proto udp` and `ufw allow in
+    on koyobr0 to any port 53 proto tcp`, as Incus's documentation narrows them, and `ufw route
+    allow in on koyobr0` and `ufw route allow out on koyobr0`; ufw keeps them, and its own rules
+    let IPv6's neighbour discovery in.
+  - **The ruleset `nftables.service` loads**, which Incus's documentation doesn't cover: the
+    person's `/etc/nftables.conf` is left as it is, and a unit of Koyo's own,
+    `koyo-nftables.service` (after and part of `nftables.service`, its reloads passed on), runs
+    `/usr/local/lib/koyo/nftables` each time the ruleset is loaded: at boot, on a restart and on a
+    reload. It puts the two rules of 6.6, marked `comment "koyo"`, first in each filter chain on
+    the input hook of an `ip`, `ip6` or `inet` table whose policy is drop, where the chain hasn't
+    them (1.3). A ruleset with no such chain gets the unit all the same, for the day it has one.
+
+  A firewall Koyo doesn't know is left as it is; the network check below finds what it drops.
 - **Koyo's Incus objects**, beside anything the person has made: the pool `koyo` (btrfs, on a
   file sized to the free disk less 20 GB when it is made) and the network `koyobr0` (a bridge
   with NAT, each container's port isolated from the others'), which Incus keeps outside its
@@ -254,8 +282,8 @@ beside every folder on three wires, which says what the folder already says.
   Incus's Debian 13 image when it is missing, and names it with its recipe's version.
 - **The containers have a network.** Before it builds the base, which needs one, the service
   proves it with a container of Incus's Debian 13 image on `koyobr0`: an address, a name
-  resolved, an HTTPS connection out. When it fails, Cloud isn't ready on the server, with the
-  reason (6.6).
+  resolved, an HTTPS connection out. When it fails, as behind a firewall Koyo doesn't know, Cloud
+  isn't ready on the server, with the reason (6.6).
 - **The server's facts** (`host.facts`) say its system, and for Cloud: Incus's version, the
   pool's size and free space, and readiness: ready, being prepared (and what it is doing), or not
   ready (and why).
@@ -543,8 +571,10 @@ The **Environment** panel:
 | Koyo's user | "Making the user koyo, which Koyo runs as on buildbox…" |
 | No Incus | "Installing Incus with apt-get…", then what the package manager and `sudo` ask |
 | No Incus, where it can't be installed | "Koyo needs Incus on buildbox, and there's no package manager here that has it. Install Incus, then run this again." The script stops |
+| A firewall Koyo knows (3.1) | "Letting Koyo's containers through nftables…" (or ufw, firewalld), then what `sudo` asks; nothing where it lets them through already |
+| A firewall Koyo knows, that it can't change | "Koyo couldn't let its containers through nftables on buildbox." (or ufw, firewalld) The script stops |
 | Preparing, in the sheet | "Preparing buildbox for Cloud…" with the step ("Making storage: 260 GB, leaving 20 GB to the system.", "Checking that containers get a network…", "Building the base image…"), then "buildbox is ready for Cloud." |
-| Containers without a network, in the sheet | "Koyo's containers on buildbox get no network: something drops their requests to buildbox on koyobr0, as a firewall does. Let them through, then choose Try Again." With nftables, the two lines that do it, **Copy**, **Try Again** |
+| Containers without a network, in the sheet, as behind a firewall Koyo doesn't know | "Koyo's containers on buildbox get no network: something drops their requests to buildbox on koyobr0, as a firewall does. Let them through, then choose Try Again." With nftables, the two lines that do it, **Copy**, **Try Again** |
 
 ---
 
@@ -553,7 +583,7 @@ The **Environment** panel:
 | Where | What |
 |---|---|
 | `koyo-incus` (new) | Incus's REST API on its socket: instances (make, copy, start, stop, delete, list, config), snapshots, exec with a terminal or with input and output, its control channel (size, signals), files in and out, the project, pool, network and profile. Its tests against a stand-in server on a socket. |
-| `koyo-host`'s enrolment | A Mac stops (C2); Koyo already running as the SSH user stops it. On Linux: the user `koyo` (C10) and its manager's drop-in; Incus installed as git is (H13), `lxcfs` started; Koyo installed, switched on and joined as `koyo`. |
+| `koyo-host`'s enrolment | A Mac stops (C2); Koyo already running as the SSH user stops it. On Linux: the user `koyo` (C10) and its manager's drop-in; Incus installed as git is (H13), `lxcfs` started; the firewall letting the containers through (3.1); Koyo installed, switched on and joined as `koyo`. |
 | `koyo-host` | `koyo container exec` (5). |
 | `koyo-workspaced` (+ wire) | Cloud's facts and readiness; Koyo's Incus objects (the projects `koyo` and `koyo-environments`, the pool, the network, the profile) and the base (3.1); a place for every checkout, the server's folders or a container, which every git command and file read and write of a checkout goes through; worktrees as containers (3.2): make, list, follow, keep running, restart, remove; the server's repository following each branch; snapshots and environments (3.5); `.env` files and synced harness files written in; **Save** (4); moves into, out of and back to containers (3.6). A new protocol number. |
 | `koyo-git` | Its wrapper runs git where the checkout is: here, or in a container. |
@@ -577,7 +607,23 @@ Each daemon whose sources change has its version settled (`script/daemon-version
 - No Docker in a container.
 - A push from a container needs credentials the container doesn't have.
 - A server runs containers, not VMs; one that can't run Incus can't be Cloud.
-- A server whose firewall drops its containers' requests needs the person to let them through.
+- A firewall Koyo doesn't know (none of 3.1's), or one that drops its containers' requests other
+  than by an input chain's drop policy (a final `drop` rule, a forward chain), needs the person
+  to let them through (6.6). So does firewalld, ufw or `nftables.service` turned on after Add
+  Server, until Add Server runs again.
+- With nftables, what else of the server the containers reach is the person's chain's to say:
+  Koyo adds DHCP and DNS to it and takes nothing away.
+- `firewall-cmd --reload` drops what the person changed in firewalld's running configuration
+  alone, not written for good.
+- Where NetworkManager manages `koyobr0`, it can put the bridge in a zone of its choosing over
+  Koyo's, which Incus's documentation says can take the containers' network away; Add Server
+  doesn't tell NetworkManager to leave the bridge alone.
+- Debian's `nftables.service`, stopped or restarted, flushes the whole ruleset: Koyo's unit puts
+  Koyo's rules back, but Incus's own tables, its NAT included, are gone until Incus applies them
+  again, as when it restarts.
+- Koyo's nftables unit doesn't tell the person's chains from those of an iptables firewall run
+  beside `nftables.service` (through `iptables-nft`, as ufw's): one whose input chain drops gets
+  Koyo's rules too, and iptables then finds its table incompatible.
 - `.env` files are copied when a container is made; a change on this Mac doesn't follow.
 - A change to `.koyo/` reaches a worktree's container when it restarts.
 - Incus caps each container's memory, not all of them together.
@@ -594,9 +640,11 @@ Each daemon whose sources change has its version settled (`script/daemon-version
 
 - **`koyo-incus`**, against a stand-in Incus server on a socket: each operation's request, exec's
   streams and control, errors.
-- **Enrolment**, in `koyo-host`'s script tests with stand-in package managers: Incus installed
-  with each, as root and through `sudo`; the user `koyo` made once; a Mac and an earlier Koyo stop
-  with their sentences.
+- **Enrolment**, in `koyo-host`'s script tests with stand-in package managers and firewalls: Incus
+  installed with each, as root and through `sudo`; the user `koyo` made once; each firewall of 3.1
+  letting the containers through, as root and through `sudo`, once, Koyo's nftables unit putting
+  its rules back after the ruleset is loaded again; a Mac and an earlier Koyo stop with their
+  sentences.
 - **Places**, with a stand-in Incus that runs execs here in a folder per container: every git
   command and file act of a checkout in a container goes through an exec with the user, folder
   and environment 3.3 gives, and no environment value reaches a command line; a terminal and a
@@ -614,12 +662,13 @@ Each daemon whose sources change has its version settled (`script/daemon-version
 
 Each is a claim the QA matrix has a row for.
 
-1. Add Server over SSH on a Linux server with no Incus, whose firewall lets its containers reach
-   it, leaves it ready for Cloud, with the server's first core, 3 GiB and 20 GB left to the
+1. Add Server over SSH on a Linux server with no Incus, whose firewall is firewalld, ufw, the
+   ruleset `nftables.service` loads or none, lets its containers through that firewall, for good,
+   and leaves it ready for Cloud, with the server's first core, 3 GiB and 20 GB left to the
    system, and Koyo running as the user `koyo`.
 2. Add Server over SSH on a Mac stops with its sentence and changes nothing; on a server whose
-   firewall drops its containers' requests, the sheet says so with the lines that fix it, and
-   **Try Again** after they're added leaves it ready.
+   firewall Koyo doesn't know drops its containers' requests, the sheet says so with the lines
+   that fix it, and **Try Again** after they're added leaves it ready.
 3. New Worktree offers This Mac or Cloud, and Cloud lists the person's Linux servers by name.
 4. For a project with no environment, Cloud offers Set Up Environment; the agent writes `.koyo/`,
    the panel shows it, and **Save** makes it from scratch and keeps it on `koyo/environment`,
