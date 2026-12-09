@@ -3,15 +3,21 @@
 //! another build stopped for this one (`docs/terminals.md` 5.1): asked to when it takes the
 //! client's hello, signalled through its lock's pid when it refuses it, and its terminals
 //! remembered for the daemon started next, each saying whether the daemon was stopped under it
-//! or died.
+//! or died. A daemon asked to stop answers the requests it took before it goes.
+
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use koyo_frame::{Behind, Side};
 use koyo_term_control::client::inbox;
 use koyo_term_control::{
-    ClientError, ClientKind, Connection, Hello, OwnDaemon, PROTOCOL, Status, TermDir,
+    ClientError, ClientKind, Connection, Hello, Naming, OpenRequest, OwnDaemon, PROTOCOL, Place,
+    Program, RequestBody, ResponseBody, Selector, Status, TermDir,
 };
 
-use super::{StopOnDrop, connect, hello, test_dir, wait_until};
+use super::{StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
 
 /// A hello from a client of Koyo `release` speaking `protocol`.
 fn speaking(protocol: u32, release: &str) -> Hello {
@@ -127,6 +133,57 @@ fn a_daemon_that_takes_the_hello_is_asked_to_stop() {
     OwnDaemon::stop(&dir, &hello(ClientKind::App, None)).unwrap();
     assert!(koyo_daemon::connect(&dir.socket()).is_err());
     OwnDaemon::stop(&dir, &hello(ClientKind::App, None)).unwrap();
+}
+
+/// A daemon asked to stop answers the requests it took: here an open held up reading a
+/// checkout's `HEAD`, a pipe this test writes only once the stop was answered.
+#[test]
+fn a_daemon_asked_to_stop_answers_the_requests_it_took() {
+    let dir = test_dir("upgrade-answers");
+    let _stop = StopOnDrop(dir.clone());
+    let checkout = dir.root().parent().unwrap().join("checkout");
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    let head = checkout.join(".git").join("HEAD");
+    let made = std::process::Command::new("mkfifo").arg(&head).status();
+    assert!(made.unwrap().success());
+    let person = connect(&dir, ClientKind::App);
+    let place = Place::Worktree {
+        selector: Selector::Current,
+        cwd: Some(checkout.clone()),
+    };
+    let program = Program::argv(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]);
+    let request = OpenRequest::new(place, Naming::Exactly("held".into()), program);
+    let opening = std::thread::spawn({
+        let connection = Arc::clone(&person.connection);
+        move || connection.request(RequestBody::Open(request))
+    });
+    let until = Instant::now() + WAIT;
+    let mut reading = loop {
+        let writer = std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&head);
+        match writer {
+            Ok(writer) => break writer,
+            Err(_) if Instant::now() < until => {
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+            Err(error) => panic!("the daemon never read the checkout's HEAD: {error}"),
+        }
+    };
+    let stopping = connect(&dir, ClientKind::Cli);
+    stopping.connection.request(RequestBody::Shutdown).unwrap();
+    std::fs::write(checkout.join("HEAD.file"), "ref: refs/heads/main\n").unwrap();
+    std::fs::rename(checkout.join("HEAD.file"), &head).unwrap();
+    reading.write_all(b"ref: refs/heads/main\n").unwrap();
+    drop(reading);
+
+    let opened = opening.join().unwrap();
+    assert!(
+        matches!(opened, Ok(ResponseBody::Opened { .. })),
+        "{opened:?}"
+    );
+    wait_until("the socket to go", || !dir.socket().exists());
 }
 
 /// A snapshot is the engine's own encoding, which the protocol's number names: a new Ghostty

@@ -3,6 +3,7 @@
 //! `docs/terminals.md` 5.1 and 5.4.
 
 mod reads;
+mod stopping;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use koyo_term_control::{
     ErrorCode, Event, EventKind, Exit, Handle, Input, Message, Paste, ProtocolError, Request,
     RequestBody, ResponseBody, Selector, Status, TermDir, TerminalRecord, TerminalSummary, now_ms,
 };
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 
 use crate::connection::{Client, done};
 use crate::host::Host;
@@ -31,6 +32,8 @@ pub struct Daemon {
     sessions: Mutex<HashMap<Handle, Arc<SessionHandle>>>,
     next_client: AtomicU32,
     stopping: AtomicBool,
+    /// Held shared by each request being answered, and by the daemon's stop at last alone.
+    answering: RwLock<()>,
     /// Stops the accept loop.
     stopper: Stopper,
     started_ms: u64,
@@ -48,6 +51,7 @@ impl Daemon {
             sessions: Mutex::default(),
             next_client: AtomicU32::new(1),
             stopping: AtomicBool::new(false),
+            answering: RwLock::new(()),
             stopper,
             started_ms: now_ms(),
         }
@@ -118,6 +122,9 @@ impl Daemon {
     /// Answers a request, on the connection's thread; requests about a terminal's process
     /// go to its session, which answers in its own time.
     pub fn request(self: &Arc<Self>, client: &Arc<Client>, request: Request) {
+        let Some(_answering) = self.answering() else {
+            return;
+        };
         let req = request.req;
         let body = match route(request.body, || Reply::new(Arc::clone(client), req)) {
             Route::Session(handle, cmd) => return self.to_session(client, req, &handle, cmd),
@@ -464,30 +471,6 @@ impl Daemon {
         }
     }
 
-    /// Asks the daemon to stop; the accept loop wakes and ends.
-    pub fn stop(&self) {
-        if self.stopping.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        self.stopper.stop();
-    }
-
-    pub fn is_stopping(&self) -> bool {
-        self.stopping.load(Ordering::Acquire)
-    }
-
-    /// Ends every program and waits for the sessions to go.
-    pub fn shutdown_sessions(&self) {
-        let sessions: Vec<Arc<SessionHandle>> = self.sessions.lock().values().cloned().collect();
-        for session in &sessions {
-            let _ = session.tx.send(Cmd::Shutdown);
-        }
-        for session in sessions {
-            if let Some(thread) = session.thread.lock().take() {
-                let _ = thread.join();
-            }
-        }
-    }
 }
 
 /// `record`, whose program the daemon ended as `exit` says, for `reason`.

@@ -60,11 +60,7 @@ pub fn run(dir: TermDir, foreground: bool, host: Host) -> io::Result<()> {
     } else {
         log::info!("stopping on a signal");
     }
-    daemon.shutdown_sessions();
-    let deadline = std::time::Instant::now() + Duration::from_millis(500);
-    for client in daemon.clients() {
-        client.outbound.close_after(deadline);
-    }
+    daemon.finish();
     daemon.persist();
     let _ = std::fs::remove_file(daemon.dir.socket());
     drop(claimed);
