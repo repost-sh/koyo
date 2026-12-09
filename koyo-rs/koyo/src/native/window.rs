@@ -1,7 +1,7 @@
 //! A GPUI window's `NSWindow`, for what GPUI doesn't do with it: fitting a window to its content
-//! from the corner it keeps, where GPUI's resize keeps the bottom left, as `AppKit` does; keeping
-//! a floating window to its Space; showing one that opened unseen; taking a floating one's frame
-//! off; and its traffic lights (`traffic_lights.rs`).
+//! from the corner it keeps, where GPUI's resize keeps the bottom left, as `AppKit` does; making
+//! a floating window one and showing it as the child of the window it belongs to; taking a
+//! floating one's frame off; and its traffic lights (`traffic_lights.rs`).
 
 use gpui_kit::{AnyWindowHandle, App, AsyncApp, Pixels, Size, Window};
 use objc2::rc::Retained;
@@ -99,7 +99,7 @@ pub fn borderless(window: &Window, cx: &mut App) {
         return;
     };
     cx.spawn(async move |_: &mut AsyncApp| {
-        ns_window.setStyleMask(NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel);
+        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
         ns_window.setHasShadow(true);
         ns_window.invalidateShadow();
     })
@@ -130,16 +130,32 @@ pub fn refresh_edge(window: AnyWindowHandle, cx: &mut App) {
     .detach();
 }
 
-/// Shows `window`, opened unseen, over the others, without giving it the keyboard.
-pub fn show(window: &Window) {
+/// Shows `window`, one of Koyo's floating windows opened off the screen, as the child of `over`,
+/// the window it belongs to (`koyo_seam::windows::adopt`): on `over`'s Space alone, in front of
+/// it and moving with it, without giving it the keyboard.
+pub fn show(window: &Window, over: &NSWindow) {
     if let Some(ns_window) = ns_window(window) {
-        ns_window.orderFront(None);
+        // SAFETY: two live windows, on the main thread, where GPUI's windows are.
+        unsafe {
+            koyo_seam::windows::adopt(
+                Retained::as_ptr(&ns_window).cast_mut().cast(),
+                std::ptr::from_ref(over).cast_mut().cast(),
+            );
+        }
     }
 }
 
+/// Whether Koyo is the app in front, the one the person's keyboard goes to.
+#[cfg(not(test))]
+pub fn app_in_front() -> bool {
+    objc2::MainThreadMarker::new()
+        .is_some_and(|main| objc2_app_kit::NSApplication::sharedApplication(main).isActive())
+}
+
 /// Makes `window` one of Koyo's floating windows, as the native layer has them
-/// (`koyo_seam::windows::float`): a level under the menus', kept to the Space it opens on, and
-/// unseen while Koyo isn't the app in front.
+/// (`koyo_seam::windows::float`), before it's ever on the screen: a level under the menus', on
+/// no Space but the one of the window it's shown over ([`show`]), and unseen while Koyo isn't the
+/// app in front.
 pub fn float_on_its_space(window: &Window) {
     if let Some(ns_window) = ns_window(window) {
         // SAFETY: a live window, on the main thread, where GPUI's windows are.

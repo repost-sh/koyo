@@ -456,10 +456,20 @@ unsafe fn build_window_class(name: &CStr, superclass: &AnyClass) -> *const AnyCl
         }
         decl.add_method(sel!(dealloc), dealloc_window as extern "C" fn(_, Sel));
 
-        decl.add_method(
-            sel!(canBecomeMainWindow),
-            yes as extern "C" fn(_, Sel) -> Bool,
-        );
+        // Koyo: a panel is never the main window, as `AppKit` has an `NSPanel`: one that has
+        // the keyboard leaves the window it was opened over the main one. Upstream let a panel
+        // be main, which a pop-up only escaped by being non-activating (see `MacWindow::open`).
+        if superclass == class!(NSPanel) {
+            decl.add_method(
+                sel!(canBecomeMainWindow),
+                no as extern "C" fn(_, Sel) -> Bool,
+            );
+        } else {
+            decl.add_method(
+                sel!(canBecomeMainWindow),
+                yes as extern "C" fn(_, Sel) -> Bool,
+            );
+        }
         decl.add_method(
             sel!(canBecomeKeyWindow),
             yes as extern "C" fn(_, Sel) -> Bool,
@@ -1159,13 +1169,18 @@ impl MacWindow {
                 WindowKind::Normal => {
                     msg_send![WINDOW_CLASS, alloc]
                 }
+                // Koyo: a pop-up is a panel that activates its app as any window does. Upstream
+                // made it a non-activating panel, which is key while its app isn't the active
+                // one: a pop-up made key as it opened, while another app was in front, took the
+                // keyboard from that app, and what the person typed there went into the pop-up.
+                // Such a panel has the keyboard only while its app is the active one, and a
+                // press in it brings the app in front.
                 // `AnchoredPopup` is rejected in `MacPlatform::open_window`, grouped here only
                 // for exhaustiveness.
-                WindowKind::PopUp | WindowKind::AnchoredPopup(_) => {
-                    style_mask |= NSWindowStyleMask::NonactivatingPanel;
-                    msg_send![PANEL_CLASS, alloc]
-                }
-                WindowKind::Floating | WindowKind::Dialog => {
+                WindowKind::PopUp
+                | WindowKind::AnchoredPopup(_)
+                | WindowKind::Floating
+                | WindowKind::Dialog => {
                     msg_send![PANEL_CLASS, alloc]
                 }
             };
@@ -2728,6 +2743,11 @@ pub(crate) unsafe fn drop_window_state(object: &AnyObject) {
 
 extern "C" fn yes(_: &AnyObject, _: Sel) -> Bool {
     Bool::YES
+}
+
+// Koyo: for `canBecomeMainWindow` on a panel (`build_window_class`).
+extern "C" fn no(_: &AnyObject, _: Sel) -> Bool {
+    Bool::NO
 }
 
 extern "C" fn dealloc_window(this: &AnyObject, _: Sel) {

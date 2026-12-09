@@ -1,7 +1,7 @@
 //! The windows of the app's own that float over its main one (a menu's or a popover's panel,
 //! a dialog, the launcher, the address, the tab switcher), as `AppKit` has them: the level they
-//! sit at, the Space they're on, and when they leave the screen (`docs/native-layer.md` 7).
-//! The layer is the one writer of these.
+//! sit at, the window they're shown as the child of and so the Space they're on, and when they
+//! leave the screen (`docs/native-layer.md` 7). The layer is the one writer of these.
 //!
 //! A native menu, and a window of Chromium's own, always show above the app's panels, and a
 //! panel that hands over to one is off the screen before it opens. GPUI gives a floating window
@@ -62,11 +62,11 @@ mod appkit {
     const MANAGED: usize = 1 << 2;
     const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
 
-    /// Makes `window` one of the app's floating windows: at their level
-    /// ([`super::panel_level`]), kept to the Space it opens on (GPUI has a pop-up panel join
-    /// every Space, so a menu left open went with the person to another desktop), still shown
-    /// over a full-screen window of the app's, and unseen while the app isn't in front, coming
-    /// back with it.
+    /// Makes `window` one of the app's floating windows, before it's on the screen: at their
+    /// level ([`super::panel_level`]), on no Space but the one of the window it's shown over as
+    /// a child ([`adopt`]) (GPUI has a pop-up panel join every Space, so a menu left open went
+    /// with the person to another desktop), still shown over a full-screen window of the app's,
+    /// and unseen while the app isn't in front, coming back with it.
     ///
     /// # Safety
     /// `window` is null or a live `NSWindow`, and this is the main thread.
@@ -82,12 +82,14 @@ mod appkit {
         }
     }
 
-    /// Makes `window`, a window of Chromium's own that's being shown (an extension's pop-up),
-    /// a child of `over`, the app's window its page is drawn in: it's in front of that window,
-    /// on its Space, and moves with it. Chromium ties such a window to the page's holder, which
-    /// sits a level under the app's windows, so it opened behind the app's window, unseen, with
-    /// the keyboard (the owner, 2026-11-17). Asked again, as when Chromium has tied it to the
-    /// holder again, it's taken back; already `over`'s, nothing is done. Told what it did.
+    /// Makes `window` a child of `over`, the app's window it belongs to: it's in front of that
+    /// window, on its Space alone, and moves with it. `window` is one of the app's floating
+    /// windows ([`float`]), or a window of Chromium's own that's being shown (an extension's
+    /// pop-up) over the app's window its page is drawn in. Chromium ties such a window to the
+    /// page's holder, which sits a level under the app's windows, so it opened behind the app's
+    /// window, unseen, with the keyboard (the owner, 2026-11-17). Asked again, as when Chromium
+    /// has tied it to the holder again, it's taken back; already `over`'s, nothing is done.
+    /// Told what it did.
     ///
     /// `AppKit` shows a window as it's made a child: this is for a window that's to be seen.
     ///

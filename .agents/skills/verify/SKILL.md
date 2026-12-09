@@ -33,12 +33,14 @@ Read these before every run. Each one protects the owner's machine.
 4. **Never send `probe activate`, and never call `desktop_take_focus`** unless the owner has
    agreed in so many words. Both bring the test app in front, which can switch the owner's
    screen to the agent desktop.
-5. **Treat Koyo's floating panels like native menus.** These are the address panel (⌘L), the
-   launcher (⌘T), the tab switcher (⌃⇥) and popovers. GPUI makes them join every Space before
-   Koyo pins them to one. In the proving run, an address panel opened on the test app wasn't on
-   the agent desktop's window list, so it may have shown on the owner's screen. Open one only
-   when the journey is about it, check `probe windows` for it, and close it at once with
-   `$B probe escape`.
+5. **Koyo's floating panels belong to their window.** These are the sheets and dialogs (Add
+   Server, New Worktree, Move to), the address panel (⌘L), the launcher (⌘T), the tab switcher
+   (⌃⇥) and popovers. Since D-04 (2026-12-09) each opens hidden, is shown as a child of the window
+   it was opened over, on that window's Space only, and takes the keyboard only while Koyo is
+   the app in front. A probe click that opens one leaves it `key false` (`probe windows`): click
+   into its field with `desktop_click` before `desktop_type`, which makes it key inside the test
+   app alone. If a panel ever shows `key true` while the test app isn't in front, or appears on
+   the owner's screen, stop, close it with `$B probe escape`, and say so: that is D-04 again.
 6. **The engine suites are `script/check`'s** (`koyo-browser-host` `tests/smoke` and
    `tests/embedded`, `host_tests`). Their hosts never come forward, so they don't take the
    owner's keyboard focus. If the app in front ever turns into `Koyo Browser Host` or `Koyo

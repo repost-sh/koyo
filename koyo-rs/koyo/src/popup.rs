@@ -4,9 +4,15 @@
 //! where it draws nothing and filled where it does with the floating card's solid colour
 //! (`Palette::floating`), opened here, one of each kind up at a time, and they all float and go the same way:
 //!
-//! - It stays on the Space it opened on, and goes unseen while Koyo isn't the app in front. GPUI
-//!   has a pop-up panel join every Space, so one left open went with the person to another
-//!   desktop and stayed over whatever they did there.
+//! - It belongs to the window it floats over: GPUI makes it off the screen, and it's shown as that
+//!   window's child ([`show`]), on that window's Space alone, in front of it and moving with it.
+//!   It goes unseen while Koyo isn't the app in front. GPUI showed a pop-up panel as it made it,
+//!   on every Space, so one left open went with the person to another desktop and stayed over
+//!   whatever they did there, and one opened for a window on another desktop showed on theirs.
+//! - A dialog takes the keyboard as it opens while Koyo is the app in front. One opened while
+//!   it isn't, by an agent, a notification or a timer, never takes the keyboard from the app
+//!   the person is in: it takes it once Koyo is in front again with the window it's over
+//!   (`keys_on_return`).
 //! - It goes on a press anywhere in the window it floats over, heard on the way down by a
 //!   [`listener`] drawn in that window, whatever is over the spot; but not on the trigger it was
 //!   opened from, which toggles it itself, whether or not the page still draws that trigger.
@@ -123,9 +129,15 @@ struct Up {
     settling: Option<Task<()>>,
     /// A dialog has the keys of the window it's over for as long as it's up.
     _keys: Option<crate::keyboard::DialogOver>,
+    /// Whether it's a dialog that opened while Koyo wasn't the app in front and hasn't had the
+    /// keyboard since (`keys_on_return`).
+    awaits_keys: bool,
     /// Its window as `AppKit` has it, to take it off the screen the moment it's closed.
     #[cfg(target_os = "macos")]
     native: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>,
+    /// The window it floats over as `AppKit` has it, which it's shown as the child of.
+    #[cfg(target_os = "macos")]
+    over_native: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>,
 }
 
 #[derive(Default)]
@@ -138,14 +150,15 @@ struct Popups {
 impl Global for Popups {}
 
 /// What a floating window of `kind` over `parent` opens with, at `bounds` on its screen: no title
-/// bar, not moved or resized, taking the keyboard if it's a task, and seen unless its kind opens
-/// unseen.
-fn options(bounds: Bounds<Pixels>, kind: Kind, parent: &Window, cx: &App) -> WindowOptions {
+/// bar, not moved or resized, and off the screen without the keyboard. GPUI shows a window and
+/// gives it the keyboard as it makes it, before it can be the child of the window it belongs to:
+/// [`show`] puts it on the screen, and a dialog takes the keyboard as [`open`] says.
+fn options(bounds: Bounds<Pixels>, parent: &Window, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: None,
-        focus: kind.is_task(),
-        show: !kind.opens_unseen(),
+        focus: false,
+        show: false,
         kind: WindowKind::PopUp,
         is_movable: false,
         is_resizable: false,
@@ -172,8 +185,9 @@ pub fn open<V: Render>(
         source,
     } = opening;
     close(kind, cx);
-    let options = options(bounds, kind, parent, cx);
+    let options = options(bounds, parent, cx);
     let over = parent.window_handle();
+    let away = kind.is_task() && !in_front(cx);
     let mut watching = Vec::new();
     let opened = cx.open_window(options, |window, cx| {
         #[cfg(target_os = "macos")]
@@ -185,8 +199,8 @@ pub fn open<V: Render>(
         crate::keyboard::opened_over(window, over);
         cx.new(|cx| {
             watching.push(crate::settings::observe(cx));
+            let popup = window.window_handle();
             if stays == Stays::Leaves {
-                let popup = window.window_handle();
                 let left = move |_: &mut V, _: &mut Window, cx: &mut Context<V>| {
                     settle(kind, popup, over, cx);
                 };
@@ -199,13 +213,18 @@ pub fn open<V: Render>(
                     }
                 }));
             }
+            if away {
+                watching.push(cx.observe_window_activation(parent, move |_, over, cx| {
+                    keys_on_return(popup, over.is_window_active(), false, cx);
+                }));
+                watching.push(cx.observe_window_activation(window, move |_, popup_window, cx| {
+                    keys_on_return(popup, false, popup_window.is_window_active(), cx);
+                }));
+            }
             build(window, cx)
         })
     });
     let handle = opened.ok()?;
-    if !kind.opens_unseen() {
-        refresh_edge(handle.into(), cx);
-    }
     let up = Up {
         window: handle.into(),
         over,
@@ -214,25 +233,85 @@ pub fn open<V: Render>(
         _watching: watching,
         settling: None,
         _keys: kind.is_task().then(|| crate::keyboard::DialogOver::new(over)),
+        awaits_keys: away,
         #[cfg(target_os = "macos")]
         native: (handle.update(cx, |_, window, _| crate::native::window::ns_window(window)))
             .ok()
             .flatten(),
+        #[cfg(target_os = "macos")]
+        over_native: crate::native::window::ns_window(parent),
     };
     cx.default_global::<Popups>().up.insert(kind, up);
+    if !kind.opens_unseen() {
+        (handle.update(cx, |_, window, cx| show(window, cx))).ok();
+    }
+    if kind.is_task() && !away {
+        give_keys(handle.into(), cx);
+    }
     Some(handle)
 }
 
-/// Shows the floating `window`, one of a kind that opens unseen, over the others, without giving
-/// it the keyboard; off macOS, where GPUI can only show a window by giving it the keyboard, with
-/// it. Its edge is worked out again from here, as a window's that's seen as it opens is from its
-/// opening.
+/// Shows the floating `window`, opened off the screen, as the child of the window it floats over,
+/// without giving it the keyboard; off macOS, where GPUI can only show a window by giving it the
+/// keyboard, with it. Its edge is worked out again from here, once it's seen.
 pub fn show(window: &mut Window, cx: &mut App) {
     #[cfg(target_os = "macos")]
-    crate::native::window::show(window);
+    if let Some(over) = native_over(window.window_handle(), cx) {
+        crate::native::window::show(window, &over);
+    }
     #[cfg(not(target_os = "macos"))]
     window.activate_window();
     refresh_edge(window.window_handle(), cx);
+}
+
+/// The window the floating `window` floats over, as `AppKit` has it, if `window` is up.
+#[cfg(target_os = "macos")]
+fn native_over(
+    window: AnyWindowHandle,
+    cx: &App,
+) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    let popups = cx.try_global::<Popups>()?;
+    let up = popups.up.values().find(|up| up.window == window)?;
+    up.over_native.clone()
+}
+
+/// Whether Koyo is the app in front, the one the person's keyboard goes to, as `AppKit` says; a
+/// test's app is in front while one of its windows is.
+#[cfg(all(target_os = "macos", not(test)))]
+fn in_front(_: &App) -> bool {
+    crate::native::window::app_in_front()
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn in_front(cx: &App) -> bool {
+    cx.active_window().is_some()
+}
+
+/// Gives the dialog `popup` the keyboard, once the update asking for it is done: the window it
+/// takes the keyboard from may be the one being updated.
+fn give_keys(popup: AnyWindowHandle, cx: &mut App) {
+    cx.defer(move |cx| {
+        (popup.update(cx, |_, window, _| window.activate_window())).ok();
+    });
+}
+
+/// The dialog `popup`, opened while Koyo wasn't the app in front, as the window it's over or its
+/// own window comes and goes from the front: it takes the keyboard once Koyo is in front with the
+/// window it's over the one in front (`over_active`), and from the moment it has the keyboard,
+/// by that or by the person pressing in it (`has_keys`), it's a dialog like any other, and the
+/// person can go to the window behind it.
+fn keys_on_return(popup: AnyWindowHandle, over_active: bool, has_keys: bool, cx: &mut App) {
+    let awaits = |up: &&mut Up| up.window == popup && up.awaits_keys;
+    let takes_keys = !has_keys && over_active && in_front(cx);
+    let Some(up) = (cx.default_global::<Popups>().up.get_mut(&Kind::Dialog)).filter(awaits) else {
+        return;
+    };
+    if has_keys || takes_keys {
+        up.awaits_keys = false;
+    }
+    if takes_keys {
+        give_keys(popup, cx);
+    }
 }
 
 /// The window of the floating window of `kind` that's up, if one is.

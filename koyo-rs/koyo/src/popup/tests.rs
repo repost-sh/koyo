@@ -1,7 +1,8 @@
 //! How the floating windows go, on test windows: a press in the window they float over, but on a
 //! menu's own trigger; that window showing something else, but for a dialog, or moving; one of a
 //! kind opening over another; leaving, but for a kept dialog, and not on moving into it; a key a
-//! menu has no use for; and a panel fitting what it holds.
+//! menu has no use for; a panel fitting what it holds; and a dialog taking the keyboard only
+//! while Koyo is in front.
 
 use std::time::Duration;
 
@@ -80,6 +81,59 @@ fn float(
 fn up(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
     cx.run_until_parked();
     cx.windows().contains(&window)
+}
+
+/// Makes `window` the one in front, as the person going to it does.
+fn activate(window: AnyWindowHandle, cx: &mut TestAppContext) {
+    (cx.update_window(window, |_, window, _| window.activate_window())).unwrap();
+    cx.run_until_parked();
+}
+
+/// Whether `window` is the one in front, with the keyboard.
+fn active(window: AnyWindowHandle, cx: &mut TestAppContext) -> bool {
+    (cx.update_window(window, |_, window, _| window.is_window_active())).unwrap()
+}
+
+#[gpui_kit::test]
+fn gpui_neither_shows_a_floating_window_nor_gives_it_the_keyboard_as_it_makes_it(
+    cx: &mut TestAppContext,
+) {
+    let over = behind(cx);
+    let opened = cx.update_window(over, |_, window, cx| {
+        let options = options(Bounds::default(), window, cx);
+        (options.show, options.focus)
+    });
+    assert_eq!(opened.unwrap(), (false, false));
+}
+
+#[gpui_kit::test]
+fn a_dialog_opened_with_koyo_in_front_takes_the_keyboard_and_lets_the_person_go_behind_it(
+    cx: &mut TestAppContext,
+) {
+    let over = behind(cx);
+    activate(over, cx);
+    let menu = float(Kind::Menu, None, Stays::Leaves, over, cx);
+    assert!(active(over, cx) && !active(menu, cx));
+    let dialog = float(Kind::Dialog, None, Stays::Held, over, cx);
+    assert!(active(dialog, cx));
+    activate(over, cx);
+    assert!(active(over, cx) && !active(dialog, cx));
+}
+
+#[gpui_kit::test]
+fn a_dialog_opened_while_koyo_is_away_takes_the_keyboard_only_back_in_front_with_its_window(
+    cx: &mut TestAppContext,
+) {
+    let over = behind(cx);
+    let (elsewhere, _) = in_window(size(px(400.), px(300.)), cx, |_, cx| cx.new(|_| Blank));
+    activate(over, cx);
+    VisualTestContext::from_window(over, cx).deactivate_window();
+    let dialog = float(Kind::Dialog, None, Stays::Held, over, cx);
+    assert!(!active(dialog, cx));
+    activate(elsewhere, cx);
+    assert!(!active(dialog, cx));
+    activate(over, cx);
+    assert!(active(dialog, cx));
 }
 
 #[gpui_kit::test]
