@@ -76,11 +76,13 @@ cmd_help() {
 koyo-verify paths                  the folders, the bundle and the desktop_open input
 koyo-verify prepare [--pin URL]... [--tabs TopRail|Sidebar] [--address-bar Sidebar|Page]
                     [--native-switches "a b=c"] [--log LEVEL] [--bundle PATH] [--real-agents]
+                    [--keep]
                                    KoyoVerify.app from the dev bundle (or PATH, a bundle
                                    script/bundle --dev made), and a fresh instance: settings, a
                                    fixture repo and page, pinned pages; the two layout options
                                    left out keep Koyo's defaults; chats run on the fake agent
-                                   unless --real-agents
+                                   unless --real-agents; --keep launches the new bundle on the
+                                   instance stop --keep left
 koyo-verify confirm <pid>          after desktop_open: ours and isolated, else killed; waits ready
 koyo-verify doctor                 read-only: is this instance worth driving?
 koyo-verify run <label>            a new evidence folder; later commands log into it
@@ -112,68 +114,8 @@ desktop_open input: {"app": "$APP", "args": $ARGS}
 EOF
 }
 
-cmd_prepare() {
-  local pins=() tabs="" address_bar="" switches="" level="" source="$DEV" agents=fake
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --pin) pins+=("$2"); shift ;;
-      --bundle) source="$2"; shift ;;
-      --real-agents) agents=real ;;
-      --tabs) tabs="$2"; shift ;;
-      --address-bar) address_bar="$2"; shift ;;
-      --native-switches) switches="$2"; shift ;;
-      --log) level="$2"; shift ;;
-      *) die "prepare: unknown option $1" ;;
-    esac
-    shift
-  done
-  case "$tabs" in ""|TopRail|Sidebar) ;; *) die "prepare: --tabs is TopRail or Sidebar" ;; esac
-  case "$address_bar" in ""|Sidebar|Page) ;; *) die "prepare: --address-bar is Sidebar or Page" ;; esac
-  [ ${#SOCK} -le 100 ] || die "the socket path would be ${#SOCK} bytes, over 100: this checkout's path ($R) is too long for an instance here; ask the owner where to put it"
-  if pid_of >/dev/null; then die "a test Koyo of this checkout runs (pid $(pid_of)): koyo-verify stop first"; fi
-  [ -x "$source/Contents/MacOS/koyo" ] || die "no bundle at $source: run  nice -n 10 script/dev-bundle --no-run  first"
-  if [ "$BUILT" -nt "$source/Contents/MacOS/koyo" ]; then
-    die "$source is older than koyo-rs/target/debug/koyo: build it again"
-  fi
-
-  # The bundle: clones of the source bundle's files, its own id and environment. A bundle
-  # script/bundle --dev made names Koyo Dev's folders in its environment: this instance's replace
-  # them.
-  rm -rf "$APP"
-  mkdir -p "$V"
-  cp -cR "$source" "$APP"
-  local plist="$APP/Contents/Info.plist" pb=/usr/libexec/PlistBuddy
-  $pb -c "Set :CFBundleIdentifier $ID" "$plist"
-  $pb -c "Set :CFBundleName KoyoVerify" "$plist"
-  if plutil -extract LSEnvironment xml1 -o /dev/null "$plist" 2>/dev/null; then
-    plutil -remove LSEnvironment "$plist"
-  fi
-  $pb -c "Add :LSEnvironment dict" "$plist"
-  # No TMPDIR: macOS gives a launched app the per-user temporary folder whatever the bundle
-  # says, and one in the checkout would be too deep for Chromium's singleton socket (104 bytes).
-  # The owner allowed the per-user folder; `stop` removes what the engine leaves there. Chats
-  # run on the fake agent unless --real-agents, which leaves the providers Koyo has.
-  local kv fake=""
-  [ "$agents" = fake ] && fake="KOYO_AGENT_PROVIDER=fake"
-  for kv in "KOYO_DATA_DIR=$D" "KOYO_CONFIG_DIR=$C" "KOYO_LOG_DIR=$L" \
-    "KOYO_NATIVE_PROBE=$P" ${fake:+"$fake"} "KOYO_VERIFY=$R" \
-    ${level:+"KOYO_LOG=$level"} ${switches:+"KOYO_NATIVE_SWITCHES=$switches"}; do
-    $pb -c "Add :LSEnvironment:${kv%%=*} string ${kv#*=}" "$plist"
-  done
-  {
-    echo "head $(git -C "$R" rev-parse --short HEAD)"
-    echo "dirty $(git -C "$R" status --porcelain --untracked-files=no | wc -l | tr -d ' ') tracked files"
-    echo "source $source"
-    echo "agents $agents"
-    echo "binary $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$source/Contents/MacOS/koyo")"
-    echo "assembled $(date '+%Y-%m-%d %H:%M:%S')"
-  } > "$APP/Contents/Resources/verify-stamp"
-  # A bundle script/bundle --dev made is sealed over its Info.plist and resources, and macOS
-  # won't launch it once they change: the instance, its own app, carries its own seal, ad hoc as
-  # a dev bundle's.
-  codesign --force --timestamp=none --sign - "$APP"
-
-  # A fresh instance.
+fresh_instance() {
+  # The instance's folders emptied, the fixture written and its settings seeded.
   rm -rf "$D" "$C" "$L" "$P" "$T" "$S" "$FIX" "$V/downloads"
   mkdir -p "$D" "$C" "$L" "$P" "$T" "$S" "$FIX/repo" "$V/worktrees" "$V/downloads"
   git -C "$FIX/repo" init -q -b main
@@ -281,6 +223,76 @@ HTML
     printf '%s\n' "${pins[@]}" | jq -R . | jq -s --arg repo "$FIX/repo" '{ version: 1, shown: 0,
       tabs: map({ url: ., title: "Pinned", pinnedUrl: ., project: $repo }) }' > "$D/pinned-tabs.json"
   fi
+}
+
+cmd_prepare() {
+  local pins=() tabs="" address_bar="" switches="" level="" source="$DEV" agents=fake keep=no
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --pin) pins+=("$2"); shift ;;
+      --bundle) source="$2"; shift ;;
+      --real-agents) agents=real ;;
+      --keep) keep=yes ;;
+      --tabs) tabs="$2"; shift ;;
+      --address-bar) address_bar="$2"; shift ;;
+      --native-switches) switches="$2"; shift ;;
+      --log) level="$2"; shift ;;
+      *) die "prepare: unknown option $1" ;;
+    esac
+    shift
+  done
+  case "$tabs" in ""|TopRail|Sidebar) ;; *) die "prepare: --tabs is TopRail or Sidebar" ;; esac
+  case "$address_bar" in ""|Sidebar|Page) ;; *) die "prepare: --address-bar is Sidebar or Page" ;; esac
+  [ ${#SOCK} -le 100 ] || die "the socket path would be ${#SOCK} bytes, over 100: this checkout's path ($R) is too long for an instance here; ask the owner where to put it"
+  if pid_of >/dev/null; then die "a test Koyo of this checkout runs (pid $(pid_of)): koyo-verify stop first"; fi
+  if [ "$keep" = yes ]; then
+    [ -f "$C/settings.json" ] || die "prepare --keep: no instance at $V to keep (stop --keep leaves one)"
+    [ -z "$tabs$address_bar" ] && [ ${#pins[@]} -eq 0 ] ||
+      die "prepare --keep keeps the instance's settings and pins: --tabs, --address-bar and --pin seed a fresh one"
+  fi
+  [ -x "$source/Contents/MacOS/koyo" ] || die "no bundle at $source: run  nice -n 10 script/dev-bundle --no-run  first"
+  if [ "$BUILT" -nt "$source/Contents/MacOS/koyo" ]; then
+    die "$source is older than koyo-rs/target/debug/koyo: build it again"
+  fi
+
+  # The bundle: clones of the source bundle's files, its own id and environment. A bundle
+  # script/bundle --dev made names Koyo Dev's folders in its environment: this instance's replace
+  # them.
+  rm -rf "$APP"
+  mkdir -p "$V"
+  cp -cR "$source" "$APP"
+  local plist="$APP/Contents/Info.plist" pb=/usr/libexec/PlistBuddy
+  $pb -c "Set :CFBundleIdentifier $ID" "$plist"
+  $pb -c "Set :CFBundleName KoyoVerify" "$plist"
+  if plutil -extract LSEnvironment xml1 -o /dev/null "$plist" 2>/dev/null; then
+    plutil -remove LSEnvironment "$plist"
+  fi
+  $pb -c "Add :LSEnvironment dict" "$plist"
+  # No TMPDIR: macOS gives a launched app the per-user temporary folder whatever the bundle
+  # says, and one in the checkout would be too deep for Chromium's singleton socket (104 bytes).
+  # The owner allowed the per-user folder; `stop` removes what the engine leaves there. Chats
+  # run on the fake agent unless --real-agents, which leaves the providers Koyo has.
+  local kv fake=""
+  [ "$agents" = fake ] && fake="KOYO_AGENT_PROVIDER=fake"
+  for kv in "KOYO_DATA_DIR=$D" "KOYO_CONFIG_DIR=$C" "KOYO_LOG_DIR=$L" \
+    "KOYO_NATIVE_PROBE=$P" ${fake:+"$fake"} "KOYO_VERIFY=$R" \
+    ${level:+"KOYO_LOG=$level"} ${switches:+"KOYO_NATIVE_SWITCHES=$switches"}; do
+    $pb -c "Add :LSEnvironment:${kv%%=*} string ${kv#*=}" "$plist"
+  done
+  {
+    echo "head $(git -C "$R" rev-parse --short HEAD)"
+    echo "dirty $(git -C "$R" status --porcelain --untracked-files=no | wc -l | tr -d ' ') tracked files"
+    echo "source $source"
+    echo "agents $agents"
+    echo "binary $(stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' "$source/Contents/MacOS/koyo")"
+    echo "assembled $(date '+%Y-%m-%d %H:%M:%S')"
+  } > "$APP/Contents/Resources/verify-stamp"
+  # A bundle script/bundle --dev made is sealed over its Info.plist and resources, and macOS
+  # won't launch it once they change: the instance, its own app, carries its own seal, ad hoc as
+  # a dev bundle's.
+  codesign --force --timestamp=none --sign - "$APP"
+
+  if [ "$keep" = no ]; then fresh_instance; fi
   cat "$APP/Contents/Resources/verify-stamp"
   echo "ready to launch. desktop_open with:"
   echo "{\"app\": \"$APP\", \"args\": $ARGS}"

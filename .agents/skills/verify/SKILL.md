@@ -305,7 +305,8 @@ Proof standards:
 ## Cleanup
 
 ```sh
-$B stop            # or: $B stop --keep   (keeps data and settings, for a relaunch journey)
+$B stop            # or: $B stop --keep   (keeps data and settings, for a relaunch journey;
+                   #   $B prepare --keep then relaunches it on a new bundle)
 ```
 
 `stop` works through these steps:
