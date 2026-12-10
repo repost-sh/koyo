@@ -10,12 +10,12 @@ use koyo_workspace_control::{ContainerState, ContainerStep, Head, Listing, Reque
 use serde_json::Value;
 
 use super::row::said;
-use super::{RestartContainer, TryContainerAgain};
+use super::{Opening, RestartContainer, TryContainerAgain};
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member};
-use crate::model::BranchUnit;
+use crate::model::{BranchUnit, Pane, PaneKind, Tab};
 use crate::place::HostId;
-use crate::test_support::shell_on;
+use crate::test_support::{draw, shell_on};
 use crate::workspace_service::stand_in::{StandIn, checkout, keeping, main_checkout, until};
 
 const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
@@ -115,4 +115,54 @@ fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut Te
     dispatch(Box::new(RestartContainer(worktree.clone())), cx);
     let restarted = Request::RestartContainer { project, worktree };
     until(cx, "worktrees.restart asked of buildbox", |_| there.asked().contains(&restarted));
+}
+
+/// New Worktree's chat on a worktree in Cloud waits for its container, which may run minutes
+/// later: then it opens where the person is while they've opened nothing in it, in the launcher's
+/// place; else after what they opened meanwhile, which stays shown, as in CL-B-08 a terminal the
+/// person typed in while the container was made again.
+#[gpui_kit::test]
+fn a_new_worktrees_chat_opens_once_its_container_runs_behind_what_the_person_opened(
+    cx: &mut TestAppContext,
+) {
+    for opened in [false, true] {
+        let (window, shell, _) = shell_on(&format!("containers-chat-{opened}"), cx);
+        shell.update(cx, |shell, cx| {
+            let unit = shell.workspace.branch_mut().expect("the checkout is selected");
+            unit.container = Some(ContainerState::Working {
+                step: ContainerStep::Install,
+            });
+            if opened {
+                unit.open(usize::MAX, Tab::Single(Pane::new(PaneKind::Editor)));
+            }
+            let made = unit.id.clone();
+            shell.once_running(made, Opening::NewChat, cx);
+        });
+        let tabs = |cx: &mut TestAppContext| {
+            shell.read_with(cx, |shell, _| {
+                let unit = shell.workspace.branch().expect("the checkout is selected");
+                let kinds: Vec<PaneKind> = unit.tabs().iter().map(|tab| tab.first().kind()).collect();
+                let shown = unit.shown().map(|at| unit.tabs()[at].first().kind());
+                (kinds, shown)
+            })
+        };
+        assert!(!tabs(cx).0.contains(&PaneKind::Chat), "no chat while its container is made");
+
+        shell.update(cx, |shell, cx| {
+            if let Some(unit) = shell.workspace.branch_mut() {
+                unit.container = Some(ContainerState::Running);
+            }
+            shell.open_chats_now_running(cx);
+            cx.notify();
+        });
+        draw(window, cx);
+        let (kinds, shown) = tabs(cx);
+        if opened {
+            assert_eq!(kinds, [PaneKind::Editor, PaneKind::Chat]);
+            assert_eq!(shown, Some(PaneKind::Editor), "what the person opened stays shown");
+        } else {
+            assert_eq!(kinds, [PaneKind::Chat]);
+            assert_eq!(shown, Some(PaneKind::Chat), "in the launcher's place");
+        }
+    }
 }

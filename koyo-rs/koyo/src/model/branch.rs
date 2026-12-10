@@ -137,6 +137,12 @@ impl BranchUnit {
         self.group.as_mut().map(TabGroup::toggle_collapsed).is_some()
     }
 
+    /// Whether it holds a tab the person opened: any but the launcher a branch shown with no tab
+    /// has.
+    pub fn holds_opened_tab(&self) -> bool {
+        self.tabs().iter().any(|tab| !is_launcher(tab))
+    }
+
     /// Puts `tab` after its tabs, the one shown left shown; its first tab is the one shown.
     /// Where it is among them.
     pub fn push(&mut self, tab: Tab) -> usize {

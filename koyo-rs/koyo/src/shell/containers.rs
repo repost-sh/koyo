@@ -1,9 +1,10 @@
 //! A worktree in a container on a server (`docs/cloud.md` 6.1), as the window offers it: what its
 //! row says while its container is made, and **Try Again** once a step failed (`row`); **Restart
 //! Container** in its menu; the chat New Worktree opens on it, which waits for its container to
-//! run; and the chat whose agent sets the project's environment up in one, which Set Up
-//! Environment starts at once and tells what to do once its container runs (`set_up`, 4.2). The
-//! server does each, and the window hears how the container stands in its listing.
+//! run and takes no tab the person opened meanwhile; and the chat whose agent sets the project's
+//! environment up in one, which Set Up Environment starts at once and tells what to do once its
+//! container runs (`set_up`, 4.2). The server does each, and the window hears how the container
+//! stands in its listing.
 
 use gpui_kit::{Action, Context, Div, InteractiveElement as _, Window};
 use koyo_agent::protocol::ids::ThreadId;
@@ -46,7 +47,8 @@ pub(super) fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
 
 /// What the window does on a new worktree once its container runs.
 pub(crate) enum Opening {
-    /// Opens a chat on it: where the person is when it's the one selected, else among its tabs.
+    /// Opens a chat on it: where the person is while it's the one selected and they've opened
+    /// nothing in it, else among its tabs, after any they opened, which stays shown.
     NewChat,
     /// Says `prompt` to its chat `thread`, made already, whose agent starts then.
     Send { thread: ThreadId, prompt: Prompt },
@@ -126,26 +128,39 @@ impl Shell {
         }
     }
 
-    /// Does `opening` on the worktree `made`, which runs: a chat opened where the person is when
-    /// it's the one selected, else among its tabs; or its chat told what to do.
+    /// Does `opening` on the worktree `made`, which runs: its chat opened (`open_made_chat`), or
+    /// its chat told what to do.
     fn open_now(&mut self, made: &WorktreeId, opening: Opening, cx: &mut Context<Self>) {
         let Some(at) = self.workspace.unit_of(made) else {
             return;
         };
         match opening {
-            Opening::NewChat if self.workspace.selected_checkout() == Some(at) => {
-                self.new_tab(PaneKind::Chat, cx);
-            }
-            Opening::NewChat => {
-                let pane = self.chat_pane(cx);
-                if let Some(unit) = self.workspace.unit_mut(at.0, at.1) {
-                    unit.open(usize::MAX, Tab::Single(pane));
-                }
-            }
+            Opening::NewChat => self.open_made_chat(at, cx),
             Opening::Send { thread, prompt } => {
                 let seat = self.workspace.projects[at.0].branches[at.1].seat();
                 self.tell_agent(&seat, &thread, prompt, cx);
             }
+        }
+    }
+
+    /// Opens New Worktree's chat on the worktree at `at` once it runs, which may be minutes after
+    /// it was made: where the person is while it's the one selected and they've opened nothing in
+    /// it, in the launcher's place, as on this Mac; else among its tabs, after any they opened
+    /// meanwhile, which stays shown and keeps their keys.
+    fn open_made_chat(&mut self, at: (usize, usize), cx: &mut Context<Self>) {
+        let opened = self.workspace.projects[at.0].branches[at.1].holds_opened_tab();
+        if !opened && self.workspace.selected_checkout() == Some(at) {
+            self.new_tab(PaneKind::Chat, cx);
+            return;
+        }
+        let pane = self.chat_pane(cx);
+        let Some(unit) = self.workspace.unit_mut(at.0, at.1) else {
+            return;
+        };
+        if opened {
+            unit.push(Tab::Single(pane));
+        } else {
+            unit.open(usize::MAX, Tab::Single(pane));
         }
     }
 

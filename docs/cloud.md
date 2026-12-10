@@ -600,6 +600,9 @@ In the voice of the existing sheets. Draft wording.
   Again**.
 - The row's line is a line of a checklist, as Add Server's sheet's are: its words keep their
   place as its mark comes, turns into another or goes, and what's under it starts under them.
+- New Worktree's chat opens once the container runs, which may be minutes later: in front while
+  the person has opened nothing in the worktree, as on this Mac; else after the tabs they opened
+  meanwhile, the one they're in still shown and their keys still going to it.
 - Its menu has **Restart Container**.
 
 ### 6.2 New Worktree
