@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Mode } from "../../src/protocol/model";
 import { KOYO_PROMPT, KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { ENVIRONMENT_BRIEF } from "../../src/setup/brief";
-import { init, success } from "../fixtures/claude/frames";
+import { init, rateLimit, success } from "../fixtures/claude/frames";
 import { backgroundTasks } from "../fixtures/claude/tasks";
 import { settle } from "../support/wait";
 import { bench, closeBenches, spec } from "./support";
@@ -271,6 +271,24 @@ describe("a switch of the Claude account in use", () => {
       const third = await made.turn("And then?");
       expect(third.query).toBe(second.query);
       expect(made.sink.of("session.ended")).toEqual([]);
+    });
+
+  test("leaves the limits each process tells named for the account it was started as",
+    async () => {
+      const made = bench(spec(), { resumable: true });
+      const first = await made.turn();
+      first.query.send(init("default", { echo: [first.promptId] }));
+      await settle();
+      made.given = JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-ana" });
+      made.account = "ana@example.com/org-acme";
+      first.query.send(rateLimit({ status: "allowed" }), success([first.promptId]));
+      await settle();
+      const second = await made.turn("Go on.");
+      second.query.send(init("default", { echo: [second.promptId] }));
+      second.query.send(rateLimit({ status: "allowed" }), success([second.promptId]));
+      await settle();
+      expect(made.sink.of("limits").map((event) => event.limits.account))
+        .toEqual([null, "ana@example.com/org-acme"]);
     });
 });
 

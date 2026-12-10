@@ -59,6 +59,8 @@ export interface Launch {
   readonly resumable: boolean;
   /** The variables the gateway gives, as a text to tell a change by. */
   readonly given: string;
+  /** The account the gateway gives, which the CLI runs as and the limits it tells name. */
+  readonly account: string | null;
 }
 
 export interface SessionDeps {
@@ -278,6 +280,7 @@ export class ClaudeSession implements ProviderSession {
     const spec = this.#spec;
     this.#opened = { plan: spec.plan, mode: spec.permission };
     this.#given = launch.given;
+    this.#frames.launched(launch.account);
     if (resume && !launch.resumable) {
       this.#sink.event({ type: "notice", level: "warning", text: FRESH });
     }

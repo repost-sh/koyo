@@ -234,6 +234,8 @@ export class Bench {
   readonly session: ClaudeSession;
   /** The variables a process started now is given, as `Launch.given` tells them, as switched. */
   given = "{}";
+  /** The account a process started now runs as, as `Launch.account` tells it, as switched. */
+  account: string | null = null;
   /** The turns waiting for their prompts to reach a CLI, by prompt id. */
   readonly #sending = new Map<string, (query: FakeQuery) => void>();
 
@@ -245,6 +247,7 @@ export class Bench {
         env: ENV,
         resumable: false,
         given: this.given,
+        account: this.account,
         ...launch,
       }),
       given: () => this.given,

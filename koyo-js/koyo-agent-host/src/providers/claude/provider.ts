@@ -341,6 +341,7 @@ export class ClaudeProvider implements Provider, ChatView {
       env: place.environment(found.env),
       resumable,
       given: givenText(found.given),
+      account: found.given.account,
     };
   }
 

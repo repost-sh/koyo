@@ -193,6 +193,8 @@ export type LimitWindow = z.infer<typeof LimitWindow>;
  */
 export const AccountLimits = z.object({
   provider: ProviderId.default("claude"),
+  /** The account the process that said them was started as, as the gateway gave it, if any. */
+  account: z.string().nullable(),
   status: LimitStatus,
   window: z.enum([
     "five_hour",

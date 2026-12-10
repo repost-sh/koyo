@@ -79,6 +79,7 @@ export function accountLimitsFromWindows(
   }
   return {
     provider,
+    account: null,
     status: primary.status ?? statusForUtilization(primary.utilization),
     window: primary === fiveHour ? "five_hour" : "seven_day",
     utilization: primary.utilization,

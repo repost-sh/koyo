@@ -203,6 +203,7 @@ fn a_chats_limits_move_the_week_and_the_model_at_once(cx: &mut TestAppContext) {
     let accounts = on(&sandbox, cx);
     let limits = AccountLimits {
         provider: "claude".into(),
+        account: None,
         status: LimitStatus::Allowed,
         window: None,
         utilization: None,

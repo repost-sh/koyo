@@ -26,14 +26,15 @@ function window(raw: z.infer<typeof Window> | undefined): LimitWindow | null {
     : { utilization: raw.utilization, resetsAt: iso(raw.resetsAt), status: raw.status ?? null };
 }
 
-/** `info` as the protocol's limits. */
-export function accountLimits(info: SDKRateLimitInfo): AccountLimits {
+/** `info` as the protocol's limits, of `account`, which the process that said them runs as. */
+export function accountLimits(info: SDKRateLimitInfo, account: string | null): AccountLimits {
   const unified = "unifiedWindows" in info ? info.unifiedWindows : undefined;
   const parsed = Windows.safeParse(unified ?? {});
   const windows = parsed.success ? parsed.data : {};
   const utilization = info.utilization;
   return {
     provider: "claude",
+    account,
     status: info.status,
     window: info.rateLimitType ?? null,
     utilization: utilization !== undefined && utilization >= 0 ? utilization : null,

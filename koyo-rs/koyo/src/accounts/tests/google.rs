@@ -187,6 +187,7 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
 
     let native_limits = AccountLimits {
         provider: "antigravity".into(),
+        account: None,
         status: LimitStatus::AllowedWarning,
         window: Some(LimitWindowName::FiveHour),
         utilization: Some(0.85),

@@ -260,6 +260,7 @@ fn a_chats_limits_are_the_macs_logins_reading_whatever_the_pool_chose(cx: &mut T
     chosen_elsewhere(&accounts, "carl@example.com", cx);
     let limits = AccountLimits {
         provider: "claude".into(),
+        account: None,
         status: LimitStatus::Allowed,
         window: None,
         utilization: None,

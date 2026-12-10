@@ -45,6 +45,9 @@ fn default_provider() -> String {
 pub struct AccountLimits {
     #[serde(default = "default_provider")]
     pub provider: String,
+    /// The account the process that said them was started as, as the gateway gave it: `None`
+    /// when it was given none, or its provider names none.
+    pub account: Option<String>,
     pub status: LimitStatus,
     pub window: Option<LimitWindowName>,
     pub utilization: Option<f64>,

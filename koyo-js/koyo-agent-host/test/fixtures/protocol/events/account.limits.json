@@ -2,6 +2,7 @@
   "event": "account.limits",
   "params": {
     "provider": "claude",
+    "account": "ana@example.com/org-acme",
     "status": "allowed_warning",
     "window": "seven_day",
     "utilization": 0.82,

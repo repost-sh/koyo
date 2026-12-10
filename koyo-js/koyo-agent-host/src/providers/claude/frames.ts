@@ -55,6 +55,8 @@ export class Frames {
   #retried = false;
   /** Whether this device is a host, whose Claude Code runs on the account's token for hosts. */
   readonly #onHost: boolean;
+  /** The account the process the frames come from was started as, which its limits name. */
+  #account: string | null = null;
 
   constructor(emit: (event: DriverEvent) => void, stopMs: number, onHost: boolean) {
     this.#emit = emit;
@@ -95,6 +97,11 @@ export class Frames {
     this.#steps.clear();
     this.#compaction = undefined;
     this.subagents.turnEnded(outcome);
+  }
+
+  /** The frames come from a process started now as `account` (`Launch.account`). */
+  launched(account: string | null): void {
+    this.#account = account;
   }
 
   /** The session's `init`, which names the model whose window the results tell. */
@@ -348,7 +355,7 @@ export class Frames {
 
   #rateLimit(frame: SDKRateLimitEvent): void {
     const info = frame.rate_limit_info;
-    this.#emit({ type: "limits", limits: accountLimits(info) });
+    this.#emit({ type: "limits", limits: accountLimits(info, this.#account) });
     const overage = info.overageStatus === "allowed" || info.overageStatus === "allowed_warning";
     if (info.status !== "rejected" || overage) {
       return;
