@@ -72,6 +72,13 @@ fn every_device_runs_as_the_account_in_use_with_its_token_and_as_none_without_on
     beta.follow(&alpha);
     alpha.linked(&beta);
     let none = StartEnvironment::default();
+    wait_until("alpha gives nothing with no account", || alpha.started() == Some(none.clone()));
+    wait_until("beta gives nothing with no account", || beta.started() == Some(none.clone()));
+    let mode = std::fs::metadata(alpha.dir.start_environment()).unwrap();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+        0o600
+    );
 
     alpha.add("ana@example.com", Some(ANA_TOKEN));
     alpha.add("bob@example.com", Some(BOB_TOKEN));
@@ -79,11 +86,6 @@ fn every_device_runs_as_the_account_in_use_with_its_token_and_as_none_without_on
     let ana = running_as(ANA_TOKEN, "ana@example.com");
     wait_until("the Mac runs as the account in use", || alpha.started() == Some(ana.clone()));
     wait_until("the server runs as the account in use", || beta.started() == Some(ana.clone()));
-    let mode = std::fs::metadata(alpha.dir.start_environment()).unwrap();
-    assert_eq!(
-        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
-        0o600
-    );
     let environment = beta.started().unwrap();
     let names: Vec<&str> = environment.vars().map(|(name, _)| name).collect();
     assert_eq!(names, ["CLAUDE_CODE_OAUTH_TOKEN"], "Claude's file holds the token alone");

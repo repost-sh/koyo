@@ -23,7 +23,7 @@ use koyo_daemon::harnesses::Copies;
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, FOLLOWS};
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_gateway_control::{DeviceId, Followed, GatewayDir};
+use koyo_gateway_control::{DeviceId, Followed, GatewayDir, kept};
 use parking_lot::Mutex;
 
 use crate::follows;
@@ -37,8 +37,9 @@ pub struct Given {
 
 #[derive(Default)]
 struct State {
-    /// What the account's file says as this gateway last knew it, read as it starts: a gateway
-    /// started again writes it only where it says otherwise.
+    /// What the account's file says as this gateway last knew it, read as it starts, none with
+    /// no file: a gateway started again writes it only where it says otherwise, one with no file
+    /// its first decision.
     given: Option<StartEnvironment>,
     /// What the copies' file says as this gateway last knew it, read as it starts: a gateway
     /// started again writes it only where it says otherwise.
@@ -114,11 +115,10 @@ impl Given {
     pub fn follow(self: &Arc<Self>, gateway: &Gateway) -> io::Result<()> {
         {
             let mut state = self.state.lock();
-            state.given = StartEnvironment::read(&self.dir)
-                .inspect_err(|error| {
-                    log::warn!("couldn't read what a process started here is given: {error}");
-                })
-                .ok();
+            state.given = kept::load(&self.dir.start_environment()).unwrap_or_else(|error| {
+                log::warn!("couldn't read what a process started here is given: {error}");
+                None
+            });
             state.host = AsHost::read(&self.dir).unwrap_or_else(|error| {
                 log::warn!("couldn't read what this device is as a host: {error}");
                 None
