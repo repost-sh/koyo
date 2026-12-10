@@ -3759,11 +3759,18 @@ impl FrameAtOnce {
         Some(Self(Rc::downgrade(&window_state)))
     }
 
-    /// Draws the window now, unless it has closed. Called once the app is free of the update
-    /// that asked for it: GPUI draws the window in an update of its own.
+    /// Draws the window now, unless it has closed, and commits the Core Animation transaction
+    /// it presented in, so the frame goes to the screen with what the app changed in the window
+    /// before it, and a frame drawn at once after it lands after it. Two frames a layer
+    /// presents in one transaction can leave the first on screen: a dialog drawn at once and
+    /// then fitted, its fitted frame drawn at once in the same turn of the main thread, showed
+    /// the frame from before the fit, at the fitted size, its buttons drawn where they weren't.
+    /// Called once the app is free of the update that asked for it: GPUI draws the window in an
+    /// update of its own.
     pub fn draw(&self) {
         if let Some(window_state) = self.0.upgrade() {
             draw_in_transaction(&window_state);
+            objc2_quartz_core::CATransaction::flush();
         }
     }
 }
