@@ -238,7 +238,7 @@ export class ClaudeProvider implements Provider, ChatView {
     }
     try {
       const init = await this.#init(found, process.cwd(), refresh);
-      return readyStatus(found, init, found.given.account);
+      return readyStatus(found, init, found.given.account, whose(this.#deps.onHost));
     } catch (error) {
       log.warn("Claude's status couldn't be read", error);
       return errorStatus(found, errorMessage(error));
@@ -285,6 +285,7 @@ export class ClaudeProvider implements Provider, ChatView {
         this.#commands.set(cwd, commands(list));
       },
       stopMs: this.#deps.stopMs,
+      whose: whose(this.#deps.onHost),
     });
   }
 

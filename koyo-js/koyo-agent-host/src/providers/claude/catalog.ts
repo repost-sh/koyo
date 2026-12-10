@@ -10,7 +10,7 @@ import type { Command, Model } from "../../protocol/methods";
 import { type ProviderReport, providerReport } from "../provider";
 import type { Env } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
-import { type ByWhose, whose } from "../shared/whose";
+import { type ByWhose, type Whose, whose } from "../shared/whose";
 import { once } from "./once";
 import { type Invocation, probeOptions } from "./options";
 import type { Start } from "./session";
@@ -35,10 +35,15 @@ const INSTALL: ByWhose<string> = {
 };
 
 /**
- * How Claude Code is signed in where no account's token is given, as one given always signs it
- * in: with Claude's command, in a terminal where it runs.
+ * How Claude Code comes to be signed in where no account's token is given, as one given always
+ * signs it in, by whose copy runs: the person's own with Claude's command, in a terminal where it
+ * runs; Koyo's copy, on a host, has a folder of its own that nobody signs in to, and runs on the
+ * pool's account in use alone.
  */
-const SIGN_IN = "Sign in to Claude.";
+const SIGN_IN: ByWhose<string> = {
+  person: "Sign in to Claude.",
+  copy: "Add a Claude account in Settings → Accounts.",
+};
 
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
@@ -122,14 +127,15 @@ function authMethod(account: AccountInfo, env: Env): string | null {
 }
 
 /**
- * The status of a CLI that answered its probe, started as `given`, the email of the account whose
- * token it was given, if any: its account goes by that email, which Claude may not know of a
- * token.
+ * The status of a CLI that answered its probe, `runs`' copy, started as `given`, the email of the
+ * account whose token it was given, if any: its account goes by that email, which Claude may not
+ * know of a token.
  */
 export function readyStatus(
   found: Harness,
   init: SDKControlInitializeResponse,
   given: string | null,
+  runs: Whose,
 ): ProviderReport {
   const { account } = init;
   const method = authMethod(account, found.env);
@@ -142,7 +148,7 @@ export function readyStatus(
     account: signed
       ? { email: given ?? account.email ?? null, plan: account.subscriptionType ?? null }
       : null,
-    message: signed ? null : SIGN_IN,
+    message: signed ? null : SIGN_IN[runs],
     authMethod: method,
   });
 }

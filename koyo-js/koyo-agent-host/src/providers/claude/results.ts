@@ -6,6 +6,7 @@ import type {
 
 import type { Failure, Usage } from "../../protocol/model";
 import { failureOf, type Outcome } from "../provider";
+import type { ByWhose, Whose } from "../shared/whose";
 
 /** What Claude Code holds back of a model's window before it compacts (pitfall 38). */
 const COMPACT_RESERVE = 33_000;
@@ -49,8 +50,14 @@ const LIMITING: ReadonlySet<TerminalReason> = new Set<TerminalReason>([
 
 /** What a usage limit reads, as a notice when it's hit and as the failure it ends a turn in. */
 export const LIMITED = "Claude's usage limit is reached.";
-/** What a turn Claude refused to sign in for fails with where no account's token is given. */
-const SIGN_IN = "Sign in to Claude again.";
+/**
+ * What a turn Claude refused to sign in for fails with where no account's token is given, by
+ * whose copy runs: Koyo's, on a host, runs on the pool's account in use alone.
+ */
+const SIGN_IN: ByWhose<string> = {
+  person: "Sign in to Claude again.",
+  copy: "Add a Claude account in Settings → Accounts.",
+};
 
 /** What a turn fails with when Claude refuses the token of `account`, which was given. */
 function refusedToken(account: string): string {
@@ -59,10 +66,15 @@ function refusedToken(account: string): string {
 const OVERLOADED = "Claude is overloaded right now. Try again in a moment.";
 
 /**
- * How `result` ended its turn, in a process started as `given`, the email of the account whose
- * token it was given, if any.
+ * How `result` ended its turn, in `whose` process started as `given`, the email of the account
+ * whose token it was given, if any.
  */
-export function classify(result: SDKResultMessage, signs: Signs, given: string | null): Ending {
+export function classify(
+  result: SDKResultMessage,
+  signs: Signs,
+  given: string | null,
+  whose: Whose,
+): Ending {
   const reason = result.terminal_reason;
   if (reason === "aborted_streaming" || reason === "aborted_tools") {
     return { outcome: "interrupted", failure: null };
@@ -76,18 +88,21 @@ export function classify(result: SDKResultMessage, signs: Signs, given: string |
   if (signs.interrupted && result.subtype === "error_during_execution") {
     return { outcome: "interrupted", failure: null };
   }
-  return { outcome: "failed", failure: failure(result, signs, status, given) };
+  if (signs.authFailed || status === 401) {
+    return { outcome: "failed", failure: failureOf("auth", signIn(given, whose)) };
+  }
+  return { outcome: "failed", failure: failure(result, signs, status) };
 }
 
-function failure(
-  result: SDKResultMessage,
-  signs: Signs,
-  status: number | null,
-  given: string | null,
-): Failure {
-  if (signs.authFailed || status === 401) {
-    return failureOf("auth", given === null ? SIGN_IN : refusedToken(given));
-  }
+/**
+ * What a turn Claude refused to sign in for fails with, in `whose` process started as `given`:
+ * the account's token refused, or no token given.
+ */
+function signIn(given: string | null, whose: Whose): string {
+  return given === null ? SIGN_IN[whose] : refusedToken(given);
+}
+
+function failure(result: SDKResultMessage, signs: Signs, status: number | null): Failure {
   const reason = result.terminal_reason;
   if (signs.limited !== null || status === 429 || (reason !== undefined && LIMITING.has(reason))) {
     return failureOf("usage_limit", LIMITED, { retryAt: signs.limited?.retryAt ?? null });

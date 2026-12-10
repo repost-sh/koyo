@@ -122,6 +122,9 @@ describe("Claude's status", () => {
       message: "Sign in to Claude.",
       signInCommand: CLAUDE_SIGN_IN,
     });
+    const { claude: copy } = provider({ start: signedOut, onHost: true });
+    expect((await copy.status(false)).message)
+      .toBe("Add a Claude account in Settings → Accounts.");
   });
 
   test("is ready as the account whose token it's given, of which Claude knows no email",

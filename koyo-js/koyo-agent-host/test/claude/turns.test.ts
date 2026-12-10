@@ -166,7 +166,7 @@ describe("a prompt's lifecycle", () => {
       events.push(event);
     };
     return {
-      turns: new Turns(emit, new Frames(emit, 1000), () => {
+      turns: new Turns(emit, new Frames(emit, 1000, "person"), () => {
         events.push("finished");
       }),
       events,

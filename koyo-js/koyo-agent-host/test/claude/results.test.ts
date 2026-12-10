@@ -13,14 +13,14 @@ const QUIET: Signs = { authFailed: false, overloaded: false, limited: null, inte
 
 describe("a result", () => {
   test("that completed completes the turn", () => {
-    expect(classify(success(["p1"]), QUIET, null))
+    expect(classify(success(["p1"]), QUIET, null, "person"))
       .toEqual({ outcome: "completed", failure: null });
   });
 
   test("of subtype success with is_error fails it, whatever its subtype says", () => {
     const text = "API Error: 400 bad request";
     const result = success(["p1"], { isError: true, text });
-    expect(classify(result, QUIET, null)).toEqual({
+    expect(classify(result, QUIET, null, "person")).toEqual({
       outcome: "failed",
       failure: {
         kind: "api",
@@ -34,7 +34,7 @@ describe("a result", () => {
   test("with an API status of 429 is a usage limit, with the time a rate-limit event gave", () => {
     const result = success(["p1"], { apiStatus: 429, text: "Rate limited" });
     const retryAt = "2026-11-05T08:00:00.000Z";
-    expect(classify(result, { ...QUIET, limited: { retryAt } }, null)).toEqual({
+    expect(classify(result, { ...QUIET, limited: { retryAt } }, null, "person")).toEqual({
       outcome: "failed",
       failure: {
         kind: "usage_limit",
@@ -46,13 +46,13 @@ describe("a result", () => {
   });
 
   test("with an API status of 529 is Claude overloaded", () => {
-    expect(classify(success(["p1"], { apiStatus: 529 }), QUIET, null).failure?.kind)
+    expect(classify(success(["p1"], { apiStatus: 529 }), QUIET, null, "person").failure?.kind)
       .toBe("overloaded");
   });
 
   test("of an error terminal reason fails, even when nothing else says so", () => {
     const tooLong = success(["p1"], { terminal: "prompt_too_long", text: "" });
-    expect(classify(tooLong, QUIET, null)).toEqual({
+    expect(classify(tooLong, QUIET, null, "person")).toEqual({
       outcome: "failed",
       failure: {
         kind: "api",
@@ -61,15 +61,19 @@ describe("a result", () => {
         actionUrl: null,
       },
     });
-    expect(classify(success(["p1"], { terminal: "blocking_limit" }), QUIET, null).failure?.kind)
+    const blocked = success(["p1"], { terminal: "blocking_limit" });
+    expect(classify(blocked, QUIET, null, "person").failure?.kind)
       .toBe("usage_limit");
   });
 
-  test("after a login failure reads Sign in to Claude again", () => {
+  test("after a login failure given no token says what can be done where it runs", () => {
     const result = success(["p1"], { isError: true, text: "Invalid API key" });
-    expect(classify(result, { ...QUIET, authFailed: true }, null).failure).toEqual({
+    const refused = { ...QUIET, authFailed: true };
+    expect(classify(result, refused, null, "person").failure?.message)
+      .toBe("Sign in to Claude again.");
+    expect(classify(result, refused, null, "copy").failure).toEqual({
       kind: "auth",
-      message: "Sign in to Claude again.",
+      message: "Add a Claude account in Settings → Accounts.",
       retryAt: null,
       actionUrl: null,
     });
@@ -77,19 +81,21 @@ describe("a result", () => {
 
   test("aborted while streaming or running tools interrupts the turn", () => {
     const streaming = failed(["p1"], ["[ede_diagnostic] result_type=user"], "aborted_streaming");
-    expect(classify(streaming, QUIET, null)).toEqual({ outcome: "interrupted", failure: null });
-    expect(classify(failed(["p1"], [], "aborted_tools"), QUIET, null).outcome).toBe("interrupted");
+    expect(classify(streaming, QUIET, null, "person"))
+      .toEqual({ outcome: "interrupted", failure: null });
+    const aborted = failed(["p1"], [], "aborted_tools");
+    expect(classify(aborted, QUIET, null, "person").outcome).toBe("interrupted");
   });
 
   test("of an error during a stop the person asked for interrupts the turn", () => {
     const aborted = failed(["p1"], ["Request was aborted."]);
-    expect(classify(aborted, { ...QUIET, interrupted: true }, null))
+    expect(classify(aborted, { ...QUIET, interrupted: true }, null, "person"))
       .toEqual({ outcome: "interrupted", failure: null });
   });
 
   test("of an error says what went wrong, without the CLI's diagnostic lines", () => {
     const result = failed(["p1"], ["[ede_diagnostic] result_type=user", "The tool crashed."]);
-    expect(classify(result, QUIET, null).failure).toEqual({
+    expect(classify(result, QUIET, null, "person").failure).toEqual({
       kind: "api",
       message: "The tool crashed.",
       retryAt: null,

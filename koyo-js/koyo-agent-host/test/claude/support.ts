@@ -262,6 +262,7 @@ export class Bench {
         this.commands.push({ cwd, names: list.map((command) => command.name) });
       },
       stopMs,
+      whose: "person",
     };
     this.session = new ClaudeSession(opened, this.sink, deps);
   }

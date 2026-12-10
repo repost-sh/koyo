@@ -15,6 +15,7 @@ import { log } from "../../log";
 import type { Item, NoticeLevel, Usage } from "../../protocol/model";
 import type { DriverEvent, ItemBody, Outcome } from "../provider";
 import type { Fields, Json } from "../shared/bounds";
+import type { Whose } from "../shared/whose";
 import { Background } from "./background";
 import { accountLimits } from "./limits";
 import { classify, type Ending, LIMITED, resultUsage, type Signs } from "./results";
@@ -58,9 +59,13 @@ export class Frames {
    * refusal of its token names.
    */
   #account: string | null = null;
+  /** Whose copy of Claude Code runs, which a refused login says what to do by. */
+  readonly #whose: Whose;
 
-  constructor(emit: (event: DriverEvent) => void, stopMs: number) {
+  /** Frames of `whose` Claude Code, told to `emit`. */
+  constructor(emit: (event: DriverEvent) => void, stopMs: number, whose: Whose) {
     this.#emit = emit;
+    this.#whose = whose;
     this.subagents = new Subagents(emit, stopMs);
     this.background = new Background(emit);
     this.#steps = new Steps(emit, this.subagents, null);
@@ -128,7 +133,7 @@ export class Frames {
   result(result: SDKResultMessage, interrupted: boolean): { ending: Ending; usage: Usage } {
     this.#meter.learn(result);
     const usage = resultUsage(result, this.#meter.context());
-    const ending = classify(result, this.signs(interrupted), this.#account);
+    const ending = classify(result, this.signs(interrupted), this.#account, this.#whose);
     if (this.#compact && !this.compacted && result.subtype === "success" && !result.is_error) {
       this.#notice("info", result.result.trim());
     }

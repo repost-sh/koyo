@@ -1,5 +1,5 @@
 # Written by script/daemon-version: each daemon's version and its sources' fingerprint.
 termd 16 84df86952a1a1989341d89af879f6c748a4176b995a8406c0ecf0845617dc030
-host 53 aa7fe8dab161adcefe2e76c6a340375f34e29e996454f6dc8edf8f0bb2ec9e20
+host 54 9430f195b08fa10dfc3ded0d95caae00bac88fcac3bc872ab8307b581436d162
 gateway 21 c87948e22c8861d9a919aac0bc045375e731a45b4aeec487f7f9365953425943
 workspace 29 c9a7128787add7951e0c776969944aaf9059fd15b66ccec677f68388b237dfea

@@ -23,6 +23,7 @@ import {
 import type { Env } from "../shared/environment";
 import { carryAttachments } from "../shared/prompts";
 import { Groups } from "../shared/spawn";
+import type { Whose } from "../shared/whose";
 import { answerTool, type Asking } from "./approvals";
 import { apply, applying, type Opened, target } from "./changes";
 import { Frames } from "./frames";
@@ -81,6 +82,8 @@ export interface SessionDeps {
   readonly commands: (cwd: string, commands: readonly SlashCommand[]) => void;
   /** How long a stopped turn has to end before its process is closed. */
   readonly stopMs: number;
+  /** Whose copy of Claude Code runs (docs/hosts.md 5.2), which a refused login is told by. */
+  readonly whose: Whose;
 }
 
 /** How much of stderr is kept until the first frame. */
@@ -126,7 +129,7 @@ export class ClaudeSession implements ProviderSession {
     this.#deps = deps;
     this.#frames = new Frames((event) => {
       sink.event(event);
-    }, deps.stopMs);
+    }, deps.stopMs, deps.whose);
     this.#turns = new Turns((event) => {
       if (event.type === "turn.started") {
         this.#spec = { ...this.#spec, resumeAt: null };
