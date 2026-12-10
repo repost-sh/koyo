@@ -7,11 +7,13 @@
 //! and words Incus 6.0.4 gives, as a server answered them: a pool's read with 404, its space's
 //! with 500. It starts as Incus does, with the project `default` and its profile `default`.
 //! What it does to instances is `instances`', and each lifecycle event of theirs goes to the
-//! listeners of their project in every stand-in serving it.
+//! listeners of their project in every stand-in serving it. It's ready (`/internal/ready`) but
+//! while the test holds what Incus starts as it starts ([`Model::hold_starts`]).
 
 mod instances;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::sync::{Arc, Weak};
 
 use parking_lot::Mutex;
@@ -34,6 +36,8 @@ pub struct Model {
     standins: Mutex<Vec<Weak<Shared>>>,
     /// The instances, by project and name, whose system the test keeps from saying it's ready.
     held: Mutex<BTreeSet<(String, String)>>,
+    /// Whether the test holds what Incus starts as it starts, from its next reboot on.
+    holds_starts: Mutex<bool>,
 }
 
 /// What its instances' execs run, and where their files are.
@@ -56,6 +60,9 @@ struct Objects {
     profiles: BTreeMap<(String, String), (Config, Devices)>,
     /// Each instance, by its project and name.
     instances: BTreeMap<(String, String), Container>,
+    /// The instances Incus has yet to start as it starts, each busy starting, while the test
+    /// holds them; none once Incus is ready.
+    starting: Option<BTreeSet<(String, String)>>,
 }
 
 struct Pool {
@@ -148,6 +155,7 @@ impl Model {
             runs,
             standins: Mutex::new(Vec::new()),
             held: Mutex::new(BTreeSet::new()),
+            holds_starts: Mutex::new(false),
         })
     }
 
@@ -291,6 +299,9 @@ impl Model {
     /// What it answers `request`.
     pub(super) fn answer(&self, request: &Request) -> Reply {
         let path = request.path().to_owned();
+        if (request.method.as_str(), path.as_str()) == ("GET", "/internal/ready") {
+            return self.ready_or_not();
+        }
         let segments: Vec<&str> = path.trim_start_matches("/1.0").split('/').skip(1).collect();
         let project = request.project();
         let method = request.method.as_str();
@@ -439,11 +450,29 @@ impl Model {
             ("PUT", [name]) => match objects.profiles.get_mut(&key(name)) {
                 Some(kept) => {
                     *kept = (config, devices);
-                    done()
+                    profile_changed(&objects, project, name)
                 }
                 None => Reply::Error(404, "Profile not found".to_owned()),
             },
             _ => not_found(),
         }
     }
+}
+
+/// What Incus answers a change to `project`'s profile `name`, which it saved: that it reached
+/// none of the instances using it that are busy starting, each named as Incus 6.0.4 names it.
+fn profile_changed(objects: &Objects, project: &str, name: &str) -> Reply {
+    let uses = |key: &(String, String)| {
+        (objects.instances.get(key)).is_some_and(|instance| instance.profiles.iter().any(|used| used == name))
+    };
+    let busy = "Failed to create instance update operation: Instance is busy running a \"start\" operation";
+    let mut failed = String::new();
+    for (_, instance) in (objects.starting.iter().flatten()).filter(|key| key.0 == project && uses(key)) {
+        let _ = writeln!(failed, " - Project: {project}, Instance: {instance}: {busy}");
+    }
+    if failed.is_empty() {
+        return done();
+    }
+    let said = "The following instances failed to update (profile change still saved)";
+    Reply::Error(500, format!("{said}:\n{failed}"))
 }

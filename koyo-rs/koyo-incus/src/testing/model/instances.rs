@@ -11,8 +11,10 @@
 //!   it's "Ready", `volatile.last_state.ready` is true, and `instance-ready` is said; stopping it
 //!   records the state, clears its readiness, ends its execs, and says `instance-stopped`;
 //! - a reboot stops every instance and starts those Incus starts as it starts again
-//!   (`instanceShouldAutoStart`); a restart of Incus's daemon leaves them running, but ends their
-//!   execs and forgets their readiness (`daemon.init`);
+//!   (`instanceShouldAutoStart`), before Incus says it's ready (`/internal/ready`); held by the
+//!   test ([`Model::hold_starts`]), each is busy starting meanwhile, and a change to a profile it
+//!   uses is saved but fails, naming it (`doProfileUpdate`); a restart of Incus's daemon leaves
+//!   them running, but ends their execs and forgets their readiness (`daemon.init`);
 //! - a snapshot keeps its configuration and devices as they were, and `instance-snapshot-created`
 //!   is said of it, unnamed, as Incus says a snapshot's events;
 //! - its execs, in one that runs, and its files, whether it runs or not, are as the model runs
@@ -20,8 +22,9 @@
 //! - one that isn't there is refused with 404 and Incus's words, which name it and its project
 //!   (`LoadByProjectAndName`), and a project that isn't there lists none and refuses the rest.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::sync::Weak;
 
 use serde_json::{Value, json};
 
@@ -130,24 +133,69 @@ impl Model {
     /// as Incus keeps it through its own shutdown, and the listeners of its events closed;
     /// then those Incus starts as it starts again do, those whose expanded `boot.autostart` is
     /// true, and those that leave it unset and were running.
+    /// While the test holds what Incus starts as it starts ([`hold_starts`](Model::hold_starts)),
+    /// those are left busy starting, and Incus isn't ready, until it lets them go.
     pub fn reboot(&self) {
         self.close_listeners();
+        let held = *self.holds_starts.lock();
         let mut objects = self.objects.lock();
         let Objects {
             instances,
             profiles,
+            starting,
             ..
         } = &mut *objects;
+        let mut to_start = BTreeSet::new();
         for ((project, name), instance) in instances.iter_mut() {
             if instance.status != "Stopped" {
                 self.halt(project, name, instance);
             }
             let autostart = expanded(profiles, project, instance, "boot.autostart");
             let last = instance.config.get(POWER).map(String::as_str);
-            if autostart.map_or(last == Some("RUNNING"), is_true) {
+            let starts = autostart.map_or(last == Some("RUNNING"), is_true);
+            if starts && held {
+                to_start.insert((project.clone(), name.clone()));
+            } else if starts {
                 self.start(project, name, instance);
             }
         }
+        *starting = held.then_some(to_start);
+    }
+
+    /// Holds what Incus starts as it starts, as a server's boot finds Incus starting them one by
+    /// one: from its next [`reboot`](Model::reboot) until
+    /// [`release_starts`](Model::release_starts), Incus isn't ready, and each instance it's to
+    /// start is busy starting, which a change to a profile it uses fails on.
+    pub fn hold_starts(&self) {
+        *self.holds_starts.lock() = true;
+    }
+
+    /// Has Incus start what it held, then be ready.
+    pub fn release_starts(&self) {
+        *self.holds_starts.lock() = false;
+        let mut objects = self.objects.lock();
+        let Objects {
+            instances,
+            starting,
+            ..
+        } = &mut *objects;
+        for (project, name) in starting.take().unwrap_or_default() {
+            if let Some(instance) = instances.get_mut(&(project.clone(), name.clone())) {
+                self.start(&project, &name, instance);
+            }
+        }
+    }
+
+    /// Whether Incus is ready, as `/internal/ready` answers it: not while it starts what the
+    /// test holds, which each stand-in sees said ("not ready yet").
+    pub(super) fn ready_or_not(&self) -> Reply {
+        if self.objects.lock().starting.is_none() {
+            return done();
+        }
+        for standin in self.standins.lock().iter().filter_map(Weak::upgrade) {
+            standin.event("not ready yet");
+        }
+        Reply::Error(503, "Daemon not ready yet".to_owned())
     }
 
     /// Restarts Incus's daemon, as `systemctl restart incus` does, its instances left as they

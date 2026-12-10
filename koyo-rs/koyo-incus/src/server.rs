@@ -1,10 +1,18 @@
-//! The server: which API and which Incus answer, whether they trust the client, and the machine
-//! Incus runs on.
+//! The server: which API and which Incus answer, whether they trust the client, whether Incus
+//! is ready, and the machine Incus runs on.
+
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+use crate::error::Cause;
+use crate::http::Body;
 use crate::rest::Target;
 use crate::{Client, IncusError};
+
+/// How often [`Client::wait_ready`] asks Incus again whether it's ready, as `incus admin
+/// waitready` does.
+const ASKED_AGAIN: Duration = Duration::from_millis(500);
 
 /// What the server says of itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +74,28 @@ impl Client {
                 .environment
                 .map(|environment| environment.server_version),
         })
+    }
+
+    /// Waits for Incus to say it's ready (`GET /internal/ready`), asking again every half second
+    /// as `incus admin waitready` does, until `until`: whether it is by then. Incus answers its
+    /// API as it starts, then starts the instances it starts then, one by one, and only says
+    /// it's ready once it has; until then, each of those is busy starting, and Incus refuses a
+    /// change to a profile it uses.
+    pub fn wait_ready(&self, until: Instant) -> Result<bool, IncusError> {
+        let target = Target::internal(&["ready"]);
+        loop {
+            let asked = self.request("ask whether Incus is ready", "GET", &target, Vec::new(), Body::Empty);
+            match asked {
+                Ok(_) => return Ok(true),
+                Err(IncusError { cause: Cause::Incus { code: 503, .. }, .. }) => {}
+                Err(error) => return Err(error),
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            std::thread::park_timeout(ASKED_AGAIN.min(left));
+        }
     }
 
     /// The machine Incus runs on: its processor threads.

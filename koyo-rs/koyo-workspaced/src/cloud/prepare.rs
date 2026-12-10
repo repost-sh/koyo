@@ -1,12 +1,14 @@
 //! The host's preparation for Cloud, from its start, each step said as it's taken and again once
 //! it's done, so what it says lists the steps it took, a step it needn't take never among them:
-//! Incus read, Koyo's storage pool found or made from the disk's free space, its bridge, its
+//! Incus read, and waited for until it has started what it starts as it starts, as after the
+//! server's boot, Koyo's storage pool found or made from the disk's free space, its bridge, its
 //! projects and their profiles, which take the machine's cores, as Incus counts them, and the
 //! memory its kernel has, as they are now, a container's network proved, and the base found or
 //! built. It changes no Incus object but these, and makes each only when it's missing.
 
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use koyo_incus::{Cause, Client, IncusError, Space};
 use koyo_workspace_control::{Cloud, Pool, Readiness, Step, Unready};
@@ -17,6 +19,10 @@ use super::{base, check, objects};
 pub const WORKTREES: &str = "koyo";
 /// The project the base, and each environment's snapshot, are in.
 pub const ENVIRONMENTS: &str = "koyo-environments";
+
+/// How long the preparation waits for Incus to have started what it starts as it starts: as long
+/// as systemd gives Incus's own start (`incus-startup.service`'s 10 minutes).
+const INCUS_STARTS: Duration = Duration::from_secs(600);
 
 /// Incus on the host, as the preparation reaches it, and the host's disk and memory, which
 /// Koyo's objects are sized from.
@@ -78,6 +84,7 @@ impl Preparation<'_> {
         let server = self.client("default");
         self.now.incus = server.server().map_err(|error| unready(&error))?.version;
         self.tell();
+        started(&server)?;
         let resources = server.resources().map_err(|error| unready(&error))?;
         let memory = (self.incus.memory)().map_err(|error| Unready::Failed {
             detail: error.to_string(),
@@ -154,6 +161,19 @@ impl Preparation<'_> {
     fn tell(&self) {
         (self.say)(&self.now);
     }
+}
+
+/// Waits for Incus to have started what it starts as it starts, as when the service starts with
+/// the server: till then each of those is busy starting, and Incus refuses a change to a profile
+/// it uses, which the profile `koyo` takes after the server's boot whenever a new kernel moved
+/// the memory it has. Not ready, saying so, when Incus still hasn't after [`INCUS_STARTS`].
+fn started(server: &Client) -> Result<(), Unready> {
+    if server.wait_ready(Instant::now() + INCUS_STARTS).map_err(|error| unready(&error))? {
+        return Ok(());
+    }
+    Err(Unready::Failed {
+        detail: "Incus was still starting its containers after 10 minutes".to_owned(),
+    })
 }
 
 /// A pool's size and free space, as the wire says them.

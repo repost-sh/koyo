@@ -284,6 +284,15 @@ beside every folder on three wires, which says what the folder already says.
   that network and keep profiles of their own; and in each, the profile `koyo` (3.4, and the
   shares of 3.3). The workspace service makes them as the user `koyo`, and never changes an
   Incus object but these.
+- **Once Incus has started its containers.** The workspace service prepares the server each
+  time it starts, the server's boot among them, and first waits for Incus to say it's ready
+  (`/internal/ready`, which `incus admin waitready` asks), for at most the 10 minutes systemd
+  gives Incus's own start. Incus answers its API as soon as it starts, then starts the containers
+  it starts at boot one by one, and meanwhile refuses a change to a profile one of them uses
+  ("Instance is busy running a "start" operation"). The profile `koyo` follows the kernel's
+  memory (3.4), which a new kernel moves by a few hundred kilobytes, so the first preparation
+  after a boot into one changes it. Incus still starting after 10 minutes leaves Cloud not ready
+  there, saying so, and **Try Again** prepares it anew.
 - **The base** `base-<recipe>`, a stopped container's snapshot in the project
   `koyo-environments` (copied from in a second, F05): Debian 13 with Nix (flakes on), git, `sudo`
   and a locale, and the user `koyo` (uid 1000, home `/home/koyo`, bash, `sudo` with no password by

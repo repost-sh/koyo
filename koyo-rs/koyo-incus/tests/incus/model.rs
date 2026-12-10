@@ -1,11 +1,13 @@
 //! The model of Incus's objects, through the client: what it keeps, what it refuses as Incus
 //! does, what a copy takes from its source, the `ETag` a change names, when an instance last
-//! started, what stopping and a reboot do to it, and the programs its execs run.
+//! started, what stopping and a reboot do to it, Incus not ready while it starts what it starts as
+//! it starts, and the programs its execs run.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read as _;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use koyo_incus::testing::{Container, Model, Program, Snapshot, Standin};
 use koyo_incus::{
@@ -208,7 +210,7 @@ fn stopping_an_instance_ends_its_execs() {
     }
     let sleeping = client.exec("web", &command(&["/bin/sleep", "600"], &folder)).unwrap();
     let other = client.exec("api", &command(&["/bin/sleep", "600"], &folder)).unwrap();
-    client.change_state("web", StateChange::Stop { timeout: std::time::Duration::from_secs(30) }).unwrap();
+    client.change_state("web", StateChange::Stop { timeout: Duration::from_secs(30) }).unwrap();
     assert_eq!(sleeping.process.wait(), Ok(137));
     client.change_state("api", StateChange::ForceStop).unwrap();
     assert_eq!(other.process.wait(), Ok(137));
@@ -258,6 +260,36 @@ fn a_reboot_ends_every_exec_and_starts_what_incus_starts_at_boot() {
         started("waiting"),
     ];
     assert_eq!(after, expected.into());
+}
+
+/// Held by the test, what Incus starts as it starts waits, and Incus isn't ready till then: a
+/// change to a profile one of them uses is saved but refused, naming it, as Incus 6.0.4 refuses
+/// it, and the client's wait for Incus to be ready ends unready at its deadline; once Incus has
+/// started them, it's ready.
+#[test]
+fn incus_starting_what_it_starts_isn_t_ready_and_refuses_a_change_to_what_they_use() {
+    let model = Model::new("6.0.4", MACHINE, |_, _| Program::Echo { status: 0 });
+    let (_standin, client) = serving("model-starting", &model);
+    model.add_profile("koyo", "kept", config(&[]), Devices::new());
+    let booted = Container {
+        profiles: vec!["default".to_owned(), "kept".to_owned()],
+        ..container("Running", config(&[("boot.autostart", "true")]), Vec::new())
+    };
+    model.add_instance("koyo", "booted", booted);
+    model.hold_starts();
+    model.reboot();
+    let soon = Instant::now() + Duration::from_millis(600);
+    assert_eq!(client.wait_ready(soon), Ok(false));
+    assert!(Instant::now() >= soon);
+    let memory = config(&[("limits.memory", "1073741824")]);
+    let refused = client.put_profile("kept", &memory, &Devices::new()).unwrap_err();
+    let busy = "The following instances failed to update (profile change still saved):\n - Project: koyo, Instance: booted: Failed to create instance update operation: Instance is busy running a \"start\" operation\n";
+    assert_eq!(refused.cause, Cause::Incus { code: 500, message: busy.to_owned() });
+    assert_eq!(model.profile("koyo", "kept").unwrap().0, memory);
+    assert_eq!(model.instances("koyo")["booted"].status, "Stopped");
+    model.release_starts();
+    assert_eq!(client.wait_ready(Instant::now()), Ok(true));
+    assert_eq!(model.instances("koyo")["booted"].status, "Ready");
 }
 
 #[test]

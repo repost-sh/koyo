@@ -2,8 +2,10 @@
 //! (`koyo_incus::testing::Model`), on a machine of the test's cores, kernel's memory and free
 //! disk, the wait for a container to be up, its network check and the base's recipe exiting as
 //! the test says, but the wait failing in a container whose system hasn't said it runs (`guest`);
-//! and how a container Koyo starts says its system runs (`ready`).
+//! how a container Koyo starts says its system runs (`ready`); and the preparation after the
+//! server's boot, which waits for Incus to start its containers (`boot`).
 
+mod boot;
 mod guest;
 mod ready;
 

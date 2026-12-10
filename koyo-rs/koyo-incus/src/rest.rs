@@ -23,7 +23,17 @@ pub(crate) struct Target(String);
 impl Target {
     /// `/1.0` and `segments`, each encoded.
     pub fn new(segments: &[&str]) -> Target {
-        let mut path = String::from("/1.0");
+        Target::under("/1.0", segments)
+    }
+
+    /// `/internal` and `segments`, each encoded: what Incus answers beside its REST API, as
+    /// whether it's ready, which `incus admin waitready` asks.
+    pub fn internal(segments: &[&str]) -> Target {
+        Target::under("/internal", segments)
+    }
+
+    fn under(root: &str, segments: &[&str]) -> Target {
+        let mut path = String::from(root);
         for segment in segments {
             path.push('/');
             path.extend(utf8_percent_encode(segment, UNRESERVED));
