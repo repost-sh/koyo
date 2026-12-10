@@ -59,12 +59,14 @@ struct Shared {
 }
 
 impl Shared {
-    /// Ends the connection, once: the writer stops writing, and the client reads to the end of
-    /// what was written. Only the writing half is shut, as macOS refuses to shut both of a
-    /// connection whose client shut its own, and shuts neither.
+    /// Ends the connection, once: the writer stops writing, the client reads to the end of what
+    /// was written, and the connection's reader sees its end, as when a write failed while the
+    /// client says nothing. Each half is shut on its own, as macOS refuses to shut both at once
+    /// of a connection whose client shut its writing, and shuts neither.
     fn close(&self) {
         if !self.closed.swap(true, Ordering::AcqRel) {
             let _ = self.stream.shutdown(Shutdown::Write);
+            let _ = self.stream.shutdown(Shutdown::Read);
         }
     }
 }
@@ -138,8 +140,8 @@ impl Outbound {
         self.close();
     }
 
-    /// Ends the connection: the writer stops, and the client reads to the end of what was
-    /// written.
+    /// Ends the connection: the writer stops, the client reads to the end of what was written,
+    /// and the connection's reader sees its end.
     pub fn close(&self) {
         self.shared.close();
     }
@@ -251,6 +253,20 @@ mod tests {
         outbound.close_after(std::time::Instant::now() + std::time::Duration::from_secs(5));
         assert_eq!(read_to_end(theirs), b"last");
         drop(outbound);
+    }
+
+    /// Closing the connection ends its reading too: its reader, waiting on a client that says
+    /// nothing, sees the end at once, as when the writer closes the connection on a failed write.
+    #[test]
+    fn closing_the_connection_ends_its_reading() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let mut reading = ours.try_clone().unwrap();
+        reading
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let outbound = Outbound::start(ours, "test").unwrap();
+        outbound.close();
+        assert_eq!(reading.read(&mut [0u8; 16]).unwrap(), 0);
     }
 
     /// Dropping the queue ends its writer once what it held is written, which lets go of the

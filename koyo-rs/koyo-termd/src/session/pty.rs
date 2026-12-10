@@ -18,11 +18,11 @@ use super::environment::{self, inherits};
 use crate::host::Host;
 
 /// The program's terminal as the session holds it. Its reads are non-blocking (the reader
-/// spins on an empty queue, `docs/terminals.md` 5.3); what's written to it and the signals sent
-/// to its program go in order, without the session's thread waiting on the program
+/// spins on an empty queue, `docs/terminals.md` 5.3); what's written to it, the signals sent to
+/// its program and its size go in order, without the session's thread waiting on the program
 /// (`session::input`).
 pub struct Pty {
-    pub master: Box<dyn MasterPty + Send>,
+    master: Box<dyn MasterPty + Send>,
     input: Input,
     pub pid: u32,
 }
@@ -38,6 +38,13 @@ impl Pty {
     pub fn signal(&self, signal: i32) -> io::Result<()> {
         self.input.caught_up();
         signal_group(self.pid, signal)
+    }
+
+    /// Makes the terminal `size` once the input given before reached it, or at once while that
+    /// waits on the program to read: the program hears of the size after what was typed first.
+    pub fn resize(&self, size: Size) -> io::Result<()> {
+        self.input.caught_up();
+        self.master.resize(pty_size(size)).map_err(io::Error::other)
     }
 }
 
@@ -205,7 +212,7 @@ fn copy_of(master: &dyn MasterPty) -> io::Result<File> {
     Ok(File::from(fd))
 }
 
-pub fn pty_size(size: Size) -> PtySize {
+fn pty_size(size: Size) -> PtySize {
     PtySize {
         rows: size.rows.max(1),
         cols: size.cols.max(1),

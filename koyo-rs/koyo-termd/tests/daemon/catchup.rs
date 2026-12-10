@@ -5,54 +5,21 @@
 //! on the connection it's attached through, which every view of the terminal shares, it's sent
 //! a snapshot.
 
-use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 use koyo_term_control::{
-    AttachMode, ClientKind, Decoder, Handle, Input, Message, Outcome, Request, RequestBody,
-    ResponseBody, Size, TermDir,
+    AttachMode, ClientKind, Handle, Input, Message, Outcome, Request, RequestBody, ResponseBody,
+    Size,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
-use super::{Client, ECHOER, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
+use super::{ByHand, Client, ECHOER, StopOnDrop, WAIT, connect, test_dir, wait_until};
 
-/// A client on the bare socket, which reads only when told to.
-struct Slow {
-    stream: UnixStream,
-    decoder: Decoder,
-    buf: Vec<u8>,
-}
-
-impl Slow {
-    fn connect(dir: &TermDir) -> Slow {
-        let stream = koyo_daemon::connect(&dir.socket()).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        let mut slow = Slow {
-            stream,
-            decoder: Decoder::new(),
-            buf: vec![0; 64 * 1024],
-        };
-        slow.send(&Message::Hello(hello(ClientKind::App, None)));
-        assert!(matches!(slow.next(), Message::Welcome(_)));
-        slow
-    }
-
-    fn send(&mut self, message: &Message) {
-        let mut out = Vec::new();
-        message.encode(&mut out).unwrap();
-        self.stream.write_all(&out).unwrap();
-    }
-
-    fn next(&mut self) -> Message {
-        loop {
-            if let Some(frame) = self.decoder.next_frame().unwrap() {
-                return Message::decode(frame).unwrap();
-            }
-            let n = self.stream.read(&mut self.buf).unwrap();
-            assert!(n > 0, "the daemon closed the connection");
-            self.decoder.feed(&self.buf[..n]);
-        }
+/// What a client reading only when told to does.
+impl ByHand {
+    /// The next frame, which comes before the connection's end.
+    fn frame(&mut self) -> Message {
+        self.next().unwrap_or_else(|| panic!("the daemon closed the connection"))
     }
 
     /// Attaches, and reads through the answer and the first snapshot.
@@ -65,7 +32,7 @@ impl Slow {
         };
         self.send(&Message::Request(Request { req: 1, body }));
         let index = loop {
-            if let Message::Response(response) = self.next() {
+            if let Message::Response(response) = self.frame() {
                 match response.outcome {
                     Outcome::Ok(ResponseBody::Attached { index, .. }) => break index,
                     other => panic!("{other:?}"),
@@ -73,7 +40,7 @@ impl Slow {
             }
         };
         loop {
-            if let Message::Snapshot(chunk) = self.next()
+            if let Message::Snapshot(chunk) = self.frame()
                 && chunk.chunk + 1 == chunk.of
             {
                 return index;
@@ -125,7 +92,7 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
         "read go; seq 1 2000000; echo flooded; exec cat",
     ];
     let handle = app.open("flood", &cwd, &flood, false).0.handle;
-    let mut slow = Slow::connect(&dir);
+    let mut slow = ByHand::connect(&dir);
     let index = slow.attach(&handle);
     slow.type_in(index, "go\r");
     wait_until("the flood to end", || {
@@ -143,7 +110,7 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
             Instant::now() < deadline,
             "no catch-up (lagging: {lagging})"
         );
-        match slow.next() {
+        match slow.frame() {
             Message::Lagging(_) => lagging = true,
             Message::Snapshot(chunk) if lagging && chunk.index == index => {
                 snapshot.extend_from_slice(&chunk.bytes);
@@ -166,7 +133,7 @@ fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
         .contains("after\nafter")
     {
         assert!(Instant::now() < deadline, "no output after the catch-up");
-        if let Message::Output(output) = slow.next() {
+        if let Message::Output(output) = slow.frame() {
             assert_eq!(output.offset, offset, "a gap after the snapshot");
             offset += output.bytes.len() as u64;
             engine.write(&output.bytes);

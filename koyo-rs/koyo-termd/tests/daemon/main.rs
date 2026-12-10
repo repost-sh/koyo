@@ -8,16 +8,17 @@
 )]
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+use std::io::{Read as _, Write as _};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
-    AttachMode, ClientError, ClientKind, Connection, DaemonCommand, ErrorCode, EventKind, Handle,
-    Hello, LogFrom, LogKind, LogRead, Message, Naming, OpenRequest, OwnDaemon, PROTOCOL, Place,
-    Program, RequestBody, ResponseBody, ScreenRead, Selector, Size, Status, TermDir,
-    TerminalRecord, TerminalSummary, Welcome,
+    AttachMode, ClientKind, Connection, DaemonCommand, Decoder, EventKind, Handle, Hello, LogFrom,
+    LogKind, LogRead, Message, Naming, OpenRequest, OwnDaemon, Place, Program, RequestBody,
+    ResponseBody, ScreenRead, Selector, Size, TermDir, TerminalRecord, TerminalSummary, Welcome,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -32,6 +33,7 @@ mod http;
 mod logs;
 mod mcp;
 mod pin;
+mod registry;
 mod send;
 mod status;
 mod theme;
@@ -282,219 +284,48 @@ fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     }
 }
 
-#[test]
-fn a_terminal_outlives_its_client_and_reattaches_from_a_snapshot() {
-    let dir = test_dir("outlives");
-    let _stop = StopOnDrop(dir.clone());
-    let cwd = dir.root().parent().unwrap().to_path_buf();
-    let a = connect(&dir, ClientKind::Cli);
-    assert_eq!(a.welcome.protocol, PROTOCOL);
-    let (terminal, existed) = a.open("echoer", &cwd, &ECHOER, false);
-    assert!(!existed);
-    assert_eq!(terminal.name, "echoer");
-    let checkout = std::fs::canonicalize(env!("KOYO_CHECKOUT")).unwrap();
-    assert_eq!(
-        terminal
-            .worktree
-            .as_ref()
-            .map(|worktree| worktree.path.as_path()),
-        Some(checkout.as_path())
-    );
-    assert!(terminal.pid.is_some());
-    let handle = terminal.handle;
-
-    let (index, offset) = a.attach(&handle, None);
-    let (snapshot_offset, screen) = a.snapshot_text(index);
-    assert_eq!(snapshot_offset, offset);
-    if !screen.contains("ready") {
-        a.output_until(index, "ready");
-    }
-    a.connection.input(index, b"abc\r").unwrap();
-    let (_, reached) = a.output_until(index, "got:abc");
-    a.connection.close();
-    drop(a);
-
-    let b = connect(&dir, ClientKind::App);
-    wait_until("the first client to be forgotten", || {
-        b.list().iter().all(|t| t.record.attached_clients == 0)
-    });
-    let listed = b.list();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].record.handle, handle);
-    assert!(listed[0].record.pid.is_some());
-    let (index_b, offset_b) = b.attach(&handle, None);
-    assert!(offset_b >= reached);
-    let (_, screen) = b.snapshot_text(index_b);
-    assert!(screen.contains("ready"), "{screen:?}");
-    assert!(screen.contains("got:abc"), "{screen:?}");
-
-    let c = connect(&dir, ClientKind::Cli);
-    let (index_c, _) = c.attach(&handle, None);
-    c.snapshot_text(index_c);
-    b.connection.input(index_b, b"xyz\r").unwrap();
-    b.output_until(index_b, "got:xyz");
-    c.output_until(index_c, "got:xyz");
-
-    b.connection
-        .request(RequestBody::Detach {
-            handle: handle.clone(),
-        })
-        .unwrap();
-    let (index_b2, offset_b2) = b.attach(&handle, Some(reached));
-    assert_eq!(offset_b2, reached);
-    let (replayed, _) = b.output_until(index_b2, "got:xyz");
-    assert!(
-        !replayed.contains("got:abc"),
-        "replay started at {reached}, not from the beginning: {replayed:?}"
-    );
-
-    b.connection
-        .request(RequestBody::Close {
-            handle: handle.clone(),
-            force: true,
-        })
-        .unwrap();
-    c.event_until(&handle, |kind| matches!(kind, EventKind::Closed));
-    assert!(b.list().is_empty());
-    b.connection.request(RequestBody::Shutdown).unwrap();
-    wait_until("the socket to go", || !dir.socket().exists());
+/// A connection spoken by hand, frame by frame: one that reads only when a test says, as a client
+/// that falls behind, or reads every frame the daemon sends it, answers to requests no client
+/// waits on among them.
+struct ByHand {
+    stream: UnixStream,
+    decoder: Decoder,
+    buf: Vec<u8>,
 }
 
-#[test]
-fn the_registry_survives_a_restart_and_respawns() {
-    let dir = test_dir("restart");
-    let _stop = StopOnDrop(dir.clone());
-    let cwd = dir.root().parent().unwrap().to_path_buf();
-    let a = connect(&dir, ClientKind::Cli);
-    let (terminal, _) = a.open(
-        "sleeper",
-        &cwd,
-        &["/bin/sh", "-c", "printf 'up\\n'; sleep 30"],
-        false,
-    );
-    let handle = terminal.handle;
-    let (index, _) = a.attach(&handle, None);
-    if !a.snapshot_text(index).1.contains("up") {
-        a.output_until(index, "up");
+impl ByHand {
+    /// Connects to `dir`'s daemon and says hello, as an app.
+    fn connect(dir: &TermDir) -> ByHand {
+        let stream = koyo_daemon::connect(&dir.socket()).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        let mut by_hand = ByHand {
+            stream,
+            decoder: Decoder::new(),
+            buf: vec![0; 64 * 1024],
+        };
+        by_hand.send(&Message::Hello(hello(ClientKind::App, None)));
+        assert!(matches!(by_hand.next(), Some(Message::Welcome(_))));
+        by_hand
     }
-    a.connection.request(RequestBody::Shutdown).unwrap();
-    wait_until("the socket to go", || !dir.socket().exists());
 
-    let b = connect(&dir, ClientKind::Cli);
-    let listed = b.list();
-    assert_eq!(listed.len(), 1);
-    let remembered = &listed[0].record;
-    assert_eq!(remembered.handle, handle);
-    assert_eq!(remembered.status, Status::Exited);
-    assert!(remembered.exit.is_some_and(|exit| exit.daemon_restart));
-    assert_eq!(remembered.pid, None);
-    let request = RequestBody::Attach {
-        handle: handle.clone(),
-        size: None,
-        mode: AttachMode::Observe,
-        since_offset: None,
-    };
-    let error = b.connection.request(request).unwrap_err();
-    assert!(
-        matches!(error, ClientError::Protocol(ref e) if e.code == ErrorCode::Exited),
-        "{error:?}"
-    );
-
-    let read = RequestBody::ReadScreen {
-        handle: handle.clone(),
-    };
-    let ResponseBody::Screen(kept) = b.connection.request(read).unwrap() else {
-        panic!("not a screen");
-    };
-    assert!(
-        kept.lines.iter().any(|line| line == "up"),
-        "{:?}",
-        kept.lines
-    );
-
-    let (again, existed) = b.open("sleeper", &cwd, &[], true);
-    assert!(existed);
-    assert_eq!(again.handle, handle);
-    assert_eq!(again.incarnation, 2);
-    assert!(again.pid.is_some());
-    let (index, _) = b.attach(&handle, None);
-    let (_, screen) = b.snapshot_text(index);
-    assert!(
-        screen.contains("[restored after the terminal daemon restarted]"),
-        "{screen}"
-    );
-    if screen
-        .lines()
-        .filter(|line| line.trim_end() == "up")
-        .count()
-        < 2
-    {
-        b.output_until(index, "up");
+    fn send(&mut self, message: &Message) {
+        let mut out = Vec::new();
+        message.encode(&mut out).unwrap();
+        self.stream.write_all(&out).unwrap();
     }
-    b.connection.request(RequestBody::Shutdown).unwrap();
-    wait_until("the socket to go", || !dir.socket().exists());
-}
 
-#[test]
-fn worktree_selectors_scope_the_list() {
-    let dir = test_dir("scoped");
-    let _stop = StopOnDrop(dir.clone());
-    let root = dir.root().parent().unwrap().to_path_buf();
-    let main = root.join("repo");
-    let feat = root.join("repo-feat");
-    std::fs::create_dir_all(main.join(".git/worktrees/feat")).unwrap();
-    std::fs::create_dir_all(&feat).unwrap();
-    std::fs::write(main.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    std::fs::write(
-        main.join(".git/worktrees/feat/HEAD"),
-        "ref: refs/heads/feat-x\n",
-    )
-    .unwrap();
-    std::fs::write(
-        main.join(".git/worktrees/feat/gitdir"),
-        format!("{}/.git\n", feat.display()),
-    )
-    .unwrap();
-    std::fs::write(
-        feat.join(".git"),
-        format!("gitdir: {}/.git/worktrees/feat\n", main.display()),
-    )
-    .unwrap();
-
-    let a = connect(&dir, ClientKind::Cli);
-    let (in_main, _) = a.open("shell", &main, &["/bin/sh", "-c", "sleep 30"], false);
-    let (in_feat, _) = a.open("shell", &feat, &["/bin/sh", "-c", "sleep 30"], false);
-    assert_ne!(
-        in_main.handle, in_feat.handle,
-        "the same name in two worktrees is two terminals"
-    );
-    assert_eq!(
-        in_main.worktree.as_ref().unwrap().branch.as_deref(),
-        Some("main")
-    );
-    assert_eq!(
-        in_feat.worktree.as_ref().unwrap().branch.as_deref(),
-        Some("feat-x")
-    );
-    assert_eq!(
-        in_feat.worktree.as_ref().unwrap().repo_main,
-        in_main.worktree.as_ref().unwrap().path
-    );
-
-    let request = RequestBody::ListTerminals {
-        worktree: Some(Selector::Branch("feat-x".into())),
-        status: None,
-    };
-    let ResponseBody::Terminals { terminals } = a.connection.request(request).unwrap() else {
-        panic!()
-    };
-    assert_eq!(terminals.len(), 1);
-    assert_eq!(terminals[0].record.handle, in_feat.handle);
-    assert_eq!(a.list().len(), 2);
-
-    let (same, existed) = a.open("shell", &feat, &[], false);
-    assert!(existed);
-    assert_eq!(same.handle, in_feat.handle);
-    a.connection.request(RequestBody::Shutdown).unwrap();
-    wait_until("the socket to go", || !dir.socket().exists());
+    /// The next frame, or `None` at the connection's end, which comes in time.
+    fn next(&mut self) -> Option<Message> {
+        loop {
+            if let Some(frame) = self.decoder.next_frame().unwrap() {
+                return Some(Message::decode(frame).unwrap());
+            }
+            match self.stream.read(&mut self.buf) {
+                Ok(0) => return None,
+                Ok(n) => self.decoder.feed(&self.buf[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return None,
+                Err(error) => panic!("reading the connection failed: {error}"),
+            }
+        }
+    }
 }

@@ -8,9 +8,8 @@
 //! that reads nothing, and answers a request it read before it closes its connection, within
 //! the stop's deadline, whatever its client writes meanwhile.
 
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -20,12 +19,12 @@ use koyo_daemon::login::LOGIN_LIMIT;
 use koyo_frame::{Behind, Side};
 use koyo_term_control::client::inbox;
 use koyo_term_control::{
-    ClientError, ClientKind, Connection, Decoder, Hello, Message, Naming, OpenRequest, Outcome,
-    OwnDaemon, PROTOCOL, Place, Program, Request, RequestBody, Response, ResponseBody, Selector,
-    Status, TermDir,
+    ClientError, ClientKind, Connection, Hello, Message, Naming, OpenRequest, Outcome, OwnDaemon,
+    PROTOCOL, Place, Program, Request, RequestBody, Response, ResponseBody, Selector, Status,
+    TermDir,
 };
 
-use super::{DAEMON, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
+use super::{ByHand, DAEMON, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
 
 /// A hello from a client of Koyo `release` speaking `protocol`.
 fn speaking(protocol: u32, release: &str) -> Hello {
@@ -254,49 +253,6 @@ fn opening_held_at_login(dir: &TermDir) -> (Opening, std::fs::File) {
     (opening, read_from(&gate))
 }
 
-/// A connection spoken by hand, which reads every frame the daemon sends it: answers to
-/// requests no client waits on among them.
-struct Raw {
-    stream: UnixStream,
-    decoder: Decoder,
-}
-
-impl Raw {
-    fn connect(dir: &TermDir) -> Raw {
-        let stream = koyo_daemon::connect(&dir.socket()).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        let mut raw = Raw {
-            stream,
-            decoder: Decoder::new(),
-        };
-        raw.send(&Message::Hello(hello(ClientKind::App, None)));
-        assert!(matches!(raw.next(), Some(Message::Welcome(_))));
-        raw
-    }
-
-    fn send(&mut self, message: &Message) {
-        let mut out = Vec::new();
-        message.encode(&mut out).unwrap();
-        self.stream.write_all(&out).unwrap();
-    }
-
-    /// The next frame, or `None` at the connection's end, which comes in time.
-    fn next(&mut self) -> Option<Message> {
-        let mut buf = [0u8; 4096];
-        loop {
-            if let Some(frame) = self.decoder.next_frame().unwrap() {
-                return Some(Message::decode(frame).unwrap());
-            }
-            match self.stream.read(&mut buf) {
-                Ok(0) => return None,
-                Ok(n) => self.decoder.feed(&buf[..n]),
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return None,
-                Err(error) => panic!("the connection didn't end: {error}"),
-            }
-        }
-    }
-}
-
 /// An open on a thread of its own, and how it ended.
 type Opening = std::thread::JoinHandle<Result<ResponseBody, ClientError>>;
 
@@ -329,14 +285,14 @@ fn a_daemon_asked_to_stop_doesn_t_wait_on_a_program_it_s_making_ready() {
 /// the daemon closed the connection the stop was asked on, and once the open's client wrote
 /// another request. The open is refused then, as nothing starts after the stop; its client reads
 /// that refusal, no answer to the other, and the connection's end. The refusal has to come
-/// within the stop's deadline from the pipe's write, which the login shell's end at once leaves
-/// it.
+/// within the stop's deadline, which runs from when the daemon stopped reading its connections,
+/// before the pipe's write: the login shell's end at once leaves it most of it.
 #[test]
 fn a_stopping_daemon_answers_a_request_it_read_before_it_closes_its_connection() {
     let dir = test_dir("upgrade-read");
     let _stop = StopOnDrop(dir.clone());
     let (home, gate) = daemon_held_at_login(&dir);
-    let mut person = Raw::connect(&dir);
+    let mut person = ByHand::connect(&dir);
     let open = RequestBody::Open(held_open(home));
     person.send(&Message::Request(Request { req: 1, body: open }));
     let mut held = read_from(&gate);

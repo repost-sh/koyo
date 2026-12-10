@@ -9,7 +9,7 @@ use std::cmp::Reverse;
 use koyo_term_control::{AttachMode, EventKind, Size};
 
 use super::cmd::Attached;
-use super::{Session, engine_size, pty};
+use super::{Session, engine_size};
 
 impl Session {
     /// The client that leads, of those attached in control.
@@ -70,7 +70,7 @@ impl Session {
         let changed = size != self.record.size && size.cols != 0 && size.rows != 0;
         if changed {
             if let Some(pty) = &self.pty
-                && let Err(error) = pty.master.resize(pty::pty_size(size))
+                && let Err(error) = pty.resize(size)
             {
                 log::warn!("{}: couldn't resize the pty: {error}", self.record.handle);
             }
