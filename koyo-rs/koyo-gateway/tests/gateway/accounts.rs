@@ -3,14 +3,18 @@
 //! started there is given in the file its daemons read: that account with its token, nothing
 //! while none is in use; and on a server its copies' folders in a file of their own. The
 //! gateway's stop and start leave both as they are. The accounts and the account in use outlive
-//! the device that added them: the device that removes it takes them over.
+//! the device that added them: the device that removes it takes them over. The usage a device's
+//! chats hear, which its agent host keeps in a file, its gateway records for every device, the
+//! newest winning.
 
+use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use koyo_accounts::pool::{Email, SetupToken, Write};
+use koyo_accounts::pool::{Email, PoolUsage, SetupToken, Window, Write};
 use koyo_gateway_control::as_host::AsHost;
-use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
+use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{Bytes, DeviceId, Key, Kind, Writing};
 
@@ -48,6 +52,25 @@ impl Host {
         self.client().write(write.key, writing).unwrap();
     }
 
+    /// The readings its chats heard, as its agent host keeps them: a new file, moved into place.
+    fn heard(&self, readings: &[(&str, &PoolUsage)]) {
+        let readings: BTreeMap<&str, &PoolUsage> = readings.iter().copied().collect();
+        let dir = koyo_daemon::agent_host::dir(self.data());
+        let file = koyo_daemon::agent_host::readings_file(&dir);
+        std::fs::create_dir_all(dir.root()).unwrap();
+        let fresh = file.with_extension("json.fresh");
+        std::fs::write(&fresh, serde_json::to_vec(&readings).unwrap()).unwrap();
+        std::fs::rename(&fresh, &file).unwrap();
+    }
+
+    /// The reading of `account`'s usage this gateway holds, by whom, and when it was stamped.
+    fn usage(&self, account: &str) -> Option<(PoolUsage, DeviceId, u64)> {
+        let records = self.client().records(USAGE).unwrap();
+        let record = records.into_iter().find(|record| record.key().name.as_str() == account)?;
+        let reading = PoolUsage::decode(record.value().bytes()?)?;
+        Some((reading, record.device(), record.at()))
+    }
+
     /// What a terminal or a Claude Code its daemons start now is given of Claude, none with no
     /// file.
     fn started(&self) -> Option<StartEnvironment> {
@@ -55,6 +78,19 @@ impl Host {
             .start_environment()
             .exists()
             .then(|| StartEnvironment::read(&self.dir).unwrap())
+    }
+}
+
+/// A reading of a week `used`, heard `ago` seconds before `now`.
+fn reading(now: f64, ago: f64, used: f64) -> PoolUsage {
+    PoolUsage {
+        measured_at: now - ago,
+        five_hour: None,
+        seven_day: Some(Window {
+            utilization: used,
+            resets_at: now + 86_400.,
+        }),
+        seven_day_overage_included: None,
     }
 }
 
@@ -179,4 +215,47 @@ fn the_accounts_and_the_account_in_use_outlive_the_device_that_added_them() {
 fn writers(host: &Host, kind: &Kind) -> Vec<DeviceId> {
     let records = host.client().records(kind.clone()).unwrap();
     records.iter().map(koyo_gateway_control::Record::device).collect()
+}
+
+#[test]
+fn each_device_records_the_usage_its_chats_hear_of_the_pools_accounts_and_the_newest_wins() {
+    let (alpha, beta) = (Host::start("alpha"), Host::start("beta"));
+    beta.join(&alpha);
+    alpha.linked(&beta);
+    alpha.add("ana@example.com", Some(ANA_TOKEN));
+    alpha.add("carol@example.com", Some(BOB_TOKEN));
+    wait_until("beta has the accounts", || writers(&beta, &ACCOUNT).len() == 2);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+    let stamp = |reading: &PoolUsage| (reading.measured_at * 1000.) as u64;
+
+    let betas = reading(now, 20., 0.40);
+    beta.heard(&[("ana@example.com", &betas)]);
+    let by_beta = Some((betas.clone(), beta.device(), stamp(&betas)));
+    for host in [&alpha, &beta] {
+        wait_until("beta's chat's reading of ana, as of when it was heard", || {
+            host.usage("ana@example.com") == by_beta
+        });
+    }
+
+    let older = reading(now, 25., 0.10);
+    let carols = reading(now, 15., 0.30);
+    let none_of_the_pools = reading(now, 15., 0.50);
+    alpha.heard(&[
+        ("ana@example.com", &older),
+        ("carol@example.com", &carols),
+        ("dan@example.com", &none_of_the_pools),
+    ]);
+    let carol_by_alpha = Some((carols.clone(), alpha.device(), stamp(&carols)));
+    wait_until("alpha's chat's reading of carol reaches beta", || {
+        beta.usage("carol@example.com") == carol_by_alpha
+    });
+    assert_eq!(alpha.usage("ana@example.com"), by_beta, "an older reading won");
+    assert_eq!(alpha.usage("dan@example.com"), None, "an account the pool hasn't was recorded");
+
+    let newer = reading(now, 10., 0.45);
+    alpha.heard(&[("ana@example.com", &newer), ("carol@example.com", &carols)]);
+    let by_alpha = Some((newer.clone(), alpha.device(), stamp(&newer)));
+    for host in [&alpha, &beta] {
+        wait_until("alpha's newer reading of ana", || host.usage("ana@example.com") == by_alpha);
+    }
 }

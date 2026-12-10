@@ -1,4 +1,5 @@
 import { type Machine, readMachine } from "../daemon/machine";
+import { Readings } from "../daemon/readings";
 import { log } from "../log";
 import { Holds } from "../move/holds";
 import { configIn, type Places } from "../place/place";
@@ -43,6 +44,8 @@ export interface Options {
   readonly koyo: string;
   /** The machine's settings, `machine.json` in the host's folder. */
   readonly machine: string;
+  /** Where the newest usage reading the chats heard of each account is kept (`Readings`). */
+  readonly readings: string;
   /** The place of each folder, where a chat there runs and its checkout's files are. */
   readonly places: Places;
   readonly now: () => string;
@@ -66,12 +69,14 @@ export class Threads {
   #machine: Machine;
   /** What the providers follow: the two together. */
   #config: Config;
+  readonly #readings: Readings;
 
   constructor(options: Options) {
     this.#options = options;
     this.#providers = new Map(options.providers.map((provider) => [provider.id, provider]));
     this.#preferences = keptPreferences(options.store);
     this.#machine = readMachine(options.machine);
+    this.#readings = new Readings(options.readings);
     this.#config = this.#follow();
     this.holds = new Holds({
       store: options.store,
@@ -344,6 +349,7 @@ export class Threads {
       },
       holds: this.holds,
       limited: (limits) => {
+        this.#readings.heard(limits, this.#options.now());
         this.tell(eventLine("account.limits", limits));
       },
       sessionUsed: (actor) => {

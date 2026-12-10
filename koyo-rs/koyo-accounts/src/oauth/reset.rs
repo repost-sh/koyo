@@ -1,6 +1,6 @@
 //! Part of the port of claude-swap's `oauth.py` (0fe22a8): reset times read and drawn,
-//! `format_reset`, `format_countdown` and `reset_clock_string`, the ISO-8601 reader they share,
-//! Python's `datetime.fromisoformat`, and `poll_policy.py`'s `parse_reset_ts`.
+//! `format_countdown` and `reset_clock_string`, and `poll_policy.py`'s `parse_reset_ts` with the
+//! ISO-8601 reader it reads through, Python's `datetime.fromisoformat`.
 //!
 //! cswap reads the clock inside these (`datetime.now()`); here the caller passes `now` (epoch
 //! seconds), so a countdown is computed when it is drawn and tests set the time. The clock string
@@ -10,31 +10,12 @@ use chrono::{
     DateTime, Datelike as _, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime,
     TimeZone as _, Utc,
 };
-use serde_json::Value;
 
 /// What `datetime.fromisoformat` made of a string: a time with its offset, or a naive one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Iso {
     Aware(DateTime<FixedOffset>),
     Naive(NaiveDateTime),
-}
-
-/// Why a reset time couldn't be drawn, by the exception cswap raises: `ValueError` for a string
-/// `fromisoformat` refuses, `TypeError` for a naive time or a value that isn't a string.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResetError {
-    Value,
-    Type,
-}
-
-impl ResetError {
-    /// cswap's exception type name, its fallback error kind.
-    pub fn kind(self) -> &'static str {
-        match self {
-            ResetError::Value => "ValueError",
-            ResetError::Type => "TypeError",
-        }
-    }
 }
 
 /// `datetime.fromisoformat(text)`: `YYYY-MM-DD`, then any one character and `HH[:MM[:SS[.f]]]`
@@ -123,7 +104,7 @@ fn offset(zone: &str) -> Option<FixedOffset> {
 
 /// `datetime.fromisoformat(text).timestamp()`: a naive time is taken in the Mac's time zone,
 /// as Python's is.
-pub(crate) fn iso_timestamp(text: &str) -> Option<f64> {
+fn iso_timestamp(text: &str) -> Option<f64> {
     match parse_iso(text)? {
         Iso::Aware(at) => Some(epoch(&at)),
         Iso::Naive(at) => Local
@@ -150,35 +131,6 @@ pub(crate) fn utc_at(seconds: f64) -> Option<DateTime<Utc>> {
         return None;
     }
     DateTime::from_timestamp_micros(micros as i64)
-}
-
-/// `(countdown, clock)` for a reset time in local time.
-///
-/// # Errors
-/// [`ResetError::Value`] for a string `fromisoformat` refuses, [`ResetError::Type`] for a time
-/// without an offset, which cswap can't subtract from an aware one.
-pub fn format_reset(resets_at: &str, now: f64) -> Result<(String, String), ResetError> {
-    let reset = match parse_iso(resets_at).ok_or(ResetError::Value)? {
-        Iso::Aware(at) => at.with_timezone(&Utc),
-        Iso::Naive(_) => return Err(ResetError::Type),
-    };
-    let now_utc = utc_at(now).ok_or(ResetError::Value)?;
-    Ok((
-        format_countdown(epoch(&reset) - now),
-        reset_clock_string(reset, now_utc),
-    ))
-}
-
-/// [`format_reset`] of a JSON value, which cswap passes as it came: a non-string is its
-/// `TypeError`.
-///
-/// # Errors
-/// As [`format_reset`].
-pub(crate) fn format_reset_value(
-    resets_at: &Value,
-    now: f64,
-) -> Result<(String, String), ResetError> {
-    format_reset(resets_at.as_str().ok_or(ResetError::Type)?, now)
 }
 
 /// `"5d 12h"` / `"1h 59m"` / `"45m"`: the grammar of every countdown shown.

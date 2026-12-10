@@ -1,15 +1,15 @@
 //! Accounts in the app: the pool's Claude accounts (`pool.rs`), each with the token
 //! `claude setup-token` printed for it, one of them the account in use that every device's chats
-//! and terminals run as, each with the last reading a chat on any host gave of it (`live.rs`);
-//! and manual Google Antigravity profiles beside them (`google.rs`, `google_statusline.rs`),
-//! which never read OAuth tokens, never call private endpoints and never enter the pool.
+//! and terminals run as, each with the last reading a chat on any device gave of it, which the
+//! gateway of the device the chat runs on records (`reading.rs`); and manual Google Antigravity
+//! profiles beside them (`google.rs`, `google_statusline.rs`), which never read OAuth tokens,
+//! never call private endpoints and never enter the pool.
 
 mod button;
 mod google;
 mod google_cli;
 mod google_ops;
 mod google_statusline;
-mod live;
 mod mark;
 mod model;
 pub(crate) use google::{GoogleAccount, login_command as google_login_command};
@@ -25,11 +25,9 @@ pub use remove::ask as ask_remove;
 pub mod visual;
 pub(crate) mod words;
 
-use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{AnyView, App, AppContext as _, Context, Entity, EventEmitter, Global, Window};
-use koyo_accounts::pool::Email;
 use koyo_agent::protocol::limits::AccountLimits;
 use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderStatus};
 
@@ -52,8 +50,6 @@ pub struct Accounts {
     google: google::GoogleState,
     /// The pool's Claude accounts, as the gateway gives them; `None` with no data folder.
     pool: Option<pool::Pool>,
-    /// Each account's chats' limits on their way to the pool.
-    heard: BTreeMap<Email, live::Heard>,
 }
 
 impl EventEmitter<AntigravityProfileChanged> for Accounts {}
@@ -78,7 +74,6 @@ pub fn init(cx: &mut App) {
             trigger: Trigger::new("accounts-panel"),
             google: google::GoogleState::default(),
             pool,
-            heard: BTreeMap::new(),
         };
         if let Some(data_dir) = data_dir {
             state.start_google(google::GooglePaths::from_data_dir(&data_dir), cx);
@@ -178,25 +173,16 @@ pub fn antigravity_turn_ended(cx: &mut App) {
 }
 
 /// A chat's response said how the account's limits stand, the chat running on this Mac or
-/// not (`here`): Claude's are the reading of the account the chat's process was started as,
-/// wherever it runs (`live.rs`); Antigravity's are this Mac's Google login's, so only a chat
-/// here feeds the passive Google quota cache (ready for native ACP `#1968`).
+/// not (`here`): Antigravity's are this Mac's Google login's, so only a chat here feeds the
+/// passive Google quota cache (ready for native ACP `#1968`). Claude's are the reading of the
+/// account the chat's process was started as, which the device the chat runs on records in the
+/// pool, whether or not a window watches it: the window shows the pool's.
 pub fn limits_heard(limits: &AccountLimits, here: bool, cx: &mut App) {
     let Some(entity) = try_accounts(cx) else {
         return;
     };
-    match limits.provider.as_str() {
-        "claude" => {
-            let Some(account) = limits.account.as_deref().and_then(Email::named) else {
-                return;
-            };
-            let live = reading::live_limits(limits);
-            entity.update(cx, |accounts, cx| accounts.heard(account, live, cx));
-        }
-        "antigravity" if here => {
-            entity.update(cx, |accounts, cx| accounts.heard_google_limits(limits, cx));
-        }
-        _ => {}
+    if limits.provider == "antigravity" && here {
+        entity.update(cx, |accounts, cx| accounts.heard_google_limits(limits, cx));
     }
 }
 

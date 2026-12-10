@@ -185,7 +185,10 @@ function host(dir: string, places: Places): { readonly store: Store; readonly mo
   const providers = [new KeptByClaude({ id: "claude" })];
   const now = (): string => new Date().toISOString();
   const machine = join(dir, "machine.json");
-  const threads = new Threads({ store, providers, attachments, koyo: KOYO, machine, places, now });
+  const readings = join(dir, "readings.json");
+  const threads = new Threads({
+    store, providers, attachments, koyo: KOYO, machine, readings, places, now,
+  });
   const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo: {
     program: KOYO,
     dataDir: dir,

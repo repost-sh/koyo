@@ -75,6 +75,7 @@ function over(store: Store, attachments: string): Side {
   const now = (): string => new Date().toISOString();
   const threads = new Threads({
     store, providers, attachments, koyo: KOYO, machine, now, places: PLACES,
+    readings: join(dir, "readings.json"),
   });
   const koyo = { program: KOYO, dataDir: dir };
   const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo });

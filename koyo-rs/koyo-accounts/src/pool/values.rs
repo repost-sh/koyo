@@ -1,7 +1,7 @@
 //! What the pool's records say of the accounts: an account's email, its token as its
 //! [`ACCOUNT`] record says it, and its last reading as its [`USAGE`] record says it, each a JSON
 //! object in the record's value, which holds 4 KiB at most: a token takes a few hundred bytes, a
-//! reading about a kilobyte. The account in use's record says the account's email, as its text.
+//! reading about two hundred. The account in use's record says the account's email, as its text.
 
 use std::fmt;
 
@@ -9,7 +9,6 @@ use koyo_gateway_wire::kinds::{ACCOUNT, USAGE};
 use koyo_gateway_wire::{KeyName, Kind};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
 /// How long a token `claude setup-token` makes lasts: a year (Claude Code's documentation,
 /// "Generate a long-lived token").
@@ -164,14 +163,56 @@ impl fmt::Debug for SetupToken {
     }
 }
 
-/// An account's last usage reading, as its [`USAGE`] record says it: the reading
-/// (`oauth::build_usage_result`'s shape), as a chat's reply on any device said it, and when the
-/// window that heard it measured it, by its clock.
+/// How far a window's use moves, in points, before a reading says more than the last one did.
+const MOVED_POINTS: f64 = 1.;
+
+/// How long a reading stands while its windows don't move: one heard this much later says more
+/// than it though they haven't, so the reading shown, and its pace, is as of then.
+const STANDS_S: f64 = 120.;
+
+/// One window of an account's limits as a chat's reply said it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Window {
+    /// The fraction used: 0–1, past 1 when use ran past the cap.
+    pub utilization: f64,
+    /// When the window resets, in seconds since the epoch.
+    pub resets_at: f64,
+}
+
+/// An account's last usage reading, as its [`USAGE`] record says it: the windows a chat's reply
+/// said, on the device the chat runs on, and when that device heard them, by its clock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolUsage {
+    /// When it was heard, in seconds since the epoch.
     pub measured_at: f64,
-    pub usage: Map<String, Value>,
+    pub five_hour: Option<Window>,
+    pub seven_day: Option<Window>,
+    /// The per-model weekly bucket (`7d_oi`), Fable's on the accounts that have one.
+    pub seven_day_overage_included: Option<Window>,
+}
+
+impl PoolUsage {
+    /// Whether this reading, heard after `last`, says more than it: a window came or went, its
+    /// use moved by [`MOVED_POINTS`] or more, or its reset did; or it's [`STANDS_S`] later.
+    pub fn says_more_than(&self, last: &PoolUsage) -> bool {
+        let moved = |was: Option<Window>, is: Option<Window>| match (was, is) {
+            (Some(was), Some(is)) => {
+                (is.utilization - was.utilization).abs() * 100. >= MOVED_POINTS
+                    || (is.resets_at - was.resets_at).abs() >= 1.
+            }
+            (None, None) => false,
+            _ => true,
+        };
+        self.measured_at - last.measured_at >= STANDS_S
+            || moved(last.five_hour, self.five_hour)
+            || moved(last.seven_day, self.seven_day)
+            || moved(
+                last.seven_day_overage_included,
+                self.seven_day_overage_included,
+            )
+    }
 }
 
 /// A record's value as JSON.

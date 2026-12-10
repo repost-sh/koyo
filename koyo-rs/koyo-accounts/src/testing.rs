@@ -61,16 +61,3 @@ impl Drop for Sandbox {
         std::fs::remove_dir_all(&self.root).ok();
     }
 }
-
-/// An epoch as an ISO stamp in UTC, as cswap's tests write them: `Z`, and microseconds when
-/// there are any (Python's `isoformat()`).
-#[cfg(test)]
-pub(crate) fn iso(epoch: f64) -> String {
-    let at = crate::oauth::utc_at(epoch).unwrap();
-    let precision = if at.timestamp_subsec_micros() == 0 {
-        chrono::SecondsFormat::Secs
-    } else {
-        chrono::SecondsFormat::Micros
-    };
-    at.to_rfc3339_opts(precision, true)
-}

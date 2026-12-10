@@ -27,7 +27,7 @@ use crate::awake;
 use crate::config::Config;
 use crate::contents::Store;
 use crate::gateway::{Event, Gateway, Kept, Machine};
-use crate::{dialer, feed, fetch, following, harnesses, record_files};
+use crate::{dialer, feed, fetch, following, harnesses, readings, record_files};
 use crate::inbound::Acceptor;
 use crate::key;
 use crate::local;
@@ -99,6 +99,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     gateway.see_self(None);
     let given = Given::new(&gateway.config.dir);
     given.follow(&gateway)?;
+    readings::start(&gateway)?;
     spawn("gateway-login", {
         let gateway = Arc::clone(&gateway);
         move || in_login(&gateway)

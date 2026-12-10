@@ -18,6 +18,11 @@ export interface Folder {
   readonly uploads: string;
   /** What the machine runs, which only someone on it writes (`machine.reload`). */
   readonly machine: string;
+  /**
+   * The newest usage reading the chats heard of each of the pool's accounts, which the host
+   * alone writes and the gateway's process records in the pool (`Readings`).
+   */
+  readonly readings: string;
   /** The files a provider's own CLI is started with as a chat, one folder each. */
   readonly cli: string;
   /** The sockets each container's CLI chats report on, one a container (`Reports`). */
@@ -49,6 +54,7 @@ export function folder(root: string): Folder {
     attachments: join(root, "attachments"),
     uploads: join(root, "uploads"),
     machine: join(root, "machine.json"),
+    readings: join(root, "readings.json"),
     cli: join(root, "cli"),
     containers: join(root, "containers"),
     given: join(dirname(root), "gateway", "start-environment.json"),

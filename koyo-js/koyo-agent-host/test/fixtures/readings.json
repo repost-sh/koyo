@@ -1,0 +1,8 @@
+{
+  "ana@example.com": {
+    "measuredAt": 1794398400,
+    "fiveHour": { "utilization": 0.31, "resetsAt": 1794427200 },
+    "sevenDay": { "utilization": 0.82, "resetsAt": 1794729600 },
+    "sevenDayOverageIncluded": null
+  }
+}

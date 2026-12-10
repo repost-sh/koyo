@@ -379,6 +379,7 @@ describe("the host's threads", () => {
       attachments: scratch(),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      readings: "/not/here/readings.json",
       places: PLACES,
       now: NOW,
     });

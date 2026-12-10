@@ -153,6 +153,7 @@ describe("the host's sessions", () => {
       attachments: scratch(),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      readings: "/not/here/readings.json",
       places: PLACES,
       now: () => new Date().toISOString(),
     });

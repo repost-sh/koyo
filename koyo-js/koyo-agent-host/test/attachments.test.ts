@@ -57,6 +57,7 @@ describe("sweeping the attachments", () => {
       attachments: folder,
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      readings: "/not/here/readings.json",
       places: PLACES,
       now,
     }).recover();

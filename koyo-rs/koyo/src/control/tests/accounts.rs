@@ -3,7 +3,7 @@
 //! as of now.
 
 use gpui_kit::TestAppContext;
-use koyo_accounts::pool::{Email, PoolUsage, Write};
+use koyo_accounts::pool::{Email, PoolUsage, Window, Write};
 use serde_json::{Value, json};
 
 use super::{call, controlled, terminal};
@@ -31,13 +31,14 @@ fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut T
     let _rig = controlled("control-accounts", &[&root], cx);
     let (accounts, _gateway) = two_in_pool(cx);
     let resets_at = chrono::Utc::now().timestamp() + 86_400;
-    let stamp = chrono::DateTime::from_timestamp(resets_at, 0).unwrap().to_rfc3339();
     let reading = PoolUsage {
         measured_at: accounts::now(),
-        usage: json!({"seven_day": {"pct": 41.0, "resets_at": stamp}})
-            .as_object()
-            .unwrap()
-            .clone(),
+        five_hour: None,
+        seven_day: Some(Window {
+            utilization: 0.375,
+            resets_at: resets_at as f64,
+        }),
+        seven_day_overage_included: None,
     };
     let ana = Email::new("ana@example.com").unwrap();
     let elsewhere = said_back(&Write::usage(&ana, Some(&reading)));
@@ -48,7 +49,7 @@ fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut T
         timeless(listed),
         json!({"accounts": [
             {"email": "ana@example.com", "inUse": true, "windows": [
-                { "name": "7 days", "percent": 41.0, "resetsAt": resets, "aheadOfPace": false },
+                { "name": "7 days", "percent": 37.5, "resetsAt": resets, "aheadOfPace": false },
             ]},
             {"email": "bob@example.com", "inUse": false, "windows": []},
         ]})

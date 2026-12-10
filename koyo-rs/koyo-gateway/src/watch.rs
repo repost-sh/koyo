@@ -1,6 +1,6 @@
 //! A watch on some paths (`notify`): the harnesses' files (`harnesses::list`), where the
-//! harnesses may be and what their installers run (`harnesses::versions`), and the machine's own
-//! Claude login (`accounts`). Each path is watched alone, by its own path,
+//! harnesses may be and what their installers run (`harnesses::versions`), and the usage the
+//! agent host's chats heard (`readings`). Each path is watched alone, by its own path,
 //! where it's there and not a link; a folder whose every file counts, whole; a path that isn't
 //! there yet, or a link, by the nearest folder on the way to it that's there, alone, so the path
 //! made there, or the link changed, is seen; and what a link leads to too, alone or whole as the

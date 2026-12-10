@@ -70,6 +70,7 @@ async function started(root: string): Promise<Started> {
     attachments: dir.attachments,
     koyo: KOYO,
     machine: dir.machine,
+    readings: dir.readings,
     places: PLACES,
     now: () => new Date().toISOString(),
   });

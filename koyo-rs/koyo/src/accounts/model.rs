@@ -9,7 +9,7 @@ use koyo_accounts::pool::Email;
 /// One window's bar: a weekly or 5-hour rolling window, or a model's own limit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bar {
-    /// "7 days", "5 hours", or the model's name as the reading gives it ("Fable").
+    /// "7 days", "5 hours", or the model's whose weekly bucket it is ("Fable").
     pub label: SharedString,
     /// Percent used; `None` for an unknown, shown as "?", never 0 %.
     pub percent: Option<f64>,
@@ -101,6 +101,9 @@ impl Row {
 pub const WEEKLY: &str = "7 days";
 /// The 5-hour bar's label.
 pub const FIVE_HOURS: &str = "5 hours";
+/// The per-model weekly bucket's (`7d_oi`) label: the model it's of, on the accounts that have
+/// one.
+pub const MODEL_WEEKLY: &str = "Fable";
 /// Duration of a 5-hour rolling window in seconds.
 pub const FIVE_HOURS_S: f64 = 5. * 3600.;
 

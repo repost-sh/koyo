@@ -13,8 +13,9 @@
 //! them on its local socket (`following`), and keeps them a file for each kind (`record_files`).
 //! It keeps the harnesses' files of the user it runs as the same as the pool's, through those
 //! records, records the version of each harness the user has, and installs a harness the pool
-//! has a newer version of (`harnesses`); and decides what a Claude Code or a terminal started on
-//! this machine is given of the pool's account in use (`accounts`).
+//! has a newer version of (`harnesses`); decides what a Claude Code or a terminal started on
+//! this machine is given of the pool's account in use (`accounts`); and records the usage of the
+//! pool's accounts this machine's chats hear (`readings`).
 //!
 //! It runs whether remote access is on or off. Off, its clients start it on no network
 //! (`--network none`): it keeps the records and decides what a process started here is given
@@ -44,6 +45,7 @@ mod links;
 mod local;
 mod net;
 mod outbound;
+mod readings;
 mod record_files;
 mod run;
 mod settings;

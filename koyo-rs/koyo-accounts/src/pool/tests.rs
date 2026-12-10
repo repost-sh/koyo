@@ -6,8 +6,6 @@
     reason = "the times compared are the ones given, carried through unchanged"
 )]
 
-use serde_json::json;
-
 use super::*;
 
 fn email(typed: &str) -> Email {
@@ -16,6 +14,19 @@ fn email(typed: &str) -> Email {
 
 fn token(secret: &str) -> SetupToken {
     SetupToken::new(secret, 1_800_000_000.).unwrap()
+}
+
+/// A reading heard at `measured_at` of a week `used`, resetting a day later.
+fn reading(measured_at: f64, used: f64) -> PoolUsage {
+    PoolUsage {
+        measured_at,
+        five_hour: None,
+        seven_day: Some(Window {
+            utilization: used,
+            resets_at: measured_at + 86_400.,
+        }),
+        seven_day_overage_included: None,
+    }
 }
 
 /// `pool` after it heard `write`.
@@ -95,10 +106,7 @@ fn what_a_process_is_given_is_the_account_in_use_with_its_token_while_the_pool_h
 fn a_reading_is_kept_by_its_account_and_a_record_koyo_didnt_write_says_nothing() {
     let mut pool = PoolView::default();
     let ana = email("ana@example.com");
-    let usage = PoolUsage {
-        measured_at: 1_800_000_000.,
-        usage: json!({"seven_day": {"pct": 41.0}}).as_object().unwrap().clone(),
-    };
+    let usage = reading(1_800_000_000., 0.41);
     heard(&mut pool, &Write::usage(&ana, Some(&usage)));
     assert_eq!(pool.usage.get(&ana), Some(&usage));
     heard(&mut pool, &Write::usage(&ana, None));
@@ -118,4 +126,30 @@ fn a_reading_is_kept_by_its_account_and_a_record_koyo_didnt_write_says_nothing()
     };
     heard(&mut pool, &elsewhere);
     assert_eq!(pool, PoolView::default());
+}
+
+#[test]
+fn a_later_reading_says_more_when_a_window_moved_or_the_last_one_has_stood_two_minutes() {
+    let last = reading(1_800_000_000., 0.40);
+    let later = |after: f64, used: f64| PoolUsage {
+        seven_day: last.seven_day.map(|week| Window {
+            utilization: used,
+            ..week
+        }),
+        ..reading(1_800_000_000. + after, used)
+    };
+    assert!(!later(30., 0.405).says_more_than(&last), "half a point");
+    assert!(later(30., 0.415).says_more_than(&last), "a point and a half");
+    assert!(later(120., 0.40).says_more_than(&last), "unmoved, two minutes on");
+    let reset = PoolUsage {
+        measured_at: 1_800_000_030.,
+        ..reading(1_800_000_000. + 604_800., 0.40)
+    };
+    assert!(reset.says_more_than(&last), "its reset moved");
+    let five_hours = PoolUsage {
+        five_hour: last.seven_day,
+        ..later(30., 0.40)
+    };
+    assert!(five_hours.says_more_than(&last), "a window came");
+    assert!(later(30., 0.40).says_more_than(&five_hours), "a window went");
 }

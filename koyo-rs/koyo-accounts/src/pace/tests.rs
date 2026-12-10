@@ -1,31 +1,25 @@
 //! Tests translated from claude-swap's `tests/test_pace.py` (0fe22a8), named after cswap's.
 //! `TestProjectedExhaustionTs`, `TestWillLastToReset` and `TestAheadVsWillLastRelationship` are
-//! left out with the script-only functions they test.
+//! left out with the script-only functions they test, and `missing_fields_return_none` with the
+//! untyped window it read.
 
 #![expect(
     clippy::float_cmp,
     reason = "cswap's assertions are exact: whole days of seconds, and percentages of them"
 )]
 
-use serde_json::{Value, json};
-
 use super::*;
-use crate::testing::iso;
 
 const NOW: f64 = 1_700_000_000.;
 const DAY: f64 = 86_400.;
 const WEEK: f64 = WEEKLY_PERIOD_S;
 
-fn window(pct: f64, resets_at_ts: Option<f64>) -> Value {
-    let mut window = json!({"pct": pct});
-    if let Some(at) = resets_at_ts {
-        window["resets_at"] = json!(iso(at));
-    }
-    window
-}
-
-fn pace(pct: f64, resets_at_ts: f64) -> Option<PaceResult> {
-    compute_pace(Some(&window(pct, Some(resets_at_ts))), Some(NOW))
+fn pace(pct: f64, resets_at: f64) -> Option<PaceResult> {
+    let window = Window {
+        utilization: pct / 100.,
+        resets_at,
+    };
+    compute_pace(window, NOW)
 }
 
 #[test]
@@ -44,27 +38,6 @@ fn right_at_reset_boundary_is_suppressed() {
 fn stale_resets_at_multiple_cycles_in_the_past_still_resolves() {
     let result = pace(20., NOW - 2. * WEEK - DAY).unwrap();
     assert_eq!(result.elapsed_s, DAY);
-}
-
-#[test]
-fn missing_fields_return_none() {
-    assert_eq!(compute_pace(None, Some(NOW)), None);
-    assert_eq!(compute_pace(Some(&json!({"pct": 10.0})), Some(NOW)), None);
-    assert_eq!(
-        compute_pace(Some(&json!({"resets_at": iso(NOW + DAY)})), Some(NOW)),
-        None
-    );
-    assert_eq!(
-        compute_pace(Some(&window(10., Some(NOW + DAY))), None),
-        None
-    );
-    assert_eq!(
-        compute_pace(
-            Some(&json!({"pct": 10.0, "resets_at": "not-a-date"})),
-            Some(NOW)
-        ),
-        None
-    );
 }
 
 #[test]

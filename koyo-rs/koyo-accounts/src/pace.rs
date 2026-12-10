@@ -1,22 +1,19 @@
 //! Port of claude-swap's `pace.py` (0fe22a8): weekly usage pace (issue #125).
 //!
 //! A weekly window is ahead of pace when more of it is used than the fraction of the week gone
-//! so far: 40% used at the 20%-through mark. Only weekly windows (`seven_day` and each `scoped`
-//! one): the 5h window resets too fast for pace to mean anything.
+//! so far: 40% used at the 20%-through mark. Only weekly windows (`seven_day` and the per-model
+//! bucket): the 5h window resets too fast for pace to mean anything.
 //!
-//! [`compute_pace`] is pure: it reads a window of a reading and when the reading was taken,
-//! `fetched_at`. Elapsed time is measured to `fetched_at`, not to now, so an old reading is
-//! judged at the time it was taken.
+//! [`compute_pace`] is pure: it reads a weekly window of a reading and when the reading was heard,
+//! `measured_at`. Elapsed time is measured to `measured_at`, not to now, so an old reading is
+//! judged at the time it was heard.
 //!
 //! Left out: `compute_pace`'s keyword arguments, which nothing passes (its rules are the
 //! constants here), and `projected_exhaustion_ts` and `will_last_to_reset`, which cswap keeps
 //! for scripts only: a constant rate has wide error bars against bursty use and would look
 //! falsely precise on screen.
 
-use serde_json::Value;
-
-use crate::oauth::iso_timestamp;
-use crate::oauth::value::{py_number, str_at};
+use crate::pool::Window;
 
 /// Weekly windows reset every seven days.
 pub const WEEKLY_PERIOD_S: f64 = 7. * 86_400.;
@@ -44,19 +41,15 @@ pub struct PaceResult {
     pub ahead: bool,
 }
 
-/// The pace of one weekly window (`{"pct", "resets_at"}` as stored), or `None` when it can't
-/// be computed or wouldn't mean anything: no window, no usable `pct` or `resets_at`, or inside
-/// the suppression after a reset.
+/// The pace of the weekly `window` of a reading heard at `measured_at`, or `None` inside the
+/// suppression after a reset, where it wouldn't mean anything.
 ///
-/// `resets_at` is the next reset, the only stamp the API gives; the cycle's start is found by
-/// rolling it by whole periods until it lands at or before `fetched_at`, however many cycles
+/// `resets_at` is the next reset, the only stamp a reply gives; the cycle's start is found by
+/// rolling it by whole periods until it lands at or before `measured_at`, however many cycles
 /// stale it is.
-pub fn compute_pace(window: Option<&Value>, fetched_at: Option<f64>) -> Option<PaceResult> {
-    let window = window?.as_object()?;
-    let fetched_at = fetched_at?;
-    let pct = window.get("pct").and_then(py_number)?;
-    let next_reset = str_at(window, "resets_at").and_then(iso_timestamp)?;
-    let remaining = python_mod(next_reset - fetched_at, WEEKLY_PERIOD_S);
+pub fn compute_pace(window: Window, measured_at: f64) -> Option<PaceResult> {
+    let pct = window.utilization * 100.;
+    let remaining = python_mod(window.resets_at - measured_at, WEEKLY_PERIOD_S);
     let elapsed = if remaining == 0. {
         0.
     } else {

@@ -261,6 +261,7 @@ describe("a provider whose chats run in its own CLI only", () => {
       attachments: scratch(),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
+      readings: "/not/here/readings.json",
       places: PLACES,
       now: () => new Date().toISOString(),
     });

@@ -1,18 +1,17 @@
 //! The accounts as the app shows them and does what the person asks, on a pool whose gateway is
-//! the test (`pool.rs`): a click in the panel names the account in use for every device, and a
-//! Claude chat's limits, from a chat on any host, are the reading of the account its process was
-//! started as, recorded for every device.
+//! the test (`pool.rs`): a click in the panel names the account in use for every device, and an
+//! account's reading is the pool's, which the device a chat runs on records, the window writing
+//! none.
 
 use std::sync::mpsc::Receiver;
 
 use gpui_kit::{TestAppContext, VisualTestContext, px, size};
-use koyo_accounts::pool::{PoolUsage, Write};
+use koyo_accounts::pool::{PoolUsage, Window, Write};
 use koyo_agent::protocol::ids::Time;
 use koyo_agent::protocol::limits::{AccountLimits, LimitStatus, LimitWindow};
-use koyo_gateway_control::kinds::{ACCOUNT_IN_USE, USAGE};
-use serde_json::json;
+use koyo_gateway_control::kinds::ACCOUNT_IN_USE;
 
-use self::pool::{ana_and_bob, email, given_back, pool_on};
+use self::pool::{ana_and_bob, given_back, pool_on};
 use super::*;
 use crate::test_support::{Blank, in_window};
 
@@ -107,29 +106,43 @@ fn limits(account: Option<&str>) -> AccountLimits {
     }
 }
 
+/// A reading heard at `measured_at` of the five hours and the week, `used` of each.
+fn reading(measured_at: f64, five_hours: (f64, f64), week: (f64, f64)) -> PoolUsage {
+    let window = |(used, resets_at)| Window {
+        utilization: used,
+        resets_at,
+    };
+    PoolUsage {
+        measured_at,
+        five_hour: Some(window(five_hours)),
+        seven_day: Some(window(week)),
+        seven_day_overage_included: Some(window((0.875, week.1))),
+    }
+}
+
+/// `accounts` hears the pool's record of `email`'s usage say `usage`, as another device wrote it.
+fn usage_heard(accounts: &Entity<Accounts>, email: &str, usage: &PoolUsage, cx: &mut TestAppContext) {
+    let elsewhere = Write::usage(&pool::email(email), Some(usage));
+    let said = vec![pool::said_back(&elsewhere)];
+    pool::heard(accounts, crate::pool_records::Heard::Taken(said), cx);
+}
+
 #[gpui_kit::test]
-fn a_claude_chats_limits_on_any_host_are_its_accounts_reading_for_every_device(
-    cx: &mut TestAppContext,
-) {
+fn an_accounts_reading_is_the_pools_which_a_chat_here_writes_none_of(cx: &mut TestAppContext) {
     on(cx);
     let (accounts, gateway) = two_in_pool(cx);
-    cx.update(|cx| limits_heard(&limits(None), true, cx));
-    cx.update(|cx| limits_heard(&limits(Some("dee@example.com")), true, cx));
+    cx.update(|cx| limits_heard(&limits(Some("bob@example.com")), true, cx));
     cx.run_until_parked();
-    assert!(given_back(&accounts, &gateway, cx).is_empty(), "no account of the pool's");
+    assert!(given_back(&accounts, &gateway, cx).is_empty(), "the window wrote a reading");
 
-    cx.update(|cx| limits_heard(&limits(Some("bob@example.com")), false, cx));
-    cx.run_until_parked();
-    let written = given_back(&accounts, &gateway, cx);
-    assert_eq!(written.len(), 1);
-    assert_eq!(written[0].key.kind, USAGE);
-    assert_eq!(written[0].key.name.as_str(), "bob@example.com");
-    let reading = PoolUsage::decode(written[0].value.as_deref().unwrap()).unwrap();
-    assert_eq!(reading.usage["seven_day"]["pct"], json!(45.67));
+    let now = now();
+    let bobs = reading(now, (0.25, now + 3600.), (0.375, now + 86_400.));
+    usage_heard(&accounts, "bob@example.com", &bobs, cx);
     accounts.read_with(cx, |accounts, _| {
         let bob = row(accounts, "bob@example.com");
-        let shown = [("7 days", Some(45.67)), ("5 hours", Some(20.)), ("Fable", Some(90.))];
+        let shown = [("7 days", Some(37.5)), ("5 hours", Some(25.)), ("Fable", Some(87.5))];
         assert_eq!(bars(bob), shown);
+        assert_eq!(bob.measured_at, Some(now));
         assert!(row(accounts, "ana@example.com").bars.is_empty(), "ana's isn't bob's");
     });
 }
@@ -139,29 +152,15 @@ fn a_reading_past_its_windows_reset_shows_them_empty(cx: &mut TestAppContext) {
     on(cx);
     let (accounts, _gateway) = two_in_pool(cx);
     let now = now();
-    let at = |ago: f64| {
-        let at = chrono::DateTime::from_timestamp((now - ago) as i64, 0).unwrap();
-        at.to_rfc3339()
-    };
-    let reading = PoolUsage {
-        measured_at: now - 6. * 3600.,
-        usage: json!({
-            "five_hour": {"pct": 97.0, "resets_at": at(3600.)},
-            "seven_day": {"pct": 64.0, "resets_at": at(60.)},
-        })
-        .as_object()
-        .unwrap()
-        .clone(),
-    };
-    let elsewhere = Write::usage(&email("ana@example.com"), Some(&reading));
-    let said = vec![pool::said_back(&elsewhere)];
-    pool::heard(&accounts, crate::pool_records::Heard::Taken(said), cx);
+    let anas = reading(now - 6. * 3600., (0.97, now - 3600.), (0.64, now - 60.));
+    usage_heard(&accounts, "ana@example.com", &anas, cx);
     accounts.read_with(cx, |accounts, _| {
         let ana = row(accounts, "ana@example.com");
         let shown: Vec<_> = (ana.bars.iter())
             .map(|bar| (bar.label.as_ref(), bar.as_of(now).percent, bar.used(now)))
             .collect();
-        assert_eq!(shown, [("7 days", Some(0.), Some(0.)), ("5 hours", Some(0.), Some(0.))]);
+        let empty = Some(0.);
+        assert_eq!(shown, [("7 days", empty, empty), ("5 hours", empty, empty), ("Fable", empty, empty)]);
         let week = ana.bars[0].as_of(now);
         assert!(week.resets_at.is_some_and(|at| at > now), "it resets a week on");
     });

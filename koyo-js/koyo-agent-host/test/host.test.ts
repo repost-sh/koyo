@@ -68,6 +68,7 @@ function host(extraProviders: readonly Provider[] = [], onHost = false): Running
     attachments,
     koyo: KOYO,
     machine: folder(dir).machine,
+    readings: folder(dir).readings,
     places: PLACES,
     now: () => new Date().toISOString(),
   });

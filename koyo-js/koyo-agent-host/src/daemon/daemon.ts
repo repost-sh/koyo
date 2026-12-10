@@ -80,6 +80,7 @@ export async function run(options: Options): Promise<Served> {
     attachments: dir.attachments,
     koyo: options.koyo,
     machine: dir.machine,
+    readings: dir.readings,
     places: options.places,
     now: () => new Date().toISOString(),
   });
