@@ -1,7 +1,11 @@
 //! Each command against real gateways: on, off, a code, joining, the devices, removing one, and
 //! what each says when it can't.
 
+use std::cell::RefCell;
+use std::fs::{File, TryLockError};
 use std::net::TcpListener;
+use std::path::PathBuf;
+use std::rc::Rc;
 
 use koyo_gateway_control::{
     DeviceId, Greeting, Hello as WireHello, JoinCode, Listening, Member, Release, WIRE, framing,
@@ -40,6 +44,33 @@ fn on_registers_the_four_jobs_says_where_the_gateway_listens_and_once_on_changes
         "{ran:?}"
     );
     assert_eq!(alpha.registered(), 4);
+}
+
+#[test]
+fn on_gives_each_daemon_over_to_its_job_with_no_client_start_in_between() {
+    let alpha = Host::new("alpha");
+    alpha.own_gateway().connect().unwrap();
+    let gateway = alpha.daemons.gateway_dir().daemon();
+    let client = alpha.daemons.gateway().command();
+    let root = alpha.root.clone();
+    let came_between: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
+    let came = Rc::clone(&came_between);
+    alpha.manager.on_registering(move |dir| {
+        let start = File::create(dir.start_lock()).unwrap();
+        match start.try_lock() {
+            Err(TryLockError::WouldBlock) => return,
+            Err(TryLockError::Error(error)) => panic!("{error}"),
+            Ok(()) => came.borrow_mut().push(dir.root().to_owned()),
+        }
+        if dir.socket() == gateway.socket() {
+            let words: Vec<&str> = client.args.iter().map(String::as_str).collect();
+            koyo_daemon::start(dir, super::program(&root, &words)).unwrap();
+        }
+    });
+
+    let said = alpha.said(&["on"]);
+    assert_eq!(*came_between.borrow(), Vec::<PathBuf>::new(), "a client started one meanwhile");
+    assert_eq!(said, format!("On at {}.\n", alpha.address()));
 }
 
 #[cfg(target_os = "linux")]

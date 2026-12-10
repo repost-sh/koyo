@@ -7,7 +7,8 @@
 //! Asked by the daemon of a job, a command that ends that daemon and waits for it ends the one
 //! asking, as the manager ends the job's processes: launchd's `bootout` and `kickstart -k`,
 //! systemd's `restart`. Asked with `--no-block`, systemd answers first. logind's `loginctl` says
-//! whether the user lingers, and lets them when asked as the test says ([`Linger`]).
+//! whether the user lingers, and lets them when asked as the test says ([`Linger`]). What a test
+//! does as a job is registered, before the manager loads it, it says ([`Fake::on_registering`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -55,6 +56,9 @@ pub enum Runs {
     Socket,
 }
 
+/// What a test does as the job of a daemon is registered, given the daemon's folder.
+type Registering = Box<dyn Fn(&DaemonDir)>;
+
 /// A job the fake can run: its daemon's folder, and how.
 struct Runnable {
     dir: DaemonDir,
@@ -77,6 +81,8 @@ pub struct Fake {
     linger: Cell<Linger>,
     /// Whether it's asked by the daemon of a job, which letting the job go ends.
     asked_by_its_daemon: bool,
+    /// What the test does as the job of a daemon it can run is registered.
+    registering: RefCell<Option<Registering>>,
 }
 
 impl Fake {
@@ -93,6 +99,7 @@ impl Fake {
             screen: Cell::new(screen),
             linger: Cell::new(Linger::Already),
             asked_by_its_daemon: false,
+            registering: RefCell::default(),
         }
     }
 
@@ -121,6 +128,12 @@ impl Fake {
     /// screen's domain, and a job registered goes into the user's own, as over SSH.
     pub fn at_the_screen(&self, screen: bool) {
         self.screen.set(screen);
+    }
+
+    /// Has `hook` run, given the daemon's folder, each time the job of a daemon it can run is
+    /// registered, before it's loaded: where a client of the daemon could come in between.
+    pub fn on_registering(&self, hook: impl Fn(&DaemonDir) + 'static) {
+        *self.registering.borrow_mut() = Some(Box::new(hook));
     }
 
     /// Has the user linger as `linger` says.
@@ -175,6 +188,7 @@ impl Fake {
                 }
                 let label = Path::new(file).file_stem().map(OsStr::to_string_lossy);
                 let label = label.unwrap_or_default();
+                self.registering(&label);
                 if !self.load(domain, &label) {
                     return 5;
                 }
@@ -188,6 +202,7 @@ impl Fake {
             ["kickstart", "-k", target] if self.is_loaded(target) => code(self.rerun(target)),
             ["print" | "bootout" | "kickstart", ..] => 113,
             ["enable", unit] => {
+                self.registering(labelled(unit));
                 self.load("", labelled(unit));
                 0
             }
@@ -199,6 +214,13 @@ impl Fake {
             }
             ["--no-block", "stop", unit] => code(self.end(labelled(unit))),
             _ => 0,
+        }
+    }
+
+    /// Runs what the test does as the job `label` is registered, if it can run it.
+    fn registering(&self, label: &str) {
+        if let (Some(hook), Some(job)) = (&*self.registering.borrow(), self.runnable.get(label)) {
+            hook(&job.dir);
         }
     }
 

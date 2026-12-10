@@ -1,11 +1,13 @@
 //! Switching remote access on and off (`docs/remote.md` 7.4): the four daemons' jobs registered
 //! with the service manager, which keeps them running, or none, the daemons then started by
 //! their clients as with no remote access. A daemon a client started is stopped before its job
-//! is registered, or the job's would find it holding the daemon's claim; a job removed stops
-//! its daemon. Either way the terminal daemon's terminals end, so a switch that would end some
+//! is registered, or the job's would find it holding the daemon's claim, both under the daemon's
+//! start lock, which a client holds to start one, so none starts another in between; a job
+//! removed stops its daemon. Either way the terminal daemon's terminals end, so a switch that would end some
 //! names them and does nothing, unless it's told it may. On a Mac, the jobs loaded over SSH
 //! with nobody at the screen are the app's to take over once it's opened there.
 
+use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -191,20 +193,35 @@ impl<M: Manager> Remote<'_, M> {
         Ok(())
     }
 
-    /// Has the manager keep the four daemons: each of `unregistered` stopped if a client
-    /// started it and its job registered, then all four started, once each listens.
+    /// Has the manager keep the four daemons: each of `unregistered` given over to its job
+    /// ([`Self::give_over`]), then all four started, once each listens.
     fn keep(&self, unregistered: &[Daemon], may: Blocking<'_>) -> Result<(), String> {
         for daemon in unregistered.iter().copied() {
-            self.stop(daemon, may)?;
-            let job = (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error))?;
-            job.register(self.manager)
-                .map_err(|error| cant(daemon, &error))?;
+            self.give_over(daemon, may)?;
         }
         for daemon in All::ALL {
             (service::start(self.daemons.dir(daemon), self.manager))
                 .map_err(|error| cant(daemon, &error))?;
         }
         Ok(())
+    }
+
+    /// Stops `daemon` if a client started it and registers its job, one step under the daemon's
+    /// start lock, as a client holds it to start the daemon: a client that starts it meanwhile
+    /// waits, then finds the job and has the manager start it, and never one of its own that the
+    /// job's would find holding the daemon's claim.
+    fn give_over(&self, daemon: Daemon, may: Blocking<'_>) -> Result<(), String> {
+        let dir = self.daemons.dir(daemon);
+        let held = std::fs::create_dir_all(dir.root())
+            .and_then(|()| File::create(dir.start_lock()))
+            .and_then(|lock| lock.lock().map(|()| lock));
+        let _start = held.map_err(|error| {
+            format!("Koyo can't hold {}'s start: {error}.", All::name(daemon))
+        })?;
+        self.stop(daemon, may)?;
+        let job = (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error))?;
+        job.register(self.manager)
+            .map_err(|error| cant(daemon, &error))
     }
 
     /// A connection to the gateway when remote access is on; else the sentence that says it's
