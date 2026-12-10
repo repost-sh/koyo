@@ -340,9 +340,23 @@ impl Daemon {
                 format!("no terminal {handle}"),
             ));
         }
+        self.gone(handle);
+        Ok(ResponseBody::Done)
+    }
+
+    /// The terminal `handle` was closed and left the registry: its folder goes with all it
+    /// kept, its screen, its scrollback and its logs, which are read only of a terminal the
+    /// registry has, so nothing it printed outlives it; then the registry is written out and the
+    /// clients told.
+    fn gone(&self, handle: &Handle) {
+        let folder = self.dir.terminal(handle);
+        if let Err(error) = std::fs::remove_dir_all(&folder)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            log::warn!("{handle}: couldn't remove {}: {error}", folder.display());
+        }
         self.persist();
         self.broadcast(handle, &EventKind::Closed);
-        Ok(ResponseBody::Done)
     }
 
     pub fn persist(&self) {
@@ -359,10 +373,7 @@ impl Daemon {
         match ended {
             Ended::Closed => {
                 self.registry.lock().remove(handle);
-                let _ =
-                    std::fs::remove_file(crate::session::snapshot_path(&self.dir.terminal(handle)));
-                self.persist();
-                self.broadcast(handle, &EventKind::Closed);
+                self.gone(handle);
                 log::info!("{handle} closed");
             }
             Ended::Crashed => {

@@ -27,10 +27,10 @@ pub use log::{
 };
 pub use message::Message;
 pub use protocol::{
-    AttachMode, Auth, ClientInfo, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode, ErrorDetails,
-    HANDSHAKE_LIMIT, Hello, HelloHead, IfExists, LogFrom, Naming, OpenRequest, Outcome, PROTOCOL,
-    Place, Program, ProtocolError, Request, RequestBody, Response, ResponseBody, ScreenCursor,
-    ScreenRead, SendRequest, Signal, Speaks, Welcome, WorktreeSummary,
+    Account, AttachMode, Auth, ClientInfo, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode,
+    ErrorDetails, HANDSHAKE_LIMIT, Hello, HelloHead, IfExists, LogFrom, Naming, OpenRequest,
+    Outcome, PROTOCOL, Place, Program, ProtocolError, Request, RequestBody, Response, ResponseBody,
+    ScreenCursor, ScreenRead, SendRequest, Signal, Speaks, Welcome, WorktreeSummary,
 };
 pub use terminal::{
     Actor, ActorKind, CliChat, Control, Controller, Exit, Handle, NameFrom, PIN_CELLS, Pinned,

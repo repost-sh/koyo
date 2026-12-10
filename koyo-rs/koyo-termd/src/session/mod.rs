@@ -42,7 +42,7 @@ use crate::server::Daemon;
 pub use cmd::{Attached, Cmd, Reply};
 use effects::signal_number;
 use handoff::{Handoff, LOOK_AGAIN};
-pub use persist::{path as snapshot_path, screen as kept_screen};
+pub use persist::screen as kept_screen;
 pub use spawning::{launch, start};
 use pty::Pty;
 use ring::Ring;

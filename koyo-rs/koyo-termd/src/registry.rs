@@ -210,7 +210,7 @@ impl Registry {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use koyo_term_control::{Actor, NameFrom, Size};
+    use koyo_term_control::{Account, Actor, NameFrom, Size};
 
     use super::*;
 
@@ -227,6 +227,7 @@ mod tests {
             cwd: worktree.into(),
             command: vec![],
             env: BTreeMap::new(),
+            account: Account::InUse,
             size: Size::default(),
             labels: BTreeSet::new(),
             created_ms: 1,

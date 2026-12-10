@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use koyo_term_control::{
-    ClientKind, IfExists, Input, Message, Naming, OpenRequest, Place, Program, RequestBody,
+    Account, ClientKind, IfExists, Input, Message, Naming, OpenRequest, Place, Program, RequestBody,
     ResponseBody, Selector, Size, Status, TermDir, TerminalRecord,
 };
 
@@ -68,6 +68,7 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
             ("HOME".to_owned(), home_text.clone()),
             ("ZDOTDIR".to_owned(), home_text),
         ]),
+        account: Account::InUse,
         size: Some(Size::cells(60, 12)),
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,

@@ -304,7 +304,7 @@ mod tests {
     fn a_checkouts_terminals_are_its_own_by_name_and_go_as_they_close() {
         use std::collections::{BTreeMap, BTreeSet};
 
-        use koyo_term_control::{Actor, Size, WorktreeRef};
+        use koyo_term_control::{Account, Actor, Size, WorktreeRef};
 
         let record = |name: &str, worktree: &str| TerminalRecord {
             handle: Handle::generate(),
@@ -318,6 +318,7 @@ mod tests {
             cwd: worktree.into(),
             command: vec![],
             env: BTreeMap::new(),
+            account: Account::InUse,
             size: Size::default(),
             labels: BTreeSet::new(),
             created_ms: 1,

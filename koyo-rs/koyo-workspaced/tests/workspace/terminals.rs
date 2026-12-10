@@ -11,8 +11,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use koyo_term_control::{
-    Actor, ActorKind, Control, Decoder, ErrorCode, Handle, Message, NameFrom, Outcome, PROTOCOL,
-    ProtocolError, Request, RequestBody, Response, ResponseBody, Selector, Size, Status,
+    Account, Actor, ActorKind, Control, Decoder, ErrorCode, Handle, Message, NameFrom, Outcome,
+    PROTOCOL, ProtocolError, Request, RequestBody, Response, ResponseBody, Selector, Size, Status,
     TerminalRecord, TerminalSummary, Welcome, WorktreeRef,
 };
 
@@ -211,6 +211,7 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         cwd: PathBuf::from(worktree),
         command: Vec::new(),
         env: BTreeMap::default(),
+        account: Account::InUse,
         size: Size::cells(80, 24),
         labels: BTreeSet::default(),
         created_ms: 0,

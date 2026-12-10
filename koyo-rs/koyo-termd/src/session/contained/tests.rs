@@ -7,7 +7,7 @@ use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, GatewayDir};
 use koyo_incus::testing::Standin;
 use koyo_place::{Layout, Place, Places, testing};
-use koyo_term_control::{CliChat, Handle, Program, Size, WorktreeRef};
+use koyo_term_control::{Account, CliChat, Handle, Program, Size, WorktreeRef};
 
 use super::*;
 use crate::host::tests::stub_shell;
@@ -123,6 +123,7 @@ fn start<'a>(server: &'a Server, handle: &'a Handle, command: &'a [String]) -> S
         chat: None,
         cwd: Path::new(&server.checkout),
         env: &EMPTY,
+        account: Account::InUse,
         dark: None,
     }
 }

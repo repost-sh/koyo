@@ -19,9 +19,9 @@ use std::time::Duration;
 
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, DaemonCommand, EventKind, Handle, Hello, IfExists, Message,
-    Naming, OpenRequest, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector, Size,
-    TermDir,
+    Account, AttachMode, ClientKind, Connection, DaemonCommand, EventKind, Handle, Hello, IfExists,
+    Message, Naming, OpenRequest, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector,
+    Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -150,6 +150,7 @@ fn open(
         name: Naming::Exactly(name.clone()),
         program: Program::argv(command),
         env: BTreeMap::new(),
+        account: Account::InUse,
         size: Some(window_size().unwrap_or_default()),
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,

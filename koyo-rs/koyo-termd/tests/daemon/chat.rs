@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use koyo_term_control::{
-    CliChat, ClientKind, IfExists, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody,
-    Selector, Size, Status,
+    Account, CliChat, ClientKind, IfExists, Naming, OpenRequest, Place, Program, RequestBody,
+    ResponseBody, Selector, Size, Status,
 };
 
 use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
@@ -28,6 +28,7 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
         name: Naming::Exactly("chat-0b5e6f0a".into()),
         program: Program::Chat(chat.clone()),
         env: BTreeMap::new(),
+        account: Account::InUse,
         size: Some(Size::cells(60, 12)),
         labels: BTreeSet::new(),
         if_exists: IfExists::Attach,

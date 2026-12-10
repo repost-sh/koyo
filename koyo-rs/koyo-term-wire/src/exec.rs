@@ -20,9 +20,9 @@ use crate::catalog::args::{
 };
 use crate::catalog::{Scope, operation};
 use crate::{
-    Actor, ClientError, Connection, Control, ErrorCode, ErrorDetails, Handle, IfExists, LogKind,
-    Naming, OpenRequest, Place, Program, ProtocolError, RequestBody, ResponseBody, Selector, Size,
-    Status, TerminalSummary,
+    Account, Actor, ClientError, Connection, Control, ErrorCode, ErrorDetails, Handle, IfExists,
+    LogKind, Naming, OpenRequest, Place, Program, ProtocolError, RequestBody, ResponseBody,
+    Selector, Size, Status, TerminalSummary,
 };
 
 /// An operation's answer: what it found, and a line saying so.
@@ -288,6 +288,7 @@ impl Executor {
             name: Naming::Exactly(args.name),
             program,
             env: args.env.unwrap_or_default(),
+            account: Account::InUse,
             size: args.size.map(|size| Size::cells(size.cols, size.rows)),
             labels: args.labels.unwrap_or_default().into_iter().collect(),
             if_exists: match args.if_exists {

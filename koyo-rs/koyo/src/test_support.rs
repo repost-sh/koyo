@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 #[cfg(test)]
 use koyo_term_control::{
-    Actor, Control, Event, EventKind, Handle, NameFrom, Status, TerminalRecord, TerminalSummary,
-    WorktreeRef,
+    Account, Actor, Control, Event, EventKind, Handle, NameFrom, Status, TerminalRecord,
+    TerminalSummary, WorktreeRef,
 };
 
 #[cfg(test)]
@@ -422,6 +422,7 @@ pub fn terminal_record(
         cwd: worktree.into(),
         command: vec![],
         env: std::collections::BTreeMap::new(),
+        account: Account::InUse,
         size: koyo_term_control::Size::default(),
         labels: std::collections::BTreeSet::new(),
         created_ms: 1,

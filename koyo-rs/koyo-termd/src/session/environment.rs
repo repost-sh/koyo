@@ -5,6 +5,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use koyo_term_control::Account;
+
 use super::integration::{self, BashVersion, Injection};
 use super::pty::Start;
 use crate::host::Host;
@@ -69,8 +71,9 @@ impl Resources {
 /// program writes links into a pipe or a file too: the price until they know Koyo. Then
 /// `copies`, what a host gives a program of Koyo's copies; what the gateway gives it of the
 /// pool's account in use ([`Host::start_environment`]), the account's token while the pool has
-/// one in use, so a Claude Code started in the terminal runs as that account on every device;
-/// and what the terminal was opened with.
+/// one in use, so a Claude Code started in the terminal runs as that account on every device,
+/// unless the terminal was opened with the account withheld (`Account::Withheld`), as one that
+/// signs in as another is; and what the terminal was opened with.
 pub(super) fn koyo_environment(
     start: &Start<'_>,
     host: &Host,
@@ -110,8 +113,10 @@ pub(super) fn koyo_environment(
         ));
     }
     env.extend(copies);
-    let given = host.start_environment();
-    env.extend(given.vars().map(|(name, value)| (name.to_owned(), value.to_owned())));
+    if start.account == Account::InUse {
+        let given = host.start_environment();
+        env.extend(given.vars().map(|(name, value)| (name.to_owned(), value.to_owned())));
+    }
     for (key, value) in start.env {
         env.push((key.clone(), value.clone()));
     }

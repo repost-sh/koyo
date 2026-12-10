@@ -74,7 +74,7 @@ mod tests {
 
     use gpui_kit::TestAppContext;
     use koyo_term::Source;
-    use koyo_term_control::{Actor, Control, NameFrom, Size, TerminalRecord};
+    use koyo_term_control::{Account, Actor, Control, NameFrom, Size, TerminalRecord};
 
     use super::*;
     use crate::test_support::{repo, shell_with, status_event};
@@ -89,6 +89,7 @@ mod tests {
             cwd: "/w".into(),
             command: vec![],
             env: BTreeMap::new(),
+            account: Account::InUse,
             size: Size::default(),
             labels: BTreeSet::new(),
             created_ms: 1,

@@ -9,7 +9,7 @@ use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 
 use koyo_place::Place;
-use koyo_term_control::{CliChat, Handle, Size, WorktreeRef};
+use koyo_term_control::{Account, CliChat, Handle, Size, WorktreeRef};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use super::contained;
@@ -115,6 +115,8 @@ pub struct Start<'a> {
     pub cwd: &'a Path,
     /// What the terminal was opened with, over the rest of its environment.
     pub env: &'a BTreeMap<String, String>,
+    /// Whether the program runs as the pool's account in use.
+    pub account: Account,
     /// Whether the theme the terminal follows is dark, once one was said.
     pub dark: Option<bool>,
 }
@@ -301,6 +303,7 @@ pub(crate) mod tests {
             chat: None,
             cwd,
             env,
+            account: Account::InUse,
             dark: None,
         }
     }

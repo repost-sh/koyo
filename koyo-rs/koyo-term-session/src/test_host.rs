@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, Sender};
 use koyo_term_wire::{
-    Actor, Control, Decoder, Handle, Message, NameFrom, Naming, OpenRequest, Outcome, Output,
-    PROTOCOL, ProtocolError, Request, RequestBody, Response, ResponseBody, Size, Speaks, Status,
-    TerminalRecord, TerminalSummary, Welcome,
+    Account, Actor, Control, Decoder, Handle, Message, NameFrom, Naming, OpenRequest, Outcome,
+    Output, PROTOCOL, ProtocolError, Request, RequestBody, Response, ResponseBody, Size, Speaks,
+    Status, TerminalRecord, TerminalSummary, Welcome,
 };
 use parking_lot::{Condvar, Mutex};
 
@@ -271,7 +271,7 @@ fn opened(shared: &Shared, request: OpenRequest) -> ResponseBody {
         Naming::Exactly(name) | Naming::After(name) => name.clone(),
         Naming::Shell => "zsh".to_owned(),
     };
-    let name_from = request.name.name_from();
+    let (name_from, account) = (request.name.name_from(), request.account);
     let _ = shared.opening.0.send(request);
     let mut holding = shared.holding.lock();
     while *holding {
@@ -281,6 +281,7 @@ fn opened(shared: &Shared, request: OpenRequest) -> ResponseBody {
     let terminal = TerminalRecord {
         name,
         name_from,
+        account,
         ..record(Handle::generate())
     };
     shared.terminals.lock().push(terminal.clone());
@@ -307,6 +308,7 @@ fn record(handle: Handle) -> TerminalRecord {
         cwd: "/".into(),
         command: Vec::new(),
         env: std::collections::BTreeMap::new(),
+        account: Account::InUse,
         size: Size::cells(80, 24),
         labels: std::collections::BTreeSet::new(),
         created_ms: 0,

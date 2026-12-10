@@ -129,6 +129,7 @@ fn start(
         cwd,
         command,
         env: open.env,
+        account: open.account,
         size: open.size.unwrap_or_default(),
         labels: open.labels,
         created_ms: now_ms(),

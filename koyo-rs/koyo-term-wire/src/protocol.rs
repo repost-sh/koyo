@@ -15,7 +15,7 @@ pub use hello::{
     Auth, ClientInfo, ClientKind, DAEMON_VERSION, HANDSHAKE_LIMIT, Hello, HelloHead, PROTOCOL,
     Speaks, Welcome,
 };
-pub use open::{IfExists, Naming, OpenRequest, Place, Program};
+pub use open::{Account, IfExists, Naming, OpenRequest, Place, Program};
 pub use read::{Diagnostics, LogFrom};
 
 use crate::log::{LogKind, LogRead};

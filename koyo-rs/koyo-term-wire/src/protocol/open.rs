@@ -99,6 +99,19 @@ impl Place {
     }
 }
 
+/// Whether a new terminal's program runs as the pool's Claude account in use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Account {
+    /// It does: it's given what the host gives every program it starts
+    /// (`koyo_gateway_control::start`), the account's token.
+    #[default]
+    InUse,
+    /// It's given none of it, and a Claude Code there runs on its own login: as
+    /// `claude setup-token` does, which signs in as whichever account the person picks.
+    Withheld,
+}
+
 /// `Open`: find or make a terminal in a worktree, or in none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenRequest {
@@ -106,6 +119,9 @@ pub struct OpenRequest {
     pub name: Naming,
     pub program: Program,
     pub env: BTreeMap<String, String>,
+    /// Whether its program runs as the account in use; left out, it does.
+    #[serde(default)]
+    pub account: Account,
     pub size: Option<Size>,
     pub labels: BTreeSet<String>,
     /// What a name given `Naming::Exactly` does when the worktree has a terminal by it.
@@ -117,14 +133,15 @@ pub struct OpenRequest {
 
 impl OpenRequest {
     /// A request for `program` called as `name` at `place`, with nothing else asked: no
-    /// environment of its own, the daemon's size, no labels; a terminal by the name exactly is
-    /// attached to, and its process isn't started again.
+    /// environment of its own, run as the account in use, the daemon's size, no labels; a
+    /// terminal by the name exactly is attached to, and its process isn't started again.
     pub fn new(place: Place, name: Naming, program: Program) -> OpenRequest {
         OpenRequest {
             place,
             name,
             program,
             env: BTreeMap::new(),
+            account: Account::InUse,
             size: None,
             labels: BTreeSet::new(),
             if_exists: IfExists::Attach,

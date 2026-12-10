@@ -14,9 +14,9 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use koyo_term_control::client::inbox;
 use koyo_term_control::{
-    AttachMode, ClientKind, Connection, DaemonCommand, Handle, Hello, IfExists, Message, Naming,
-    OpenRequest, Output, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector, Size,
-    TermDir,
+    Account, AttachMode, ClientKind, Connection, DaemonCommand, Handle, Hello, IfExists, Message,
+    Naming, OpenRequest, Output, OwnDaemon, Place, Program, RequestBody, ResponseBody, Selector,
+    Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
@@ -255,6 +255,7 @@ impl Client {
             name: Naming::Exactly("bench".into()),
             program: Program::argv(command),
             env: BTreeMap::new(),
+            account: Account::InUse,
             size: Some(Size::cells(COLS, ROWS)),
             labels: BTreeSet::new(),
             if_exists: IfExists::Attach,

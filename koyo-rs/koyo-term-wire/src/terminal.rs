@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::protocol::Account;
+
 /// A terminal's identity, `term_` and a ULID; issued by the daemon and never reused.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Handle(pub String);
@@ -306,6 +308,9 @@ pub struct TerminalRecord {
     /// The program; empty means the login shell.
     pub command: Vec<String>,
     pub env: BTreeMap<String, String>,
+    /// Whether its program runs as the account in use. Older records leave it out, and theirs do.
+    #[serde(default)]
+    pub account: Account,
     pub size: Size,
     pub labels: BTreeSet<String>,
     pub created_ms: u64,
