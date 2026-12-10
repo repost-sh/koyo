@@ -1,6 +1,7 @@
 //! The composer while its chat's worktree moves to another host (`docs/hosts.md` 4.3, 6.3): from
 //! the moment the move holds the worktree's chats until it ends no turn starts and no chat is
-//! made there, and the composer is closed, a new chat's too, saying where the worktree goes.
+//! made there, and the composer is closed, a new chat's too, saying where the worktree goes
+//! beside a spinner, as the worktree's row does.
 
 use gpui_kit::{
     Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Styled as _, div,
@@ -8,6 +9,8 @@ use gpui_kit::{
 };
 
 use super::{ChatComposer, RADIUS};
+use crate::checklist::{Line, Mark};
+use crate::shell::checklist::{self, Scale};
 use crate::theme::{self, Palette};
 
 /// How the move of the chat's worktree stands, as far as the composer goes.
@@ -42,17 +45,17 @@ impl ChatComposer {
         }
     }
 
-    /// What the composer says while it's closed: "Moving to buildbox…".
-    pub(super) fn closed(&self) -> Option<SharedString> {
+    /// What the composer says while it's closed: "Moving to buildbox", under way.
+    pub(super) fn closed(&self) -> Option<Line> {
         self.moving.held.then(|| match &self.moving.to {
-            Some(to) => format!("Moving to {to}…").into(),
-            None => "Moving…".into(),
+            Some(to) => Line::marked(Mark::Working, format!("Moving to {to}")),
+            None => Line::marked(Mark::Working, "Moving"),
         })
     }
 }
 
-/// The composer closed, saying `says`.
-pub(super) fn closed_card(says: SharedString, p: Palette) -> Div {
+/// The composer closed, saying `says` beside its mark.
+pub(super) fn closed_card(says: &Line, p: Palette) -> Div {
     let card = div()
         .relative()
         .w_full()
@@ -61,5 +64,6 @@ pub(super) fn closed_card(says: SharedString, p: Palette) -> Div {
         .text_sm()
         .text_color(p.muted)
         .debug_selector(|| "chat-composer-closed".to_owned());
+    let says = checklist::line(says, Scale::Text, p);
     div().w_full().px_6().child(theme::frosted::card(card, px(RADIUS), p).child(says))
 }

@@ -394,7 +394,7 @@ impl Render for ChatComposer {
         }
         let p = theme::palette(cx);
         if let Some(says) = self.closed() {
-            return moving::closed_card(says, p).into_any_element();
+            return moving::closed_card(&says, p).into_any_element();
         }
         let typed = self.text.read(cx).value();
         let surface = div()

@@ -48,11 +48,11 @@ fn standing(key: DeviceId, name: &str, behind: Behind) -> Member {
     }
 }
 
-/// The pool: this Mac, and `members`, Cloud on each as the window heard it.
-fn pool(members: Vec<(Member, Readiness)>, cx: &mut TestAppContext) {
+/// The pool: this Mac, and `members`, Cloud on each as the window heard it, or not yet.
+fn pool(members: Vec<(Member, Option<Readiness>)>, cx: &mut TestAppContext) {
     cx.update(|cx| {
         let heard: Vec<(HostId, Readiness)> = (members.iter())
-            .map(|(member, readiness)| (HostId::Member(member.key), readiness.clone()))
+            .filter_map(|(member, heard)| Some((HostId::Member(member.key), heard.clone()?)))
             .collect();
         let members = members.into_iter().map(|(member, _)| member).collect();
         hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members);
@@ -103,7 +103,8 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
     cx: &mut TestAppContext,
 ) {
     cx.update(init);
-    let (attic, forge, lab, studio, vault) = (key(4), key(5), key(6), key(7), key(8));
+    let (attic, forge, lab, studio) = (key(4), key(5), key(6), key(7));
+    let (vault, pier) = (key(8), key(9));
     let older = Behind::ThatDevice {
         needs: "1.9".parse().unwrap(),
     };
@@ -122,13 +123,14 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
     };
     pool(
         vec![
-            (server(BUILDBOX, "buildbox"), Readiness::Ready),
-            (server(attic, "attic"), Readiness::Ready),
-            (server(forge, "forge"), preparing),
-            (server(lab, "lab"), Readiness::Ready),
-            (standing(studio, "studio", older), Readiness::Ready),
-            (server(vault, "vault"), cut_off),
-            (mac(), Readiness::Ready),
+            (server(BUILDBOX, "buildbox"), Some(Readiness::Ready)),
+            (server(attic, "attic"), Some(Readiness::Ready)),
+            (server(forge, "forge"), Some(preparing)),
+            (server(lab, "lab"), Some(Readiness::Ready)),
+            (standing(studio, "studio", older), Some(Readiness::Ready)),
+            (server(vault, "vault"), Some(cut_off)),
+            (server(pier, "pier"), None),
+            (mac(), Some(Readiness::Ready)),
         ],
         cx,
     );
@@ -143,6 +145,7 @@ fn move_to_offers_this_mac_when_the_work_is_elsewhere_then_cloud_s_servers_dimme
         each.extend([
             dimmed("forge · Preparing for Cloud"),
             dimmed("lab · Offline"),
+            dimmed("pier · Reconnecting"),
             dimmed("studio · Needs Koyo 1.9 or later"),
             dimmed("vault · Not ready for Cloud: its containers get no network."),
         ]);
@@ -165,7 +168,7 @@ fn cloud_is_dimmed_with_no_server_and_left_out_with_none_but_the_work_s(
     cx: &mut TestAppContext,
 ) {
     cx.update(init);
-    pool(vec![(mac(), Readiness::Ready)], cx);
+    pool(vec![(mac(), Some(Readiness::Ready))], cx);
     let added = "Cloud · Add a Linux server in Settings → Remote Access.";
     let no_server = || Item::Entry(dimmed(added));
     assert_eq!(listed(HostId::This, cx), [no_server()]);
@@ -175,7 +178,7 @@ fn cloud_is_dimmed_with_no_server_and_left_out_with_none_but_the_work_s(
         "a Mac's work goes to this Mac"
     );
 
-    pool(vec![(server(BUILDBOX, "buildbox"), Readiness::Ready)], cx);
+    pool(vec![(server(BUILDBOX, "buildbox"), Some(Readiness::Ready))], cx);
     let buildbox = to("buildbox", HostId::Member(BUILDBOX));
     assert_eq!(listed(HostId::This, cx), [Item::Cloud(vec![buildbox])]);
     assert_eq!(
@@ -200,9 +203,9 @@ fn move_to_says_whether_the_destination_or_the_work_s_host_needs_a_newer_koyo(
     };
     pool(
         vec![
-            (server(BUILDBOX, "buildbox"), Readiness::Ready),
-            (standing(studio, "studio", older), Readiness::Ready),
-            (standing(lab, "lab", newer), Readiness::Ready),
+            (server(BUILDBOX, "buildbox"), Some(Readiness::Ready)),
+            (standing(studio, "studio", older), Some(Readiness::Ready)),
+            (standing(lab, "lab", newer), Some(Readiness::Ready)),
         ],
         cx,
     );

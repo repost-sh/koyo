@@ -573,7 +573,8 @@ mark comes, turns into another or goes, and what's under it starts under them.
 
 ### 6.3 A chat while its worktree moves
 
-- The composer is closed, and says "Moving to buildbox…".
+- The composer is closed, and says "Moving to buildbox", a spinner turning beside it, as the
+  worktree's row does.
 - After the move the chat is where it was in the window, with everything said in it.
 
 ### 6.4 New Worktree
