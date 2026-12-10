@@ -184,17 +184,11 @@ impl Accounts {
         self.record(vec![Write::account(email, Some(token))]);
     }
 
-    /// Removes `email`'s account and its reading, for every device of the pool; none is in use
-    /// after the one that was.
+    /// Removes `email`'s account and its reading, for every device of the pool. The account in
+    /// use stays as it was: while it names an account the pool hasn't, none is given
+    /// (`PoolView::given`).
     pub(crate) fn remove(&self, email: &Email) {
-        let Some(pool) = self.pool() else {
-            return;
-        };
-        let mut writes = vec![Write::account(email, None), Write::usage(email, None)];
-        if pool.in_use.as_ref() == Some(email) {
-            writes.push(Write::in_use(None));
-        }
-        self.record(writes);
+        self.record(vec![Write::account(email, None), Write::usage(email, None)]);
     }
 
     /// What the pool says, once the gateway gave its records whole.

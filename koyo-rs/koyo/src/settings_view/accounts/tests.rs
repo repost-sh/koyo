@@ -4,7 +4,7 @@
 
 use gpui_kit::{TestAppContext, VisualTestContext, point, px};
 use koyo_accounts::pool::{Email, SetupToken};
-use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
+use koyo_gateway_control::kinds::{ACCOUNT, USAGE};
 
 use super::{RemoveAccount, ReplaceAccountToken, adding, more_items, replacing};
 use crate::accounts::tests::pool::given_back;
@@ -69,7 +69,7 @@ fn replace_token_rewrites_the_accounts_record(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn remove_asks_first_then_removes_the_account_its_reading_and_its_use(cx: &mut TestAppContext) {
+fn remove_asks_first_then_removes_the_account_and_its_reading(cx: &mut TestAppContext) {
     let (window, _, _) = shell_on("accounts-remove", cx);
     let (accounts, gateway) = two_in_pool(cx);
     cx.dispatch_action(window, RemoveAccount(ana()));
@@ -86,14 +86,8 @@ fn remove_asks_first_then_removes_the_account_its_reading_and_its_use(cx: &mut T
     assert!(cx.read(modal::window).is_none(), "the question went");
     let written = given_back(&accounts, &gateway, cx);
     let ana = "ana@example.com".to_owned();
-    assert_eq!(
-        writes(&written),
-        [
-            (ACCOUNT.to_string(), ana.clone(), false),
-            (USAGE.to_string(), ana, false),
-            (ACCOUNT_IN_USE.to_string(), "claude".to_owned(), false),
-        ]
-    );
+    let removed = [(ACCOUNT.to_string(), ana.clone(), false), (USAGE.to_string(), ana, false)];
+    assert_eq!(writes(&written), removed, "the account in use left as it was");
     let rows = shown(cx);
     assert_eq!(rows, [("bob@example.com".to_owned(), false)]);
 }

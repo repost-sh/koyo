@@ -1,5 +1,5 @@
 //! Asking before an account is removed: Koyo forgets its token and its reading on every device
-//! of the pool, and none is in use after the one that was.
+//! of the pool, which run as none while it was the one in use.
 
 use gpui_kit::{
     App, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div,
