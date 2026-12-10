@@ -2,8 +2,7 @@
 //! quota cache data model (`google_statusline.rs` adapts `agy`'s `statusLine` CLI into this).
 //!
 //! Stores only non-secret profile metadata (id, label, email, auth method, plan, active flag).
-//! Never reads Google OAuth tokens, never polls private Google endpoints, and never participates
-//! in Claude's `Auto-switch` engine.
+//! Never reads Google OAuth tokens, and never polls private Google endpoints.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -304,7 +303,7 @@ impl GoogleState {
         changed
     }
 
-    /// Manually activates the Google profile with `id`. Never called by Claude's auto-switch.
+    /// Manually activates the Google profile with `id`.
     pub fn switch(&mut self, id: &str) -> bool {
         if !self.store.accounts.iter().any(|account| account.id == id) {
             return false;

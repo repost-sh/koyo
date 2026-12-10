@@ -84,7 +84,7 @@ Read these before every run. Each one protects the owner's machine.
    replaces it (rule 7). The agent desktop starts apps with no
    environment of yours, so the bundle carries its own. The command then empties
    `d c l p t s fixture downloads` and seeds `c/settings.json`:
-   - `agent_desktop: false` and `accounts.manage: false`;
+   - `agent_desktop: false`;
    - `on_quit: "End"`;
    - `downloads_dir` inside `.superpowers/v`, so a page's download never lands in the owner's
      Downloads folder;
@@ -360,7 +360,7 @@ Run `$B stop` after every failed attempt too, so no process or socket outlives i
 - **An unknown client gets an Allow/Deny prompt that activates the window.** `prepare`
   pre-allows `koyo-verify`, so never pass another `--client`.
 - **A settings file that doesn't parse is dropped whole.** The app then runs on defaults:
-  external control off, accounts managed. If `$B app` answers `control_disabled`, the seeded
+  external control off. If `$B app` answers `control_disabled`, the seeded
   settings didn't load. Run `$B stop`, then `$B prepare` again.
 - **Worktrees.** Creating one in the test instance runs git on the fixture repository and puts
   the worktree under `.superpowers/v/worktrees`. Never point the test instance at the

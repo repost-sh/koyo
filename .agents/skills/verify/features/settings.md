@@ -45,7 +45,7 @@ Preconditions: the baseline. The test settings are `.superpowers/v/c/settings.js
   `"TopRail"` / `"Sidebar"` for `tabs`, `"Sidebar"` / `"Page"` for `address_bar`. `settings_set`
   takes camelCase (`sidebarWidth`, `previewFiles`).
 - A file that doesn't parse is dropped whole, and the app runs on defaults (external control
-  off, accounts managed, the agent desktop's switch at its default). Never break the test
+  off, the agent desktop's switch at its default). Never break the test
   file by hand: check every edit with `jq . file` before you save it.
 - Don't touch `agent_desktop`, `externalControl` or `accounts` in the test settings. Turning
   the agent desktop on in a test Koyo would start a second desktop host and make another

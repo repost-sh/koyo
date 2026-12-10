@@ -45,7 +45,7 @@ Koyo updates itself. A released Koyo looks for a newer release at launch and eve
 | Files and changes | An editor with language servers, a markdown preview, and the branch's diff. | [Layout](docs/layout.md) |
 | Agent desktop | A macOS desktop of the agent's own, where it opens and uses apps while the person keeps working. | [Agent desktop](docs/agent-desktop.md) |
 | Devices | iPhone and iPad simulators, and devices on a cable, live in a tab. | [Devices](docs/devices.md) |
-| Claude accounts | Several Claude Code logins, with each one's usage, switched by hand or at a threshold. | [Claude accounts](docs/claude-accounts.md) |
+| Claude accounts | Several Claude Code logins, with each one's usage, switched by hand. | [Claude accounts](docs/claude-accounts.md) |
 | App control | One MCP server through which an agent sees and drives all of the above. | [App control](docs/app-control.md) |
 
 ## Keyboard

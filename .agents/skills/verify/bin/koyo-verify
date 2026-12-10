@@ -198,18 +198,17 @@ HTML
 </script>
 </body>
 HTML
-  # Settings: the agent desktop off (a test Koyo must never make a desktop of its own), the Mac's
-  # Claude login left alone (accounts.manage), quitting ends what runs, downloads inside the
-  # checkout, and app control on for this helper's client alone, its MCP server on a port the
-  # system picks so it never answers on the owner's 6272. `desktop` and `devices` aren't
-  # granted. `tabs` and `address_bar` are written only when given, so Koyo's defaults apply
-  # otherwise. The projects and the worktrees folder are the host's, kept by its workspace
-  # service, which a settings file outside the data folder never reaches: `confirm` sets them.
+  # Settings: the agent desktop off (a test Koyo must never make a desktop of its own), quitting
+  # ends what runs, downloads inside the checkout, and app control on for this helper's client
+  # alone, its MCP server on a port the system picks so it never answers on the owner's 6272.
+  # `desktop` and `devices` aren't granted. `tabs` and `address_bar` are written only when given,
+  # so Koyo's defaults apply otherwise. The projects and the worktrees folder are the host's, kept
+  # by its workspace service, which a settings file outside the data folder never reaches:
+  # `confirm` sets them.
   jq -n --arg dl "$V/downloads" \
     --arg tabs "$tabs" --arg address_bar "$address_bar" --arg client "$CLIENT" '{
     downloads_dir: $dl, agent_desktop: false,
     on_quit: "End",
-    accounts: { manage: false, autoSwitch: false },
     externalControl: { enabled: true, port: 0, showWhatAgentsOpen: false, pagesOpenAt: "fill",
       clients: [{ name: $client, approvedAt: 0,
         scopes: ["read", "navigate", "manage", "browser", "settings", "destructive"] }] } }

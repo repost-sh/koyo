@@ -12,7 +12,8 @@ publish.workspace = true
 koyo-host = { path = "../koyo-host" }
 # The chats: the agent host's protocol and client (`docs/chat.md` 5.1).
 koyo-agent = { path = "../koyo-agent" }
-# Claude accounts (`docs/claude-accounts.md`): the login switched, usage read, auto-switch.
+# Claude accounts (`docs/claude-accounts.md`): the pool's accounts, each a setup-token, the one
+# in use, and each one's usage as chats report it.
 koyo-accounts = { path = "../koyo-accounts" }
 # A daemon's socket, reached however deep its folder is, as the visual checks stand in for one.
 koyo-daemon = { path = "../koyo-daemon" }

@@ -15,9 +15,8 @@
 # - Own data, settings, browser profiles, daemons and logs via LSEnvironment:
 #     ~/Library/Application Support/codes.koyo.desktop.dev
 #     ~/Library/Logs/Koyo Dev
-# - On first install only, seeds settings.json with `accounts.manage: false` (so Koyo Dev never
-#   fights Koyo.app over the Mac's Claude Keychain login) and MCP port 6273 (apart from 6272),
-#   and its gateway's settings with remote access's port 6279 (apart from 6278).
+# - On first install only, seeds settings.json with MCP port 6273 (apart from 6272), and its
+#   gateway's settings with remote access's port 6279 (apart from 6278).
 #   Existing Koyo Dev settings, chats and profiles are preserved across rebuilds.
 set -eu
 cd "$(dirname "$0")/.."
@@ -86,9 +85,6 @@ mkdir -p "$DATA_DIR" "$LOG_DIR"
 if [ ! -f "$DATA_DIR/settings.json" ]; then
   cat > "$DATA_DIR/settings.json" <<'JSON'
 {
-  "accounts": {
-    "manage": false
-  },
   "externalControl": {
     "port": 6273
   }
