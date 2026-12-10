@@ -171,15 +171,21 @@ fn a_device_updating_says_where_it_stands_in_its_row(cx: &mut TestAppContext) {
 }
 
 /// A server's row says how Cloud stands there after how it stands, once the server said: ready,
-/// beside a check, being prepared, beside a spinner, or why it isn't ready, beside an X; and
-/// before, with no mark.
+/// beside a check while it's connected and current, being prepared, beside a spinner, or why it
+/// isn't ready, beside an X; and before, or on a Mac, with no mark. An X goes before a spinner:
+/// an update that failed while Cloud is being prepared, or Cloud there not ready while the
+/// server updates, has it.
 #[gpui_kit::test]
 fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
     let buildbox = member(1, "buildbox", true, None);
     let host = HostId::Member(buildbox.device);
     let listening = alone().status.listening;
-    fed(&stand_in::snapshot(listening, vec![stand_in::this_mac(), buildbox]), cx);
+    let fed_with = |buildbox: Member, cx: &mut TestAppContext| {
+        let members = vec![stand_in::this_mac(), buildbox];
+        fed(&stand_in::snapshot(listening.clone(), members), cx);
+    };
+    fed_with(buildbox.clone(), cx);
     assert_eq!(row_of("buildbox", cx).as_deref(), Some("Connected"), "nothing until it's heard");
     assert_eq!(mark_of("buildbox", cx), None);
     let cut_off = Readiness::NotReady {
@@ -196,9 +202,9 @@ fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) 
     };
     for (readiness, says, mark) in [
         (Readiness::Ready, "Connected · Ready for Cloud", Mark::Done),
-        (preparing, "Connected · Preparing for Cloud", Mark::Working),
+        (preparing.clone(), "Connected · Preparing for Cloud", Mark::Working),
         (
-            cut_off,
+            cut_off.clone(),
             "Connected · Koyo's containers on buildbox get no network: something drops their \
              requests to buildbox on koyobr0, as a firewall does. Let them through, then choose \
              Try Again.",
@@ -208,6 +214,33 @@ fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) 
         cx.update(|cx| told_cloud(host, cloud(readiness), cx));
         assert_eq!(row_of("buildbox", cx).as_deref(), Some(says));
         assert_eq!(mark_of("buildbox", cx), Some(mark));
+    }
+
+    let on_a_mac = Readiness::NotReady {
+        reason: Unready::NotLinux,
+        done: Vec::new(),
+        failed: None,
+    };
+    let behind = Behind::ThatDevice {
+        needs: "99.0".parse().unwrap(),
+    };
+    for (member, readiness) in [
+        (member(1, "buildbox", false, None), Readiness::Ready),
+        (member(1, "buildbox", true, Some(behind)), Readiness::Ready),
+        (buildbox.clone(), on_a_mac),
+    ] {
+        fed_with(member, cx);
+        cx.update(|cx| told_cloud(host, cloud(readiness), cx));
+        assert_eq!(mark_of("buildbox", cx), None);
+    }
+
+    fed_with(buildbox.clone(), cx);
+    let access = cx.update(|cx| remote_access(cx));
+    let failed = Updating::Failed("buildbox didn't answer.".to_owned());
+    for (updating, readiness) in [(failed, preparing), (Updating::Asked, cut_off)] {
+        cx.update(|cx| stand_in::updating(&access, buildbox.device, updating, cx));
+        cx.update(|cx| told_cloud(host, cloud(readiness), cx));
+        assert_eq!(mark_of("buildbox", cx), Some(Mark::Failed));
     }
 }
 

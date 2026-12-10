@@ -217,24 +217,24 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
 }
 
 /// How a device's row marks how it stands, `member`, `updating` as it says and Cloud there as
-/// `cloud` says: a spinner while it updates or prepares for Cloud; an X where its update failed,
-/// or Cloud there isn't ready for what Try Again can change; a check once it's connected,
-/// current and ready for Cloud; and no mark otherwise, as for a device that isn't a server.
+/// `cloud` says: an X where its update failed, or Cloud there isn't ready for what Try Again can
+/// change, even while the other is under way, as it waits on the person; else a spinner while it
+/// updates or prepares for Cloud; a check once it's connected, current and ready for Cloud; and
+/// no mark otherwise, as for a device that isn't a server.
 fn stands(updating: Option<&Updating>, cloud: Option<&Readiness>, member: &Member) -> Option<Mark> {
-    let failed = matches!(updating, Some(Updating::Failed(_)));
-    if updating.is_some() && !failed || matches!(cloud, Some(Readiness::Preparing { .. })) {
-        return Some(Mark::Working);
-    }
-    if failed || cloud.is_some_and(enrolment::tries_again) {
+    if matches!(updating, Some(Updating::Failed(_))) || cloud.is_some_and(enrolment::tries_again) {
         return Some(Mark::Failed);
+    }
+    if updating.is_some() || matches!(cloud, Some(Readiness::Preparing { .. })) {
+        return Some(Mark::Working);
     }
     let ready = matches!(cloud, Some(Readiness::Ready));
     (ready && member.connected && member.behind.is_none()).then_some(Mark::Done)
 }
 
 /// What a server's row says of Cloud there, `readiness`, after how the server stands
-/// (`docs/cloud.md` 6.5): that it's ready, that it's being prepared, beside the row's spinner, or
-/// why it isn't ready, as Add Server's sheet says it.
+/// (`docs/cloud.md` 6.5): that it's ready, that it's being prepared, or why it isn't ready, as
+/// Add Server's sheet says it; the row's mark beside it is how the server stands ([`stands`]).
 fn of_cloud(readiness: &Readiness, server: &str) -> String {
     match readiness {
         Readiness::Ready => "Ready for Cloud".to_owned(),

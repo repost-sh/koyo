@@ -643,8 +643,10 @@ The **Environment** panel:
   beside an X, with **Try Again** when it isn't ready (but on a Mac, where it says so with no
   mark), as the sheet has it. A server updating says the step it's at in the same place, the
   spinner turning beside it too: "Updating to Koyo 1.9", "Installing Koyo 1.9" and the rest; one
-  that couldn't says why, beside an X, with **Update**. A device's line keeps its words in place
-  whatever its mark, room kept for one where it has none.
+  that couldn't says why, beside an X, with **Update**. An X goes before a spinner, as it waits on
+  the person: a server whose update failed while Cloud is being prepared there, or whose Cloud
+  isn't ready while it updates, has the X. A device's line keeps its words in place whatever its
+  mark, room kept for one where it has none.
 
 ### 6.6 Add Server over SSH
 
