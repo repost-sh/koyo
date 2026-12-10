@@ -56,8 +56,9 @@ impl Shown {
     /// With no pool, so only what's shown changes the accounts.
     fn new(cx: &mut TestAppContext) -> Shown {
         let accounts = on(cx);
-        let (window, panel) = in_window(size(px(WIDTH), px(900.)), cx, |_, cx| {
-            cx.new(|cx| AccountsPanel::new(&accounts, View::default(), cx))
+        let (window, panel) = in_window(size(px(WIDTH), px(900.)), cx, |window, cx| {
+            let over = window.window_handle();
+            cx.new(|cx| AccountsPanel::new(&accounts, View::default(), over, cx))
         });
         Shown {
             accounts,

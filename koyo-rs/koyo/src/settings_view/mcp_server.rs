@@ -10,7 +10,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use gpui_kit::{App, ClipboardItem, ParentElement as _, SharedString, Styled as _, Window, div};
 
 use super::components::{PillButton, SettingRow, SettingsSection};
-use super::field_dialog::{self, Field};
+use super::field_dialog::{self, Field, Kept};
 use super::native_switch::NativeSwitch;
 use crate::control;
 use crate::theme;
@@ -181,7 +181,7 @@ fn edit_port(window: &mut Window, cx: &mut App) {
         save: Box::new(|value, cx| match value.parse::<u16>() {
             Ok(port) if port >= 1024 => {
                 control::set_port(port, cx);
-                Ok(())
+                Ok(Kept::Closes)
             }
             _ => Err("A port is a number from 1024 to 65535.".into()),
         }),

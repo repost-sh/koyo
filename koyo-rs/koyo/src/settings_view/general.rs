@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
-use super::field_dialog::{self, Field};
+use super::field_dialog::{self, Field, Kept};
 use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use crate::blocking;
@@ -259,7 +259,7 @@ pub fn edit_branch_prefix(window: &mut Window, cx: &mut App) {
                     BranchPrefix::Custom(prefix)
                 }
             });
-            Ok(())
+            Ok(Kept::Closes)
         }),
     };
     field_dialog::open(field, window, cx);

@@ -1,7 +1,7 @@
 //! The pool's Claude accounts as the window takes part in them, with the receiving end of the
-//! window's writes standing in for the gateway: what the window writes is given back to it as the
-//! gateway gives its followers what it took; another device's writes are said to the window as
-//! the gateway would give them.
+//! window's writes standing in for the gateway: what the window writes is taken and given back to
+//! it as the gateway gives its followers what it took, or refused; another device's writes are
+//! said to the window as the gateway would give them.
 
 use std::sync::mpsc::{self, Receiver};
 
@@ -10,7 +10,7 @@ use koyo_accounts::pool::{Email, SetupToken, Write};
 
 use super::on;
 use crate::accounts::Accounts;
-use crate::accounts::pool::Pool;
+use crate::accounts::pool::{Batch, Pool};
 use crate::pool_records::{Heard, Said};
 
 /// A token `claude setup-token` could have printed for `email`, given now.
@@ -29,7 +29,7 @@ pub(crate) fn pool_on(
     accounts: &Entity<Accounts>,
     records: &[Write],
     cx: &mut TestAppContext,
-) -> Receiver<Vec<Write>> {
+) -> Receiver<Batch> {
     let (writes, written) = mpsc::channel();
     accounts.update(cx, |accounts, _| accounts.pool = Some(Pool::new(writes)));
     let said = records.iter().map(said_back).collect();
@@ -42,15 +42,30 @@ pub(crate) fn heard(accounts: &Entity<Accounts>, heard: Heard, cx: &mut TestAppC
     cx.run_until_parked();
 }
 
-/// What the window wrote since this was asked last, which the gateway gives back to it.
+/// What the window wrote since this was asked last, which the gateway takes and gives back to it.
 pub(crate) fn given_back(
     accounts: &Entity<Accounts>,
-    gateway: &Receiver<Vec<Write>>,
+    gateway: &Receiver<Batch>,
     cx: &mut TestAppContext,
 ) -> Vec<Write> {
-    let written: Vec<Write> = gateway.try_iter().flatten().collect();
+    let mut written = Vec::new();
+    for Batch { writes, done } in gateway.try_iter() {
+        done.send(Ok(())).unwrap();
+        written.extend(writes);
+    }
     let said = written.iter().map(said_back).collect();
     heard(accounts, Heard::Taken(said), cx);
+    written
+}
+
+/// What the window wrote since this was asked last, which the gateway refuses, saying `why`.
+pub(crate) fn refused(gateway: &Receiver<Batch>, why: &str, cx: &mut TestAppContext) -> Vec<Write> {
+    let mut written = Vec::new();
+    for Batch { writes, done } in gateway.try_iter() {
+        done.send(Err(why.to_owned().into())).unwrap();
+        written.extend(writes);
+    }
+    cx.run_until_parked();
     written
 }
 

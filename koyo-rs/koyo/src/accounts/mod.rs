@@ -27,7 +27,10 @@ pub(crate) mod words;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{AnyView, App, AppContext as _, Context, Entity, EventEmitter, Global, Window};
+use gpui_kit::{
+    AnyView, AnyWindowHandle, App, AppContext as _, Context, Entity, EventEmitter, Global,
+    SharedString, Window,
+};
 use koyo_agent::protocol::limits::AccountLimits;
 use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderStatus};
 
@@ -187,14 +190,22 @@ pub fn limits_heard(limits: &AccountLimits, here: bool, cx: &mut App) {
 }
 
 impl Accounts {
-    /// Makes `row`'s account the one in use (a click in the sidebar's Accounts panel): a Claude
-    /// account for every device of the pool; a Google profile here.
-    pub(super) fn pick(&mut self, row: &Row, cx: &mut Context<Self>) {
+    /// Makes `row`'s account the one in use (a click in the sidebar's Accounts panel, over the
+    /// window `over`): a Claude account for every device of the pool, which tells the person
+    /// over `over` when the gateway didn't take it; a Google profile here.
+    pub(super) fn pick(&mut self, row: &Row, over: AnyWindowHandle, cx: &mut Context<Self>) {
         match row.provider {
             Provider::Anthropic => {
-                if let Some(email) = &row.key {
-                    self.choose(email);
-                }
+                let Some(email) = &row.key else {
+                    return;
+                };
+                let switched = self.choose(email);
+                cx.spawn(async move |_, cx| {
+                    if let Err(why) = switched.await {
+                        cx.update(|cx| told("Couldn't switch accounts", &why, over, cx));
+                    }
+                })
+                .detach();
             }
             Provider::Google => self.switch_google(&row.number, cx),
         }
@@ -202,15 +213,26 @@ impl Accounts {
 
     /// Opens the panel over the button, or closes it; open, Google's quota is read if due.
     fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (me, view) = (cx.entity(), self.view.clone());
+        let (me, view, over) = (cx.entity(), self.view.clone(), window.window_handle());
         self.trigger.toggle_panel(
-            |cx| cx.new(|cx| panel::AccountsPanel::new(&me, view, cx)),
+            |cx| cx.new(|cx| panel::AccountsPanel::new(&me, view, over, cx)),
             window,
             cx,
         );
         if self.trigger.is_open(cx) {
             self.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
         }
+    }
+}
+
+/// Tells the person over the window `over` that what they asked didn't happen, `what`, and
+/// why.
+fn told(what: &str, why: &SharedString, over: AnyWindowHandle, cx: &mut App) {
+    let alert = |_, window: &mut Window, cx: &mut App| {
+        crate::modal::alert(what.to_owned(), why.clone(), window, cx);
+    };
+    if over.update(cx, alert).is_err() {
+        log::warn!("{what}, with no window to say so: {why}");
     }
 }
 

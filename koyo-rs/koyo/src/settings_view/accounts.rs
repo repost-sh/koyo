@@ -2,19 +2,18 @@
 //! opt-in passive `statusLine` quota tracking. A Claude account's row says until when its token
 //! serves, its dot lit while it's the account in use, as the panel's is; its ⋯ menu has Replace
 //! Token and Remove. Add Account asks for the account's email, then its token, which `claude
-//! setup-token` prints signed in as it: Koyo can't learn the email from a token. Nothing here is
-//! reachable by `settings_set` or any agent's tool: only the person changes their accounts.
+//! setup-token` prints signed in as it: Koyo can't learn the email from a token. Each waits for
+//! the gateway to take what it wrote, and says so when it didn't. Nothing here is reachable by
+//! `settings_set` or any agent's tool: only the person changes their accounts.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
+use futures::FutureExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, SharedString, Window};
 use koyo_accounts::pool::{Email, SetupToken};
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
-use super::field_dialog::{self, Field};
+use super::field_dialog::{self, Field, Kept};
 use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, words};
 use crate::settings::ProjectScript;
@@ -85,7 +84,7 @@ fn more(email: &Email) -> NativeMenu {
 fn token_field(
     title: SharedString,
     keeps: &'static str,
-    keep: impl Fn(&Accounts, &SetupToken) -> Result<(), SharedString> + 'static,
+    keep: impl Fn(&Accounts, &SetupToken) -> Result<Kept, SharedString> + 'static,
 ) -> Field {
     Field {
         ids: ["accounts-token-cancel", "accounts-token-keep"],
@@ -105,15 +104,12 @@ fn token_field(
 
 /// Asks over `window` for a new account's email, then its token, and adds it for every device.
 pub fn add_account(window: &mut Window, cx: &mut App) {
-    field_dialog::ask(adding(), window, cx);
+    field_dialog::open(adding(), window, cx);
 }
 
-/// The fields asking for a new account's email, then its token, which add it once both are
-/// kept.
-fn adding() -> Vec<Field> {
-    let typed: Rc<RefCell<Option<Email>>> = Rc::default();
-    let named = Rc::clone(&typed);
-    let email = Field {
+/// The field asking for a new account's email, whose keeping asks for its token, which adds it.
+fn adding() -> Field {
+    Field {
         ids: ["accounts-email-cancel", "accounts-email-next"],
         title: "Add Account".into(),
         note: "The email the account signs in with.".into(),
@@ -121,18 +117,19 @@ fn adding() -> Vec<Field> {
         value: String::new(),
         secret: false,
         keeps: "Next",
-        save: Box::new(move |typed, cx| {
+        save: Box::new(|typed, cx| {
             let email = Email::new(typed).map_err(|why| SharedString::from(why.to_string()))?;
             accounts::accounts(cx).read(cx).addable(&email)?;
-            *named.borrow_mut() = Some(email);
-            Ok(())
+            Ok(Kept::Next(adding_token(email)))
         }),
-    };
-    let token = token_field("Add Account".into(), "Add", move |accounts, token| {
-        let email = typed.borrow().clone();
-        email.map_or(Ok(()), |email| accounts.add(&email, token))
-    });
-    vec![email, token]
+    }
+}
+
+/// The field asking for the token of `email`'s account, which adds it.
+fn adding_token(email: Email) -> Field {
+    token_field("Add Account".into(), "Add", move |accounts, token| {
+        Ok(Kept::Once(accounts.add(&email, token)?.boxed_local()))
+    })
 }
 
 /// Asks over `window` for a new token for `email`'s account, which every device runs it on.
@@ -145,8 +142,7 @@ fn replacing(email: &Email) -> Field {
     let title = format!("Replace Token for {email}").into();
     let email = email.clone();
     token_field(title, "Replace", move |accounts, token| {
-        accounts.replace(&email, token);
-        Ok(())
+        Ok(Kept::Once(accounts.replace(&email, token).boxed_local()))
     })
 }
 

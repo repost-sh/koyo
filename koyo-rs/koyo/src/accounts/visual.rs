@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use gpui_kit::base::Root;
 use gpui_kit::{
-    Action, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+    Action, AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, ParentElement as _,
+    Render, Styled as _,
     VisualTestAppContext, Window, div, hsla, px, size,
 };
 
@@ -54,7 +55,8 @@ fn draw() -> Result<Vec<String>> {
     });
     let window = cx
         .open_offscreen_window(size(px(380.), px(860.)), |window, cx| {
-            let stage = cx.new(|cx| Stage::new(&accounts, view, cx));
+            let over = window.window_handle();
+            let stage = cx.new(|cx| Stage::new(&accounts, view, over, cx));
             cx.new(|cx| Root::new(stage, window, cx))
         })
         .map_err(|error| error.to_string())?;
@@ -80,8 +82,13 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(accounts: &Entity<Accounts>, view: View, cx: &mut Context<Self>) -> Stage {
-        let panel = cx.new(|cx| AccountsPanel::new(accounts, view, cx));
+    fn new(
+        accounts: &Entity<Accounts>,
+        view: View,
+        over: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) -> Stage {
+        let panel = cx.new(|cx| AccountsPanel::new(accounts, view, over, cx));
         Stage {
             accounts: accounts.clone(),
             panel,

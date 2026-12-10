@@ -15,7 +15,8 @@
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement,
+    AnyElement, AnyWindowHandle, App, Context, Div, Entity, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement,
     ParentElement as _, Pixels, Render, SharedString, Size, Stateful,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px, relative, size,
 };
@@ -68,11 +69,18 @@ type Part = (AnyElement, f32);
 pub struct AccountsPanel {
     accounts: Entity<Accounts>,
     view: View,
+    /// The window it opens over, which a switch that didn't happen is told over.
+    over: AnyWindowHandle,
     _observing: Subscription,
 }
 
 impl AccountsPanel {
-    pub fn new(accounts: &Entity<Accounts>, view: View, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        accounts: &Entity<Accounts>,
+        view: View,
+        over: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let observing = cx.observe(accounts, |panel, accounts, cx| {
             panel.view = accounts.read(cx).view.clone();
             cx.notify();
@@ -80,6 +88,7 @@ impl AccountsPanel {
         AccountsPanel {
             accounts: accounts.clone(),
             view,
+            over,
             _observing: observing,
         }
     }
@@ -115,12 +124,12 @@ impl AccountsPanel {
         let switchable = !row.in_use;
         let (block, height) = account(row, now, window, p);
         let block = block.when(switchable, |block| {
-            let (accounts, row) = (self.accounts.clone(), row.clone());
+            let (accounts, row, over) = (self.accounts.clone(), row.clone(), self.over);
             block
                 .cursor_pointer()
                 .hover(move |block| block.bg(p.hover))
                 .on_click(move |_, _, cx| {
-                    accounts.update(cx, |accounts, cx| accounts.pick(&row, cx));
+                    accounts.update(cx, |accounts, cx| accounts.pick(&row, over, cx));
                 })
         });
         (block.into_any_element(), height)

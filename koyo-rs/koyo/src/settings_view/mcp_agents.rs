@@ -8,7 +8,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, SharedString, Window, actions};
 
 use super::components::{MenuButton, SettingRow, SettingsSection};
-use super::field_dialog::{self, Field};
+use super::field_dialog::{self, Field, Kept};
 use super::native_switch::NativeSwitch;
 use crate::browser::devices;
 use crate::control::{self, PageSize};
@@ -135,7 +135,7 @@ pub fn edit_pages_open_at(window: &mut Window, cx: &mut App) {
         keeps: "Save",
         save: Box::new(|value, cx| {
             control::set_pages_open_at(parse(value)?, cx);
-            Ok(())
+            Ok(Kept::Closes)
         }),
     };
     field_dialog::open(field, window, cx);

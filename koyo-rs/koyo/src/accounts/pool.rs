@@ -5,11 +5,14 @@
 //! whether remote access is on or off; while it can't be reached nothing is known of the pool.
 //! What it writes goes to the gateway on a thread of its own, one write after another, so a later
 //! switch is never stamped before an earlier one; the rows change as the gateway gives the write
-//! back, as it gives another device's.
+//! back, as it gives another device's, and what asked for the write hears whether it was taken,
+//! to tell the person when it wasn't.
 
+use std::future::Future;
 use std::sync::mpsc;
 
 use futures::StreamExt as _;
+use futures::channel::oneshot;
 use gpui_kit::{Context, SharedString};
 use koyo_accounts::pool::{Email, PoolView, SetupToken, Write};
 use koyo_gateway_control::{Bytes, ClientError, OwnGateway, Writing, kinds};
@@ -20,18 +23,24 @@ use crate::blocking::{self, Blocking};
 use crate::pool_records::{self, Heard, Said};
 use crate::remote_access::looks;
 
+/// Writes to make together, and where to say whether the gateway took them.
+pub struct Batch {
+    pub writes: Vec<Write>,
+    pub done: oneshot::Sender<Result<(), SharedString>>,
+}
+
 /// The pool as the window follows it, and where its writes go.
 pub struct Pool {
     pub view: PoolView,
     /// Whether the gateway gave the records whole since it was last reached.
     held: bool,
     /// The writes' thread, which writes each batch in order.
-    to: mpsc::Sender<Vec<Write>>,
+    to: mpsc::Sender<Batch>,
 }
 
 impl Pool {
     /// A pool not yet heard of, whose writes go to `to`.
-    pub(super) fn new(to: mpsc::Sender<Vec<Write>>) -> Pool {
+    pub(super) fn new(to: mpsc::Sender<Batch>) -> Pool {
         Pool {
             view: PoolView::default(),
             held: false,
@@ -58,10 +67,10 @@ pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool
     let followed = vec![kinds::ACCOUNT_IN_USE, kinds::ACCOUNT, kinds::USAGE];
     let following = gateway.clone();
     let mut hearing = pool_records::follow("accounts-pool", following, followed, looks(cx))?;
-    let (writes, written) = mpsc::channel::<Vec<Write>>();
+    let (writes, written) = mpsc::channel::<Batch>();
     let writing = blocking::thread("accounts-pool-writes", move |may| {
-        for batch in written {
-            write(&gateway, &batch, may);
+        for Batch { writes, done } in written {
+            done.send(write(&gateway, &writes, may)).ok();
         }
     });
     if let Err(error) = writing {
@@ -82,15 +91,14 @@ pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool
     Some(Pool::new(writes))
 }
 
-/// Writes `batch` to `gateway`, started if none runs, in order; what couldn't be written is
-/// logged, by its key alone.
-fn write(gateway: &OwnGateway, batch: &[Write], _: Blocking<'_>) {
-    let mut client = match gateway.connect() {
-        Ok(client) => client,
-        Err(error) => {
-            return log::debug!("the pool's accounts can't be written ({error}): {batch:?}");
-        }
-    };
+/// Writes `batch` to `gateway`, started if none runs, in order: done, or why not, the first
+/// write that wasn't taken saying, each logged by its key alone.
+fn write(gateway: &OwnGateway, batch: &[Write], _: Blocking<'_>) -> Result<(), SharedString> {
+    let mut client = gateway.connect().map_err(|error| {
+        log::warn!("the pool's accounts can't be written ({error}): {batch:?}");
+        SharedString::from(format!("Koyo can't reach its gateway: {error}."))
+    })?;
+    let mut done = Ok(());
     for write in batch {
         let key = write.key.clone();
         let written = match write.value.clone().map(Bytes::try_from).transpose() {
@@ -100,22 +108,32 @@ fn write(gateway: &OwnGateway, batch: &[Write], _: Blocking<'_>) {
         };
         if let Err(error) = written {
             log::warn!("{write:?} couldn't be recorded in the pool: {error}");
+            done = done.and(Err(format!("The gateway didn't take it: {error}.").into()));
         }
     }
+    done
 }
 
 /// Why an account can't be added.
 const ADDED_ALREADY: &str = "That account is added already.";
 
+/// Why a write didn't reach the gateway: no pool is followed, as with no data folder, or the
+/// writes' thread ended.
+const UNWRITTEN: &str = "Koyo can't write to the pool.";
+
 impl Accounts {
-    /// Records `writes` in the pool, when the window follows one.
-    pub(super) fn record(&self, writes: Vec<Write>) {
-        let Some(pool) = &self.pool else {
-            return;
-        };
-        if pool.to.send(writes).is_err() {
+    /// Records `writes` in the pool: done once the gateway took them, or why it didn't.
+    pub(super) fn record(
+        &self,
+        writes: Vec<Write>,
+    ) -> impl Future<Output = Result<(), SharedString>> + use<> {
+        let (done, written) = oneshot::channel();
+        if let Some(pool) = &self.pool
+            && pool.to.send(Batch { writes, done }).is_err()
+        {
             log::error!("the pool's accounts can't be written: their thread ended");
         }
+        async move { written.await.unwrap_or_else(|_| Err(UNWRITTEN.into())) }
     }
 
     /// Takes in what a follower heard, and shows the pool's accounts as they now are.
@@ -159,8 +177,11 @@ impl Accounts {
     }
 
     /// Makes `email`'s account the one in use, for every device of the pool.
-    pub(crate) fn choose(&self, email: &Email) {
-        self.record(vec![Write::in_use(Some(email))]);
+    pub(crate) fn choose(
+        &self,
+        email: &Email,
+    ) -> impl Future<Output = Result<(), SharedString>> + use<> {
+        self.record(vec![Write::in_use(Some(email))])
     }
 
     /// Whether `email`'s account can be added: not while the pool has it already.
@@ -173,22 +194,32 @@ impl Accounts {
 
     /// Adds `email`'s account, given `token`, for every device of the pool, where it can be
     /// ([`Self::addable`]).
-    pub(crate) fn add(&self, email: &Email, token: &SetupToken) -> Result<(), SharedString> {
+    pub(crate) fn add(
+        &self,
+        email: &Email,
+        token: &SetupToken,
+    ) -> Result<impl Future<Output = Result<(), SharedString>> + use<>, SharedString> {
         self.addable(email)?;
-        self.record(vec![Write::account(email, Some(token))]);
-        Ok(())
+        Ok(self.record(vec![Write::account(email, Some(token))]))
     }
 
     /// Gives `email`'s account `token` in place of the one it had, for every device of the pool.
-    pub(crate) fn replace(&self, email: &Email, token: &SetupToken) {
-        self.record(vec![Write::account(email, Some(token))]);
+    pub(crate) fn replace(
+        &self,
+        email: &Email,
+        token: &SetupToken,
+    ) -> impl Future<Output = Result<(), SharedString>> + use<> {
+        self.record(vec![Write::account(email, Some(token))])
     }
 
     /// Removes `email`'s account and its reading, for every device of the pool. The account in
     /// use stays as it was: while it names an account the pool hasn't, none is given
     /// (`PoolView::given`).
-    pub(crate) fn remove(&self, email: &Email) {
-        self.record(vec![Write::account(email, None), Write::usage(email, None)]);
+    pub(crate) fn remove(
+        &self,
+        email: &Email,
+    ) -> impl Future<Output = Result<(), SharedString>> + use<> {
+        self.record(vec![Write::account(email, None), Write::usage(email, None)])
     }
 
     /// What the pool says, once the gateway gave its records whole.

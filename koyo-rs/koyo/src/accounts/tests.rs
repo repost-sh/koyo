@@ -13,7 +13,7 @@ use koyo_gateway_control::kinds::ACCOUNT_IN_USE;
 
 use self::pool::{ana_and_bob, given_back, pool_on};
 use super::*;
-use crate::test_support::{Blank, in_window};
+use crate::test_support::{Blank, in_window, shell_on};
 
 mod google;
 mod groups;
@@ -29,7 +29,9 @@ pub(crate) fn on(cx: &mut TestAppContext) -> Entity<Accounts> {
 
 /// The app's accounts following a pool with ana's and bob's accounts, ana's in use; and where
 /// their writes come, which a gateway would take.
-pub(crate) fn two_in_pool(cx: &mut TestAppContext) -> (Entity<Accounts>, Receiver<Vec<Write>>) {
+pub(crate) fn two_in_pool(
+    cx: &mut TestAppContext,
+) -> (Entity<Accounts>, Receiver<super::pool::Batch>) {
     let accounts = cx.update(|cx| accounts(cx));
     let gateway = pool_on(&accounts, &ana_and_bob(), cx);
     (accounts, gateway)
@@ -48,7 +50,7 @@ fn row<'a>(accounts: &'a Accounts, email: &str) -> &'a Row {
 }
 
 /// Opens the panel over a blank window, and gives the panel's window.
-fn open_panel(accounts: &Entity<Accounts>, cx: &mut TestAppContext) -> gpui_kit::AnyWindowHandle {
+fn open_panel(accounts: &Entity<Accounts>, cx: &mut TestAppContext) -> AnyWindowHandle {
     let (parent, _) = in_window(size(px(400.), px(300.)), cx, |_, cx| cx.new(|_| Blank));
     parent
         .update(cx, |_, window, cx| {
@@ -80,6 +82,23 @@ fn a_click_on_another_account_makes_it_the_one_in_use_for_every_device(cx: &mut 
     accounts.read_with(cx, |accounts, _| {
         let in_use = accounts.view.in_use_for(Provider::Anthropic).unwrap();
         assert_eq!(in_use.email.as_ref(), "bob@example.com");
+    });
+}
+
+#[gpui_kit::test]
+fn a_switch_the_gateway_didnt_take_is_told_over_the_window(cx: &mut TestAppContext) {
+    let (window, _, _) = shell_on("accounts-switch", cx);
+    let (accounts, gateway) = two_in_pool(cx);
+    let bob = accounts.read_with(cx, |accounts, _| row(accounts, "bob@example.com").clone());
+    accounts.update(cx, |accounts, cx| accounts.pick(&bob, window, cx));
+    cx.run_until_parked();
+    assert!(cx.read(crate::modal::window).is_none(), "nothing said yet");
+    let written = pool::refused(&gateway, "Koyo can't reach its gateway: gone.", cx);
+    assert_eq!(written.len(), 1);
+    assert!(cx.read(crate::modal::window).is_some(), "the person told");
+    accounts.read_with(cx, |accounts, _| {
+        let in_use = accounts.view.in_use_for(Provider::Anthropic).unwrap();
+        assert_eq!(in_use.email.as_ref(), "ana@example.com");
     });
 }
 
