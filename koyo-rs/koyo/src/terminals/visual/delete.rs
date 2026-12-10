@@ -89,11 +89,9 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         Some(workspace.projects[project].branches[branch].id.clone())
     });
     act(drawn, Box::new(DeleteWorktree(id.ok_or("the worktree isn't listed")?)))?;
-    wait_until(drawn, "the delete dialog", |drawn| {
-        Ok(drawn
-            .cx
-            .read(modal::current::<DeleteWorktreeDialog>)
-            .is_some())
+    wait_until(drawn, "the delete dialog saying what the host answered", |drawn| {
+        let open = drawn.cx.read(modal::current::<DeleteWorktreeDialog>);
+        Ok(open.is_some_and(|dialog| drawn.cx.read(|cx| dialog.read(cx).answered_yet())))
     })?;
     let dialog = (drawn.cx.read(modal::current::<DeleteWorktreeDialog>)).ok_or("no dialog")?;
     let window = drawn

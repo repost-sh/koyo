@@ -586,7 +586,9 @@ mark comes, turns into another or goes, and what's under it starts under them.
 
 ### 6.5 Removing a worktree
 
-- The sheet says what is lost as today, on the host the work is on.
+- The sheet opens at once and, until the host answers, says "Checking what deleting it
+  loses", a spinner turning beside it, **Delete** off. Then it says what is lost as today, on
+  the host the work is on.
 - When other hosts hold parked copies: "Its copies on this Mac and mini go too." A host that
   is offline: "mini is offline. Its copy goes when it's back." Several: "mini and buildbox
   are offline. Their copies go when they're back."
