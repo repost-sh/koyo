@@ -2,15 +2,17 @@
 //! one device, reach every gateway of the pool, Mac or server alike, which keeps what a process
 //! started there is given in the file its daemons read: that account with its token, nothing
 //! while none is in use; and on a server its copies' folders in a file of their own. The
-//! gateway's stop and start leave both as they are.
+//! gateway's stop and start leave both as they are. The accounts and the account in use outlive
+//! the device that added them: the device that removes it takes them over.
 
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 use koyo_accounts::pool::{Email, SetupToken, Write};
 use koyo_gateway_control::as_host::AsHost;
+use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_gateway_control::{Bytes, Writing};
+use koyo_gateway_control::{Bytes, DeviceId, Key, Kind, Writing};
 
 use super::{Host, wait_until};
 
@@ -132,4 +134,47 @@ fn a_server_keeps_its_copies_and_the_account_in_use_across_a_stop() {
         beta.started() == Some(StartEnvironment::default())
     });
     assert_eq!(written(&beta.dir.as_host()), kept, "a gateway started again wrote them anew");
+}
+
+#[test]
+fn the_accounts_and_the_account_in_use_outlive_the_device_that_added_them() {
+    let (mac, beta, gamma) = (Host::start("mac"), Host::start("beta"), Host::start("gamma"));
+    beta.join(&mac);
+    gamma.join(&mac);
+    for (one, other) in [(&mac, &beta), (&mac, &gamma), (&beta, &gamma)] {
+        one.linked(other);
+    }
+    mac.add("ana@example.com", Some(ANA_TOKEN));
+    mac.choose(Some("ana@example.com"));
+    let other: Kind = "file".parse().unwrap();
+    let file = Key {
+        kind: other.clone(),
+        name: "notes".parse().unwrap(),
+    };
+    let notes = Bytes::try_from(b"x".to_vec()).unwrap();
+    mac.client().write(file, Writing::Bytes(&notes)).unwrap();
+    let ana = running_as(ANA_TOKEN, "ana@example.com");
+    let by_mac = [mac.device()];
+    for host in [&beta, &gamma] {
+        wait_until("the Mac's account and file reach it", || {
+            host.started() == Some(ana.clone()) && writers(host, &other) == by_mac
+        });
+    }
+
+    beta.client().remove(mac.device()).unwrap();
+    let heir = [beta.device()];
+    for host in [&beta, &gamma] {
+        wait_until("the Mac's file goes, its account and the one in use beta's", || {
+            writers(host, &other).is_empty()
+                && writers(host, &ACCOUNT) == heir
+                && writers(host, &ACCOUNT_IN_USE) == heir
+        });
+        assert_eq!(host.started(), Some(ana.clone()), "{} lost the account in use", host.name);
+    }
+}
+
+/// The devices that wrote the records of `kind` `host` holds, in its order.
+fn writers(host: &Host, kind: &Kind) -> Vec<DeviceId> {
+    let records = host.client().records(kind.clone()).unwrap();
+    records.iter().map(koyo_gateway_control::Record::device).collect()
 }

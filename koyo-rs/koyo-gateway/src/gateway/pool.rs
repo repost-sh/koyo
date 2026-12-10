@@ -1,10 +1,11 @@
 //! Changes to the pool (`docs/remote.md` 4). Every one goes through [`Gateway::change`], which
 //! takes in only entries their own devices signed at addresses the network admits, saves the pool
 //! and only then holds it, with the count raised when it's this device's own join, and acts on
-//! it: a device removed has its connections closed and its records dropped (`records`), this
-//! device removed wipes its key, pool, records and contents and stops the daemon; then it passes
-//! the change on to every control connection, and calls a host added. A change that would fill
-//! the pool past its most, or can't be saved, is refused whole.
+//! it: a device removed has its connections closed and its records dropped (`records`), but for
+//! the pool's accounts and the account in use, which the device that removes it takes over first;
+//! this device removed wipes its key, pool, records and contents and stops the daemon; then it
+//! passes the change on to every control connection, and calls a host added. A change that would
+//! fill the pool past its most, or can't be saved, is refused whole.
 
 use std::fmt;
 use std::io;
@@ -39,6 +40,18 @@ impl fmt::Display for Unchanged {
 }
 
 
+/// What a change to the pool is, beside what it changes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Act {
+    /// A device's word on itself, or a pool another device sent, taken in.
+    Taking,
+    /// This device's own join with a code, which raises the count of its joins.
+    Joining,
+    /// This device removing another, which takes over the pool's accounts and the account in use
+    /// the device removed wrote before its records go (`Gateway::inherit`).
+    Removing,
+}
+
 impl Gateway {
     /// This device on itself, as it is now: its name, the system it runs, and `address` when it
     /// listens somewhere new. Said again, and signed, only when one of them changed, stamped later
@@ -58,7 +71,7 @@ impl Gateway {
 
     /// Takes in `device`'s own word on itself.
     pub fn see(self: &Arc<Self>, device: DeviceId, entry: Entry) -> Result<(), Unchanged> {
-        self.change(None, false, |pool, admits| pool.see(device, entry, admits))
+        self.change(None, Act::Taking, |pool, admits| pool.see(device, entry, admits))
     }
 
     /// Who the caller of `hello` from `source`, its key proven, is to this host: a member, a
@@ -136,30 +149,31 @@ impl Gateway {
         match admission {
             Admission::Member(entry) => self.see(host, entry),
             Admission::Joined(pool) => {
-                self.change(Some(host), true, |mine, admits| mine.merge(&pool, admits))
+                self.change(Some(host), Act::Joining, |mine, admits| mine.merge(&pool, admits))
             }
         }
     }
 
     /// Takes in the pool a gateway connected to sends.
     pub fn merge_from(self: &Arc<Self>, pool: &Pool, from: DeviceId) -> Result<(), Unchanged> {
-        self.change(Some(from), false, |mine, admits| mine.merge(pool, admits))
+        self.change(Some(from), Act::Taking, |mine, admits| mine.merge(pool, admits))
     }
 
-    /// Removes `device` from the pool for good.
+    /// Removes `device` from the pool for good, this device taking over the pool's accounts and
+    /// the account in use it wrote.
     pub fn remove(self: &Arc<Self>, device: DeviceId) -> Result<(), Failure> {
         if self.held.lock().pool.entry(&device).is_none() {
             return Err(Failure::UnknownDevice(device));
         }
         log::info!("removing {device} from the pool");
-        self.change(None, false, |pool, _| pool.remove(device))
+        self.change(None, Act::Removing, |pool, _| pool.remove(device))
             .map_err(|error| Failure::Failed(error.to_string()))
     }
 
     /// A member said this device was removed.
     pub fn removed_self(self: &Arc<Self>) {
         let me = self.device();
-        if let Err(error) = self.change(None, false, |pool, _| pool.remove(me)) {
+        if let Err(error) = self.change(None, Act::Taking, |pool, _| pool.remove(me)) {
             log::error!("couldn't remove this device: {error}");
         }
     }
@@ -177,18 +191,20 @@ impl Gateway {
     }
 
     /// Changes the pool with `mutate`, given what the network admits, which returns the
-    /// change; a change that came from the control connection to `from` isn't sent back there,
-    /// and one that is this device's own join with a code, `joined`, raises the count of its
-    /// joins as the pool is held. The pool held is the one saved: a change refused, or not
-    /// saved, leaves it as it was.
+    /// change, as `act` says: a change that came from the control connection to `from` isn't
+    /// sent back there; one that is this device's own join with a code raises the count of its
+    /// joins as the pool is held; one that removes other devices takes over the pool's accounts
+    /// and the account in use they wrote, passed on before the change, so every gateway holds
+    /// them before it drops the devices' records. The pool held is the one saved: a change
+    /// refused, or not saved, leaves it as it was.
     fn change(
         self: &Arc<Self>,
         from: Option<DeviceId>,
-        joined: bool,
+        act: Act,
         mutate: impl FnOnce(&mut Pool, &dyn Fn(IpAddr) -> bool) -> Result<Pool, Full>,
     ) -> Result<(), Unchanged> {
         let me = self.device();
-        let change = {
+        let (change, inherited) = {
             let mut held = self.held.lock();
             let mut next = held.pool.clone();
             let change =
@@ -202,15 +218,22 @@ impl Gateway {
                 kept::save(&self.config.dir.pool(), &next).map_err(Unchanged::Unsaved)?;
             }
             held.pool = next;
-            if joined {
+            if act == Act::Joining {
                 held.joins += 1;
             }
             held.behind.retain(|device, _| !change.is_removed(device));
-            if change.removed().any(|device| *device != me) {
+            let others: Vec<DeviceId> =
+                (change.removed()).filter(|device| **device != me).copied().collect();
+            let mut inherited = Vec::new();
+            if !others.is_empty() {
+                if act == Act::Removing && !change.is_removed(&me) {
+                    inherited = self.inherit(&mut held, &others);
+                }
                 self.drop_removed(&mut held);
             }
-            change
+            (change, inherited)
         };
+        self.pass_on(None, &inherited);
         self.feed.changed();
         for device in change.removed() {
             if *device == me {

@@ -19,7 +19,9 @@
 //! hears of the removal, and refuses them from then on, so the copies still agree, and the word
 //! of a device that may be lost or no longer trusted, which may name a file that runs code or a
 //! token, stops counting as its key stops being admitted. Its keys are then unsaid until a
-//! device writes them again.
+//! device writes them again. The pool's accounts and the account in use are the pool's, whoever
+//! wrote them: the device that removes another first writes them anew as its own
+//! ([`Gateway::inherit`]), so they outlive the device that added them.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -27,6 +29,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 
 use crossbeam_channel::Receiver;
+use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE};
 use koyo_gateway_control::records::Change;
 use koyo_gateway_control::{
     DeviceId, Failure, Followed, Key, Kind, Pool, Record, Records, Sha256, Value,
@@ -36,6 +39,10 @@ use super::{Gateway, Held};
 use crate::contents::Whole;
 use crate::fetch::{self, Pending};
 use crate::record_files;
+
+/// The kinds of record the device that removes another takes over from it: the pool's accounts
+/// and the account in use.
+const INHERITED: [Kind; 2] = [ACCOUNT, ACCOUNT_IN_USE];
 
 /// A record this device writes ([`Gateway::write_records`]): of `key`, saying `value`, whose
 /// contents, if it names any, are `contents`, as of when it `changed` (now for `None`), over
@@ -226,6 +233,27 @@ impl Gateway {
         placing
     }
 
+    /// Takes over, as this device's own, the records of the [`INHERITED`] kinds the devices
+    /// `removed` wrote, before their records are dropped: each written anew saying the same,
+    /// later than any record of its key this gateway knows of. What was taken, to pass on.
+    pub(super) fn inherit(&self, held: &mut Held, removed: &[DeviceId]) -> Vec<Record> {
+        let theirs = (held.records.iter()).filter(|record| {
+            removed.contains(&record.device()) && INHERITED.contains(&record.key().kind)
+        });
+        let written = theirs
+            .map(|record| {
+                let known = [Some(record), held.pending.get(record.key())];
+                let after = known.into_iter().flatten().map(Record::at).max();
+                let (key, value) = (record.key().clone(), record.value().clone());
+                Record::written(&self.key, key, value, None, after)
+            })
+            .collect();
+        self.take(held, written).unwrap_or_else(|error| {
+            log::error!("couldn't take over the accounts of the devices removed: {error}");
+            Vec::new()
+        })
+    }
+
     /// Drops the records of the devices the pool `held` no longer holds as members.
     pub(super) fn drop_removed(&self, held: &mut Held) {
         let mut next = held.records.clone();
@@ -268,7 +296,7 @@ impl Gateway {
 
     /// Passes the records `taken` on to every control connection whose peer keeps them but
     /// `from`'s.
-    fn pass_on(&self, from: Option<DeviceId>, taken: &[Record]) {
+    pub(super) fn pass_on(&self, from: Option<DeviceId>, taken: &[Record]) {
         self.links.send_records(taken, from);
     }
 }
