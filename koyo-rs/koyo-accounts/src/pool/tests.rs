@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt as _;
 
-use koyo_gateway_wire::Key;
+use koyo_gateway_wire::DeviceId;
 use koyo_gateway_wire::kinds::CLAUDE_TOKEN;
 use serde_json::{Map, Value, json};
 
@@ -104,7 +104,7 @@ fn an_account_is_named_by_its_email_and_organisation_and_read_back() {
 fn a_token_is_what_setup_token_prints_and_is_never_shown() {
     let token = HostToken::new("  sk-ant-oat01-AbC_d-9 \n", 1_800_000_000.).unwrap();
     assert_eq!(token.secret(), "sk-ant-oat01-AbC_d-9");
-    assert_eq!(token.expires_at(), 1_800_000_000. + TOKEN_LIFE_S);
+    assert_eq!(token.expires_at(), 1_800_000_000. + values::TOKEN_LIFE_S);
     assert!(!format!("{token:?}").contains("sk-ant"));
     assert_eq!(HostToken::new(" ", 0.), Err(TokenRefused::Empty));
     for pasted in [
@@ -120,7 +120,7 @@ fn a_token_is_what_setup_token_prints_and_is_never_shown() {
         );
     }
     assert_eq!(HostToken::decode(&token.encode()), Some(token.clone()));
-    let name = token_name("server-1", &key("ana@example.com"));
+    let name = token_name(DeviceId::from_bytes([1; 32]), &key("ana@example.com"));
     let write = Write::of(CLAUDE_TOKEN, &name, Some(token.encode()));
     assert!(!format!("{write:?}").contains("sk-ant"));
 }
@@ -128,20 +128,21 @@ fn a_token_is_what_setup_token_prints_and_is_never_shown() {
 #[test]
 fn a_server_runs_as_the_account_in_use_where_it_holds_its_token_and_stays_put_where_it_doesnt() {
     let mut pool = PoolView::default();
+    let (one, two) = (DeviceId::from_bytes([1; 32]), DeviceId::from_bytes([2; 32]));
     let (ana, bob, carl) = (key("ana@example.com"), key("bob@example.com"), key("carl@example.com"));
-    let record = |server: &str, account: &AccountKey| Key {
-        kind: CLAUDE_TOKEN,
-        name: token_name(server, account).parse().unwrap(),
+    let pair = |pool: &mut PoolView, server: DeviceId, account: &AccountKey, secret: Option<&str>| {
+        let token = secret.map(|secret| HostToken::new(secret, 1.).unwrap().encode());
+        let write = Write::of(CLAUDE_TOKEN, &token_name(server, account), token).unwrap();
+        pool.take(&write.key, write.value.as_deref());
     };
-    let token = |secret: &str| HostToken::new(secret, 1.).unwrap().encode();
     let runs = |pool: &PoolView, running: Option<&AccountKey>| {
-        server_login(pool, "server-1", running).map(|(key, token)| (key.clone(), token.secret().to_owned()))
+        server_login(pool, one, running).map(|(key, token)| (key.clone(), token.secret().to_owned()))
     };
     assert_eq!(runs(&pool, None), None, "it holds none");
 
-    pool.take(&record("server-1", &ana), Some(&token("sk-ant-oat01-ana")));
-    pool.take(&record("server-1", &bob), Some(&token("sk-ant-oat01-bob")));
-    pool.take(&record("server-2", &carl), Some(&token("sk-ant-oat01-carl")));
+    pair(&mut pool, one, &ana, Some("sk-ant-oat01-ana"));
+    pair(&mut pool, one, &bob, Some("sk-ant-oat01-bob"));
+    pair(&mut pool, two, &carl, Some("sk-ant-oat01-carl"));
     assert_eq!(runs(&pool, None), Some((ana.clone(), "sk-ant-oat01-ana".to_owned())));
 
     pool.in_use = Some(bob.clone());
@@ -151,14 +152,14 @@ fn a_server_runs_as_the_account_in_use_where_it_holds_its_token_and_stays_put_wh
     assert_eq!(
         runs(&pool, Some(&bob)),
         Some((bob.clone(), "sk-ant-oat01-bob".to_owned())),
-        "carl's token is server-2's, not this one's"
+        "carl's token is the other server's, not this one's"
     );
 
-    pool.take(&record("server-1", &bob), None);
+    pair(&mut pool, one, &bob, None);
     assert_eq!(runs(&pool, Some(&bob)), Some((ana.clone(), "sk-ant-oat01-ana".to_owned())));
-    pool.take(&record("server-1", &ana), None);
+    pair(&mut pool, one, &ana, None);
     assert_eq!(runs(&pool, Some(&ana)), None);
-    assert_eq!(pool.tokens.keys().collect::<Vec<_>>(), ["server-2"]);
+    assert_eq!(pool.tokens.keys().collect::<Vec<_>>(), [&two]);
 }
 
 #[test]

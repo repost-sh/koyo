@@ -9,7 +9,8 @@ use super::AddHost;
 use super::terminal::Held;
 use crate::modal;
 use crate::settings_view::remote_access::over_window;
-use crate::settings_view::remote_access::pairing::{self, Leave};
+use crate::settings_view::field_dialog::Leave;
+use crate::settings_view::remote_access::pairing;
 
 /// What the sheet closes for: only that, or to go on to pairing the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,9 +24,10 @@ impl AddHost {
     /// to go on to pairing the server, once it's done and this Mac keeps a Claude account the
     /// server isn't paired with; else only that.
     pub(super) fn ending(&self, done: bool, cx: &App) -> Closing {
-        let pairs = (self.stage.answered())
-            .is_some_and(|(server, _)| !pairing::unpaired(server, cx).is_empty());
-        if done && pairs { Closing::Pairing } else { Closing::Only }
+        let pairs = || {
+            (self.stage.host()).is_some_and(|server| !pairing::unpaired(server, cx).is_empty())
+        };
+        if done && pairs() { Closing::Pairing } else { Closing::Only }
     }
 
     /// Closes the sheet for `closing`; while a terminal's program runs, asks first.
@@ -35,10 +37,10 @@ impl AddHost {
             return cx.notify();
         }
         modal::dismiss(window, cx);
-        if let (Closing::Pairing, Some(server)) = (closing, self.stage.answered()) {
-            let accounts = pairing::unpaired(server.0, cx);
+        if let (Closing::Pairing, Some((server, name))) = (closing, self.stage.answered()) {
+            let asked = pairing::unpaired(server, cx);
             over_window(cx, move |window, cx| {
-                pairing::open(server, accounts, Leave::Skip, window, cx);
+                pairing::open((server, &name), asked, Leave::Skip, window, cx);
             });
         }
     }

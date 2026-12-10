@@ -11,7 +11,7 @@ use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount, PoolUsage, Write, 
 use koyo_accounts::testing::Sandbox;
 use koyo_agent::protocol::limits::{AccountLimits, LimitStatus};
 use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, CLAUDE_TOKEN, USAGE};
-use koyo_gateway_control::{Key, Kind};
+use koyo_gateway_control::{DeviceId, Key, Kind};
 use serde_json::json;
 
 use super::super::button;
@@ -299,24 +299,25 @@ fn a_server_is_paired_with_an_account_by_a_record_of_its_own_and_unpaired_by_its
     given_back(&accounts, &gateway, cx);
     let (ana, bob) = (key("ana@example.com"), key("bob@example.com"));
     accounts.read_with(cx, |accounts, _| {
-        assert_eq!(accounts.kept_logins(), [ana.clone(), bob.clone()]);
+        assert_eq!(accounts.kept_logins().collect::<Vec<_>>(), [&ana, &bob]);
     });
+    let (one, two) = (DeviceId::from_bytes([1; 32]), DeviceId::from_bytes([2; 32]));
     let token = HostToken::new("sk-ant-oat01-stand-in_FOR-tests", sandbox.clock.now()).unwrap();
-    accounts.read_with(cx, |accounts, _| accounts.pair("server-1", &ana, Some(&token)));
+    accounts.read_with(cx, |accounts, _| accounts.pair(one, &ana, Some(&token)));
     let paired = given_back(&accounts, &gateway, cx);
-    assert_eq!(names(&paired, &CLAUDE_TOKEN), [token_name("server-1", &ana)]);
+    assert_eq!(names(&paired, &CLAUDE_TOKEN), [token_name(one, &ana)]);
     accounts.read_with(cx, |accounts, _| {
-        let held = accounts.paired("server-1").unwrap();
+        let held = accounts.paired(one).unwrap();
         assert_eq!(held.keys().collect::<Vec<_>>(), [&ana]);
         assert_eq!(held[&ana].secret(), "sk-ant-oat01-stand-in_FOR-tests");
-        assert!(accounts.paired("server-2").is_none());
+        assert!(accounts.paired(two).is_none());
     });
     assert!(!kept_anywhere(sandbox.root(), "stand-in_FOR-tests"));
 
-    accounts.read_with(cx, |accounts, _| accounts.pair("server-1", &ana, None));
+    accounts.read_with(cx, |accounts, _| accounts.pair(one, &ana, None));
     let unpaired = given_back(&accounts, &gateway, cx);
     assert_eq!(unpaired[0].value, None);
-    accounts.read_with(cx, |accounts, _| assert!(accounts.paired("server-1").is_none()));
+    accounts.read_with(cx, |accounts, _| assert!(accounts.paired(one).is_none()));
 }
 
 /// Whether a file under `dir` holds `text`.

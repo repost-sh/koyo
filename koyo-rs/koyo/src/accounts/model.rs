@@ -136,7 +136,7 @@ pub struct Row {
     pub pool: Option<Pooled>,
 }
 
-/// What the pool says of a Claude account, the same on every device.
+/// What the pool says of a Claude account, as this device follows the pool.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pooled {
     /// Whether Koyo keeps its login on this Mac. One it doesn't is the pool's alone: a click makes

@@ -37,7 +37,7 @@ use crate::switcher::SlotIdentity;
 
 pub use daemons::{machine_login, server_login};
 pub use device::{PoolView, Write, reading_record, records_of, to_follow, token_name};
-pub use values::{HostToken, PoolAccount, PoolUsage, TOKEN_LIFE_S, TokenRefused};
+pub use values::{HostToken, PoolAccount, PoolUsage, TokenRefused};
 
 /// An account as the pool knows it: the identity the switcher keys its slots by, an email and
 /// an organisation's uuid (empty for a personal account), as cswap's `(email,

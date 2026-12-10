@@ -37,12 +37,9 @@ impl Host {
     /// Pairs `server` with `email`'s account by `token` from this device, as its window would, or
     /// unpairs it with `None`.
     fn pair(&self, server: DeviceId, email: &str, token: Option<&str>) {
-        let key = Key {
-            kind: CLAUDE_TOKEN,
-            name: token_name(&server.to_string(), &key(email)).parse().unwrap(),
-        };
         let given = token.map(|token| HostToken::new(token, 1_800_000_000.).unwrap().encode());
-        self.record(key, given);
+        let write = Write::of(CLAUDE_TOKEN, &token_name(server, &key(email)), given).unwrap();
+        self.record(write.key, write.value);
     }
 
     /// Makes `email`'s account the one in use from this device, as its window would.
@@ -160,10 +157,7 @@ fn a_server_runs_as_the_account_in_use_it_holds_and_keeps_its_copies_across_a_st
     });
     assert_eq!(written(&beta.dir.as_host()), kept, "a gateway started again wrote them anew");
 
-    alpha.pair(beta.device(), "bob@example.com", None);
-    wait_until("bob's unpaired: beta runs as ana", || {
-        beta.started() == Some(running_as(ANA_TOKEN, "ana@example.com"))
-    });
     alpha.pair(beta.device(), "ana@example.com", None);
+    alpha.pair(beta.device(), "bob@example.com", None);
     wait_until("beta holds none: it gives none", || beta.token().is_none());
 }

@@ -16,7 +16,7 @@ use super::{AddHost, open};
 use crate::accounts::tests::pool::{given_back, pool_on};
 use crate::accounts::tests::{USAGE, two_kept, usage};
 use crate::accounts::{self, TestEnv};
-use crate::settings_view::remote_access::pairing::Pairing;
+use crate::settings_view::field_dialog::FieldDialog;
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Hosts, Member};
 use crate::modal;
@@ -313,5 +313,5 @@ fn a_ready_server_goes_on_to_pairing_with_the_claude_accounts_this_mac_keeps(
     cx.update(|window, cx| sheet.update(cx, |sheet, cx| sheet.close(Closing::Pairing, window, cx)));
     cx.run_until_parked();
     assert!(cx.read(modal::current::<AddHost>).is_none(), "the sheet closed");
-    assert!(cx.read(modal::current::<Pairing>).is_some(), "pairing asks for the accounts");
+    assert!(cx.read(modal::current::<FieldDialog>).is_some(), "pairing asks for the accounts");
 }

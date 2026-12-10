@@ -1,7 +1,7 @@
 //! A chat's limits, of this Mac's chats, as the Mac's login's reading, which those chats run as:
 //! into the switcher's store, one write each [`LIVE_EVERY`] at most and none while they haven't
 //! moved and the last write stands; then into the pool, as the switcher took them. A server's
-//! chats run on its own token, whose account Koyo can't tell, and say nothing of an account.
+//! chats run as the account it was paired with, and their limits aren't heard here.
 
 use std::time::Duration;
 

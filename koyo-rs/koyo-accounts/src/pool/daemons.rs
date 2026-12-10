@@ -6,6 +6,8 @@
 
 use std::path::Path;
 
+use koyo_gateway_wire::DeviceId;
+
 use super::{AccountKey, HostToken, PoolView};
 use crate::Vars;
 use crate::credentials::parse_oauth_account;
@@ -32,10 +34,10 @@ pub fn machine_login(home: &Path, vars: &Vars) -> Option<AccountKey> {
 /// holds alone.
 pub fn server_login<'a>(
     pool: &'a PoolView,
-    device: &str,
+    device: DeviceId,
     running: Option<&AccountKey>,
 ) -> Option<(&'a AccountKey, &'a HostToken)> {
-    let held = pool.tokens.get(device)?;
+    let held = pool.tokens.get(&device)?;
     let held_of = |account: Option<&AccountKey>| held.get_key_value(account?);
     (held_of(pool.in_use.as_ref()))
         .or_else(|| held_of(running))

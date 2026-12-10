@@ -38,7 +38,7 @@ pub(crate) fn servers(from: &HostId, cx: &App) -> Vec<Server> {
         return Vec::new();
     };
     let mut listed: Vec<&Host> = (pool.all())
-        .filter(|host| !host.id().is_this() && host.system() == Some(System::Linux))
+        .filter(|host| !host.id().is_this() && host.system().is_some_and(System::serves))
         .collect();
     listed.sort_by_key(|host| host.name().to_owned());
     (listed.into_iter())

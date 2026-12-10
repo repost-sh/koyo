@@ -24,15 +24,10 @@ impl Switcher {
         *locked(&self.choice) = choice;
     }
 
-    /// The account in use: the pool's choice, or with none the Mac's login, `live`.
-    fn in_use(&self, live: Option<&SlotIdentity>) -> Option<AccountKey> {
-        locked(&self.choice).clone().or_else(|| live.map(AccountKey::of))
-    }
-
-    /// The slot of `data` holding the account in use, the Mac's login being `live`; `None` when
-    /// the switcher doesn't keep it.
+    /// The slot of `data` holding the account in use, the pool's choice, or with none the Mac's
+    /// login, `live`; `None` when the switcher doesn't keep it.
     pub(crate) fn in_use_slot(&self, data: &Data, live: Option<&SlotIdentity>) -> Option<String> {
-        let in_use = self.in_use(live)?;
+        let in_use = locked(&self.choice).clone().or_else(|| live.map(AccountKey::of))?;
         Switcher::find_account_slot(data, &in_use.email, &in_use.organization_uuid)
     }
 
@@ -47,19 +42,17 @@ impl Switcher {
         let Some(reading) = limits.reading(self.env.now()) else {
             return Ok(None);
         };
-        let Some(login) = self.get_current_identity_triple().map(|live| AccountKey::of(&live))
-        else {
+        let Some(live) = self.get_current_identity_triple() else {
             return Ok(None);
         };
         let data = self.sequence_data_or_empty()?;
-        let Some(num) = Switcher::find_account_slot(&data, &login.email, &login.organization_uuid)
-        else {
+        let Some(num) = Switcher::live_slot(&data, Some(&live)) else {
             return Ok(None);
         };
         let inputs = self.poll_policy_inputs();
         self.usage_store.adopt_over(
             &num,
-            &(login.email, login.organization_uuid),
+            &(live.email, live.organization_uuid),
             &reading,
             &inputs.model_names(),
         )

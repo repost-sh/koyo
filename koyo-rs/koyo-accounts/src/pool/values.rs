@@ -14,7 +14,7 @@ use super::AccountKey;
 
 /// How long a token `claude setup-token` makes lasts: a year (Claude Code's documentation,
 /// "Generate a long-lived token").
-pub const TOKEN_LIFE_S: f64 = 365. * 86_400.;
+pub(super) const TOKEN_LIFE_S: f64 = 365. * 86_400.;
 
 /// The most bytes a token is: `claude setup-token`'s are about a hundred.
 const TOKEN_MAX: usize = 512;
@@ -92,10 +92,6 @@ impl HostToken {
     /// The token itself, for the environment of what the server starts alone.
     pub fn secret(&self) -> &str {
         &self.token
-    }
-
-    pub fn given_at(&self) -> f64 {
-        self.given_at
     }
 
     /// When it stops working: a year after it was given, which is when it was made at the

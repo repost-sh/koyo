@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME, CLAUDE_TOKEN, USAGE};
-use koyo_gateway_wire::{Key, Kind};
+use koyo_gateway_wire::{DeviceId, Key, Kind};
 use serde_json::Value;
 
 use super::values::encode;
@@ -29,8 +29,8 @@ pub struct PoolView {
     pub usage: BTreeMap<String, PoolUsage>,
     /// The account in use, `None` while the pool says none.
     pub in_use: Option<AccountKey>,
-    /// Each server's Claude tokens, by the server's device id, then by the account each is for.
-    pub tokens: BTreeMap<String, BTreeMap<AccountKey, HostToken>>,
+    /// Each server's Claude tokens, by the server, then by the account each is for.
+    pub tokens: BTreeMap<DeviceId, BTreeMap<AccountKey, HostToken>>,
 }
 
 impl PoolView {
@@ -48,26 +48,26 @@ impl PoolView {
         } else if key.kind == CLAUDE_TOKEN
             && let Some((server, account)) = token_of(name)
         {
-            let held = self.tokens.entry(server.to_owned()).or_default();
+            let held = self.tokens.entry(server).or_default();
             said(held, account, bytes.and_then(HostToken::decode));
             if held.is_empty() {
-                self.tokens.remove(server);
+                self.tokens.remove(&server);
             }
         }
     }
 }
 
 /// The name of the record of `server`'s token for `account`: `server/email/organizationUuid`,
-/// the server by its device id, which has no `/`.
-pub fn token_name(server: &str, account: &AccountKey) -> String {
+/// the server by its device id.
+pub fn token_name(server: DeviceId, account: &AccountKey) -> String {
     format!("{server}/{}", account.name())
 }
 
 /// The server and the account a token's record named `name` is of, `None` for a name
 /// [`token_name`] didn't make.
-fn token_of(name: &str) -> Option<(&str, AccountKey)> {
+fn token_of(name: &str) -> Option<(DeviceId, AccountKey)> {
     let (server, account) = name.split_once('/')?;
-    Some((server, AccountKey::from_name(account)?))
+    Some((server.parse().ok()?, AccountKey::from_name(account)?))
 }
 
 /// `name`'s entry of `records` is `value`, or there's none.

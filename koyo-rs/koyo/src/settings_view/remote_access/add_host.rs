@@ -36,6 +36,7 @@ use gpui_kit::{
 use koyo_gateway_control::{CodeId, DeviceId};
 use koyo_workspace_control::Readiness;
 
+use crate::accounts;
 use crate::blocking;
 use crate::checklist::Line;
 use crate::hosts::{Host, Hosts};
@@ -83,7 +84,7 @@ pub(super) struct AddHost {
     making: bool,
     /// Why the last act failed.
     pub(super) said: Option<SharedString>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 4],
 }
 
 impl AddHost {
@@ -101,6 +102,7 @@ impl AddHost {
             }
         });
         let changed = cx.observe(&remote_access(cx), |this, _, cx| this.follow_host(cx));
+        let paired = cx.observe(&accounts::accounts(cx), |_, _, cx| cx.notify());
         AddHost {
             stage: Stage::Ask,
             destination,
@@ -112,6 +114,7 @@ impl AddHost {
             _subscriptions: [
                 entered,
                 changed,
+                paired,
                 workspace_service::observe_with(cx, Self::prepare_again),
             ],
         }

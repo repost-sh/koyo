@@ -80,6 +80,9 @@ struct Following {
     main: Option<DeviceId>,
     /// The account a process started here last ran as, on a server.
     running: Option<AccountKey>,
+    /// The machine's own Claude login as last read, on a device that follows no one: read as
+    /// the gateway starts, as the device stops following, and as its files change.
+    own: Option<AccountKey>,
 }
 
 impl Following {
@@ -88,14 +91,20 @@ impl Following {
     /// machine's own login.
     fn given(&mut self) -> StartEnvironment {
         if self.main.is_some() {
-            let device = self.device.to_string();
-            let login = server_login(&self.pool, &device, self.running.as_ref());
+            let login = server_login(&self.pool, self.device, self.running.as_ref());
             self.running = login.map(|(account, _)| account.clone());
             let token = login.map(|(_, token)| token.secret());
             return StartEnvironment::new(token, self.running.as_ref().map(AccountKey::name));
         }
-        let own = machine_login(&self.login.home, &self.login.vars);
-        StartEnvironment::new(None, own.as_ref().map(AccountKey::name))
+        StartEnvironment::new(None, self.own.as_ref().map(AccountKey::name))
+    }
+
+    /// Reads the machine's own login again, on a device that follows no one; on a host none, as
+    /// it isn't looked at.
+    fn read_own(&mut self) {
+        self.own = (self.main.is_none())
+            .then(|| machine_login(&self.login.home, &self.login.vars))
+            .flatten();
     }
 
     /// What this device is as a host: the main machine it follows, and what a process started
@@ -166,10 +175,12 @@ impl Given {
             device: gateway.device(),
             main: None,
             running: None,
+            own: None,
         };
         let kinds = BTreeSet::from([ACCOUNT_IN_USE, CLAUDE_TOKEN, FOLLOWS]);
         let (now, heard) = gateway.follow_records(kinds);
         following.take(Followed::Taken(now), &crossbeam_channel::never());
+        following.read_own();
         let (changes, seen) = crossbeam_channel::unbounded();
         let mut watch = Watch::new(changes).map_err(io::Error::other)?;
         watch.arm(&following.login.sought(following.main), &BTreeSet::new());
@@ -199,6 +210,7 @@ impl Given {
                     following.take(change, heard);
                     if following.main != was {
                         watch.arm(&following.login.sought(following.main), &BTreeSet::new());
+                        following.read_own();
                     }
                 }
                 recv(seen) -> first => {
@@ -207,6 +219,7 @@ impl Given {
                     };
                     settle(first, seen);
                     watch.arm(&following.login.sought(following.main), &BTreeSet::new());
+                    following.read_own();
                 }
             }
         }

@@ -13,8 +13,8 @@
 //!   by hand or by auto-switch, or, while the pool names none, the Mac's login.
 //! - It follows the account in use: the switcher's choice is it, so auto-switch decides on it and
 //!   each account says whether it's the one, and the Mac's login switches to it when Koyo keeps
-//!   its login; and it takes in the pool's readings (`Job::Follow`). A chat's limits, from this
-//!   Mac or a host, are the account in use's reading.
+//!   its login; and it takes in the pool's readings (`Job::Follow`). A chat's limits, of this
+//!   Mac's, are the Mac's login's reading (`live.rs`).
 //! - The panel lists the pool's accounts this Mac doesn't keep too, with the pool's readings, and
 //!   a click makes one the account in use.
 //! - It follows the tokens each server was paired with, one per account, and pairs a server with
@@ -27,7 +27,7 @@ use futures::StreamExt as _;
 use gpui_kit::Context;
 use koyo_accounts::pool::{AccountKey, HostToken, PoolView, Write, records_of, token_name};
 use koyo_accounts::switcher::AccountsSnapshot;
-use koyo_gateway_control::{Bytes, Client, ClientError, GatewayDir, Writing, kinds};
+use koyo_gateway_control::{Bytes, Client, ClientError, DeviceId, GatewayDir, Writing, kinds};
 
 use super::model::{Pooled, Provider, Row};
 use super::{Accounts, Job, reading};
@@ -251,21 +251,20 @@ impl Accounts {
     }
 
     /// The Claude accounts this Mac keeps, which a server may be paired with.
-    pub(crate) fn kept_logins(&self) -> Vec<AccountKey> {
-        (self.view.rows.iter())
-            .filter(|row| row.provider == Provider::Anthropic && row.kept())
-            .filter_map(|row| row.key.clone())
-            .collect()
+    pub(crate) fn kept_logins(&self) -> impl Iterator<Item = &AccountKey> {
+        (self.view.rows_for(Provider::Anthropic))
+            .filter(|row| row.kept())
+            .filter_map(|row| row.key.as_ref())
     }
 
-    /// The tokens the server `server`, by its device id, was paired with, by account.
-    pub(crate) fn paired(&self, server: &str) -> Option<&BTreeMap<AccountKey, HostToken>> {
-        self.pool.as_ref()?.view.tokens.get(server)
+    /// The tokens the server `server` was paired with, by account.
+    pub(crate) fn paired(&self, server: DeviceId) -> Option<&BTreeMap<AccountKey, HostToken>> {
+        self.pool.as_ref()?.view.tokens.get(&server)
     }
 
-    /// Pairs the server `server`, by its device id, with `account` by `token`, for every device
-    /// of the pool, or unpairs it with `None`.
-    pub(crate) fn pair(&self, server: &str, account: &AccountKey, token: Option<&HostToken>) {
+    /// Pairs the server `server` with `account` by `token`, for every device of the pool, or
+    /// unpairs it with `None`.
+    pub(crate) fn pair(&self, server: DeviceId, account: &AccountKey, token: Option<&HostToken>) {
         let name = token_name(server, account);
         let value = token.map(HostToken::encode);
         self.record(Write::of(kinds::CLAUDE_TOKEN, &name, value).into_iter().collect());

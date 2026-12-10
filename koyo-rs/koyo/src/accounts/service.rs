@@ -431,16 +431,15 @@ impl Accounts {
             self.choose(key);
         }
         self.show_pool();
-        if let Some(entry) = &done.active {
-            self.record_heard(entry);
-        }
-        if let Some(entry) = done.active
-            && let Some(row) = (self.view.rows.iter_mut())
+        if let Some(entry) = done.active {
+            self.record_heard(&entry);
+            if let Some(row) = (self.view.rows.iter_mut())
                 .find(|row| row.provider == Provider::Anthropic && row.active)
-        {
-            reading::take_entry(row, &entry, now);
-            if let Some(running) = &mut self.running {
-                running.service.entries.insert(row.number.clone(), entry);
+            {
+                reading::take_entry(row, &entry, now);
+                if let Some(running) = &mut self.running {
+                    running.service.entries.insert(row.number.clone(), entry);
+                }
             }
         }
         self.seed();

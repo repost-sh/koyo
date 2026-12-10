@@ -28,6 +28,12 @@ impl System {
     #[cfg(target_os = "ios")]
     pub const THIS: System = System::Ios;
 
+    /// Whether a device that runs it is a server: Linux, which Cloud's containers and a server's
+    /// Claude tokens are for.
+    pub fn serves(self) -> bool {
+        self == System::Linux
+    }
+
     /// Its name: `macOS`, `Linux` or `iOS`.
     pub fn as_str(self) -> &'static str {
         match self {
