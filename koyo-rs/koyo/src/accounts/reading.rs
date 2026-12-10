@@ -5,10 +5,11 @@
 use koyo_accounts::pace;
 use koyo_accounts::pool::{Email, PoolUsage, SetupToken, Window};
 
-use super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, MODEL_WEEKLY, Provider, Row, WEEKLY};
+use super::model::{Bar, FIVE_HOURS, MODEL_WEEKLY, Provider, Row, WEEKLY};
 
 /// `window`'s bar, `label`led, of a reading heard at `measured_at`: a week's with its pace
-/// marker, or the five hours', which reset too fast for one.
+/// marker, or the five hours', which reset too fast for one. Neither rolls on past its reset: a
+/// Claude window starts again at the next message.
 fn bar(label: &str, window: Window, measured_at: f64, weekly: bool) -> Bar {
     let pace = weekly.then(|| pace::compute_pace(window, measured_at));
     Bar {
@@ -16,7 +17,7 @@ fn bar(label: &str, window: Window, measured_at: f64, weekly: bool) -> Bar {
         percent: Some(window.utilization * 100.),
         resets_at: Some(window.resets_at),
         pace: pace.flatten().map(|pace| pace.expected_pct),
-        period_s: if weekly { pace::WEEKLY_PERIOD_S } else { FIVE_HOURS_S },
+        rolls_every: None,
     }
 }
 

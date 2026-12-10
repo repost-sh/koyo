@@ -1,9 +1,10 @@
 //! What the button and the panel show of the accounts: the pool's Claude accounts with each
 //! one's last reading, and the Google profiles. Countdowns and a window past its reset are worked
-//! out when drawn, never stored.
+//! out when drawn, never stored: a Claude window past its reset is empty with no reset, as it
+//! starts again only at the next message.
 
 use gpui_kit::SharedString;
-use koyo_accounts::pace::{AHEAD_THRESHOLD_PCT, WEEKLY_PERIOD_S};
+use koyo_accounts::pace::AHEAD_THRESHOLD_PCT;
 use koyo_accounts::pool::Email;
 
 /// One window's bar: a weekly or 5-hour rolling window, or a model's own limit.
@@ -18,29 +19,25 @@ pub struct Bar {
     /// Where even use of the window would have it, in percent, as of the reading as its percent
     /// is (the crate's pace); `None` just after it resets, and for a window too short for one.
     pub pace: Option<f64>,
-    /// Rolling duration of this window in seconds (e.g. 7 days or 5 hours).
-    pub period_s: f64,
+    /// How long the window runs before it starts again on its own, in seconds, for one that
+    /// does (Google's quota windows); `None` for one that starts at the next message (Claude's),
+    /// whose next reset no one knows once its last has passed.
+    pub rolls_every: Option<f64>,
 }
 
 impl Bar {
-    /// The bar as of `now`: a window whose reset has passed has started again, empty,
-    /// and resets a whole number of periods later (claude-swap 1d38e67).
+    /// The bar as of `now`: a window whose reset has passed is empty; one that rolls has
+    /// started again and resets a whole number of periods later (claude-swap 1d38e67), and one
+    /// that starts at the next message has no reset until a reply says one.
     pub fn as_of(&self, now: f64) -> Bar {
         match self.resets_at {
-            Some(resets) if resets <= now => {
-                let period = if self.period_s > 0. {
-                    self.period_s
-                } else {
-                    WEEKLY_PERIOD_S
-                };
-                let cycles = ((now - resets) / period).floor() + 1.;
-                Bar {
-                    percent: Some(0.),
-                    resets_at: Some(resets + cycles * period),
-                    pace: None,
-                    ..self.clone()
-                }
-            }
+            Some(resets) if resets <= now => Bar {
+                percent: Some(0.),
+                resets_at: (self.rolls_every)
+                    .map(|period| resets + (((now - resets) / period).floor() + 1.) * period),
+                pace: None,
+                ..self.clone()
+            },
             _ => self.clone(),
         }
     }

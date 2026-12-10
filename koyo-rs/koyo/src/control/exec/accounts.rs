@@ -1,5 +1,6 @@
 //! `claude_accounts_list`: the accounts as the sidebar's panel shows them (`accounts/`), each
-//! window as of now: a window past its reset is empty again, its reset a period on.
+//! window as of now: a Claude window past its reset is empty, with no reset till a reply says
+//! one, and a Google one has started again, its reset a period on.
 
 use gpui_kit::App;
 use koyo_app_control::ControlError;

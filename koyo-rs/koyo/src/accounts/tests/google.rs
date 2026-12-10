@@ -116,7 +116,7 @@ fn five_hour_bar_rolls_forward_by_five_hours_after_reset() {
         percent: Some(75.),
         resets_at: Some(now - 60.),
         pace: None,
-        period_s: FIVE_HOURS_S,
+        rolls_every: Some(FIVE_HOURS_S),
     };
     let rolled = bar.as_of(now);
     assert_eq!(rolled.percent, Some(0.));

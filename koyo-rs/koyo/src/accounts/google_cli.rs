@@ -148,7 +148,7 @@ pub(super) fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReadi
                         percent: Some(window.used_percent),
                         resets_at,
                         pace: weekly_pace(window, resets_at, reading.measured_at),
-                        period_s: window.period_s,
+                        rolls_every: Some(window.period_s),
                     }
                 })
                 .collect()

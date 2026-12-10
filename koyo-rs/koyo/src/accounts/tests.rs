@@ -161,7 +161,7 @@ fn a_reading_past_its_windows_reset_shows_them_empty(cx: &mut TestAppContext) {
             .collect();
         let empty = Some(0.);
         assert_eq!(shown, [("7 days", empty, empty), ("5 hours", empty, empty), ("Fable", empty, empty)]);
-        let week = ana.bars[0].as_of(now);
-        assert!(week.resets_at.is_some_and(|at| at > now), "it resets a week on");
+        let resets: Vec<_> = ana.bars.iter().map(|bar| bar.as_of(now).resets_at).collect();
+        assert_eq!(resets, [None, None, None], "no reset till a reply says one");
     });
 }

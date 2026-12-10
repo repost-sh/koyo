@@ -53,7 +53,7 @@ mod tests {
             percent,
             resets_at,
             pace: Some(50.),
-            period_s: koyo_accounts::pace::WEEKLY_PERIOD_S,
+            rolls_every: None,
         }
     }
 
@@ -65,18 +65,30 @@ mod tests {
     }
 
     #[test]
-    fn a_weekly_window_past_its_reset_is_empty_and_rolls_on_by_whole_weeks() {
-        use koyo_accounts::pace::WEEKLY_PERIOD_S;
+    fn a_claude_window_past_its_reset_is_empty_with_no_reset_till_a_reply_says_one() {
         let now = 1_800_000_000.;
         let before = bar(Some(83.), Some(now + 60.));
         assert_eq!(before.as_of(now), before);
         assert_eq!(before.used(now), Some(83.));
         let passed = bar(Some(83.), Some(now - 10.)).as_of(now);
         assert_eq!(passed.percent, Some(0.));
-        assert_eq!(passed.resets_at, Some(now - 10. + WEEKLY_PERIOD_S));
+        assert_eq!(passed.resets_at, None);
         assert_eq!(passed.pace, None);
         assert_eq!(bar(Some(83.), Some(now - 10.)).used(now), Some(0.));
-        let long_ago = bar(Some(83.), Some(now - 2. * WEEKLY_PERIOD_S - 10.)).as_of(now);
-        assert_eq!(long_ago.resets_at, Some(now - 10. + WEEKLY_PERIOD_S));
+        let measured = Some(now - 3600.);
+        let row = |bars| Row {
+            number: "ana@example.com".into(),
+            provider: Provider::Anthropic,
+            email: "ana@example.com".into(),
+            plan: None,
+            in_use: true,
+            bars,
+            measured_at: measured,
+            key: None,
+            expires_at: None,
+        };
+        assert!(status(&row(vec![before]), now).starts_with("Resets "));
+        let read = format!("Read {}", age(now - 3600., now));
+        assert_eq!(status(&row(vec![bar(Some(83.), Some(now - 10.))]), now), read);
     }
 }

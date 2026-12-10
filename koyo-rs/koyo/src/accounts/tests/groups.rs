@@ -115,7 +115,7 @@ fn the_mark_heads_claudes_accounts_and_the_window_fits_as_they_change(cx: &mut T
         percent: Some(93.),
         resets_at: None,
         pace: None,
-        period_s: koyo_accounts::pace::WEEKLY_PERIOD_S,
+        rolls_every: None,
     }];
     let more = View {
         rows: vec![row(Provider::Anthropic, "ana@example.com"), bob],

@@ -22,7 +22,7 @@ use gpui_kit::{
 
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
 
-use super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, Row, View, WEEKLY};
+use super::model::{Bar, FIVE_HOURS, Provider, Row, View, WEEKLY};
 use super::panel::AccountsPanel;
 use super::{Accounts, button};
 use crate::menu::MenuBody as _;
@@ -157,7 +157,7 @@ fn window(label: &str, percent: Option<f64>, resets_in: f64, now: f64) -> Bar {
         percent,
         resets_at: Some(now + resets_in),
         pace: Some((1. - resets_in / WEEKLY_PERIOD_S) * 100.),
-        period_s: WEEKLY_PERIOD_S,
+        rolls_every: None,
     }
 }
 
@@ -167,7 +167,7 @@ fn five_hours(percent: f64, resets_in: f64, now: f64) -> Bar {
         percent: Some(percent),
         resets_at: Some(now + resets_in),
         pace: None,
-        period_s: FIVE_HOURS_S,
+        rolls_every: None,
     }
 }
 

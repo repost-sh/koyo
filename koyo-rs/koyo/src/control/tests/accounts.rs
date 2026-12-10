@@ -1,6 +1,6 @@
 //! `claude_accounts_list` as agents read it, through the control pipeline: the pool's accounts,
 //! the one in use, when each one's token runs out, and the windows of the reading a chat gave,
-//! as of now.
+//! as of now: one past its reset empty, with no reset.
 
 use gpui_kit::TestAppContext;
 use koyo_accounts::pool::{Email, PoolUsage, Window, Write};
@@ -33,7 +33,10 @@ fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut T
     let resets_at = chrono::Utc::now().timestamp() + 86_400;
     let reading = PoolUsage {
         measured_at: accounts::now(),
-        five_hour: None,
+        five_hour: Some(Window {
+            utilization: 0.875,
+            resets_at: accounts::now() - 60.,
+        }),
         seven_day: Some(Window {
             utilization: 0.375,
             resets_at: resets_at as f64,
@@ -50,6 +53,7 @@ fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut T
         json!({"accounts": [
             {"email": "ana@example.com", "inUse": true, "windows": [
                 { "name": "7 days", "percent": 37.5, "resetsAt": resets, "aheadOfPace": false },
+                { "name": "5 hours", "percent": 0.0, "aheadOfPace": false },
             ]},
             {"email": "bob@example.com", "inUse": false, "windows": []},
         ]})
