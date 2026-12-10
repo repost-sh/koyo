@@ -135,8 +135,8 @@ impl Host {
     /// What a program started now is given of the pool's account in use (`docs/hosts.md` 5.2,
     /// Tokens), as the gateway of this data folder decided it (`koyo_gateway_control::start`):
     /// read at each start and never kept, so a terminal started after a switch has what's given
-    /// now and one started before keeps what it had. Nothing with no gateway, or a file that
-    /// can't be read, which is logged.
+    /// now and one started before keeps what it had. Nothing with no file, or one that can't be
+    /// read, which is logged.
     pub fn start_environment(&self) -> StartEnvironment {
         let gateway = GatewayDir::in_data(&self.data_dir);
         StartEnvironment::read(&gateway).unwrap_or_else(|error| {

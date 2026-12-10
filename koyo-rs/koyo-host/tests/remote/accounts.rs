@@ -50,6 +50,8 @@ fn a_device_removed_starts_over_with_a_key_of_its_own_and_none_of_the_pools_acco
     assert_ne!(status.device, removed);
     assert_eq!(accounts(&mut client), Vec::<String>::new());
     until_given(&beta, &StartEnvironment::default());
+    let given = beta.daemons.gateway_dir().start_environment();
+    assert!(!given.exists(), "what the device was given went with the pool it left");
 }
 
 /// Adds ana's account through `client` and makes it the one in use, as the window does.

@@ -6,11 +6,11 @@
 //! pool has it (`koyo_accounts::pool::PoolView::given`); else nothing, Claude Code running on its
 //! own login there. Of the copies: on a host, their programs first on the `PATH` and each copy's
 //! variables, which follow from whom it follows alone. It keeps each in its file in its folder,
-//! readable by its user alone, writing one only as what it says changes. Claude's goes as the
-//! gateway stops: while none runs, Claude Code's own login serves. The copies' stays as long as
-//! the device follows its main machine, across the gateway's stops, starts and updates, so a
-//! process started meanwhile still runs Koyo's copies in their own folders, and the agent host,
-//! which starts again as it changes, runs on. The terminal daemon and the agent host merge both
+//! readable by its user alone, writing one only as what it says changes. Both stay across the
+//! gateway's stops, starts and updates, so a process started meanwhile still runs as the account
+//! in use, on a host Koyo's copies in their own folders, and the agent host, which starts again
+//! as the copies' changes, runs on. Claude's goes only as the device leaves the pool, the copies'
+//! as it stops following or leaves the pool. The terminal daemon and the agent host merge both
 //! into whatever they start.
 
 use std::collections::BTreeSet;
@@ -37,8 +37,8 @@ pub struct Given {
 
 #[derive(Default)]
 struct State {
-    /// What the account's file says as this gateway last wrote it: nothing yet, so a file left
-    /// by a gateway that didn't stop is made right with the first decision.
+    /// What the account's file says as this gateway last knew it, read as it starts: a gateway
+    /// started again writes it only where it says otherwise.
     given: Option<StartEnvironment>,
     /// What the copies' file says as this gateway last knew it, read as it starts: a gateway
     /// started again writes it only where it says otherwise.
@@ -108,14 +108,22 @@ impl Given {
         })
     }
 
-    /// Reads what the copies' file holds, then keeps the files as the main machine this device
-    /// follows, the accounts and the account in use say, on a thread of its own, for as long as
-    /// the daemon runs.
+    /// Reads what the files hold, then keeps them as the main machine this device follows, the
+    /// accounts and the account in use say, on a thread of its own, for as long as the daemon
+    /// runs.
     pub fn follow(self: &Arc<Self>, gateway: &Gateway) -> io::Result<()> {
-        self.state.lock().host = AsHost::read(&self.dir).unwrap_or_else(|error| {
-            log::warn!("couldn't read what this device is as a host: {error}");
-            None
-        });
+        {
+            let mut state = self.state.lock();
+            state.given = StartEnvironment::read(&self.dir)
+                .inspect_err(|error| {
+                    log::warn!("couldn't read what a process started here is given: {error}");
+                })
+                .ok();
+            state.host = AsHost::read(&self.dir).unwrap_or_else(|error| {
+                log::warn!("couldn't read what this device is as a host: {error}");
+                None
+            });
+        }
         let root = gateway.config.dir.root();
         let mut following = Following {
             pool: PoolView::default(),
@@ -144,16 +152,9 @@ impl Given {
         log::warn!("stopped deciding what a process started here is given");
     }
 
-    /// The gateway stops: Claude's file goes, the copies' stays, and nothing writes them again.
+    /// The gateway stops: the files stay as they are, and nothing writes them again.
     pub fn stop(&self) {
-        let mut state = self.state.lock();
-        state.stopped = true;
-        let path = self.dir.start_environment();
-        match std::fs::remove_file(&path) {
-            Ok(()) => log::info!("removed what a process started here is given"),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => log::error!("couldn't remove {}: {error}", path.display()),
-        }
+        self.state.lock().stopped = true;
     }
 
     /// Keeps `host` in the copies' file, then `environment` in Claude's, each unless it says it

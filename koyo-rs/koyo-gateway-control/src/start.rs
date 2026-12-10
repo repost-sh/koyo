@@ -7,8 +7,9 @@
 //! the pool's records change (`koyo_accounts::pool::PoolView::given`) and keeps it in
 //! [`GatewayDir::start_environment`], readable by its user alone; the terminal daemon and the
 //! agent host read it whenever they start one, and merge it as it is. The gateway runs whether
-//! remote access is on or off (`crate::own`). No file is no variable: while it doesn't run,
-//! Claude Code's own login serves.
+//! remote access is on or off (`crate::own`), and the file stays across its stops, starts and
+//! updates, so what's started while none runs still runs as the account in use; it goes as the
+//! device leaves the pool. No file is no variable: Claude Code's own login serves.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -46,7 +47,7 @@ impl StartEnvironment {
         }
     }
 
-    /// What the gateway of `dir` keeps now: nothing with no file, as with no gateway.
+    /// What the gateway of `dir` keeps now: nothing with no file.
     ///
     /// # Errors
     /// The file's read, or that it doesn't read.

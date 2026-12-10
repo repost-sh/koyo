@@ -24,8 +24,8 @@ export interface Folder {
   readonly containers: string;
   /**
    * What every process started now is given of the pool's account in use, which the gateway's
-   * process keeps in Koyo's data folder (docs/hosts.md 5.2; `readGiven`); no file while it
-   * doesn't run.
+   * process keeps in Koyo's data folder across its stops and starts (docs/hosts.md 5.2;
+   * `readGiven`); no file on a device that left the pool, or where none ever ran.
    */
   readonly given: string;
   /**

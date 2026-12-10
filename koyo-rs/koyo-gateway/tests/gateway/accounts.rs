@@ -1,8 +1,8 @@
 //! Claude's accounts across gateways: the account in use and its token, written to the pool on
 //! one device, reach every gateway of the pool, Mac or server alike, which keeps what a process
 //! started there is given in the file its daemons read: that account with its token, nothing
-//! while none is in use, gone as the gateway stops; and on a server its copies' folders in a file
-//! of their own, which the gateway's stop and start leave as it is.
+//! while none is in use; and on a server its copies' folders in a file of their own. The
+//! gateway's stop and start leave both as they are.
 
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
@@ -70,13 +70,6 @@ fn every_device_runs_as_the_account_in_use_with_its_token_and_as_none_without_on
     beta.follow(&alpha);
     alpha.linked(&beta);
     let none = StartEnvironment::default();
-    wait_until("alpha gives nothing with no account", || alpha.started() == Some(none.clone()));
-    wait_until("beta gives nothing with no account", || beta.started() == Some(none.clone()));
-    let mode = std::fs::metadata(alpha.dir.start_environment()).unwrap();
-    assert_eq!(
-        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
-        0o600
-    );
 
     alpha.add("ana@example.com", Some(ANA_TOKEN));
     alpha.add("bob@example.com", Some(BOB_TOKEN));
@@ -84,6 +77,11 @@ fn every_device_runs_as_the_account_in_use_with_its_token_and_as_none_without_on
     let ana = running_as(ANA_TOKEN, "ana@example.com");
     wait_until("the Mac runs as the account in use", || alpha.started() == Some(ana.clone()));
     wait_until("the server runs as the account in use", || beta.started() == Some(ana.clone()));
+    let mode = std::fs::metadata(alpha.dir.start_environment()).unwrap();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+        0o600
+    );
     let environment = beta.started().unwrap();
     let names: Vec<&str> = environment.vars().map(|(name, _)| name).collect();
     assert_eq!(names, ["CLAUDE_CODE_OAUTH_TOKEN"], "Claude's file holds the token alone");
@@ -109,7 +107,7 @@ fn every_device_runs_as_the_account_in_use_with_its_token_and_as_none_without_on
 }
 
 #[test]
-fn a_server_keeps_its_copies_across_a_stop_and_runs_as_the_account_in_use_again() {
+fn a_server_keeps_its_copies_and_the_account_in_use_across_a_stop() {
     let alpha = Host::start("alpha");
     let beta = Host::start("beta");
     beta.follow(&alpha);
@@ -126,11 +124,12 @@ fn a_server_keeps_its_copies_across_a_stop_and_runs_as_the_account_in_use_again(
 
     let port = beta.address().port();
     beta.stop();
-    assert!(!beta.dir.start_environment().exists(), "a stopped gateway gives nothing");
+    assert_eq!(beta.started(), Some(bob), "a stopped gateway let the account go");
     assert_eq!(written(&beta.dir.as_host()), kept, "a stopped gateway let its copies go");
     beta.launch(port);
-    wait_until("beta, started again, runs as the account in use", || {
-        beta.started() == Some(bob.clone())
+    alpha.choose(None);
+    wait_until("beta, started again, follows the pool", || {
+        beta.started() == Some(StartEnvironment::default())
     });
     assert_eq!(written(&beta.dir.as_host()), kept, "a gateway started again wrote them anew");
 }

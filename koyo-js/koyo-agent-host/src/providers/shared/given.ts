@@ -9,7 +9,8 @@ import { stampOf } from "./files";
 
 /**
  * What every process the host starts now is given of the pool's account in use, as the gateway's
- * process decides it and keeps it in Koyo's data folder while it runs (docs/hosts.md 5.2;
+ * process decides it and keeps it in Koyo's data folder, across its stops and starts, until the
+ * device leaves the pool (docs/hosts.md 5.2;
  * `koyo_gateway_control::start::StartEnvironment`): the variables to set over the login
  * environment, the account's token where one is given, and the account Claude then runs as, its
  * email, which its answers about its account follow; none where no token is given.
@@ -23,7 +24,7 @@ export type Given = z.infer<typeof Given>;
 /** What a warning of the account's file calls what it holds. */
 const GIVEN = "What a process is given";
 
-/** What a process is given with no gateway: nothing, and the machine's own login serves. */
+/** What a process is given with no file: nothing, and the machine's own login serves. */
 export const NOTHING: Given = { vars: {}, account: null };
 
 /**
