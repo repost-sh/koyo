@@ -3,6 +3,7 @@
 //! row's buttons ask of the hosts. What **Move to** lists is `menu`'s.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_agent::protocol::ids::ThreadId;
@@ -16,9 +17,10 @@ use koyo_workspace_control::{
 };
 use serde_json::Value;
 
-use super::sheet::MoveSheet;
+use super::sheet::{CHECKING, MoveSheet};
 use super::words::sheet_lines;
 use super::{CancelMove, DiscardItsChanges};
+use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member};
 use crate::modal;
 use crate::place::HostId;
@@ -264,6 +266,42 @@ fn nothing(_: &Request) -> Option<Value> {
     None
 }
 
+/// What a move asks of this Mac waits on this while a test holds it, so the sheet is seen before
+/// this Mac answers.
+static UNANSWERED: Mutex<()> = Mutex::new(());
+
+/// How this Mac answers a first arrival at buildbox, once a test lets it (`UNANSWERED`).
+fn held_first_arrival(request: &Request) -> Option<Value> {
+    drop(UNANSWERED.lock());
+    first_arrival(request)
+}
+
+/// The words of what the sheet says under its title.
+fn said(sheet: &Entity<MoveSheet>, cx: &mut TestAppContext) -> Vec<String> {
+    cx.read(|cx| sheet.read(cx).lines(cx).into_iter().map(|line| line.words).collect())
+}
+
+/// Whether the sheet says what the host answered: no line of it under way.
+fn answered(sheet: &Entity<MoveSheet>, cx: &mut TestAppContext) -> bool {
+    cx.read(|cx| sheet.read(cx).lines(cx).iter().all(|line| line.mark.is_none()))
+}
+
+/// Until the host answers, the sheet says it checks what goes with the worktree, a spinner
+/// turning beside that and no "…", and **Move** is off (`docs/hosts.md` 6.2).
+#[gpui_kit::test]
+fn until_its_host_answers_the_sheet_says_it_checks_beside_a_spinner(cx: &mut TestAppContext) {
+    let held = UNANSWERED.lock().unwrap();
+    let moves = moves("moves-checking", (held_first_arrival, nothing), cx);
+    let sheet = moves.open_sheet(cx);
+    let lines = cx.read(|cx| sheet.read(cx).lines(cx));
+    assert_eq!(lines, [Line::marked(Mark::Working, CHECKING)]);
+    assert!(!CHECKING.contains('…'));
+    assert!(!cx.read(|cx| sheet.read(cx).movable(cx)), "Move is off");
+    drop(held);
+    until(cx, "the host's answer", |cx| answered(&sheet, cx));
+    assert!(said(&sheet, cx).contains(&"Its terminal stops: dev.".to_owned()));
+}
+
 #[gpui_kit::test]
 fn the_sheet_says_what_its_host_answered_and_move_starts_it_with_the_files_ticked(
     cx: &mut TestAppContext,
@@ -273,7 +311,7 @@ fn the_sheet_says_what_its_host_answered_and_move_starts_it_with_the_files_ticke
     let answered =
         |cx: &mut TestAppContext| sheet.read_with(cx, |sheet, _| !sheet.offered().is_empty());
     until(cx, "the host's answer", answered);
-    let says = cx.read(|cx| (sheet.read(cx).lines(cx), sheet.read(cx).offered()));
+    let says = (said(&sheet, cx), cx.read(|cx| sheet.read(cx).offered()));
     assert_eq!(
         says.0,
         [
@@ -367,9 +405,8 @@ fn not_ready(request: &Request) -> Option<Value> {
 fn sheet_says(name: &str, here: Answers, cx: &mut TestAppContext) -> (Vec<String>, bool) {
     let moves = moves(name, (here, nothing), cx);
     let sheet = moves.open_sheet(cx);
-    let lines = |cx: &mut TestAppContext| sheet.read_with(cx, MoveSheet::lines);
-    until(cx, "the host's answer", |cx| lines(cx) != ["Checking…"]);
-    cx.read(|cx| (sheet.read(cx).lines(cx), sheet.read(cx).movable(cx)))
+    until(cx, "the host's answer", |cx| answered(&sheet, cx));
+    (said(&sheet, cx), cx.read(|cx| sheet.read(cx).movable(cx)))
 }
 
 #[gpui_kit::test]
@@ -395,9 +432,8 @@ fn discarding_the_parked_copys_changes_is_asked_first_then_the_move_is_tried_aga
 ) {
     let moves = moves("moves-discard", (parked_changed, discards), cx);
     let sheet = moves.open_sheet(cx);
-    let answered = |cx: &mut TestAppContext| sheet.read_with(cx, MoveSheet::lines);
-    until(cx, "the host's answer", |cx| answered(cx) != ["Checking…"]);
-    assert_eq!(answered(cx), ["buildbox's copy of fix-login changed after the work left it."]);
+    until(cx, "the host's answer", |cx| answered(&sheet, cx));
+    assert_eq!(said(&sheet, cx), ["buildbox's copy of fix-login changed after the work left it."]);
     sheet.update(cx, |sheet, cx| sheet.discard(cx));
     cx.run_until_parked();
     assert!(cx.read(modal::window).is_some(), "the sheet asks");

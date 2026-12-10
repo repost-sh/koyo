@@ -928,11 +928,12 @@ and how the UI may name Tailscale is `[open]`.
 
 | State | Text |
 |---|---|
+| Reading | "Checking whether it's on", a spinner turning beside it, the switch dimmed until it's read |
 | Off | Switch **Remote access**. "Reach your other computers' chats and terminals, and this one's from them, over Tailscale." |
 | No Tailscale | "Tailscale isn't running on this Mac." |
 | On | "On at 100.101.102.103." |
 | Option | **Stay awake while plugged in**. |
-| Your devices | The pool, the same list on every device: name and a state, "This Mac", "Connected", "Offline", "Needs Koyo 1.9 or later" with **Update**. **Remove**. Alone: "Only this Mac so far." |
+| Your devices | The pool, the same list on every device: name and a state, "This Mac", "Connected", "Offline", "Needs Koyo 1.9 or later" with **Update**. **Remove**. Alone: "Only this Mac so far." Until the gateway lists them: "Looking for them", a spinner turning beside it. |
 | **Add Device…** | A code, drawn for a phone to scan and written for a computer: "100.101.102.103 · 4821 9937". "Good for 5 minutes. The device that uses it can control Koyo on all your devices. So can everything running as you on it, agents included." |
 | **Join…** | Two fields, **Address** and **Code**. **Join**. "That code didn't work." |
 | **Add Host over SSH…** | 10.2. Beside it, what this build adds: a Mac or a Linux computer; a Mac alone, when it carries no Koyo for Linux; a Linux computer alone, when it wasn't released ("This build can't add a Mac: it was built here, not released."); or none, with no button. |

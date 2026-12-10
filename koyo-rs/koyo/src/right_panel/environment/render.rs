@@ -1,7 +1,8 @@
-//! How the Environment panel looks: its header, then what's written, the install and start
-//! scripts and the packages, each under its name; then how it stands, a save's checklist
-//! (`shell::checklist`), what failed and the output of the step that did, and **Save** or **Send
-//! to Agent**; what went wrong last under all of it.
+//! How the Environment panel looks: its header, then, until it has read `.koyo/`, that it reads
+//! it, beside a spinner; then what's written, the install and start scripts and the packages,
+//! each under its name; then how it stands, a save's checklist (`shell::checklist`), what failed
+//! and the output of the step that did, and **Save** or **Send to Agent**; what went wrong last
+//! under all of it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -13,19 +14,25 @@ use koyo_workspace_control::{KoyoScripts, Read, Written};
 
 use super::{EnvironmentPanel, Offer, Said};
 use crate::right_panel::{close_button, note, panel_bar};
-use crate::shell::checklist::checklist;
+use crate::checklist::{Line, Mark};
+use crate::shell::checklist::{self, Scale, checklist};
 use crate::shell::solid;
 use crate::theme::{self, Palette};
 
 /// How high the output of a step that failed shows at most before it scrolls.
 const OUTPUT: f32 = 240.;
+/// What it says until it has read what `.koyo/` holds, a spinner turning beside it.
+const READING: &str = "Reading .koyo/";
 
 impl Render for EnvironmentPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let body = match self.said() {
             Some(said) => self.stands(said, p, cx).into_any_element(),
-            None if self.error.is_none() => note(p).child("Reading .koyo/…").into_any_element(),
+            None if self.error.is_none() => {
+                let reading = Line::marked(Mark::Working, READING);
+                note(p).child(checklist::line(&reading, Scale::Text, p)).into_any_element()
+            }
             None => div().into_any_element(),
         };
         let error = (self.error.clone())

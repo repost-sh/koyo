@@ -625,6 +625,7 @@ The **Environment** panel:
 
 | State | Text |
 |---|---|
+| Reading | "Reading .koyo/", a spinner turning beside it |
 | Nothing written yet | "No environment yet. The agent is working." |
 | Written, agent working | The scripts and packages, "The agent is working." |
 | Written, agent done | The scripts and packages, **Save** |
@@ -646,7 +647,8 @@ The **Environment** panel:
 ### 6.5 Settings → Remote Access
 
 - **Add Host over SSH…** reads **Add Server over SSH…**, with "A Linux server for Koyo's cloud.",
-  and the section's title, "Hosts over SSH", reads "Servers over SSH".
+  and the section's title, "Hosts over SSH", reads "Servers over SSH". Until Koyo has read what
+  it can add, the row says "Checking what this Koyo can add", a spinner turning beside it.
 - A server's row says what Cloud has: "Ready for Cloud", a check beside it while the server is
   connected and current; "Preparing for Cloud" with a spinner turning beside it; or why not,
   beside an X, with **Try Again** when it isn't ready (but on a Mac, where it says so with no
@@ -654,8 +656,10 @@ The **Environment** panel:
   spinner turning beside it too: "Updating to Koyo 1.9", "Installing Koyo 1.9" and the rest; one
   that couldn't says why, beside an X, with **Update**. An X goes before a spinner, as it waits on
   the person: a server whose update failed while Cloud is being prepared there, or whose Cloud
-  isn't ready while it updates, has the X. A device's line keeps its words in place whatever its
-  mark, room kept for one where it has none.
+  isn't ready while it updates, has the X. What Cloud had when the server's connection last
+  ended, as while it's offline or restarting, is said with no mark and no **Try Again** until
+  the server says it again. A device's line keeps its words in place whatever its mark, room
+  kept for one where it has none.
 
 ### 6.6 Add Server over SSH
 

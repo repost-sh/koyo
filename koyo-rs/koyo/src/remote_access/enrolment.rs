@@ -62,12 +62,15 @@ impl Adds {
         }
     }
 
-    /// What Settings says of it (`docs/cloud.md` 6.5).
-    pub fn said(&self) -> &'static str {
+    /// What Settings says of it (`docs/cloud.md` 6.5): until it's read, that it checks, beside
+    /// a spinner.
+    pub fn said(&self) -> Line {
         match self {
-            Adds::Reading => "Checking…",
-            Adds::Servers => "A Linux server for Koyo's cloud.",
-            Adds::None => "This build carries no Koyo for Linux, so it can't add a server.",
+            Adds::Reading => Line::marked(Mark::Working, "Checking what this Koyo can add"),
+            Adds::Servers => Line::said("A Linux server for Koyo's cloud."),
+            Adds::None => {
+                Line::said("This build carries no Koyo for Linux, so it can't add a server.")
+            }
         }
     }
 

@@ -12,7 +12,7 @@ use crate::hosts;
 use crate::remote_access::{Updating, took as feed};
 use crate::test_support::{click, draw, drawn, shell_on};
 use crate::workspace_service::stand_in::{StandIn, cloud, keeping, until};
-use crate::workspace_service::{told_cloud, try_again, trying};
+use crate::workspace_service::{cloud_ended, told_cloud, try_again, trying};
 
 /// What the page says: each section's title, and each of its rows' title and what it says.
 fn said(cx: &mut TestAppContext) -> Vec<String> {
@@ -30,22 +30,28 @@ fn the_page_says_how_remote_access_stands_and_lists_your_devices_as_the_feed_say
 ) {
     cx.update(crate::test_support::init);
     let (switch, awake) = ("Remote access:", "Stay awake while plugged in");
-    assert_eq!(said(cx), [switch, "Remote access: Checking…"]);
+    assert_eq!(said(cx), [switch, "Remote access: Checking whether it's on"]);
+    assert_eq!(mark_of("Remote access", cx), Some(Mark::Working));
 
     let access = cx.update(|cx| remote_access(cx));
     cx.update(|cx| stand_in::off(&access, cx));
     let off = "Remote access: Reach your other computers' chats and terminals, and this one's from \
                them, over Tailscale.";
     assert_eq!(said(cx), [switch, off]);
+    assert_eq!(mark_of("Remote access", cx), None);
 
-    let (devices, hosts) = ("Your devices:", "Servers over SSH: Checking…");
+    let (devices, hosts) = ("Your devices:", "Servers over SSH: Checking what this Koyo can add");
+    let on = "Remote access: On at 100.101.102.103.";
+    cx.update(|cx| stand_in::on(&access, alone().status, cx));
+    assert_eq!(said(cx), [switch, on, awake, devices, "Your devices: Looking for them"]);
+    assert_eq!(mark_of("Your devices", cx), Some(Mark::Working));
     let this_mac = "koyo-macbook: Only this Mac so far.";
     let no_tailscale_here = "Remote access: Tailscale isn't running on this Mac.";
     assert_eq!(
         fed(&no_tailscale(), cx),
         [switch, no_tailscale_here, awake, devices, this_mac, hosts]
     );
-    let on = "Remote access: On at 100.101.102.103.";
+    assert_eq!(mark_of("Servers over SSH", cx), Some(Mark::Working));
     assert_eq!(
         fed(&alone(), cx),
         [switch, on, awake, devices, this_mac, hosts]
@@ -214,6 +220,9 @@ fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) 
         cx.update(|cx| told_cloud(host, cloud(readiness), cx));
         assert_eq!(row_of("buildbox", cx).as_deref(), Some(says));
         assert_eq!(mark_of("buildbox", cx), Some(mark));
+        cx.update(|cx| cloud_ended(&host, cx));
+        assert_eq!(row_of("buildbox", cx).as_deref(), Some(says), "as it last was");
+        assert_eq!(mark_of("buildbox", cx), None, "none till its service says it again");
     }
 
     let on_a_mac = Readiness::NotReady {

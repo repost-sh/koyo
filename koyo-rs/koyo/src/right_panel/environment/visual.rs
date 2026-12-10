@@ -1,7 +1,7 @@
 //! Cloud's progress as the app draws it (`docs/cloud.md` 6.1, 6.3): a worktree's row in the
 //! sidebar while its container is made, the step under way turning beside it; and the Environment
-//! panel at its width, a save under way, the steps it took checked and the one it's at turning,
-//! then one that failed, an X on the save and on the step that failed, what failed and its output
+//! panel at its width, reading `.koyo/` beside a spinner, a save under way, the steps it took
+//! checked and the one it's at turning, then one that failed, an X on the save and on the step that failed, what failed and its output
 //! under them, with **Send to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
 //!
 //! ```sh
@@ -65,8 +65,8 @@ fn making() -> Result<PathBuf> {
     drawn.save("worktree-making.png")
 }
 
-/// The panel saving, at `start`, its environment and container made and its dependencies
-/// installed; then failed at install, after its environment and container.
+/// The panel reading `.koyo/`; saving, at `start`, its environment and container made and its
+/// dependencies installed; then failed at install, after its environment and container.
 fn panel() -> Result<Vec<PathBuf>> {
     let out = out_dir(OUT)?;
     let platform = gpui_kit::platform::current_platform(false);
@@ -87,7 +87,12 @@ fn panel() -> Result<Vec<PathBuf>> {
             .to_owned(),
     };
     let mut saved = Vec::new();
-    for (save, name) in [(saving, "environment-saving.png"), (failed, "environment-failed.png")] {
+    let states = [
+        (None, "environment-reading.png"),
+        (Some(saving), "environment-saving.png"),
+        (Some(failed), "environment-failed.png"),
+    ];
+    for (save, name) in states {
         let window = cx
             .open_offscreen_window(size(px(ENVIRONMENT_WIDTH), px(HEIGHT)), |window, cx| {
                 let stage = cx.new(|cx| Stage::new(save, cx));
@@ -106,13 +111,14 @@ fn panel() -> Result<Vec<PathBuf>> {
 }
 
 /// The panel on an island as the right panel holds it, of monorepo's environment set up on
-/// `koyo/environment`, written, its save as `save` says, its agent done.
+/// `koyo/environment`, written, its save as `save` says, its agent done; or, with no save, before
+/// it has read `.koyo/`.
 struct Stage {
     panel: Entity<EnvironmentPanel>,
 }
 
 impl Stage {
-    fn new(save: Save, cx: &mut Context<Self>) -> Stage {
+    fn new(save: Option<Save>, cx: &mut Context<Self>) -> Stage {
         let written = Written {
             tree: "4b825dc6".into(),
             scripts: Read::Read(KoyoScripts {
@@ -128,7 +134,7 @@ impl Stage {
                 worktree: WorktreeId("environment".into()),
                 name: "monorepo".into(),
             },
-            environment: Some(Environment {
+            environment: save.map(|save| Environment {
                 written: Some(written),
                 save,
             }),

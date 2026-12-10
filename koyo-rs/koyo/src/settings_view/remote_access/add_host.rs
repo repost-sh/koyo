@@ -41,7 +41,7 @@ use crate::place::HostId;
 use crate::remote_access::enrolment::{self, Enrolment, Stage};
 use crate::remote_access::remote_access;
 use crate::settings;
-use crate::shell::checklist::checklist;
+use crate::shell::checklist::{self, Scale, checklist};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 use crate::workspace_service;
@@ -374,7 +374,7 @@ impl AddHost {
             .gap(px(GAP))
             .child(modal::small_line().text_color(p.muted).child("Destination"))
             .child(modal::field(Input::new(&self.destination), p))
-            .child(div().text_xs().text_color(p.muted).child(adds))
+            .child(checklist::waited(&adds, Scale::Small, p).text_color(p.muted))
     }
 
     /// The footer: Ask's buttons; once the command ran, Copy while Cloud there, `cloud`, wants

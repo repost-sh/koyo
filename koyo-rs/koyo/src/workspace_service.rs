@@ -45,7 +45,7 @@ struct Services {
     facts: HashMap<HostId, Facts>,
     /// Cloud on each host, as the window follows it (`cloud.follow`): as it is while the host's
     /// connection lasts, and as it last was after, until it's followed again.
-    clouds: HashMap<HostId, Cloud>,
+    clouds: HashMap<HostId, HeardCloud>,
     /// The hosts asked to prepare for Cloud again (`try_again`) that haven't answered yet.
     trying: HashSet<HostId>,
     /// The projects this launch carried into this machine's service's store (`carry`).
@@ -53,6 +53,14 @@ struct Services {
 }
 
 impl Global for Services {}
+
+/// Cloud on a host as the host last said it.
+struct HeardCloud {
+    cloud: Cloud,
+    /// Whether the connection it was said on lasts: once that ends, Cloud there is only as it
+    /// last was, not as it is.
+    lasting: bool,
+}
 
 /// Finds this machine's service as the app starts, where the program that runs it is looked for
 /// on the file system: in the app's data folder, run as `koyo workspace` (`koyo_host::daemons`).
@@ -200,14 +208,31 @@ pub(crate) fn told_facts(host: HostId, facts: Facts, cx: &mut App) {
     cx.default_global::<Services>().facts.insert(host, facts);
 }
 
-/// Cloud on `host` as the window follows it, once the host said.
+/// Cloud on `host` as the window follows it, once the host said: as it is while the host's
+/// connection lasts, as it last was after.
 pub(crate) fn cloud<'a>(host: &HostId, cx: &'a App) -> Option<&'a Cloud> {
-    cx.try_global::<Services>()?.clouds.get(host)
+    cx.try_global::<Services>()?.clouds.get(host).map(|heard| &heard.cloud)
+}
+
+/// Cloud on `host` as it is: as the host said it on the connection that lasts, and none once
+/// that connection ended, until the host says it again.
+pub(crate) fn cloud_now<'a>(host: &HostId, cx: &'a App) -> Option<&'a Cloud> {
+    let heard = cx.try_global::<Services>()?.clouds.get(host)?;
+    heard.lasting.then_some(&heard.cloud)
 }
 
 /// Notes Cloud on `host` as the host said it, following it.
 pub(crate) fn told_cloud(host: HostId, cloud: Cloud, cx: &mut App) {
-    cx.default_global::<Services>().clouds.insert(host, cloud);
+    let heard = HeardCloud { cloud, lasting: true };
+    cx.default_global::<Services>().clouds.insert(host, heard);
+}
+
+/// Notes that the connection `host` said Cloud on ended: Cloud there stays as it last was, no
+/// longer as it is.
+pub(crate) fn cloud_ended(host: &HostId, cx: &mut App) {
+    if let Some(heard) = cx.default_global::<Services>().clouds.get_mut(host) {
+        heard.lasting = false;
+    }
 }
 
 /// Has `host` prepare for Cloud again from its start: Try Again, on Add Server's sheet or a

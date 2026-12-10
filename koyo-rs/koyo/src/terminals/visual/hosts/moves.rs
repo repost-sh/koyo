@@ -164,10 +164,15 @@ fn sheet(
         })
         .map_err(|error| error.to_string())?;
     let sheet = answered_sheet(drawn)?;
-    let lines = drawn.cx.read(|cx| sheet.read(cx).lines(cx));
+    let lines = sheet_words(drawn, &sheet);
     said.push(format!("{}", drawn.save_dialog(picture)?.display()));
     said.push(format!("the sheet: {}", lines.join(" ")));
     Ok(sheet)
+}
+
+/// The words of what the move's sheet `sheet` says under its title.
+fn sheet_words(drawn: &mut Drawn, sheet: &Entity<MoveSheet>) -> Vec<String> {
+    drawn.cx.read(|cx| sheet.read(cx).lines(cx).into_iter().map(|line| line.words).collect())
 }
 
 /// The move's sheet open now, once it says what the host answered.
@@ -175,8 +180,8 @@ fn answered_sheet(drawn: &mut Drawn) -> Result<Entity<MoveSheet>> {
     let mut open = None;
     (drawn.until(PATIENCE, |drawn| {
         open = drawn.cx.read(modal::current::<MoveSheet>);
-        let answered = open.as_ref().map(|sheet| drawn.cx.read(|cx| sheet.read(cx).lines(cx)));
-        Ok(answered.is_some_and(|lines| lines != ["Checking…"]))
+        let lines = open.as_ref().map(|sheet| drawn.cx.read(|cx| sheet.read(cx).lines(cx)));
+        Ok(lines.is_some_and(|lines| lines.iter().all(|line| line.mark.is_none())))
     }))
     .map_err(|error| format!("the move's sheet didn't say what the host answered: {error}"))?;
     open.ok_or_else(|| "no sheet is open".into())
@@ -257,7 +262,7 @@ fn waits_and_is_cancelled(
     (drawn.until(PATIENCE, |drawn| Ok(at_work(drawn, chat))))
         .map_err(|error| format!("the chat didn't go to work: {error}"))?;
     let sheet = sheet(drawn, (id, to), "move-waits-sheet.png", said)?;
-    let lines = drawn.cx.read(|cx| sheet.read(cx).lines(cx));
+    let lines = sheet_words(drawn, &sheet);
     if !lines.iter().any(|line| line == "It moves when its chat finishes.") {
         return Err(format!("the sheet of a move whose chat is at work said {lines:?}"));
     }
@@ -291,7 +296,7 @@ fn refused(
     std::fs::write(parked.join("README.md"), "Changed on the second host.\n")
         .map_err(|error| format!("the parked copy couldn't be changed: {error}"))?;
     let sheet = sheet(drawn, (id, to), "move-refused.png", said)?;
-    let lines = drawn.cx.read(|cx| sheet.read(cx).lines(cx));
+    let lines = sheet_words(drawn, &sheet);
     if !lines.iter().any(|line| line.ends_with("changed after the work left it.")) {
         return Err(format!("the sheet of a move to a changed parked copy said {lines:?}"));
     }
@@ -306,7 +311,7 @@ fn refused(
     said.push(format!("Discard Its Changes asks: {}", asked.unwrap_or_default().join(" / ")));
     click(drawn, "button-confirm-yes")?;
     let sheet = answered_sheet(drawn)?;
-    let lines = drawn.cx.read(|cx| sheet.read(cx).lines(cx));
+    let lines = sheet_words(drawn, &sheet);
     if lines.iter().any(|line| line.ends_with("changed after the work left it.")) {
         return Err(format!("after discarding, the sheet still said {lines:?}"));
     }
@@ -315,9 +320,10 @@ fn refused(
     click(drawn, "button-move-cancel")
 }
 
-/// A worktree of the project `project` made in Cloud on `second`, a server ready for it,
-/// through New Worktree's **On** and **Server**.
-fn made_there(
+/// New Worktree on this Mac's project `project`, `second` a Mac and the pool's only other host:
+/// Cloud is dimmed, saying where to add a server, as a Mac is none (`docs/cloud.md` 6.2), and
+/// choosing it leaves the worktree on this Mac. Cancelled, with nothing made.
+fn no_server(
     drawn: &mut Drawn,
     (project, second): (&Seat, HostId),
     said: &mut Vec<String>,

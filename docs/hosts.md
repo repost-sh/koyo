@@ -564,6 +564,7 @@ mark comes, turns into another or goes, and what's under it starts under them.
 | | |
 |---|---|
 | Title | "Move fix-login to buildbox?" |
+| Until the host answers | "Checking what goes with it", a spinner turning beside it |
 | Always | "Its commits, its uncommitted changes and its 2 chats go to buildbox. This Mac keeps a copy to come back to." |
 | Chats at work | "It moves when its chats finish." (one: "when its chat finishes") |
 | Terminals | "Its 2 terminals stop: dev, tests." |

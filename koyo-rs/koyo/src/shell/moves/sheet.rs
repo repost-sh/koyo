@@ -1,7 +1,8 @@
 //! The sheet a move is confirmed in (`docs/hosts.md` 6.2): its title, what goes and what stays,
 //! that it waits for its chats while they're at work, the terminals that stop by name, and on a
 //! first arrival the ignored files offered, each with a tick. **Move** starts it with the files
-//! ticked. It says what the host the worktree is on answered (`asks`), "Checking…" until it has;
+//! ticked. It says what the host the worktree is on answered (`asks`), and until it has, that it
+//! checks what goes with it, a spinner turning beside that;
 //! of a move that can't be made, why, as 4.6 says it, **Move** off: to Cloud, that the worktree
 //! has no `.koyo/` environment, or that the server isn't ready, in its readiness's words
 //! (`docs/cloud.md` 6.4). **Discard Its Changes** takes its place where a parked copy that changed
@@ -19,8 +20,10 @@ use koyo_workspace_control::{Arriving, Asked, Going, OfferedFile, Reason};
 
 use super::asks::{Asks, Move, Said};
 use super::words::sheet_lines;
+use crate::checklist::{Line, Mark};
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::shell::Shell;
+use crate::shell::checklist::{self, Scale};
 use crate::theme;
 use crate::wrapped::wrapped_lines;
 
@@ -28,6 +31,8 @@ const WIDTH: f32 = 440.;
 const GAP: f32 = 12.;
 /// How many offered files the sheet lists at most before it scrolls them.
 const LISTED: usize = 8;
+/// What it says until the host the worktree is on answers, a spinner turning beside it.
+pub(crate) const CHECKING: &str = "Checking what goes with it";
 
 /// Opens the sheet of the move `of` named as `naming` says, over `window`, saying what `asks`
 /// holds of it as the host answers.
@@ -160,12 +165,15 @@ impl MoveSheet {
         heading(&self.naming)
     }
 
-    /// What it says under its title, as it stands now.
-    pub(crate) fn lines(&self, cx: &gpui_kit::App) -> Vec<String> {
+    /// What it says under its title, as it stands now: what the host answered, or, until it
+    /// has, that it checks, beside a spinner.
+    pub(crate) fn lines(&self, cx: &gpui_kit::App) -> Vec<Line> {
         match self.asks.read(cx).said(&self.of.0) {
-            Some(Said::Asked(asked)) => sheet_lines(&self.naming, asked),
+            Some(Said::Asked(asked)) => {
+                sheet_lines(&self.naming, asked).into_iter().map(Line::said).collect()
+            }
             Some(Said::Unasked(_)) => Vec::new(),
-            Some(Said::Asking) | None => vec!["Checking…".to_owned()],
+            Some(Said::Asking) | None => vec![Line::marked(Mark::Working, CHECKING)],
         }
     }
 
@@ -217,7 +225,11 @@ impl MoveSheet {
         let size = window.text_style().font_size.to_pixels(window.rem_size());
         let style = TextStyle::default();
         let lines: f32 = (self.lines(cx).into_iter())
-            .map(|line| wrapped_lines(&line.into(), &style, size, width, window) as f32 * LINE)
+            .map(|line| {
+                let marked = line.mark.map_or(0., |_| Scale::Text.indent());
+                let width = width - px(marked);
+                wrapped_lines(&line.words.into(), &style, size, width, window) as f32 * LINE
+            })
             .sum();
         let files = self.files.as_ref().map_or(0., |files| {
             files.len().min(LISTED) as f32 * SMALL_LINE + 4.
@@ -290,7 +302,8 @@ impl Render for MoveSheet {
         let p = theme::palette(cx);
         let parked_changed = self.unmovable(cx) == Some(&Reason::ParkedChanged);
         let movable = self.movable(cx);
-        let lines = self.lines(cx).into_iter().map(|line| div().line_height(px(LINE)).child(line));
+        let lines = self.lines(cx);
+        let lines = lines.iter().map(|line| checklist::waited(line, Scale::Text, p));
         let footer = modal::footer(self.error(cx), p).child(modal::cancel("move-cancel"));
         let footer = if parked_changed {
             footer.child(

@@ -2,9 +2,10 @@
 //! with their first line: a spinner while what it says is under way (`modal::wheel`), a check
 //! once it's done, an X where it failed, the three the same size. A step's mark is under the
 //! words of the line it's a step of; a line said as it is, with no mark, starts where a marked
-//! line's words do, so a line's words keep their place as its mark comes, changes or goes. Add
-//! Server's sheet, the Environment panel, and the rows that say how something stands draw their
-//! lines here.
+//! line's words do, so a line's words keep their place as its mark comes, changes or goes; a line
+//! said in place of a wait, as a sheet's while its host answers, turns beside a spinner until what
+//! took its place says it (`waited`). Add Server's sheet and a move's, the Environment panel, and
+//! the rows that say how something stands draw their lines here.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Size;
@@ -77,6 +78,16 @@ pub fn line(said: &Line, scale: Scale, p: Palette) -> Div {
     match said.mark {
         Some(mark) => marked(mark, words, scale, p).pl(px(step)),
         None => scale.words(div().pl(px(step + scale.indent()))).child(words),
+    }
+}
+
+/// A line said in place of a wait, `said`, at `scale`: beside its mark while it has one, as while
+/// what it says is under way, and once it has none, as words with no room for a mark, as what
+/// took the wait's place says.
+pub fn waited(said: &Line, scale: Scale, p: Palette) -> Div {
+    match said.mark {
+        Some(_) => line(said, scale, p),
+        None => scale.words(div()).child(said.words.clone()),
     }
 }
 

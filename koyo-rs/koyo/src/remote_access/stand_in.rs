@@ -83,6 +83,12 @@ pub fn off(access: &Entity<RemoteAccess>, cx: &mut App) {
     access.update(cx, |access, cx| access.read_as(Ok(State::Off), cx));
 }
 
+/// Remote access read as on, the gateway standing as `status`, before its feed lists the devices.
+#[cfg(test)]
+pub fn on(access: &Entity<RemoteAccess>, status: Status, cx: &mut App) {
+    access.update(cx, |access, cx| access.read_as(Ok(State::On(status)), cx));
+}
+
 /// `device` asked to update, standing as `updating`.
 pub fn updating(access: &Entity<RemoteAccess>, device: DeviceId, updating: Updating, cx: &mut App) {
     access.update(cx, |access, cx| {

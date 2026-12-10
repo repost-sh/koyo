@@ -236,17 +236,23 @@ fn a_members_link_follows_its_workspace_service(cx: &mut TestAppContext) {
 }
 
 /// Cloud on a member is followed as its service says it, and followed again once the
-/// connection ended: what the service answers then is taken, and what it tells after.
+/// connection ended: while it's ended, Cloud there is as it last was and not as it is, and what
+/// the service answers once it's reached again is taken, and what it tells after.
 #[gpui_kit::test]
 fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
     cx: &mut TestAppContext,
 ) {
-    let (host, workspace) = StandIn::serve(keeping(&[]));
+    let (host, connect) = StandIn::serve(keeping(&[]));
+    let open = Arc::new(AtomicBool::new(true));
+    let opening = Arc::clone(&open);
+    let refused = || io::Error::new(io::ErrorKind::ConnectionRefused, "nobody listens");
     let (_, _shell) = shell_with(&[], cx);
     let key = DeviceId::from_bytes([7; 32]);
     let member = HostId::Member(key);
     let buildbox = Member {
-        workspace,
+        workspace: Box::new(move || {
+            if opening.load(Ordering::SeqCst) { connect() } else { Err(refused()) }
+        }),
         ..Member::unreachable(key, "buildbox")
     };
     cx.update(|cx| hosts::set_members(cx, vec![buildbox]));
@@ -265,9 +271,21 @@ fn cloud_on_a_member_is_followed_and_followed_again_once_its_connection_ended(
 
     host.tell_cloud(cloud(Readiness::Ready));
     until(cx, "Cloud as the service told", |cx| readiness(cx) == Some(Readiness::Ready));
+    let now = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            let cloud = crate::workspace_service::cloud_now(&member, cx);
+            cloud.map(|cloud| cloud.readiness.clone())
+        })
+    };
+    assert_eq!(now(cx), Some(Readiness::Ready));
 
+    open.store(false, Ordering::SeqCst);
     host.hang_up();
+    until(cx, "Cloud no longer as it is", |cx| now(cx).is_none());
+    assert_eq!(readiness(cx), Some(Readiness::Ready), "as it last was");
+    open.store(true, Ordering::SeqCst);
     until(cx, "Cloud as the follow answered again", |cx| readiness(cx) == no_incus);
+    assert_eq!(now(cx), no_incus);
     let follows = (host.asked().iter()).filter(|asked| **asked == Request::FollowCloud).count();
     assert_eq!(follows, 2, "followed again on the new connection");
     let network = Readiness::Preparing {

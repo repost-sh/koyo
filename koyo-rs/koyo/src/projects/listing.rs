@@ -151,6 +151,7 @@ impl Shell {
                         Some(Notice::Disconnected) => {
                             cx.update(|cx| {
                                 hosts::heard(cx, &host, Service::Workspace, hosts::Heard::Ended);
+                                workspace_service::cloud_ended(&host, cx);
                             });
                             break;
                         }

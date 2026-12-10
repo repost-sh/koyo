@@ -47,6 +47,10 @@ const OFF: &str = "Reach your other computers' chats and terminals, and this one
 const NO_TAILSCALE: &str = "Tailscale isn't running on this Mac.";
 /// What this Mac's row says while it's the only device.
 const ALONE: &str = "Only this Mac so far.";
+/// What the switch's row says until remote access is read, a spinner turning beside it.
+const CHECKING: &str = "Checking whether it's on";
+/// What Your devices says until the gateway's feed lists them, a spinner turning beside it.
+const LOOKING: &str = "Looking for them";
 
 /// Has remote access read at launch and, on a Mac, the daemons' jobs loaded over SSH taken over
 /// (`docs/remote.md` 7.4), asking over the window first while terminals run; and says once, as a
@@ -82,14 +86,11 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
 /// The switch, saying how remote access stands, and staying awake while it's on.
 fn switch(access: &RemoteAccess) -> SettingsSection {
     let shown = access.shown();
-    let said = access.said().map_or_else(|| standing(shown), str::to_owned);
+    let said = access.said().map_or_else(|| standing(shown), Line::said);
     let toggle = Toggle::new("remote-access", matches!(shown, Shown::On { .. }), flip)
         .enabled(!access.switching() && *shown != Shown::Reading);
-    let section = SettingsSection::new("Remote access").row(
-        SettingRow::new("Remote access")
-            .description(said)
-            .control(toggle),
-    );
+    let section = SettingsSection::new("Remote access")
+        .row(says(SettingRow::new("Remote access"), said).control(toggle));
     let Shown::On {
         status: Status {
             stay_awake: Some(awake),
@@ -106,21 +107,32 @@ fn switch(access: &RemoteAccess) -> SettingsSection {
     section.row(SettingRow::new("Stay awake while plugged in").control(awake))
 }
 
-/// How remote access stands, as the switch's row says it.
-fn standing(shown: &Shown) -> String {
+/// How remote access stands, as the switch's row says it: until it's read, that it checks,
+/// beside a spinner.
+fn standing(shown: &Shown) -> Line {
     let listening = match shown {
-        Shown::Reading => return "Checking…".to_owned(),
-        Shown::Off => return OFF.to_owned(),
-        Shown::Unknown(why) => return why.clone(),
+        Shown::Reading => return Line::marked(Mark::Working, CHECKING),
+        Shown::Off => return Line::said(OFF),
+        Shown::Unknown(why) => return Line::said(why.clone()),
         Shown::On { status, .. } => &status.listening,
     };
-    match listening {
+    Line::said(match listening {
         Listening::At(addresses) => addresses.first().map_or_else(
             || NO_TAILSCALE.to_owned(),
             |address| format!("On at {}.", remote::written(*address)),
         ),
         Listening::Absent => NO_TAILSCALE.to_owned(),
         Listening::Failed(reason) => format!("Koyo can't listen on Tailscale here: {reason}."),
+    })
+}
+
+/// `row` saying `line`: beside its mark while it has one, as while what it says is read, and
+/// once it has none, as what the row does.
+fn says(row: SettingRow, line: Line) -> SettingRow {
+    if line.mark.is_some() {
+        row.stands(line)
+    } else {
+        row.description(line.words)
     }
 }
 
@@ -129,7 +141,8 @@ fn standing(shown: &Shown) -> String {
 fn devices(access: &RemoteAccess, members: Option<&[Member]>, cx: &App) -> SettingsSection {
     let section = SettingsSection::new("Your devices");
     let Some(members) = members else {
-        return section.row(SettingRow::new("Your devices").description("Checking…"));
+        let looking = Line::marked(Mark::Working, LOOKING);
+        return section.row(SettingRow::new("Your devices").stands(looking));
     };
     let alone = members.iter().all(|member| member.this_device);
     section
@@ -144,7 +157,7 @@ fn devices(access: &RemoteAccess, members: Option<&[Member]>, cx: &App) -> Setti
 /// and the button that does, unless it can add none.
 fn add_host_row(access: &RemoteAccess) -> SettingRow {
     let adds = access.adds();
-    let row = SettingRow::new("Servers over SSH").description(adds.said());
+    let row = says(SettingRow::new("Servers over SSH"), adds.said());
     if !adds.adds_any() {
         return row;
     }
@@ -174,10 +187,11 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
             );
     }
     let host = HostId::Member(member.device);
-    let cloud = workspace_service::cloud(&host, cx).map(|cloud| &cloud.readiness);
-    let tries = cloud.is_some_and(enrolment::tries_again);
-    let mark = stands(updating, cloud, &member);
-    let cloud = cloud.map(|readiness| of_cloud(readiness, &member.name));
+    let now = workspace_service::cloud_now(&host, cx).map(|cloud| &cloud.readiness);
+    let tries = now.is_some_and(enrolment::tries_again);
+    let mark = stands(updating, now, &member);
+    let cloud = workspace_service::cloud(&host, cx);
+    let cloud = cloud.map(|cloud| of_cloud(&cloud.readiness, &member.name));
     let said = |stands: String| match &cloud {
         Some(cloud) => format!("{stands} · {cloud}"),
         None => stands,
@@ -217,10 +231,11 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
 }
 
 /// How a device's row marks how it stands, `member`, `updating` as it says and Cloud there as
-/// `cloud` says: an X where its update failed, or Cloud there isn't ready for what Try Again can
-/// change, even while the other is under way, as it waits on the person; else a spinner while it
-/// updates or prepares for Cloud; a check once it's connected, current and ready for Cloud; and
-/// no mark otherwise, as for a device that isn't a server.
+/// `cloud` says it is, none while its service hasn't said it since it connected: an X where its
+/// update failed, or Cloud there isn't ready for what Try Again can change, even while the other
+/// is under way, as it waits on the person; else a spinner while it updates or prepares for
+/// Cloud; a check once it's connected, current and ready for Cloud; and no mark otherwise, as for
+/// a device that isn't a server, or Cloud there only as it last was.
 fn stands(updating: Option<&Updating>, cloud: Option<&Readiness>, member: &Member) -> Option<Mark> {
     if matches!(updating, Some(Updating::Failed(_))) || cloud.is_some_and(enrolment::tries_again) {
         return Some(Mark::Failed);
