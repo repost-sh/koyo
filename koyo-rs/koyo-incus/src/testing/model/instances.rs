@@ -121,7 +121,7 @@ impl Model {
     /// What `exec` runs.
     fn program(&self, exec: Exec) -> Program {
         match &self.runs {
-            Runs::Programs(programs) => programs(&exec),
+            Runs::Programs(programs) => programs(self, &exec),
             Runs::Here(answers) => answers(self, &exec).unwrap_or_else(|| here::real(exec)),
         }
     }

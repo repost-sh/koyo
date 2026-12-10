@@ -1,10 +1,10 @@
 //! A container Koyo starts says when its system runs (`docs/cloud.md` 3.3): the unit that says it
 //! goes in before the container starts, nothing runs in it until its system has said it, the
 //! project's other events, one that names nothing among them, going by meanwhile, and one that
-//! stops first fails its start at once. Koyo follows the events from before it starts the
-//! container, so it's waiting once the stand-in said the container started. A running one whose
-//! system can't take the ask to say it again yet, as it's still starting, is waited for all the
-//! same.
+//! stops first fails its start at once. A container's system the test holds stays starting a
+//! while ([`booting`]), and the wait for a container to be up fails in one whose system hasn't
+//! said it runs ([`offline`]), so what doesn't wait for it fails. A running one whose system
+//! can't take the ask to say it again yet, as it's still starting, is waited for all the same.
 
 use std::thread;
 use std::time::Duration;
@@ -61,6 +61,7 @@ fn nothing_runs_in_the_network_check_s_container_until_its_system_says_it_runs()
     thread::scope(|scope| {
         let preparing = scope.spawn(|| server.prepare());
         server.standin.wait_for(&format!("instance-started of {ENVIRONMENTS}/{CHECKER}"));
+        booting();
         assert_eq!(server.model.instances(ENVIRONMENTS)[CHECKER].status, "Running");
         assert!(server.standin.execs().is_empty(), "{:?}", server.standin.execs());
         server.client(ENVIRONMENTS).create_snapshot(CHECKER, "meanwhile").unwrap();
@@ -98,7 +99,7 @@ fn a_container_that_stops_before_its_system_says_it_runs_fails_its_start_at_once
 fn a_running_container_whose_system_can_t_take_the_ask_yet_is_waited_for_all_the_same() {
     let server = Server::new("cloud-ready-asked", SERVER);
     server.recipe.store(1, Ordering::Relaxed);
-    let booting = Container {
+    let running = Container {
         status: "Running".to_owned(),
         profiles: Vec::new(),
         config: Config::new(),
@@ -109,11 +110,12 @@ fn a_running_container_whose_system_can_t_take_the_ask_yet_is_waited_for_all_the
     };
     let client = server.client(ENVIRONMENTS);
     client.ensure_project(&Config::new()).unwrap();
-    server.model.add_instance(ENVIRONMENTS, "booting", booting);
+    server.model.add_instance(ENVIRONMENTS, "booting", running);
     server.model.hold_ready(ENVIRONMENTS, "booting");
     thread::scope(|scope| {
         let up = scope.spawn(|| run::until_up(&client, "booting"));
         server.standin.wait_for("exited 1");
+        booting();
         server.model.release_ready(ENVIRONMENTS, "booting");
         up.join().unwrap().unwrap();
     });

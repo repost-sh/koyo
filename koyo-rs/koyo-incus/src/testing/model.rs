@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use super::{Exec, Program, Reply, Request, Shared};
 use crate::{Config, Devices, Resources};
 
-type Programs = Box<dyn Fn(&Exec) -> Program + Send + Sync>;
+type Programs = Box<dyn Fn(&Model, &Exec) -> Program + Send + Sync>;
 type Answers = Box<dyn Fn(&Model, &Exec) -> Option<Program> + Send + Sync>;
 
 /// A stand-in Incus's objects, as a stand-in serving it answers them.
@@ -107,11 +107,12 @@ fn not_found() -> Reply {
 
 impl Model {
     /// Incus `version` on a machine of `resources`, each of its execs running what `programs`
-    /// says, its files API not kept.
+    /// says, its files API not kept. They're given the model, as what a container's own system
+    /// does can change it ([`say_ready`](Model::say_ready)) and depends on how its container stands.
     pub fn new(
         version: &str,
         resources: Resources,
-        programs: impl Fn(&Exec) -> Program + Send + Sync + 'static,
+        programs: impl Fn(&Model, &Exec) -> Program + Send + Sync + 'static,
     ) -> Arc<Model> {
         Model::running(version, resources, Runs::Programs(Box::new(programs)))
     }

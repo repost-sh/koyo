@@ -745,7 +745,10 @@ Each daemon whose sources change has its version settled (`script/daemon-version
   harness are started so; the agent host's transcripts and rewinds through its place.
 - **The workspace service** against the same stand-in: making, listing, following, keeping
   running, parking, restarting and removing a worktree; the branch in the server's repository;
-  the snapshot chosen by `.koyo/`'s tree id and the base's recipe; a move in and out.
+  the snapshot chosen by `.koyo/`'s tree id and the base's recipe; a move in and out. Nothing
+  runs in a container before its system said it runs (3.3): a test holds a container's system
+  starting a while, and the stand-in's wait for a container to be up fails in one whose system
+  hasn't said so.
 - **The app**: New Worktree's rows in each state of 6.2, the Environment panel's states.
 - **Real-surface QA** on this Mac and `vmi3823688`, driven as a person. Every claim of 10 is a
   row.

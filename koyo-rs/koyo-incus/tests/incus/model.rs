@@ -65,7 +65,7 @@ fn disk(source: &str, path: &str) -> Config {
 
 #[test]
 fn the_model_keeps_what_it_makes_and_refuses_what_incus_refuses() {
-    let model = Model::new("6.0.4", MACHINE, |exec| match exec.argv[0].as_str() {
+    let model = Model::new("6.0.4", MACHINE, |_, exec| match exec.argv[0].as_str() {
         "say" => Program::Exits { status: 4, stdout: b"said\n".to_vec(), stderr: Vec::new() },
         _ => Program::exits(0),
     });
@@ -111,7 +111,7 @@ fn the_model_keeps_what_it_makes_and_refuses_what_incus_refuses() {
 
 #[test]
 fn a_copy_across_projects_takes_its_snapshot_s_configuration_and_devices_under_its_own() {
-    let model = Model::new("6.0.4", MACHINE, |_| Program::exits(0));
+    let model = Model::new("6.0.4", MACHINE, |_, _| Program::exits(0));
     let (standin, client) = serving("model-copy", &model);
     let environments = Client::new(&standin.socket, "koyo-environments");
     environments.ensure_project(&config(&[("features.profiles", "true")])).unwrap();
@@ -165,7 +165,7 @@ fn a_copy_across_projects_takes_its_snapshot_s_configuration_and_devices_under_i
 
 #[test]
 fn an_instance_s_configuration_changes_only_with_the_etag_it_was_read_with() {
-    let model = Model::new("6.0.4", MACHINE, |_| Program::exits(0));
+    let model = Model::new("6.0.4", MACHINE, |_, _| Program::exits(0));
     let (_standin, client) = serving("model-etag", &model);
     make(&client, "env-web", &config(&[("user.koyo.project", "web")]));
     let (_, read) = client.instance("env-web").unwrap();
@@ -183,7 +183,7 @@ fn an_instance_s_configuration_changes_only_with_the_etag_it_was_read_with() {
 
 #[test]
 fn an_instance_s_last_use_moves_at_each_start() {
-    let model = Model::new("6.0.4", MACHINE, |_| Program::exits(0));
+    let model = Model::new("6.0.4", MACHINE, |_, _| Program::exits(0));
     let (_standin, client) = serving("model-last-used", &model);
     make(&client, "web", &config(&[]));
     let last_used = || client.instance("web").unwrap().0.last_used_at;
@@ -216,7 +216,7 @@ fn stopping_an_instance_ends_its_execs() {
 
 #[test]
 fn a_reboot_ends_every_exec_and_starts_what_incus_starts_at_boot() {
-    let model = Model::new("6.0.4", MACHINE, |_| Program::Echo { status: 0 });
+    let model = Model::new("6.0.4", MACHINE, |_, _| Program::Echo { status: 0 });
     let (_standin, client) = serving("model-reboot", &model);
     let autostart = |value: &str| config(&[("boot.autostart", value)]);
     model.add_profile("koyo", "kept", autostart("true"), Devices::new());

@@ -114,7 +114,7 @@ mod linux {
         let (release, released) = crossbeam_channel::unbounded::<()>();
         let up = Arc::new(AtomicI32::new(3));
         let status = up.clone();
-        let model = Model::new("6.0.4", Resources { cores: 8 }, move |exec| {
+        let model = Model::new("6.0.4", Resources { cores: 8 }, move |_, exec| {
             if exec.instance == "network-check" && exec.argv.last().is_some_and(|run| run == UP) {
                 checking.send(()).unwrap();
                 released.recv_timeout(WAIT).unwrap();

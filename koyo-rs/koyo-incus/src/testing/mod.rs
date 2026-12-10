@@ -245,6 +245,13 @@ impl Standin {
         }
     }
 
+    /// Pings each listener of lifecycle events that joins from now on whenever it says nothing
+    /// for `every`, rather than every 10 seconds as Incus does, letting it go as Incus would
+    /// once it leaves more than two pings unanswered.
+    pub fn ping_listeners_every(&self, every: Duration) {
+        self.shared.listeners.ping_every(every);
+    }
+
     /// Waits until the stand-in has seen `event`.
     ///
     /// # Panics

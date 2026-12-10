@@ -1,8 +1,8 @@
 //! A project's lifecycle events through the client, as the model says them: an instance started,
 //! its system ready, at once or once the test lets it, again once asked after Incus restarted,
 //! which ended the follow before, and stopped; a snapshot's, which names nothing; a read that
-//! waits until its deadline when nothing comes; and Incus's pings answered meanwhile, however
-//! long the client reads nothing.
+//! waits until its deadline when nothing comes; and Incus's pings, which the stand-in sends here
+//! five times a second, answered meanwhile, however long the client reads nothing.
 
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,7 @@ fn heard(action: &str, name: Option<&str>) -> Lifecycle {
 
 #[test]
 fn the_client_hears_its_project_s_lifecycle_events_until_a_deadline() {
-    let model = Model::new("6.0.4", Resources { cores: 4 }, |_| Program::exits(0));
+    let model = Model::new("6.0.4", Resources { cores: 4 }, |_, _| Program::exits(0));
     let standin = Standin::model("events", &model).unwrap();
     let client = standin.client();
     client.ensure_project(&config(&[("features.profiles", "true")])).unwrap();
@@ -77,8 +77,9 @@ fn the_client_hears_its_project_s_lifecycle_events_until_a_deadline() {
 
 #[test]
 fn the_client_follows_the_events_however_long_it_reads_none() {
-    let model = Model::new("6.0.4", Resources { cores: 4 }, |_| Program::exits(0));
+    let model = Model::new("6.0.4", Resources { cores: 4 }, |_, _| Program::exits(0));
     let standin = Standin::model("events-quiet", &model).unwrap();
+    standin.ping_listeners_every(Duration::from_millis(200));
     let client = standin.client();
     client.ensure_project(&config(&[("features.profiles", "true")])).unwrap();
     let new = NewInstance {

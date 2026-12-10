@@ -1,10 +1,11 @@
 //! The stand-in's lifecycle events (`GET /1.0/events?type=lifecycle&project=…`): each listener
 //! is a websocket that gets every lifecycle event of its project sent from then on, as Incus
 //! renders one, until it closes, or until Incus's daemon goes ([`Listeners::close`]). It's
-//! pinged as it joins and after each [`PING`] it says nothing, and let go once it leaves more
-//! than [`UNANSWERED`] pings unanswered, as Incus 6.0.4 lets one go
-//! (`internal/server/events/connections.go`), but sooner. The stand-in sees its pongs ("pong
-//! events of <project>").
+//! pinged as it joins and each time it says nothing for a while, every [`PING`] as Incus 6.0.4
+//! pings one or as often as the test says ([`Listeners::ping_every`]), and let go once it leaves
+//! more than [`UNANSWERED`] pings unanswered, as Incus lets one go
+//! (`internal/server/events/connections.go`). The stand-in sees its pongs ("pong events of
+//! <project>").
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -19,14 +20,24 @@ use tungstenite::Message;
 use super::exec::Conn;
 use super::{Request, Shared};
 
-/// How long a listener may say nothing before it's pinged: Incus waits 10 seconds.
-const PING: Duration = Duration::from_millis(200);
+/// How long a listener may say nothing before Incus pings it.
+const PING: Duration = Duration::from_secs(10);
 /// How many pings a listener may leave unanswered, as Incus lets it.
 const UNANSWERED: u32 = 2;
 
-#[derive(Default)]
 pub(super) struct Listeners {
     joined: Mutex<Vec<Listener>>,
+    /// How long a listener joining may say nothing before it's pinged.
+    every: Mutex<Duration>,
+}
+
+impl Default for Listeners {
+    fn default() -> Listeners {
+        Listeners {
+            joined: Mutex::default(),
+            every: Mutex::new(PING),
+        }
+    }
 }
 
 struct Listener {
@@ -51,9 +62,15 @@ impl Listeners {
             conn
         };
         let shared = shared.clone();
+        let every = *self.every.lock();
         let _ = thread::Builder::new()
             .name("incus-standin-events".to_owned())
-            .spawn(move || listen(&shared, &conn, &project));
+            .spawn(move || listen(&shared, &conn, &project, every));
+    }
+
+    /// Pings each listener joining from now on whenever it says nothing for `every`.
+    pub fn ping_every(&self, every: Duration) {
+        *self.every.lock() = every;
     }
 
     /// Sends the lifecycle event `action` of `project`'s object at `source` to each of the
@@ -86,11 +103,11 @@ impl Listeners {
 }
 
 /// Reads what the listener `conn` of `project`'s events sends, its pongs, pinging it whenever it
-/// says nothing for [`PING`], until it closes or leaves more than [`UNANSWERED`] pings
+/// says nothing for `every`, until it closes or leaves more than [`UNANSWERED`] pings
 /// unanswered, then lets it go.
-fn listen(shared: &Shared, conn: &Arc<Conn>, project: &str) {
+fn listen(shared: &Shared, conn: &Arc<Conn>, project: &str, every: Duration) {
     if let Some(mut socket) = conn.reader()
-        && socket.get_ref().set_read_timeout(Some(PING)).is_ok()
+        && socket.get_ref().set_read_timeout(Some(every)).is_ok()
     {
         let mut unanswered = 1;
         loop {

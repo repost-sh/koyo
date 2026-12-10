@@ -157,6 +157,7 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     let heard = server.standin.events().len();
     server.start_again();
     server.standin.wait_for_since("exited 1", heard);
+    booting();
     assert_eq!(server.model.instances(WORKTREES)[NAME].status, "Running");
     let early = ran_since(&server, before);
     assert!(early.len() == 1 && asks_to_say_ready(&early[0].argv), "{early:?}");

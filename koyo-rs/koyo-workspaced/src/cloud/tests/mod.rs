@@ -1,8 +1,10 @@
 //! The preparation for Cloud against a stand-in Incus that keeps what it's asked to make
 //! (`koyo_incus::testing::Model`), on a machine of the test's cores, kernel's memory and free
 //! disk, the wait for a container to be up, its network check and the base's recipe exiting as
-//! the test says; and how a container Koyo starts says its system runs (`ready`).
+//! the test says, but the wait failing in a container whose system hasn't said it runs (`guest`);
+//! and how a container Koyo starts says its system runs (`ready`).
 
+mod guest;
 mod ready;
 
 use std::collections::BTreeMap;
@@ -21,8 +23,8 @@ use serde_json::json;
 
 use super::check::CHECKER;
 use super::prepare::{self, ENVIRONMENTS, Incus, WORKTREES};
-use super::run::UP;
 use super::{base, objects};
+pub(super) use guest::{booting, offline, said_it_runs, waits_for_up};
 
 const GIB: u64 = 1 << 30;
 const GB: u64 = 1_000_000_000;
@@ -63,7 +65,10 @@ impl Server {
         let network = Arc::new(AtomicI32::new(0));
         let recipe = Arc::new(AtomicI32::new(0));
         let (waits, checks, builds) = (up.clone(), network.clone(), recipe.clone());
-        let model = Model::new("6.0.4", resources, move |exec| {
+        let model = Model::new("6.0.4", resources, move |model, exec| {
+            if waits_for_up(&exec.argv) && !said_it_runs(model, exec) {
+                return offline();
+            }
             let ran = match () {
                 () if waits_for_up(&exec.argv) => &waits,
                 () if exec.instance == CHECKER => &checks,
@@ -104,11 +109,6 @@ impl Server {
     fn client(&self, project: &str) -> Client {
         Client::new(&self.standin.socket, project)
     }
-}
-
-/// Whether `argv` is the wait for a container to be up, as root.
-pub(super) fn waits_for_up(argv: &[String]) -> bool {
-    argv == ["sh", "-c", UP]
 }
 
 /// Cloud on a host whose service just started.

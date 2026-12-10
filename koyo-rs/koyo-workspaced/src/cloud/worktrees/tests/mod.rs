@@ -57,7 +57,7 @@ use crate::cloud::worktrees::Purpose;
 use crate::cloud::environment::snapshot;
 use crate::cloud::objects::{self, Profile};
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
-use crate::cloud::tests::waits_for_up;
+use crate::cloud::tests::{booting, waits_for_up};
 use crate::config::Own;
 use crate::connection;
 use crate::host::Host;

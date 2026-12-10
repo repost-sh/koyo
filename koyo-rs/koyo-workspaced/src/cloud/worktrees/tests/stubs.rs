@@ -7,8 +7,8 @@
 //! the test to join (`gateway`). A stand-in agent host has no chats to hold or hand over, and
 //! keeps the folders whose chats it's asked to forget ([`agent_host`]). A container's own system
 //! answers what this machine can't ([`guest`]): this machine is up, so the wait for a container
-//! to be up ends at once, and asked to say its system runs, a container says so at once, or,
-//! held, fails the ask.
+//! to be up ends at once, once its system said it runs, and asked to say its system runs, a
+//! container says so at once, or, held, fails the ask.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -20,7 +20,7 @@ use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::script;
-use crate::cloud::tests::waits_for_up;
+use crate::cloud::tests::{offline, said_it_runs, waits_for_up};
 
 /// Whether `argv` asks a container's systemd to have its system say it runs again.
 pub(super) fn asks_to_say_ready(argv: &[String]) -> bool {
@@ -28,16 +28,18 @@ pub(super) fn asks_to_say_ready(argv: &[String]) -> bool {
 }
 
 /// What a container's own system answers that this machine can't: the wait for it to be up
-/// passes, and asked to say it runs again, it says so ([`Model::say_ready`]), but for one the
-/// test holds, as a system still starting, which can't take the ask: `systemctl` fails.
+/// passes once its system said it runs, and fails before ([`offline`]); and asked to say it runs
+/// again, it says so ([`Model::say_ready`]), but for one the test holds, as a system still
+/// starting, which can't take the ask: `systemctl` fails.
 pub(super) fn guest(model: &Model, exec: &Exec) -> Option<Program> {
     if asks_to_say_ready(&exec.argv) {
         model.say_ready(&exec.project, &exec.instance);
-        let ready = (model.instances(&exec.project).get(&exec.instance))
-            .is_some_and(|container| container.status == "Ready");
-        return Some(Program::exits(if ready { 0 } else { 1 }));
+        return Some(Program::exits(if said_it_runs(model, exec) { 0 } else { 1 }));
     }
-    waits_for_up(&exec.argv).then(|| Program::exits(0))
+    (waits_for_up(&exec.argv)).then(|| match said_it_runs(model, exec) {
+        true => Program::exits(0),
+        false => offline(),
+    })
 }
 
 /// Koyo's own program, as a container runs it, in the install folder `root` shares: `container

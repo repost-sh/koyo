@@ -140,6 +140,7 @@ fn nothing_runs_in_a_worktree_s_container_until_its_system_says_it_runs() {
     server.model.hold_ready(WORKTREES, name);
     let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
     server.standin.wait_for(&format!("instance-started of {WORKTREES}/{name}"));
+    booting();
     assert_eq!(server.model.instances(WORKTREES)[name].status, "Running");
     let early: Vec<Exec> = (server.standin.execs().into_iter())
         .filter(|exec| exec.instance == name)
