@@ -4,8 +4,9 @@
 //! has a thread of its own, woken as its container's making ends (`worktrees::make`), by its
 //! container's keeper as its watcher sees `.koyo/` change (`worktrees::keeper`) and by its save
 //! at each step (`save`), which lets a burst settle, reads the environment again, off the
-//! keeper's thread, and sends it only when it differs from what it sent last. It ends when its
-//! last follower's connection does.
+//! keeper's thread, and sends it only when it differs from what it sent last, noting in the log
+//! how long each read took and how many followers it reached, or that it was as sent last. It
+//! ends when its last follower's connection does.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -157,11 +158,17 @@ impl Following {
             if !self.settle() {
                 return;
             }
-            match self.service.environment_of(&self.worktree, &self.name) {
-                Ok(now) if now == self.last => {}
+            let reading = Instant::now();
+            let read = self.service.environment_of(&self.worktree, &self.name);
+            let took = reading.elapsed();
+            match read {
+                Ok(now) if now == self.last => {
+                    log::info!("read the environment of {} in {took:?}: as sent last", self.name);
+                }
                 Ok(now) => {
                     self.last = now.clone();
-                    self.tell(now);
+                    let told = self.tell(now);
+                    log::info!("read the environment of {} in {took:?}: sent to {told}", self.name);
                 }
                 Err(error) => log::warn!("couldn't read the environment of {}: {error}", self.name),
             }
@@ -183,8 +190,9 @@ impl Following {
         }
     }
 
-    /// Sends `environment` to every follower, and lets go of those whose connection is gone.
-    fn tell(&self, environment: Environment) {
+    /// Sends `environment` to every follower, and lets go of those whose connection is gone:
+    /// how many it reached.
+    fn tell(&self, environment: Environment) -> usize {
         let follows = &self.service.follows.environments;
         let mine = |each: &&mut Followed| each.id == self.id;
         let subscribers = (follows.followed.lock().get_mut(&self.worktree))
@@ -201,7 +209,7 @@ impl Following {
             .map(|subscriber| subscriber.connection)
             .collect();
         if gone.is_empty() {
-            return;
+            return subscribers.len();
         }
         let mut followed = follows.followed.lock();
         if let Some(each) = followed.get_mut(&self.worktree).filter(mine) {
@@ -210,5 +218,6 @@ impl Following {
                 followed.remove(&self.worktree);
             }
         }
+        subscribers.len() - gone.len()
     }
 }
