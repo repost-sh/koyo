@@ -8,7 +8,7 @@ use std::path::Path;
 
 use super::super::drive::wait_until;
 use super::{PATIENCE, host_named, stop_workspace};
-use crate::model::Project;
+use crate::model::{PaneKind, Project};
 use crate::place::{HostId, Key, Seat};
 use crate::shell::KeptWindow;
 use crate::visual::{Drawn, Result};
@@ -117,7 +117,8 @@ pub(super) fn as_it_was(drawn: &mut Drawn, second: HostId, said: &mut Vec<String
 
 /// The window as the sidebar and the tabs show it: each project by its name and key, the one
 /// selected marked, and under it each worktree by its id, on its host, in its folder, with the
-/// kinds of its tabs' panes, the one selected marked.
+/// kinds of its tabs' panes, the one selected marked. A launcher isn't among them: the window
+/// keeps none, and a checkout shown with no tab has one again (`Shell::launcher_on_empty_branch`).
 fn window_words(drawn: &Drawn) -> Vec<String> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
@@ -129,10 +130,12 @@ fn window_words(drawn: &Drawn) -> Vec<String> {
             let selected = project.branch().map(|unit| unit.id.clone());
             for unit in &project.branches {
                 let tabs: Vec<String> = (unit.tabs().iter())
-                    .map(|tab| {
-                        let kinds: Vec<String> =
-                            (tab.panes().iter()).map(|pane| format!("{:?}", pane.kind())).collect();
-                        kinds.join(" + ")
+                    .filter_map(|tab| {
+                        let kinds: Vec<String> = (tab.panes().iter())
+                            .filter(|pane| pane.kind() != PaneKind::Launcher)
+                            .map(|pane| format!("{:?}", pane.kind()))
+                            .collect();
+                        (!kinds.is_empty()).then(|| kinds.join(" + "))
                     })
                     .collect();
                 let chosen = if selected.as_ref() == Some(&unit.id) { " (selected)" } else { "" };

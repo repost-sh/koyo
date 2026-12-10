@@ -14,8 +14,8 @@
 //! so, both its projects staying; started again, the terminal attaches again and goes on where it
 //! was, and the chat answers. Last, the app quits and opens again on the same folders, and the
 //! window is as it was, from what it kept and then with each host heard (`kept`). Then a
-//! worktree moves to the second host and back, a move waits and is cancelled, one is refused, one
-//! is made on the second host and one deleted with its parked copy (`moves`). Pictures in
+//! worktree moves to the second host and back, a move waits and is cancelled, one is refused, New
+//! Worktree has no server for Cloud, and one is deleted with its parked copy (`moves`). Pictures in
 //! `.artifacts/qa/hosts/`. The window is off screen, which the check counts as seen
 //! (`sight::count_unseen`).
 //!

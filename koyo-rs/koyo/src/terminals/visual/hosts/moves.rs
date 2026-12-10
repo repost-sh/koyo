@@ -5,9 +5,9 @@
 //! worktree by its id, and the CLI chat's new CLI resuming its conversation there; a move that
 //! waits for a chat at work, cancelled while it waits; a move the second host refuses, its
 //! parked copy changed there, with its sentence, **Discard Its Changes** asked first and the move
-//! open again after; a worktree made in Cloud on the second host through New Worktree's **On**
-//! and **Server**; and the worktree deleted, its sheet saying the copy parked on the second host
-//! goes too, and it does.
+//! open again after; New Worktree with Cloud dimmed, where to add a server said, as the second
+//! host is a Mac and Cloud is on Linux servers alone (`docs/cloud.md` 6.2); and the worktree
+//! deleted, its sheet saying the copy parked on the second host goes too, and it does.
 
 use std::path::{Path, PathBuf};
 
@@ -23,15 +23,15 @@ use crate::modal;
 use crate::new_worktree::{NewWorktreeDialog, On};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::projects::DeleteWorktree;
-use crate::shell::moves::{self, CancelMove, Item, MoveSheet};
+use crate::shell::moves::{self, CancelMove, Item, MoveSheet, NO_SERVER};
 use crate::visual::{Drawn, Result, prompt};
 
 mod cli;
 
 /// What the worktree that moves is called.
 const MOVES: &str = "move-me";
-/// What the worktree made on the second host through **On** is called.
-const MADE_THERE: &str = "made-on-second";
+/// What New Worktree is asked to call the worktree it's opened for, which it doesn't make.
+const NOT_MADE: &str = "not-made";
 
 /// Where a worktree is, as the window has it: its host, its folder there, and how its move
 /// stands, while it moves.
@@ -70,7 +70,7 @@ pub(super) fn moves(
 
     waits_and_is_cancelled(drawn, (&id, second), &chat, said)?;
     refused(drawn, (&id, second), &there.1, said)?;
-    made_there(drawn, (&project, second), said)?;
+    no_server(drawn, (&project, second), said)?;
     deleted(drawn, &id, &there.1, said)
 }
 
@@ -337,7 +337,7 @@ fn no_server(
     let weak = shell.downgrade();
     (drawn.cx)
         .update_window(window, |_, window, cx| {
-            crate::new_worktree::open_named(weak, (key, project.clone()), MADE_THERE, window, cx);
+            crate::new_worktree::open_named(weak, (key, project.clone()), NOT_MADE, window, cx);
         })
         .map_err(|error| error.to_string())?;
     let mut open = None;
@@ -347,28 +347,19 @@ fn no_server(
     }))
     .map_err(|error| format!("New Worktree didn't read the branches: {error}"))?;
     let dialog = open.ok_or("New Worktree isn't open")?;
-    drawn.cx.update(|cx| {
+    let why = drawn.cx.update(|cx| {
         dialog.update(cx, |dialog, cx| {
             dialog.choose(On::Cloud, cx);
-            dialog.pick_server(second, cx);
-        });
-    });
-    said.push(format!("{}", drawn.save_dialog("new-worktree-on.png")?.display()));
-    click(drawn, "button-new-worktree-create")?;
-    let made = |drawn: &Drawn| {
-        let shell = drawn.shell.clone();
-        drawn.cx.read(|cx| {
-            (shell.read(cx).workspace.projects.iter())
-                .flat_map(|project| &project.branches)
-                .any(|unit| unit.host == second && unit.worktree.path.ends_with(MADE_THERE))
+            dialog.cloud_why(cx)
         })
-    };
-    (drawn.until(PATIENCE, |drawn| Ok(made(drawn))))
-        .map_err(|error| format!("New Worktree made nothing on the second host: {error}"))?;
+    });
+    if why != Some(NO_SERVER) {
+        return Err(format!("New Worktree's Cloud says {why:?}, not {NO_SERVER:?}"));
+    }
+    said.push(format!("{}", drawn.save_dialog("new-worktree-no-server.png")?.display()));
+    click(drawn, "button-new-worktree-cancel")?;
     let name = drawn.cx.read(|cx| host_named(second, cx));
-    in_focus(drawn)?;
-    said.push(format!("{}", drawn.save("made-on-second.png")?.display()));
-    said.push(format!("New Worktree, On {name}, made {MADE_THERE} there"));
+    said.push(format!("New Worktree, {name} a Mac: Cloud dimmed, \"{NO_SERVER}\""));
     Ok(())
 }
 
