@@ -128,3 +128,17 @@ fn a_checkout_s_lockfiles_are_the_files_it_tracks_of_their_names_at_any_depth() 
     let found = koyo_git::tracked_named(&Place::Here, checkout, &names).unwrap();
     assert_eq!(found, ["api/uv.lock", "pnpm-lock.yaml"]);
 }
+
+#[test]
+fn a_checkout_s_own_compose_file_is_a_path_it_tracks_at_its_root() {
+    let hosts = Hosts::new();
+    let checkout = &hosts.worktree;
+    write(checkout, "compose.yml", "services: {}\n");
+    write(checkout, "web/compose.yaml", "services: {}\n");
+    git(checkout, &["add", "compose.yml", "web/compose.yaml"]);
+    write(checkout, "docker-compose.yml", "services: {}\n");
+
+    let names = ["compose.yaml", "compose.yml", "docker-compose.yml"];
+    let found = koyo_git::tracked(&Place::Here, checkout, &names).unwrap();
+    assert_eq!(found, ["compose.yml"]);
+}

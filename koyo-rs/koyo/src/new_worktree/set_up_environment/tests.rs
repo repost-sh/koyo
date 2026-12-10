@@ -14,7 +14,7 @@ use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams};
 use koyo_agent::protocol::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
 use koyo_workspace_control::{
     ContainerState, ContainerStep, CreatedIn, Environment, Followed, FollowedEnvironment, Head,
-    KoyoYml, Listing, Nix, Package, Read, Readiness, Request, Save, SaveStep, Worktree,
+    KoyoYml, Listing, Nix, Package, Part, Readiness, Request, Save, SaveStep, Worktree,
     WorktreeId, Written,
 };
 use serde_json::{Value, json};
@@ -45,8 +45,6 @@ mod again;
 const MADE: &str = "0193a2f0-6c1e-7b3a-9f21-00000000e001";
 /// What the person tells the agent in the sheet.
 const WORDS: &str = "Postgres runs in Docker on this team's Macs.";
-/// What the panel says while nothing is written yet.
-const UNWRITTEN: &str = "No environment yet. The agent is working.";
 
 /// What Claude lists on the server.
 fn catalog() -> Catalog {
@@ -181,12 +179,14 @@ impl Rig {
         self.shell.read_with(cx, |shell, _| shell.right_panel.environment_at(&seat).cloned())
     }
 
-    /// What the panel says now: its sentence, a save's checklist, the output and what it offers.
+    /// What the panel says now: the setup under way, its sentence, a save's checklist, the
+    /// output and what it offers.
     fn said(&self, cx: &TestAppContext) -> Option<Said> {
         let panel = self.panel(cx)?;
         panel.read_with(cx, |panel, _| {
             let said = panel.said()?;
-            Some((said.sentence, said.checklist, said.output.map(str::to_owned), said.offer))
+            let output = said.output.map(str::to_owned);
+            Some((said.working, said.sentence, said.checklist, output, said.offer))
         })
     }
 
@@ -209,26 +209,36 @@ impl Rig {
     }
 }
 
-type Said = (Option<String>, Vec<Line>, Option<String>, Option<Offer>);
+type Said = (Option<String>, Option<String>, Vec<Line>, Option<String>, Option<Offer>);
 
 /// What's written once the agent wrote `.koyo/`.
 fn written() -> Written {
     Written {
-        tree: "4b825dc6".into(),
+        tree: Some("4b825dc6".into()),
         nix: Nix {
-            nixpkgs: Read::Read("nixos-26.11".into()),
-            packages: Read::Read(vec![Package {
+            nixpkgs: Part::Read("nixos-26.11".into()),
+            packages: Part::Read(vec![Package {
                 name: "nodejs".into(),
                 version: Some("22.11.0".into()),
             }]),
         },
-        dependencies: Read::Read(Vec::new()),
-        yml: Read::Read(KoyoYml {
-            services: Read::Read(Vec::new()),
+        dependencies: Part::Read(Vec::new()),
+        services: Part::Read(Vec::new()),
+        yml: Part::Read(KoyoYml {
             install: Some("pnpm install --frozen-lockfile".into()),
             start: Some("pnpm db:up".into()),
         }),
     }
+}
+
+/// What the panel says while the worktree's container, of the project called `name`, is made.
+fn making(name: &str) -> Said {
+    (Some(format!("Making {name}'s container")), None, Vec::new(), None, None)
+}
+
+/// What the panel says while the agent sets the environment of the project called `name` up.
+fn setting_up(name: &str) -> Said {
+    (Some(format!("Setting up {name}'s environment")), None, Vec::new(), None, None)
 }
 
 /// Opens New Worktree in Cloud over a project of this Mac's whose `main` has no environment, and
@@ -263,7 +273,7 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
                 }))
             }
             Request::FollowEnvironment { .. } => Some(json(Environment {
-                written: None,
+                written: Written::default(),
                 save: Save::Unsaved,
             })),
             Request::SaveEnvironment { .. } => Some(json!({})),
@@ -370,8 +380,8 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
         shell.read_with(cx, |shell, _| shell.workspace.find_chat_pane(rig.seat().host, &thread))
     };
     until(cx, "its chat shown", |cx| chat(cx).is_some());
-    let unwritten = (Some(UNWRITTEN.to_owned()), Vec::new(), None, None);
-    until(cx, "nothing written yet", |cx| rig.said(cx) == Some(unwritten.clone()));
+    let made = making(&rig.name);
+    until(cx, "its container being made", |cx| rig.said(cx) == Some(made.clone()));
     assert!(rig.agent.of("turns.send").is_empty(), "nothing told while its container is made");
 
     rig.container(ContainerState::Running);
@@ -380,13 +390,8 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
     assert_eq!(sent["threadId"], MADE);
     let first = format!("Set up {}'s environment.\n\n{WORDS}", rig.name);
     assert_eq!(sent["prompt"]["text"], Value::String(first));
-
-    rig.tell(Environment {
-        written: Some(written()),
-        save: Save::Unsaved,
-    });
-    let working = (Some("The agent is working.".to_owned()), Vec::new(), None, None);
-    until(cx, "written, the agent at work", |cx| rig.said(cx) == Some(working.clone()));
+    let working = setting_up(&rig.name);
+    until(cx, "the agent at work", |cx| rig.said(cx) == Some(working.clone()));
     let chats = shell.read_with(cx, |shell, _| {
         let unit = shell.workspace.branch();
         let tabs = unit.into_iter().flat_map(|unit| unit.tabs().iter().flat_map(|tab| tab.panes()));
@@ -399,15 +404,17 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
 fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppContext) {
     let rig = started("set-up-environment-save", false, cx);
     until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
-    let unwritten = (Some(UNWRITTEN.to_owned()), Vec::new(), None, None);
-    until(cx, "the panel", |cx| rig.said(cx) == Some(unwritten.clone()));
+    let made = making(&rig.name);
+    until(cx, "the panel", |cx| rig.said(cx) == Some(made.clone()));
     rig.container(ContainerState::Running);
     until(cx, "told once it runs", |_| !rig.agent.of("turns.send").is_empty());
+    let nothing = (None, None, Vec::new(), None, None);
+    until(cx, "nothing written to save", |cx| rig.said(cx) == Some(nothing.clone()));
     rig.tell(Environment {
-        written: Some(written()),
+        written: written(),
         save: Save::Unsaved,
     });
-    let done = (None, Vec::new(), None, Some(Offer::Save));
+    let done = (None, None, Vec::new(), None, Some(Offer::Save));
     until(cx, "written, the agent done", |cx| rig.said(cx) == Some(done.clone()));
 
     let panel = rig.panel(cx).unwrap();
@@ -420,7 +427,7 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
     until(cx, "saved, to this Mac", |_| rig.there.asked().contains(&saved));
 
     rig.tell(Environment {
-        written: Some(written()),
+        written: written(),
         save: Save::Saving {
             done: vec![SaveStep::Container],
             step: SaveStep::Install,
@@ -431,6 +438,7 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
         ..Line::marked(mark, words)
     };
     let saving = (
+        None,
         None,
         vec![
             Line::marked(Mark::Working, "Making the environment from scratch"),
@@ -444,7 +452,7 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
 
     let output = "ERR_PNPM_NO_LOCKFILE  Cannot install with \"frozen-lockfile\"";
     rig.tell(Environment {
-        written: Some(written()),
+        written: written(),
         save: Save::Failed {
             done: vec![SaveStep::Container],
             step: SaveStep::Install,
@@ -453,6 +461,7 @@ fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppCon
         },
     });
     let failed = (
+        None,
         None,
         vec![
             Line::marked(Mark::Failed, "Making the environment from scratch"),

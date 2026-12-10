@@ -15,33 +15,39 @@ pub const ENVIRONMENT_BRANCH: &str = "koyo/environment";
 /// `environment.follow`'s answer: what the checkout's `.koyo/` holds now, and its save.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Environment {
-    /// What's written, once there's a `.koyo/koyo.yml`; none before.
-    pub written: Option<Written>,
+    pub written: Written,
     pub save: Save,
 }
 
 /// A checkout's `.koyo/` as it stands, and what it makes of the project, in the order the
-/// Environment panel shows it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Environment panel shows it, each part read as soon as it's there: what the project itself
+/// says from the first, what the agent writes as it writes it. While the checkout's container is
+/// made, nothing is there yet ([`Written::default`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Written {
-    /// The id of its tree, as it would be committed.
-    pub tree: String,
+    /// The id of `.koyo/`'s tree, as it would be committed, once there's a `.koyo/koyo.yml`;
+    /// none before, when there's nothing to save.
+    pub tree: Option<String>,
     /// What Nix gives the project.
     pub nix: Nix,
     /// The package managers the project installs its dependencies with, each by a lockfile of
     /// the checkout's.
-    pub dependencies: Read<Vec<Dependency>>,
+    pub dependencies: Part<Vec<Dependency>>,
+    /// The services of the compose files `.koyo/koyo.yml` names, as `docker compose config`
+    /// resolves them, once it reads; until then, those of the project's own compose file at the
+    /// checkout's root, by Compose's default names.
+    pub services: Part<Vec<ComposeService>>,
     /// Its `.koyo/koyo.yml`.
-    pub yml: Read<KoyoYml>,
+    pub yml: Part<KoyoYml>,
 }
 
 /// What the flake in `.koyo/` gives the project.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Nix {
     /// The nixpkgs release branch its `.koyo/flake.lock` pins.
-    pub nixpkgs: Read<String>,
+    pub nixpkgs: Part<String>,
     /// The packages its dev shell takes.
-    pub packages: Read<Vec<Package>>,
+    pub packages: Part<Vec<Package>>,
 }
 
 /// A package of the dev shell's: its name, and its version where it has one.
@@ -59,11 +65,9 @@ pub struct Dependency {
     pub lockfile: String,
 }
 
-/// What `.koyo/koyo.yml` runs: the services of its `services` files, as `docker compose config`
-/// resolves them, then its scripts; any may be missing.
+/// The scripts `.koyo/koyo.yml` runs; either may be missing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KoyoYml {
-    pub services: Read<Vec<ComposeService>>,
     pub install: Option<String>,
     pub start: Option<String>,
 }
@@ -77,11 +81,14 @@ pub struct ComposeService {
     pub ports: Vec<String>,
 }
 
-/// A part of what's written, read; or why it couldn't be, as a file that doesn't parse.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A part of what's written, read; not written yet, as a file the agent hasn't written; or why
+/// it couldn't be read, as a file that doesn't parse.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Read<T> {
+pub enum Part<T> {
     Read(T),
+    #[default]
+    Unwritten,
     Unread { why: String },
 }
 

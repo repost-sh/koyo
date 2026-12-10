@@ -2,11 +2,11 @@
 //! order, each a heading over short rows, a name and then, muted, what it is, the way Settings
 //! rows read: Nix, the nixpkgs branch its lock pins and each package with its version;
 //! Dependencies, each package manager with its lockfile; Services, each with its image and
-//! ports; then Install and Start, each its script as written. A section with nothing in it
-//! doesn't show, and a part that couldn't be read says why in its place. A project that needs
-//! nothing installed or started is said so in one line instead.
+//! ports; then Install and Start, each its script as written. A section with nothing in it, as
+//! one the agent hasn't written yet, doesn't show, and a part that couldn't be read says why in
+//! its place. A project that needs nothing installed or started is said so in one line instead.
 
-use koyo_workspace_control::{ComposeService, KoyoYml, Read, Written};
+use koyo_workspace_control::{ComposeService, KoyoYml, Part, Written};
 
 /// What the panel shows of what's written.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,10 +40,11 @@ pub(crate) fn shown<'a>(written: &'a Written, project: &str) -> Shown<'a> {
     if needs_nothing(written) {
         return Shown::Nothing(format!("{project} needs nothing installed or started."));
     }
-    let mut sections = vec![nix(written), dependencies(written)];
+    let mut sections = vec![nix(written), dependencies(written), services(written)];
     match &written.yml {
-        Read::Read(yml) => sections.extend(koyo_yml(yml)),
-        Read::Unread { why } => sections.push(section("koyo.yml", vec![Row::Unread(why)])),
+        Part::Read(yml) => sections.extend(scripts(yml)),
+        Part::Unwritten => {}
+        Part::Unread { why } => sections.push(section("koyo.yml", vec![Row::Unread(why)])),
     }
     Shown::Sections(sections.into_iter().filter(|section| !section.rows.is_empty()).collect())
 }
@@ -51,60 +52,61 @@ pub(crate) fn shown<'a>(written: &'a Written, project: &str) -> Shown<'a> {
 /// Whether `written` says the project needs nothing: every part read, and none with anything in
 /// it.
 fn needs_nothing(written: &Written) -> bool {
-    let nothing_to_run = |yml: &KoyoYml| {
-        empty(&yml.services) && yml.install.is_none() && yml.start.is_none()
-    };
-    matches!(written.nix.nixpkgs, Read::Read(_))
+    let nothing_to_run = |yml: &KoyoYml| yml.install.is_none() && yml.start.is_none();
+    matches!(written.nix.nixpkgs, Part::Read(_))
         && empty(&written.nix.packages)
         && empty(&written.dependencies)
-        && matches!(&written.yml, Read::Read(yml) if nothing_to_run(yml))
+        && empty(&written.services)
+        && matches!(&written.yml, Part::Read(yml) if nothing_to_run(yml))
 }
 
 /// Whether `read` is read, and has nothing in it.
-fn empty<T>(read: &Read<Vec<T>>) -> bool {
-    matches!(read, Read::Read(list) if list.is_empty())
+fn empty<T>(read: &Part<Vec<T>>) -> bool {
+    matches!(read, Part::Read(list) if list.is_empty())
+}
+
+/// The rows of `read`: those `each` makes of it once it's read, none while it's unwritten, or
+/// why it couldn't be read.
+fn rows<'a, T>(read: &'a Part<T>, each: impl FnOnce(&'a T) -> Vec<Row<'a>>) -> Vec<Row<'a>> {
+    match read {
+        Part::Read(value) => each(value),
+        Part::Unwritten => Vec::new(),
+        Part::Unread { why } => vec![Row::Unread(why)],
+    }
 }
 
 /// Nix: the nixpkgs branch, then each package and its version; nothing while the dev shell takes
 /// no package and both read.
 fn nix(written: &Written) -> Section<'_> {
     let nix = &written.nix;
-    if empty(&nix.packages) && matches!(nix.nixpkgs, Read::Read(_)) {
+    if empty(&nix.packages) && matches!(nix.nixpkgs, Part::Read(_)) {
         return section("Nix", Vec::new());
     }
-    let nixpkgs = match &nix.nixpkgs {
-        Read::Read(branch) => named("nixpkgs", Some(branch.clone())),
-        Read::Unread { why } => Row::Unread(why),
-    };
-    let mut rows = vec![nixpkgs];
-    match &nix.packages {
-        Read::Read(packages) => rows.extend(
-            (packages.iter()).map(|package| named(&package.name, package.version.clone())),
-        ),
-        Read::Unread { why } => rows.push(Row::Unread(why)),
-    }
-    section("Nix", rows)
+    let mut listed = rows(&nix.nixpkgs, |branch| vec![named("nixpkgs", Some(branch.clone()))]);
+    listed.extend(rows(&nix.packages, |packages| {
+        (packages.iter()).map(|package| named(&package.name, package.version.clone())).collect()
+    }));
+    section("Nix", listed)
 }
 
 /// Dependencies: each package manager and its lockfile.
 fn dependencies(written: &Written) -> Section<'_> {
-    let rows = match &written.dependencies {
-        Read::Read(dependencies) => (dependencies.iter())
+    let listed = rows(&written.dependencies, |dependencies| {
+        (dependencies.iter())
             .map(|dependency| named(&dependency.manager, Some(dependency.lockfile.clone())))
-            .collect(),
-        Read::Unread { why } => vec![Row::Unread(why)],
-    };
-    section("Dependencies", rows)
+            .collect()
+    });
+    section("Dependencies", listed)
 }
 
-/// Services, each with its image and ports; then Install and Start, where written.
-fn koyo_yml(yml: &KoyoYml) -> [Section<'_>; 3] {
-    let services = match &yml.services {
-        Read::Read(services) => services.iter().map(service).collect(),
-        Read::Unread { why } => vec![Row::Unread(why)],
-    };
+/// Services, each with its image and ports.
+fn services(written: &Written) -> Section<'_> {
+    section("Services", rows(&written.services, |services| services.iter().map(service).collect()))
+}
+
+/// Install and Start, where written.
+fn scripts(yml: &KoyoYml) -> [Section<'_>; 2] {
     [
-        section("Services", services),
         section("Install", script(yml.install.as_deref())),
         section("Start", script(yml.start.as_deref())),
     ]

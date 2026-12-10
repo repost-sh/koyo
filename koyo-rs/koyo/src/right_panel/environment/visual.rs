@@ -1,10 +1,12 @@
 //! Cloud's progress as the app draws it (`docs/cloud.md` 6.1, 6.3): a worktree's row in the
 //! sidebar while its container is made, the step under way turning beside it; and the Environment
-//! panel at its width, reading `.koyo/` beside a spinner; what's written, section by section,
-//! with **Save**; a project that needs nothing, in one line; parts that couldn't be read, each
-//! saying why; a save under way, the steps it took checked and the one it's at turning; then one
-//! that failed, an X on the save and on the step that failed, what failed and its output under
-//! them, with **Send to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
+//! panel at its width, reading `.koyo/` beside a spinner; its agent at work, beside a spinner,
+//! over what's known of the project before the agent wrote anything, its dependencies and
+//! services, then with its flake written too; what's written, section by section, with **Save**;
+//! a project that needs nothing, in one line; parts that couldn't be read, each saying why; a
+//! save under way, the steps it took checked and the one it's at turning; then one that failed,
+//! an X on the save and on the step that failed, what failed and its output under them, with
+//! **Send to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/environment && mkdir -p $Q/tmp &&
@@ -24,10 +26,10 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_workspace_control::{
     ComposeService, ContainerState, ContainerStep, Dependency, Environment, KoyoYml, Nix, Package,
-    Read, Save, SaveStep, WorktreeId, Written,
+    Part, Save, SaveStep, WorktreeId, Written,
 };
 
-use super::{Agent, EnvironmentPanel, Place};
+use super::{Agent, EnvironmentPanel, Place, Setup};
 use crate::place::Seat;
 use crate::theme::{self, ENVIRONMENT_WIDTH, card::island};
 use crate::visual::{Drawn, Result, out_dir};
@@ -67,9 +69,10 @@ fn making() -> Result<PathBuf> {
     drawn.save("worktree-making.png")
 }
 
-/// The panel reading `.koyo/`; what's written, filled; a project that needs nothing; parts
-/// unread; saving, at `start`, its environment and container made and its dependencies
-/// installed; then failed at install, after its environment and container.
+/// The panel reading `.koyo/`; its agent at work, nothing written yet, then its flake written;
+/// what's written, filled; a project that needs nothing; parts unread; saving, at `start`, its
+/// environment and container made and its dependencies installed; then failed at install, after
+/// its environment and container.
 fn panel() -> Result<Vec<PathBuf>> {
     let out = out_dir(OUT)?;
     let platform = gpui_kit::platform::current_platform(false);
@@ -90,22 +93,25 @@ fn panel() -> Result<Vec<PathBuf>> {
             .to_owned(),
     };
     let mut saved = Vec::new();
-    let environment = |written, save| Some(Environment {
-        written: Some(written),
-        save,
-    });
+    let environment = |written, save| Some(Environment { written, save });
+    let nix = Written {
+        nix: filled().nix,
+        ..own()
+    };
     let states = [
-        (None, "environment-reading.png"),
-        (environment(filled(), Save::Unsaved), "environment-filled.png"),
-        (environment(nothing(), Save::Unsaved), "environment-nothing.png"),
-        (environment(unread(), Save::Unsaved), "environment-unread.png"),
-        (environment(filled(), saving), "environment-saving.png"),
-        (environment(filled(), failed), "environment-failed.png"),
+        (None, false, "environment-reading.png"),
+        (environment(own(), Save::Unsaved), true, "environment-working.png"),
+        (environment(nix, Save::Unsaved), true, "environment-working-nix.png"),
+        (environment(filled(), Save::Unsaved), false, "environment-filled.png"),
+        (environment(nothing(), Save::Unsaved), false, "environment-nothing.png"),
+        (environment(unread(), Save::Unsaved), false, "environment-unread.png"),
+        (environment(filled(), saving), false, "environment-saving.png"),
+        (environment(filled(), failed), false, "environment-failed.png"),
     ];
-    for (environment, name) in states {
+    for (environment, working, name) in states {
         let window = cx
             .open_offscreen_window(size(px(ENVIRONMENT_WIDTH), px(HEIGHT)), |window, cx| {
-                let stage = cx.new(|cx| Stage::new(environment, cx));
+                let stage = cx.new(|cx| Stage::new(environment, working, cx));
                 cx.new(|cx| Root::new(stage, window, cx))
             })
             .map_err(|error| error.to_string())?;
@@ -133,37 +139,48 @@ fn filled() -> Written {
         ports: vec![port.into()],
     };
     Written {
-        tree: "4b825dc6".into(),
+        tree: Some("4b825dc6".into()),
         nix: Nix {
-            nixpkgs: Read::Read("nixos-26.11".into()),
-            packages: Read::Read(vec![package("nodejs", "22.11.0"), package("pnpm", "9.15.0")]),
+            nixpkgs: Part::Read("nixos-26.11".into()),
+            packages: Part::Read(vec![package("nodejs", "22.11.0"), package("pnpm", "9.15.0")]),
         },
-        dependencies: Read::Read(vec![Dependency {
+        dependencies: Part::Read(vec![Dependency {
             manager: "pnpm".into(),
             lockfile: "pnpm-lock.yaml".into(),
         }]),
-        yml: Read::Read(KoyoYml {
-            services: Read::Read(vec![
-                service("db", "postgres:16", "5432"),
-                service("redis", "redis:7", "6379"),
-            ]),
+        services: Part::Read(vec![
+            service("db", "postgres:16", "5432"),
+            service("redis", "redis:7", "6379"),
+        ]),
+        yml: Part::Read(KoyoYml {
             install: Some("pnpm install --frozen-lockfile".into()),
             start: Some("pnpm --filter web dev &".into()),
         }),
     }
 }
 
+/// What's known of that project before its agent wrote anything: its lockfile, and the services
+/// of its own compose file.
+fn own() -> Written {
+    let filled = filled();
+    Written {
+        dependencies: filled.dependencies,
+        services: filled.services,
+        ..Written::default()
+    }
+}
+
 /// What's written of a project that needs nothing installed or started.
 fn nothing() -> Written {
     Written {
-        tree: "4b825dc6".into(),
+        tree: Some("4b825dc6".into()),
         nix: Nix {
-            nixpkgs: Read::Read("nixos-26.11".into()),
-            packages: Read::Read(Vec::new()),
+            nixpkgs: Part::Read("nixos-26.11".into()),
+            packages: Part::Read(Vec::new()),
         },
-        dependencies: Read::Read(Vec::new()),
-        yml: Read::Read(KoyoYml {
-            services: Read::Read(Vec::new()),
+        dependencies: Part::Read(Vec::new()),
+        services: Part::Read(Vec::new()),
+        yml: Part::Read(KoyoYml {
             install: None,
             start: None,
         }),
@@ -173,28 +190,26 @@ fn nothing() -> Written {
 /// What's written where nix couldn't evaluate the flake and Compose couldn't read its file.
 fn unread() -> Written {
     let mut written = filled();
-    written.nix.packages = Read::Unread {
+    written.nix.packages = Part::Unread {
         why: "nix exited with 1: error: attribute 'nodejs_99' missing".into(),
     };
-    if let Read::Read(yml) = &mut written.yml {
-        yml.services = Read::Unread {
-            why: "docker exited with 1: open /var/lib/koyo/work/monorepo/compose.yml: no such \
-                  file or directory"
-                .into(),
-        };
-    }
+    written.services = Part::Unread {
+        why: "docker exited with 1: open /var/lib/koyo/work/monorepo/compose.yml: no such file \
+              or directory"
+            .into(),
+    };
     written
 }
 
 /// The panel on an island as the right panel holds it, of monorepo's environment set up on
-/// `koyo/environment`, as `environment` says, its agent done; or, with none, before it has read
-/// `.koyo/`.
+/// `koyo/environment`, as `environment` says, its container made and its agent at work when
+/// `working`, done otherwise; or, with none, before it has read `.koyo/`.
 struct Stage {
     panel: Entity<EnvironmentPanel>,
 }
 
 impl Stage {
-    fn new(environment: Option<Environment>, cx: &mut Context<Self>) -> Stage {
+    fn new(environment: Option<Environment>, working: bool, cx: &mut Context<Self>) -> Stage {
         let panel = cx.new(|cx| EnvironmentPanel {
             place: Place {
                 seat: Seat::here("/var/lib/koyo/work/monorepo-environment"),
@@ -203,10 +218,13 @@ impl Stage {
                 name: "monorepo".into(),
             },
             environment,
-            agent: Some(Agent {
-                thread: ThreadId("setup".into()),
-                working: false,
-            }),
+            setup: Setup {
+                making: false,
+                agent: Some(Agent {
+                    thread: ThreadId("setup".into()),
+                    working,
+                }),
+            },
             saving: false,
             error: None,
             focus: cx.focus_handle(),

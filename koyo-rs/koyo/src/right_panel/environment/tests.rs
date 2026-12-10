@@ -1,16 +1,17 @@
-//! The Environment panel's words (`docs/cloud.md` 6.3): what it says in each of its six states,
-//! what's written section by section, or that a project needs nothing, which worktree has it, and
-//! what **Send to Agent** says.
+//! The Environment panel's words (`docs/cloud.md` 6.3): what it says in each of its states, its
+//! container being made, its agent at work, and what's known so far; what's written section by
+//! section, or that a project needs nothing; which worktree has it; and what **Send to Agent**
+//! says.
 
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ComposeService, ContainerState, Dependency, Environment, KoyoYml, Nix, Package, Read, Save,
+    ComposeService, ContainerState, Dependency, Environment, KoyoYml, Nix, Package, Part, Save,
     SaveStep, Written,
 };
 
 use super::shown::{Row, Section, Shown};
-use super::{Agent, Offer, Said, said, sets_up, to_agent};
+use super::{Agent, Offer, Said, Setup, said, sets_up, to_agent};
 use crate::checklist::{Line, Mark};
 
 fn written() -> Written {
@@ -19,31 +20,41 @@ fn written() -> Written {
         version: version.map(Into::into),
     };
     Written {
-        tree: "4b825dc6".into(),
+        tree: Some("4b825dc6".into()),
         nix: Nix {
-            nixpkgs: Read::Read("nixos-26.11".into()),
-            packages: Read::Read(vec![package("nodejs", Some("22.11.0")), package("pnpm", None)]),
+            nixpkgs: Part::Read("nixos-26.11".into()),
+            packages: Part::Read(vec![package("nodejs", Some("22.11.0")), package("pnpm", None)]),
         },
-        dependencies: Read::Read(vec![Dependency {
+        dependencies: Part::Read(vec![Dependency {
             manager: "pnpm".into(),
             lockfile: "pnpm-lock.yaml".into(),
         }]),
-        yml: Read::Read(KoyoYml {
-            services: Read::Read(vec![
-                ComposeService {
-                    name: "db".into(),
-                    image: Some("postgres:16".into()),
-                    ports: vec!["5432".into(), "5433".into()],
-                },
-                ComposeService {
-                    name: "worker".into(),
-                    image: None,
-                    ports: Vec::new(),
-                },
-            ]),
+        services: Part::Read(vec![
+            ComposeService {
+                name: "db".into(),
+                image: Some("postgres:16".into()),
+                ports: vec!["5432".into(), "5433".into()],
+            },
+            ComposeService {
+                name: "worker".into(),
+                image: None,
+                ports: Vec::new(),
+            },
+        ]),
+        yml: Part::Read(KoyoYml {
             install: Some("pnpm install --frozen-lockfile".into()),
             start: None,
         }),
+    }
+}
+
+/// What's known of the project before the agent wrote anything: its dependencies and services.
+fn project_s_own() -> Written {
+    let all = written();
+    Written {
+        dependencies: all.dependencies,
+        services: all.services,
+        ..Written::default()
     }
 }
 
@@ -54,51 +65,97 @@ fn agent(working: bool) -> Agent {
     }
 }
 
+/// The setup with its container made, its agent at work when `working`.
+fn setup(working: bool) -> Setup {
+    Setup {
+        making: false,
+        agent: Some(agent(working)),
+    }
+}
+
+fn named<'a>(name: &'a str, detail: Option<&str>) -> Row<'a> {
+    Row::Named {
+        name,
+        detail: detail.map(Into::into),
+    }
+}
+
+fn section<'a>(heading: &'static str, rows: Vec<Row<'a>>) -> Section<'a> {
+    Section { heading, rows }
+}
+
 #[test]
 fn each_state_says_what_the_panel_says() {
-    let shown = written();
-    let environment = |written: Option<Written>, save| Environment { written, save };
-    let says = |environment: &Environment, working| {
+    let environment = |written: Written, save| Environment { written, save };
+    let says = |environment: &Environment, setup: &Setup| {
         let Said {
-            written,
+            working,
             checklist,
             sentence,
             output,
             offer,
-        } = said(environment, Some(&agent(working)), "monorepo");
-        let output = output.map(str::to_owned);
-        (written.is_some(), checklist, sentence, output, offer)
+            ..
+        } = said(environment, setup, "monorepo");
+        (working, checklist, sentence, output.map(str::to_owned), offer)
     };
-    let sentence = |said: &str| Some(said.to_owned());
+    let words = |said: &str| Some(said.to_owned());
     let none = Vec::new;
 
-    let nothing = environment(None, Save::Unsaved);
-    let unwritten = sentence("No environment yet. The agent is working.");
-    let unwritten = (false, none(), unwritten, None, None);
-    assert_eq!(says(&nothing, false), unwritten, "nothing written yet");
+    let nothing = environment(Written::default(), Save::Unsaved);
+    let made = Setup {
+        making: true,
+        agent: Some(agent(false)),
+    };
+    let making = (words("Making monorepo's container"), none(), None, None, None);
+    assert_eq!(says(&nothing, &made), making, "its container being made");
 
-    let unsaved = environment(Some(shown.clone()), Save::Unsaved);
-    let working = sentence("The agent is working.");
-    assert_eq!(says(&unsaved, true), (true, none(), working, None, None), "the agent at work");
-    let done = (true, none(), None, None, Some(Offer::Save));
-    assert_eq!(says(&unsaved, false), done, "the agent done");
+    let own = environment(project_s_own(), Save::Unsaved);
+    let setting_up = (words("Setting up monorepo's environment"), none(), None, None, None);
+    assert_eq!(says(&own, &setup(true)), setting_up, "the agent at work");
+    let unsaved = environment(written(), Save::Unsaved);
+    assert_eq!(says(&unsaved, &setup(true)), setting_up, "written, the agent still at work");
+    let done = (None, none(), None, None, Some(Offer::Save));
+    assert_eq!(says(&unsaved, &setup(false)), done, "the agent done");
+    let unsavable = (None, none(), None, None, None);
+    assert_eq!(says(&own, &setup(false)), unsavable, "no koyo.yml to save");
 
-    let saved = environment(Some(shown), Save::Saved);
-    let merge = sentence("Saved on koyo/environment. Merge it to use it everywhere.");
-    assert_eq!(says(&saved, false), (true, none(), merge, None, None), "saved");
+    let saved = environment(written(), Save::Saved);
+    let merge = words("Saved on koyo/environment. Merge it to use it everywhere.");
+    assert_eq!(says(&saved, &setup(false)), (None, none(), merge, None, None), "saved");
     assert_eq!(Offer::Save.label(), "Save");
     assert_eq!(Offer::SendToAgent.label(), "Send to Agent");
 }
 
+/// The headings of the sections the panel shows of `written` while its agent works.
+fn headings(written: Written) -> Vec<&'static str> {
+    let environment = Environment {
+        written,
+        save: Save::Unsaved,
+    };
+    match said(&environment, &setup(true), "monorepo").written {
+        Shown::Sections(sections) => sections.iter().map(|section| section.heading).collect(),
+        Shown::Nothing(said) => panic!("{said}"),
+    }
+}
+
+#[test]
+fn while_the_agent_works_each_section_shows_as_soon_as_it_s_known() {
+    assert_eq!(headings(Written::default()), Vec::<&str>::new(), "nothing known yet");
+    let own = ["Dependencies", "Services"];
+    assert_eq!(headings(project_s_own()), own, "nothing written yet");
+    let nix = Written {
+        nix: written().nix,
+        ..project_s_own()
+    };
+    assert_eq!(headings(nix), ["Nix", "Dependencies", "Services"], "its flake written too");
+    let install = ["Nix", "Dependencies", "Services", "Install"];
+    assert_eq!(headings(written()), install, "its koyo.yml too");
+}
+
 #[test]
 fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
-    let named = |name, detail: Option<&str>| Row::Named {
-        name,
-        detail: detail.map(Into::into),
-    };
-    let section = |heading, rows| Section { heading, rows };
     let environment = Environment {
-        written: Some(written()),
+        written: written(),
         save: Save::Unsaved,
     };
     let sections = vec![
@@ -114,19 +171,19 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
         ]),
         section("Install", vec![Row::Code("pnpm install --frozen-lockfile")]),
     ];
-    let shown = said(&environment, Some(&agent(false)), "monorepo").written;
-    assert_eq!(shown, Some(Shown::Sections(sections)), "no start written, so no Start");
+    let shown = said(&environment, &setup(false), "monorepo").written;
+    assert_eq!(shown, Shown::Sections(sections), "no start written, so no Start");
 
     let mut unread = written();
-    unread.nix.packages = Read::Unread {
+    unread.nix.packages = Part::Unread {
         why: "nix eval exited with 1".into(),
     };
-    unread.dependencies = Read::Read(Vec::new());
-    unread.yml = Read::Unread {
+    unread.dependencies = Part::Read(Vec::new());
+    unread.yml = Part::Unread {
         why: ".koyo/koyo.yml doesn't read: unknown field `build`".into(),
     };
     let environment = Environment {
-        written: Some(unread),
+        written: unread,
         save: Save::Unsaved,
     };
     let sections = vec![
@@ -134,36 +191,40 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
             named("nixpkgs", Some("nixos-26.11")),
             Row::Unread("nix eval exited with 1"),
         ]),
+        section("Services", vec![
+            named("db", Some("postgres:16 · 5432, 5433")),
+            named("worker", None),
+        ]),
         section("koyo.yml", vec![Row::Unread(
             ".koyo/koyo.yml doesn't read: unknown field `build`",
         )]),
     ];
-    let shown = said(&environment, Some(&agent(false)), "monorepo").written;
-    assert_eq!(shown, Some(Shown::Sections(sections)), "no dependencies, so no Dependencies");
+    let shown = said(&environment, &setup(false), "monorepo").written;
+    assert_eq!(shown, Shown::Sections(sections), "no dependencies, so no Dependencies");
 }
 
 #[test]
 fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
     let mut nothing = written();
-    nothing.nix.packages = Read::Read(Vec::new());
-    nothing.dependencies = Read::Read(Vec::new());
-    nothing.yml = Read::Read(KoyoYml {
-        services: Read::Read(Vec::new()),
+    nothing.nix.packages = Part::Read(Vec::new());
+    nothing.dependencies = Part::Read(Vec::new());
+    nothing.services = Part::Read(Vec::new());
+    nothing.yml = Part::Read(KoyoYml {
         install: None,
         start: None,
     });
     let environment = |written: &Written| Environment {
-        written: Some(written.clone()),
+        written: written.clone(),
         save: Save::Unsaved,
     };
     let needs_nothing = environment(&nothing);
-    let said_of = said(&needs_nothing, Some(&agent(false)), "monorepo");
+    let said_of = said(&needs_nothing, &setup(false), "monorepo");
     let line = "monorepo needs nothing installed or started.".to_owned();
-    assert_eq!(said_of.written, Some(Shown::Nothing(line)));
+    assert_eq!(said_of.written, Shown::Nothing(line));
     assert_eq!(said_of.offer, Some(Offer::Save));
 
     let mut started = nothing;
-    if let Read::Read(yml) = &mut started.yml {
+    if let Part::Read(yml) = &mut started.yml {
         yml.start = Some("pnpm dev".into());
     }
     let start = environment(&started);
@@ -171,8 +232,8 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         heading: "Start",
         rows: vec![Row::Code("pnpm dev")],
     }]);
-    let said_of = said(&start, Some(&agent(false)), "monorepo");
-    assert_eq!(said_of.written, Some(only_start), "Nix with no packages has nothing in it");
+    let said_of = said(&start, &setup(false), "monorepo");
+    assert_eq!(said_of.written, only_start, "Nix with no packages has nothing in it");
 }
 
 /// A line of the save's checklist, marked as `mark` says; a step of the save's when `step`.
@@ -186,7 +247,7 @@ fn line(mark: Mark, words: &str, step: bool) -> Line {
 #[test]
 fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
     let environment = |save| Environment {
-        written: Some(written()),
+        written: written(),
         save,
     };
     let says = |save| {
@@ -197,7 +258,7 @@ fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
             output,
             offer,
             ..
-        } = said(&environment, Some(&agent(false)), "monorepo");
+        } = said(&environment, &setup(false), "monorepo");
         (checklist, sentence, output.map(str::to_owned), offer)
     };
     let made = [SaveStep::Environment, SaveStep::Container];

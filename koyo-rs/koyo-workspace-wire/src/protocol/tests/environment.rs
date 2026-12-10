@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::{DEVICE, call, round_trip};
 use crate::environment::{
-    ComposeService, Dependency, Environment, FollowedEnvironment, KoyoYml, Nix, Package, Read,
+    ComposeService, Dependency, Environment, FollowedEnvironment, KoyoYml, Nix, Package, Part,
     Save, SaveStep, Written,
 };
 use crate::model::{Key, Ref, WorktreeId};
@@ -80,16 +80,19 @@ fn an_environment_is_set_up_saved_and_its_branch_taken_in_these_frames() {
 fn an_environment_is_followed_as_it_is_written_and_saved() {
     round_trip(
         &Environment {
-            written: None,
+            written: Written::default(),
             save: Save::Unsaved,
         },
-        &json!({"written": null, "save": {"kind": "unsaved"}}),
+        &json!({"written": {"tree": null,
+            "nix": {"nixpkgs": "unwritten", "packages": "unwritten"},
+            "dependencies": "unwritten", "services": "unwritten", "yml": "unwritten"},
+            "save": {"kind": "unsaved"}}),
     );
     let written = Written {
-        tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
+        tree: Some("4b825dc642cb6eb9a060e54bf8d69288fbee4904".into()),
         nix: Nix {
-            nixpkgs: Read::Read("nixos-26.11".into()),
-            packages: Read::Read(vec![
+            nixpkgs: Part::Read("nixos-26.11".into()),
+            packages: Part::Read(vec![
                 Package {
                     name: "nodejs".into(),
                     version: Some("22.11.0".into()),
@@ -100,16 +103,16 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                 },
             ]),
         },
-        dependencies: Read::Read(vec![Dependency {
+        dependencies: Part::Read(vec![Dependency {
             manager: "pnpm".into(),
             lockfile: "pnpm-lock.yaml".into(),
         }]),
-        yml: Read::Read(KoyoYml {
-            services: Read::Read(vec![ComposeService {
-                name: "db".into(),
-                image: Some("postgres:16".into()),
-                ports: vec!["5432".into()],
-            }]),
+        services: Part::Read(vec![ComposeService {
+            name: "db".into(),
+            image: Some("postgres:16".into()),
+            ports: vec!["5432".into()],
+        }]),
+        yml: Part::Read(KoyoYml {
             install: Some("pnpm install".into()),
             start: None,
         }),
@@ -119,7 +122,7 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
             project: "/data/workspace/repositories/monorepo.git".into(),
             worktree: WorktreeId("4444".into()),
             environment: Environment {
-                written: Some(written),
+                written,
                 save: Save::Saving {
                     done: vec![SaveStep::Environment, SaveStep::Container],
                     step: SaveStep::Install,
@@ -134,13 +137,13 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                             {"name": "pnpm", "version": null}]}},
                     "dependencies": {"read": [{"manager": "pnpm",
                         "lockfile": "pnpm-lock.yaml"}]},
-                    "yml": {"read": {"services": {"read": [{"name": "db",
-                        "image": "postgres:16", "ports": ["5432"]}]},
-                        "install": "pnpm install", "start": null}}},
+                    "services": {"read": [{"name": "db", "image": "postgres:16",
+                        "ports": ["5432"]}]},
+                    "yml": {"read": {"install": "pnpm install", "start": null}}},
                 "save": {"kind": "saving", "done": ["environment", "container"],
                     "step": "install"}}}),
     );
-    let unread: Read<Vec<String>> = Read::Unread {
+    let unread: Part<Vec<String>> = Part::Unread {
         why: "nix eval exited with 1".into(),
     };
     round_trip(&unread, &json!({"unread": {"why": "nix eval exited with 1"}}));

@@ -117,7 +117,7 @@ impl Service {
         let key = self.store.lock().key(project).cloned();
         let key = key.ok_or_else(|| not_listed(project))?;
         let written = self.written(&name).map_err(|error| Failure::new(Code::Internal, error))?;
-        let tree = written.map(|written| written.tree).ok_or_else(|| {
+        let tree = written.tree.ok_or_else(|| {
             Failure::new(Code::Refused, "Nothing is written in .koyo/koyo.yml yet.")
         })?;
         let progress = Progress {
@@ -152,16 +152,16 @@ impl Service {
     }
 
     /// The environment the container `name`, of the worktree `worktree`, has: what's written in
-    /// its checkout's `.koyo/`, nothing while it's made, and its save.
+    /// its checkout's `.koyo/`, nothing yet while it's made, and its save.
     pub(crate) fn environment_of(
         &self,
         worktree: &WorktreeId,
         name: &str,
     ) -> Result<Environment, String> {
         let making = self.store.lock().makings().iter().any(|making| making.worktree == *worktree);
-        let written = if making { None } else { self.written(name)? };
+        let written = if making { Written::default() } else { self.written(name)? };
         let held = self.cloud.saves.held.lock().get(worktree).cloned();
-        let save = match (held, &written) {
+        let save = match (held, &written.tree) {
             (Some(Held::Saving(Progress { done, step })), _) => Save::Saving { done, step },
             (
                 Some(Held::Failed {
@@ -170,16 +170,14 @@ impl Service {
                     step,
                     failed,
                 }),
-                Some(written),
-            ) if written.tree == tree => Save::Failed {
+                Some(now),
+            ) if *now == tree => Save::Failed {
                 done,
                 step,
                 detail: failed.detail,
                 output: failed.output,
             },
-            (_, Some(written))
-                if saved(&self.cloud.client(WORKTREES), name)?.as_ref() == Some(&written.tree) =>
-            {
+            (_, Some(now)) if saved(&self.cloud.client(WORKTREES), name)?.as_ref() == Some(now) => {
                 Save::Saved
             }
             (_, _) => Save::Unsaved,
@@ -188,7 +186,7 @@ impl Service {
     }
 
     /// What the checkout of the container `name` has written in `.koyo/`.
-    fn written(&self, name: &str) -> Result<Option<Written>, String> {
+    fn written(&self, name: &str) -> Result<Written, String> {
         let layout = &self.cloud.layout;
         let container = container(&self.cloud.client(WORKTREES), layout, name)?;
         written::written(&container, layout, &self.checkout_of(name))

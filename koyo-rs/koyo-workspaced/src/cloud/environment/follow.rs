@@ -1,10 +1,11 @@
 //! Following a worktree's environment (`environment.follow`, `docs/cloud.md` 4.2 step 4): what
 //! its checkout has written in `.koyo/` and its save, as [`Service::environment_of`] reads them,
 //! sent to each connection that follows it each time either changes. Each environment followed
-//! has a thread of its own, woken by its container's keeper as its watcher sees `.koyo/` change
-//! (`worktrees::keeper`) and by its save at each step (`save`), which lets a burst settle, reads
-//! the environment again, off the keeper's thread, and sends it only when it differs from what it
-//! sent last. It ends when its last follower's connection does.
+//! has a thread of its own, woken as its container's making ends (`worktrees::make`), by its
+//! container's keeper as its watcher sees `.koyo/` change (`worktrees::keeper`) and by its save
+//! at each step (`save`), which lets a burst settle, reads the environment again, off the
+//! keeper's thread, and sends it only when it differs from what it sent last. It ends when its
+//! last follower's connection does.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -1,10 +1,10 @@
 //! How the Environment panel looks: its header, then, until it has read `.koyo/`, that it reads
-//! it, beside a spinner; then what's written, section by section (`shown`), each heading over a
-//! card of rows, a name and then, muted, what it is, a hairline between each two, as a settings
-//! section's rows, and a script as compact code; or the one line of a project that needs
-//! nothing; then how it stands, a save's checklist (`shell::checklist`), what failed and the
-//! output of the step that did, and **Save** or **Send to Agent**; what went wrong last under all
-//! of it.
+//! it, beside a spinner; then, while its container is made or its agent works, that first, beside
+//! a spinner; what's written, section by section (`shown`), each heading over a card of rows, a
+//! name and then, muted, what it is, a hairline between each two, as a settings section's rows,
+//! and a script as compact code; or the one line of a project that needs nothing; then how it
+//! stands, a save's checklist (`shell::checklist`), what failed and the output of the step that
+//! did, and **Save** or **Send to Agent**; what went wrong last under all of it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -50,8 +50,10 @@ impl Render for EnvironmentPanel {
 }
 
 impl EnvironmentPanel {
-    /// What's written, then how it stands, as `said` says it.
+    /// The setup under way, what's written, then how it stands, as `said` says it.
     fn stands(&self, said: Said<'_>, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let working = (said.working.as_deref())
+            .map(|working| checklist::line(&Line::marked(Mark::Working, working), Scale::Text, p));
         let steps = (!said.checklist.is_empty()).then(|| checklist(&said.checklist, p));
         let sentence = said.sentence.map(|sentence| div().child(sentence));
         let output = said.output.map(|output| {
@@ -85,7 +87,8 @@ impl EnvironmentPanel {
             .flex()
             .flex_col()
             .gap_3()
-            .children(said.written.map(|shown| written(shown, p)))
+            .children(working)
+            .children(written(said.written, p))
             .child(
                 div()
                     .flex()
@@ -100,14 +103,15 @@ impl EnvironmentPanel {
 }
 
 /// What's written, as `shown` shows it: each section, or the one line of a project that needs
-/// nothing.
-fn written(shown: Shown<'_>, p: Palette) -> Div {
+/// nothing; none before a section is known.
+fn written(shown: Shown<'_>, p: Palette) -> Option<Div> {
     let column = div().flex().flex_col().gap_3();
     match shown {
+        Shown::Sections(sections) if sections.is_empty() => None,
         Shown::Sections(sections) => {
-            column.children(sections.into_iter().map(|each| section(each, p)))
+            Some(column.children(sections.into_iter().map(|each| section(each, p))))
         }
-        Shown::Nothing(said) => column.child(div().child(said)),
+        Shown::Nothing(said) => Some(column.child(div().child(said))),
     }
 }
 

@@ -69,7 +69,8 @@ pub(crate) struct Copied<'a> {
 
 /// Carries out the making of `worktree` from its step, until it's done or a step fails. The
 /// project's followers hear how it ended once it's no longer carried out, so a step that failed
-/// can be taken again, or its making removed, as soon as it's said.
+/// can be taken again, or its making removed, as soon as it's said; and the followers of its
+/// environment, which is read from its checkout once its container runs.
 pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
     let mut project = None;
     loop {
@@ -116,6 +117,7 @@ pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
     if let Some(project) = project {
         service.follows.changed(&project);
     }
+    service.environment_changed(worktree);
 }
 
 impl Service {

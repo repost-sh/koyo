@@ -1,15 +1,18 @@
 //! The Environment panel (`docs/cloud.md` 4.2 step 4, 6.3), beside the chat of a worktree in
 //! Cloud whose agent sets its project's environment up on `koyo/environment`: what the checkout's
-//! `.koyo/` holds as the server follows it (`environment.follow`), section by section, its Nix,
-//! dependencies, services, install and start (`shown`), and how it stands. Nothing written yet;
-//! written, its agent at work, or done with **Save**; being saved from scratch, a checklist of
-//! the steps it took and the one it's at (`crate::checklist`); saved; or that checklist with an
-//! X on the step that failed, what failed and its output under it, and **Send to Agent**, which
-//! puts the failure in the setup's chat as the person's message. The setup's chat is the one its server's agent host
-//! lists in the worktree as made with the setup brief, so a window opened again finds it too.
-//! **Save** has the server save it, this Mac taking its branch. The window hears each change over
-//! the server's connection (`projects/listing.rs`), and follows each panel again once that
-//! connection is back. How it looks is `render`'s.
+//! `.koyo/` holds and what it makes of the project as the server follows it
+//! (`environment.follow`), section by section, its Nix, dependencies, services, install and start
+//! (`shown`), each as soon as it's known, and how it stands. Its container being made, or its
+//! agent at work, said beside a spinner; done with **Save**, once there's a `.koyo/koyo.yml`;
+//! being saved from scratch, a checklist of the steps it took and the one it's at
+//! (`crate::checklist`); saved; or that checklist with an X on the step that failed, what failed
+//! and its output under it, and **Send to Agent**, which puts the failure in the setup's chat as
+//! the person's message. The window tells it whether the worktree's container is being made, as
+//! the server lists it, and its setup's chat: the one its server's agent host lists in the
+//! worktree as made with the setup brief, so a window opened again finds it too. **Save** has the
+//! server save it, this Mac taking its branch. The window hears each change over the server's
+//! connection (`projects/listing.rs`), and follows each panel again once that connection is back.
+//! How it looks is `render`'s.
 
 mod render;
 mod shown;
@@ -39,11 +42,6 @@ use crate::shell::Shell;
 use crate::workspace_service::{self, on_host};
 use shown::{Shown, shown};
 
-/// What the panel says while nothing is written yet.
-const UNWRITTEN: &str = "No environment yet. The agent is working.";
-/// What it says under what's written while the agent is at work.
-const WORKING: &str = "The agent is working.";
-
 /// Whether a worktree whose container is `container`, none for a folder, checked out at `head`,
 /// is one in Cloud an agent sets its project's environment up in: in a container, on
 /// `koyo/environment`.
@@ -66,6 +64,15 @@ pub(crate) struct Place {
 pub(crate) struct Agent {
     pub thread: ThreadId,
     pub working: bool,
+}
+
+/// How the worktree's setup stands, as the window knows it: whether its container is being made,
+/// as its server lists it, and the agent setting its environment up, once its host listed its
+/// chat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Setup {
+    pub making: bool,
+    pub agent: Option<Agent>,
 }
 
 /// What the panel asks of the window.
@@ -93,66 +100,66 @@ impl Offer {
 /// What the panel says of an environment (6.3).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Said<'a> {
-    /// What's written, shown first: none before there's a `koyo.yml`.
-    pub written: Option<Shown<'a>>,
+    /// How the setup stands while it's under way, said first, beside a spinner: "Making
+    /// monorepo's container", "Setting up monorepo's environment".
+    pub working: Option<String>,
+    /// What's written, each section as soon as it's known.
+    pub written: Shown<'a>,
     /// A save under way, or one that failed, and its steps: "Making the environment from
     /// scratch", and under it "Installing dependencies"; under a failed one, what failed,
     /// "Couldn't make the environment: install failed.", as the sheet says why a server isn't
     /// ready.
     pub checklist: Vec<Line>,
-    /// How it stands otherwise: "The agent is working.", "Saved on koyo/environment. …".
+    /// How it stands otherwise: "Saved on koyo/environment. …".
     pub sentence: Option<String>,
     /// What the step a save failed at printed last.
     pub output: Option<&'a str>,
     pub offer: Option<Offer>,
 }
 
-/// What the panel says of `environment` in the project called `project`, its setup's `agent`
-/// as the window knows it: nothing written yet; written, the agent at work, or done and to be
-/// saved; being saved, its steps under way and done; saved; or those steps, the one that failed
-/// marked so, what failed and its output, to send to the agent.
-pub(crate) fn said<'a>(
-    environment: &'a Environment,
-    agent: Option<&Agent>,
-    project: &str,
-) -> Said<'a> {
-    let written = environment.written.as_ref();
+/// What the panel says of `environment` in the project called `project`, its `setup` as the
+/// window knows it: its container being made, or its agent at work, and what's known so far;
+/// what's written, and **Save** once there's a `.koyo/koyo.yml` to save; being saved, its steps
+/// under way and done; saved; or those steps, the one that failed marked so, what failed and its
+/// output, to send to the agent.
+pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &str) -> Said<'a> {
     let said = Said {
-        written: written.map(|written| shown(written, project)),
+        working: None,
+        written: shown(&environment.written, project),
         checklist: Vec::new(),
         sentence: None,
         output: None,
         offer: None,
     };
-    match (&environment.save, written) {
-        (Save::Saving { done, step }, _) => Said {
+    match &environment.save {
+        Save::Saving { done, step } => Said {
             checklist: saving(Mark::Working, done, *step, project),
             ..said
         },
-        (Save::Failed { done, step, output, .. }, _) => {
+        Save::Failed { done, step, output, .. } => {
             let mut checklist = saving(Mark::Failed, done, *step, project);
             checklist.extend(environment.save.sentence().map(Line::said));
             Said {
                 checklist,
                 output: Some(output.as_str()),
-                offer: agent.map(|_| Offer::SendToAgent),
+                offer: setup.agent.as_ref().map(|_| Offer::SendToAgent),
                 ..said
             }
         }
-        (Save::Saved, Some(_)) => Said {
+        Save::Saved => Said {
             sentence: environment.save.sentence(),
             ..said
         },
-        (Save::Saved | Save::Unsaved, None) => Said {
-            sentence: Some(UNWRITTEN.to_owned()),
+        Save::Unsaved if setup.making => Said {
+            working: Some(format!("Making {project}'s container")),
             ..said
         },
-        (Save::Unsaved, Some(_)) if agent.is_some_and(|agent| agent.working) => Said {
-            sentence: Some(WORKING.to_owned()),
+        Save::Unsaved if setup.agent.as_ref().is_some_and(|agent| agent.working) => Said {
+            working: Some(format!("Setting up {project}'s environment")),
             ..said
         },
-        (Save::Unsaved, Some(_)) => Said {
-            offer: Some(Offer::Save),
+        Save::Unsaved => Said {
+            offer: environment.written.tree.as_ref().map(|_| Offer::Save),
             ..said
         },
     }
@@ -179,8 +186,8 @@ pub(crate) struct EnvironmentPanel {
     /// What the checkout's `.koyo/` holds and its save, as the server last said: none before it
     /// answered.
     environment: Option<Environment>,
-    /// The agent setting it up, once its host listed its chat.
-    agent: Option<Agent>,
+    /// How its setup stands, as the window last told it.
+    setup: Setup,
     /// Whether **Save** was pressed and the server hasn't answered yet.
     saving: bool,
     /// What went wrong last: following it, saving it, or telling the agent.
@@ -196,7 +203,7 @@ impl EnvironmentPanel {
         let mut panel = EnvironmentPanel {
             place,
             environment: None,
-            agent: None,
+            setup: Setup::default(),
             saving: false,
             error: None,
             focus: cx.focus_handle(),
@@ -266,7 +273,8 @@ impl EnvironmentPanel {
     /// **Send to Agent**: asks the window to say what failed, and its output, to the agent.
     pub(crate) fn send_to_agent(&mut self, cx: &mut Context<Self>) {
         let failed = self.environment.as_ref().map(|environment| &environment.save);
-        let (Some(Save::Failed { detail, output, .. }), Some(agent)) = (failed, &self.agent) else {
+        let (Some(Save::Failed { detail, output, .. }), Some(agent)) = (failed, &self.setup.agent)
+        else {
             return;
         };
         let text = to_agent(detail, output);
@@ -287,10 +295,10 @@ impl EnvironmentPanel {
         &self.place
     }
 
-    /// Notes that `agent` sets it up, as it is now, or that no agent's known to.
-    fn set_agent(&mut self, agent: Option<Agent>, cx: &mut Context<Self>) {
-        if self.agent != agent {
-            self.agent = agent;
+    /// Notes that its setup stands as `setup` says now.
+    fn set_setup(&mut self, setup: Setup, cx: &mut Context<Self>) {
+        if self.setup != setup {
+            self.setup = setup;
             cx.notify();
         }
     }
@@ -298,7 +306,7 @@ impl EnvironmentPanel {
     /// What it says now, once the server said what's written.
     pub(crate) fn said(&self) -> Option<Said<'_>> {
         let environment = self.environment.as_ref()?;
-        Some(said(environment, self.agent.as_ref(), &self.place.name))
+        Some(said(environment, &self.setup, &self.place.name))
     }
 }
 
@@ -323,8 +331,7 @@ impl RightPanel {
 
 impl Shell {
     /// Points the Environment panel of the worktree at `seat`, selected, as `side` says: made
-    /// now if it's open and isn't, told its agent and whether it works, and given the keyboard
-    /// if `focus`.
+    /// now if it's open and isn't, told how its setup stands, and given the keyboard if `focus`.
     pub(super) fn follow_environment(
         &mut self,
         seat: &Seat,
@@ -342,8 +349,8 @@ impl Shell {
         let Some(panel) = panel else {
             return;
         };
-        let agent = self.setup_agent(seat, cx);
-        panel.update(cx, |panel, cx| panel.set_agent(agent, cx));
+        let setup = self.setup(seat, cx);
+        panel.update(cx, |panel, cx| panel.set_setup(setup, cx));
         if open {
             let handle = panel.read(cx).focus.clone();
             focus_once(&mut focus, &handle, window, cx);

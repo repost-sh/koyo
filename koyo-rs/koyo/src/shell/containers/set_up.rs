@@ -3,8 +3,9 @@
 //! full access, as it touches nothing outside its container, and briefed with Koyo's setup
 //! brief, which its host gives each of its sessions; shown at once beside the Environment panel,
 //! and told what to set up, with the person's words, once the container runs. The panel knows it
-//! as the chat its host lists in the worktree with that brief (`setup_agent`), and has the window
-//! say a failed save to it (**Send to Agent**), and says what couldn't be said.
+//! as the chat its host lists in the worktree with that brief (`setup_agent`), beside whether the
+//! container is being made (`setup`), and has the window say a failed save to it (**Send to
+//! Agent**), and says what couldn't be said.
 
 use std::convert::Infallible;
 
@@ -13,6 +14,7 @@ use koyo_agent::client::ClientError;
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::{Catalog, Delivery};
 use koyo_agent::protocol::model::{Brief, Mode, Prompt, Status, Thread};
+use koyo_workspace_control::ContainerState;
 
 use super::Opening;
 use crate::chat::chosen::Settings;
@@ -21,7 +23,7 @@ use crate::modal;
 use crate::place::{Seat, WorktreeId};
 use crate::projects::WorktreeRead;
 use crate::providers::CLAUDE;
-use crate::right_panel::environment::{Agent, EnvironmentEvent, EnvironmentPanel};
+use crate::right_panel::environment::{Agent, EnvironmentEvent, EnvironmentPanel, Setup};
 use crate::settings;
 use crate::shell::Shell;
 
@@ -147,10 +149,22 @@ impl Shell {
         self.tell_agent(&seat, thread, prompt, cx);
     }
 
+    /// How the setup of the environment in the worktree at `seat` stands: whether its container
+    /// is being made, as its server lists it, and its agent.
+    pub(crate) fn setup(&self, seat: &Seat, cx: &App) -> Setup {
+        let unit = (self.workspace.unit_at(seat))
+            .map(|(project, branch)| &self.workspace.projects[project].branches[branch]);
+        let container = unit.and_then(|unit| unit.container.as_ref());
+        Setup {
+            making: matches!(container, Some(ContainerState::Working { .. })),
+            agent: self.setup_agent(seat, cx),
+        }
+    }
+
     /// The agent setting the environment up in the worktree at `seat`: the chat its host lists
     /// there as made with the setup brief, the latest if there are more, and whether it's at
     /// work, as that host last said.
-    pub(crate) fn setup_agent(&self, seat: &Seat, cx: &App) -> Option<Agent> {
+    fn setup_agent(&self, seat: &Seat, cx: &App) -> Option<Agent> {
         let chats = self.chats_on(&seat.host)?.read(cx);
         let listed = chats.latest_first(Some(&seat.path));
         let setup = (listed.into_iter()).find(|chat| chat.brief == Some(Brief::Environment))?;

@@ -62,7 +62,23 @@ pub fn environment_in(place: &Place, worktree: &Path) -> Result<bool> {
 /// `names`, which names one at least: their paths in it, in git's order. A project's lockfiles
 /// are found so (`docs/cloud.md` 4.2 step 4).
 pub fn tracked_named(place: &Place, worktree: &Path, names: &[&str]) -> Result<Vec<String>> {
-    let specs = names.iter().map(|name| format!(":(glob)**/{name}"));
+    tracked_of(place, worktree, names.iter().map(|name| format!(":(glob)**/{name}")))
+}
+
+/// Those of `paths`, which holds one at least, each a path in the checkout at `worktree`, in
+/// `place`, that git tracks there, in git's order. A project's own compose file is found so
+/// (`docs/cloud.md` 4.2 step 4).
+pub fn tracked(place: &Place, worktree: &Path, paths: &[&str]) -> Result<Vec<String>> {
+    tracked_of(place, worktree, paths.iter().map(|path| format!(":(literal){path}")))
+}
+
+/// The files git tracks in the checkout at `worktree`, in `place`, that the pathspecs `specs`
+/// match: their paths in it, in git's order.
+fn tracked_of(
+    place: &Place,
+    worktree: &Path,
+    specs: impl Iterator<Item = String>,
+) -> Result<Vec<String>> {
     let listed = (Git::at(place, worktree))
         .args(["ls-files", "-z", "--"])
         .args(specs)

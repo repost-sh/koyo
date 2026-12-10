@@ -14,7 +14,7 @@ use koyo_workspace_control::{
 
 use super::{
     BUILDBOX, MADE, Offer, Rig, agent_host, environment, json, main_checkout, pool, server,
-    thread_of, to_agent, until, written,
+    setting_up, thread_of, to_agent, until, written,
 };
 use crate::chat::chosen::Settings;
 use crate::hosts::Member;
@@ -48,7 +48,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
                 }))
             }
             Request::FollowEnvironment { .. } => Some(json(Environment {
-                written: Some(written()),
+                written: written(),
                 save: Save::Unsaved,
             })),
             _ => None,
@@ -84,12 +84,12 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
         id,
         name: "monorepo".into(),
     };
-    let working = (Some("The agent is working.".to_owned()), Vec::new(), None, None);
+    let working = setting_up("monorepo");
     until(cx, "its agent at work", |cx| rig.said(cx) == Some(working.clone()));
 
     let output = "Error: connect ECONNREFUSED 127.0.0.1:5432";
     rig.tell(Environment {
-        written: Some(written()),
+        written: written(),
         save: Save::Failed {
             done: vec![SaveStep::Container, SaveStep::Install],
             step: SaveStep::Start,
@@ -97,7 +97,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
             output: output.into(),
         },
     });
-    let failed = |cx: &TestAppContext| rig.said(cx).and_then(|said| said.3);
+    let failed = |cx: &TestAppContext| rig.said(cx).and_then(|said| said.4);
     until(cx, "Send to Agent", |cx| failed(cx) == Some(Offer::SendToAgent));
     let panel = rig.panel(cx).unwrap();
     panel.update(cx, EnvironmentPanel::send_to_agent);
