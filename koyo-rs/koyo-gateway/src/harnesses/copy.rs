@@ -110,7 +110,7 @@ fn copy_home(data: &Path) -> Result<Home, String> {
         .collect();
     environment.push(("HOME".into(), copies.root().into()));
     let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
-    Home::of(data, &environment, &on_hosts)
+    Home::of(&environment, &on_hosts)
 }
 
 /// A watch of the server copy's listed files.
@@ -163,8 +163,7 @@ impl CopyWatch {
 
 /// Splices `value`, the JSON of the listed key `name` (`claude/mcpServers`), into the file it's
 /// in, as the harnesses find it in the environment `environment`, under the harness's own lock,
-/// every other key as it was, as a host takes it; `None` takes the key out. `data` is Koyo's
-/// folder there, of whose accounts store nothing is read or written.
+/// every other key as it was, as a host takes it; `None` takes the key out.
 ///
 /// # Errors
 /// A name that's no listed key, a value that isn't JSON, the lock that stayed held, a file that
@@ -173,10 +172,9 @@ pub fn splice(
     name: &str,
     value: Option<&[u8]>,
     environment: &[(OsString, OsString)],
-    data: &Path,
 ) -> Result<(), String> {
     let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
-    let home = Home::of(data, environment, &on_hosts)?;
+    let home = Home::of(environment, &on_hosts)?;
     match home.list.place(name) {
         Some(Place::Key { file, key }) => write::key(&home.env, file, key, value),
         _ => Err(format!("{name} is no key of a file a harness shares")),
@@ -239,18 +237,17 @@ mod tests {
         let folder = home.join(".claude");
         put(&folder.join(".claude.json"), &json!({"userID": "kept"}).to_string());
         let environment: Vec<(OsString, OsString)> = vec![
-            ("HOME".into(), home.clone().into()),
+            ("HOME".into(), home.into()),
             ("CLAUDE_CONFIG_DIR".into(), folder.clone().into()),
         ];
         let lock = folder.join(".claude.json.lock");
         fs::create_dir(&lock).unwrap();
 
         let (done, spliced) = crossbeam_channel::bounded(1);
-        let data = home.join(".koyo");
         let given = environment.clone();
         std::thread::spawn(move || {
             let value = json!({"a": {"command": "a"}}).to_string();
-            let ended = splice("claude/mcpServers", Some(value.as_bytes()), &given, &data);
+            let ended = splice("claude/mcpServers", Some(value.as_bytes()), &given);
             done.send(ended).unwrap();
         });
         let early = spliced.recv_timeout(Duration::from_millis(500));
@@ -262,7 +259,7 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(folder.join(".claude.json")).unwrap())
                 .unwrap();
         assert_eq!(config, json!({"userID": "kept", "mcpServers": {"a": {"command": "a"}}}));
-        let refused = splice("claude/CLAUDE.md", None, &environment, &home.join(".koyo"));
+        let refused = splice("claude/CLAUDE.md", None, &environment);
         assert_eq!(refused, Err("claude/CLAUDE.md is no key of a file a harness shares".into()));
     }
 }

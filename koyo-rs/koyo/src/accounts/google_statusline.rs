@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
-use koyo_accounts::poll_policy;
+use koyo_accounts::oauth::parse_reset_ts;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -149,7 +149,7 @@ pub(super) fn bucket_window(
         return None;
     }
     let used_percent = (1.0 - remaining.clamp(0.0, 1.0)) * 100.0;
-    let resets_at = poll_policy::parse_reset_ts(reset_time).filter(|ts| *ts > 0.0);
+    let resets_at = parse_reset_ts(reset_time).filter(|ts| *ts > 0.0);
     Some(GoogleQuotaWindow {
         label: label.to_owned(),
         used_percent,

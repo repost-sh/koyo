@@ -1,48 +1,103 @@
-//! What the pool's records say of the accounts and the servers' Claude tokens, each a JSON object
-//! in the record's value, which holds 4 KiB at most: an account or a token takes a few hundred
-//! bytes, a reading about a kilobyte.
+//! What the pool's records say of the accounts: an account's email, its token as its
+//! [`ACCOUNT`] record says it, and its last reading as its [`USAGE`] record says it, each a JSON
+//! object in the record's value, which holds 4 KiB at most: a token takes a few hundred bytes, a
+//! reading about a kilobyte. The account in use's record says the account's email, as its text.
 
 use std::fmt;
 
-use koyo_gateway_wire::Kind;
-use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, CLAUDE_TOKEN, USAGE};
+use koyo_gateway_wire::kinds::{ACCOUNT, USAGE};
+use koyo_gateway_wire::{KeyName, Kind};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::AccountKey;
-
 /// How long a token `claude setup-token` makes lasts: a year (Claude Code's documentation,
 /// "Generate a long-lived token").
-pub(super) const TOKEN_LIFE_S: f64 = 365. * 86_400.;
+const TOKEN_LIFE_S: f64 = 365. * 86_400.;
 
 /// The most bytes a token is: `claude setup-token`'s are about a hundred.
 const TOKEN_MAX: usize = 512;
 
-/// The prefix of Anthropic's OAuth access tokens, which `claude setup-token` prints
-/// (`credentials::shared`'s `OAUTH_TOKEN_PREFIXES`, Claude Code's `isAnthropicOAuthToken`).
+/// The prefix of Anthropic's OAuth access tokens, which `claude setup-token` prints (Claude
+/// Code's `isAnthropicOAuthToken`).
 const ACCESS_TOKEN_PREFIX: &str = "sk-ant-oat";
 
-/// An account Koyo knows, as its [`ACCOUNT`] record says it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PoolAccount {
-    #[serde(flatten)]
-    pub key: AccountKey,
-    /// Claude's `accountUuid` for it, when the device that recorded it knew one.
-    #[serde(default)]
-    pub account_uuid: String,
-    /// Its organisation's name, `""` for a personal account.
-    #[serde(default)]
-    pub organization_name: String,
+/// A Claude account as the pool knows it: the email the person gave as they added it, in lower
+/// case, which names its records. Koyo can't learn the email from a token, nor the organisation:
+/// one email is one account.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Email(KeyName);
+
+/// Why what was typed isn't an account's email.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmailRefused {
+    Empty,
+    NotAnEmail,
 }
 
-/// A server's Claude token, as its [`CLAUDE_TOKEN`] record says it: what `claude setup-token`
-/// printed, and when the person gave it to the server. Never logged: its `Debug` says only when
+impl fmt::Display for EmailRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EmailRefused::Empty => f.write_str("Type the account's email."),
+            EmailRefused::NotAnEmail => f.write_str("That isn't an email."),
+        }
+    }
+}
+
+impl Email {
+    /// What the person typed, trimmed and in lower case, as an account's email: `local@host.tld`,
+    /// the local part of letters, digits and `._%+-`, the host of letters, digits, `.` and `-`,
+    /// short enough to name a record.
+    ///
+    /// # Errors
+    /// What was typed isn't one ([`EmailRefused`]).
+    pub fn new(typed: &str) -> Result<Email, EmailRefused> {
+        let email = typed.trim().to_lowercase();
+        if email.is_empty() {
+            return Err(EmailRefused::Empty);
+        }
+        let (local, domain) = email.split_once('@').ok_or(EmailRefused::NotAnEmail)?;
+        let local_ok = !local.is_empty()
+            && (local.chars()).all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+        let domain_ok = (domain.chars()).all(|c| c.is_ascii_alphanumeric() || ".-".contains(c));
+        let (host, tld) = domain.rsplit_once('.').ok_or(EmailRefused::NotAnEmail)?;
+        let tld_ok = tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic());
+        if !local_ok || !domain_ok || host.is_empty() || !tld_ok {
+            return Err(EmailRefused::NotAnEmail);
+        }
+        let name = KeyName::try_from(email).ok();
+        name.map(Email).ok_or(EmailRefused::NotAnEmail)
+    }
+
+    /// The account a record's name, or the account in use's record's value, names: `None` for
+    /// one [`Email::name`] didn't make.
+    pub fn named(name: &str) -> Option<Email> {
+        Email::new(name).ok().filter(|email| email.as_str() == name)
+    }
+
+    /// The name of its records.
+    pub fn name(&self) -> KeyName {
+        self.0.clone()
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+impl fmt::Display for Email {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// An account's token, as its [`ACCOUNT`] record says it: what `claude setup-token` printed
+/// signed in as the account, which every process Koyo starts on any device runs Claude on while
+/// the account is in use, and when the person gave it. Never logged: its `Debug` says only when
 /// it was given.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HostToken {
+pub struct SetupToken {
     token: String,
     /// When it was given, in seconds since the epoch.
     given_at: f64,
@@ -67,12 +122,12 @@ impl fmt::Display for TokenRefused {
     }
 }
 
-impl HostToken {
+impl SetupToken {
     /// What the person pasted, trimmed, as a token given at `given_at`.
     ///
     /// # Errors
     /// What was pasted isn't one ([`TokenRefused`]).
-    pub fn new(pasted: &str, given_at: f64) -> Result<HostToken, TokenRefused> {
+    pub fn new(pasted: &str, given_at: f64) -> Result<SetupToken, TokenRefused> {
         let token = pasted.trim();
         if token.is_empty() {
             return Err(TokenRefused::Empty);
@@ -83,13 +138,13 @@ impl HostToken {
         if !token.starts_with(ACCESS_TOKEN_PREFIX) || !plain || token.len() > TOKEN_MAX {
             return Err(TokenRefused::NotAToken);
         }
-        Ok(HostToken {
+        Ok(SetupToken {
             token: token.to_owned(),
             given_at,
         })
     }
 
-    /// The token itself, for the environment of what the server starts alone.
+    /// The token itself, for the environment of what a device starts.
     pub fn secret(&self) -> &str {
         &self.token
     }
@@ -101,17 +156,17 @@ impl HostToken {
     }
 }
 
-impl fmt::Debug for HostToken {
+impl fmt::Debug for SetupToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("HostToken")
+        f.debug_struct("SetupToken")
             .field("given_at", &self.given_at)
             .finish_non_exhaustive()
     }
 }
 
-/// An account's last usage reading, as its [`USAGE`] record says it: the reading in the
-/// switcher's shape (`oauth::build_usage_result`'s), and when the device that recorded it
-/// measured it, by its clock.
+/// An account's last usage reading, as its [`USAGE`] record says it: the reading
+/// (`oauth::build_usage_result`'s shape), as a chat's reply on any device said it, and when the
+/// window that heard it measured it, by its clock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolUsage {
@@ -120,34 +175,24 @@ pub struct PoolUsage {
 }
 
 /// A record's value as JSON.
-pub(super) fn encode(value: &impl Serialize) -> Vec<u8> {
+fn encode(value: &impl Serialize) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()
 }
 
 /// What a record's value says, `None` for one that isn't what Koyo writes, which is logged.
-pub(super) fn decode<T: DeserializeOwned>(what: &Kind, bytes: &[u8]) -> Option<T> {
+fn decode<T: DeserializeOwned>(what: &Kind, bytes: &[u8]) -> Option<T> {
     serde_json::from_slice(bytes)
         .inspect_err(|error| log::warn!("a pool record of {what} doesn't read: {error}"))
         .ok()
 }
 
-impl PoolAccount {
+impl SetupToken {
     pub fn encode(&self) -> Vec<u8> {
         encode(self)
     }
 
-    pub fn decode(bytes: &[u8]) -> Option<PoolAccount> {
+    pub fn decode(bytes: &[u8]) -> Option<SetupToken> {
         decode(&ACCOUNT, bytes)
-    }
-}
-
-impl HostToken {
-    pub fn encode(&self) -> Vec<u8> {
-        encode(self)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Option<HostToken> {
-        decode(&CLAUDE_TOKEN, bytes)
     }
 }
 
@@ -158,16 +203,5 @@ impl PoolUsage {
 
     pub fn decode(bytes: &[u8]) -> Option<PoolUsage> {
         decode(&USAGE, bytes)
-    }
-}
-
-impl AccountKey {
-    /// The account in use's record's value.
-    pub fn encode(&self) -> Vec<u8> {
-        encode(self)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Option<AccountKey> {
-        decode(&ACCOUNT_IN_USE, bytes)
     }
 }

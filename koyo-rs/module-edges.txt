@@ -5,11 +5,8 @@
 # an import in a file git finds renamed, or of one, keeps its line by its modules' new names.
 # When an edge no longer closes a cycle, `script/cargo run -q -p koyo-hygiene -- --prune`
 # takes its line off.
-accounts control
 accounts menu
 accounts modal
-accounts native
-accounts popup
 accounts settings
 accounts theme
 agent_desktop browser

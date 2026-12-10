@@ -1,46 +1,27 @@
-//! Claude Code accounts, with no UI (`docs/claude-accounts.md`): several logins kept in Koyo's
-//! store, one of them made the Mac's login, each one's usage, and auto-switch.
+//! Claude Code accounts with no UI: the pool's accounts, each a token `claude setup-token` made,
+//! the account in use, and each account's usage as chats' replies report it (`pool`, `oauth`,
+//! `pace`); and Claude Code's global config a key at a time, which the gateway keeps the same on
+//! every device (`claude_config`). Parts are ported from claude-swap (`cswap`) at commit
+//! 0fe22a8, each such module opening with the cswap module it ports. The app wires the accounts
+//! in `koyo/src/accounts/`, the gateway gives the account in use to what each device starts.
 //!
-//! A port of claude-swap (`cswap`) at commit 0fe22a8, not a redesign: its rules, its numbers
-//! and the order of its steps, each module opening with the cswap module it ports. Where a
-//! rule couldn't be ported as it is, the module says so. The app wires it in
-//! `koyo/src/accounts/`.
-//!
-//! Everything it reads from the Mac comes through an [`Env`]: the home folder, Claude Code's
-//! variables, the store, `security`, HTTP and the clock. Tests run on a sandbox
-//! (`testing::Sandbox`), whose writes the guard holds inside its folder and off the real login.
+//! Where Claude Code's files are comes through an [`Env`]: the home folder and Claude Code's
+//! variables. Tests run on a sandbox (`testing::Sandbox`), whose writes the guard holds inside
+//! its folder and off the real login.
 
-pub mod autoswitch;
 pub mod claude_config;
 pub(crate) mod claude_locks;
-pub(crate) mod credentials;
 pub mod env;
 pub mod error;
 pub mod fsutil;
 pub(crate) mod guard;
-pub mod http;
-pub mod keychain;
-pub mod lines;
-pub(crate) mod locking;
 pub mod oauth;
 pub mod pace;
 pub mod paths;
-pub mod poll_policy;
 pub mod pool;
 mod random;
-pub(crate) mod subscription;
-pub mod switcher;
-#[cfg(any(test, feature = "testing"))]
-pub mod testing;
-pub mod usage_store;
+#[cfg(test)]
+mod testing;
 
-pub use env::{Clock, Env, Vars};
+pub use env::{Env, Vars};
 pub use error::{AccountsError, Result};
-
-/// A mutex's guard, a poisoned one's too: a thread that panicked holding it doesn't fail every
-/// caller after it.
-pub(crate) fn locked<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}

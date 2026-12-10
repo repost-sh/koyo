@@ -427,9 +427,7 @@ impl Chats {
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
                 Event::AccountLimits(limits) => {
-                    if self.on == HostId::This {
-                        crate::accounts::limits_heard(&limits, cx);
-                    }
+                    crate::accounts::limits_heard(&limits, self.on == HostId::This, cx);
                 }
                 Event::CliSummary(summary) => {
                     shown = true;

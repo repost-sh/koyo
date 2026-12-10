@@ -1,5 +1,5 @@
-//! The guard that keeps a sandboxed run off the person's real login (`docs/claude-accounts.md`
-//! 7; cswap's `tests/conftest.py` real-store guard, #572).
+//! The guard that keeps a sandboxed run off the person's real Claude Code files (cswap's
+//! `tests/conftest.py` real-store guard, #572).
 //!
 //! cswap's suite once overwrote the real account store: a thread outlived the fixture that
 //! patched `$HOME`. Per-test patching can't stop that, so the guard is process-wide and keyed
@@ -13,25 +13,15 @@ use std::sync::OnceLock;
 
 use crate::{AccountsError, Env, Result};
 
-/// The real roots: the person's Claude Code login and both account stores, as this process's
-/// environment names them. Frozen at first use.
+/// The real roots: the person's Claude Code files, as this process's environment names them.
+/// Frozen at first use.
 fn real_roots() -> &'static [PathBuf] {
     static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     ROOTS.get_or_init(|| {
         let mut roots = Vec::new();
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-            for name in [
-                ".claude",
-                ".claude.json",
-                ".claude.json.lock",
-                ".claude.lock",
-                ".claude-swap-backup",
-            ] {
+            for name in [".claude", ".claude.json", ".claude.json.lock", ".claude.lock"] {
                 roots.push(home.join(name));
-            }
-            for app in ["codes.koyo.desktop", "dev.koyo.desktop"] {
-                let support = home.join("Library/Application Support");
-                roots.push(support.join(app).join("claude-accounts"));
             }
         }
         if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
@@ -129,13 +119,13 @@ mod tests {
     fn a_sandbox_writes_only_inside_its_folder() {
         let sandbox = Sandbox::new();
         let env = sandbox.env();
-        assert!(check(&env, &sandbox.root().join("store/sequence.json")).is_ok());
+        assert!(check(&env, &sandbox.root().join("home/.claude.json")).is_ok());
         let outside = sandbox.root().parent().unwrap().join("elsewhere.json");
         assert!(matches!(
             check(&env, &outside),
             Err(AccountsError::Guarded(_))
         ));
-        let climbing = sandbox.root().join("store/../../elsewhere.json");
+        let climbing = sandbox.root().join("home/../../elsewhere.json");
         assert!(check(&env, &climbing).is_err());
     }
 
@@ -150,9 +140,6 @@ mod tests {
             home.join(".claude.json"),
             home.join(".claude/.credentials.json"),
             home.join(".claude/./x/../.credentials.json"),
-            home.join(".claude-swap-backup/sequence.json"),
-            home.join("Library/Application Support/codes.koyo.desktop/claude-accounts/a.json"),
-            home.join("Library/Application Support/dev.koyo.desktop/claude-accounts/a.json"),
         ] {
             assert!(is_real(&real), "{}", real.display());
             assert!(check(&env, &real).is_err(), "{}", real.display());

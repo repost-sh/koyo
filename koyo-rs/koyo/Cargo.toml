@@ -136,8 +136,6 @@ gpui-pre = { version = "=0.3.12", default-features = false, optional = true }
 [dev-dependencies]
 # Headless windows for measuring and testing views.
 gpui-kit = { workspace = true, features = ["test-support"] }
-# The accounts on a sandbox: a fake `security`, a fake HTTP, never the real login.
-koyo-accounts = { path = "../koyo-accounts", features = ["testing"] }
 # The keyboard's fake `AppKit`, for the tests of what's GPUI's of the keyboard.
 koyo-seam = { path = "../koyo-seam", features = ["testing"] }
 # The tests' own terminal daemon, which a host's terminals are reached at.

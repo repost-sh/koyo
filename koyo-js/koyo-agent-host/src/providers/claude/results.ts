@@ -6,7 +6,6 @@ import type {
 
 import type { Failure, Usage } from "../../protocol/model";
 import { failureOf, type Outcome } from "../provider";
-import { type ByWhose, whose } from "../shared/whose";
 
 /** What Claude Code holds back of a model's window before it compacts (pitfall 38). */
 const COMPACT_RESERVE = 33_000;
@@ -50,21 +49,20 @@ const LIMITING: ReadonlySet<TerminalReason> = new Set<TerminalReason>([
 
 /** What a usage limit reads, as a notice when it's hit and as the failure it ends a turn in. */
 export const LIMITED = "Claude's usage limit is reached.";
-/** What a turn Claude refused to sign in for fails with, by whose copy runs (docs/hosts.md 5.2). */
-const SIGN_IN: ByWhose<string> = {
-  /** The person's own, which they sign in to. */
-  person: "Sign in to Claude again.",
-  /**
-   * Koyo's copy, on a host, which runs on the account's token for hosts alone, which Settings →
-   * Accounts on a device with Koyo's window takes.
-   */
-  copy: "Claude refused your Claude account's token for hosts, which Claude Code here runs on. "
-    + "Give the account a new one in Settings → Accounts on a computer with Koyo's window.",
-};
+/** What a turn Claude refused to sign in for fails with where no account's token is given. */
+const SIGN_IN = "Sign in to Claude again.";
+
+/** What a turn fails with when Claude refuses the token of `account`, which was given. */
+function refusedToken(account: string): string {
+  return `Claude refused ${account}'s token. Replace it in Settings → Accounts.`;
+}
 const OVERLOADED = "Claude is overloaded right now. Try again in a moment.";
 
-/** How `result` ended its turn, on a host if `onHost`. */
-export function classify(result: SDKResultMessage, signs: Signs, onHost: boolean): Ending {
+/**
+ * How `result` ended its turn, in a process started as `given`, the email of the account whose
+ * token it was given, if any.
+ */
+export function classify(result: SDKResultMessage, signs: Signs, given: string | null): Ending {
   const reason = result.terminal_reason;
   if (reason === "aborted_streaming" || reason === "aborted_tools") {
     return { outcome: "interrupted", failure: null };
@@ -78,17 +76,17 @@ export function classify(result: SDKResultMessage, signs: Signs, onHost: boolean
   if (signs.interrupted && result.subtype === "error_during_execution") {
     return { outcome: "interrupted", failure: null };
   }
-  return { outcome: "failed", failure: failure(result, signs, status, onHost) };
+  return { outcome: "failed", failure: failure(result, signs, status, given) };
 }
 
 function failure(
   result: SDKResultMessage,
   signs: Signs,
   status: number | null,
-  onHost: boolean,
+  given: string | null,
 ): Failure {
   if (signs.authFailed || status === 401) {
-    return failureOf("auth", SIGN_IN[whose(onHost)]);
+    return failureOf("auth", given === null ? SIGN_IN : refusedToken(given));
   }
   const reason = result.terminal_reason;
   if (signs.limited !== null || status === 429 || (reason !== undefined && LIMITING.has(reason))) {

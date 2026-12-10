@@ -48,7 +48,7 @@ impl Taking {
         let on_hosts: Vec<Harness> = Harness::on_hosts().collect();
         Ok(Taking {
             main,
-            home: Home::of(data, &environment, &on_hosts)?,
+            home: Home::of(&environment, &on_hosts)?,
             synced,
         })
     }

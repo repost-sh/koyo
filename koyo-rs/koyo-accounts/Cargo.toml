@@ -4,31 +4,21 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Claude Code accounts with no UI: a port of claude-swap at 0fe22a8 (docs/claude-accounts.md)."
+description = "Claude Code accounts with no UI: the pool's accounts and their usage, and Claude Code's global config."
 
 [dependencies]
-# The unclaimed-credential stash's files are base64, as cswap's; the version the app uses.
-base64 = "0.22"
 # Reset times: ISO-8601 parsed, and drawn in the person's time zone; the version and the
 # features the app already builds.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The pool's records' keys and their kinds (`pool`).
 koyo-gateway-wire = { path = "../koyo-gateway-wire" }
-# The lock's flock and the atomic writer's fsync; the version the app already uses.
+# The atomic writer's fsync; the version the app already uses.
 libc = "0.2"
 log = { version = "0.4", features = ["std"] }
 serde = { version = "1", features = ["derive"] }
-# `preserve_order`: `~/.claude.json` is rewritten with its keys where they were, as cswap and
-# Claude Code write it (the workspace build has it on already).
+# `preserve_order`: `~/.claude.json` is rewritten with its keys where they were, as Claude Code
+# writes it (the workspace build has it on already).
 serde_json = { version = "1", features = ["preserve_order"] }
-# The hashed Keychain service of a profile other than the default: sha256 of the folder's
-# NFC-normalised name, as Claude Code derives it. Both already in the lockfile.
-sha2 = "0.10"
-unicode-normalization = "0.1"
-
-[features]
-# The fake `security`, the fake HTTP and the sandbox, for the app's tests too.
-testing = []
 
 [lints]
 workspace = true

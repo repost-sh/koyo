@@ -33,8 +33,9 @@ use crate::text::Release;
 /// and [`Greeting`] excepted, which never do. 2 brought the pool's records and the contents
 /// connection, and the control connection's word on whether its caller keeps the records; 3 the
 /// system each device says in its entry in the pool; 4 the Claude tokens each server is paired
-/// with, which its gateway runs Claude on.
-pub const WIRE: u32 = 4;
+/// with, which its gateway runs Claude on; 5 one token per account, on its account's record,
+/// which every device runs Claude on while the account is in use.
+pub const WIRE: u32 = 5;
 
 /// The port a gateway listens on unless told another.
 pub const DEFAULT_PORT: u16 = 6278;

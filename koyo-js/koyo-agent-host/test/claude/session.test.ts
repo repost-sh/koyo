@@ -280,7 +280,7 @@ describe("a switch of the Claude account in use", () => {
       first.query.send(init("default", { echo: [first.promptId] }));
       await settle();
       made.given = JSON.stringify({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-ana" });
-      made.account = "ana@example.com/org-acme";
+      made.account = "ana@example.com";
       first.query.send(rateLimit({ status: "allowed" }), success([first.promptId]));
       await settle();
       const second = await made.turn("Go on.");
@@ -288,7 +288,7 @@ describe("a switch of the Claude account in use", () => {
       second.query.send(rateLimit({ status: "allowed" }), success([second.promptId]));
       await settle();
       expect(made.sink.of("limits").map((event) => event.limits.account))
-        .toEqual([null, "ana@example.com/org-acme"]);
+        .toEqual([null, "ana@example.com"]);
     });
 });
 

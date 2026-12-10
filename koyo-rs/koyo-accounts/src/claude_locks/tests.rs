@@ -1,7 +1,6 @@
-//! cswap's `tests/test_claude_locks.py`: `TestProperLockfile`, `TestLockPaths` and
-//! `TestCcRefreshLockProtocol`, on real directories in a sandbox. The cases that patch the
-//! clock and `sleep` to cross a deadline mid-arm are covered by `nap`'s clamp, which every arm
-//! goes through.
+//! cswap's `tests/test_claude_locks.py`: `TestProperLockfile` and `TestLockPaths`, on real
+//! directories in a sandbox. The cases that patch the clock and `sleep` to cross a deadline
+//! mid-arm are covered by `nap`'s clamp, which every arm goes through.
 
 use std::fs;
 use std::sync::{Arc, Barrier};
@@ -172,107 +171,15 @@ fn a_fresh_takeover_dir_is_respected() {
 }
 
 #[test]
-fn default_paths() {
-    let sandbox = Sandbox::new();
-    let env = sandbox.env();
+fn the_config_lock_is_beside_the_global_config() {
+    let mut sandbox = Sandbox::new();
     assert_eq!(
-        credentials_lock_dir(&env),
-        sandbox.home().join(".claude.lock")
-    );
-    assert_eq!(
-        config_lock_dir(&env),
+        config_lock_dir(&sandbox.env()),
         sandbox.home().join(".claude.json.lock")
     );
-    assert_eq!(
-        oauth_refresh_lock_dir(&env),
-        sandbox.home().join(".claude/.oauth_refresh.lock")
-    );
-}
-
-#[test]
-fn claude_config_dir_is_honored() {
-    let mut sandbox = Sandbox::new();
     let custom = sandbox.root().join("custom");
     sandbox.vars.claude_config_dir = Some(custom.to_str().unwrap().to_owned());
-    let env = sandbox.env();
-    assert_eq!(
-        credentials_lock_dir(&env),
-        sandbox.root().join("custom.lock")
-    );
-    assert_eq!(config_lock_dir(&env), custom.join(".claude.json.lock"));
-    assert_eq!(
-        oauth_refresh_lock_dir(&env),
-        custom.join(".oauth_refresh.lock")
-    );
-}
-
-#[test]
-fn credentials_lock_takes_both_locks_and_the_config_lock_its_own() {
-    let sandbox = Sandbox::new();
-    let env = sandbox.env();
-    let both = claude_credentials_lock(&env, SHORT).unwrap();
-    assert!(oauth_refresh_lock_dir(&env).is_dir());
-    assert!(credentials_lock_dir(&env).is_dir());
-    let config = claude_config_lock(&env, SHORT).unwrap();
-    assert!(config_lock_dir(&env).is_dir());
-    drop(config);
-    drop(both);
-    assert!(!oauth_refresh_lock_dir(&env).exists());
-    assert!(!credentials_lock_dir(&env).exists());
-    assert!(!config_lock_dir(&env).exists());
-}
-
-#[test]
-fn primary_contention_never_touches_legacy() {
-    let sandbox = Sandbox::new();
-    let env = sandbox.env();
-    fs::create_dir_all(oauth_refresh_lock_dir(&env)).unwrap();
-    assert!(claude_credentials_lock(&env, SHORT).is_err());
-    assert!(!credentials_lock_dir(&env).exists());
-}
-
-#[test]
-fn legacy_contention_releases_primary() {
-    let sandbox = Sandbox::new();
-    let env = sandbox.env();
-    fs::create_dir_all(credentials_lock_dir(&env)).unwrap();
-    assert!(claude_credentials_lock(&env, SHORT).is_err());
-    assert!(
-        !oauth_refresh_lock_dir(&env).exists(),
-        "the primary was let go"
-    );
-    assert!(
-        credentials_lock_dir(&env).is_dir(),
-        "the holder's lock stays"
-    );
-}
-
-#[test]
-fn credentials_staleness_is_60s_not_10s_for_both_locks() {
-    let sandbox = Sandbox::new();
-    let env = sandbox.env();
-    for held in [oauth_refresh_lock_dir(&env), credentials_lock_dir(&env)] {
-        fs::create_dir_all(&held).unwrap();
-        age_by(&held, Duration::from_secs(30));
-        assert!(
-            claude_credentials_lock(&env, SHORT).is_err(),
-            "{}",
-            held.display()
-        );
-        assert!(held.is_dir());
-        fs::remove_dir(&held).unwrap();
-    }
-}
-
-#[test]
-fn credentials_lock_stale_past_60s_is_taken_over() {
-    let sandbox = Sandbox::new();
-    let env = sandbox.env();
-    let legacy = credentials_lock_dir(&env);
-    fs::create_dir_all(&legacy).unwrap();
-    age_by(&legacy, Duration::from_secs(61));
-    drop(claude_credentials_lock(&env, SHORT).unwrap());
-    assert!(!legacy.exists());
+    assert_eq!(config_lock_dir(&sandbox.env()), custom.join(".claude.json.lock"));
 }
 
 #[test]

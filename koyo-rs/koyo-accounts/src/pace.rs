@@ -2,12 +2,11 @@
 //!
 //! A weekly window is ahead of pace when more of it is used than the fraction of the week gone
 //! so far: 40% used at the 20%-through mark. Only weekly windows (`seven_day` and each `scoped`
-//! one): the 5h window resets too fast for pace to mean anything, and the store's poll floor of
-//! a few minutes is a large part of five hours but nothing against a week.
+//! one): the 5h window resets too fast for pace to mean anything.
 //!
-//! [`compute_pace`] is pure: it reads an already-fetched window and the reading's `fetched_at`,
-//! fetches nothing, and has no say in the poll cadence. Elapsed time is measured to
-//! `fetched_at`, not to now, so a reading served stale is judged at the time it was taken.
+//! [`compute_pace`] is pure: it reads a window of a reading and when the reading was taken,
+//! `fetched_at`. Elapsed time is measured to `fetched_at`, not to now, so an old reading is
+//! judged at the time it was taken.
 //!
 //! Left out: `compute_pace`'s keyword arguments, which nothing passes (its rules are the
 //! constants here), and `projected_exhaustion_ts` and `will_last_to_reset`, which cswap keeps
@@ -28,7 +27,7 @@ pub const SUPPRESS_AFTER_RESET_S: f64 = 24. * 3600.;
 
 /// The percentage points over the expected share before a marker shows: below it, "ahead" is
 /// ordinary variance. A flat gap also means no marker in the week's last day or so, when the
-/// percentage tells the story and a maxed window is the switcher's job.
+/// percentage tells the story.
 pub const AHEAD_THRESHOLD_PCT: f64 = 15.;
 
 /// One weekly window's pace when its reading was taken.

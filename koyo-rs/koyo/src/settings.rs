@@ -35,7 +35,7 @@ mod save_scope;
 #[cfg(target_os = "macos")]
 mod watch;
 
-pub use accounts::{AccountSettings, SetAccountsThreshold};
+pub use accounts::AccountSettings;
 pub use chat_activity::{ChatActivity, SetChatActivity};
 pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
 pub use chat_cli::{
@@ -236,7 +236,7 @@ pub struct Settings {
     /// changes it, in Settings: no app-control operation reads or sets it.
     #[serde(rename = "externalControl")]
     pub external_control: crate::control::Policy,
-    /// Claude accounts: whether Koyo manages the login, and auto-switch (`docs/claude-accounts.md`).
+    /// Accounts: whether Koyo tracks Google Antigravity's quota.
     pub accounts: AccountSettings,
     /// The destination a host was last added over SSH by, as it was typed, which Settings →
     /// Remote access offers again for the same command (`docs/remote.md` 8.1). Only the person

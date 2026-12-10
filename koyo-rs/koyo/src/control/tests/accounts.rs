@@ -1,82 +1,58 @@
-//! `claude_accounts_list` as agents read it, through the control pipeline: an account kept on a
-//! sandbox (the fake security, a sandboxed `~/.claude.json`, a queued usage answer), its week,
-//! and what keeps a reading from being taken as a stable kind with its remedy.
+//! `claude_accounts_list` as agents read it, through the control pipeline: the pool's accounts,
+//! the one in use, when each one's token runs out, and the windows of the reading a chat gave,
+//! as of now.
 
 use gpui_kit::TestAppContext;
-use koyo_accounts::http::Response;
+use koyo_accounts::pool::{Email, PoolUsage, Write};
 use serde_json::{Value, json};
 
 use super::{call, controlled, terminal};
-use crate::accounts::tests::{USAGE, kept};
-use crate::accounts::{self, TestEnv};
+use crate::accounts;
+use crate::accounts::tests::pool::{heard, said_back};
+use crate::accounts::tests::two_in_pool;
+use crate::pool_records::Heard;
 use crate::test_support::repo;
 
-/// `answer` without its accounts' `readAt`, which is when the test ran.
+/// `answer` without its accounts' `readAt` and `tokenExpiresAt`, which are when the test ran.
 fn timeless(mut answer: Value) -> Value {
     for account in answer["accounts"].as_array_mut().into_iter().flatten() {
-        let read = account
-            .as_object_mut()
-            .and_then(|account| account.remove("readAt"));
-        assert!(read.is_none_or(|read| read.is_u64()));
+        let account = account.as_object_mut().unwrap();
+        for stamp in ["readAt", "tokenExpiresAt"] {
+            let at = account.remove(stamp);
+            assert!(at.is_none_or(|at| at.is_u64()), "{stamp}");
+        }
     }
     answer
 }
 
 #[gpui_kit::test]
-fn agents_list_the_macs_login_with_its_week(cx: &mut TestAppContext) {
-    let sandbox = kept();
-    let resets_at = chrono::Utc::now().timestamp() + 86_400;
-    let stamp = chrono::DateTime::from_timestamp(resets_at, 0)
-        .unwrap()
-        .format("%Y-%m-%dT%H:%M:%SZ")
-        .to_string();
-    sandbox.http.queue_json(
-        USAGE,
-        200,
-        &json!({"seven_day": {"utilization": 41.0, "resets_at": stamp}}),
-    );
-    let env = sandbox.env();
-    cx.update(|cx| cx.set_global(TestEnv(env)));
+fn agents_list_the_pools_accounts_with_the_one_in_use_and_its_windows(cx: &mut TestAppContext) {
     let root = repo("control-accounts", &[("README.md", "hi\n")]);
     let _rig = controlled("control-accounts", &[&root], cx);
-    cx.update(accounts::window_activated);
-    cx.run_until_parked();
+    let (accounts, _gateway) = two_in_pool(cx);
+    let resets_at = chrono::Utc::now().timestamp() + 86_400;
+    let stamp = chrono::DateTime::from_timestamp(resets_at, 0).unwrap().to_rfc3339();
+    let reading = PoolUsage {
+        measured_at: accounts::now(),
+        usage: json!({"seven_day": {"pct": 41.0, "resets_at": stamp}})
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let ana = Email::new("ana@example.com").unwrap();
+    let elsewhere = said_back(&Write::usage(&ana, Some(&reading)));
+    heard(&accounts, Heard::Taken(vec![elsewhere]), cx);
     let listed = call(&terminal("term_1"), "claude_accounts_list", json!({}), cx).unwrap();
     let resets = u64::try_from(resets_at).unwrap() * 1000;
     assert_eq!(
         timeless(listed),
-        json!({"managed": true, "accounts": [{
-            "email": "ana@example.com", "organisation": "Acme", "active": true,
-            "windows": [{ "name": "7 days", "percent": 41.0, "resetsAt": resets, "aheadOfPace": false }],
-        }]})
+        json!({"accounts": [
+            {"email": "ana@example.com", "inUse": true, "windows": [
+                { "name": "7 days", "percent": 41.0, "resetsAt": resets, "aheadOfPace": false },
+            ]},
+            {"email": "bob@example.com", "inUse": false, "windows": []},
+        ]})
     );
-}
-
-#[gpui_kit::test]
-fn a_rate_limit_is_listed_as_its_kind_with_when_it_ends(cx: &mut TestAppContext) {
-    let sandbox = kept();
-    let limited = Response {
-        status: 429,
-        headers: vec![("retry-after".into(), "120".into())],
-        body: b"{}".to_vec(),
-    };
-    sandbox.http.queue(USAGE, Ok(limited));
-    let env = sandbox.env();
-    cx.update(|cx| cx.set_global(TestEnv(env)));
-    let root = repo("control-accounts-limited", &[("README.md", "hi\n")]);
-    let _rig = controlled("control-accounts-limited", &[&root], cx);
-    cx.update(accounts::window_activated);
-    cx.run_until_parked();
-    let listed = call(&terminal("term_1"), "claude_accounts_list", json!({}), cx).unwrap();
-    let problem = &listed["accounts"][0]["problem"];
-    assert_eq!(problem["kind"], json!("rate_limited"));
-    assert!(
-        problem["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("Rate-limited until ")
-    );
-    assert!(problem["until"].is_u64());
 }
 
 #[gpui_kit::test]

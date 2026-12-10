@@ -256,7 +256,6 @@ fn every_write_asks_the_guard_first() {
     ));
     assert!(create_dir_all(&env, &outside.join("d")).is_err());
     assert!(mkdir(&env, &outside.join("lock")).is_err());
-    assert!(open_for_lock(&env, &outside.join(".lock")).is_err());
     assert!(names(&outside).is_empty());
     fs::remove_dir_all(&outside).unwrap();
 }

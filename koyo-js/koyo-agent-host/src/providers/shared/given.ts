@@ -11,8 +11,8 @@ import { stampOf } from "./files";
  * What every process the host starts now is given of the pool's account in use, as the gateway's
  * process decides it and keeps it in Koyo's data folder while it runs (docs/hosts.md 5.2;
  * `koyo_gateway_control::start::StartEnvironment`): the variables to set over the login
- * environment, the account's token where one is given, and the account Claude then runs as,
- * `email/organization`, which its answers about its account follow.
+ * environment, the account's token where one is given, and the account Claude then runs as, its
+ * email, which its answers about its account follow; none where no token is given.
  */
 const Given = z.object({
   vars: z.record(z.string(), z.string()),

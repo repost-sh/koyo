@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use koyo_accounts::pace::{SUPPRESS_AFTER_RESET_S, WEEKLY_PERIOD_S};
-use koyo_accounts::poll_policy;
+use koyo_accounts::oauth::parse_reset_ts;
 use koyo_agent::protocol::limits::{AccountLimits, LimitWindow};
 use serde::Deserialize;
 
@@ -158,21 +158,16 @@ pub(super) fn row_for(account: &GoogleAccount, reading: Option<&GoogleUsageReadi
         number: account.id.clone(),
         provider: Provider::Google,
         email: account.display_name().to_owned().into(),
-        organisation: None,
         plan: account
             .plan
             .clone()
             .or_else(|| reading.and_then(|r| r.plan_tier.clone()))
             .map(Into::into),
-        active: account.active,
         in_use: account.active,
-        disabled: false,
-        switchable: true,
         bars,
         measured_at: reading.map(|reading| reading.measured_at),
-        problem: None,
         key: None,
-        pool: None,
+        expires_at: None,
     }
 }
 
@@ -212,7 +207,7 @@ fn window_from_limit(label: &str, period_s: f64, window: &LimitWindow) -> Google
     GoogleQuotaWindow {
         label: label.to_owned(),
         used_percent: (window.utilization * 100.0).clamp(0.0, 100.0),
-        resets_at: poll_policy::parse_reset_ts(Some(&window.resets_at.0)).filter(|ts| *ts > 0.0),
+        resets_at: parse_reset_ts(Some(&window.resets_at.0)).filter(|ts| *ts > 0.0),
         period_s,
     }
 }

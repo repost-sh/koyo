@@ -21,9 +21,10 @@ Koyo only through them: never edit its settings, data or other files.
 - `activity_list` lists what clients did lately, newest first: every changing call with
   its summary or error, and the person's answers to approvals and confirmations. An agent
   in a Koyo terminal or chat reads every client's entries; any other client its own.
-- `claude_accounts_list` lists the Claude Code accounts Koyo shows in the sidebar: which is
-  the Mac's login, each one's 7-day and per-model usage with when it resets, and what keeps
-  a reading from being taken. Switching accounts stays with the person.
+- `claude_accounts_list` lists the Claude accounts Koyo shows in the sidebar: which is in
+  use, which every device's chats and terminals run as, when each one's token runs out, and
+  each one's 7-day, 5-hour and per-model usage as a chat last reported it, with when it
+  resets. Switching accounts stays with the person.
 - `google_accounts_list` lists the Google Antigravity accounts Koyo shows in the sidebar:
   each profile's label, email, subscription tier (`plan`), whether it is active, and any
   passively observed quota windows (`7 days`, `5 hours`). Use this (not `claude_accounts_list`)

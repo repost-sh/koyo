@@ -3,7 +3,7 @@
 use gpui_kit::App;
 
 use super::{
-    FlipDetailsItem, SetAccountsThreshold, SetBranchPrefix, SetChatActivity, SetChatMode,
+    FlipDetailsItem, SetBranchPrefix, SetChatActivity, SetChatMode,
     SetChatTextSize, SetChatVerbosity, SetChatWidth, SetLanguageServer, SetLoosePages,
     SetMostLanguageServers, SetPreviewFiles, SetSaveScope, chat_cli, chat_provider, placement,
     update,
@@ -16,11 +16,6 @@ pub(super) fn init(cx: &mut App) {
     cx.on_action(|SetPreviewFiles(on): &SetPreviewFiles, cx| {
         update(cx, |settings| settings.preview_files = *on);
     });
-    cx.on_action(
-        |SetAccountsThreshold(threshold): &SetAccountsThreshold, cx| {
-            update(cx, |settings| settings.accounts.threshold = *threshold);
-        },
-    );
     cx.on_action(|SetSaveScope(scope): &SetSaveScope, cx| {
         update(cx, |settings| settings.save_scope = *scope);
     });

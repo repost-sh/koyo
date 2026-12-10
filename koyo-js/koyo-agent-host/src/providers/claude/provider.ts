@@ -77,7 +77,7 @@ export interface ClaudeDeps {
   readonly given: () => Given;
   /**
    * Whether this device is a host, where the Claude Code found is Koyo's copy, which Koyo puts
-   * there and which runs on the account's token for hosts alone (docs/hosts.md 5.2).
+   * there (docs/hosts.md 5.2).
    */
   readonly onHost: boolean;
   readonly start: Start;
@@ -233,12 +233,12 @@ export class ClaudeProvider implements Provider, ChatView {
 
   async status(refresh: boolean): Promise<ProviderReport> {
     const found = await this.#found();
-    const { onHost } = this.#deps;
     if (found === undefined) {
-      return missingStatus(onHost);
+      return missingStatus(this.#deps.onHost);
     }
     try {
-      return readyStatus(found, await this.#init(found, process.cwd(), refresh), onHost);
+      const init = await this.#init(found, process.cwd(), refresh);
+      return readyStatus(found, init, found.given.account);
     } catch (error) {
       log.warn("Claude's status couldn't be read", error);
       return errorStatus(found, errorMessage(error));
@@ -285,7 +285,6 @@ export class ClaudeProvider implements Provider, ChatView {
         this.#commands.set(cwd, commands(list));
       },
       stopMs: this.#deps.stopMs,
-      onHost: this.#deps.onHost,
     });
   }
 

@@ -1,16 +1,16 @@
 //! Part of the port of claude-swap's `oauth.py` (0fe22a8): reset times read and drawn,
-//! `format_reset`, `format_countdown`, `reset_clock_string` and `fresh_reset_strings`, and the
-//! ISO-8601 reader they and the store share, Python's `datetime.fromisoformat`.
+//! `format_reset`, `format_countdown` and `reset_clock_string`, the ISO-8601 reader they share,
+//! Python's `datetime.fromisoformat`, and `poll_policy.py`'s `parse_reset_ts`.
 //!
 //! cswap reads the clock inside these (`datetime.now()`); here the caller passes `now` (epoch
-//! seconds, `env.now()`), so a countdown is computed when it is drawn and tests set the time.
-//! The clock string is in the Mac's time zone, as cswap's `astimezone()`.
+//! seconds), so a countdown is computed when it is drawn and tests set the time. The clock string
+//! is in the Mac's time zone, as cswap's `astimezone()`.
 
 use chrono::{
     DateTime, Datelike as _, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime,
-    SecondsFormat, TimeZone as _, Utc,
+    TimeZone as _, Utc,
 };
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// What `datetime.fromisoformat` made of a string: a time with its offset, or a naive one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +133,12 @@ pub(crate) fn iso_timestamp(text: &str) -> Option<f64> {
     }
 }
 
+/// A reset time's epoch, `Z` read as UTC: `poll_policy.py`'s `parse_reset_ts`.
+pub fn parse_reset_ts(resets_at: Option<&str>) -> Option<f64> {
+    let resets_at = resets_at.filter(|text| !text.is_empty())?;
+    iso_timestamp(&resets_at.replace('Z', "+00:00"))
+}
+
 fn epoch<Tz: chrono::TimeZone>(at: &DateTime<Tz>) -> f64 {
     at.timestamp() as f64 + f64::from(at.timestamp_subsec_micros()) / 1e6
 }
@@ -144,25 +150,6 @@ pub(crate) fn utc_at(seconds: f64) -> Option<DateTime<Utc>> {
         return None;
     }
     DateTime::from_timestamp_micros(micros as i64)
-}
-
-/// An epoch as ISO-8601 UTC to the second, `2024-01-01T00:00:00Z` (the fraction dropped, as
-/// `strftime`'s `%S` does); `None` out of range.
-pub(crate) fn iso_utc(seconds: f64) -> Option<String> {
-    utc_at(seconds.floor()).map(|at| at.format("%Y-%m-%dT%H:%M:%SZ").to_string())
-}
-
-/// An epoch as Python's `datetime.fromtimestamp(ts, timezone.utc).isoformat()` with `Z`: to the
-/// second, or the microsecond when there are any; `None` out of range.
-pub(crate) fn iso_z(seconds: f64) -> Option<String> {
-    utc_at(seconds).map(|at| {
-        let precision = if at.timestamp_subsec_micros() == 0 {
-            SecondsFormat::Secs
-        } else {
-            SecondsFormat::Micros
-        };
-        at.to_rfc3339_opts(precision, true)
-    })
 }
 
 /// `(countdown, clock)` for a reset time in local time.
@@ -220,30 +207,4 @@ pub fn reset_clock_string(reset: DateTime<Utc>, now: DateTime<Utc>) -> String {
         reset_local.day(),
         reset_local.format("%H:%M")
     )
-}
-
-/// `(countdown, clock)` for one usage window, or `None` when unknown.
-///
-/// Recomputed from `resets_at` when drawn: strings cached at fetch time drift as the reading
-/// ages (a countdown frozen 2 h ago overstates the wait by those 2 h, and a same-day "15:30"
-/// starts meaning yesterday). A window stored without `resets_at`, or with one that can't be
-/// read, falls back to its fetch-time strings: stale beats blank.
-pub fn fresh_reset_strings(window: &Map<String, Value>, now: f64) -> Option<(String, String)> {
-    if let Some(resets_at) = window.get("resets_at").filter(|v| super::value::truthy(v))
-        && let Ok(strings) = format_reset_value(resets_at, now)
-    {
-        return Some(strings);
-    }
-    let clock = window.get("clock")?;
-    let countdown = window
-        .get("countdown")
-        .map_or_else(|| "?".to_owned(), text_of);
-    Some((countdown, text_of(clock)))
-}
-
-/// A stored string as itself, anything else as its JSON, as Python's f-string would show it.
-fn text_of(value: &Value) -> String {
-    value
-        .as_str()
-        .map_or_else(|| value.to_string(), str::to_owned)
 }

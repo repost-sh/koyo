@@ -34,17 +34,11 @@ const INSTALL: ByWhose<string> = {
   copy: "Koyo puts Claude Code here itself, at the version on the Mac this host was added from.",
 };
 
-/** How Claude Code is signed in, by whose copy runs (docs/hosts.md 5.2). */
-const SIGN_IN: ByWhose<string> = {
-  /** The person's own: with Claude's command, in a terminal where it runs. */
-  person: "Sign in to Claude.",
-  /**
-   * Koyo's copy, on a host: by the account's token for hosts alone, which Settings → Accounts on
-   * a device with Koyo's window takes.
-   */
-  copy: "Claude Code here runs on your Claude account's token for hosts. Give the account one in "
-    + "Settings → Accounts on a computer with Koyo's window.",
-};
+/**
+ * How Claude Code is signed in where no account's token is given, as one given always signs it
+ * in: with Claude's command, in a terminal where it runs.
+ */
+const SIGN_IN = "Sign in to Claude.";
 
 /** How long a probe may take to be answered. */
 const PROBE_MS = 25_000;
@@ -127,11 +121,15 @@ function authMethod(account: AccountInfo, env: Env): string | null {
   return null;
 }
 
-/** The status of a CLI that answered its probe, on a host if `onHost`. */
+/**
+ * The status of a CLI that answered its probe, started as `given`, the email of the account whose
+ * token it was given, if any: its account goes by that email, which Claude may not know of a
+ * token.
+ */
 export function readyStatus(
   found: Harness,
   init: SDKControlInitializeResponse,
-  onHost: boolean,
+  given: string | null,
 ): ProviderReport {
   const { account } = init;
   const method = authMethod(account, found.env);
@@ -142,9 +140,9 @@ export function readyStatus(
     executable: found.executable,
     version: found.version ?? init.claude_code_version ?? null,
     account: signed
-      ? { email: account.email ?? null, plan: account.subscriptionType ?? null }
+      ? { email: given ?? account.email ?? null, plan: account.subscriptionType ?? null }
       : null,
-    message: signed ? null : SIGN_IN[whose(onHost)],
+    message: signed ? null : SIGN_IN,
     authMethod: method,
   });
 }

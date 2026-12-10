@@ -1,6 +1,6 @@
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::update::{Daemon, Step, Terminal};
-use koyo_gateway_control::{Behind, JoinCode, Snapshot};
+use koyo_gateway_control::{Behind, JoinCode, Snapshot, System};
 use koyo_host::remote::{Held, Running};
 use koyo_workspace_control::{Check, Request, Unready};
 
@@ -201,8 +201,8 @@ fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) 
     fed_with(on_linux, cx);
     assert_eq!(
         row_of("buildbox", cx).as_deref(),
-        Some("Connected · No Claude account"),
-        "a Linux server paired with none"
+        Some("Connected"),
+        "a Linux server says nothing of Claude accounts"
     );
     fed_with(buildbox.clone(), cx);
     let cut_off = Readiness::NotReady {

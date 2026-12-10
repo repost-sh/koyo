@@ -1,6 +1,6 @@
 //! Port of claude-swap's `fsutil.py` (0fe22a8): the atomic writer, to its rules, and every
 //! other write this crate makes, each asked of the guard (`guard.rs`) first. The Windows
-//! retries, junctions and link probes are left out (`docs/claude-accounts.md` 3).
+//! retries, junctions and link probes are left out.
 //!
 //! A write publishes by temp file and rename: the temp is made beside the target, 0600 from
 //! creation; the bytes are written, the mode set on the open file, the content fsynced, and the
@@ -13,8 +13,6 @@ use std::io::{self, Write as _};
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-
-use serde::Serialize;
 
 use crate::random::random_u64;
 use crate::{AccountsError, Env, Result, guard};
@@ -191,23 +189,6 @@ fn random_suffix() -> String {
         .collect()
 }
 
-/// cswap's `settings.atomic_write_json`: `data` as two-space JSON at `path`, its folder made if
-/// need be and narrowed to 0700. The folder is `path`'s own, not a symlink target's: narrowing a
-/// folder that belongs to something else would be wrong, and the file is 0600 either way.
-///
-/// # Errors
-/// As [`atomic_write`], or the folder that couldn't be made.
-pub fn atomic_write_json(env: &Env, path: &Path, data: &(impl Serialize + ?Sized)) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        create_dir_all(env, parent)?;
-        set_mode(env, parent, 0o700)
-            .map_err(|error| AccountsError::io(format!("narrowing {}", parent.display()), error))?;
-    }
-    let text = serde_json::to_string_pretty(data)
-        .map_err(|error| AccountsError::Config(format!("{}: {error}", path.display())))?;
-    atomic_write(env, path, text.as_bytes())
-}
-
 /// `fs::create_dir_all`, asked of the guard.
 ///
 /// # Errors
@@ -246,25 +227,6 @@ pub fn remove_file(env: &Env, path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
-/// `rename`, asked of the guard for both paths: a corrupt file set aside.
-///
-/// # Errors
-/// As [`mkdir`].
-pub fn rename(env: &Env, from: &Path, to: &Path) -> io::Result<()> {
-    guarded(env, from)?;
-    guarded(env, to)?;
-    fs::rename(from, to)
-}
-
-/// `chmod`, asked of the guard: cswap's 0700 on a folder of its store.
-///
-/// # Errors
-/// As [`mkdir`].
-pub fn set_mode(env: &Env, path: &Path, mode: u32) -> io::Result<()> {
-    guarded(env, path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(mode))
-}
-
 /// Sets `path`'s modification time to now, as `os.utime(path)`, asked of the guard.
 ///
 /// # Errors
@@ -285,7 +247,7 @@ pub fn touch(env: &Env, path: &Path) -> io::Result<()> {
 
 /// `os.fsync` as cswap calls it: on macOS a plain `fsync(2)`, which hands the data to the drive.
 /// `File::sync_all` is `F_FULLFSYNC` there, which also flushes the drive's own cache and stalls
-/// other I/O, on every write of the usage cache.
+/// other I/O, on every write.
 fn fsync(file: &fs::File) -> io::Result<()> {
     use std::os::fd::AsRawFd as _;
     // SAFETY: the descriptor is `file`'s, open for as long as it's borrowed.
@@ -294,20 +256,6 @@ fn fsync(file: &fs::File) -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
-}
-
-/// Opens `path` for writing, made 0600 if it's new, asked of the guard: a lock file.
-///
-/// # Errors
-/// As [`mkdir`].
-pub fn open_for_lock(env: &Env, path: &Path) -> io::Result<fs::File> {
-    guarded(env, path)?;
-    OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)
 }
 
 fn guarded(env: &Env, path: &Path) -> io::Result<()> {

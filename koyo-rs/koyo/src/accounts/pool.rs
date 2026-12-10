@@ -1,36 +1,21 @@
-//! The pool's Claude accounts as this device's window takes part in them (`koyo_accounts::pool`).
-//! The app follows the pool's account in use, accounts, usage
-//! readings and servers' tokens through its gateway's local API, on one connection as `crate::pool_records` follows
-//! them; while the gateway can't be reached nothing is known of the pool, as remote access is
-//! off. What it writes goes to the gateway on a thread of its own, one write after another, so a
-//! later switch is never stamped before an earlier one.
-//!
-//! What the window does with them, while Koyo manages Claude accounts (`service.rs`):
-//!
-//! - It records the accounts its switcher keeps that the pool doesn't know, and the readings it
-//!   measured later than the pool's (`pool::records_of`), once the gateway gave it both kinds
-//!   whole, so it never writes over what it hasn't heard; and the account in use after a switch
-//!   by hand or by auto-switch, or, while the pool names none, the Mac's login.
-//! - It follows the account in use: the switcher's choice is it, so auto-switch decides on it and
-//!   each account says whether it's the one, and the Mac's login switches to it when Koyo keeps
-//!   its login; and it takes in the pool's readings (`Job::Follow`). A chat's limits, of this
-//!   Mac's, are the Mac's login's reading (`live.rs`).
-//! - The panel lists the pool's accounts this Mac doesn't keep too, with the pool's readings, and
-//!   a click makes one the account in use.
-//! - It follows the tokens each server was paired with, one per account, and pairs a server with
-//!   an account this Mac keeps, or unpairs it (Settings → Remote access).
+//! The pool's Claude accounts as this device's window takes part in them (`koyo_accounts::pool`):
+//! each account with its token, the account in use, which every device's chats and terminals run
+//! as, and each one's last reading. The window follows them through its gateway's local API, on
+//! one connection as `crate::pool_records` follows them; while the gateway can't be reached
+//! nothing is known of the pool, as remote access is off. What it writes goes to the gateway on a
+//! thread of its own, one write after another, so a later switch is never stamped before an
+//! earlier one; the rows change as the gateway gives the write back, as it gives another
+//! device's.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc;
 
 use futures::StreamExt as _;
-use gpui_kit::Context;
-use koyo_accounts::pool::{AccountKey, HostToken, PoolView, Write, records_of, token_name};
-use koyo_accounts::switcher::AccountsSnapshot;
-use koyo_gateway_control::{Bytes, Client, ClientError, DeviceId, GatewayDir, Writing, kinds};
+use gpui_kit::{Context, SharedString};
+use koyo_accounts::pool::{Email, PoolView, SetupToken, Write};
+use koyo_gateway_control::{Bytes, Client, ClientError, GatewayDir, Writing, kinds};
 
-use super::model::{Pooled, Provider, Row};
-use super::{Accounts, Job, reading};
+use super::model::Provider;
+use super::{Accounts, reading};
 use crate::blocking::{self, Blocking};
 use crate::pool_records::{self, Heard, Said};
 use crate::remote_access::looks;
@@ -70,12 +55,7 @@ impl Pool {
 /// as the app runs; `None` when no thread could be started, which is logged.
 pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool> {
     let dir = GatewayDir::in_data(data);
-    let followed = vec![
-        kinds::ACCOUNT_IN_USE,
-        kinds::ACCOUNT,
-        kinds::USAGE,
-        kinds::CLAUDE_TOKEN,
-    ];
+    let followed = vec![kinds::ACCOUNT_IN_USE, kinds::ACCOUNT, kinds::USAGE];
     let mut hearing = pool_records::follow("accounts-pool", dir.clone(), followed, looks(cx))?;
     let (writes, written) = mpsc::channel::<Vec<Write>>();
     let writing = blocking::thread("accounts-pool-writes", move |may| {
@@ -123,27 +103,27 @@ fn write(dir: &GatewayDir, batch: &[Write], _: Blocking<'_>) {
     }
 }
 
+/// Why an account can't be added.
+const ADDED_ALREADY: &str = "That account is added already.";
+/// Why nothing can be written to the pool.
+const NO_POOL: &str = "Turn on Remote access to keep Claude accounts.";
+
 impl Accounts {
     /// Records `writes` in the pool, when the window follows one.
     pub(super) fn record(&self, writes: Vec<Write>) {
         let Some(pool) = &self.pool else {
             return;
         };
-        if writes.is_empty() {
-            return;
-        }
         if pool.to.send(writes).is_err() {
             log::error!("the pool's accounts can't be written: their thread ended");
         }
     }
 
-    /// Takes in what a follower heard, and what follows from what changed.
+    /// Takes in what a follower heard, and shows the pool's accounts as they now are.
     pub(super) fn pool_heard(&mut self, heard: Heard, cx: &mut Context<Self>) {
         let Some(pool) = &mut self.pool else {
             return;
         };
-        let before = pool.view.clone();
-        let whole = matches!(heard, Heard::Held(_) | Heard::Lost);
         match heard {
             Heard::Held(said) => {
                 pool.view = PoolView::default();
@@ -156,117 +136,76 @@ impl Accounts {
                 pool.held = false;
             }
         }
-        self.pool_moved(&before, whole, cx);
-    }
-
-    /// What follows from the pool's change from `before`, or from all it says with `whole`, of
-    /// each kind of record: the account in use is the switcher's choice and followed by the
-    /// Mac's login, the readings are taken in, and the accounts taken again, so what they say
-    /// that the pool doesn't is recorded.
-    pub(super) fn pool_moved(&mut self, before: &PoolView, whole: bool, cx: &mut Context<Self>) {
-        let Some(pool) = &self.pool else {
-            return;
-        };
-        let now = pool.view.clone();
-        let adopt = whole || now.usage != before.usage;
-        if adopt || now.in_use != before.in_use {
-            let readings = adopt.then_some(now.usage);
-            self.ask(Job::Follow { choice: now.in_use, readings }, cx);
-        } else if now.accounts != before.accounts {
-            let read = Job::Read {
-                active: false,
-                other: None,
-            };
-            self.ask(read, cx);
-        }
         self.show_pool();
-        self.seed();
+        if self.view.rows.is_empty() {
+            self.trigger.close(cx);
+        }
         cx.notify();
     }
 
-    /// Records what the switcher's `accounts` say that the pool doesn't, once the gateway gave
-    /// the accounts and their readings whole.
-    pub(super) fn record_accounts(&self, accounts: &AccountsSnapshot) {
-        let Some(pool) = &self.pool else {
-            return;
-        };
-        if pool.holds() {
-            self.record(records_of(accounts, &pool.view));
-        }
-    }
-
-    /// Names the Mac's login the account in use while the pool names none and Koyo keeps it,
-    /// once the gateway gave the account in use's record.
-    pub(super) fn seed(&self) {
-        let Some(pool) = &self.pool else {
-            return;
-        };
-        if self.running.is_none() || !pool.holds() || pool.view.in_use.is_some() {
-            return;
-        }
-        if let Some(key) = self.view.active().and_then(|row| row.key.as_ref()) {
-            self.choose(key);
-        }
-    }
-
-    /// The pool's marks on the Claude accounts Koyo keeps, and after them a row for each of the
-    /// pool's accounts it doesn't, with the pool's reading of it, in use when it's the pool's
-    /// choice, as it's then the switcher's; none while Koyo doesn't manage Claude accounts or
-    /// follows no pool.
+    /// The pool's accounts as the panel's rows, by email, ahead of the Google profiles: each
+    /// with its last reading, the account in use marked.
     pub(super) fn show_pool(&mut self) {
-        let view = &mut self.view;
-        view.rows.retain(Row::kept);
-        let pool = (self.pool.as_ref())
-            .filter(|_| self.running.is_some())
-            .map(|pool| &pool.view);
-        let mut kept = BTreeSet::new();
-        for row in &mut view.rows {
-            let (Some(pool), Some(key)) = (pool, &row.key) else {
-                row.pool = None;
-                continue;
-            };
-            let name = key.name();
-            row.pool = pool.accounts.contains_key(&name).then_some(Pooled { kept: true });
-            kept.insert(name);
-        }
-        let Some(pool) = pool else {
+        let rows = &mut self.view.rows;
+        rows.retain(|row| row.provider != Provider::Anthropic);
+        let Some(pool) = &self.pool else {
             return;
         };
-        let unkept: Vec<_> = (pool.accounts.iter())
-            .filter(|(name, _)| !kept.contains(*name))
-            .map(|(name, account)| {
-                let in_use = pool.in_use.as_ref() == Some(&account.key);
-                reading::pooled_row(name, account, pool.usage.get(name), in_use)
-            })
-            .collect();
-        let at = (view.rows.iter())
-            .rposition(|row| row.provider == Provider::Anthropic)
-            .map_or(0, |at| at + 1);
-        view.rows.splice(at..at, unkept);
+        let pool = &pool.view;
+        let claude = (pool.accounts.iter()).map(|(email, token)| {
+            let in_use = pool.in_use.as_ref() == Some(email);
+            reading::row(email, token, pool.usage.get(email), in_use)
+        });
+        rows.splice(0..0, claude.collect::<Vec<_>>());
     }
 
-    /// Makes `key` the account in use, for every device of the pool.
-    pub(super) fn choose(&self, key: &AccountKey) {
-        self.record(vec![Write::in_use(key)]);
+    /// Makes `email`'s account the one in use, for every device of the pool.
+    pub(crate) fn choose(&self, email: &Email) {
+        self.record(vec![Write::in_use(Some(email))]);
     }
 
-    /// The Claude accounts this Mac keeps, which a server may be paired with.
-    pub(crate) fn kept_logins(&self) -> impl Iterator<Item = &AccountKey> {
-        (self.view.rows_for(Provider::Anthropic))
-            .filter(|row| row.kept())
-            .filter_map(|row| row.key.as_ref())
+    /// Whether `email`'s account can be added: not while the pool has it already, or with no
+    /// pool.
+    pub(crate) fn addable(&self, email: &Email) -> Result<(), SharedString> {
+        let pool = self.pool().ok_or(NO_POOL)?;
+        if pool.accounts.contains_key(email) {
+            return Err(ADDED_ALREADY.into());
+        }
+        Ok(())
     }
 
-    /// The tokens the server `server` was paired with, by account.
-    pub(crate) fn paired(&self, server: DeviceId) -> Option<&BTreeMap<AccountKey, HostToken>> {
-        self.pool.as_ref()?.view.tokens.get(&server)
+    /// Adds `email`'s account, given `token`, for every device of the pool, where it can be
+    /// ([`Self::addable`]).
+    pub(crate) fn add(&self, email: &Email, token: &SetupToken) -> Result<(), SharedString> {
+        self.addable(email)?;
+        self.record(vec![Write::account(email, Some(token))]);
+        Ok(())
     }
 
-    /// Pairs the server `server` with `account` by `token`, for every device of the pool, or
-    /// unpairs it with `None`.
-    pub(crate) fn pair(&self, server: DeviceId, account: &AccountKey, token: Option<&HostToken>) {
-        let name = token_name(server, account);
-        let value = token.map(HostToken::encode);
-        self.record(Write::of(kinds::CLAUDE_TOKEN, &name, value).into_iter().collect());
+    /// Gives `email`'s account `token` in place of the one it had, for every device of the pool.
+    pub(crate) fn replace(&self, email: &Email, token: &SetupToken) -> Result<(), SharedString> {
+        self.pool().ok_or(NO_POOL)?;
+        self.record(vec![Write::account(email, Some(token))]);
+        Ok(())
+    }
+
+    /// Removes `email`'s account and its reading, for every device of the pool; none is in use
+    /// after the one that was.
+    pub(crate) fn remove(&self, email: &Email) {
+        let Some(pool) = self.pool() else {
+            return;
+        };
+        let mut writes = vec![Write::account(email, None), Write::usage(email, None)];
+        if pool.in_use.as_ref() == Some(email) {
+            writes.push(Write::in_use(None));
+        }
+        self.record(writes);
+    }
+
+    /// What the pool says, once the gateway gave its records whole.
+    pub(crate) fn pool(&self) -> Option<&PoolView> {
+        (self.pool.as_ref())
+            .filter(|pool| pool.holds())
+            .map(|pool| &pool.view)
     }
 }

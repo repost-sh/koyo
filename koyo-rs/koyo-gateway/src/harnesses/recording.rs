@@ -48,11 +48,10 @@ pub struct Recording {
 }
 
 impl Recording {
-    /// The files of every harness in the home the login environment `login` names, Claude
-    /// Code's read with the accounts store of the data folder `data`.
-    pub fn new(data: &Path, login: &[(OsString, OsString)]) -> Result<Recording, String> {
+    /// The files of every harness in the home the login environment `login` names.
+    pub fn new(login: &[(OsString, OsString)]) -> Result<Recording, String> {
         Ok(Recording {
-            home: Home::of(data, login, &Harness::ALL)?,
+            home: Home::of(login, &Harness::ALL)?,
             scanner: Scanner::default(),
             found: Found::default(),
         })

@@ -39,8 +39,8 @@ function chatViewStatus(chatView: ChatView | null): ChatViewStatus | null {
 
 /**
  * What `providers.status` says of a provider's report on this device: on a host, no command to
- * install its harness or sign in to it, as Koyo puts each harness there itself, and Claude Code
- * there runs on the account's token for hosts (docs/hosts.md 5.2, H14).
+ * install its harness or sign in to it, as Koyo puts each harness there itself, and the person
+ * signs in to none (docs/hosts.md 5.2, H14).
  */
 export function reportHere(report: ProviderReport, onHost: boolean): ProviderReport {
   return onHost ? { ...report, installCommand: null, signInCommand: null } : report;

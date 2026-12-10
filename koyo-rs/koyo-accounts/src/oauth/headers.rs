@@ -1,8 +1,8 @@
 //! Part of the port of claude-swap's `oauth.py` (0fe22a8): the `anthropic-ratelimit-unified-*`
 //! windows of a response made a usage reading, `parse_unified_ratelimit_headers` with
 //! `_unified_window` and `_epoch_header_iso`, for Koyo's own use of them: a chat reply's
-//! `rate_limit_event` (`docs/claude-accounts.md` 4), which carries the windows Claude Code read
-//! from those headers as [`LiveLimits`].
+//! `rate_limit_event`, which carries the windows Claude Code read from those headers as
+//! [`LiveLimits`], the only reading of an account Koyo has.
 //!
 //! The windows are five hours, seven days, and the per-model weekly bucket `7d_oi` (Claude
 //! Code's `sevenDayOverageIncluded`). The reading is built as cswap builds one: the
@@ -16,7 +16,7 @@
 //! Left out: reading the headers themselves (Claude Code parses them; Koyo gets the windows),
 //! so `_unified_window_present` too, and the `rejected` status entry: the agent host's event
 //! carries the reply's status, but [`LiveLimits`] takes only the windows. The header probe that
-//! sends a request to read them is left out with it (`oauth/mod.rs`).
+//! sends a request to read them is left out with it.
 
 use serde_json::{Map, Value, json};
 

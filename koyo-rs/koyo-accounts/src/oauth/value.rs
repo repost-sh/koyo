@@ -1,8 +1,7 @@
 //! Python's view of a JSON value, for the rules claude-swap (0fe22a8) writes over dicts: which
 //! values `isinstance(v, (int, float))` takes for a number (a bool too, as Python's bool is an
-//! int), which are truthy, what `int(v or 0)` and `float(v)` give. The usage, store and plan
-//! modules read cswap's files and answers through these, so a value cswap would take or refuse
-//! is taken or refused here.
+//! int), which are truthy, what `float(v)` gives. The usage reading and the pace read their
+//! values through these, so a value cswap would take or refuse is taken or refused here.
 
 use serde_json::Value;
 
@@ -23,11 +22,6 @@ pub(crate) fn number(value: &Value) -> Option<f64> {
     }
 }
 
-/// [`py_number`] of an optional value: cswap's `_num_or_none(row.get(key))`.
-pub(crate) fn num_or_none(value: Option<&Value>) -> Option<f64> {
-    value.and_then(py_number)
-}
-
 /// Python's truthiness.
 pub(crate) fn truthy(value: &Value) -> bool {
     match value {
@@ -45,32 +39,12 @@ pub(crate) fn truthy_at(value: Option<&Value>) -> bool {
     value.is_some_and(truthy)
 }
 
-/// `int(v or 0)` for a stored counter: a number truncated, a bool as 1 or 0, anything else 0.
-pub(crate) fn py_int(value: Option<&Value>) -> i64 {
-    match value {
-        Some(Value::Number(number)) => number
-            .as_i64()
-            .or_else(|| number.as_f64().map(|n| n.trunc() as i64))
-            .unwrap_or(0),
-        Some(Value::Bool(flag)) => i64::from(*flag),
-        _ => 0,
-    }
-}
-
 /// `float(v)`: a number, a bool, or a string Python's `float` reads; `None` where it raises.
 pub(crate) fn py_float(value: &Value) -> Option<f64> {
     match value {
         Value::String(text) => text.trim().parse().ok(),
         other => py_number(other),
     }
-}
-
-/// `str(v)` as cswap formats a value into text (`Bearer {token}`, a slot number): a string as
-/// itself, another value as its JSON text.
-pub(crate) fn py_str(value: &Value) -> String {
-    value
-        .as_str()
-        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 /// The string at `key`, when it is one.

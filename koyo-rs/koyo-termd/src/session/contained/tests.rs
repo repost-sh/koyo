@@ -53,7 +53,7 @@ fn server(name: &str) -> Server {
     let (data, checkout) = (folder("data"), folder("work/web"));
     let gateway = GatewayDir::in_data(Path::new(&data));
     fs::create_dir_all(gateway.root()).unwrap();
-    StartEnvironment::new(Some(TOKEN), None).save(&gateway).unwrap();
+    StartEnvironment::new(Some(("ana@example.com", TOKEN))).save(&gateway).unwrap();
     let copies = Copies::in_data(Path::new(&data)).given();
     let as_host = AsHost {
         main: DeviceId::from_bytes([7; 32]),

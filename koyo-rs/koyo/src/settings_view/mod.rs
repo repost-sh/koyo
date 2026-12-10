@@ -37,6 +37,7 @@ pub mod visual;
 use gpui_kit::assets::IconName;
 use gpui_kit::{App, IntoElement, ParentElement as _};
 
+pub use accounts::{RemoveAccount, ReplaceAccountToken, replace_token};
 pub use components::MenuButton;
 pub use general::{EditBranchPrefix, edit_branch_prefix};
 pub use mcp_agents::{EditPagesOpenAt, edit_pages_open_at};

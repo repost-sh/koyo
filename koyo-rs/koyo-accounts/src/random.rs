@@ -1,7 +1,6 @@
-//! The crate's one source of randomness, for what cswap draws from `random` and `secrets`: the
-//! poll plans' jitter (`poll_policy::random_unit`), the claim ids of the usage store, the stash's
-//! entry nonces, the atomic writer's temp names and the lock waits' jitter. None of them is a
-//! secret, so no cryptographic generator is needed.
+//! The crate's one source of randomness, for what cswap draws from `random`: the atomic writer's
+//! temp names and the lock waits' jitter. Neither is a secret, so no cryptographic generator is
+//! needed.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher as _, Hasher as _};

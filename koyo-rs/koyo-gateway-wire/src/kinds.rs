@@ -15,17 +15,15 @@ pub const HARNESS: Kind = Kind::declared("harness");
 /// machine's device id, as its text.
 pub const FOLLOWS: Kind = Kind::declared("follows");
 
-/// The Claude accounts the pool knows: one record each, named `<email>/<organization>`.
+/// The Claude accounts the pool knows: one record each, named `<email>`, whose value is the
+/// account's token, which every device runs Claude on while the account is in use.
 pub const ACCOUNT: Kind = Kind::declared("account");
 
 /// Each Claude account's last usage reading, named as its account.
 pub const USAGE: Kind = Kind::declared("usage");
 
-/// The Claude tokens each server was paired with, one for each account, which what the server
-/// starts runs Claude on: one record each, named `<device>/<email>/<organization>`.
-pub const CLAUDE_TOKEN: Kind = Kind::declared("claude-token");
-
-/// The Claude account in use, one record, [`ACCOUNT_IN_USE_NAME`].
+/// The Claude account in use, one record, [`ACCOUNT_IN_USE_NAME`], whose value is the account's
+/// email, as its text.
 pub const ACCOUNT_IN_USE: Kind = Kind::declared("account-in-use");
 
 /// The name of the one record of [`ACCOUNT_IN_USE`]: Claude's, as the harness is.

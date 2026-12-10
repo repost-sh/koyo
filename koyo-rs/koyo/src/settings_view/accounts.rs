@@ -1,136 +1,152 @@
-//! Settings → Accounts: Claude Code account management and auto-switch, plus manual Google
-//! Antigravity profiles and opt-in passive `statusLine` quota tracking. Nothing here is reachable by `settings_set` or any agent's tool: only the person
-//! changes how their accounts are managed.
+//! Settings → Accounts: the pool's Claude accounts, and manual Google Antigravity profiles with
+//! opt-in passive `statusLine` quota tracking. A Claude account's row says until when its token
+//! serves, its dot lit while it's the account in use, as the panel's is; its ⋯ menu has Replace
+//! Token and Remove. Add Account asks for the account's email, then its token, which `claude
+//! setup-token` prints signed in as it: Koyo can't learn the email from a token. Nothing here is
+//! reachable by `settings_set` or any agent's tool: only the person changes their accounts.
 
-use gpui_kit::{App, SharedString};
-use koyo_accounts::autoswitch::{THRESHOLD_MAX, THRESHOLD_MIN};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::native_menu::NativeMenu;
+use gpui_kit::{Action, App, SharedString, Window};
+use koyo_accounts::pool::{Email, SetupToken};
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
+use super::field_dialog::{self, Field};
 use super::native_switch::NativeSwitch;
-use crate::accounts::{self, Accounts, GoogleAccount, Job, Provider, Row, words};
-use crate::settings::{self, ProjectScript, SetAccountsThreshold, checked_menu};
+use crate::accounts::{self, Accounts, GoogleAccount, words};
+use crate::settings::ProjectScript;
+use crate::theme;
 
-/// The thresholds the menu offers, the range's ends among them.
-const THRESHOLDS: [f64; 11] = [
-    THRESHOLD_MIN,
-    60.,
-    70.,
-    75.,
-    80.,
-    85.,
-    90.,
-    95.,
-    97.,
-    99.,
-    THRESHOLD_MAX,
-];
+/// Asks for a new token for the account, from its menu.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = settings, no_json)]
+pub struct ReplaceAccountToken(pub Email);
+
+/// Asks whether to remove the account, from its menu.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = settings, no_json)]
+pub struct RemoveAccount(pub Email);
+
+/// What the token's field says under its heading.
+const TOKEN_NOTE: &str = "Run claude setup-token as this account and paste the token.";
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
-    let mut sections = vec![managing()];
-    if settings::get(cx).accounts.manage {
-        sections.push(kept(cx));
-        sections.push(auto_switch(cx));
-    }
-    sections.push(google_section(cx));
-    sections
+    vec![claude(cx), google_section(cx)]
 }
 
-fn managing() -> SettingsSection {
-    SettingsSection::new("Claude accounts").row(
-        SettingRow::new("Manage Claude accounts")
-            .description("Keeps your Claude Code logins and switches the Mac's between them.")
-            .control(NativeSwitch::new(
-                "accounts-manage",
-                |settings| settings.accounts.manage,
-                |settings, on| settings.accounts.manage = on,
-            )),
-    )
-}
-
-/// A Claude account's row: where it stands, and for one this Mac keeps, Hold Out or Put Back,
-/// and Remove.
-fn account(row: &Row) -> SettingRow {
-    let shown = SettingRow::new(row.email.clone()).description(row.under());
-    if !row.kept() {
-        return shown;
-    }
-    let (held, removed, disabled) = (row.slot(), row.slot(), row.disabled);
-    shown
-        .control(
-            PillButton::new(
-                SharedString::from(format!("accounts-hold-{}", row.number)),
-                if disabled { "Put Back" } else { "Hold Out" },
-            )
-            .on_click(move |_, _, cx| {
-                let job = Job::Hold(held.clone(), !disabled);
-                accounts::accounts(cx).update(cx, |accounts, cx| accounts.ask(job, cx));
-            }),
-        )
-        .control(
-            PillButton::new(
-                SharedString::from(format!("accounts-remove-{}", row.number)),
-                "Remove",
-            )
-            .on_click(move |_, window, cx| accounts::ask_remove(removed.clone(), window, cx)),
-        )
-}
-
-/// The Claude accounts Koyo keeps, and Add Current Login.
-fn kept(cx: &App) -> SettingsSection {
-    let view = accounts::view(cx);
-    let said = (view.said.clone())
-        .or_else(|| view.doing.clone())
-        .unwrap_or_else(|| {
-            let mac = words::mac_login(view).map_or_else(String::new, |said| said + " ");
-            format!("{mac}To add another, /login to it in Claude Code first.")
-        });
-    let claude_rows = view.rows_for(Provider::Anthropic).map(account);
-    SettingsSection::new("Accounts")
-        .rows(claude_rows)
-        .row(
-            SettingRow::new("Add the current login")
-                .description(said)
-                .disabled(view.doing.is_some())
-                .control(
-                    PillButton::new("accounts-add", "Add Current Login")
-                        .disabled(view.doing.is_some())
-                        .on_click(|_, _, cx| {
-                            let accounts = accounts::accounts(cx);
-                            accounts.update(cx, |accounts, cx| accounts.ask(Job::Add, cx));
-                        }),
-                ),
-        )
-}
-
-/// Auto-switch and its threshold (Claude accounts only).
-fn auto_switch(cx: &App) -> SettingsSection {
-    let wanted = &settings::get(cx).accounts;
-    let threshold = wanted.threshold();
-    SettingsSection::new("Auto-switch")
-        .row(
-            SettingRow::new("Auto-switch")
-                .description(
-                    "At the threshold, moves the Mac's login to the account resetting soonest.",
-                )
-                .control(NativeSwitch::new(
-                    "accounts-auto-switch",
-                    |settings| settings.accounts.auto_switch,
-                    |settings, on| settings.accounts.auto_switch = on,
-                )),
-        )
-        .row(
-            SettingRow::new("Threshold")
-                .disabled(!wanted.auto_switch)
-                .control(MenuButton::new(
-                    "accounts-threshold",
-                    words::threshold(threshold),
-                    move |_| {
-                        checked_menu(THRESHOLDS, threshold, words::threshold, |choice| {
-                            Box::new(SetAccountsThreshold(choice))
-                        })
+/// The pool's Claude accounts, by email, and Add Account.
+fn claude(cx: &App) -> SettingsSection {
+    let accounts = accounts::accounts(cx).read(cx);
+    let p = theme::palette(cx);
+    let rows = (accounts.pool().into_iter()).flat_map(|pool| {
+        (pool.accounts.iter()).map(move |(email, token)| {
+            let in_use = pool.in_use.as_ref() == Some(email);
+            SettingRow::new(email.to_string())
+                .mark(accounts::dot(in_use, p))
+                .description(format!("Until {}", words::day(token.expires_at())))
+                .control(MenuButton::glyph(
+                    SharedString::from(format!("accounts-more-{email}")),
+                    IconName::Ellipsis,
+                    {
+                        let email = email.clone();
+                        move |_| more(&email)
                     },
-                )),
+                ))
+        })
+    });
+    SettingsSection::new("Claude accounts")
+        .rows(rows.collect::<Vec<_>>())
+        .row(
+            SettingRow::new("Add Account").control(
+                PillButton::new("accounts-add", "Add Account")
+                    .on_click(|_, window, cx| add_account(window, cx)),
+            ),
         )
+}
+
+/// What can be done with `email`'s account, as its ⋯ menu lists it.
+fn more_items(email: &Email) -> [(&'static str, Box<dyn Action>); 2] {
+    [
+        ("Replace Token", Box::new(ReplaceAccountToken(email.clone()))),
+        ("Remove", Box::new(RemoveAccount(email.clone()))),
+    ]
+}
+
+fn more(email: &Email) -> NativeMenu {
+    (more_items(email).into_iter()).fold(NativeMenu::new(), |menu, (label, action)| {
+        menu.menu(label, action)
+    })
+}
+
+/// The field asking for an account's token, kept by `keep`.
+fn token_field(
+    title: SharedString,
+    keeps: &'static str,
+    keep: impl Fn(&Accounts, &SetupToken) -> Result<(), SharedString> + 'static,
+) -> Field {
+    Field {
+        ids: ["accounts-token-cancel", "accounts-token-keep"],
+        title,
+        note: TOKEN_NOTE.into(),
+        placeholder: Some("Token"),
+        value: String::new(),
+        secret: true,
+        keeps,
+        save: Box::new(move |typed, cx| {
+            let token = SetupToken::new(typed, accounts::now())
+                .map_err(|why| SharedString::from(why.to_string()))?;
+            keep(accounts::accounts(cx).read(cx), &token)
+        }),
+    }
+}
+
+/// Asks over `window` for a new account's email, then its token, and adds it for every device.
+pub fn add_account(window: &mut Window, cx: &mut App) {
+    field_dialog::ask(adding(), window, cx);
+}
+
+/// The fields asking for a new account's email, then its token, which add it once both are
+/// kept.
+fn adding() -> Vec<Field> {
+    let typed: Rc<RefCell<Option<Email>>> = Rc::default();
+    let named = Rc::clone(&typed);
+    let email = Field {
+        ids: ["accounts-email-cancel", "accounts-email-next"],
+        title: "Add Account".into(),
+        note: "The email the account signs in with.".into(),
+        placeholder: Some("name@example.com"),
+        value: String::new(),
+        secret: false,
+        keeps: "Next",
+        save: Box::new(move |typed, cx| {
+            let email = Email::new(typed).map_err(|why| SharedString::from(why.to_string()))?;
+            accounts::accounts(cx).read(cx).addable(&email)?;
+            *named.borrow_mut() = Some(email);
+            Ok(())
+        }),
+    };
+    let token = token_field("Add Account".into(), "Add", move |accounts, token| {
+        let email = typed.borrow().clone();
+        email.map_or(Ok(()), |email| accounts.add(&email, token))
+    });
+    vec![email, token]
+}
+
+/// Asks over `window` for a new token for `email`'s account, which every device runs it on.
+pub fn replace_token(email: &Email, window: &mut Window, cx: &mut App) {
+    field_dialog::open(replacing(email), window, cx);
+}
+
+/// The field asking for a new token for `email`'s account.
+fn replacing(email: &Email) -> Field {
+    let title = format!("Replace Token for {email}").into();
+    let email = email.clone();
+    token_field(title, "Replace", move |accounts, token| {
+        accounts.replace(&email, token)
+    })
 }
 
 /// Manual Google Antigravity profiles and passive `statusLine` quota tracking.
@@ -225,3 +241,6 @@ fn add_google_account(cx: &mut App) {
         });
     }
 }
+
+#[cfg(test)]
+mod tests;

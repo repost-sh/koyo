@@ -93,9 +93,10 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     })?;
     gateway.see_self(None);
     let given = Given::new(&gateway.config.dir);
+    given.follow(&gateway)?;
     spawn("gateway-login", {
-        let (gateway, given) = (Arc::clone(&gateway), Arc::clone(&given));
-        move || in_login(&gateway, &given)
+        let gateway = Arc::clone(&gateway);
+        move || in_login(&gateway)
     })?;
     install_signals(events.clone())?;
     gateway.network.watch(Box::new(move || {
@@ -226,16 +227,12 @@ impl Listener {
 }
 
 /// Reads the login environment of the user this process runs as, which may take a while, then
-/// keeps in it what a process started here is given of Claude and of Koyo's copies, and the
-/// harnesses.
-fn in_login(gateway: &Arc<Gateway>, given: &Arc<Given>) {
+/// keeps the harnesses in it.
+fn in_login(gateway: &Arc<Gateway>) {
     let login = match koyo_daemon::login::of_user() {
         Ok(login) => login,
         Err(error) => return log::error!("couldn't read the login environment: {error}"),
     };
-    if let Err(error) = given.follow(gateway, &login) {
-        log::error!("couldn't follow what a process started here is given: {error}");
-    }
     harnesses::start(gateway, &login);
 }
 

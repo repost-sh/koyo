@@ -1,10 +1,8 @@
 //! The accounts' panel and their button as the app draws them, for accounts made up to show each
-//! state: the active one near auto-switch's line with a model's window, in use for the pool, a
-//! team's at the line, one rate-limited on an old reading, one
-//! the pool keeps on another device, auto-switch on with what it last did; and a Mac's login
-//! Koyo doesn't keep yet, with what went wrong. Saved as PNGs in `.artifacts/qa/accounts/`,
-//! dark and light. The panel is on a menu's fill and the button on a strip like the sidebar's
-//! foot, on its card. The check's own settings keep Koyo off the Mac's login, which it never reads.
+//! state: the one in use near the line with its five hours and a model's window, one at the line,
+//! one read long ago whose week reset since, one with its week alone, and a Google profile with
+//! its plan. Saved as PNGs in `.artifacts/qa/accounts/`, dark and light. The panel is on a menu's
+//! fill and the button on a strip like the sidebar's foot, on its card.
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/accounts
@@ -24,9 +22,7 @@ use gpui_kit::{
 
 use koyo_accounts::pace::WEEKLY_PERIOD_S;
 
-use super::model::{
-    AutoSwitch, Bar, FIVE_HOURS, FIVE_HOURS_S, Pooled, Problem, Provider, Row, View, WEEKLY,
-};
+use super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, Row, View, WEEKLY};
 use super::panel::AccountsPanel;
 use super::{Accounts, button};
 use crate::menu::MenuBody as _;
@@ -45,40 +41,34 @@ pub fn run() -> ExitCode {
 
 fn draw() -> Result<Vec<String>> {
     let out = out_dir(OUT)?;
-    let config = std::env::var_os("KOYO_CONFIG_DIR").ok_or("set KOYO_CONFIG_DIR")?;
-    let settings = std::path::Path::new(&config).join("settings.json");
-    std::fs::write(&settings, r#"{"accounts": {"manage": false}}"#)
-        .map_err(|error| error.to_string())?;
     let platform = gpui_kit::platform::current_platform(false);
     let mut cx =
         VisualTestAppContext::with_asset_source(platform, Arc::new(gpui_kit::assets::AllAssets));
     cx.update(crate::test_support::init);
     let accounts = cx.update(|cx| super::accounts(cx));
     let now = super::now();
+    let view = shown(now);
+    accounts.update(&mut cx, |accounts, cx| {
+        accounts.view = view.clone();
+        cx.notify();
+    });
+    let window = cx
+        .open_offscreen_window(size(px(380.), px(860.)), |window, cx| {
+            let stage = cx.new(|cx| Stage::new(&accounts, view, cx));
+            cx.new(|cx| Root::new(stage, window, cx))
+        })
+        .map_err(|error| error.to_string())?;
     let mut said = Vec::new();
-    for (name, view) in [("accounts", kept(now)), ("unkept", unkept())] {
-        accounts.update(&mut cx, |accounts, cx| {
-            accounts.view = view.clone();
-            cx.notify();
-        });
-        let window = cx
-            .open_offscreen_window(size(px(380.), px(860.)), |window, cx| {
-                let stage = cx.new(|cx| Stage::new(&accounts, view, cx));
-                cx.new(|cx| Root::new(stage, window, cx))
-            })
+    let themes: [(&dyn Action, &str); 2] = [(&UseDarkTheme, "dark"), (&UseLightTheme, "light")];
+    for (theme, shade) in themes {
+        cx.update(|cx| cx.dispatch_action(theme));
+        cx.run_until_parked();
+        (cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx)))
             .map_err(|error| error.to_string())?;
-        let themes: [(&dyn Action, &str); 2] = [(&UseDarkTheme, "dark"), (&UseLightTheme, "light")];
-        for (theme, shade) in themes {
-            cx.update(|cx| cx.dispatch_action(theme));
-            cx.run_until_parked();
-            (cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx)))
-                .map_err(|error| error.to_string())?;
-            let image =
-                (cx.capture_screenshot(window.into())).map_err(|error| error.to_string())?;
-            let path = out.join(format!("{name}-{shade}.png"));
-            image.save(&path).map_err(|error| error.to_string())?;
-            said.push(format!("saved {}", path.display()));
-        }
+        let image = (cx.capture_screenshot(window.into())).map_err(|error| error.to_string())?;
+        let path = out.join(format!("accounts-{shade}.png"));
+        image.save(&path).map_err(|error| error.to_string())?;
+        said.push(format!("saved {}", path.display()));
     }
     Ok(said)
 }
@@ -171,45 +161,46 @@ fn window(label: &str, percent: Option<f64>, resets_in: f64, now: f64) -> Bar {
     }
 }
 
-fn account(number: &str, email: &str, plan: &str, bars: Vec<Bar>, read_ago: f64, now: f64) -> Row {
-    Row {
-        number: number.to_owned(),
-        provider: Provider::Anthropic,
-        email: email.to_owned().into(),
-        organisation: None,
-        plan: Some(plan.to_owned().into()),
-        active: false,
-        in_use: false,
-        disabled: false,
-        switchable: true,
-        bars,
-        measured_at: Some(now - read_ago),
-        problem: None,
-        key: None,
-        pool: None,
+fn five_hours(percent: f64, resets_in: f64, now: f64) -> Bar {
+    Bar {
+        label: FIVE_HOURS.into(),
+        percent: Some(percent),
+        resets_at: Some(now + resets_in),
+        pace: None,
+        period_s: FIVE_HOURS_S,
     }
 }
 
-/// Three accounts and auto-switch on.
-fn kept(now: f64) -> View {
+fn account(email: &str, bars: Vec<Bar>, read_ago: f64, now: f64) -> Row {
+    Row {
+        number: email.to_owned(),
+        provider: Provider::Anthropic,
+        email: email.to_owned().into(),
+        plan: None,
+        in_use: false,
+        bars,
+        measured_at: Some(now - read_ago),
+        key: None,
+        expires_at: Some(now + 300. * DAY),
+    }
+}
+
+/// Four Claude accounts, the first in use, and a Google profile.
+fn shown(now: f64) -> View {
     let reset = 3. * DAY + 11. * 3600.;
-    let mut active = account(
-        "1",
+    let mut in_use = account(
         "ana@example.com",
-        "Ultra",
         vec![
             window(WEEKLY, Some(81.), reset, now),
+            five_hours(34., 2. * 3600., now),
             window("Fable", Some(69.), reset, now),
         ],
         60.,
         now,
     );
-    (active.active, active.in_use) = (true, true);
-    active.pool = Some(Pooled { kept: true });
-    let mut team = account(
-        "2",
+    in_use.in_use = true;
+    let at_line = account(
         "bob@acme.dev",
-        "Team",
         vec![
             window(WEEKLY, Some(93.), DAY + 2. * 3600., now),
             window("Fable", Some(40.), DAY + 2. * 3600., now),
@@ -217,67 +208,31 @@ fn kept(now: f64) -> View {
         240.,
         now,
     );
-    team.organisation = Some("Acme Inc.".into());
-    team.pool = Some(Pooled { kept: true });
-    let mut elsewhere = account(
-        "dee@example.com/",
+    let reset_since = account(
+        "carl@example.com",
+        vec![window(WEEKLY, Some(64.), -2. * 3600., now)],
+        6. * DAY,
+        now,
+    );
+    let week_alone = account(
         "dee@example.com",
-        "Max 5x",
         vec![window(WEEKLY, Some(12.), 4. * DAY, now)],
         15. * 60.,
         now,
     );
-    elsewhere.plan = None;
-    elsewhere.pool = Some(Pooled { kept: false });
-    let mut limited = account(
-        "3",
-        "carl@example.com",
-        "Pro",
-        vec![window(WEEKLY, Some(23.), 6. * DAY, now)],
-        2. * 3600.,
-        now,
-    );
-    limited.problem = Some(Problem::RateLimited {
-        until: now + 40. * 60.,
-    });
-    let mut google = account(
-        "google-default",
-        "dev@gmail.com",
-        "Google AI Pro",
-        vec![
-            window(WEEKLY, Some(18.), 5. * DAY, now),
-            Bar {
-                label: FIVE_HOURS.into(),
-                percent: Some(42.),
-                resets_at: Some(now + 3. * 3600.),
-                pace: Some((1. - 3. * 3600. / FIVE_HOURS_S) * 100.),
-                period_s: FIVE_HOURS_S,
-            },
-        ],
-        120.,
-        now,
-    );
-    google.provider = Provider::Google;
-    (google.active, google.in_use) = (true, true);
+    let profile = vec![
+        window(WEEKLY, Some(18.), 5. * DAY, now),
+        five_hours(42., 3. * 3600., now),
+    ];
+    let google = Row {
+        number: "google-default".to_owned(),
+        provider: Provider::Google,
+        plan: Some("Google AI Pro".into()),
+        in_use: true,
+        expires_at: None,
+        ..account("dev@gmail.com", profile, 120., now)
+    };
     View {
-        rows: vec![active, team, limited, elsewhere, google],
-        auto_switch: Some(AutoSwitch {
-            threshold: 90.,
-            said: Some(
-                "bob@acme.dev reached the threshold: moved to ana@example.com at 09:12.".into(),
-            ),
-        }),
-        ..View::default()
-    }
-}
-
-/// A Mac's login Koyo doesn't keep yet, and a failure.
-fn unkept() -> View {
-    View {
-        unmanaged: Some("dee@example.com".into()),
-        said: Some(
-            "Couldn't add the Mac's login: Claude Code's lock stayed held; try again.".into(),
-        ),
-        ..View::default()
+        rows: vec![in_use, at_line, reset_since, week_alone, google],
     }
 }

@@ -1,8 +1,8 @@
 //! A dialog asking for one value, or for several in turn: a heading, a note, the field, and the
 //! button that keeps what's typed, Save or what keeping it does. Enter keeps it too; what's typed
 //! is checked and kept by the page that asks, its refusal shown as the note. Once kept, the dialog
-//! asks for the next value, and closes after the last; Cancel closes it, or Skip goes on without
-//! keeping one. The dialog is as high as its heading and note wrap to, and a secret shows as dots.
+//! asks for the next value, and closes after the last; Cancel closes it. The dialog is as high as
+//! its heading and note wrap to, and a secret shows as dots.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -31,7 +31,7 @@ pub type Save = Box<dyn Fn(&str, &mut App) -> Result<(), SharedString>>;
 
 /// What a field dialog asks for.
 pub struct Field {
-    /// Its buttons' ids: the one that leaves it, and the one that keeps what's typed.
+    /// Its buttons' ids: Cancel's, and the one that keeps what's typed.
     pub ids: [&'static str; 2],
     pub title: SharedString,
     pub note: SharedString,
@@ -44,22 +44,13 @@ pub struct Field {
     pub save: Save,
 }
 
-/// How the person leaves a field without keeping what's typed: Cancel closes the dialog, Skip
-/// goes on to the next field.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Leave {
-    Cancel,
-    Skip,
-}
-
 /// Opens the dialog for `field` over `window`.
 pub fn open(field: Field, window: &mut Window, cx: &mut App) {
-    ask(vec![field], Leave::Cancel, window, cx);
+    ask(vec![field], window, cx);
 }
 
-/// Opens the dialog asking for `fields` in turn over `window`, each left as `leave` says;
-/// nothing with none.
-pub fn ask(fields: Vec<Field>, leave: Leave, window: &mut Window, cx: &mut App) {
+/// Opens the dialog asking for `fields` in turn over `window`; nothing with none.
+pub fn ask(fields: Vec<Field>, window: &mut Window, cx: &mut App) {
     let mut rest = fields.into_iter();
     let Some(field) = rest.next() else {
         return;
@@ -70,7 +61,6 @@ pub fn ask(fields: Vec<Field>, leave: Leave, window: &mut Window, cx: &mut App) 
         FieldDialog {
             field,
             rest,
-            leave,
             input,
             refused: None,
             fitted,
@@ -115,7 +105,6 @@ pub(super) struct FieldDialog {
     field: Field,
     /// The fields asked for after it.
     rest: std::vec::IntoIter<Field>,
-    leave: Leave,
     input: Entity<InputState>,
     refused: Option<SharedString>,
     /// The height the dialog was last fitted to.
@@ -158,12 +147,7 @@ impl Render for FieldDialog {
             self.fitted = fits;
             modal::fit_height(fits, window, cx);
         }
-        let [leave, keep] = self.field.ids;
-        let leave = match self.leave {
-            Leave::Cancel => modal::cancel(leave),
-            Leave::Skip => Button::new(leave, "Skip", Tone::Plain)
-                .on_click(cx.listener(|this, _, window, cx| this.next(window, cx))),
-        };
+        let [cancel, keep] = self.field.ids;
         let note = (div().mt(px(NOTE_GAP)).text_size(px(NOTE_SIZE)))
             .line_height(px(modal::SMALL_LINE))
             .text_color(p.muted)
@@ -186,7 +170,7 @@ impl Render for FieldDialog {
             )
             .child(div().flex_1())
             .child(
-                modal::footer(None, p).child(leave).child(
+                modal::footer(None, p).child(modal::cancel(cancel)).child(
                     Button::new(keep, self.field.keeps, Tone::Primary)
                         .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                 ),

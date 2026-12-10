@@ -1,12 +1,10 @@
-//! Accounts in the app (`docs/claude-accounts.md`): Claude accounts are driven by
-//! `koyo-accounts` off the main thread (`service.rs`) and shared with the pool's devices
-//! (`pool.rs`, `docs/hosts.md` 5.2), and manual Google Antigravity profiles live alongside them
-//! (`google.rs`, `google_statusline.rs`). Google profiles are manual-only:
-//! never read OAuth tokens, never call private endpoints, and never enter Claude's auto-switch.
+//! Accounts in the app: the pool's Claude accounts (`pool.rs`), each with the token
+//! `claude setup-token` printed for it, one of them the account in use that every device's chats
+//! and terminals run as, each with the last reading a chat on any host gave of it (`live.rs`);
+//! and manual Google Antigravity profiles beside them (`google.rs`, `google_statusline.rs`),
+//! which never read OAuth tokens, never call private endpoints and never enter the pool.
 
-mod auto;
 mod button;
-mod environment;
 mod google;
 mod google_cli;
 mod google_ops;
@@ -16,63 +14,49 @@ mod mark;
 mod model;
 pub(crate) use google::{GoogleAccount, login_command as google_login_command};
 pub use google_statusline::{ANTIGRAVITY_STATUSLINE, cli_main as antigravity_statusline_main};
-pub(crate) use model::{Problem, Provider, Row, Slot, View};
+pub(crate) use model::{Provider, Row, View};
 mod panel;
-mod poll;
+pub(crate) use panel::dot;
 mod pool;
 mod reading;
 mod remove;
 pub use remove::ask as ask_remove;
-mod service;
-pub(crate) use service::Job;
 #[cfg(feature = "visual-check")]
 pub mod visual;
-#[cfg(test)]
-pub(crate) use service::TestEnv;
 pub(crate) mod words;
 
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use gpui_kit::{
-    AnyView, App, AppContext as _, Context, Entity, EventEmitter, Global, Task, Window,
-};
-use koyo_accounts::Env;
-use koyo_accounts::env::{Clock as _, SystemClock};
-use koyo_accounts::usage_store::due_candidate;
+use gpui_kit::{AnyView, App, AppContext as _, Context, Entity, EventEmitter, Global, Window};
+use koyo_accounts::pool::Email;
 use koyo_agent::protocol::limits::AccountLimits;
 use koyo_agent::protocol::methods::{AntigravityProfileConfig, ProviderStatus};
 
-use crate::beat::is_frontmost;
 use crate::menu::Trigger;
 use crate::settings;
 
 /// Emitted by [`Accounts`] only when the active Antigravity profile changes (`config.set`).
 pub struct AntigravityProfileChanged;
 
-/// The time, in seconds since the epoch: the accounts crate's clock.
+/// The time, in seconds since the epoch.
 pub fn now() -> f64 {
-    SystemClock.now()
+    (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0., |since| since.as_secs_f64())
 }
 
 pub struct Accounts {
     view: View,
     /// The button, which the panel opens from.
     trigger: Trigger,
-    /// What runs while Koyo manages Claude's login.
-    running: Option<Running>,
     /// Manual Google Antigravity profiles and passive quota readings.
     google: google::GoogleState,
     /// The pool's Claude accounts, as the gateway gives them; `None` with no data folder.
     pool: Option<pool::Pool>,
+    /// Each account's chats' limits on their way to the pool.
+    heard: BTreeMap<Email, live::Heard>,
 }
 
 impl EventEmitter<AntigravityProfileChanged> for Accounts {}
-
-struct Running {
-    service: service::Service,
-    cadence: poll::Cadence,
-    _looking: Task<()>,
-}
 
 struct TheAccounts {
     accounts: Entity<Accounts>,
@@ -81,7 +65,7 @@ struct TheAccounts {
 
 impl Global for TheAccounts {}
 
-/// Makes the accounts and their button, follows Manage Claude accounts, and loads Google profiles.
+/// Makes the accounts and their button, follows the pool, and loads Google profiles.
 pub fn init(cx: &mut App) {
     let accounts = cx.new(|cx| {
         let data_dir =
@@ -92,9 +76,9 @@ pub fn init(cx: &mut App) {
         let mut state = Accounts {
             view: View::default(),
             trigger: Trigger::new("accounts-panel"),
-            running: None,
             google: google::GoogleState::default(),
             pool,
+            heard: BTreeMap::new(),
         };
         if let Some(data_dir) = data_dir {
             state.start_google(google::GooglePaths::from_data_dir(&data_dir), cx);
@@ -107,10 +91,8 @@ pub fn init(cx: &mut App) {
         button,
     });
     let follow = move |cx: &mut App| {
-        let prefs = &settings::get(cx).accounts;
-        let (manage, track_google_quota) = (prefs.manage, prefs.track_google_quota);
+        let track_google_quota = settings::get(cx).accounts.track_google_quota;
         accounts.update(cx, |accounts, cx| {
-            accounts.follow(manage, cx);
             accounts.follow_google_quota(track_google_quota, cx);
         });
     };
@@ -128,7 +110,7 @@ pub fn try_accounts(cx: &App) -> Option<Entity<Accounts>> {
         .map(|the| the.accounts.clone())
 }
 
-/// What the button and the panel show, for agents (`control/exec/accounts.rs`).
+/// What the button and the panel show, for agents (`control/exec/accounts.rs`) and Settings.
 pub(crate) fn view(cx: &App) -> &View {
     &cx.global::<TheAccounts>().accounts.read(cx).view
 }
@@ -177,11 +159,10 @@ pub(crate) fn google_said(cx: &App) -> Option<&str> {
         .as_deref()
 }
 
-/// A window of Koyo's came to the front: the login is read if its reading is old.
+/// A window of Koyo's came to the front: Google's quota is read if its reading is old.
 pub fn window_activated(cx: &mut App) {
     if let Some(entity) = try_accounts(cx) {
         entity.update(cx, |accounts, cx| {
-            accounts.look(cx);
             accounts.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
         });
     }
@@ -196,18 +177,23 @@ pub fn antigravity_turn_ended(cx: &mut App) {
     }
 }
 
-/// A chat's response said how the account's limits stand: Claude feeds the accounts crate,
-/// Antigravity feeds the passive Google quota cache (ready for native ACP `#1968`).
-pub fn limits_heard(limits: &AccountLimits, cx: &mut App) {
+/// A chat's response said how the account's limits stand, the chat running on this Mac or
+/// not (`here`): Claude's are the reading of the account the chat's process was started as,
+/// wherever it runs (`live.rs`); Antigravity's are this Mac's Google login's, so only a chat
+/// here feeds the passive Google quota cache (ready for native ACP `#1968`).
+pub fn limits_heard(limits: &AccountLimits, here: bool, cx: &mut App) {
     let Some(entity) = try_accounts(cx) else {
         return;
     };
     match limits.provider.as_str() {
         "claude" => {
+            let Some(account) = limits.account.as_deref().and_then(Email::named) else {
+                return;
+            };
             let live = reading::live_limits(limits);
-            entity.update(cx, |accounts, cx| accounts.heard(live, cx));
+            entity.update(cx, |accounts, cx| accounts.heard(account, live, cx));
         }
-        "antigravity" => {
+        "antigravity" if here => {
             entity.update(cx, |accounts, cx| accounts.heard_google_limits(limits, cx));
         }
         _ => {}
@@ -216,126 +202,19 @@ pub fn limits_heard(limits: &AccountLimits, cx: &mut App) {
 
 impl Accounts {
     /// Makes `row`'s account the one in use (a click in the sidebar's Accounts panel): a Claude
-    /// account Koyo keeps is switched to, which names it the pool's account in use too; one the
-    /// pool alone knows is named the account in use for every device, the Mac's login left as it
-    /// is; a Google profile is switched to.
+    /// account for every device of the pool; a Google profile here.
     pub(super) fn pick(&mut self, row: &Row, cx: &mut Context<Self>) {
         match row.provider {
-            Provider::Anthropic if row.kept() => self.ask(Job::Switch(row.slot()), cx),
             Provider::Anthropic => {
-                if let Some(key) = &row.key {
-                    self.choose(key);
+                if let Some(email) = &row.key {
+                    self.choose(email);
                 }
             }
             Provider::Google => self.switch_google(&row.number, cx),
         }
     }
 
-    /// Starts or stops Claude management with Manage Claude accounts; preserves Google rows.
-    fn follow(&mut self, manage: bool, cx: &mut Context<Self>) {
-        self.follow_auto(cx);
-        match (manage, self.running.is_some()) {
-            (true, false) => {
-                self.running = Some(Running {
-                    service: service::Service::start(cx),
-                    cadence: poll::Cadence::default(),
-                    _looking: cx.spawn(async move |this, cx| {
-                        while let Ok(Some(wait)) = this.update(cx, |accounts, cx| {
-                            let open = accounts.trigger.is_open(cx);
-                            (accounts.running.as_ref()).map(|running| {
-                                let next = (running.service.on_hand())
-                                    .then(|| running.cadence.next_look(now(), open));
-                                next.map_or(poll::OTHERS_EVERY, |next| next.min(poll::OTHERS_EVERY))
-                            })
-                        }) {
-                            cx.background_executor()
-                                .timer(Duration::from_secs_f64(wait))
-                                .await;
-                            if this.update(cx, Accounts::look).is_err() {
-                                return;
-                            }
-                        }
-                    }),
-                });
-            }
-            (false, true) => {
-                self.running = None;
-                let mut rows = std::mem::take(&mut self.view.rows);
-                rows.retain(|row| row.provider != Provider::Anthropic);
-                self.view = View {
-                    rows,
-                    ..View::default()
-                };
-                if self.view.rows.is_empty() {
-                    self.trigger.close(cx);
-                }
-            }
-            _ => return,
-        }
-        cx.notify();
-    }
-
-    /// The Claude accounts can be read now, once the login shell has said where Claude Code keeps
-    /// the login: the cadence's first look.
-    fn made(&mut self, env: Env, cx: &mut Context<Self>) {
-        if let Some(running) = &mut self.running {
-            running.service.on(env);
-            self.look(cx);
-            self.pool_moved(&koyo_accounts::pool::PoolView::default(), true, cx);
-            self.follow_auto(cx);
-        }
-    }
-
-    /// Hands Claude's switcher `job`, while Koyo manages Claude accounts and once it can be asked.
-    pub(crate) fn ask(&mut self, job: Job, cx: &mut Context<Self>) {
-        let Some(running) = &mut self.running else {
-            return;
-        };
-        if !running.service.on_hand() {
-            return;
-        }
-        if let Some(doing) = job.doing() {
-            if self.view.doing.is_some() {
-                return;
-            }
-            self.view.doing = Some(doing);
-            cx.notify();
-        }
-        if matches!(job, Job::Switch(_)) {
-            running.cadence.active_asked(now());
-        }
-        running.service.ask(job);
-        self.work(cx);
-    }
-
-    /// Reads the Claude accounts the cadence says are due (never touches Google accounts).
-    fn look(&mut self, cx: &mut Context<Self>) {
-        let focused = is_frontmost(cx);
-        let open = self.trigger.is_open(cx);
-        let measured = self.view.active().and_then(|row| row.measured_at);
-        let Some(running) = (self.running.as_mut()).filter(|running| running.service.on_hand())
-        else {
-            return;
-        };
-        let now = now();
-        let due = running.cadence.due(now, focused, measured, open);
-        let other = due.other.then(|| {
-            let others: Vec<&str> = self
-                .view
-                .rows_for(Provider::Anthropic)
-                .filter(|row| !row.active && row.switchable && row.kept())
-                .map(|row| row.number.as_str())
-                .collect();
-            due_candidate(&others, &running.service.entries, now)
-        });
-        let other = other.flatten();
-        if due.active || other.is_some() {
-            let active = due.active;
-            self.ask(Job::Read { active, other }, cx);
-        }
-    }
-
-    /// Opens the panel over the button, or closes it; open, another Claude account is read if due.
+    /// Opens the panel over the button, or closes it; open, Google's quota is read if due.
     fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (me, view) = (cx.entity(), self.view.clone());
         self.trigger.toggle_panel(
@@ -344,7 +223,6 @@ impl Accounts {
             cx,
         );
         if self.trigger.is_open(cx) {
-            self.look(cx);
             self.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
         }
     }

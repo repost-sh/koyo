@@ -20,7 +20,8 @@ use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
 fn given(data: &Path, token: Option<&str>) {
     let gateway = GatewayDir::in_data(data);
     std::fs::create_dir_all(gateway.root()).unwrap();
-    StartEnvironment::new(token, None).save(&gateway).unwrap();
+    let given = token.map(|token| ("ana@example.com", token));
+    StartEnvironment::new(given).save(&gateway).unwrap();
 }
 
 /// A program at `path` that runs `script`.

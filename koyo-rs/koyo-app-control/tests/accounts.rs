@@ -1,6 +1,5 @@
-//! The Claude accounts are the person's (`docs/claude-accounts.md` 6): agents read them, and no
-//! operation switches, adds, removes, holds one out, turns auto-switch or Manage Claude accounts
-//! on or off.
+//! The accounts are the person's (`docs/claude-accounts.md` 6): agents read them, and no
+//! operation switches, adds, removes or replaces one's token, or changes how they're tracked.
 
 use koyo_app_control::{Command, Scope, infos};
 use serde_json::json;
@@ -18,6 +17,6 @@ fn no_operation_changes_the_claude_accounts() {
             ("google_accounts_list", Scope::Read),
         ]
     );
-    let refused = Command::parse("settings_set", json!({ "accounts": { "manage": false } }));
+    let refused = Command::parse("settings_set", json!({ "accounts": { "trackGoogleQuota": false } }));
     assert!(refused.unwrap_err().message.contains("unknown field"));
 }

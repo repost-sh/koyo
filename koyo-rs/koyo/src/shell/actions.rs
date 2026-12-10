@@ -16,7 +16,7 @@ use crate::model::SettingsTab;
 use crate::navigation::{CloseSettings, GoBack, GoForward};
 use crate::projects::{self, NewWorktree};
 use crate::settings_view::{
-    self, EditBranchPrefix, EditPagesOpenAt, ShowPage,
+    self, EditBranchPrefix, EditPagesOpenAt, RemoveAccount, ReplaceAccountToken, ShowPage,
 };
 use crate::{browser, picker, terminals};
 
@@ -139,6 +139,12 @@ impl Shell {
             })
             .on_action(|_: &EditPagesOpenAt, window, cx| {
                 settings_view::edit_pages_open_at(window, cx);
+            })
+            .on_action(|ReplaceAccountToken(email): &ReplaceAccountToken, window, cx| {
+                settings_view::replace_token(email, window, cx);
+            })
+            .on_action(|RemoveAccount(email): &RemoveAccount, window, cx| {
+                crate::accounts::ask_remove(email.clone(), window, cx);
             })
             .on_drag_move(cx.listener(Self::resize_sidebar))
             .child(Self::hearing_let_go(cx))

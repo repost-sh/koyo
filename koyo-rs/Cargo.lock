@@ -5584,15 +5584,12 @@ dependencies = [
 name = "koyo-accounts"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "chrono",
  "koyo-gateway-wire",
  "libc",
  "log",
  "serde",
  "serde_json",
- "sha2 0.10.9",
- "unicode-normalization",
 ]
 
 [[package]]

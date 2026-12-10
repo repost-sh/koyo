@@ -25,7 +25,7 @@
 //! else.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use koyo_accounts::{Env, Vars, claude_config, paths};
 use koyo_daemon::harnesses::Harness;
@@ -173,13 +173,8 @@ impl Place {
 impl Home {
     /// The folders of `harnesses` as the environment `environment` of the user this process
     /// runs as says: `HOME`, `OPENCODE_CONFIG_DIR`, `XDG_CONFIG_HOME`, `GEMINI_CLI_HOME` and
-    /// Claude Code's variables. Claude Code's files are read with the accounts store of the data
-    /// folder `data`, which nothing here writes.
-    pub fn of(
-        data: &Path,
-        environment: &[(OsString, OsString)],
-        harnesses: &[Harness],
-    ) -> Result<Home, String> {
+    /// Claude Code's variables.
+    pub fn of(environment: &[(OsString, OsString)], harnesses: &[Harness]) -> Result<Home, String> {
         let var = |name: &str| {
             (environment.iter())
                 .find(|(key, _)| key == name)
@@ -187,8 +182,7 @@ impl Home {
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
         };
-        let mut env = Env::system(data.join("claude-accounts"), Vars::of_login(environment))
-            .map_err(|error| error.to_string())?;
+        let mut env = Env::system(Vars::of_login(environment)).map_err(|error| error.to_string())?;
         let home = var("HOME")
             .filter(|home| home.is_absolute())
             .ok_or("the login environment's HOME isn't a folder")?;

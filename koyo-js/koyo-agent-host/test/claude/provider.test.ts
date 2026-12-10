@@ -90,10 +90,10 @@ describe("Claude's status", () => {
   test("is probed again once what Claude is given changes, and only then", async () => {
     const pooled = { CLAUDE_CODE_OAUTH_TOKEN: POOL_TOKEN };
     const givens: Given[] = [
-      { vars: {}, account: "ana@example.com/org-acme" },
-      { vars: pooled, account: "ana@example.com/org-acme" },
-      { vars: pooled, account: "ana@example.com/org-acme" },
-      { vars: {}, account: "bo@example.com/org-acme" },
+      { vars: {}, account: "ana@example.com" },
+      { vars: pooled, account: "ana@example.com" },
+      { vars: pooled, account: "ana@example.com" },
+      { vars: {}, account: "bo@example.com" },
     ];
     let given = NOTHING;
     const { claude, queries } = provider({ given: () => given });
@@ -124,17 +124,12 @@ describe("Claude's status", () => {
     });
   });
 
-  test("on a host is signed out with no command to run there, and says where its account "
-    + "is given a token for hosts", async () => {
-    const { claude } = provider({ onHost: true, start: signedOut });
-    expect(reportHere(await claude.status(false), true)).toMatchObject({
-      state: "signed_out",
-      account: null,
-      message: "Claude Code here runs on your Claude account's token for hosts. Give the account "
-        + "one in Settings → Accounts on a computer with Koyo's window.",
-      signInCommand: null,
+  test("is ready as the account whose token it's given, of which Claude knows no email",
+    async () => {
+      const { claude } = provider({ given: () => ANA, start: onToken });
+      expect((await claude.status(false)).account)
+        .toEqual({ email: "ana@example.com", plan: null });
     });
-  });
 
   test("on a host is missing with no command to run there, and says Koyo puts it there",
     async () => {
@@ -162,6 +157,16 @@ describe("Claude's status", () => {
     });
   });
 });
+
+/** Starts a CLI that answers its probe as signed in by a token it knows no email of. */
+const onToken: ClaudeDeps["start"] = (params) => {
+  const query = new FakeQuery(params);
+  query.initialized = {
+    ...INITIALIZED,
+    account: { tokenSource: "CLAUDE_CODE_OAUTH_TOKEN", apiKeySource: "none" },
+  };
+  return query;
+};
 
 /** Starts a CLI that answers its probe with no account, key or gateway. */
 const signedOut: ClaudeDeps["start"] = (params) => {
@@ -286,9 +291,9 @@ describe("a session", () => {
     }]);
   });
 
-  test("on a host, whose token Claude refuses, fails its turn saying where a new one is given",
+  test("given an account's token Claude refuses, fails its turn saying where to replace it",
     async () => {
-      const { claude, queries } = provider({ onHost: true });
+      const { claude, queries } = provider({ given: () => ANA });
       const sink = new Sink();
       const promptId = randomUUID();
       claude.open(spec(), sink).start(turnOf("Hi.", promptId));
@@ -297,9 +302,7 @@ describe("a session", () => {
       await settle();
       expect(sink.of("turn.finished")[0]?.failure).toMatchObject({
         kind: "auth",
-        message: "Claude refused your Claude account's token for hosts, which Claude Code here "
-          + "runs on. Give the account a new one in Settings → Accounts on a computer with "
-          + "Koyo's window.",
+        message: "Claude refused ana@example.com's token. Replace it in Settings → Accounts.",
       });
     });
 
@@ -365,6 +368,9 @@ describe("a session", () => {
 
 /** A stand-in for a token `claude setup-token` prints. */
 const POOL_TOKEN = "sk-ant-oat01-ana";
+
+/** What the gateway gives while ana@example.com is the account in use. */
+const ANA: Given = { vars: { CLAUDE_CODE_OAUTH_TOKEN: POOL_TOKEN }, account: "ana@example.com" };
 
 /** A provider whose queries answer a rewind of the files with `rewound`. */
 function answering(rewound: RewindFilesResult): { claude: ClaudeProvider; queries: FakeQuery[] } {

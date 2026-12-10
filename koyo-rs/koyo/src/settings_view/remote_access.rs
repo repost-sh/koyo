@@ -13,7 +13,6 @@
 mod add_device;
 mod add_host;
 mod join;
-mod pairing;
 mod qr;
 #[cfg(test)]
 mod tests;
@@ -26,7 +25,7 @@ mod why;
 
 use gpui_kit::{App, ElementId, SharedString, Window};
 use koyo_gateway_control::update::{Daemon, Step};
-use koyo_gateway_control::{Behind, Listening, Member, Status, System};
+use koyo_gateway_control::{Behind, Listening, Member, Status};
 use koyo_host::remote::{self, Listed, Running};
 use koyo_workspace_control::Readiness;
 
@@ -44,8 +43,6 @@ use crate::workspace_service;
 /// What the switch's row says while remote access is off.
 const OFF: &str = "Reach your other computers' chats and terminals, and this one's from them, \
                    over Tailscale.";
-/// What a server's row says while it's paired with no Claude account.
-const NO_CLAUDE: &str = "No Claude account";
 /// What it says while the gateway listens nowhere.
 const NO_TAILSCALE: &str = "Tailscale isn't running on this Mac.";
 /// What this Mac's row says while it's the only device.
@@ -195,11 +192,9 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
     let mark = stands(updating, now, &member);
     let cloud = workspace_service::cloud(&host, cx);
     let cloud = cloud.map(|cloud| of_cloud(&cloud.readiness, &member.name));
-    let server = member.system.is_some_and(System::serves);
-    let claude = (server && pairing::runs_none(&member, cx)).then_some(NO_CLAUDE);
-    let said = |stands: String| {
-        let said = [Some(stands.as_str()), cloud.as_deref(), claude].into_iter().flatten();
-        said.collect::<Vec<_>>().join(" · ")
+    let said = |stands: String| match &cloud {
+        Some(cloud) => format!("{stands} · {cloud}"),
+        None => stands,
     };
     let (words, row) = match (updating, &member.behind) {
         (Some(failed @ Updating::Failed(_)), _) => {
@@ -224,7 +219,6 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
     } else {
         row
     };
-    let row = if server { pairing::accounts_of(row, &member, cx) } else { row };
     let id = ElementId::Name(SharedString::from(format!(
         "remote-access-remove-{}",
         member.device

@@ -1,13 +1,13 @@
 //! What a process the terminal daemon or the agent host starts on this machine is given of
 //! Claude: the variables to set over the login environment it starts in, and the account a Claude
-//! Code started so runs as, which what it says of its account follows. On a server the token it
-//! was paired with for the account it runs as; elsewhere no variable, the machine's own login
-//! serving. What a host's processes are given of Koyo's copies follows from whom it follows and
-//! is kept apart (`crate::as_host`). The gateway's process decides it as the pool's records or
-//! the machine's own login change (`koyo_accounts::pool::server_login`) and
-//! keeps it in [`GatewayDir::start_environment`], readable by its user alone; the terminal daemon
-//! and the agent host read it whenever they start one, and merge it as it is. No file is no
-//! variable: a machine whose gateway doesn't run is in no pool, and its own login serves.
+//! Code started so runs as, which what it says of its account follows. On every device the same:
+//! the pool's account in use with its token, while the pool has it; else nothing, Claude Code
+//! running on its own login there. What a host's processes are given of Koyo's copies follows
+//! from whom it follows and is kept apart (`crate::as_host`). The gateway's process decides it as
+//! the pool's records change (`koyo_accounts::pool::PoolView::given`) and keeps it in
+//! [`GatewayDir::start_environment`], readable by its user alone; the terminal daemon and the
+//! agent host read it whenever they start one, and merge it as it is. No file is no variable: a
+//! machine whose gateway doesn't run is in no pool, and Claude Code's own login serves.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -27,20 +27,21 @@ const TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 pub struct StartEnvironment {
     /// The variables to set, by name.
     vars: BTreeMap<String, String>,
-    /// The Claude account a Claude Code started now runs as, `email/organization`: on a server
-    /// the one whose token it's given, elsewhere the machine's own login; none where there's
-    /// neither.
+    /// The Claude account a Claude Code started now runs as, its email: the one whose token it's
+    /// given; none where none is.
     account: Option<String>,
 }
 
 impl StartEnvironment {
-    /// What a process started now is given with `token`, the server's for `account`, to give, or
-    /// nothing; a Claude Code started so running as `account`.
-    pub fn new(token: Option<&str>, account: Option<String>) -> StartEnvironment {
-        let vars = token.map(|token| (TOKEN.to_owned(), token.to_owned()));
+    /// What a process started now is given: with `given`, an account's email and its token, the
+    /// token, a Claude Code started so running as that account; with none, nothing.
+    pub fn new(given: Option<(&str, &str)>) -> StartEnvironment {
+        let Some((account, token)) = given else {
+            return StartEnvironment::default();
+        };
         StartEnvironment {
-            vars: vars.into_iter().collect(),
-            account,
+            vars: BTreeMap::from([(TOKEN.to_owned(), token.to_owned())]),
+            account: Some(account.to_owned()),
         }
     }
 
@@ -85,7 +86,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let dir = GatewayDir::at(&root);
         assert_eq!(StartEnvironment::read(&dir).unwrap(), StartEnvironment::default());
-        let given = StartEnvironment::new(Some("sk-ant-oat01-ana"), Some("ana/".to_owned()));
+        let given = StartEnvironment::new(Some(("ana@example.com", "sk-ant-oat01-ana")));
         given.save(&dir).unwrap();
         let read = StartEnvironment::read(&dir).unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -95,6 +96,6 @@ mod tests {
             [("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-ana")]
         );
         assert!(!format!("{read:?}").contains("sk-ant"));
-        assert_eq!(StartEnvironment::new(None, None).vars().count(), 0);
+        assert_eq!(StartEnvironment::new(None), StartEnvironment::default());
     }
 }

@@ -1,61 +1,47 @@
 //! The accounts by provider, each group under its mark, and the panel's window fitting what's
-//! drawn as accounts come and go and notes show: the panel on made-up views, Koyo off the
-//! sandbox's login so nothing else changes them.
+//! drawn as accounts come and go: the panel on made-up views, with no pool to change them.
 
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, px, size,
 };
-use koyo_accounts::testing::Sandbox;
-
 use super::on;
 use crate::accounts::Accounts;
-use crate::accounts::model::{AutoSwitch, Group, Provider, Row, View};
+use crate::accounts::model::{Bar, Group, Provider, Row, View, WEEKLY};
 use crate::accounts::panel::{AccountsPanel, WIDTH};
 use crate::menu::MenuBody as _;
-use crate::settings;
 use crate::test_support::in_window;
 
-fn row(number: &str, email: &str) -> Row {
+fn row(provider: Provider, email: &str) -> Row {
     Row {
-        number: number.to_owned(),
-        provider: Provider::Anthropic,
+        number: email.to_owned(),
+        provider,
         email: email.to_owned().into(),
-        organisation: None,
-        plan: Some("Max 20x".into()),
-        active: number == "1",
-        in_use: number == "1",
-        disabled: false,
-        switchable: true,
+        plan: None,
+        in_use: false,
         bars: Vec::new(),
         measured_at: None,
-        problem: None,
         key: None,
-        pool: None,
+        expires_at: None,
     }
 }
 
 #[test]
-fn claudes_accounts_and_the_macs_login_koyo_doesnt_keep_are_one_group() {
-    let (ana, bob) = (row("1", "ana@example.com"), row("2", "bob@example.com"));
-    let mut view = View {
-        rows: vec![ana.clone(), bob.clone()],
-        unmanaged: Some("dee@example.com".into()),
-        ..View::default()
+fn each_providers_accounts_are_a_group_in_the_order_its_first_comes() {
+    let ana = row(Provider::Anthropic, "ana@example.com");
+    let bob = row(Provider::Anthropic, "bob@example.com");
+    let dev = row(Provider::Google, "dev@gmail.com");
+    let view = View {
+        rows: vec![ana.clone(), bob.clone(), dev.clone()],
     };
-    let dee = view.unmanaged.clone();
-    let group = Group {
+    let claude = Group {
         provider: Provider::Anthropic,
         rows: vec![&ana, &bob],
-        unmanaged: dee.as_ref(),
     };
-    assert_eq!(view.groups(), [group]);
-    view.rows.clear();
-    let alone = Group {
-        provider: Provider::Anthropic,
-        rows: Vec::new(),
-        unmanaged: dee.as_ref(),
+    let google = Group {
+        provider: Provider::Google,
+        rows: vec![&dev],
     };
-    assert_eq!(view.groups(), [alone]);
+    assert_eq!(view.groups(), [claude, google]);
     assert!(View::default().groups().is_empty());
 }
 
@@ -67,11 +53,9 @@ struct Shown {
 }
 
 impl Shown {
-    /// Koyo off the sandbox's login, so only what's shown changes the accounts.
+    /// With no pool, so only what's shown changes the accounts.
     fn new(cx: &mut TestAppContext) -> Shown {
-        let accounts = on(&Sandbox::new(), cx);
-        cx.update(|cx| settings::update(cx, |settings| settings.accounts.manage = false));
-        cx.run_until_parked();
+        let accounts = on(cx);
         let (window, panel) = in_window(size(px(WIDTH), px(900.)), cx, |_, cx| {
             cx.new(|cx| AccountsPanel::new(&accounts, View::default(), cx))
         });
@@ -108,8 +92,7 @@ fn the_mark_heads_claudes_accounts_and_the_window_fits_as_they_change(cx: &mut T
     let shown = Shown::new(cx);
     let mark = |drawn: &mut VisualTestContext| drawn.debug_bounds("accounts-mark-Anthropic");
     let one = View {
-        rows: vec![row("1", "ana@example.com")],
-        ..View::default()
+        rows: vec![row(Provider::Anthropic, "ana@example.com")],
     };
     let drawn = &mut shown.fits(one, cx);
     let above = mark(drawn).expect("the mark is drawn");
@@ -126,24 +109,18 @@ fn the_mark_heads_claudes_accounts_and_the_window_fits_as_they_change(cx: &mut T
         "{over:?} over it, {letters:?} under it"
     );
     assert!(block >= px(4.), "{block:?} to ana's block");
-    let said = "Couldn't switch to bob@example.com: Claude Code's lock stayed held; try again.";
+    let mut bob = row(Provider::Anthropic, "bob@example.com");
+    bob.bars = vec![Bar {
+        label: WEEKLY.into(),
+        percent: Some(93.),
+        resets_at: None,
+        pace: None,
+        period_s: koyo_accounts::pace::WEEKLY_PERIOD_S,
+    }];
     let more = View {
-        rows: vec![row("1", "ana@example.com"), row("2", "bob@example.com")],
-        said: Some(said.to_owned()),
-        auto_switch: Some(AutoSwitch {
-            threshold: 90.,
-            said: Some("bob@example.com reached the threshold: moved to ana@example.com.".into()),
-        }),
-        ..View::default()
+        rows: vec![row(Provider::Anthropic, "ana@example.com"), bob],
     };
     shown.fits(more, cx);
-    let unkept = View {
-        unmanaged: Some("dee@example.com".into()),
-        said: Some(said.to_owned()),
-        ..View::default()
-    };
-    let drawn = &mut shown.fits(unkept, cx);
-    assert!(mark(drawn).is_some());
     let drawn = &mut shown.fits(View::default(), cx);
     assert_eq!(mark(drawn), None);
 }

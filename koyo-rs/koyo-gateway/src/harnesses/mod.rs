@@ -203,7 +203,7 @@ impl Files {
         let dir = &shared.gateway.config.dir;
         let keeping = match main {
             Some(main) => Keeping::Host(Taking::new(main, &self.data, dir, &self.login)?),
-            None if followed => Keeping::Main(Recording::new(&self.data, &self.login)?),
+            None if followed => Keeping::Main(Recording::new(&self.login)?),
             None => Keeping::Nothing,
         };
         Ok(Some(keeping))

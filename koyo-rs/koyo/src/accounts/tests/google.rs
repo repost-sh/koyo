@@ -4,7 +4,6 @@
 use std::path::Path;
 
 use gpui_kit::{Modifiers, TestAppContext, VisualTestContext};
-use koyo_accounts::paths::CLAUDE_CODE_KEYCHAIN_SERVICE;
 use koyo_agent::protocol::ids::Time;
 use koyo_agent::protocol::limits::{AccountLimits, LimitStatus, LimitWindow, LimitWindowName};
 use serde_json::{Value, json};
@@ -17,7 +16,7 @@ use super::super::google_statusline::{
     record_statusline_payload, set_statusline_enabled,
 };
 use super::super::model::{Bar, FIVE_HOURS, FIVE_HOURS_S, Provider, WEEKLY};
-use super::{USAGE, on, open_panel, two_kept, usage};
+use super::{on, open_panel, two_in_pool};
 use crate::accounts::{Accounts, active_antigravity_profile, limits_heard};
 use crate::blocking::in_test;
 use crate::kept_file;
@@ -128,7 +127,6 @@ fn five_hour_bar_rolls_forward_by_five_hours_after_reset() {
 fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_limits(
     cx: &mut TestAppContext,
 ) {
-    let sandbox = two_kept();
     let paths = google_paths("google-manual-switch");
     let payload = json!({
         "email": "personal@gmail.com",
@@ -142,7 +140,8 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
         record_statusline_payload(&serde_json::to_vec(&payload).unwrap(), &paths.usage, 1_800_000_000., may)
     });
 
-    let accounts = on(&sandbox, cx);
+    on(cx);
+    let (accounts, _gateway) = two_in_pool(cx);
     accounts.update(cx, |accounts, cx| accounts.start_google(paths.clone(), cx));
     cx.run_until_parked();
 
@@ -156,7 +155,7 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
         assert_eq!(google_rows.len(), 1);
         assert_eq!(google_rows[0].email.as_ref(), "personal@gmail.com");
         assert_eq!(google_rows[0].plan.as_deref(), Some("Google AI Pro"));
-        assert!(google_rows[0].active);
+        assert!(google_rows[0].in_use);
         assert_eq!(google_rows[0].bars.len(), 2);
     });
     assert_eq!(cx.read(active_antigravity_profile), None);
@@ -169,12 +168,7 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
     assert_eq!(active.id, work.id);
     assert_eq!(active.dir, work_dir.to_string_lossy());
 
-    let parent = open_panel(&accounts, cx);
-    let menu = cx
-        .windows()
-        .into_iter()
-        .find(|each| *each != parent)
-        .unwrap();
+    let menu = open_panel(&accounts, cx);
     let visual = &mut VisualTestContext::from_window(menu, cx);
     visual.run_until_parked();
     assert!(visual.debug_bounds("accounts-mark-Anthropic").is_some());
@@ -204,55 +198,15 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
         }),
         seven_day_overage_included: None,
     };
-    visual.update(|_, cx| limits_heard(&native_limits, cx));
+    visual.update(|_, cx| limits_heard(&native_limits, true, cx));
     visual.run_until_parked();
     accounts.read_with(visual, |accounts, _| {
-        let row = accounts.view.active_for(Provider::Google).unwrap();
+        let row = accounts.view.in_use_for(Provider::Google).unwrap();
         assert_eq!(row.bars[0].label.as_ref(), WEEKLY);
         assert_eq!(row.bars[0].percent, Some(42.));
         assert_eq!(row.bars[1].label.as_ref(), FIVE_HOURS);
         assert_eq!(row.bars[1].percent, Some(85.));
     });
-}
-
-#[gpui_kit::test]
-fn claude_auto_switch_never_switches_or_touches_google_accounts(cx: &mut TestAppContext) {
-    let sandbox = two_kept();
-    sandbox.http.queue_json(USAGE, 200, &usage(95.));
-    sandbox.http.queue_json(USAGE, 200, &usage(10.));
-    let paths = google_paths("google-no-autoswitch");
-
-    let accounts = on(&sandbox, cx);
-    accounts.update(cx, |accounts, cx| accounts.start_google(paths, cx));
-    cx.run_until_parked();
-    let (work, _) = accounts
-        .update(cx, Accounts::add_google_account)
-        .unwrap();
-    cx.run_until_parked();
-    assert_eq!(
-        cx.read(active_antigravity_profile).map(|p| p.id),
-        Some(work.id.clone())
-    );
-
-    cx.update(|cx| settings::update(cx, |settings| settings.accounts.auto_switch = true));
-    cx.run_until_parked();
-
-    accounts.read_with(cx, |accounts, _| {
-        assert_eq!(
-            accounts.view.active_for(Provider::Anthropic).unwrap().email.as_ref(),
-            "bob@example.com"
-        );
-        assert_eq!(
-            accounts.view.active_for(Provider::Google).unwrap().number,
-            work.id
-        );
-    });
-    assert_eq!(
-        cx.read(active_antigravity_profile).map(|p| p.id),
-        Some(work.id)
-    );
-    let live = sandbox.security.get(CLAUDE_CODE_KEYCHAIN_SERVICE, "tester");
-    assert!(live.unwrap().contains("sk-ant-oat01-bob@example.com"));
 }
 
 #[test]
@@ -268,14 +222,14 @@ fn google_models_use_gemini_icon_and_quota_tracking_defaults_on() {
 fn track_google_quota_auto_enables_statusline_and_multi_provider_button_shows_both_gauges(
     cx: &mut TestAppContext,
 ) {
-    let sandbox = two_kept();
     let root = scratch("google-auto-statusline");
     let agy_dir = root.join(".gemini/antigravity-cli");
     std::fs::create_dir_all(&agy_dir).unwrap();
     let mut paths = GooglePaths::from_data_dir(&root);
     paths.agy_settings = Some(agy_dir.join("settings.json"));
 
-    let accounts = on(&sandbox, cx);
+    on(cx);
+    let (accounts, _gateway) = two_in_pool(cx);
     accounts.update(cx, |accounts, cx| accounts.start_google(paths.clone(), cx));
     cx.run_until_parked();
 
@@ -315,7 +269,6 @@ fn clicking_add_google_account_in_settings_creates_profile_without_panicking(
 ) {
     let (window, shell, _) = shell_on("google-add-btn", cx);
     let paths = google_paths("google-add-btn-paths");
-    cx.update(|cx| settings::update(cx, |s| s.accounts.manage = false));
     let accounts = cx.read(crate::accounts::accounts);
     accounts.update(cx, |accounts, cx| accounts.start_google(paths, cx));
     cx.run_until_parked();

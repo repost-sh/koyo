@@ -15,12 +15,9 @@
 //! Incus that didn't answer, which the workspace service of an earlier Add Server found before.
 //! It says it's ready for Cloud once it is: a green check over the terminal that got it there, so
 //! the end reads as the success it is. What each step says is `crate::remote_access::enrolment`'s.
-//! Once it's ready, Next goes on to pairing it with this Mac's Claude accounts (`pairing`), in a
-//! dialog of its own, where the Mac keeps one it isn't paired with. The sheet is held: only its
-//! own Close, Done or Next closes it, which asks first while a terminal's program runs, and
-//! ending it ends that terminal.
+//! The sheet is held: only its own Close or Done closes it, which asks first while a terminal's
+//! program runs, and ending it ends that terminal.
 
-mod closing;
 mod cloud;
 mod terminal;
 #[cfg(test)]
@@ -36,7 +33,6 @@ use gpui_kit::{
 use koyo_gateway_control::{CodeId, DeviceId};
 use koyo_workspace_control::Readiness;
 
-use crate::accounts;
 use crate::blocking;
 use crate::checklist::Line;
 use crate::hosts::{Host, Hosts};
@@ -49,7 +45,6 @@ use crate::shell::checklist::{self, Scale, checklist};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 use crate::workspace_service;
-use closing::Closing;
 use terminal::Held;
 
 const WIDTH: f32 = 720.;
@@ -77,14 +72,13 @@ pub(super) struct AddHost {
     terminal: Option<Held>,
     /// Whether the host the code admitted is being asked whether it waits for a login.
     asking: bool,
-    /// What the sheet closes for, while the person is asked whether to though a terminal's
-    /// program runs.
-    closing: Option<Closing>,
+    /// Whether the person is asked whether to close though a terminal's program runs.
+    closing: bool,
     /// Whether the command is being made.
     making: bool,
     /// Why the last act failed.
     pub(super) said: Option<SharedString>,
-    _subscriptions: [Subscription; 4],
+    _subscriptions: [Subscription; 3],
 }
 
 impl AddHost {
@@ -102,19 +96,17 @@ impl AddHost {
             }
         });
         let changed = cx.observe(&remote_access(cx), |this, _, cx| this.follow_host(cx));
-        let paired = cx.observe(&accounts::accounts(cx), |_, _, cx| cx.notify());
         AddHost {
             stage: Stage::Ask,
             destination,
             terminal: None,
             asking: false,
-            closing: None,
+            closing: false,
             making: false,
             said: None,
             _subscriptions: [
                 entered,
                 changed,
-                paired,
                 workspace_service::observe_with(cx, Self::prepare_again),
             ],
         }
@@ -308,6 +300,15 @@ impl AddHost {
             self.try_again(cx);
         }
     }
+
+    /// Closes the sheet; while a terminal's program runs, asks first.
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.terminal.as_ref().is_some_and(Held::running) && !self.closing {
+            self.closing = true;
+            return cx.notify();
+        }
+        modal::dismiss(window, cx);
+    }
 }
 
 #[cfg(feature = "visual-check")]
@@ -352,7 +353,7 @@ impl Render for AddHost {
             .gap(px(GAP))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
-                    this.close(Closing::Only, window, cx);
+                    this.close(window, cx);
                 }
             }))
             .child(modal::heading("Add Server over SSH"))
@@ -386,36 +387,32 @@ impl AddHost {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = theme::palette(cx);
-        if let Some(closing) = self.closing {
+        if self.closing {
             let running = (self.terminal.as_ref()).map_or_else(String::new, |held| held.name(cx));
             let asked = format!("{running} is still running. Closing ends what's running.");
             return modal::footer(Some(asked.into()), p)
                 .child(
                     Button::new("remote-access-add-host-keep", "Cancel", Tone::Plain).on_click(
                         cx.listener(|this, _, _, cx| {
-                            this.closing = None;
+                            this.closing = false;
                             cx.notify();
                         }),
                     ),
                 )
                 .child(
                     Button::new("remote-access-add-host-end", "Close", Tone::Danger)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.close(closing, window, cx);
-                        })),
+                        .on_click(|_, window, cx| modal::dismiss(window, cx)),
                 );
         }
         let footer = modal::footer(self.said.clone(), p);
         if !matches!(self.stage, Stage::Ask) {
-            let closing = self.ending(done, cx);
-            let button = match (closing, done) {
-                (Closing::Pairing, _) => Button::new("remote-access-add-host-next", "Next", Tone::Primary),
-                (Closing::Only, true) => Button::new("remote-access-add-host-close", "Done", Tone::Plain),
-                (Closing::Only, false) => Button::new("remote-access-add-host-close", "Close", Tone::Plain),
-            };
-            return footer.children(self.cloud_buttons(cloud, cx)).child(button.on_click(
-                cx.listener(move |this, _, window, cx| this.close(closing, window, cx)),
-            ));
+            let closes = if done { "Done" } else { "Close" };
+            return footer
+                .children(self.cloud_buttons(cloud, cx))
+                .child(
+                    Button::new("remote-access-add-host-close", closes, Tone::Plain)
+                        .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                );
         }
         let adds = remote_access(cx).read(cx).adds().adds_any();
         footer

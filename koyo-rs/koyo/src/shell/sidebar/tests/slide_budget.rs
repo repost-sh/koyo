@@ -28,7 +28,7 @@ fn each_frame_of_a_space_slide_renders_the_shell_once(cx: &mut TestAppContext) {
     );
     let held = Built {
         shell: 52,
-        views: 66,
+        views: 65,
         frames: 52,
     };
     ratchet(built, held, "a space's slide");

@@ -11,12 +11,8 @@ use koyo_term_control::Program;
 use koyo_term_session::test_host::Host;
 use koyo_workspace_control::{Check, Readiness, Request, Step, Unready};
 
-use super::closing::Closing;
 use super::{AddHost, open};
-use crate::accounts::tests::pool::{given_back, pool_on};
-use crate::accounts::tests::{USAGE, two_kept, usage};
-use crate::accounts::{self, TestEnv};
-use crate::settings_view::field_dialog::FieldDialog;
+use crate::accounts::tests::two_in_pool;
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Hosts, Member};
 use crate::modal;
@@ -24,6 +20,7 @@ use crate::place::HostId;
 use crate::remote_access::enrolment::{self, Stage};
 use crate::remote_access::stand_in::{self, address, alone, member, this_mac};
 use crate::remote_access::took;
+use crate::settings_view::field_dialog::FieldDialog;
 use crate::shell::Shell;
 use crate::test_support::shell_on;
 use crate::workspace_service;
@@ -289,29 +286,23 @@ fn a_server_ready_or_being_prepared_as_it_answers_isnt_prepared_again(cx: &mut T
     }
 }
 
-/// Once the server is ready, the sheet's last button is Next while this Mac keeps a Claude account
-/// the server isn't paired with, and goes on to pairing it with them in a dialog of its own, over
-/// the app's window; Done while it keeps none.
+/// Once the server is ready, the sheet's last button is Done, whatever Claude accounts the pool
+/// has, and closes it with nothing more asked: every device runs the account in use, so there is
+/// nothing to pair the server with.
 #[gpui_kit::test]
-fn a_ready_server_goes_on_to_pairing_with_the_claude_accounts_this_mac_keeps(
-    cx: &mut TestAppContext,
-) {
-    let sandbox = two_kept();
-    sandbox.http.queue_json(USAGE, 200, &usage(41.));
-    cx.update(|cx| cx.set_global(TestEnv(sandbox.env())));
+fn a_ready_server_is_done_with_nothing_asked_of_claude_accounts(cx: &mut TestAppContext) {
     let (_window, sheet, _server, _fed) =
-        admitted(("add-server-pairing", 4), true, Some(Readiness::Ready), cx);
-    let accounts = cx.update(|cx| accounts::accounts(cx));
-    cx.update(accounts::window_activated);
-    let gateway = pool_on(&accounts, cx);
-    given_back(&accounts, &gateway, cx);
+        admitted(("add-server-done", 4), true, Some(Readiness::Ready), cx);
+    two_in_pool(cx);
     until(cx, "buildbox ready, and done", |cx| shown(&sheet, cx).1);
-    assert_eq!(cx.read(|cx| sheet.read(cx).ending(true, cx)), Closing::Pairing);
 
     let over = cx.read(modal::window).expect("the sheet");
     let cx = &mut VisualTestContext::from_window(over, cx);
-    cx.update(|window, cx| sheet.update(cx, |sheet, cx| sheet.close(Closing::Pairing, window, cx)));
+    cx.run_until_parked();
+    let footer = cx.debug_bounds("dialog-footer").expect("the footer");
+    let last = gpui_kit::point(footer.right() - gpui_kit::px(16.), footer.center().y);
+    cx.simulate_click(last, gpui_kit::Modifiers::none());
     cx.run_until_parked();
     assert!(cx.read(modal::current::<AddHost>).is_none(), "the sheet closed");
-    assert!(cx.read(modal::current::<FieldDialog>).is_some(), "pairing asks for the accounts");
+    assert!(cx.read(modal::current::<FieldDialog>).is_none(), "nothing more asked");
 }

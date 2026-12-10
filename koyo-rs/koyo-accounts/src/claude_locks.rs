@@ -1,22 +1,12 @@
-//! Port of claude-swap's `claude_locks.py` (0fe22a8): Claude Code's own advisory locks, taken
-//! while Koyo changes its files.
+//! Port of claude-swap's `claude_locks.py` (0fe22a8): Claude Code's own advisory lock on its
+//! global config, taken while Koyo changes a key of it (`claude_config`).
 //!
-//! Claude Code guards its OAuth refresh with npm's `proper-lockfile`, and its `~/.claude.json`
-//! writes the same way (verified against 2.1.218):
+//! Claude Code guards its `~/.claude.json` writes with npm's `proper-lockfile` (verified against
+//! 2.1.218):
 //!
 //! - The lock is a **directory**; `mkdir`'s atomicity is the mutex.
-//! - The refresh takes **two** locks, in order: `<config home>/.oauth_refresh.lock`, then the
-//!   legacy `<config home>.lock` (`~/.claude.lock`). Both are stale only past **60 s**, and a
-//!   live holder touches them every 5 s. On a contended legacy lock Claude Code releases the
-//!   primary and retries.
-//! - The config lock (`~/.claude.json.lock`) is stale after 10 s.
-//! - Claude Code retries a held credentials lock 5 times with 1–2 s jittered sleeps, so
-//!   holding it briefly is cooperative.
-//!
-//! Holding them closes the one real race with a running Claude Code: its refresh reads the
-//! credential, refreshes over the network and saves under both locks, so a switch landing in
-//! between would be overwritten by the old account's refreshed token. Under the lock, Claude
-//! Code's own double-checked re-read sees the switched credential and skips its refresh.
+//! - The config lock (`~/.claude.json.lock`) is stale after 10 s, and a live holder touches it
+//!   every 5 s.
 //!
 //! A stale lock is taken over under a sibling `.takeover` directory, re-checked inside it, so
 //! two waiters that saw the same dead holder can't both remove it (#420). Claude Code never
@@ -30,31 +20,17 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::random::random_u64;
 use crate::{AccountsError, Env, Result, fsutil, paths};
 
-/// A credential lock younger than this belongs to a live holder and is never stolen: its
-/// toucher may stall well past 10 s (suspend, a blocked event loop) while it still holds it.
-pub const CREDENTIALS_STALENESS: Duration = Duration::from_secs(60);
 /// The config lock keeps proper-lockfile's defaults: stale after 10 s.
 pub const CONFIG_STALENESS: Duration = Duration::from_secs(10);
 /// A little faster than Claude Code's 5 s, for margin.
 pub const TOUCH_INTERVAL: Duration = Duration::from_secs(3);
-/// Per lock: the credential locks are two taken one after the other, so ~2× at worst. Claude
-/// Code holds one for a token round trip, or a local read-modify-write.
+/// How long the lock is waited for: Claude Code holds it for a local read-modify-write.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(9);
 /// A short back-off after an arm declines, so the retry loop can't spin hot.
 const DECLINE_BACKOFF: Duration = Duration::from_millis(50);
 pub const TAKEOVER_SUFFIX: &str = ".takeover";
 /// The takeover directory is held for one stat and rmdir; older, its holder died mid-takeover.
 pub const TAKEOVER_STALENESS: Duration = Duration::from_secs(5);
-
-/// The legacy credential lock, `~/.claude.lock`: Claude Code still takes it.
-pub fn credentials_lock_dir(env: &Env) -> PathBuf {
-    sibling_lock(&paths::claude_config_home(env))
-}
-
-/// Claude Code's primary OAuth refresh lock, `<config home>/.oauth_refresh.lock`.
-pub fn oauth_refresh_lock_dir(env: &Env) -> PathBuf {
-    paths::claude_config_home(env).join(".oauth_refresh.lock")
-}
 
 /// The global config's write lock, `~/.claude.json.lock`.
 pub fn config_lock_dir(env: &Env) -> PathBuf {
@@ -218,38 +194,6 @@ impl Drop for LockDir {
             Err(error) => log::warn!("Failed to release lock {}: {error}", self.dir.display()),
         }
     }
-}
-
-/// Both credential locks, held; dropped, the legacy goes first, then the primary, as a
-/// `with` of the two unwinds.
-pub struct CredentialsLock {
-    _legacy: LockDir,
-    _primary: LockDir,
-}
-
-/// Claude Code's credential-refresh locks, in its own order: the primary, then the legacy.
-/// The pair and the order mean a waiting Koyo and a waiting Claude Code can't deadlock, and
-/// exclusion holds after Claude Code drops the legacy lock. Both at its 60 s staleness.
-///
-/// # Errors
-/// As [`proper_lockfile`]; the primary is released when the legacy times out.
-pub fn claude_credentials_lock(env: &Env, timeout: Option<Duration>) -> Result<CredentialsLock> {
-    let primary = proper_lockfile(
-        env,
-        &oauth_refresh_lock_dir(env),
-        timeout,
-        CREDENTIALS_STALENESS,
-    )?;
-    let legacy = proper_lockfile(
-        env,
-        &credentials_lock_dir(env),
-        timeout,
-        CREDENTIALS_STALENESS,
-    )?;
-    Ok(CredentialsLock {
-        _legacy: legacy,
-        _primary: primary,
-    })
 }
 
 /// Claude Code's global-config write lock, `~/.claude.json.lock`.

@@ -1,16 +1,16 @@
 //! `claude_accounts_list`: the accounts as the sidebar's panel shows them (`accounts/`), each
-//! window as of now: a weekly window past its reset is empty again, its reset a week on.
+//! window as of now: a window past its reset is empty again, its reset a period on.
 
 use gpui_kit::App;
 use koyo_app_control::ControlError;
 use koyo_app_control::ops::accounts::{
-    AccountProblem, AccountWindow, ClaudeAccount, ClaudeAccountsListOutput, GoogleAccountInfo,
-    GoogleAccountsListOutput, ProblemKind,
+    AccountWindow, ClaudeAccount, ClaudeAccountsListOutput, GoogleAccountInfo,
+    GoogleAccountsListOutput,
 };
 use serde_json::Value;
 
 use super::output;
-use crate::accounts::{self, Problem, Provider, Row};
+use crate::accounts::{self, Provider, Row};
 use crate::settings;
 
 /// Seconds since the epoch as the operation's milliseconds; before it, 0.
@@ -22,13 +22,10 @@ pub(crate) fn list(cx: &App) -> Result<Value, ControlError> {
     let now = accounts::now();
     let view = accounts::view(cx);
     output(&ClaudeAccountsListOutput {
-        managed: settings::get(cx).accounts.manage,
         accounts: view
             .rows_for(Provider::Anthropic)
             .map(|row| account(row, now))
             .collect(),
-        unreadable: view.unreadable.clone(),
-        overridden_by: view.overridden_by.map(str::to_owned),
     })
 }
 
@@ -49,7 +46,7 @@ pub(crate) fn list_google(cx: &App) -> Result<Value, ControlError> {
                 label: row.email.to_string(),
                 email,
                 plan: row.plan.as_ref().map(ToString::to_string),
-                active: row.active,
+                active: row.in_use,
                 windows: windows(row, now),
                 read_at: row.measured_at.map(ms),
             }
@@ -90,31 +87,9 @@ fn windows(row: &Row, now: f64) -> Vec<AccountWindow> {
 fn account(row: &Row, now: f64) -> ClaudeAccount {
     ClaudeAccount {
         email: row.email.to_string(),
-        organisation: row.organisation.as_ref().map(ToString::to_string),
-        active: row.active,
+        in_use: row.in_use,
+        token_expires_at: row.expires_at.map(ms),
         windows: windows(row, now),
         read_at: row.measured_at.map(ms),
-        problem: row.problem.as_ref().map(|problem| AccountProblem {
-            kind: kind(problem),
-            message: problem.sentence(now),
-            until: match problem {
-                Problem::RateLimited { until } => Some(ms(*until)),
-                _ => None,
-            },
-        }),
-    }
-}
-
-fn kind(problem: &Problem) -> ProblemKind {
-    match problem {
-        Problem::RateLimited { .. } => ProblemKind::RateLimited,
-        Problem::PlanLapsed => ProblemKind::PlanLapsed,
-        Problem::CertificateRefused => ProblemKind::CertificateRefused,
-        Problem::SignInAgain => ProblemKind::SignInAgain,
-        Problem::TokenExpired => ProblemKind::TokenExpired,
-        Problem::KeychainUnavailable => ProblemKind::KeychainUnavailable,
-        Problem::ForeignLogin => ProblemKind::ForeignLogin,
-        Problem::Offline => ProblemKind::Offline,
-        Problem::Other(_) => ProblemKind::Other,
     }
 }

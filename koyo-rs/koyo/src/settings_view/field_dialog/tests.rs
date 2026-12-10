@@ -1,14 +1,14 @@
 //! A field dialog with a note of several lines: as high as its heading and note wrap to, the
 //! field between the note and the buttons, the buttons at the padding. And one asking for two
 //! secrets in turn: each shown as dots, a refusal said in place of the note, the next asked for
-//! once one is kept, and Skip closing it after the last.
+//! once one is kept, and closing once the last is.
 
 use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, px};
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::{Field, FieldDialog, Leave, ask, open};
+use super::{Field, FieldDialog, ask, open};
 use crate::modal;
 use crate::test_support::shell_on;
 
@@ -43,7 +43,7 @@ fn a_field_dialog_fits_its_note(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_dialog_of_two_secrets_asks_each_in_turn_and_skip_closes_it_after_the_last(
+fn a_dialog_of_two_secrets_asks_each_in_turn_and_closes_once_the_last_is_kept(
     cx: &mut TestAppContext,
 ) {
     let (window, _, _) = shell_on("field-dialog-two", cx);
@@ -51,7 +51,7 @@ fn a_dialog_of_two_secrets_asks_each_in_turn_and_skip_closes_it_after_the_last(
     let field = |title: &'static str| {
         let kept = Rc::clone(&kept);
         Field {
-            ids: ["field-dialog-skip", "field-dialog-keep"],
+            ids: ["field-dialog-cancel", "field-dialog-keep"],
             title: title.into(),
             note: "Paste it.".into(),
             placeholder: None,
@@ -69,7 +69,7 @@ fn a_dialog_of_two_secrets_asks_each_in_turn_and_skip_closes_it_after_the_last(
         }
     };
     let fields = vec![field("First"), field("Second")];
-    (cx.update_window(window, |_, window, cx| ask(fields, Leave::Skip, window, cx))).unwrap();
+    (cx.update_window(window, |_, window, cx| ask(fields, window, cx))).unwrap();
     cx.run_until_parked();
     let over = cx.read(modal::window).expect("the dialog");
     let dialog = cx.read(modal::current::<FieldDialog>).expect("asking");
@@ -100,8 +100,7 @@ fn a_dialog_of_two_secrets_asks_each_in_turn_and_skip_closes_it_after_the_last(
     let value = cx.read(|cx| dialog.read(cx).input.read(cx).value().to_string());
     assert_eq!(value, "", "the second asked for with an empty field");
 
-    cx.update(|window, cx| dialog.update(cx, |dialog, cx| dialog.next(window, cx)));
-    cx.run_until_parked();
+    typed_and_kept("ok-2", cx);
     assert!(cx.read(modal::current::<FieldDialog>).is_none(), "closed after the last");
-    assert_eq!(*kept.borrow(), [("First", "ok-1".to_owned())]);
+    assert_eq!(*kept.borrow(), [("First", "ok-1".to_owned()), ("Second", "ok-2".to_owned())]);
 }

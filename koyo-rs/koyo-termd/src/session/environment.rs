@@ -68,9 +68,9 @@ impl Resources {
 /// `supports-hyperlinks` takes it before asking whether its output is a terminal, so such a
 /// program writes links into a pipe or a file too: the price until they know Koyo. Then
 /// `copies`, what a host gives a program of Koyo's copies; what the gateway gives it of the
-/// pool's account in use ([`Host::start_environment`]), the account's token where the
-/// machine's own login is another account, so a Claude Code started in the terminal runs as
-/// the account the pool uses; and what the terminal was opened with.
+/// pool's account in use ([`Host::start_environment`]), the account's token while the pool has
+/// one in use, so a Claude Code started in the terminal runs as that account on every device;
+/// and what the terminal was opened with.
 pub(super) fn koyo_environment(
     start: &Start<'_>,
     host: &Host,

@@ -4,7 +4,7 @@
 //! Google), it shows one compact `[provider icon + ring]` gauge per provider side by side. A
 //! press opens the unified Accounts panel over it.
 
-use super::model::{Provider, Row, View};
+use super::model::{LINE, Provider, Row, View};
 use super::{Accounts, panel};
 use crate::providers;
 use crate::ring::ring;
@@ -15,7 +15,7 @@ use gpui_kit::{
     Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-/// Usage threshold above which a Google quota ring turns amber/red (never triggers auto-switch).
+/// Usage above which a Google quota ring turns amber/red.
 const GOOGLE_LINE: f64 = 95.;
 
 pub struct AccountsButton {
@@ -42,16 +42,16 @@ fn provider_label(provider: Provider) -> &'static str {
     }
 }
 
-fn provider_line(provider: Provider, view: &View) -> f64 {
+fn provider_line(provider: Provider) -> f64 {
     match provider {
-        Provider::Anthropic => view.line(),
+        Provider::Anthropic => LINE,
         Provider::Google => GOOGLE_LINE,
     }
 }
 
-fn provider_gauge(provider: Provider, row: &Row, view: &View, now: f64, p: Palette) -> Div {
+fn provider_gauge(provider: Provider, row: &Row, now: f64, p: Palette) -> Div {
     let used = row.primary_bar().and_then(|bar| bar.used(now));
-    let colour = panel::level(used, provider_line(provider, view), p.text, p);
+    let colour = panel::level(used, provider_line(provider), p.text, p);
     div()
         .debug_selector(move || format!("accounts-gauge-{provider:?}"))
         .flex()
@@ -88,7 +88,7 @@ fn tooltip_text(active: &[(Provider, &Row)], now: f64) -> SharedString {
 }
 
 /// The account the button gauges for each provider that has one: the account in use, as the
-/// panel's dot marks it, even one only another device keeps.
+/// panel's dot marks it.
 pub(super) fn gauged(view: &View) -> Vec<(Provider, &Row)> {
     [Provider::Anthropic, Provider::Google]
         .into_iter()
@@ -120,7 +120,7 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
             .children(
                 active
                     .into_iter()
-                    .map(|(provider, row)| provider_gauge(provider, row, view, now, p)),
+                    .map(|(provider, row)| provider_gauge(provider, row, now, p)),
             )
             .into_any_element();
     }
@@ -128,7 +128,7 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
         Some((provider, row)) => (*provider, row.primary_bar().and_then(|bar| bar.used(now))),
         None => (Provider::Anthropic, None),
     };
-    let colour = panel::level(used, provider_line(provider, view), p.text, p);
+    let colour = panel::level(used, provider_line(provider), p.text, p);
     base.w(px(24.))
         .child(
             ring(used.map_or(0, |used| used.round() as u8))
@@ -141,7 +141,7 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
 impl Render for AccountsButton {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let accounts = self.accounts.read(cx);
-        if accounts.running.is_none() && accounts.view.rows.is_empty() {
+        if accounts.view.rows.is_empty() {
             return div().into_any_element();
         }
         accounts
