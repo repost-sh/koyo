@@ -20,7 +20,7 @@ fn job(dir: &DaemonDir, program: &str, arguments: &[&str]) -> Job {
 }
 
 #[test]
-fn the_gateway_forwards_to_the_sockets_of_the_other_three() {
+fn the_gateway_forwards_to_the_sockets_of_the_other_three_on_no_network_as_a_client_starts_it() {
     let daemon = Daemon::gateway_of(Path::new(DATA), Path::new(KOYO)).unwrap();
     let dir = DaemonDir::new("/data/koyo/gateway", "gateway");
     let arguments = [
@@ -33,7 +33,8 @@ fn the_gateway_forwards_to_the_sockets_of_the_other_three() {
         "workspace=/data/koyo/workspace/workspace.sock",
     ];
     assert_eq!(daemon.dir(), &dir);
-    assert_eq!(daemon.command(), command(&arguments));
+    let started = [&arguments[..], &["--network", "none"]].concat();
+    assert_eq!(daemon.command(), command(&started));
     assert_eq!(daemon.job().unwrap(), job(&dir, KOYO, &arguments));
 }
 

@@ -8,7 +8,7 @@
 //! that they agree once the member proves its key under this one (5.5); the gateway shows it
 //! beside the member until a call says otherwise. A hello of another number names no key the
 //! host could take, so a host learns this of a member by calling it, as every host of a pool
-//! does every other.
+//! does every other. A gateway on no network, remote access being off, calls no one.
 
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
@@ -88,7 +88,7 @@ pub fn update(
     request: Request,
 ) -> Result<TcpStream, Failure> {
     let address = address_of(gateway, host)?;
-    let stream = connect(address)?;
+    let stream = connect(gateway, address)?;
     let release = &gateway.config.release;
     let asked = update::call(
         &stream,
@@ -130,8 +130,10 @@ fn address_of(gateway: &Gateway, host: DeviceId) -> Result<SocketAddr, Failure> 
         .ok_or(Failure::NotAHost(host))
 }
 
-/// A connection to the gateway at `address`, within [`CONNECT_WAIT`].
-fn connect(address: SocketAddr) -> Result<TcpStream, Failure> {
+/// A connection to the gateway at `address`, within [`CONNECT_WAIT`], over the network
+/// `gateway` is on: none while it's on none.
+fn connect(gateway: &Gateway, address: SocketAddr) -> Result<TcpStream, Failure> {
+    gateway.network.as_ref().ok_or(Failure::Off)?;
     TcpStream::connect_timeout(&address, CONNECT_WAIT).map_err(|error| Failure::Unreachable {
         address,
         detail: error.to_string(),
@@ -216,7 +218,7 @@ fn call(
     expect: Option<DeviceId>,
     code: Option<Secret>,
 ) -> Result<(TcpStream, Dialed), Failure> {
-    let stream = connect(address)?;
+    let stream = connect(gateway, address)?;
     let hello = Dial {
         signer: &gateway.key,
         release: &gateway.config.release,

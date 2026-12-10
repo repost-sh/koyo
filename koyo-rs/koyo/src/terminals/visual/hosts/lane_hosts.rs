@@ -3,10 +3,11 @@
 //! their daemons started as the hosts check starts them (`loopback`), in `<folder>/one`, the data
 //! folder the lane check runs on as this Mac, and `<folder>/two`, the other host, "Second Mac".
 //!
-//! - `up`: the second host's daemons and its gateway; the first's gateway stays down, so remote
-//!   access reads as off there. Its repository, `<folder>/projects/on-second`, made and added there
-//!   as a project, as a person on the second host adds one (`docs/hosts.md` H1).
-//! - `start-first`: the first's gateway.
+//! - `up`: the second host's daemons and its gateway; the first's gateway stays on no network, as
+//!   the lane check's app starts it, so remote access reads as off there. Its repository,
+//!   `<folder>/projects/on-second`, made and added there as a project, as a person on the second
+//!   host adds one (`docs/hosts.md` H1).
+//! - `start-first`: the first's gateway on loopback, in place of that one.
 //! - `join`: the second joins the first's pool with a code the first mints.
 //! - `stop-second`, `start-second`: the second's gateway, stopped and started again.
 //! - `close-chat <thread>`: the second's chat `thread` closed as another device closes one.

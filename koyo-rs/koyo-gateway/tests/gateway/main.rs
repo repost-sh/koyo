@@ -24,6 +24,7 @@ mod harnesses;
 mod heartbeat;
 mod keys;
 mod listening;
+mod own;
 mod phone;
 mod pool;
 mod records;
@@ -89,6 +90,8 @@ struct Host {
     heartbeat: Duration,
     /// What its home's login profile sets, after the `PATH` ([`login_home`]).
     profile: String,
+    /// The network it's on: loopback, or none, as a client starts it while remote access is off.
+    network: &'static str,
 }
 
 impl Host {
@@ -101,7 +104,16 @@ impl Host {
             services: Vec::new(),
             heartbeat: HEARTBEAT,
             profile: String::new(),
+            network: "loopback",
         }
+    }
+
+    /// A gateway on no network, as a client starts it while remote access is off.
+    fn off(name: &'static str) -> Host {
+        let mut host = Host::new(name);
+        host.network = "none";
+        host.launch(0);
+        host
     }
 
     /// A gateway on a port the system picks.
@@ -140,9 +152,15 @@ impl Host {
     }
 
     /// The gateway, started by `command`, which runs the gateway with the arguments it is given,
-    /// on `port` as its settings say, or on one the system picks for 0, on its own home, its
-    /// login shell `sh`, which reads nothing of the person's ([`login_home`]).
-    fn launch_with(&self, mut command: Command, port: u16) {
+    /// as [`Host::told`] tells it.
+    fn launch_with(&self, command: Command, port: u16) {
+        koyo_daemon::start(&self.dir.daemon(), self.told(command, port)).unwrap();
+    }
+
+    /// `command`, which runs the gateway with the arguments it is given, told to run as this
+    /// host: on `port` as its settings say, or on one the system picks for 0, on its own home,
+    /// its login shell `sh`, which reads nothing of the person's ([`login_home`]).
+    fn told(&self, mut command: Command, port: u16) -> Command {
         std::fs::create_dir_all(self.dir.root()).unwrap();
         let home = self.home();
         login_home(&home, &self.profile);
@@ -159,14 +177,14 @@ impl Host {
         kept["port"] = port.into();
         std::fs::write(&settings, kept.to_string()).unwrap();
         command
-            .args(["--network", "loopback", "--name", self.name])
+            .args(["--network", self.network, "--name", self.name])
             .args(["--heartbeat", &self.heartbeat.as_millis().to_string()]);
         for (service, socket) in &self.services {
             command
                 .arg("--service")
                 .arg(format!("{service}={}", socket.display()));
         }
-        koyo_daemon::start(&self.dir.daemon(), command).unwrap();
+        command
     }
 
     /// Stops the gateway, and returns once nothing listens on its socket.

@@ -2,6 +2,9 @@
 //! machine with no app and from the app's executable. Remote access on is one fact, the four
 //! daemons' jobs registered with this user's service manager (7.4): `on` registers them, `off`
 //! removes them, and `code`, `join`, `devices` and `remove` work the gateway through its socket.
+//! The gateway runs either way, keeping the pool's records: off, its clients start it on no
+//! network; on, its job keeps it on Tailscale. Switching changes where it's reached, never what
+//! it keeps.
 //! Switching moves the daemons between a client's own start and the manager's, which ends the
 //! terminals: a command that would end some names them and does nothing, unless it's told
 //! `--end-terminals`. What a command says goes to the standard output; why it failed, to the
@@ -160,6 +163,10 @@ const OFF: &str = "Remote access is off.";
 
 /// What's said when the gateway listens nowhere: Tailscale's interface isn't there.
 const NO_TAILSCALE: &str = "Tailscale isn't running here.";
+
+/// What's said when remote access is on and the gateway that answers is on no network: one a
+/// client started holds its job's place.
+const GATEWAY_OFF: &str = "Remote access is on, and Koyo's gateway isn't on the network.";
 
 /// What this machine is called in a list of devices.
 const THIS: &str = if cfg!(target_os = "macos") {

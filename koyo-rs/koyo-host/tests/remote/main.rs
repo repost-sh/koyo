@@ -12,6 +12,7 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
+mod accounts;
 mod commands;
 mod in_terminal;
 #[path = "../support/login.rs"]
@@ -39,7 +40,7 @@ use std::time::{Duration, Instant};
 
 use koyo_daemon::service;
 use koyo_daemon::service::fake::{Fake, Runs};
-use koyo_gateway_control::{Client, DeviceId, Listening, Member};
+use koyo_gateway_control::{Client, DeviceId, Listening, Member, OwnGateway};
 use koyo_host::blocking::Blocking;
 use koyo_host::daemons::All;
 use koyo_host::remote::{self, Done, Remote};
@@ -139,6 +140,17 @@ impl Host {
 
     fn gateway(&self) -> Client {
         Client::connect(&self.daemons.gateway_dir()).unwrap()
+    }
+
+    /// Its gateway as the window reaches it, started with the command a client starts it with
+    /// when none runs, on the host's data folder and home.
+    fn own_gateway(&self) -> OwnGateway {
+        let started = self.daemons.gateway().command();
+        let root = self.root.clone();
+        OwnGateway::new(self.daemons.gateway_dir(), move || {
+            let words: Vec<&str> = started.args.iter().map(String::as_str).collect();
+            program(&root, &words)
+        })
     }
 
     fn gateway_listens(&self) -> bool {

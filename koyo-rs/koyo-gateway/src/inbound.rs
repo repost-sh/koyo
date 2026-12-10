@@ -216,7 +216,7 @@ fn take_callers(
                 return false;
             }
         };
-        if !gateway.network.admits(caller.ip()) {
+        if !gateway.admits(caller.ip()) {
             log::info!("dropped a caller from {caller}, which isn't on the network");
             continue;
         }

@@ -118,7 +118,8 @@ impl Client {
         Client::over(koyo_daemon::connect(&dir.socket())?)
     }
 
-    fn over(stream: UnixStream) -> Result<Client, ClientError> {
+    /// The gateway on the other end of `stream`, a connection to its socket, once it said hello.
+    pub(crate) fn over(stream: UnixStream) -> Result<Client, ClientError> {
         framing::write(
             &stream,
             &LocalHello {

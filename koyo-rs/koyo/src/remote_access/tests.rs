@@ -87,6 +87,16 @@ fn the_mac_that_joins_a_pool_says_none_of_its_devices_and_one_that_joins_after_o
 }
 
 #[gpui_kit::test]
+fn a_feed_from_a_gateway_on_no_network_shows_remote_access_off(cx: &mut TestAppContext) {
+    let (access, _) = hearing(cx);
+    take(&alone(), cx);
+    let mut off = alone();
+    off.status.listening = Listening::Off;
+    take(&off, cx);
+    assert_eq!(access.read_with(cx, |access, _| access.shown().clone()), Shown::Off);
+}
+
+#[gpui_kit::test]
 fn remote_access_read_as_on_says_so_until_the_feed_lists_its_devices(cx: &mut TestAppContext) {
     let (access, heard) = hearing(cx);
     let on = alone();

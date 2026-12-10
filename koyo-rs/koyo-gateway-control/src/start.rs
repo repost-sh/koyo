@@ -6,8 +6,9 @@
 //! from whom it follows and is kept apart (`crate::as_host`). The gateway's process decides it as
 //! the pool's records change (`koyo_accounts::pool::PoolView::given`) and keeps it in
 //! [`GatewayDir::start_environment`], readable by its user alone; the terminal daemon and the
-//! agent host read it whenever they start one, and merge it as it is. No file is no variable: a
-//! machine whose gateway doesn't run is in no pool, and Claude Code's own login serves.
+//! agent host read it whenever they start one, and merge it as it is. The gateway runs whether
+//! remote access is on or off (`crate::own`). No file is no variable: while it doesn't run,
+//! Claude Code's own login serves.
 
 use std::collections::BTreeMap;
 use std::fmt;

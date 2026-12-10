@@ -7,7 +7,8 @@
 //! when none runs (`koyo_daemon::connect_or_start`) and for a service manager that keeps it
 //! running as a job alike ([`Daemon::job`]). A job has nothing of the environment of whoever
 //! registers it, so it's told its data folder, which the daemon and what it runs find it by.
-//! The four remote access keeps running are [`All`].
+//! The four remote access keeps running are [`All`]. The gateway runs either way: a client starts
+//! it on no network, and its job, remote access on, keeps it on Tailscale.
 
 use std::ffi::OsStr;
 use std::io;
@@ -46,6 +47,10 @@ const AGENTS: &str = "--agents";
 const GATEWAY: &str = "--gateway";
 /// The word that gives the workspace service the socket of the Incus it prepares for Cloud.
 const INCUS: &str = "--incus";
+/// What a client that starts the gateway adds, which its job hasn't: it's on no network, as
+/// remote access is off while no job keeps it. Its job says nothing of the network, and has it on
+/// Tailscale, the gateway's own default.
+const ON_NO_NETWORK: [&str; 2] = ["--network", "none"];
 
 /// A daemon of a data folder: where it keeps its files, and the command that runs it there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +59,8 @@ pub struct Daemon {
     program: PathBuf,
     /// Its words, before the `--dir` starting it adds.
     arguments: Vec<String>,
+    /// The words a client that starts it adds after those, which its job hasn't.
+    started: Vec<String>,
     /// Its data folder, which its job is told.
     data: PathBuf,
 }
@@ -82,7 +89,8 @@ impl Daemon {
     }
 
     /// The gateway of the data folder `data`, `koyo gateway`, told the sockets of the services
-    /// it forwards to, the other three daemons of its data folder.
+    /// it forwards to, the other three daemons of its data folder: on no network as a client
+    /// starts it, on Tailscale as its job runs it.
     pub fn gateway(data: &Path) -> io::Result<Daemon> {
         Daemon::gateway_of(data, &program()?)
     }
@@ -130,13 +138,10 @@ impl Daemon {
             arguments.push(FORWARDED.to_owned());
             arguments.push(format!("{}={}", service.name(), text(socket.as_os_str())?));
         }
-        Ok(Daemon::of_koyo(
-            dir,
-            data,
-            koyo,
-            Command::Gateway,
-            arguments,
-        ))
+        Ok(Daemon {
+            started: ON_NO_NETWORK.map(str::to_owned).to_vec(),
+            ..Daemon::of_koyo(dir, data, koyo, Command::Gateway, arguments)
+        })
     }
 
     /// The daemon in `dir` that Koyo's program `koyo` runs as `command`, with `arguments`, for
@@ -155,6 +160,7 @@ impl Daemon {
                 .into_iter()
                 .chain(arguments)
                 .collect(),
+            started: Vec::new(),
             data: data.to_owned(),
         }
     }
@@ -166,11 +172,11 @@ impl Daemon {
 
     /// The command that starts it, under the environment of whoever starts it, whose data
     /// folder this is: its program and the words before the `--dir` starting it adds, as the
-    /// clients that start a daemon take them (`OwnDaemon`, `koyo mcp`).
+    /// clients that start a daemon take them (`OwnDaemon`, `koyo mcp`, `OwnGateway`).
     pub fn command(&self) -> DaemonCommand {
         DaemonCommand {
             program: self.program.clone(),
-            args: self.arguments.clone(),
+            args: [&self.arguments[..], &self.started[..]].concat(),
         }
     }
 

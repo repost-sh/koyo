@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 20;
+pub const DAEMON_VERSION: u32 = 21;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,7 +173,7 @@ pub struct Status {
     pub name: String,
     pub listening: Listening,
     /// Whether the gateway keeps the Mac awake while it is plugged in; `None` where the system
-    /// has no such option, as on Linux.
+    /// has no such option, as on Linux, and on a gateway on no network ([`Listening::Off`]).
     pub stay_awake: Option<bool>,
 }
 
@@ -217,6 +217,9 @@ pub enum Listening {
     /// Nowhere: the interface is there and the system wouldn't let the gateway listen on it,
     /// as when another install has the port.
     Failed(String),
+    /// Nowhere, and it calls no one: remote access is off here, and the gateway is on no network
+    /// (`koyo_gateway::config`), keeping the pool's records for this machine alone.
+    Off,
 }
 
 /// A code to join the pool by: the showing gateway's address and a one-time secret, and the
@@ -294,6 +297,9 @@ pub struct Member {
 pub enum Failure {
     /// The gateway listens nowhere: Tailscale's interface isn't there.
     NoNetwork,
+    /// The gateway is on no network, remote access being off here ([`Listening::Off`]): it
+    /// shows no code, calls no one and keeps nothing awake.
+    Off,
     UnknownDevice(DeviceId),
     /// A member with no address: a phone, or a computer that never listened.
     NotAHost(DeviceId),
@@ -326,6 +332,7 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::NoNetwork => f.write_str("Tailscale isn't running here."),
+            Failure::Off => f.write_str("remote access is off here"),
             Failure::UnknownDevice(device) => write!(f, "no device {device} in the pool"),
             Failure::NotAHost(device) => write!(f, "{device} isn't a host: it listens nowhere"),
             Failure::Unreachable { address, detail } => {

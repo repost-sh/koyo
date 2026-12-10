@@ -1,6 +1,6 @@
 use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, Status, System};
 
-use super::members_of;
+use super::{members_of, pool_of};
 use crate::hosts::{Hosts, Own};
 use crate::place::HostId;
 
@@ -72,4 +72,19 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     hosts.set_members(Vec::new());
     assert_eq!(ids(&hosts), [HostId::This], "remote access off: no members");
     assert_eq!(hosts.this().name(), "This Mac");
+}
+
+#[test]
+fn a_gateway_on_no_network_names_no_device_and_lists_no_hosts_as_remote_access_is_off() {
+    let dir = GatewayDir::at("/nowhere/gateway");
+    let pool = vec![member(1, "Studio", true, true), member(4, "Laptop", true, false)];
+    let (this, members) = pool_of(Some(&snapshot(pool.clone())), &dir);
+    assert_eq!(this, Some((device(1), "Studio".to_owned())));
+    assert_eq!(members.len(), 1);
+
+    let mut off = snapshot(pool);
+    off.status.listening = Listening::Off;
+    let (this, members) = pool_of(Some(&off), &dir);
+    assert_eq!(this, None);
+    assert!(members.is_empty(), "remote access off: no members");
 }

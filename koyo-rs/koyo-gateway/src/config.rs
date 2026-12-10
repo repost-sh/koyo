@@ -8,10 +8,10 @@ use std::time::Duration;
 use koyo_gateway_control::{GatewayDir, HEARTBEAT, Name, Release, Service};
 
 pub const USAGE: &str = "usage: koyo-gateway [--dir <folder>] [--name <name>] \
-[--network tailscale|loopback] [--service terminals|chats|workspace=<socket>]... \
+[--network tailscale|loopback|none] [--service terminals|chats|workspace=<socket>]... \
 [--heartbeat <milliseconds>] [--foreground]";
 
-/// Where the gateway listens and which callers it hears (`net`).
+/// Where the gateway listens, which callers it hears and which hosts it calls (`net`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkKind {
     /// Tailscale's interface, the one a gateway listens on.
@@ -27,7 +27,9 @@ pub struct Config {
     pub release: Release,
     /// The name this device gives itself.
     pub name: Name,
-    pub network: NetworkKind,
+    /// The network it's on: Tailscale unless told another; none as a client starts it while
+    /// remote access is off, when it listens nowhere and calls no one.
+    pub network: Option<NetworkKind>,
     /// Each service's socket; a service without one isn't offered.
     pub services: BTreeMap<Service, PathBuf>,
     /// How often a beat goes out on each control connection, the wire's [`HEARTBEAT`] unless
@@ -49,7 +51,7 @@ impl Config {
         let mut args = args.into_iter();
         let mut dir = None;
         let mut name = None;
-        let mut network = NetworkKind::Tailscale;
+        let mut network = Some(NetworkKind::Tailscale);
         let mut services = BTreeMap::new();
         let mut heartbeat = HEARTBEAT;
         let mut foreground = false;
@@ -60,8 +62,9 @@ impl Config {
                 "--name" => name = Some(value()?.parse::<Name>()?),
                 "--network" => {
                     network = match value()?.as_str() {
-                        "tailscale" => NetworkKind::Tailscale,
-                        "loopback" => NetworkKind::Loopback,
+                        "tailscale" => Some(NetworkKind::Tailscale),
+                        "loopback" => Some(NetworkKind::Loopback),
+                        "none" => None,
                         other => return Err(format!("no network {other}")),
                     };
                 }
@@ -130,7 +133,9 @@ mod tests {
     #[test]
     fn the_network_is_tailscale_unless_said_and_arguments_that_wont_do_are_refused() {
         let default = Config::from_args("1.9", args(&["--dir", "/d", "--name", "n"])).unwrap();
-        assert_eq!(default.network, NetworkKind::Tailscale);
+        assert_eq!(default.network, Some(NetworkKind::Tailscale));
+        let none = ["--dir", "/d", "--name", "n", "--network", "none"];
+        assert_eq!(Config::from_args("1.9", args(&none)).unwrap().network, None);
         assert_eq!(
             Config::from_args("1.9", args(&["--dir", "/d", "--port", "7000"])).unwrap_err(),
             "unknown argument --port"

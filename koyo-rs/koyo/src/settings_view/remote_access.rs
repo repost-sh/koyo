@@ -45,6 +45,9 @@ const OFF: &str = "Reach your other computers' chats and terminals, and this one
                    over Tailscale.";
 /// What it says while the gateway listens nowhere.
 const NO_TAILSCALE: &str = "Tailscale isn't running on this Mac.";
+/// What it says while the gateway that answers is on no network: one the window started holds
+/// the place of the one remote access keeps.
+const GATEWAY_OFF: &str = "Koyo's gateway isn't on the network.";
 /// What this Mac's row says while it's the only device.
 const ALONE: &str = "Only this Mac so far.";
 /// What the switch's row says until remote access is read, a spinner turning beside it.
@@ -123,6 +126,7 @@ fn standing(shown: &Shown) -> Line {
         ),
         Listening::Absent => NO_TAILSCALE.to_owned(),
         Listening::Failed(reason) => format!("Koyo can't listen on Tailscale here: {reason}."),
+        Listening::Off => GATEWAY_OFF.to_owned(),
     })
 }
 

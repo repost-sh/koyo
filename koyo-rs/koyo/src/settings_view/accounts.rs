@@ -145,7 +145,8 @@ fn replacing(email: &Email) -> Field {
     let title = format!("Replace Token for {email}").into();
     let email = email.clone();
     token_field(title, "Replace", move |accounts, token| {
-        accounts.replace(&email, token)
+        accounts.replace(&email, token);
+        Ok(())
     })
 }
 

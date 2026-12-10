@@ -2,14 +2,17 @@
 //! through its gateway's local API, every kind on one connection, on a thread of its own for as
 //! long as the app runs, connecting again after a wait that grows while it can't
 //! (`hosts::REACHING`), and at once when remote access is read as on (`remote_access::looks`).
-//! While the gateway can't be reached nothing is known of the kinds, as remote access is off. The
-//! Claude accounts (`accounts::pool`) and the harnesses (`remote_access`) are followed so.
+//! The gateway is this machine's own ([`own_gateway`]), started when none runs, whether remote
+//! access is on or off; while it can't be reached nothing is known of the kinds. The Claude
+//! accounts (`accounts::pool`) and the harnesses (`remote_access`) are followed so.
 
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use koyo_daemon::backoff::Backoff;
-use koyo_gateway_control::{Client, Followed, GatewayDir, Key, Kind, Record};
+use koyo_gateway_control::{Followed, GatewayDir, Key, Kind, OwnGateway, Record};
+use koyo_host::daemons::Daemon;
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::REACHING;
@@ -41,18 +44,32 @@ pub enum Heard {
     Lost,
 }
 
-/// Follows the records of `kinds` through the gateway in `dir` on a thread called `name`, for
-/// as long as the app runs, reaching it at once when `look` asks; what it hears comes on the
-/// receiver. `None` when the thread couldn't be started, which is logged.
+/// The gateway of the data folder `data`, as this install runs it (`koyo_host::daemons`):
+/// started when none runs, on no network while remote access is off. `None` when its command
+/// can't be told, which is logged.
+pub fn own_gateway(data: &Path) -> Option<OwnGateway> {
+    let daemon = Daemon::gateway(data)
+        .inspect_err(|error| log::error!("no gateway for the pool: {error}"))
+        .ok()?;
+    let command = daemon.command();
+    Some(OwnGateway::new(
+        GatewayDir::at(daemon.dir().root()),
+        move || command.command(),
+    ))
+}
+
+/// Follows the records of `kinds` through `gateway` on a thread called `name`, for as long as
+/// the app runs, reaching it at once when `look` asks; what it hears comes on the receiver.
+/// `None` when the thread couldn't be started, which is logged.
 pub fn follow(
     name: &str,
-    dir: GatewayDir,
+    gateway: OwnGateway,
     kinds: Vec<Kind>,
     look: Receiver<()>,
 ) -> Option<UnboundedReceiver<Heard>> {
     let (heard, hearing) = unbounded();
     let following = blocking::thread(name, move |may| {
-        watch(&dir, &kinds, &heard, &look, may);
+        watch(&gateway, &kinds, &heard, &look, may);
     });
     if let Err(error) = following {
         log::error!("can't follow the pool's records ({name}): {error}");
@@ -61,12 +78,12 @@ pub fn follow(
     Some(hearing)
 }
 
-/// Follows the records of `kinds` through the gateway in `dir`, saying what it heard on `heard`,
-/// until the app stops listening, which the end of `look` says too. An ask on `look` is for a
-/// gateway that isn't reached: one made while its records were followed is answered already,
-/// and is dropped as they end.
+/// Follows the records of `kinds` through `gateway`, saying what it heard on `heard`, until the
+/// app stops listening, which the end of `look` says too. An ask on `look` is for a gateway that
+/// isn't reached: one made while its records were followed is answered already, and is dropped
+/// as they end.
 fn watch(
-    dir: &GatewayDir,
+    gateway: &OwnGateway,
     kinds: &[Kind],
     heard: &UnboundedSender<Heard>,
     look: &Receiver<()>,
@@ -75,7 +92,7 @@ fn watch(
     let mut backoff = REACHING;
     let mut reached = false;
     loop {
-        match Client::connect(dir).and_then(|client| client.follow(kinds.to_vec())) {
+        match (gateway.connect()).and_then(|client| client.follow(kinds.to_vec())) {
             Ok((held, following)) => {
                 (backoff, reached) = (REACHING, true);
                 let held = held.iter().map(Said::of).collect();

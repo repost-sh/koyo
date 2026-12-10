@@ -3,9 +3,11 @@
 //! it's ready, follows the network's changes and, on a Mac, the power source's, feeds its state
 //! to the local clients watching it and the records to those following them, beats on every
 //! control connection, calls the hosts it has none to and fetches again the contents a fetch
-//! stopped short of, and stops on a signal, when asked, or once removed. Stopped, it takes the signals that stop a process as any process does, so what its
-//! service manager does to its job once it stopped, a removed gateway's boot-out among them,
-//! ends the process.
+//! stopped short of, and stops on a signal, when asked, or once removed. On no network, as a
+//! client starts it while remote access is off, it does all of this but look for the network,
+//! listen, call and keep the Mac awake. Stopped, it takes the signals that stop a process as any
+//! process does, so what its service manager does to its job once it stopped, a removed
+//! gateway's boot-out among them, ends the process.
 
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
@@ -57,15 +59,18 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     records.keep(&|device| pool.is_member(device));
     let contents = Store::open(config.dir.contents(), &records)?;
     let settings = Settings::load(&config.dir)?;
+    let network = config.network.map(net::open);
     #[cfg(target_os = "macos")]
-    let stay_awake = {
-        let stay_awake = Arc::new(awake::StayAwake::new(&config.dir, settings));
-        awake::follow_power(&stay_awake)?;
-        Some(stay_awake)
+    let stay_awake = match network {
+        Some(_) => {
+            let stay_awake = Arc::new(awake::StayAwake::new(&config.dir, settings));
+            awake::follow_power(&stay_awake)?;
+            Some(stay_awake)
+        }
+        None => None,
     };
     #[cfg(target_os = "linux")]
     let stay_awake = None;
-    let network = net::open(config.network);
     let (events, inbox) = crossbeam_channel::unbounded();
     let gateway = Gateway::new(
         config,
@@ -99,9 +104,11 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         move || in_login(&gateway)
     })?;
     install_signals(events.clone())?;
-    gateway.network.watch(Box::new(move || {
-        let _ = events.send(Event::NetworkChanged);
-    }))?;
+    if let Some(network) = &gateway.network {
+        network.watch(Box::new(move || {
+            let _ = events.send(Event::NetworkChanged);
+        }))?;
+    }
     let (stopper, stopping) = koyo_daemon::stopper()?;
     let mut listener = open(&gateway, claimed.listener.try_clone()?, stopping)?;
     let mut stdout = io::stdout();
@@ -184,9 +191,12 @@ struct Listener {
 
 impl Listener {
     /// Listens where the network is now: starts when it appears, stops when it goes, moves
-    /// when its place changes, and tries again where listening failed.
+    /// when its place changes, and tries again where listening failed. On none, nowhere.
     fn relocate(&mut self, gateway: &Arc<Gateway>) {
-        let place = match gateway.network.locate() {
+        let Some(network) = &gateway.network else {
+            return;
+        };
+        let place = match network.locate() {
             Ok(place) => place,
             Err(error) => {
                 log::error!("couldn't read the system's interfaces: {error}");
@@ -205,8 +215,7 @@ impl Listener {
             gateway.set_listening(Listening::Absent);
             return;
         };
-        let started = gateway
-            .network
+        let started = network
             .listen(&place, gateway.port)
             .and_then(|listeners| Acceptor::start(gateway, listeners));
         match started {

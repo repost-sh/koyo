@@ -16,6 +16,11 @@
 //! has a newer version of (`harnesses`); and decides what a Claude Code or a terminal started on
 //! this machine is given of the pool's account in use (`accounts`).
 //!
+//! It runs whether remote access is on or off. Off, its clients start it on no network
+//! (`--network none`): it keeps the records and decides what a process started here is given
+//! all the same, and listens nowhere, calls no one and keeps nothing awake. On, the service
+//! manager keeps it on Tailscale.
+//!
 //! Run as `koyo-gateway [--dir <folder>] ...` (`config::USAGE`). The folder defaults to the
 //! app's data folder (`KOYO_DATA_DIR`) plus `gateway`; the port it listens on is a setting in
 //! it (`settings`); `--foreground` logs to stderr, not the file. Threads and blocking sockets throughout, as the terminal daemon.

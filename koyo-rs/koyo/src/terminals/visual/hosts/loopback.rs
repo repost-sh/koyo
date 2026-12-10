@@ -60,7 +60,9 @@ pub(crate) fn emptied(dir: &Path) -> Result<PathBuf> {
 /// Starts `folder`'s gateway on loopback, on its port, as its settings say, on a home of its
 /// own in its data folder, where the harnesses' files it keeps are: none of the person's. Its
 /// login shell is `sh` there, whose `PATH` holds none of the machine's harnesses
-/// ([`login_home`]).
+/// ([`login_home`]). It takes the place of the gateway on no network an app on that folder
+/// starts when none runs, as the job's does when remote access is switched on: that one is
+/// stopped under the gateway's start lock, so the app's client starts no other in between.
 pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
     let daemon = Daemon::gateway(&folder.data).map_err(|error| error.to_string())?;
     let root = folder.gateway.root();
@@ -77,7 +79,11 @@ pub(crate) fn start_gateway(folder: &Folder) -> Result<()> {
         .env("GEMINI_CLI_HOME", &home)
         .env("SHELL", "/bin/sh");
     command.args(["--network", "loopback", "--name", &folder.name]);
-    koyo_daemon::start(&folder.gateway.daemon(), command)
+    let dir = folder.gateway.daemon();
+    let lock = std::fs::File::create(dir.start_lock()).map_err(|error| error.to_string())?;
+    lock.lock().map_err(|error| error.to_string())?;
+    stop_gateway(folder)?;
+    koyo_daemon::start(&dir, command)
         .map_err(|error| format!("{}'s gateway didn't start: {error}", folder.name))
 }
 

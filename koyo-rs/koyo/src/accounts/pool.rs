@@ -1,18 +1,18 @@
 //! The pool's Claude accounts as this device's window takes part in them (`koyo_accounts::pool`):
 //! each account with its token, the account in use, which every device's chats and terminals run
 //! as, and each one's last reading. The window follows them through its gateway's local API, on
-//! one connection as `crate::pool_records` follows them; while the gateway can't be reached
-//! nothing is known of the pool, as remote access is off. What it writes goes to the gateway on a
-//! thread of its own, one write after another, so a later switch is never stamped before an
-//! earlier one; the rows change as the gateway gives the write back, as it gives another
-//! device's.
+//! one connection as `crate::pool_records` follows them, the gateway started when none runs,
+//! whether remote access is on or off; while it can't be reached nothing is known of the pool.
+//! What it writes goes to the gateway on a thread of its own, one write after another, so a later
+//! switch is never stamped before an earlier one; the rows change as the gateway gives the write
+//! back, as it gives another device's.
 
 use std::sync::mpsc;
 
 use futures::StreamExt as _;
 use gpui_kit::{Context, SharedString};
 use koyo_accounts::pool::{Email, PoolView, SetupToken, Write};
-use koyo_gateway_control::{Bytes, Client, ClientError, GatewayDir, Writing, kinds};
+use koyo_gateway_control::{Bytes, ClientError, OwnGateway, Writing, kinds};
 
 use super::model::Provider;
 use super::{Accounts, reading};
@@ -54,13 +54,14 @@ impl Pool {
 /// Follows the pool through the gateway of the data folder `data`, into `accounts`, for as long
 /// as the app runs; `None` when no thread could be started, which is logged.
 pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool> {
-    let dir = GatewayDir::in_data(data);
+    let gateway = pool_records::own_gateway(data)?;
     let followed = vec![kinds::ACCOUNT_IN_USE, kinds::ACCOUNT, kinds::USAGE];
-    let mut hearing = pool_records::follow("accounts-pool", dir.clone(), followed, looks(cx))?;
+    let following = gateway.clone();
+    let mut hearing = pool_records::follow("accounts-pool", following, followed, looks(cx))?;
     let (writes, written) = mpsc::channel::<Vec<Write>>();
     let writing = blocking::thread("accounts-pool-writes", move |may| {
         for batch in written {
-            write(&dir, &batch, may);
+            write(&gateway, &batch, may);
         }
     });
     if let Err(error) = writing {
@@ -81,10 +82,10 @@ pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool
     Some(Pool::new(writes))
 }
 
-/// Writes `batch` to the gateway in `dir`, in order; what couldn't be written is logged, by its
-/// key alone.
-fn write(dir: &GatewayDir, batch: &[Write], _: Blocking<'_>) {
-    let mut client = match Client::connect(dir) {
+/// Writes `batch` to `gateway`, started if none runs, in order; what couldn't be written is
+/// logged, by its key alone.
+fn write(gateway: &OwnGateway, batch: &[Write], _: Blocking<'_>) {
+    let mut client = match gateway.connect() {
         Ok(client) => client,
         Err(error) => {
             return log::debug!("the pool's accounts can't be written ({error}): {batch:?}");
@@ -105,8 +106,6 @@ fn write(dir: &GatewayDir, batch: &[Write], _: Blocking<'_>) {
 
 /// Why an account can't be added.
 const ADDED_ALREADY: &str = "That account is added already.";
-/// Why nothing can be written to the pool.
-const NO_POOL: &str = "Turn on Remote access to keep Claude accounts.";
 
 impl Accounts {
     /// Records `writes` in the pool, when the window follows one.
@@ -164,11 +163,9 @@ impl Accounts {
         self.record(vec![Write::in_use(Some(email))]);
     }
 
-    /// Whether `email`'s account can be added: not while the pool has it already, or with no
-    /// pool.
+    /// Whether `email`'s account can be added: not while the pool has it already.
     pub(crate) fn addable(&self, email: &Email) -> Result<(), SharedString> {
-        let pool = self.pool().ok_or(NO_POOL)?;
-        if pool.accounts.contains_key(email) {
+        if self.pool().is_some_and(|pool| pool.accounts.contains_key(email)) {
             return Err(ADDED_ALREADY.into());
         }
         Ok(())
@@ -183,10 +180,8 @@ impl Accounts {
     }
 
     /// Gives `email`'s account `token` in place of the one it had, for every device of the pool.
-    pub(crate) fn replace(&self, email: &Email, token: &SetupToken) -> Result<(), SharedString> {
-        self.pool().ok_or(NO_POOL)?;
+    pub(crate) fn replace(&self, email: &Email, token: &SetupToken) {
         self.record(vec![Write::account(email, Some(token))]);
-        Ok(())
     }
 
     /// Removes `email`'s account and its reading, for every device of the pool; none is in use

@@ -1,13 +1,15 @@
 //! The pool as this device's gateway shows it, followed into the hosts registry
-//! (`docs/remote.md` 5.1, 5.4, 6.8). Remote access on is the gateway running as a job; the app
-//! never starts it, only connects to its socket, and follows its state, each snapshot whole, on a
+//! (`docs/remote.md` 5.1, 5.4, 6.8). The gateway runs whether remote access is on or off, started
+//! when none runs (`pool_records::own_gateway`), and is on the network only while it's on, as
+//! each snapshot says (`Listening::Off`). The app follows its state, each snapshot whole, on a
 //! thread of its own, connecting again after a wait that grows while it can't
 //! (`hosts::REACHING`), and at once when remote access is read as on (`remote_access::looks`),
 //! so the devices are listed as the switch goes on. The members that are hosts, those with an
 //! address, and not this device, are the registry's members, each service of each reached
 //! through the gateway, with what the devices list says of one behind; this machine is known by
-//! this device's key and called what the gateway calls it. With no gateway to follow, as remote access is off, there are no
-//! members, and this machine is "This Mac".
+//! this device's key and called what the gateway calls it. While the gateway is on no network,
+//! as remote access is off, or can't be reached, there are no members, and this machine is
+//! "This Mac".
 
 use std::io;
 use std::path::Path;
@@ -17,13 +19,14 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui_kit::App;
 use koyo_agent::protocol::methods::{ClientKind, HelloParams};
-use koyo_gateway_control::{Client, DeviceId, GatewayDir, Service, Snapshot};
-use koyo_host::daemons::Daemon;
+use koyo_gateway_control::{
+    Client, DeviceId, GatewayDir, Listening, OwnGateway, Service, Snapshot,
+};
 use koyo_host::remote;
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{self, ChatConnector, Member, REACHING};
-use crate::pool_records::wait;
+use crate::pool_records::{own_gateway, wait};
 use crate::remote_access::looks;
 
 #[cfg(test)]
@@ -32,31 +35,31 @@ mod tests;
 /// Follows the gateway of the data folder `data` into the hosts registry, for as long as the app
 /// runs.
 pub fn follow(data: &Path, cx: &mut App) {
-    let gateway = match Daemon::gateway(data) {
-        Ok(daemon) => GatewayDir::at(daemon.dir().root()),
-        Err(error) => return log::error!("no gateway to follow: {error}"),
+    let Some(gateway) = own_gateway(data) else {
+        return;
     };
     let (heard, mut hearing) = unbounded();
     let asked = looks(cx);
-    let dir = gateway.clone();
-    let watching = blocking::thread("gateway-feed", move |may| watch(&dir, &heard, &asked, may));
+    let dir = gateway.dir().clone();
+    let watching =
+        blocking::thread("gateway-feed", move |may| watch(&gateway, &heard, &asked, may));
     if let Err(error) = watching {
         return log::error!("can't follow the gateway: {error}");
     }
     cx.spawn(async move |cx| {
         while let Some(snapshot) = hearing.next().await {
-            cx.update(|cx| take(&gateway, snapshot.as_ref(), cx));
+            cx.update(|cx| take(&dir, snapshot.as_ref(), cx));
         }
     })
     .detach();
 }
 
-/// Follows the gateway in `dir`, saying each snapshot on `heard`, and `None` once it can't be
-/// reached after it was, until the app stops listening, which the end of `look` says too. An ask
-/// on `look` is for a gateway that isn't reached: one made while its feed was followed is
-/// answered already, and is dropped as the feed ends.
+/// Follows `gateway`, saying each snapshot on `heard`, and `None` once it can't be reached after
+/// it was, until the app stops listening, which the end of `look` says too. An ask on `look` is
+/// for a gateway that isn't reached: one made while its feed was followed is answered already,
+/// and is dropped as the feed ends.
 fn watch(
-    dir: &GatewayDir,
+    gateway: &OwnGateway,
     heard: &UnboundedSender<Option<Snapshot>>,
     look: &Receiver<()>,
     may: Blocking<'_>,
@@ -64,7 +67,7 @@ fn watch(
     let mut backoff = REACHING;
     let mut reached = false;
     loop {
-        match Client::connect(dir).and_then(Client::watch) {
+        match gateway.connect().and_then(Client::watch) {
             Ok(snapshots) => {
                 (backoff, reached) = (REACHING, true);
                 for snapshot in snapshots {
@@ -95,10 +98,25 @@ fn watch(
 /// Takes in what the gateway in `dir` showed, `snapshot`, or that it can't be reached: into the
 /// hosts registry, and into remote access as Settings shows it (`crate::remote_access`).
 fn take(dir: &GatewayDir, snapshot: Option<&Snapshot>, cx: &mut App) {
-    let this = snapshot.map(|snapshot| (snapshot.status.device, snapshot.status.name.clone()));
-    let members = snapshot.map(|snapshot| members_of(snapshot, dir));
-    hosts::follow_pool(cx, this, members.unwrap_or_default());
+    let (this, members) = pool_of(snapshot, dir);
+    hosts::follow_pool(cx, this, members);
     crate::remote_access::took(snapshot, cx);
+}
+
+/// This device, by its key and its name, and the pool's other hosts, as `snapshot` of the gateway
+/// in `dir` shows them while it's on the network: none and none while it's on no network, as
+/// remote access is off, or can't be reached.
+fn pool_of(
+    snapshot: Option<&Snapshot>,
+    dir: &GatewayDir,
+) -> (Option<(DeviceId, String)>, Vec<Member>) {
+    match snapshot {
+        Some(snapshot) if snapshot.status.listening != Listening::Off => {
+            let status = &snapshot.status;
+            (Some((status.device, status.name.clone())), members_of(snapshot, dir))
+        }
+        _ => (None, Vec::new()),
+    }
 }
 
 /// The members of `snapshot` that are hosts, reached through the gateway in `dir`: those with an

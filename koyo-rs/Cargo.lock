@@ -5863,6 +5863,7 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dirs 6.0.0",
+ "koyo-accounts",
  "koyo-agent",
  "koyo-daemon",
  "koyo-frame",

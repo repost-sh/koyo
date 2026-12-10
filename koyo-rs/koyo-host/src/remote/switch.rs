@@ -28,9 +28,12 @@ const GATEWAY_GONE: Duration = Duration::from_secs(10);
 
 /// What the gateway's command does once its gateway was removed from the pool
 /// (`docs/remote.md` 4): this host's remote access is off, so the gateway's job is taken away,
-/// from inside the job's own process, its last act, and nothing starts it again or listens. The
-/// other three daemons' jobs stay, so nothing running here ends for an act on another device;
-/// the next `koyo remote off` or `on` sees to them.
+/// from inside the job's own process, its last act, and the manager doesn't start it again. Its
+/// key, its pool and the pool's records are gone with it: its clients start it again on no
+/// network, a device of its own with none of them, the pool's accounts among them. The other
+/// three daemons' jobs stay, so nothing running here ends for an act on another device; the
+/// next `koyo remote off` or `on` sees to them. A gateway a client started has no job, which is
+/// nothing to take away.
 pub fn removed(dir: &GatewayDir, _: Blocking<'_>) -> io::Result<()> {
     OwnJob::of(&dir.daemon()).unregister(&System::of_this_user()?)
 }

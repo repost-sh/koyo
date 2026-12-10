@@ -10,7 +10,7 @@ use futures::StreamExt as _;
 use gpui_kit::{App, Context};
 use koyo_daemon::harnesses::Harness;
 use koyo_daemon::harnesses::record::{self, Bringing, Had};
-use koyo_gateway_control::{DeviceId, GatewayDir, kinds};
+use koyo_gateway_control::{DeviceId, kinds};
 
 use super::{RemoteAccess, looks, remote_access};
 use crate::pool_records::{self, Heard, Said};
@@ -18,9 +18,11 @@ use crate::pool_records::{self, Heard, Said};
 /// Follows the pool's records of the harnesses through the gateway of the data folder `data`,
 /// into remote access, for as long as the app runs.
 pub fn follow(data: &Path, cx: &mut App) {
-    let dir = GatewayDir::in_data(data);
+    let Some(gateway) = pool_records::own_gateway(data) else {
+        return;
+    };
     let kinds = vec![kinds::HARNESS];
-    let following = pool_records::follow("remote-access-harnesses", dir, kinds, looks(cx));
+    let following = pool_records::follow("remote-access-harnesses", gateway, kinds, looks(cx));
     let Some(mut hearing) = following else {
         return;
     };

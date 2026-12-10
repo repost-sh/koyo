@@ -79,7 +79,7 @@ impl Gateway {
         }
         if !hello
             .entry
-            .holds_for(&hello.key, &|ip| self.network.admits(ip))
+            .holds_for(&hello.key, &|ip| self.admits(ip))
         {
             return Verdict::Refused(Refusal::BadEntry);
         }
@@ -192,7 +192,7 @@ impl Gateway {
             let mut held = self.held.lock();
             let mut next = held.pool.clone();
             let change =
-                mutate(&mut next, &|ip| self.network.admits(ip)).map_err(Unchanged::Full)?;
+                mutate(&mut next, &|ip| self.admits(ip)).map_err(Unchanged::Full)?;
             if change.is_empty() {
                 return Ok(());
             }

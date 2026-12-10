@@ -35,6 +35,6 @@ impl Gateway {
             updater,
         };
         let (events, _) = crossbeam_channel::unbounded();
-        Gateway::new(config, 0, key, network, kept, machine, events)
+        Gateway::new(config, 0, key, Some(network), kept, machine, events)
     }
 }

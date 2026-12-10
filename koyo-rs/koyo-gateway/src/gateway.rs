@@ -22,6 +22,7 @@ pub use records::{Over, Writing};
 mod in_process;
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -77,7 +78,9 @@ pub struct Gateway {
     /// The TCP port it listens on, as its settings say.
     pub port: u16,
     pub key: KeyPair,
-    pub network: Box<dyn Network>,
+    /// The network it listens on, hears callers from and calls the pool's hosts over; none
+    /// while remote access is off here, when it does none of these.
+    pub network: Option<Box<dyn Network>>,
     pub links: Links,
     pub forwards: Forwards,
     pub feed: Feed,
@@ -122,7 +125,7 @@ impl Gateway {
         config: Config,
         port: u16,
         key: KeyPair,
-        network: Box<dyn Network>,
+        network: Option<Box<dyn Network>>,
         kept: Kept,
         machine: Machine,
         events: Sender<Event>,
@@ -136,6 +139,10 @@ impl Gateway {
             .entry(&key.device())
             .cloned()
             .unwrap_or_else(|| Entry::renewed(&key, &config.name, None, System::THIS, None));
+        let listening = match network {
+            Some(_) => Listening::Absent,
+            None => Listening::Off,
+        };
         Arc::new(Gateway {
             config,
             port,
@@ -155,7 +162,7 @@ impl Gateway {
             }),
             own: Mutex::new(own),
             codes: Mutex::default(),
-            listening: Mutex::new(Listening::Absent),
+            listening: Mutex::new(listening),
             events,
         })
     }
@@ -250,8 +257,16 @@ impl Gateway {
         }
     }
 
-    /// Switches the option to stay awake while plugged in, where the system has one.
+    /// Whether a caller from `ip`, or an entry saying it listens there, is on its network: none
+    /// is while it's on none.
+    pub fn admits(&self, ip: IpAddr) -> bool {
+        (self.network.as_ref()).is_some_and(|network| network.admits(ip))
+    }
+
+    /// Switches the option to stay awake while plugged in, where the system has one, while the
+    /// gateway is on a network: a sleeping Mac is off it all the same.
     pub fn set_stay_awake(&self, on: bool) -> Result<(), Failure> {
+        self.network.as_ref().ok_or(Failure::Off)?;
         self.machine
             .stay_awake
             .as_deref()
@@ -271,6 +286,7 @@ impl Gateway {
                     "this gateway listens nowhere: {detail}"
                 )));
             }
+            Listening::Off => return Err(Failure::Off),
         }
         .ok_or(Failure::NoNetwork)?;
         let (id, secret) = self

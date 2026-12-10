@@ -10,7 +10,7 @@ use koyo_gateway_control::{Joined, Listening, Member};
 
 use super::gateway::{CODE_LIFETIME, CODE_NOTE, listed, named};
 use super::switch::Refused;
-use super::{Asked, END_TERMINALS, NO_TAILSCALE, OFF, Remote, columns, qr, written};
+use super::{Asked, END_TERMINALS, GATEWAY_OFF, NO_TAILSCALE, OFF, Remote, columns, qr, written};
 use crate::blocking::Blocking;
 
 /// What a command that may end terminals is doing, as a sentence names it.
@@ -156,7 +156,8 @@ fn refused(why: Refused, doing: &str) -> String {
 
 /// What `on` says of where the gateway listens: the first of its addresses, or that Tailscale's
 /// interface isn't there, which the gateway waits for (`docs/remote.md` 5.2). An error when the
-/// interface is there and the gateway can't listen on it.
+/// interface is there and the gateway can't listen on it, or when the gateway that answers is on
+/// no network, one a client started in its job's place.
 fn listening(listening: Listening) -> Result<String, String> {
     match listening {
         Listening::At(addresses) => Ok(addresses.first().map_or_else(
@@ -167,6 +168,7 @@ fn listening(listening: Listening) -> Result<String, String> {
         Listening::Failed(reason) => Err(format!(
             "Remote access is on, and Koyo can't listen on Tailscale here: {reason}."
         )),
+        Listening::Off => Err(GATEWAY_OFF.to_owned()),
     }
 }
 

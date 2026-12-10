@@ -7,11 +7,11 @@
 //! own login there. Of the copies: on a host, their programs first on the `PATH` and each copy's
 //! variables, which follow from whom it follows alone. It keeps each in its file in its folder,
 //! readable by its user alone, writing one only as what it says changes. Claude's goes as the
-//! gateway stops: a machine whose gateway doesn't run is in no pool, and Claude Code's own login
-//! serves. The copies' stays as long as the device follows its main machine, across the gateway's
-//! stops, starts and updates, so a process started meanwhile still runs Koyo's copies in their
-//! own folders, and the agent host, which starts again as it changes, runs on. The terminal
-//! daemon and the agent host merge both into whatever they start.
+//! gateway stops: while none runs, Claude Code's own login serves. The copies' stays as long as
+//! the device follows its main machine, across the gateway's stops, starts and updates, so a
+//! process started meanwhile still runs Koyo's copies in their own folders, and the agent host,
+//! which starts again as it changes, runs on. The terminal daemon and the agent host merge both
+//! into whatever they start.
 
 use std::collections::BTreeSet;
 use std::io;

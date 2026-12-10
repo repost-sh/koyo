@@ -49,6 +49,8 @@ sha2 = "0.10"
 base64 = "0.22"
 
 [dev-dependencies]
+# The pool's records of Claude's accounts, which the remote tests write as the window does.
+koyo-accounts = { path = "../koyo-accounts" }
 # The fake service manager the tests keep the daemons' jobs with.
 koyo-daemon = { path = "../koyo-daemon", features = ["testing"] }
 # Which side is behind, as the phone says of a service of another protocol.

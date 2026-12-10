@@ -1,5 +1,6 @@
 //! Remote access as the app keeps it (`docs/remote.md` 7.4, 10.1): whether it's on, and while it
-//! is, the gateway's state as its feed last said it, which Settings → Remote access shows. Every
+//! is, the gateway's state as its feed last said it, which Settings → Remote access shows. The
+//! gateway runs either way, and its feed says remote access is off while it's on no network. Every
 //! act on it is `koyo remote`'s own (`koyo_host::remote`), worked off the main thread on this
 //! install's daemons and this user's service manager, so the page and the commands can't say
 //! different things. A device that joined is said once, from two of the feed's snapshots under
@@ -31,7 +32,9 @@ use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task
 use koyo_daemon::harnesses::record::Had;
 use koyo_daemon::service::System;
 use koyo_gateway_control::update::{Outcome, Step};
-use koyo_gateway_control::{Admitted, Code, DeviceId, JoinCode, Joined, Member, Snapshot, Status};
+use koyo_gateway_control::{
+    Admitted, Code, DeviceId, JoinCode, Joined, Listening, Member, Snapshot, Status,
+};
 use koyo_host::daemons::All;
 use koyo_host::remote::{self, Held, NotJoined, Refused, Remote, Running, State};
 
@@ -221,9 +224,14 @@ impl RemoteAccess {
         self.updating.get(device)
     }
 
-    /// Takes in a snapshot of the gateway's feed: remote access is on, as it says, and each
-    /// device that joined since the last is said once.
+    /// Takes in a snapshot of the gateway's feed: remote access is off while the gateway is on no
+    /// network; else on, as it says, and each device that joined since the last is said once.
     pub fn took(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
+        if snapshot.status.listening == Listening::Off {
+            self.shown = Shown::Off;
+            cx.notify();
+            return;
+        }
         for member in joined(self.known.as_ref(), &snapshot) {
             cx.emit(Event::Joined(member));
         }
