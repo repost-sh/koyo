@@ -15,6 +15,7 @@ use super::Shell;
 use super::reorder::{Drop, List, Reorder, TabHand};
 use super::splits::{Dragged, DraggedPane};
 use super::tab_face::{Face, split_chips};
+use crate::checklist::Line;
 use crate::model::Tab;
 use crate::pane::ROW_BUTTON;
 use crate::theme::Palette;
@@ -46,7 +47,7 @@ pub fn tab_list(
 /// list, and what's dropped on it from a split goes where it is.
 pub fn tab_row(
     row: Stateful<Div>,
-    (at, tab, link): ((usize, usize, usize), &Tab, Option<&'static str>),
+    (at, tab, link): ((usize, usize, usize), &Tab, Option<&Line>),
     (axis, hand): (Axis, &Rc<TabHand>),
     split_end: Option<Div>,
     p: Palette,

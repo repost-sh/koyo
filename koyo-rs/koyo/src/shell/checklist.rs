@@ -38,7 +38,7 @@ pub enum Scale {
 
 impl Scale {
     /// How big a mark is.
-    fn mark(self) -> f32 {
+    pub fn mark(self) -> f32 {
         match self {
             Scale::Text => 14.,
             Scale::Small => 12.,
@@ -113,7 +113,7 @@ fn marked(mark: Mark, words: impl IntoElement, scale: Scale, p: Palette) -> Div 
 }
 
 /// The mark of what stands as `mark` says, `size` across.
-fn mark(mark: Mark, size: f32, p: Palette) -> AnyElement {
+pub fn mark(mark: Mark, size: f32, p: Palette) -> AnyElement {
     match mark {
         Mark::Working => modal::wheel(Size::Size(px(size)), p.muted).into_any_element(),
         Mark::Done => icon(IconName::CircleCheck, size).text_color(p.added).into_any_element(),

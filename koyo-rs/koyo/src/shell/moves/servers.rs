@@ -110,7 +110,7 @@ fn behind<'a>(from: &'a Host, to: &'a Host) -> Option<(&'a Host, &'a Release)> {
 /// "Reconnecting", the status the server's worktrees' rows say, with no "…" either.
 fn unready(id: &HostId, cx: &App) -> Option<String> {
     let Some(cloud) = workspace_service::cloud(id, cx) else {
-        return Some("Reconnecting".to_owned());
+        return Link::Reconnecting.said().map(|said| said.words);
     };
     match &cloud.readiness {
         Readiness::Ready => None,

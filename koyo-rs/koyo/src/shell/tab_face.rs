@@ -14,8 +14,9 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::elements::{ellipsized, gap_before, icon, kept, pane_close_button, quiet};
+use super::elements::{ellipsized, gap_before, icon, kept, link_said, pane_close_button};
 use super::tab_list::title_with_end;
+use crate::checklist::Line;
 use crate::files::{FilePane, file_icon};
 use crate::model::{Content, Editor, Pane, Tab};
 use crate::pane::{CLOSE, ROW_GLYPH, row_sized};
@@ -52,13 +53,13 @@ pub struct Face {
     /// How its worktree's host's link stands while it isn't online, in the words the worktree's
     /// row says after its branch (`Hosts::on_row`): none on this machine, and none for a page,
     /// which is no worktree's.
-    pub link: Option<&'static str>,
+    pub link: Option<Line>,
 }
 
 impl Face {
     /// `pane` as it shows in a tab, saying `link` after its title: how its worktree's host's
     /// link stands (`Hosts::on_row`), none for a page, which is no worktree's.
-    pub fn of(pane: &Pane, link: Option<&'static str>, cx: &App) -> Self {
+    pub fn of(pane: &Pane, link: Option<&Line>, cx: &App) -> Self {
         let file = pane.file().map(|file| file.read(cx));
         Face {
             id: pane.id,
@@ -79,7 +80,7 @@ impl Face {
             preview: file.is_some_and(FilePane::is_preview),
             dirty: file.is_some_and(FilePane::is_dirty),
             asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
-            link,
+            link: link.cloned(),
         }
     }
 
@@ -89,18 +90,18 @@ impl Face {
     /// title.
     pub fn label(&self, place: &'static str, p: Palette) -> Div {
         let title = ellipsized(self.title.clone()).when(self.preview, Styled::italic);
-        let Some(link) = self.link else {
+        let Some(link) = &self.link else {
             return title;
         };
         let id = self.id;
-        let link = gap_before(quiet(link, p)).debug_selector(move || format!("{place}-link-{id}"));
+        let link = gap_before(link_said(link, p)).debug_selector(move || format!("{place}-link-{id}"));
         (div().min_w_0().flex().items_center())
             .child(kept(title))
             .child(link)
     }
 
     /// Each pane of `tab`, left to right, saying `link` (`of`).
-    pub fn all(tab: &Tab, link: Option<&'static str>, cx: &App) -> Vec<Self> {
+    pub fn all(tab: &Tab, link: Option<&Line>, cx: &App) -> Vec<Self> {
         tab.panes()
             .into_iter()
             .map(|pane| Face::of(pane, link, cx))

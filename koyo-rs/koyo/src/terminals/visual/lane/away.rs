@@ -11,7 +11,7 @@ use crate::visual::lane::{Lane, Ran, Step};
 fn standing(drawn: &Drawn, host: HostId) -> Option<String> {
     drawn.cx.read(|cx| {
         let link = Hosts::global(cx).get(&host).and_then(Host::link)?;
-        link.label().map(str::to_owned)
+        link.said().map(|said| said.words)
     })
 }
 
@@ -36,7 +36,7 @@ fn tabs_of(drawn: &Drawn, id: &Seat) -> Vec<String> {
     })
 }
 
-/// RA-E-07: the other host's gateway stopped from outside: its link is "Reconnecting…", then
+/// RA-E-07: the other host's gateway stopped from outside: its link is "Reconnecting", then
 /// "Offline", and its projects and tabs stay.
 pub fn offline(lane: &mut Lane, _: &Step) -> Ran {
     let member = lane.member()?;
@@ -62,10 +62,10 @@ pub fn offline(lane: &mut Lane, _: &Step) -> Ran {
     lane.saw_all("sidebar", &words);
     let after = tabs_of(&lane.drawn, &project);
     lane.saw_all("tabs after", &after);
-    let reconnecting = said.iter().position(|word| word == "Reconnecting…");
+    let reconnecting = said.iter().position(|word| word == "Reconnecting");
     let offline = said.iter().position(|word| word == "Offline");
     let in_turn = reconnecting.zip(offline).is_some_and(|(first, then)| first < then);
-    lane.expect(in_turn, "\"Reconnecting…\" then \"Offline\"")?;
+    lane.expect(in_turn, "\"Reconnecting\" then \"Offline\"")?;
     lane.expect(after == before, "its tabs as they were")?;
     let listed = words.iter().any(|word| word.contains(&lane.plan.project));
     lane.expect(listed, "its project still listed")?;

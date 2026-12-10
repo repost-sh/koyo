@@ -21,7 +21,8 @@ pub(super) fn rows(drawn: &Drawn) -> Vec<String> {
                 let title = unit.title(shell.own_prefix((at, &unit.host), cx)).to_string();
                 let main = unit.is_main().then(|| "checkout".to_owned());
                 let host = hosts.on_row(&unit.host);
-                let host: Vec<&str> = [host.name.as_deref(), host.link].into_iter().flatten().collect();
+                let link = host.link.map(|said| said.words);
+                let host: Vec<&str> = [host.name.as_deref(), link.as_deref()].into_iter().flatten().collect();
                 let host = (!host.is_empty()).then(|| host.join(" · "));
                 let words: Vec<String> = [Some(title), main, host].into_iter().flatten().collect();
                 rows.push(format!("  {}", words.join("  ")));
@@ -51,7 +52,7 @@ pub(super) fn rows_until(
                 at.is_some_and(|at| listed.contains(&at))
                     && units.is_some_and(|units| units.iter().any(|unit| unit.host == host))
             });
-            kept && Hosts::global(cx).on_row(&host).link == link
+            kept && Hosts::global(cx).on_row(&host).link.map(|said| said.words).as_deref() == link
         })
     };
     let words = link.map_or("nothing of its link".into(), |link| format!("\"{link}\""));

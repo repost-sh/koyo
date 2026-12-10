@@ -12,6 +12,8 @@ use gpui_kit::{
 };
 
 use super::Shell;
+use super::checklist::{self, Scale};
+use crate::checklist::Line;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::{sized_close_button, tab_button, unsaved_dot};
 use crate::projects::AddProject;
@@ -246,7 +248,7 @@ pub fn ellipsized(text: impl IntoElement) -> Div {
 }
 
 /// The size of what a row or a tab says quietly after its title: a branch's "checkout", its
-/// host's name, and how its host's link stands (`docs/hosts.md` 6.1).
+/// host's name, and how its host's link stands.
 pub(super) const QUIET: Rems = rems(0.75);
 /// The gap before each of those words, which goes with it as it gives way (`gap_before`).
 pub(super) const QUIET_GAP: Rems = rems(0.5);
@@ -260,6 +262,19 @@ pub(super) fn kept(word: Div) -> Div {
 /// `words` as a row or a tab says them quietly after its title, cut short to fit.
 pub(super) fn quiet(words: impl IntoElement, p: Palette) -> Div {
     ellipsized(words).text_size(QUIET).text_color(p.muted)
+}
+
+/// How a worktree's host's link stands, `said`, as a row or a tab says it quietly after its
+/// title: its words cut short to fit, beside a spinner while the host is being reached again.
+pub(super) fn link_said(said: &Line, p: Palette) -> Div {
+    let words = quiet(said.words.clone(), p);
+    let Some(mark) = said.mark else {
+        return words;
+    };
+    let mark = div().flex_shrink_0().child(checklist::mark(mark, Scale::Small.mark(), p));
+    (div().min_w_0().flex().items_center().gap(QUIET_GAP))
+        .child(mark)
+        .child(words)
 }
 
 /// `word` after the gap before it, which goes with it as it gives way.

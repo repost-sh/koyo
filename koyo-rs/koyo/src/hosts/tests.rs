@@ -6,6 +6,7 @@ use gpui_kit::TestAppContext;
 use koyo_gateway_control::{DeviceId, Service, System};
 
 use super::{Heard, Hosts, Link, Member, Own, REACHING, Retry, init, set_members};
+use crate::checklist::{Line, Mark};
 use crate::place::HostId;
 
 fn member(byte: u8, name: &str) -> Member {
@@ -52,13 +53,14 @@ fn a_worktrees_row_names_its_host_and_how_its_link_stands() {
     };
     let studio = Some("Studio".to_owned());
     assert_eq!(on_row(&hosts, &HostId::This), (None, None));
-    assert_eq!(on_row(&hosts, &id), (studio.clone(), Some("Reconnecting…")));
+    let reconnecting = Some(Line::marked(Mark::Working, "Reconnecting"));
+    assert_eq!(on_row(&hosts, &id), (studio.clone(), reconnecting), "beside a spinner, no \"…\"");
     hosts.heard(&id, Service::Terminals, Heard::Up);
     assert_eq!(on_row(&hosts, &id), (studio.clone(), None));
     hosts.heard(&id, Service::Terminals, Heard::Failed);
-    assert_eq!(on_row(&hosts, &id), (studio, Some("Offline")));
+    assert_eq!(on_row(&hosts, &id), (studio, Some(Line::said("Offline"))));
     let unlisted = HostId::Member(DeviceId::from_bytes([9; 32]));
-    assert_eq!(on_row(&hosts, &unlisted), (None, Some("Offline")));
+    assert_eq!(on_row(&hosts, &unlisted), (None, Some(Line::said("Offline"))));
 }
 
 #[test]

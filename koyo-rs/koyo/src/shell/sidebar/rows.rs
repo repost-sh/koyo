@@ -13,6 +13,7 @@ use super::pinned::takes_pins;
 use super::{Look, shown_on_hover};
 use crate::shell::noted;
 use crate::chat::{Activity, Sign};
+use crate::checklist::Line;
 use crate::model::{BranchUnit, Tab};
 use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized};
 use crate::hosts::Hosts;
@@ -64,7 +65,7 @@ pub(super) fn branch_tabs(
     let rows: Vec<_> = (unit.tabs().iter().enumerate())
         .map(|(tab_index, tab)| {
             let at = (project_index, branch_index, tab_index);
-            tab_row_of(shell, at, (tab, link), shown == Some(at), look, cx)
+            tab_row_of(shell, at, (tab, link.as_ref()), shown == Some(at), look, cx)
         })
         .collect();
     let list = ((project_index, branch_index), Axis::Vertical);
@@ -85,7 +86,7 @@ pub(super) fn branch_tabs(
 fn tab_row_of(
     shell: &Shell,
     at: (usize, usize, usize),
-    (tab, link): (&Tab, Option<&'static str>),
+    (tab, link): (&Tab, Option<&Line>),
     active: bool,
     look: Look,
     cx: &mut Context<Shell>,

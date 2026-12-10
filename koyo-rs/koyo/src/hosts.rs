@@ -20,6 +20,7 @@ use koyo_gateway_control::{Behind, DeviceId, Service, System};
 use koyo_term::{OwnTerminals, TermClient};
 use koyo_workspace_control::OwnWorkspace;
 
+use crate::checklist::Line;
 use crate::place::HostId;
 
 mod link;
@@ -83,7 +84,7 @@ pub struct OnRow {
     pub name: Option<SharedString>,
     /// How its link stands while it isn't online, which the row keeps as it keeps its mark at
     /// its end, the name giving way first. The worktree's tabs say it too, after their titles.
-    pub link: Option<&'static str>,
+    pub link: Option<Line>,
 }
 
 /// This machine's own daemons, which only the app starts, stops and replaces: none of each where
@@ -338,7 +339,7 @@ impl Hosts {
         std::iter::once(&self.this).chain(self.members.values())
     }
 
-    /// What the row of a worktree on host `id` says after its branch (`docs/hosts.md` 6.1):
+    /// What the row of a worktree on host `id` says after its branch:
     /// nothing on this machine; a member's name, and how its link stands while it isn't online;
     /// and "Offline" alone for a host the pool doesn't list, as before the gateway first does,
     /// whose worktrees the window shows as it last knew them.
@@ -349,7 +350,7 @@ impl Hosts {
         let host = self.get(id);
         OnRow {
             name: host.map(|host| host.name().to_owned().into()),
-            link: host.map_or(Some(Link::Offline), Host::link).and_then(Link::label),
+            link: host.map_or(Some(Link::Offline), Host::link).and_then(Link::said),
         }
     }
 

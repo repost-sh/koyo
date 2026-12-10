@@ -21,7 +21,7 @@ use gpui_kit::{
     Pixels, StatefulInteractiveElement as _, Styled as _, TextStyle, Window, div, px,
 };
 
-use super::super::elements::{QUIET, QUIET_GAP, gap_before, kept, quiet};
+use super::super::elements::{QUIET, QUIET_GAP, gap_before, kept, link_said, quiet};
 use super::edge_fade::edge_fade;
 use super::rows::{ROW_END, at_end, branch_tabs, end_place, sidebar_row, sign};
 use super::{Look, ROUNDED, pill, shown_on_hover, tab_rows};
@@ -396,7 +396,7 @@ fn branch_words(
             .text_size(QUIET)
             .text_color(p.muted)
             .children(after_name)
-            .child(ellipsized(link));
+            .child(link_said(&link, p));
         kept(gap_before(link.debug_selector(place)))
     });
     let checkout = branch.is_main().then(|| {

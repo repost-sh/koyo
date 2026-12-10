@@ -200,8 +200,9 @@ fn a_project_added_or_removed_on_a_member_elsewhere_comes_and_goes_unasked(
 }
 
 /// How the member stands, as its services' connections went.
-fn label(member: HostId, cx: &TestAppContext) -> Option<&'static str> {
-    cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::link).and_then(Link::label))
+fn label(member: HostId, cx: &TestAppContext) -> Option<String> {
+    cx.read(|cx| Hosts::global(cx).get(&member).and_then(Host::link).and_then(Link::said))
+        .map(|said| said.words)
 }
 
 /// A member's link follows its workspace service as it follows its other services: one that
@@ -225,13 +226,13 @@ fn a_members_link_follows_its_workspace_service(cx: &mut TestAppContext) {
     };
     let (_, _shell) = shell_with(&[], cx);
     cx.update(|cx| hosts::set_members(cx, vec![studio]));
-    until(cx, "an unreached service says so", |cx| label(member, cx) == Some("Offline"));
+    until(cx, "an unreached service says so", |cx| label(member, cx).as_deref() == Some("Offline"));
 
     open.store(true, Ordering::SeqCst);
     until(cx, "a reached service says nothing", |cx| label(member, cx).is_none());
 
     host.hang_up();
-    until(cx, "an ended connection says so", |cx| label(member, cx) == Some("Reconnecting…"));
+    until(cx, "an ended connection says so", |cx| label(member, cx).as_deref() == Some("Reconnecting"));
     until(cx, "reached again, nothing", |cx| label(member, cx).is_none());
 }
 

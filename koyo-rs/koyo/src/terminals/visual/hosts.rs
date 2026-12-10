@@ -340,8 +340,8 @@ fn links_until(
     }))
     .map_err(|error| format!("the link went {seen:?}, not to {links:?}: {error}"))?;
     let name = drawn.cx.read(|cx| host_named(host, cx));
-    let labels: Vec<&str> = (links.iter())
-        .map(|link| link.label().unwrap_or("online"))
+    let labels: Vec<String> = (links.iter())
+        .map(|link| link.said().map_or("online".to_owned(), |said| said.words))
         .collect();
     said.push(format!("{name}'s link: {}", labels.join(", then ")));
     Ok(())
