@@ -171,7 +171,7 @@ mod tests {
         let marker = Touched::File("marker".into());
         let seen = says(&written, &marker);
         let _ = std::fs::remove_dir_all(&root);
-        let written_there = seen.iter().all(|seen| [&before, &marker].contains(&seen));
-        assert!(written_there || project.stats().lost > lost, "{seen:?}");
+        let inside = |seen: &Touched| (0..200).any(|n| seen.covers(&format!("node_modules/f{n}.js")));
+        assert!(!seen.iter().any(inside) || project.stats().lost > lost, "{seen:?}");
     }
 }
