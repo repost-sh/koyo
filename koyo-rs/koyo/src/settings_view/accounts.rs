@@ -60,7 +60,7 @@ fn claude(cx: &App) -> SettingsSection {
         .rows(rows.collect::<Vec<_>>())
         .row(
             SettingRow::new("Add Account").control(
-                PillButton::new("accounts-add", "Add Account")
+                PillButton::new("accounts-add", "Add")
                     .on_click(|_, window, cx| add_account(window, cx)),
             ),
         )
