@@ -131,6 +131,7 @@ pub fn edit_pages_open_at(window: &mut Window, cx: &mut App) {
         note: "Width × height in CSS pixels. A page larger than its pane shows scaled down.".into(),
         placeholder: Some("1440 × 900"),
         value: current.size().map(|_| label(current)).unwrap_or_default(),
+        secret: false,
         save: Box::new(|value, cx| {
             control::set_pages_open_at(parse(value)?, cx);
             Ok(())

@@ -75,20 +75,15 @@ pub fn mac_login(view: &View) -> Option<String> {
     }
 }
 
-/// What a token for hosts is for, and how one is made (`docs/hosts.md` 5.2, Tokens): what
-/// Settings → Accounts says over the accounts' tokens.
-pub const TOKENS: &str = "Koyo's chats and terminals on your hosts run as the Claude account in \
-     use with its token, where the host isn't signed in to that account itself. A token lasts a \
-     year. Make one in a terminal on a device with a browser, signed in to Claude as that \
-     account, and paste what it prints. Koyo can't check which account a token is: Claude Code \
-     doesn't say.";
-
-/// What the dialog that takes an account's token says, for `email`'s.
-pub fn token_note(email: &str) -> String {
-    format!(
-        "On a device with a browser, sign in to Claude as {email}, run claude setup-token in a \
-         terminal and paste the token it prints. Koyo can't check which account it is."
-    )
+/// What the dialog that takes `email`'s token says: how one is made, and when the account has
+/// one, that saving it empty removes it.
+pub fn token_note(email: &str, given: bool) -> String {
+    let made = format!("Run claude setup-token as {email} and paste what it prints.");
+    if given {
+        made + " Empty removes the token."
+    } else {
+        made
+    }
 }
 
 /// What the pool says of an account under its email in the panel: that it's kept on another
@@ -96,12 +91,8 @@ pub fn token_note(email: &str) -> String {
 /// doesn't know.
 pub fn for_hosts(row: &Row) -> Option<String> {
     let pool = row.pool.as_ref()?;
-    let token = match pool.token {
-        Some(given) => format!("token for hosts until {}", day(given + TOKEN_LIFE_S)),
-        None => "no token for hosts".to_owned(),
-    };
     let said = match (pool.kept, pool.token) {
-        (true, _) => token,
+        (true, _) => token(row)?,
         (false, Some(given)) => format!(
             "on another device · token until {}",
             day(given + TOKEN_LIFE_S)
@@ -114,19 +105,14 @@ pub fn for_hosts(row: &Row) -> Option<String> {
         .map(|first| first.to_uppercase().chain(letters).collect())
 }
 
-/// An account's token for hosts as Settings → Accounts says it: when it was given and until
-/// when it works, or that it has none.
-pub fn token(row: &Row) -> String {
-    match row.pool.as_ref().and_then(|pool| pool.token) {
-        Some(given) => format!(
-            "Token given {}, good until {}.",
-            day(given),
-            day(given + TOKEN_LIFE_S)
-        ),
-        None => "No token yet: a host runs Claude Code as whatever it's signed in to, if \
-                 anything."
-            .to_owned(),
-    }
+/// An account's token for hosts in a few words: until when it works, or that it has none;
+/// nothing for an account the pool doesn't know.
+pub fn token(row: &Row) -> Option<String> {
+    let pool = row.pool.as_ref()?;
+    Some(match pool.token {
+        Some(given) => format!("token for hosts until {}", day(given + TOKEN_LIFE_S)),
+        None => "no token for hosts".to_owned(),
+    })
 }
 
 /// The day of `at`, seconds since the epoch, here: "7 Dec 2027".
@@ -215,6 +201,7 @@ impl Problem {
 
 #[cfg(test)]
 mod tests {
+    use super::super::model::Pooled;
     use super::*;
 
     fn bar(percent: Option<f64>, resets_at: Option<f64>) -> Bar {
@@ -227,21 +214,14 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_macs_login_is_said_kept_once_added() {
-        let mut view = View {
-            unmanaged: Some("ana@example.com".into()),
-            ..View::default()
-        };
-        let unkept = mac_login(&view).unwrap();
-        assert!(unkept.contains("ana@example.com, isn't one of"), "{unkept}");
-        view.unmanaged = None;
-        view.rows.push(Row {
+    /// Ana's account, the Mac's login, on a plan `plan`.
+    fn ana(plan: Option<&'static str>) -> Row {
+        Row {
             number: "1".to_owned(),
             provider: Provider::Anthropic,
             email: "ana@example.com".into(),
             organisation: None,
-            plan: None,
+            plan: plan.map(Into::into),
             active: true,
             in_use: true,
             disabled: false,
@@ -251,10 +231,39 @@ mod tests {
             problem: None,
             key: None,
             pool: None,
-        });
+        }
+    }
+
+    #[test]
+    fn the_macs_login_is_said_kept_once_added() {
+        let mut view = View {
+            unmanaged: Some("ana@example.com".into()),
+            ..View::default()
+        };
+        let unkept = mac_login(&view).unwrap();
+        assert!(unkept.contains("ana@example.com, isn't one of"), "{unkept}");
+        view.unmanaged = None;
+        view.rows.push(ana(None));
         let kept = mac_login(&view).unwrap();
         assert_eq!(kept, "The Mac's login, ana@example.com, is account 1.");
         assert_eq!(mac_login(&View::default()), None);
+    }
+
+    #[test]
+    fn an_accounts_line_ends_with_its_token_for_hosts() {
+        let mut row = ana(Some("Max"));
+        assert_eq!(row.under(), "Max · the Mac's login");
+        row.pool = Some(Pooled {
+            token: None,
+            kept: true,
+        });
+        assert_eq!(row.under(), "Max · in use · no token for hosts");
+        row.pool = Some(Pooled {
+            token: Some(0.),
+            kept: true,
+        });
+        let given = row.under();
+        assert!(given.starts_with("Max · in use · token for hosts until "), "{given}");
     }
 
     #[test]

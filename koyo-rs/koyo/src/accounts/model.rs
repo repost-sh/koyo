@@ -155,8 +155,8 @@ impl Row {
     }
 
     /// The line under a Claude account's email: organisation, plan, whether it's the account
-    /// in use or the Mac's login, whether it's held out of auto-switch, and whether this Mac
-    /// keeps it.
+    /// in use or the Mac's login, whether it's held out of auto-switch, whether this Mac keeps
+    /// it, and its token for hosts.
     pub fn under(&self) -> String {
         let in_use = self.pool.is_some() && self.in_use;
         let place = match (in_use, self.active) {
@@ -164,12 +164,14 @@ impl Row {
             (false, true) => Some("the Mac's login"),
             (false, false) => None,
         };
+        let token = super::words::token(self);
         let under = [
             self.organisation.as_deref(),
             self.plan.as_deref(),
             place,
             self.disabled.then_some("held out of auto-switch"),
             (!self.kept()).then_some("kept on another device"),
+            token.as_deref(),
         ];
         under.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     }

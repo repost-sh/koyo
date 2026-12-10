@@ -309,7 +309,8 @@ fn a_token_for_hosts_is_kept_in_the_accounts_record_alone(cx: &mut TestAppContex
         let row = accounts.view.in_use().unwrap();
         let said = words::for_hosts(row).unwrap();
         assert!(said.starts_with("Token for hosts until "), "{said}");
-        assert!(words::token(row).starts_with("Token given "));
+        let token = words::token(row).unwrap();
+        assert!(token.starts_with("token for hosts until "), "{token}");
     });
     assert!(!kept_anywhere(sandbox.root(), "stand-in_FOR-tests"));
 
