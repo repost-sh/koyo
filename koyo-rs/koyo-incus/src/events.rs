@@ -135,23 +135,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_event_not_as_the_api_says_ends_the_follow_saying_so() {
+    fn an_event_not_as_the_api_says_ends_the_follow_saying_so_then_that_it_s_over() {
         let (incus, client) = UnixStream::pair().unwrap();
         let mut incus = WebSocket::from_raw_socket(incus, Role::Server, None);
+        let stream = client.try_clone().unwrap();
         let client = WebSocket::from_raw_socket(client, Role::Client, None);
         let (sent, read) = mpsc::channel();
-        let follower = thread::spawn(move || follow(client, "follow", &sent));
+        thread::spawn(move || follow(client, "follow", &sent));
+        let what = "follow".to_owned();
+        let mut events = Events { what, read, stream };
         let started = r#"{"metadata":{"action":"instance-started","name":"web"}}"#;
         for message in [started, r#"{"metadata":{}}"#, started] {
             incus.send(Message::text(message)).unwrap();
         }
-        let soon = Duration::from_secs(20);
-        let heard = read.recv_timeout(soon).unwrap().unwrap();
+        let soon = Instant::now() + Duration::from_secs(20);
         let web = Some("web".to_owned());
-        assert_eq!(heard, Lifecycle { action: "instance-started".to_owned(), name: web });
-        let ended = read.recv_timeout(soon).unwrap().unwrap_err();
+        let heard = Lifecycle { action: "instance-started".to_owned(), name: web };
+        assert_eq!(events.next(soon).unwrap(), Some(heard));
+        let ended = events.next(soon).unwrap_err();
         assert!(ended.to_string().contains("an event not as its API says"), "{ended}");
-        follower.join().unwrap();
-        assert!(read.recv_timeout(soon).is_err());
+        let after = events.next(soon).unwrap_err();
+        assert!(after.to_string().contains("it's over"), "{after}");
     }
 }

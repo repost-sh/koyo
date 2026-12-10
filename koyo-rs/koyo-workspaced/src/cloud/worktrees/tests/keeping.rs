@@ -157,8 +157,6 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     server.start_again();
     server.standin.wait_for_since("exited 1", heard);
     assert_eq!(server.model.instances(WORKTREES)[NAME].status, "Running");
-    let early = ran_since(&server, before);
-    assert!(early.len() == 1 && asks_to_say_ready(&early[0].argv), "{early:?}");
     server.model.release_ready(WORKTREES, NAME);
     server.until(&project, &made, working(ContainerStep::Start));
     server.pass(&format!("{NAME}-start"));
@@ -168,7 +166,8 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     assert_eq!(starts(&server), 2);
     assert_eq!(server.model.instances(WORKTREES)[parked].status, "Stopped");
     let ran = ran_since(&server, before);
-    assert!(waits_for_up(&ran[1].argv), "{NAME} ran {ran:?} before it was up");
+    let (asked, waited) = (asks_to_say_ready(&ran[0].argv), waits_for_up(&ran[1].argv));
+    assert!(asked && waited, "{NAME} ran {ran:?} before it was up");
     let since = &server.standin.execs()[before..];
     assert!(since.iter().all(|exec| exec.instance != parked), "{since:?}");
     for (name, environment) in server.model.instances(ENVIRONMENTS) {
