@@ -193,14 +193,19 @@ impl Accounts {
     }
 
     /// Adds `email`'s account, given `token`, for every device of the pool, where it can be
-    /// ([`Self::addable`]).
+    /// ([`Self::addable`]); while the pool gives no account (`PoolView::given`), as with none in
+    /// use, it's the one in use from the same batch on, so every device runs as it at once.
     pub(crate) fn add(
         &self,
         email: &Email,
         token: &SetupToken,
     ) -> Result<impl Future<Output = Result<(), SharedString>> + use<>, SharedString> {
         self.addable(email)?;
-        Ok(self.record(vec![Write::account(email, Some(token))]))
+        let mut writes = vec![Write::account(email, Some(token))];
+        if self.pool().is_some_and(|pool| pool.given().is_none()) {
+            writes.push(Write::in_use(Some(email)));
+        }
+        Ok(self.record(writes))
     }
 
     /// Gives `email`'s account `token` in place of the one it had, for every device of the pool.

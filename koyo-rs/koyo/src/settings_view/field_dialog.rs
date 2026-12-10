@@ -1,16 +1,15 @@
-//! A dialog asking for one value, or for several in turn: a heading, a note, the field, and the
-//! button that keeps what's typed, Save or what keeping it does. Enter keeps it too; what's typed
-//! is checked and kept by the page that asks, its refusal shown as the note. Keeping a value
-//! closes the dialog, asks for the next one, which the value kept made, or waits, the button busy,
-//! for what keeping it started, then closes, or shows why it didn't happen as the note; Cancel
-//! closes it. The dialog is as high as its heading and note wrap to, and a secret shows as dots.
+//! A dialog asking for one value: a heading, a note, the field, and the button that keeps what's
+//! typed, Save or what keeping it does. Enter keeps it too; what's typed is checked and kept by
+//! the page that asks, its refusal shown as the note. Keeping a value closes the dialog, or hands
+//! what it started to the sheet it opens in the dialog's place, over the window the dialog was
+//! over; Cancel closes it. The dialog is as high as its heading and note wrap to, and a secret
+//! shows as dots.
 
-use futures::future::LocalBoxFuture;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, TextStyle, Window, div,
-    px,
+    AnyWindowHandle, App, AppContext as _, Context, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
+    Subscription, TextStyle, Window, div, px,
 };
 
 use crate::modal::{self, Button, Tone};
@@ -31,14 +30,16 @@ const FIELD_GAP: f32 = 14.;
 /// Keeps what's typed, trimmed, or says why it can't be kept.
 pub type Save = Box<dyn Fn(&str, &mut App) -> Result<Kept, SharedString>>;
 
+/// Opens a sheet over the window it's given.
+pub type Opens = Box<dyn FnOnce(&mut Window, &mut App)>;
+
 /// What keeping what's typed comes to.
 pub enum Kept {
     /// It's kept: the dialog closes.
     Closes,
-    /// The dialog asks for this next.
-    Next(Field),
-    /// Keeping it started this: the dialog closes once it's done, or says why it wasn't.
-    Once(LocalBoxFuture<'static, Result<(), SharedString>>),
+    /// Keeping it goes on in the sheet this opens over the window it's given, the one the
+    /// dialog was over, in the dialog's place.
+    Opens(Opens),
 }
 
 /// What a field dialog asks for.
@@ -59,14 +60,15 @@ pub struct Field {
 /// Opens the dialog for `field` over `window`.
 pub fn open(field: Field, window: &mut Window, cx: &mut App) {
     let fitted = height(&field.title, &field.note, window);
+    let over = window.window_handle();
     modal::open(WIDTH, fitted, window, cx, |window, cx| {
         let (input, _subscription) = input_for(&field, window, cx);
         FieldDialog {
             field,
             input,
             refused: None,
-            keeping: false,
             fitted,
+            over,
             _subscription,
         }
     });
@@ -108,58 +110,32 @@ pub(super) struct FieldDialog {
     field: Field,
     input: Entity<InputState>,
     refused: Option<SharedString>,
-    /// Whether what keeping a value started is under way.
-    keeping: bool,
     /// The height the dialog was last fitted to.
     fitted: f32,
+    /// The window it's over, which the sheet keeping a value opens is opened over too.
+    over: AnyWindowHandle,
     _subscription: Subscription,
 }
 
 impl FieldDialog {
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.keeping {
-            return;
-        }
         let value = self.input.read(cx).value().trim().to_owned();
         match (self.field.save)(&value, cx) {
             Ok(Kept::Closes) => modal::dismiss(window, cx),
-            Ok(Kept::Next(field)) => self.next(field, window, cx),
-            Ok(Kept::Once(done)) => self.once(done, window, cx),
+            Ok(Kept::Opens(opens)) => {
+                let over = self.over;
+                modal::dismiss(window, cx);
+                cx.defer(move |cx| {
+                    if over.update(cx, |_, window, cx| opens(window, cx)).is_err() {
+                        log::warn!("the window a dialog was over closed before what it opens");
+                    }
+                });
+            }
             Err(why) => {
                 self.refused = Some(why);
                 cx.notify();
             }
         }
-    }
-
-    /// Asks for `field`.
-    fn next(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
-        (self.input, self._subscription) = input_for(&field, window, cx);
-        (self.field, self.refused) = (field, None);
-        cx.notify();
-    }
-
-    /// Waits for `done`, then closes, or says why it didn't happen.
-    fn once(
-        &mut self,
-        done: LocalBoxFuture<'static, Result<(), SharedString>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        (self.keeping, self.refused) = (true, None);
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let done = done.await;
-            this.update_in(cx, |this, window, cx| match done {
-                Ok(()) => modal::dismiss(window, cx),
-                Err(why) => {
-                    (this.keeping, this.refused) = (false, Some(why));
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 }
 
@@ -200,7 +176,6 @@ impl Render for FieldDialog {
             .child(
                 modal::footer(None, p).child(modal::cancel(cancel)).child(
                     Button::new(keep, self.field.keeps, Tone::Primary)
-                        .busy(self.keeping)
                         .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                 ),
             )

@@ -1,32 +1,30 @@
 //! Add Server over SSH (`docs/remote.md` 8, 10.2; `docs/cloud.md` 6.6): one sheet over Settings,
 //! through its steps. Ask takes the destination as `ssh` takes it, kept for the next time, with
-//! Copy Command for a shell the person has on the server already; either way the script calls
-//! the server by the destination's host. Add runs the enrolment command over SSH in a terminal
-//! of this Mac's shown in the sheet (`terminal`), where SSH and the script ask what they ask;
-//! then the sheet waits for the code the command carries to admit the server, which the
+//! Copy Command for a shell the person has on the server already; either way the script calls the
+//! server by the destination's host. Add runs the enrolment command over SSH in a terminal of this
+//! Mac's shown in the sheet (`settings_view::held_terminal`), where SSH and the script ask what
+//! they ask; then the sheet waits for the code the command carries to admit the server, which the
 //! gateway's feed says by the code's id, whether the server joins the pool with it or was in it
 //! already, as a server added again is. What it says is a checklist (`shell::checklist`): the
 //! server waited for, a spinner turning, then a check that it joined; and Cloud there as the app
-//! follows it (`workspace_service::cloud`): being prepared, each step it took checked under it
-//! and the one it's at turning, or, where it isn't ready, an X on the preparation and on the step
-//! it failed at, why under them, the lines that let its containers through a firewall, Copy, and
-//! Try Again. Once the server answers, Cloud there not ready is prepared again from its start,
-//! once, as Try Again does: the script may have just repaired what kept it from being ready, as
-//! Incus that didn't answer, which the workspace service of an earlier Add Server found before.
-//! It says it's ready for Cloud once it is: a green check over the terminal that got it there, so
-//! the end reads as the success it is. What each step says is `crate::remote_access::enrolment`'s.
-//! The sheet is held: only its own Close or Done closes it, which asks first while a terminal's
-//! program runs, and ending it ends that terminal.
+//! follows it (`workspace_service::cloud`): being prepared, each step it took checked under it and
+//! the one it's at turning, or, where it isn't ready, an X on the preparation and on the step it
+//! failed at, why under them, the lines that let its containers through a firewall, Copy, and Try
+//! Again. Once the server answers, Cloud there not ready is prepared again from its start, once, as
+//! Try Again does: the script may have just repaired what kept it from being ready, as Incus that
+//! didn't answer, which the workspace service of an earlier Add Server found before. It says it's
+//! ready for Cloud once it is: a green check over the terminal that got it there, so the end reads
+//! as the success it is. What each step says is `crate::remote_access::enrolment`'s. The sheet is
+//! held: only its own Close or Done closes it, which asks first while a terminal's program runs,
+//! and ending it ends that terminal.
 
 mod cloud;
-mod terminal;
 #[cfg(test)]
 mod tests;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, ClipboardItem, Context, Div, Entity, Focusable as _, FontWeight,
+    App, AppContext as _, ClipboardItem, Context, Div, Entity, Focusable as _,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render, SharedString,
     Styled as _, Subscription, Window, div, px,
 };
@@ -41,13 +39,11 @@ use crate::place::HostId;
 use crate::remote_access::enrolment::{self, Enrolment, Stage};
 use crate::remote_access::remote_access;
 use crate::settings;
+use crate::settings_view::held_terminal::{self, Held, Holds, WIDTH};
 use crate::shell::checklist::{self, Scale, checklist};
-use crate::shell::icon;
 use crate::theme::{self, Palette};
 use crate::workspace_service;
-use terminal::Held;
 
-const WIDTH: f32 = 720.;
 const GAP: f32 = 10.;
 /// How high the sheet is while it asks for the destination: its heading, the field and its
 /// label, two lines of what it adds, and the footer.
@@ -57,8 +53,6 @@ const ASKING: f32 =
 /// How high it is from then on: a terminal in it and its checklist under it, or, the command
 /// copied, the checklist alone, with room for every line it may grow to.
 const RUNNING: f32 = 560.;
-/// How large the check is that says the host is ready.
-const CHECK: f32 = 36.;
 
 /// Opens Add Server over SSH over `window`.
 pub(super) fn open(window: &mut Window, cx: &mut App) {
@@ -206,10 +200,12 @@ impl AddHost {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let client = Hosts::global(cx).get(&HostId::This).and_then(Host::terminals).cloned();
-        let (Some(client), Some(home)) = (client, dirs::home_dir()) else {
-            self.said = Some("Koyo's terminals aren't running on this Mac.".into());
-            return;
+        let (client, home) = match held_terminal::this_mac(cx) {
+            Ok(here) => here,
+            Err(why) => {
+                self.said = Some(why);
+                return;
+            }
         };
         let program = enrolment::over_ssh(destination, enrolment.command);
         let request = enrolment::terminal(program, home);
@@ -233,12 +229,6 @@ impl AddHost {
     fn hold(&mut self, held: Held, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal = Some(held);
         modal::fit_height(RUNNING, window, cx);
-        cx.notify();
-    }
-
-    /// The terminal shown says its program ended: the enrolment waits no more for it.
-    pub(super) fn terminal_ended(&mut self, cx: &mut Context<Self>) {
-        self.stage.ended();
         cx.notify();
     }
 
@@ -311,16 +301,28 @@ impl AddHost {
     }
 }
 
+impl Holds for AddHost {
+    fn held(&mut self) -> &mut Option<Held> {
+        &mut self.terminal
+    }
+
+    /// The terminal shown says its program ended, or, saying why, didn't open: the enrolment
+    /// waits no more for it.
+    fn ended(&mut self, why: Option<SharedString>, cx: &mut Context<Self>) {
+        if why.is_some() {
+            self.said = why;
+        }
+        self.stage.ended();
+        cx.notify();
+    }
+}
+
 #[cfg(feature = "visual-check")]
 impl AddHost {
     /// Shows a terminal's frame, empty as while one opens, as after Add: what the pictures draw
     /// a stage over.
     pub(super) fn show_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let frame = Held::Opening {
-            name: String::new(),
-            _answer: gpui_kit::Task::ready(()),
-        };
-        self.hold(frame, window, cx);
+        self.hold(Held::frame(), window, cx);
     }
 }
 
@@ -389,20 +391,12 @@ impl AddHost {
         let p = theme::palette(cx);
         if self.closing {
             let running = (self.terminal.as_ref()).map_or_else(String::new, |held| held.name(cx));
-            let asked = format!("{running} is still running. Closing ends what's running.");
-            return modal::footer(Some(asked.into()), p)
-                .child(
-                    Button::new("remote-access-add-host-keep", "Cancel", Tone::Plain).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.closing = false;
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child(
-                    Button::new("remote-access-add-host-end", "Close", Tone::Danger)
-                        .on_click(|_, window, cx| modal::dismiss(window, cx)),
-                );
+            let ids = ["remote-access-add-host-keep", "remote-access-add-host-end"];
+            let keeps = cx.listener(|this, _, _, cx| {
+                this.closing = false;
+                cx.notify();
+            });
+            return held_terminal::asked_to_close(&running, ids, keeps, p);
         }
         let footer = modal::footer(self.said.clone(), p);
         if !matches!(self.stage, Stage::Ask) {
@@ -431,28 +425,11 @@ impl AddHost {
     }
 }
 
-/// The server is ready for Cloud, said as the success it is: a green check, that it's ready
-/// under it, and under that whatever else the sheet says, `lines`. It covers the terminal that
-/// got it there, or, the command copied and no terminal shown, stands where the terminal would.
+/// The server is ready for Cloud, said as the success it is (`held_terminal::done`): that it's
+/// ready, and under that whatever else the sheet says, `lines`. It covers the terminal that got it
+/// there, or, the command copied and no terminal shown, stands where the terminal would.
 fn ready(lines: Vec<Line>, p: Palette) -> Div {
-    let mut said = lines.into_iter().map(|line| line.words);
-    div()
-        .debug_selector(|| "remote-access-add-host-ready".into())
-        .size_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(4.))
-        .child(icon(IconName::CircleCheck, CHECK).text_color(p.added))
-        .children(said.next().map(|ready| {
-            div()
-                .pt(px(4.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(p.text)
-                .child(ready)
-        }))
-        .children(said.map(|line| div().text_sm().text_color(p.muted).child(line)))
+    held_terminal::done(lines.into_iter().map(|line| line.words), p)
 }
 
 /// What the sheet says, `lines`, a checklist; and under it, while Cloud on the server the code

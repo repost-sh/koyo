@@ -1,16 +1,20 @@
 //! Settings → Accounts: the pool's Claude accounts, and manual Google Antigravity profiles with
 //! opt-in passive `statusLine` quota tracking. A Claude account's row says until when its token
-//! serves, its dot lit while it's the account in use, as the panel's is; its ⋯ menu has Replace
-//! Token and Remove. Add Account asks for the account's email, then its token, which `claude
-//! setup-token` prints signed in as it: Koyo can't learn the email from a token. Each waits for
-//! the gateway to take what it wrote, and says so when it didn't. Nothing here is reachable by
-//! `settings_set` or any agent's tool: only the person changes their accounts.
+//! serves, its dot lit while it's the account in use, as the panel's is, and a click on another
+//! account's row makes it the account in use, as one on the panel's does; its ⋯ menu has Replace
+//! Token and Remove. Add Account asks for the account's email, then has `claude setup-token` sign
+//! in as it and print its token, in a sheet with the token's field under the terminal
+//! (`setup_token`): Koyo can't learn the email from a token. Replace Token runs the same for an
+//! account of the pool. Each waits for the gateway to take what it wrote, and says so when it
+//! didn't. Nothing here is reachable by `settings_set` or any agent's tool: only the person
+//! changes their accounts.
 
-use futures::FutureExt as _;
+mod setup_token;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, SharedString, Window};
-use koyo_accounts::pool::{Email, SetupToken};
+use koyo_accounts::pool::Email;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
 use super::field_dialog::{self, Field, Kept};
@@ -18,6 +22,7 @@ use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, words};
 use crate::settings::ProjectScript;
 use crate::theme;
+use setup_token::Asks;
 
 /// Asks for a new token for the account, from its menu.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -29,21 +34,19 @@ pub struct ReplaceAccountToken(pub Email);
 #[action(namespace = settings, no_json)]
 pub struct RemoveAccount(pub Email);
 
-/// What the token's field says under its heading.
-const TOKEN_NOTE: &str = "Run claude setup-token as this account and paste the token.";
-
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
     vec![claude(cx), google_section(cx)]
 }
 
-/// The pool's Claude accounts, by email, and Add Account.
+/// The pool's Claude accounts, by email, and Add Account. A click on the row of an account not
+/// in use makes it the one in use, as a click on its row in the panel does (`Accounts::pick`).
 fn claude(cx: &App) -> SettingsSection {
     let accounts = accounts::accounts(cx).read(cx);
     let p = theme::palette(cx);
     let rows = (accounts.pool().into_iter()).flat_map(|pool| {
         (pool.accounts.iter()).map(move |(email, token)| {
             let in_use = pool.in_use.as_ref() == Some(email);
-            SettingRow::new(email.to_string())
+            let row = SettingRow::new(email.to_string())
                 .mark(accounts::dot(in_use, p))
                 .description(format!("Until {}", words::day(token.expires_at())))
                 .control(MenuButton::glyph(
@@ -53,7 +56,16 @@ fn claude(cx: &App) -> SettingsSection {
                         let email = email.clone();
                         move |_| more(&email)
                     },
-                ))
+                ));
+            if in_use {
+                return row;
+            }
+            let picked = accounts::row(email, token, pool.usage.get(email), in_use);
+            let id = SharedString::from(format!("accounts-pick-{email}"));
+            row.on_click(id, move |_, window, cx| {
+                let over = window.window_handle();
+                accounts::accounts(cx).update(cx, |accounts, cx| accounts.pick(&picked, over, cx));
+            })
         })
     });
     SettingsSection::new("Claude accounts")
@@ -80,34 +92,14 @@ fn more(email: &Email) -> NativeMenu {
     })
 }
 
-/// The field asking for an account's token, kept by `keep`.
-fn token_field(
-    title: SharedString,
-    keeps: &'static str,
-    keep: impl Fn(&Accounts, &SetupToken) -> Result<Kept, SharedString> + 'static,
-) -> Field {
-    Field {
-        ids: ["accounts-token-cancel", "accounts-token-keep"],
-        title,
-        note: TOKEN_NOTE.into(),
-        placeholder: Some("Token"),
-        value: String::new(),
-        secret: true,
-        keeps,
-        save: Box::new(move |typed, cx| {
-            let token = SetupToken::new(typed, accounts::now())
-                .map_err(|why| SharedString::from(why.to_string()))?;
-            keep(accounts::accounts(cx).read(cx), &token)
-        }),
-    }
-}
-
-/// Asks over `window` for a new account's email, then its token, and adds it for every device.
+/// Asks over `window` for a new account's email, then has `claude setup-token` print its token,
+/// which adds it for every device.
 pub fn add_account(window: &mut Window, cx: &mut App) {
     field_dialog::open(adding(), window, cx);
 }
 
-/// The field asking for a new account's email, whose keeping asks for its token, which adds it.
+/// The field asking for a new account's email, whose keeping opens the sheet that gets its token,
+/// which adds it.
 fn adding() -> Field {
     Field {
         ids: ["accounts-email-cancel", "accounts-email-next"],
@@ -120,30 +112,17 @@ fn adding() -> Field {
         save: Box::new(|typed, cx| {
             let email = Email::new(typed).map_err(|why| SharedString::from(why.to_string()))?;
             accounts::accounts(cx).read(cx).addable(&email)?;
-            Ok(Kept::Next(adding_token(email)))
+            Ok(Kept::Opens(Box::new(move |window, cx| {
+                setup_token::open(Asks::Adding(email), window, cx);
+            })))
         }),
     }
 }
 
-/// The field asking for the token of `email`'s account, which adds it.
-fn adding_token(email: Email) -> Field {
-    token_field("Add Account".into(), "Add", move |accounts, token| {
-        Ok(Kept::Once(accounts.add(&email, token)?.boxed_local()))
-    })
-}
-
-/// Asks over `window` for a new token for `email`'s account, which every device runs it on.
+/// Has `claude setup-token` print a new token for `email`'s account, in a sheet over `window`,
+/// which every device runs it on.
 pub fn replace_token(email: &Email, window: &mut Window, cx: &mut App) {
-    field_dialog::open(replacing(email), window, cx);
-}
-
-/// The field asking for a new token for `email`'s account.
-fn replacing(email: &Email) -> Field {
-    let title = format!("Replace Token for {email}").into();
-    let email = email.clone();
-    token_field(title, "Replace", move |accounts, token| {
-        Ok(Kept::Once(accounts.replace(&email, token).boxed_local()))
-    })
+    setup_token::open(Asks::Replacing(email.clone()), window, cx);
 }
 
 /// Manual Google Antigravity profiles and passive `statusLine` quota tracking.

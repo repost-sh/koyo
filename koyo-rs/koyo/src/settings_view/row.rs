@@ -3,9 +3,9 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement,
-    RenderOnce, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div,
-    px,
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
+    ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 
 use crate::checklist::Line;
@@ -23,7 +23,9 @@ const MARK_GAP: f32 = 12.;
 /// under it, opened by the chevron at its right. One that says how something stands, as a device
 /// connected, updating or ready for Cloud, says it as a line of a checklist: a spinner beside work
 /// under way, a check once it's done, an X where it failed, and room for a mark where there's
-/// none, so its words keep their place as its mark changes.
+/// none, so its words keep their place as its mark changes. One that does something when it's
+/// clicked, as an account's that makes it the one in use, does it on a click on its mark and
+/// words; its controls do what they do.
 #[derive(IntoElement)]
 pub struct SettingRow {
     title: SharedString,
@@ -34,7 +36,11 @@ pub struct SettingRow {
     badge: Option<SharedString>,
     code: Option<SharedString>,
     details: Option<(SharedString, Vec<AnyElement>)>,
+    clicked: Option<(ElementId, Clicked)>,
 }
+
+/// What a click on a row does.
+type Clicked = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 impl SettingRow {
     pub fn new(title: impl Into<SharedString>) -> Self {
@@ -47,6 +53,7 @@ impl SettingRow {
             badge: None,
             code: None,
             details: None,
+            clicked: None,
         }
     }
 
@@ -141,6 +148,16 @@ impl SettingRow {
         self.disabled = disabled;
         self
     }
+
+    /// Does `clicked` on a click on its mark and words, which `id` names.
+    pub fn on_click(
+        mut self,
+        id: impl Into<ElementId>,
+        clicked: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.clicked = Some((id.into(), Box::new(clicked)));
+        self
+    }
 }
 
 impl RenderOnce for SettingRow {
@@ -157,6 +174,26 @@ impl RenderOnce for SettingRow {
         let description = self.said.map(|said| said.drawn(p));
         let text = text(self.title, self.badge, self.code, description, self.disabled, p);
         let chevron = open.map(|(id, open)| chevron(&id, open, is_open, p));
+        let named = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(MARK_GAP))
+            .children(self.mark.map(|mark| {
+                let room = div().size(px(MARK)).flex_shrink_0().flex();
+                room.items_center().justify_center().child(mark)
+            }))
+            .child(text);
+        let named = match self.clicked {
+            Some((id, clicked)) => {
+                let selector = id.to_string();
+                (named.id(id).debug_selector(|| selector).cursor_pointer())
+                    .on_click(move |event, window, cx| clicked(event, window, cx))
+                    .into_any_element()
+            }
+            None => named.into_any_element(),
+        };
         let head = div()
             .min_h(px(56.))
             .px_4()
@@ -164,19 +201,7 @@ impl RenderOnce for SettingRow {
             .flex()
             .items_center()
             .gap_6()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(MARK_GAP))
-                    .children(self.mark.map(|mark| {
-                        let room = div().size(px(MARK)).flex_shrink_0().flex();
-                        room.items_center().justify_center().child(mark)
-                    }))
-                    .child(text),
-            )
+            .child(named)
             .when(!self.controls.is_empty() || chevron.is_some(), |row| {
                 row.child(
                     div()

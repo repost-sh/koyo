@@ -19,6 +19,7 @@ mod panel;
 pub(crate) use panel::dot;
 mod pool;
 mod reading;
+pub(crate) use reading::row;
 mod remove;
 pub use remove::ask as ask_remove;
 #[cfg(feature = "visual-check")]
@@ -190,10 +191,11 @@ pub fn limits_heard(limits: &AccountLimits, here: bool, cx: &mut App) {
 }
 
 impl Accounts {
-    /// Makes `row`'s account the one in use (a click in the sidebar's Accounts panel, over the
-    /// window `over`): a Claude account for every device of the pool, which tells the person
-    /// over `over` when the gateway didn't take it; a Google profile here.
-    pub(super) fn pick(&mut self, row: &Row, over: AnyWindowHandle, cx: &mut Context<Self>) {
+    /// Makes `row`'s account the one in use (a click on its row in the sidebar's Accounts panel,
+    /// or in Settings → Accounts, over the window `over`): a Claude account for every device of
+    /// the pool, which tells the person over `over` when the gateway didn't take it; a Google
+    /// profile here.
+    pub(crate) fn pick(&mut self, row: &Row, over: AnyWindowHandle, cx: &mut Context<Self>) {
         match row.provider {
             Provider::Anthropic => {
                 let Some(email) = &row.key else {

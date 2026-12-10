@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_accounts::pool::{Email, SetupToken, Write};
+use koyo_gateway_control::kinds::ACCOUNT_IN_USE;
 
 use super::on;
 use crate::accounts::Accounts;
@@ -120,4 +121,36 @@ fn the_pools_accounts_are_the_rows_by_email_and_none_once_the_gateway_is_lost(
 
     heard(&accounts, Heard::Lost, cx);
     accounts.read_with(cx, |accounts, _| assert!(claude(accounts).is_empty()));
+}
+
+/// An account added while the pool gives none, with no account in use or one named that it
+/// hasn't, is the one in use from the batch that adds it, so every device runs as it at once; one
+/// added beside the account in use leaves it in use.
+#[gpui_kit::test]
+fn an_account_added_while_the_pool_gives_none_is_the_one_in_use(cx: &mut TestAppContext) {
+    let accounts = on(cx);
+    let (ana, dee) = (email("ana@example.com"), email("dee@example.com"));
+    let anas = Write::account(&ana, Some(&token("ana@example.com")));
+    let named_gone = Write::in_use(Some(&email("carl@example.com")));
+    for (case, records, in_use) in [
+        ("none in use", vec![anas.clone()], Some(&dee)),
+        ("one in use the pool hasn't", vec![anas.clone(), named_gone], Some(&dee)),
+        ("ana's in use", vec![anas, Write::in_use(Some(&ana))], None),
+    ] {
+        let gateway = pool_on(&accounts, &records, cx);
+        let adding = accounts.read_with(cx, |accounts, _| {
+            accounts.add(&dee, &token("dee@example.com"))
+        });
+        assert!(adding.is_ok(), "{case}: refused");
+        let written = given_back(&accounts, &gateway, cx);
+        drop(adding);
+        let deed = Write::account(&dee, None).key;
+        let added = (written.first()).is_some_and(|write| write.key == deed);
+        assert!(added, "{case}: {written:?}");
+        let chosen: Vec<_> = (written.iter())
+            .filter(|write| write.key.kind == ACCOUNT_IN_USE)
+            .collect();
+        let expected: Vec<_> = in_use.map(|email| Write::in_use(Some(email))).into_iter().collect();
+        assert_eq!(chosen, expected.iter().collect::<Vec<_>>(), "{case}");
+    }
 }

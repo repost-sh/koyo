@@ -16,6 +16,7 @@ mod editor;
 mod field_dialog;
 mod fonts;
 mod general;
+mod held_terminal;
 mod keyboard_shortcuts;
 mod languages;
 mod mcp_agents;

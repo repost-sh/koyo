@@ -1,15 +1,15 @@
 //! A field dialog with a note of several lines: as high as its heading and note wrap to, the
-//! field between the note and the buttons, the buttons at the padding. And one asking for two
-//! secrets in turn: each shown as dots, a refusal said in place of the note, the second the one
-//! the first's keeping gives, carrying it, and closing once what the second's keeping started is
-//! done, which said first why it wasn't.
-
-use futures::FutureExt as _;
-use futures::channel::oneshot;
-use gpui_kit::{AppContext as _, SharedString, TestAppContext, VisualTestContext, px};
+//! field between the note and the buttons, the buttons at the padding. And one asking for a
+//! secret: shown as dots, a refusal said in place of the note, and what keeping it starts handed
+//! to the sheet it opens in the dialog's place, over the window the dialog was over.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+
+use gpui_kit::{
+    AnyWindowHandle, AppContext as _, Context, IntoElement, Render, TestAppContext,
+    VisualTestContext, Window, div, px,
+};
 
 use super::{Field, FieldDialog, Kept, open};
 use crate::modal;
@@ -45,9 +45,6 @@ fn a_field_dialog_fits_its_note(cx: &mut TestAppContext) {
     assert_eq!(buttons.bottom(), height - padding, "the buttons at the padding");
 }
 
-/// What keeping a value started, of what was kept, and where to say how it came out.
-type Keeping = (String, oneshot::Sender<Result<(), SharedString>>);
-
 /// A secret's field headed `title`, which takes only what starts with "ok", and keeping it does
 /// what `kept` makes of it.
 fn secret(title: &'static str, kept: impl Fn(String) -> Kept + 'static) -> Field {
@@ -69,26 +66,34 @@ fn secret(title: &'static str, kept: impl Fn(String) -> Kept + 'static) -> Field
     }
 }
 
+/// The sheet keeping a secret opens, carrying what was kept.
+struct Carrying(String);
+
+impl Render for Carrying {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 #[gpui_kit::test]
-fn a_dialog_of_two_secrets_asks_the_second_the_first_gives_and_waits_for_what_it_starts(
+fn a_secret_kept_hands_what_it_started_to_the_sheet_it_opens_in_the_dialogs_place(
     cx: &mut TestAppContext,
 ) {
-    let (window, _, _) = shell_on("field-dialog-two", cx);
-    let keeping: Rc<RefCell<Vec<Keeping>>> = Rc::default();
-    let started = Rc::clone(&keeping);
-    let first = secret("First", move |first| {
-        let started = Rc::clone(&started);
-        Kept::Next(secret("Second", move |second| {
-            let (done, kept) = oneshot::channel();
-            started.borrow_mut().push((format!("{first} {second}"), done));
-            Kept::Once(kept.map(Result::unwrap).boxed_local())
+    let (window, _, _) = shell_on("field-dialog-opens", cx);
+    let opened_over: Rc<RefCell<Option<AnyWindowHandle>>> = Rc::default();
+    let over = Rc::clone(&opened_over);
+    let field = secret("Secret", move |kept| {
+        let over = Rc::clone(&over);
+        Kept::Opens(Box::new(move |window, cx| {
+            *over.borrow_mut() = Some(window.window_handle());
+            modal::open(380., 170., window, cx, |_, _| Carrying(kept));
         }))
     });
-    (cx.update_window(window, |_, window, cx| open(first, window, cx))).unwrap();
+    (cx.update_window(window, |_, window, cx| open(field, window, cx))).unwrap();
     cx.run_until_parked();
-    let over = cx.read(modal::window).expect("the dialog");
+    let asking = cx.read(modal::window).expect("the dialog");
     let dialog = cx.read(modal::current::<FieldDialog>).expect("asking");
-    let cx = &mut VisualTestContext::from_window(over, cx);
+    let cx = &mut VisualTestContext::from_window(asking, cx);
     let shown = |cx: &mut VisualTestContext| {
         cx.read(|cx| {
             let dialog = dialog.read(cx);
@@ -105,27 +110,15 @@ fn a_dialog_of_two_secrets_asks_the_second_the_first_gives_and_waits_for_what_it
         });
         cx.run_until_parked();
     };
-    assert_eq!(shown(cx), ("First".to_owned(), None, true));
+    assert_eq!(shown(cx), ("Secret".to_owned(), None, true));
 
     typed_and_kept("no", cx);
-    assert_eq!(shown(cx), ("First".to_owned(), Some("Not that.".into()), true));
+    assert_eq!(shown(cx), ("Secret".to_owned(), Some("Not that.".into()), true));
+    assert!(opened_over.borrow().is_none(), "nothing opened");
 
     typed_and_kept(" ok-1 ", cx);
-    assert_eq!(shown(cx), ("Second".to_owned(), None, true));
-    let value = cx.read(|cx| dialog.read(cx).input.read(cx).value().to_string());
-    assert_eq!(value, "", "the second asked for with an empty field");
-
-    typed_and_kept("ok-2", cx);
-    let (kept, done) = keeping.borrow_mut().pop().expect("keeping started");
-    assert_eq!(kept, "ok-1 ok-2", "the second carries the first");
-    assert!(cx.read(|cx| dialog.read(cx).keeping), "waiting for it");
-    done.send(Err("It didn't happen.".into())).unwrap();
-    cx.run_until_parked();
-    assert_eq!(shown(cx), ("Second".to_owned(), Some("It didn't happen.".into()), true));
-
-    typed_and_kept("ok-3", cx);
-    let (_, done) = keeping.borrow_mut().pop().expect("keeping started again");
-    done.send(Ok(())).unwrap();
-    cx.run_until_parked();
-    assert!(cx.read(modal::current::<FieldDialog>).is_none(), "closed once it's done");
+    assert!(cx.read(modal::current::<FieldDialog>).is_none(), "the dialog closed");
+    let carried = cx.read(|cx| modal::current::<Carrying>(cx).map(|it| it.read(cx).0.clone()));
+    assert_eq!(carried.as_deref(), Some("ok-1"), "the sheet in its place carries what was kept");
+    assert_eq!(*opened_over.borrow(), Some(window), "over the window the dialog was over");
 }
