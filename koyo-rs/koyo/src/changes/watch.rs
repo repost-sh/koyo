@@ -102,10 +102,12 @@ mod tests {
         assert_eq!(touched(&lost), [Touched::Everything]);
     }
 
-    /// A repository made for one test under the target folder.
+    /// A repository made for one test under the target folder, with no template: git's writes
+    /// `info/exclude`, which means everything changed, and the platform can report a write made
+    /// just before the watch begins after it has begun.
     fn repository(name: &str) -> PathBuf {
         let root = scratch(name);
-        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["init", "-q", "--template=", "-b", "main"]);
         root
     }
 
