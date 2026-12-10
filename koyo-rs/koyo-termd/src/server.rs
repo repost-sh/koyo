@@ -21,6 +21,7 @@ use crate::host::Host;
 use crate::registry::Registry;
 use crate::route::{Route, route};
 use crate::session::{Cmd, Ended, Reply, SessionHandle};
+pub(crate) use stopping::{LAST_ANSWERS, Starting};
 use stopping::Sessions;
 use crate::worktree;
 
@@ -30,6 +31,8 @@ pub struct Daemon {
     pub host: Host,
     pub registry: Mutex<Registry>,
     clients: Mutex<HashMap<u32, Arc<Client>>>,
+    /// Told as a client leaves.
+    left: Condvar,
     sessions: Mutex<Sessions>,
     /// Told as the last session starting is added or fails.
     started: Condvar,
@@ -51,6 +54,7 @@ impl Daemon {
             host,
             registry: Mutex::new(registry),
             clients: Mutex::default(),
+            left: Condvar::new(),
             sessions: Mutex::default(),
             started: Condvar::new(),
             next_client: AtomicU32::new(1),
@@ -77,6 +81,7 @@ impl Daemon {
 
     pub fn remove_client(&self, client: &Arc<Client>) {
         self.clients.lock().remove(&client.id);
+        self.left.notify_all();
         let sessions: Vec<Arc<SessionHandle>> =
             self.sessions.lock().live.values().cloned().collect();
         for session in sessions {

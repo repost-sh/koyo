@@ -87,7 +87,8 @@ struct Started {
 
 /// Spawns `start` on `host`, and reads how its `koyo` was started.
 fn started(start: &Start<'_>, host: &Host) -> Started {
-    let mut spawned = pty::spawn(start, host).unwrap();
+    let command = pty::command(start, host).unwrap();
+    let mut spawned = pty::open(command, Size::cells(80, 24)).unwrap();
     let printed = printed(&mut spawned);
     let mut seen = Vec::new();
     let ended = read_until(&printed, &mut seen, |text| text.contains("end-of-koyo"));
@@ -122,7 +123,6 @@ fn start<'a>(server: &'a Server, handle: &'a Handle, command: &'a [String]) -> S
         chat: None,
         cwd: Path::new(&server.checkout),
         env: &EMPTY,
-        size: Size::cells(80, 24),
         dark: None,
     }
 }

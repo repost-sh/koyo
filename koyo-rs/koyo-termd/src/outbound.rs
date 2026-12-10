@@ -119,10 +119,20 @@ impl Outbound {
         self.close();
     }
 
-    /// Ends the connection: the writer stops, and the reader on the other half sees EOF.
+    /// Stops reading the connection: its reader comes to its end, past what the client had sent
+    /// already at most, and what the client sends from now on isn't read. What's queued for the
+    /// client is still written.
+    pub fn stop_reading(&self) {
+        let _ = self.stream.shutdown(Shutdown::Read);
+    }
+
+    /// Ends the connection: the writer stops, the client sees its end, and the reader on the
+    /// other half sees EOF. Each half is shut on its own, as macOS refuses to shut both of a
+    /// connection whose reading stopped ([`Outbound::stop_reading`]).
     pub fn close(&self) {
         if !self.closed.swap(true, Ordering::AcqRel) {
-            let _ = self.stream.shutdown(Shutdown::Both);
+            let _ = self.stream.shutdown(Shutdown::Write);
+            let _ = self.stream.shutdown(Shutdown::Read);
         }
     }
 

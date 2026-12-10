@@ -109,24 +109,29 @@ pub struct Start<'a> {
     pub cwd: &'a Path,
     /// What the terminal was opened with, over the rest of its environment.
     pub env: &'a BTreeMap<String, String>,
-    pub size: Size,
     /// Whether the theme the terminal follows is dark, once one was said.
     pub dark: Option<bool>,
 }
 
-/// Starts `start`'s program (or the login shell when it names none) at its size, here or in the
-/// worktree's container its folder is in, in the environment it gets there.
-pub fn spawn(start: &Start<'_>, host: &Host) -> io::Result<Spawned> {
-    let builder = match host.places.of(start.cwd) {
-        Place::Here => here(start, host)?,
-        Place::Container(container) => contained::command(start, host, &container),
-    };
+/// What starts `start`'s program (or the login shell when it names none), here or in the
+/// worktree's container its folder is in, in the environment it gets there. It may wait a while:
+/// on the login shell, whose environment the first program here starts from, or on Incus, asked
+/// what the container's shell takes.
+pub fn command(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
+    match host.places.of(start.cwd) {
+        Place::Here => here(start, host),
+        Place::Container(container) => Ok(contained::command(start, host, &container)),
+    }
+}
+
+/// Opens a terminal of `size` and starts `command` in it, which waits on nothing.
+pub fn open(command: CommandBuilder, size: Size) -> io::Result<Spawned> {
     let pair = native_pty_system()
-        .openpty(pty_size(start.size))
+        .openpty(pty_size(size))
         .map_err(io::Error::other)?;
     let child = pair
         .slave
-        .spawn_command(builder)
+        .spawn_command(command)
         .map_err(io::Error::other)?;
     drop(pair.slave);
     let reader = reader_of(pair.master.as_ref())?;
@@ -288,9 +293,13 @@ pub(crate) mod tests {
             chat: None,
             cwd,
             env,
-            size: Size::cells(200, 100),
             dark: None,
         }
+    }
+
+    /// Starts `start`'s program on the test's host in a terminal of `size`.
+    fn spawn(start: &Start<'_>, size: Size) -> Spawned {
+        open(command(start, &host()).unwrap(), size).unwrap()
     }
 
     static HANDLE: std::sync::LazyLock<Handle> =
@@ -301,7 +310,7 @@ pub(crate) mod tests {
         let env = BTreeMap::from([("ASKED_FOR".to_owned(), "yes".to_owned())]);
         let cwd = std::env::current_dir().unwrap();
         let command = ["/bin/sh", "-c", "/usr/bin/env; echo end-of-environment"].map(str::to_owned);
-        let mut spawned = spawn(&start(&command, &env, &cwd), &host()).unwrap();
+        let mut spawned = spawn(&start(&command, &env, &cwd), Size::cells(200, 100));
         let printed = printed(&mut spawned);
         let mut seen = Vec::new();
         let done = read_until(&printed, &mut seen, |text| {
@@ -333,7 +342,7 @@ pub(crate) mod tests {
 echo ready; while :; do sleep 1 & wait $!; done"#;
         let command = ["/bin/sh", "-c", traps].map(str::to_owned);
         let (env, cwd) = (BTreeMap::new(), std::env::current_dir().unwrap());
-        let mut spawned = spawn(&start(&command, &env, &cwd), &host()).unwrap();
+        let mut spawned = spawn(&start(&command, &env, &cwd), Size::cells(200, 100));
         let printed = printed(&mut spawned);
         let mut seen = Vec::new();
         let mut reached = Vec::new();
@@ -357,11 +366,7 @@ echo ready; while :; do sleep 1 & wait $!; done"#;
     fn an_empty_command_is_the_login_shell() {
         let env = BTreeMap::from([("SHELL".to_owned(), "/bin/sh".to_owned())]);
         let cwd = std::env::current_dir().unwrap();
-        let start = Start {
-            size: Size::cells(80, 24),
-            ..start(&[], &env, &cwd)
-        };
-        let mut spawned = spawn(&start, &host()).unwrap();
+        let mut spawned = spawn(&start(&[], &env, &cwd), Size::cells(80, 24));
         let printed = printed(&mut spawned);
         let mut seen = Vec::new();
         let ready = read_until(&printed, &mut seen, |text| text.trim_end().ends_with('$'));

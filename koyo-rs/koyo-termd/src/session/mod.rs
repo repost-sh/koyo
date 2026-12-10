@@ -19,6 +19,7 @@ mod pin;
 mod pty;
 mod ring;
 mod send;
+mod spawning;
 mod status;
 mod stream;
 
@@ -27,9 +28,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use crossbeam_channel::{Receiver, Sender, after, at, bounded, never, unbounded};
+use crossbeam_channel::{Receiver, Sender, after, at, never};
 use koyo_term_control::{
-    Actor, Controller, ErrorCode, EventKind, Exit, ProtocolError, Size, Status, TerminalRecord,
+    Actor, Controller, EventKind, Exit, Size, Status, TerminalRecord,
     Theme, now_ms,
 };
 use koyo_term_engine::{Engine, PromptScanner};
@@ -41,6 +42,7 @@ pub use cmd::{Attached, Cmd, Reply};
 use effects::signal_number;
 use handoff::{Handoff, LOOK_AGAIN};
 pub use persist::{path as snapshot_path, screen as kept_screen};
+pub use spawning::{launch, start};
 use pty::Pty;
 use ring::Ring;
 
@@ -110,206 +112,7 @@ pub enum Ended {
     Crashed,
 }
 
-/// Starts a terminal's program and the thread that owns it; `record` says what to run, and
-/// `theme` is the theme of the client that opened it, which it has until a client leads it.
-pub fn start(
-    daemon: &Arc<Daemon>,
-    record: TerminalRecord,
-    theme: Option<Theme>,
-) -> Result<SessionHandle, ProtocolError> {
-    let (cmd_tx, cmd_rx) = unbounded();
-    let (ready_tx, ready_rx) = bounded(1);
-    let live = Arc::new(Live::default());
-    let handle = record.handle.clone();
-    let thread = {
-        let daemon = Arc::clone(daemon);
-        let live = Arc::clone(&live);
-        std::thread::Builder::new()
-            .name(format!("term-{}", record.name))
-            .spawn(move || {
-                let session = match Session::new(daemon, record, live, theme) {
-                    Ok(session) => {
-                        let _ = ready_tx.send(Ok(()));
-                        session
-                    }
-                    Err(error) => {
-                        let _ = ready_tx.send(Err(error));
-                        return;
-                    }
-                };
-                let handle = session.record.handle.clone();
-                let daemon = Arc::clone(&session.daemon);
-                let ran =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| session.run(&cmd_rx)));
-                if ran.is_err() {
-                    log::error!(
-                        "{handle}: the terminal's thread panicked; its program is no longer served"
-                    );
-                    daemon.session_ended(&handle, &Ended::Crashed);
-                }
-            })
-    };
-    let thread = thread.map_err(|error| {
-        ProtocolError::new(
-            ErrorCode::Internal,
-            format!("couldn't start a thread: {error}"),
-        )
-    })?;
-    match ready_rx.recv() {
-        Ok(Ok(())) => Ok(SessionHandle {
-            tx: cmd_tx,
-            live,
-            thread: Mutex::new(Some(thread)),
-        }),
-        Ok(Err(error)) => Err(error),
-        Err(_) => Err(ProtocolError::new(
-            ErrorCode::Internal,
-            format!("the thread for {handle} ended before it started"),
-        )),
-    }
-}
-
 impl Session {
-    fn new(
-        daemon: Arc<Daemon>,
-        record: TerminalRecord,
-        live: Arc<Live>,
-        theme: Option<Theme>,
-    ) -> Result<Session, ProtocolError> {
-        let dir = daemon.dir.terminal(&record.handle);
-        let engine = persist::engine(&dir, engine_size(record.size), SCROLLBACK_BYTES)?;
-        let journal = Journal::new(dir);
-        let commands = commands::Commands::new(&journal);
-        let mut session = Session {
-            daemon,
-            record: TerminalRecord {
-                pid: None,
-                pinned: None,
-                ..record
-            },
-            live,
-            engine,
-            ring: Ring::new(RING_BYTES),
-            scanner: PromptScanner::new(),
-            status: status::Tracker::default(),
-            taken: HashMap::new(),
-            journal,
-            commands,
-            typing: None,
-            pty: None,
-            clients: HashMap::new(),
-            pinned_by: None,
-            handoff: None,
-            woken: never(),
-            flowing: false,
-            exit_rx: never(),
-            closing: None,
-            preview_due: None,
-            kept: persist::Kept::default(),
-            theme: None,
-            stamps: 0,
-        };
-        if let Some(theme) = theme {
-            session.set_theme(theme);
-        }
-        session.spawn()?;
-        Ok(session)
-    }
-
-    /// Starts the program, replacing the PTY and the reader and waiter threads.
-    pub(super) fn spawn(&mut self) -> Result<(), ProtocolError> {
-        let start = pty::Start {
-            handle: &self.record.handle,
-            worktree: self.record.worktree.as_ref(),
-            command: &self.record.command,
-            chat: self.record.chat.as_ref(),
-            cwd: &self.record.cwd,
-            env: &self.record.env,
-            size: self.record.size,
-            dark: self.theme.map(|theme| theme.dark),
-        };
-        let spawned = pty::spawn(&start, &self.daemon.host).map_err(|error| {
-            ProtocolError::new(
-                ErrorCode::Internal,
-                format!("couldn't start the program: {error}"),
-            )
-        })?;
-        let pid = spawned.pty.pid;
-        let name = self.record.name.clone();
-        let (handoff, woken) = Handoff::new();
-        let spawned_reader = handoff.read(spawned.reader, format!("term-{name}-read"));
-        let (exit_tx, exit_rx) = bounded::<Exit>(1);
-        let mut child = spawned.child;
-        let spawned_waiter = std::thread::Builder::new()
-            .name(format!("term-{name}-wait"))
-            .spawn(move || {
-                let exit = match child.wait() {
-                    Ok(status) => Exit {
-                        code: status
-                            .signal()
-                            .map_or(Some(status.exit_code() as i32), |_| None),
-                        signal: status.signal().map(signal_number),
-                        daemon_restart: false,
-                    },
-                    Err(error) => {
-                        log::warn!("couldn't wait for the program: {error}");
-                        Exit {
-                            code: None,
-                            signal: None,
-                            daemon_restart: false,
-                        }
-                    }
-                };
-                let _ = exit_tx.send(exit);
-            });
-        if let Err(error) = spawned_reader.and(spawned_waiter) {
-            return Err(ProtocolError::new(
-                ErrorCode::Internal,
-                format!("couldn't start the terminal's threads: {error}"),
-            ));
-        }
-        self.pty = Some(spawned.pty);
-        self.handoff = Some(handoff);
-        self.woken = woken;
-        self.flowing = false;
-        self.exit_rx = exit_rx;
-        self.record.pid = Some(pid);
-        self.record.exit = None;
-        self.status = status::Tracker::default();
-        self.set_status(Status::Running, "started");
-        self.publish(true);
-        self.daemon.broadcast(
-            &self.record.handle,
-            &EventKind::Spawned {
-                pid,
-                incarnation: self.record.incarnation,
-            },
-        );
-        self.log_spawn();
-        Ok(())
-    }
-
-    /// The activity line for the program starting: opened by whoever opened the terminal,
-    /// started again by the daemon.
-    fn log_spawn(&mut self) {
-        let program = if self.record.command.is_empty() {
-            "the login shell".to_owned()
-        } else {
-            self.record.command.join(" ")
-        };
-        if self.record.incarnation > 1 {
-            let action = format!("started {program} again");
-            self.log(&Actor::system(), "respawn".into(), action, Ok(()));
-            return;
-        }
-        let place = (self.record.worktree.as_ref())
-            .map(|worktree| format!(" in {}", worktree.display_name()))
-            .unwrap_or_default();
-        let command = format!("open {}", activity::quoted(&self.record.name, 80));
-        let by = self.record.created_by.clone();
-        self.log(&by, command, format!("opened {program}{place}"), Ok(()));
-    }
-
     fn run(mut self, cmd_rx: &Receiver<Cmd>) {
         let ended = loop {
             let look = if self.flowing {

@@ -1,23 +1,26 @@
 //! How the daemon stops, asked to or on a signal: it takes no more requests, answering each it
 //! refuses with why, and answers the ones it's answering; then it lets no session start, waits
-//! for those starting, and ends every program; and closes each connection once what it owes the
-//! client is written. A request it took is answered, even one whose program asked it to stop,
-//! and no program it started outlives it.
+//! for those starting, which wait on nothing (`session::spawning`), and ends every program; and
+//! stops reading each connection, whose thread answers what it read, then closes it once what
+//! it owes the client is written. A request it read is answered, even one whose program asked
+//! it to stop, and no program it started outlives it. Each wait has its deadline, past which
+//! the daemon goes all the same.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use koyo_term_control::{ErrorCode, Handle, ProtocolError};
+use koyo_term_control::{ErrorCode, Handle, ProtocolError, TerminalRecord};
 use parking_lot::RwLockReadGuard;
 
 use super::Daemon;
 use crate::session::{Cmd, SessionHandle};
 
 /// How long the stopping daemon waits for its last answers: first for the requests being
-/// answered, then for what it owes its clients to be written.
-const LAST_ANSWERS: Duration = Duration::from_millis(500);
+/// answered, then for its connections to answer what they read and write what they owe; and
+/// how long a connection that ended waits for what it owes to be written.
+pub(crate) const LAST_ANSWERS: Duration = Duration::from_millis(500);
 
 /// The daemon's sessions, by their terminal's handle; how many are starting; and whether the
 /// daemon's stop ended them, after which none starts.
@@ -28,15 +31,27 @@ pub(crate) struct Sessions {
     ended: bool,
 }
 
-/// Leave to start a session, held while it starts: [`Starting::add`] adds it once it has.
+/// Leave to start a session, held while its program's terminal is opened and its thread
+/// started: [`Starting::add`] keeps the session once it has.
 pub(crate) struct Starting<'a> {
-    daemon: &'a Daemon,
+    daemon: &'a Arc<Daemon>,
 }
 
-impl Starting<'_> {
-    /// Starts sending `session`, which started, `handle`'s commands.
-    pub fn add(self, handle: Handle, session: SessionHandle) {
+impl<'a> Starting<'a> {
+    /// The daemon that gave the leave.
+    pub fn daemon(&self) -> &'a Arc<Daemon> {
+        self.daemon
+    }
+
+    /// Keeps `session`, which started, and its record, and sends it its terminal's commands
+    /// from now on: what it keeps of its terminal is returned.
+    pub fn add(self, session: SessionHandle) -> Result<TerminalRecord, ProtocolError> {
+        let record = (session.live.record.lock().clone())
+            .ok_or_else(|| ProtocolError::new(ErrorCode::Internal, "the session kept no record"))?;
+        self.daemon.registry.lock().put(record.clone());
+        let handle = record.handle.clone();
         (self.daemon.sessions.lock().live).insert(handle, Arc::new(session));
+        Ok(record)
     }
 }
 
@@ -76,9 +91,9 @@ impl Daemon {
         (!self.is_stopping()).then_some(answering)
     }
 
-    /// Leave to start a session, which its program's start holds; refused once the daemon's
-    /// stop has ended its sessions.
-    pub(crate) fn starting(&self) -> Result<Starting<'_>, ProtocolError> {
+    /// Leave to start a session, which opening its program's terminal holds; refused once the
+    /// daemon's stop has ended its sessions.
+    pub(crate) fn starting(self: &Arc<Self>) -> Result<Starting<'_>, ProtocolError> {
         let mut sessions = self.sessions.lock();
         if sessions.ended {
             return Err(refused());
@@ -89,7 +104,7 @@ impl Daemon {
 
     /// Winds the daemon down once its accept loop ended: no request is taken from now on, the
     /// ones being answered are, every program is ended, and each connection is closed once
-    /// what's queued for its client is written.
+    /// it answered what it read and what's queued for its client is written.
     pub fn finish(&self) {
         self.stopping.store(true, Ordering::Release);
         if self
@@ -100,9 +115,24 @@ impl Daemon {
             log::warn!("stopping with requests still being answered");
         }
         self.end_sessions();
+        self.end_connections();
+    }
+
+    /// Stops reading every connection, whose thread answers what it read, then closes it once
+    /// what it owes its client is written, and waits for them to go: those left at the
+    /// deadline are closed.
+    fn end_connections(&self) {
         let deadline = Instant::now() + LAST_ANSWERS;
-        for client in self.clients() {
-            client.outbound.close_after(deadline);
+        let mut clients = self.clients.lock();
+        for client in clients.values() {
+            client.outbound.stop_reading();
+        }
+        let left = self.left.wait_while_until(&mut clients, |clients| !clients.is_empty(), deadline);
+        if left.timed_out() {
+            log::warn!("stopping with {} connections still answering", clients.len());
+        }
+        for client in clients.values() {
+            client.outbound.close();
         }
     }
 
@@ -147,7 +177,7 @@ mod tests {
 
     #[test]
     fn the_stop_waits_for_the_sessions_starting_and_lets_none_start_after() {
-        let daemon = daemon("stopping-starts");
+        let daemon = Arc::new(daemon("stopping-starts"));
         let starting = daemon.starting().unwrap();
         std::thread::scope(|scope| {
             let finishing = scope.spawn(|| daemon.finish());

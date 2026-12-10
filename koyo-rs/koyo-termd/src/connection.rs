@@ -1,12 +1,13 @@
 //! One client's connection: the handshake, then its frames read and dispatched for as long
-//! as it lasts; and the `Client` the rest of the daemon addresses it by.
+//! as it lasts, and closed once what it owes the client is written; and the `Client` the rest
+//! of the daemon addresses it by.
 
 use std::collections::HashMap;
 use std::io::{self, Read as _};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use koyo_term_control::message::decode_cbor;
@@ -18,7 +19,7 @@ use koyo_term_control::{
 use parking_lot::Mutex;
 
 use crate::outbound::{Lane, Outbound};
-use crate::server::Daemon;
+use crate::server::{Daemon, LAST_ANSWERS};
 
 /// A client that said hello.
 pub struct Client {
@@ -117,7 +118,8 @@ impl Client {
     }
 }
 
-/// Runs a connection to its end; on the connection's own thread.
+/// Runs a connection to its end, then closes it once what it owes the client is written; on the
+/// connection's own thread.
 pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
     let client = match handshake(daemon, &mut stream, id) {
         Ok(client) => client,
@@ -173,7 +175,7 @@ pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
             break;
         }
     }
-    client.outbound.close();
+    client.outbound.close_after(Instant::now() + LAST_ANSWERS);
     daemon.remove_client(&client);
     log::info!("client {id} left");
 }
@@ -208,7 +210,7 @@ fn handshake(daemon: &Arc<Daemon>, stream: &mut UnixStream, id: u32) -> io::Resu
         {
             outbound.send(Bytes::from(out));
         }
-        outbound.close_after(std::time::Instant::now() + Duration::from_secs(1));
+        outbound.close_after(Instant::now() + Duration::from_secs(1));
         return Err(io::Error::other(format!(
             "client speaks protocol {}",
             speaks.protocol
