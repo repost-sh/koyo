@@ -2,16 +2,18 @@
 //! registry and the sessions. Its life, the accept loop and the signals, are `listen`'s.
 //! `docs/terminals.md` 5.1 and 5.4.
 
+mod clients;
 mod reads;
 mod stopping;
 
 use std::collections::{BTreeSet, HashMap};
+use std::io;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32};
 
-use koyo_daemon::Stopper;
+use koyo_daemon::{Stopper, Stopping};
 use koyo_term_control::{
-    ErrorCode, Event, EventKind, Exit, Handle, Input, Message, Paste, ProtocolError, Request,
+    ErrorCode, EventKind, Exit, Handle, Input, Paste, ProtocolError, Request,
     RequestBody, ResponseBody, Selector, Status, TermDir, TerminalRecord, TerminalSummary, now_ms,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
@@ -42,14 +44,18 @@ pub struct Daemon {
     answering: RwLock<()>,
     /// Stops the accept loop.
     stopper: Stopper,
+    /// Stops every connection's reading, each waiting on `reading` besides its socket.
+    stops_reading: Stopper,
+    reading: Stopping,
     started_ms: u64,
 }
 
 impl Daemon {
     /// A daemon of `host` over `dir` remembering `registry`, its accept loop stopped through
     /// `stopper`.
-    pub fn new(dir: TermDir, registry: Registry, stopper: Stopper, host: Host) -> Daemon {
-        Daemon {
+    pub fn new(dir: TermDir, registry: Registry, stopper: Stopper, host: Host) -> io::Result<Daemon> {
+        let (stops_reading, reading) = koyo_daemon::stopper()?;
+        Ok(Daemon {
             dir,
             host,
             registry: Mutex::new(registry),
@@ -61,42 +67,15 @@ impl Daemon {
             stopping: AtomicBool::new(false),
             answering: RwLock::new(()),
             stopper,
+            stops_reading,
+            reading,
             started_ms: now_ms(),
-        }
-    }
-
-    /// The id the next connection is known by.
-    pub fn next_client_id(&self) -> u32 {
-        self.next_client.fetch_add(1, Ordering::AcqRel)
+        })
     }
 
     /// Optional features this build has, matched against a client's capabilities.
     pub fn features(&self) -> Vec<String> {
         Vec::new()
-    }
-
-    pub fn add_client(&self, client: Arc<Client>) {
-        self.clients.lock().insert(client.id, client);
-    }
-
-    pub fn remove_client(&self, client: &Arc<Client>) {
-        self.clients.lock().remove(&client.id);
-        self.left.notify_all();
-        let sessions: Vec<Arc<SessionHandle>> =
-            self.sessions.lock().live.values().cloned().collect();
-        for session in sessions {
-            let _ = session.tx.send(Cmd::ClientGone {
-                client_id: client.id,
-                actor: client.actor.clone(),
-            });
-        }
-        for handle in client.attached() {
-            client.detach(&handle);
-        }
-    }
-
-    pub fn clients(&self) -> Vec<Arc<Client>> {
-        self.clients.lock().values().cloned().collect()
     }
 
     pub fn session(&self, handle: &Handle) -> Option<Arc<SessionHandle>> {
@@ -109,23 +88,6 @@ impl Daemon {
         client.set_theme(theme);
         for session in self.sessions.lock().live.values() {
             let _ = session.tx.send(Cmd::FollowTheme);
-        }
-    }
-
-    /// Tells every client, the event encoded once for all of them.
-    pub fn broadcast(&self, handle: &Handle, kind: &EventKind) {
-        let message = Message::Event(Event {
-            handle: handle.clone(),
-            kind: kind.clone(),
-        });
-        let mut out = Vec::new();
-        if let Err(error) = message.encode(&mut out) {
-            log::error!("couldn't encode a {:?}: {error}", message.kind());
-            return;
-        }
-        let out = bytes::Bytes::from(out);
-        for client in self.clients() {
-            client.outbound.send(out.clone());
         }
     }
 

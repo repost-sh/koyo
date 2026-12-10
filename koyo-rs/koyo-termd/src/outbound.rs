@@ -49,29 +49,48 @@ impl Item {
     }
 }
 
-pub struct Outbound {
-    tx: Sender<Item>,
+/// What a connection's handle and its writer thread share: the connection, which the writer
+/// writes to and either ends, and how much is queued.
+struct Shared {
+    stream: UnixStream,
     /// Bytes queued and not yet written or dropped.
     queued: AtomicUsize,
     closed: AtomicBool,
-    stream: UnixStream,
+}
+
+impl Shared {
+    /// Ends the connection, once: the writer stops writing, and the client reads to the end of
+    /// what was written. Only the writing half is shut, as macOS refuses to shut both of a
+    /// connection whose client shut its own, and shuts neither.
+    fn close(&self) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            let _ = self.stream.shutdown(Shutdown::Write);
+        }
+    }
+}
+
+/// A connection's outbound queue, the one way frames reach its client. Its writer thread ends
+/// once the queue is dropped and what it held is written or dropped, letting go of the
+/// connection.
+pub struct Outbound {
+    tx: Sender<Item>,
+    shared: Arc<Shared>,
 }
 
 impl Outbound {
     /// Starts the writer thread on `stream` (the connection's writing half).
-    pub fn start(stream: UnixStream, name: &str) -> std::io::Result<Arc<Outbound>> {
+    pub fn start(stream: UnixStream, name: &str) -> std::io::Result<Outbound> {
         let (tx, rx) = unbounded();
-        let outbound = Arc::new(Outbound {
-            tx,
+        let shared = Arc::new(Shared {
+            stream,
             queued: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
-            stream,
         });
-        let writer = Arc::clone(&outbound);
+        let writer = Arc::clone(&shared);
         std::thread::Builder::new()
             .name(format!("termd-out-{name}"))
-            .spawn(move || writer.drain(&rx))?;
-        Ok(outbound)
+            .spawn(move || drain(&writer, &rx))?;
+        Ok(Outbound { tx, shared })
     }
 
     /// Queues a control frame, which is never dropped.
@@ -87,7 +106,7 @@ impl Outbound {
     /// is past the high-water mark, in which case nothing was queued and the caller should
     /// mark the lane lagging.
     pub fn send_stream(&self, head: Bytes, body: Bytes, lane: &Arc<Lane>) -> bool {
-        if self.queued.load(Ordering::Acquire) + head.len() + body.len() > HIGH_WATER {
+        if self.shared.queued.load(Ordering::Acquire) + head.len() + body.len() > HIGH_WATER {
             return false;
         }
         self.push(Item {
@@ -100,17 +119,17 @@ impl Outbound {
 
     /// Whether a lagging lane may resume.
     pub fn drained(&self) -> bool {
-        self.queued.load(Ordering::Acquire) < LOW_WATER
+        self.shared.queued.load(Ordering::Acquire) < LOW_WATER
     }
 
     pub fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        self.shared.closed.load(Ordering::Acquire)
     }
 
     /// Ends the connection once what's queued is written, or at `deadline`, whichever is
     /// first: the daemon's last answers reach their clients before it goes.
     pub fn close_after(&self, deadline: std::time::Instant) {
-        while self.queued.load(Ordering::Acquire) > 0
+        while self.shared.queued.load(Ordering::Acquire) > 0
             && !self.is_closed()
             && std::time::Instant::now() < deadline
         {
@@ -119,52 +138,43 @@ impl Outbound {
         self.close();
     }
 
-    /// Stops reading the connection: its reader comes to its end, past what the client had sent
-    /// already at most, and what the client sends from now on isn't read. What's queued for the
-    /// client is still written.
-    pub fn stop_reading(&self) {
-        let _ = self.stream.shutdown(Shutdown::Read);
-    }
-
-    /// Ends the connection: the writer stops, the client sees its end, and the reader on the
-    /// other half sees EOF. Each half is shut on its own, as macOS refuses to shut both of a
-    /// connection whose reading stopped ([`Outbound::stop_reading`]).
+    /// Ends the connection: the writer stops, and the client reads to the end of what was
+    /// written.
     pub fn close(&self) {
-        if !self.closed.swap(true, Ordering::AcqRel) {
-            let _ = self.stream.shutdown(Shutdown::Write);
-            let _ = self.stream.shutdown(Shutdown::Read);
-        }
+        self.shared.close();
     }
 
     fn push(&self, item: Item) {
-        if self.closed.load(Ordering::Acquire) {
+        if self.is_closed() {
             return;
         }
-        self.queued.fetch_add(item.len(), Ordering::AcqRel);
+        self.shared.queued.fetch_add(item.len(), Ordering::AcqRel);
         if self.tx.send(item).is_err() {
-            self.closed.store(true, Ordering::Release);
+            self.shared.closed.store(true, Ordering::Release);
         }
     }
+}
 
-    fn drain(&self, rx: &Receiver<Item>) {
-        let mut stream = &self.stream;
-        while let Ok(item) = rx.recv() {
-            let len = item.len();
-            let stale = item
-                .lane
-                .as_ref()
-                .is_some_and(|(lane, generation)| lane.generation() != *generation);
-            if !stale
-                && !self.closed.load(Ordering::Acquire)
-                && let Err(error) = stream
-                    .write_all(&item.head)
-                    .and_then(|()| stream.write_all(&item.body))
-            {
-                log::debug!("connection closed while writing: {error}");
-                self.close();
-            }
-            self.queued.fetch_sub(len, Ordering::AcqRel);
+/// Writes what `rx` brings to the connection, in order, until the queue is dropped; past the
+/// connection's end, or a write that failed, what comes is dropped.
+fn drain(shared: &Shared, rx: &Receiver<Item>) {
+    let mut stream = &shared.stream;
+    while let Ok(item) = rx.recv() {
+        let len = item.len();
+        let stale = item
+            .lane
+            .as_ref()
+            .is_some_and(|(lane, generation)| lane.generation() != *generation);
+        if !stale
+            && !shared.closed.load(Ordering::Acquire)
+            && let Err(error) = stream
+                .write_all(&item.head)
+                .and_then(|()| stream.write_all(&item.body))
+        {
+            log::debug!("connection closed while writing: {error}");
+            shared.close();
         }
+        shared.queued.fetch_sub(len, Ordering::AcqRel);
     }
 }
 
@@ -212,5 +222,44 @@ mod tests {
         );
         outbound.close();
         assert!(outbound.is_closed());
+    }
+
+    /// A queue on a connection, and its client's side, which reads in time or fails.
+    fn connected() -> (Outbound, UnixStream) {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        theirs
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        (Outbound::start(ours, "test").unwrap(), theirs)
+    }
+
+    /// Everything `theirs` reads until the connection's end.
+    fn read_to_end(mut theirs: UnixStream) -> Vec<u8> {
+        let mut read = Vec::new();
+        theirs.read_to_end(&mut read).unwrap();
+        read
+    }
+
+    /// A client that shut its own writing, as the gateway does once its side ended, still
+    /// reads its last frames and then the end, which macOS wouldn't give it had both halves been
+    /// shut at once.
+    #[test]
+    fn a_client_that_shut_its_writing_reads_to_the_connection_s_end() {
+        let (outbound, theirs) = connected();
+        theirs.shutdown(Shutdown::Write).unwrap();
+        outbound.send(Bytes::from_static(b"last"));
+        outbound.close_after(std::time::Instant::now() + std::time::Duration::from_secs(5));
+        assert_eq!(read_to_end(theirs), b"last");
+        drop(outbound);
+    }
+
+    /// Dropping the queue ends its writer once what it held is written, which lets go of the
+    /// connection: the client reads the end.
+    #[test]
+    fn a_dropped_queue_writes_what_it_held_and_lets_go_of_the_connection() {
+        let (outbound, theirs) = connected();
+        outbound.send(Bytes::from_static(b"last"));
+        drop(outbound);
+        assert_eq!(read_to_end(theirs), b"last");
     }
 }

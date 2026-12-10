@@ -36,7 +36,7 @@ pub fn run(dir: TermDir, foreground: bool, host: Host) -> io::Result<()> {
     );
     let (stopper, stopping) = koyo_daemon::stopper()?;
     stopper.stop_on_signals()?;
-    let daemon = Arc::new(Daemon::new(dir, registry, stopper, host));
+    let daemon = Arc::new(Daemon::new(dir, registry, stopper, host)?);
     spawn("termd-housekeeping", {
         let daemon = Arc::clone(&daemon);
         move || housekeeping(&daemon)

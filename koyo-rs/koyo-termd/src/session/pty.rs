@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, Write};
+use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, RawFd};
 use std::path::{Path, PathBuf};
 
@@ -13,32 +13,32 @@ use koyo_term_control::{CliChat, Handle, Size, WorktreeRef};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use super::contained;
+use super::input::Input;
 use super::environment::{self, inherits};
 use crate::host::Host;
 
-/// The program's terminal as the session holds it. Its reads and writes are non-blocking
-/// (the reader spins on an empty queue, `docs/terminals.md` 5.3), so it's written to only
-/// through `write_all`, which waits for room.
+/// The program's terminal as the session holds it. Its reads are non-blocking (the reader
+/// spins on an empty queue, `docs/terminals.md` 5.3); what's written to it and the signals sent
+/// to its program go in order, without the session's thread waiting on the program
+/// (`session::input`).
 pub struct Pty {
     pub master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    input: Input,
     pub pid: u32,
 }
 
-/// Writes all of `bytes` to the program, waiting for room while it doesn't read.
-pub fn write_all(pty: &mut Pty, mut bytes: &[u8]) -> io::Result<()> {
-    while !bytes.is_empty() {
-        match pty.writer.write(bytes) {
-            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-            Ok(n) => bytes = &bytes[n..],
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_for(descriptor(pty.master.as_ref())?, libc::POLLOUT)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
+impl Pty {
+    /// Gives the program `bytes`, after what it was given before; refused once its input ended.
+    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
+        self.input.write(bytes)
     }
-    pty.writer.flush()
+
+    /// Sends `signal` to the program's process group once the input given before reached its
+    /// terminal, or at once while that waits on the program to read.
+    pub fn signal(&self, signal: i32) -> io::Result<()> {
+        self.input.caught_up();
+        signal_group(self.pid, signal)
+    }
 }
 
 /// Waits until `fd` is ready for `events` (`POLLIN`, `POLLOUT`), or its other side closed.
@@ -80,10 +80,9 @@ impl super::Session {
     /// Hangs the program up and waits up to `grace` for it to end, then kills it.
     pub(super) fn end_program(&mut self, grace: std::time::Duration) {
         let Some(pty) = &self.pty else { return };
-        let pid = pty.pid;
-        let _ = signal_group(pid, libc::SIGHUP);
+        let _ = pty.signal(libc::SIGHUP);
         if self.exit_rx.recv_timeout(grace).is_err() {
-            let _ = signal_group(pid, libc::SIGKILL);
+            let _ = pty.signal(libc::SIGKILL);
             let _ = self.exit_rx.recv_timeout(std::time::Duration::from_secs(1));
         }
         self.pty = None;
@@ -124,24 +123,26 @@ pub fn command(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
     }
 }
 
-/// Opens a terminal of `size` and starts `command` in it, which waits on nothing.
-pub fn open(command: CommandBuilder, size: Size) -> io::Result<Spawned> {
+/// Opens `of`'s terminal, of `size`, and starts `command` in it, which waits on nothing; the
+/// thread writing its input is named `thread`.
+pub fn open(command: CommandBuilder, size: Size, of: &Handle, thread: String) -> io::Result<Spawned> {
     let pair = native_pty_system()
         .openpty(pty_size(size))
         .map_err(io::Error::other)?;
+    let reader = copy_of(pair.master.as_ref())?;
+    set_nonblocking(reader.as_raw_fd())?;
+    let writer = pair.master.take_writer().map_err(io::Error::other)?;
+    let input = Input::start(writer, copy_of(pair.master.as_ref())?, of.clone(), thread)?;
     let child = pair
         .slave
         .spawn_command(command)
         .map_err(io::Error::other)?;
     drop(pair.slave);
-    let reader = reader_of(pair.master.as_ref())?;
-    set_nonblocking(reader.as_raw_fd())?;
-    let writer = pair.master.take_writer().map_err(io::Error::other)?;
     let pid = child.process_id().unwrap_or(0);
     Ok(Spawned {
         pty: Pty {
             master: pair.master,
-            writer,
+            input,
             pid,
         },
         reader,
@@ -195,9 +196,9 @@ fn here(start: &Start<'_>, host: &Host) -> io::Result<CommandBuilder> {
     Ok(builder)
 }
 
-/// A copy of `master`'s descriptor for the reader to own: it reads and waits on it for as
-/// long as it runs, whatever happens to the master meanwhile.
-fn reader_of(master: &dyn MasterPty) -> io::Result<File> {
+/// A copy of `master`'s descriptor for the reader or the writer to own: it reads or writes and
+/// waits on it for as long as it runs, whatever happens to the master meanwhile.
+fn copy_of(master: &dyn MasterPty) -> io::Result<File> {
     let fd = descriptor(master)?;
     // SAFETY: `master` holds `fd` open while it's borrowed here; the copy is the file's own.
     let fd = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()?;
@@ -299,7 +300,7 @@ pub(crate) mod tests {
 
     /// Starts `start`'s program on the test's host in a terminal of `size`.
     fn spawn(start: &Start<'_>, size: Size) -> Spawned {
-        open(command(start, &host()).unwrap(), size).unwrap()
+        open(command(start, &host()).unwrap(), size, &HANDLE, "term-test-write".into()).unwrap()
     }
 
     static HANDLE: std::sync::LazyLock<Handle> =
@@ -348,7 +349,7 @@ echo ready; while :; do sleep 1 & wait $!; done"#;
         let mut reached = Vec::new();
         if read_until(&printed, &mut seen, |text| text.contains("ready")) {
             for (signal, name) in signals {
-                signal_group(spawned.pty.pid, signal.number()).unwrap();
+                spawned.pty.signal(signal.number()).unwrap();
                 let got = format!("got-{name}");
                 if !read_until(&printed, &mut seen, |text| text.contains(&got)) {
                     break;
@@ -371,7 +372,7 @@ echo ready; while :; do sleep 1 & wait $!; done"#;
         let mut seen = Vec::new();
         let ready = read_until(&printed, &mut seen, |text| text.trim_end().ends_with('$'));
         if ready {
-            write_all(&mut spawned.pty, b"echo \"zero=$0\"; exit\n").unwrap();
+            spawned.pty.write(b"echo \"zero=$0\"; exit\n").unwrap();
         }
         let answered = ready && read_until(&printed, &mut seen, |text| text.contains("zero=-sh"));
         let _ = spawned.child.kill();

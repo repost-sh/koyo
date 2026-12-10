@@ -1,9 +1,11 @@
-//! How a terminal's program starts: what starts it is built first ([`launch`]), which may wait
-//! on the login shell, whose environment the first program here starts from, or on Incus, asked
-//! what a container's shell takes; then, with the daemon's leave ([`Starting`]), its terminal is
-//! opened, its thread started and its session kept ([`start`]), none of which waits. The
-//! daemon's stop takes the leave away and waits for the starts that hold it, so no program it
-//! didn't end outlives it, and it never waits on what may not end.
+//! How a terminal's program starts: what starts it is built first ([`launch`]), where the request
+//! is read, as it may wait on the login shell, whose environment the first program here starts
+//! from, or on Incus, asked what a container's shell takes; then, with the daemon's leave
+//! ([`Starting`]), its terminal is opened, its thread started and its session kept ([`start`]),
+//! none of which waits. The daemon's stop takes the leave away and waits for the starts that
+//! hold it, so no program it didn't end outlives it, and it never waits on what may not end. A
+//! program started again is started by its session's thread, which the stop ends after the
+//! commands sent before it, taking the program with it, and drops those sent after.
 
 use std::collections::HashMap;
 use std::io;
@@ -161,7 +163,6 @@ impl Session {
             closing: None,
             preview_due: None,
             kept: persist::Kept::default(),
-            theme: None,
             stamps: 0,
         };
         if let Some(theme) = theme {
@@ -171,19 +172,14 @@ impl Session {
         Ok(session)
     }
 
-    /// Starts the program again, on the session's own thread, which the daemon's stop ends
-    /// after it: what starts it is built, then started.
-    pub(super) fn spawn(&mut self) -> Result<(), ProtocolError> {
-        let launch = launch(&self.daemon, &self.record, self.theme)?;
-        self.spawn_with(launch)
-    }
-
     /// Opens `launch`'s terminal and starts it there, replacing the PTY and the reader and
     /// waiter threads.
-    fn spawn_with(&mut self, launch: Launch) -> Result<(), ProtocolError> {
-        let spawned = pty::open(launch.0, self.record.size).map_err(|error| unstarted(&error))?;
-        let pid = spawned.pty.pid;
+    pub(super) fn spawn_with(&mut self, launch: Launch) -> Result<(), ProtocolError> {
         let name = self.record.name.clone();
+        let writer = format!("term-{name}-write");
+        let spawned = pty::open(launch.0, self.record.size, &self.record.handle, writer)
+            .map_err(|error| unstarted(&error))?;
+        let pid = spawned.pty.pid;
         let (handoff, woken) = Handoff::new();
         let spawned_reader = handoff.read(spawned.reader, format!("term-{name}-read"));
         let (exit_tx, exit_rx) = bounded::<Exit>(1);

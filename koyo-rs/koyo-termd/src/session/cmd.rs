@@ -11,7 +11,8 @@ use koyo_term_control::{
     Signal, Size,
 };
 
-use super::{CLOSE_GRACE, Ended, Session, pty};
+use super::spawning::Launch;
+use super::{CLOSE_GRACE, Ended, Session};
 use crate::connection::Client;
 use crate::outbound::Lane;
 
@@ -123,8 +124,10 @@ pub enum Cmd {
     ReadScreen {
         reply: Reply,
     },
-    /// Start the program again after it exited.
+    /// Start the program again after it exited, as `launch` starts it, unless it runs again
+    /// already.
     Respawn {
+        launch: Launch,
         reply: Reply,
     },
     Close {
@@ -209,7 +212,7 @@ impl Session {
                 labels,
             } => self.rename(&reply, name, title, labels),
             Cmd::Signal { reply, signal } => self.signal(&reply, signal),
-            Cmd::Respawn { reply } => self.respawn(&reply),
+            Cmd::Respawn { launch, reply } => self.respawn(launch, &reply),
             Cmd::ReadStream {
                 reply,
                 since,
@@ -315,7 +318,7 @@ impl Session {
             return reply.err(error);
         }
         match self.pty.as_ref() {
-            Some(pty) => match pty::signal_group(pty.pid, signal.number()) {
+            Some(pty) => match pty.signal(signal.number()) {
                 Ok(()) => reply.ok(ResponseBody::Done),
                 Err(error) => reply.err(ProtocolError::new(
                     ErrorCode::Internal,
@@ -342,21 +345,19 @@ impl Session {
         }
     }
 
-    fn respawn(&mut self, reply: &Reply) {
-        if self.pty.is_some() {
-            return reply.err(ProtocolError::new(
-                ErrorCode::InvalidArgument,
-                "the program is still running",
-            ));
+    /// Starts the program again as `launch` starts it, unless it runs already, as when two
+    /// clients asked for it again at once: either way the terminal is answered as it is then.
+    fn respawn(&mut self, launch: Launch, reply: &Reply) {
+        if self.pty.is_none() {
+            self.record.incarnation += 1;
+            if let Err(error) = self.spawn_with(launch) {
+                return reply.err(error);
+            }
         }
-        self.record.incarnation += 1;
-        match self.spawn() {
-            Ok(()) => reply.ok(ResponseBody::Opened {
-                terminal: Box::new(self.record.clone()),
-                existed: true,
-            }),
-            Err(error) => reply.err(error),
-        }
+        reply.ok(ResponseBody::Opened {
+            terminal: Box::new(self.record.clone()),
+            existed: true,
+        });
     }
 
     /// An agent writes under its lease; a person's resize or close takes nothing from it.
@@ -389,3 +390,6 @@ pub(super) fn exited() -> ProtocolError {
         "the program has exited; open the terminal again with respawn",
     )
 }
+
+#[cfg(test)]
+mod tests;

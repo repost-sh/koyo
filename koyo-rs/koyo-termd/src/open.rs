@@ -172,9 +172,12 @@ fn reopen(
     if let Some(session) = daemon.session(&handle) {
         let live = session.live.record.lock().clone().unwrap_or(existing);
         if respawn && live.pid.is_none() {
+            let theme = *session.live.theme.lock();
+            let launch = session::launch(daemon, &live, theme)?;
             session
                 .tx
                 .send(Cmd::Respawn {
+                    launch,
                     reply: Reply::new(Arc::clone(client), req),
                 })
                 .map_err(|_gone| {

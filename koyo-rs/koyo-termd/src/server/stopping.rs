@@ -1,10 +1,13 @@
 //! How the daemon stops, asked to or on a signal: it takes no more requests, answering each it
 //! refuses with why, and answers the ones it's answering; then it lets no session start, waits
 //! for those starting, which wait on nothing (`session::spawning`), and ends every program; and
-//! stops reading each connection, whose thread answers what it read, then closes it once what
+//! stops each connection's reading, whose thread answers what it read, then closes it once what
 //! it owes the client is written. A request it read is answered, even one whose program asked
-//! it to stop, and no program it started outlives it. Each wait has its deadline, past which
-//! the daemon goes all the same.
+//! it to stop, within the stop's deadline ([`LAST_ANSWERS`]); what a connection's client sent
+//! that it hadn't read is never read, and the client sees the connection end. No program it
+//! started outlives it. The waits on requests and on connections have their deadline, past
+//! which the daemon goes all the same; a session's thread waits on nothing but its program's
+//! end, which it hastens (`Session::end_program`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -118,15 +121,14 @@ impl Daemon {
         self.end_connections();
     }
 
-    /// Stops reading every connection, whose thread answers what it read, then closes it once
-    /// what it owes its client is written, and waits for them to go: those left at the
-    /// deadline are closed.
+    /// Stops every connection's reading, whose thread answers what it read, then closes it
+    /// once what it owes its client is written, and waits for them to go: those left at the
+    /// deadline are closed. A connection that says hello from now on goes at once, as its
+    /// reading was stopped before it began.
     fn end_connections(&self) {
         let deadline = Instant::now() + LAST_ANSWERS;
+        self.stops_reading.stop();
         let mut clients = self.clients.lock();
-        for client in clients.values() {
-            client.outbound.stop_reading();
-        }
         let left = self.left.wait_while_until(&mut clients, |clients| !clients.is_empty(), deadline);
         if left.timed_out() {
             log::warn!("stopping with {} connections still answering", clients.len());
@@ -172,7 +174,7 @@ mod tests {
         let dir = TermDir::at(Path::new(env!("KOYO_TARGET_DIR")).join("test-daemons").join(name));
         let registry = Registry::load(dir.registry());
         let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
-        Daemon::new(dir, registry, stopper, host("/bin/sh"))
+        Daemon::new(dir, registry, stopper, host("/bin/sh")).unwrap()
     }
 
     #[test]

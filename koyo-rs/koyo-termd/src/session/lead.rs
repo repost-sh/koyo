@@ -44,7 +44,7 @@ impl Session {
     pub(super) fn follow_theme(&mut self) {
         let theme = self.lead().and_then(|attached| attached.client.theme());
         if let Some(theme) = theme
-            && self.theme != Some(theme)
+            && *self.live.theme.lock() != Some(theme)
         {
             self.set_theme(theme);
         }

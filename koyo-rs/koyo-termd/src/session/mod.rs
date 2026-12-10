@@ -11,6 +11,7 @@ mod due;
 mod effects;
 mod environment;
 mod handoff;
+mod input;
 pub mod integration;
 mod keys;
 mod lead;
@@ -67,6 +68,9 @@ pub struct SessionHandle {
 pub struct Live {
     pub record: Mutex<Option<TerminalRecord>>,
     pub preview: Mutex<String>,
+    /// The theme the engine answers the program with, and which it's started again in: its
+    /// opener's, then its lead's.
+    pub theme: Mutex<Option<Theme>>,
 }
 
 pub struct Session {
@@ -98,8 +102,6 @@ pub struct Session {
     /// When the preview is read again, after output came: a moment on, once for a burst.
     preview_due: Option<Instant>,
     kept: persist::Kept,
-    /// The theme the engine answers the program with: its opener's, then its lead's.
-    theme: Option<Theme>,
     /// Counts attaches and keystrokes, which order who leads (`lead.rs`).
     stamps: u64,
 }
@@ -162,7 +164,7 @@ impl Session {
     /// Has the engine answer the program with `theme`, and tells a program that asked to hear
     /// of it that it turned light or dark.
     pub(super) fn set_theme(&mut self, theme: Theme) {
-        self.theme = Some(theme);
+        *self.live.theme.lock() = Some(theme);
         let report = (self.engine)
             .set_default_colors(theme.foreground.into(), theme.background.into())
             .and_then(|()| self.engine.set_color_scheme(theme.dark));
@@ -177,8 +179,8 @@ impl Session {
         if let Some(handoff) = &self.handoff {
             handoff.expect_output();
         }
-        if let Some(pty) = self.pty.as_mut()
-            && let Err(error) = pty::write_all(pty, bytes)
+        if let Some(pty) = &self.pty
+            && let Err(error) = pty.write(bytes)
         {
             log::warn!(
                 "{}: couldn't write to the program: {error}",
@@ -215,7 +217,7 @@ impl Session {
         if self.grace_ends().is_some_and(|over| over <= Instant::now())
             && let Some(pty) = &self.pty
         {
-            let _ = pty::signal_group(pty.pid, libc::SIGKILL);
+            let _ = pty.signal(libc::SIGKILL);
         }
         self.resume_lagging();
         self.keep_if_due();
@@ -228,7 +230,7 @@ impl Session {
 
     pub(super) fn hangup(&self) {
         if let Some(pty) = &self.pty {
-            let _ = pty::signal_group(pty.pid, libc::SIGHUP);
+            let _ = pty.signal(libc::SIGHUP);
         }
     }
 

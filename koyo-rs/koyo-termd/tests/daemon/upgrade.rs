@@ -4,12 +4,14 @@
 //! client's hello, signalled through its lock's pid when it refuses it, and its terminals
 //! remembered for the daemon started next, each saying whether the daemon was stopped under it
 //! or died. A daemon asked to stop answers the requests it took before it goes, refuses those
-//! it's asked after, saying it's stopping, doesn't wait on a program it's making ready, and
-//! answers a request it read before it closes its connection, however late.
+//! it's asked after, saying it's stopping, doesn't wait on a program it's making ready or on one
+//! that reads nothing, and answers a request it read before it closes its connection, within
+//! the stop's deadline, whatever its client writes meanwhile.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::Path;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,8 +20,9 @@ use koyo_daemon::login::LOGIN_LIMIT;
 use koyo_frame::{Behind, Side};
 use koyo_term_control::client::inbox;
 use koyo_term_control::{
-    ClientError, ClientKind, Connection, Hello, Naming, OpenRequest, OwnDaemon, PROTOCOL, Place,
-    Program, RequestBody, ResponseBody, Selector, Status, TermDir,
+    ClientError, ClientKind, Connection, Decoder, Hello, Message, Naming, OpenRequest, Outcome,
+    OwnDaemon, PROTOCOL, Place, Program, Request, RequestBody, Response, ResponseBody, Selector,
+    Status, TermDir,
 };
 
 use super::{DAEMON, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
@@ -213,10 +216,9 @@ fn a_daemon_asked_to_stop_answers_the_requests_it_took() {
     wait_until("the socket to go", || !dir.socket().exists());
 }
 
-/// Starts the daemon of `dir`, whose first login shell its `.profile` holds up reading a pipe,
-/// and has a client open a program there, which its login environment readies: the open, on a
-/// thread of its own, and the pipe, once the login shell reads it.
-fn opening_held_at_login(dir: &TermDir) -> (Opening, std::fs::File) {
+/// Starts the daemon of `dir`, whose first login shell its `.profile` holds up reading a pipe:
+/// the folder the program the test opens runs in, and the pipe's path.
+fn daemon_held_at_login(dir: &TermDir) -> (PathBuf, PathBuf) {
     std::fs::create_dir_all(dir.root()).unwrap();
     let home = dir.root().parent().unwrap().join("home");
     std::fs::create_dir_all(&home).unwrap();
@@ -227,12 +229,72 @@ fn opening_held_at_login(dir: &TermDir) -> (Opening, std::fs::File) {
     let mut daemon = Command::new(DAEMON);
     daemon.env("HOME", &home).env("SHELL", "/bin/sh");
     koyo_daemon::start(&dir.daemon(), daemon).unwrap();
-    let person = connect(dir, ClientKind::App);
+    (home, gate)
+}
+
+/// What the test opens where the daemon's login shell is held up: a program that runs a while.
+fn held_open(home: PathBuf) -> OpenRequest {
     let place = Place::NoWorktree { cwd: home };
     let program = Program::argv(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]);
-    let request = OpenRequest::new(place, Naming::Exactly("readied".into()), program);
-    let opening = std::thread::spawn(move || person.connection.request(RequestBody::Open(request)));
+    OpenRequest::new(place, Naming::Exactly("readied".into()), program)
+}
+
+/// Starts the daemon of `dir` with its first login shell held up, and has a client open a
+/// program there, which its login environment readies: the open, on a thread of its own, and
+/// the pipe, once the login shell reads it.
+fn opening_held_at_login(dir: &TermDir) -> (Opening, std::fs::File) {
+    let (home, gate) = daemon_held_at_login(dir);
+    let stream = koyo_daemon::connect(&dir.socket()).unwrap();
+    let (tx, inbox) = inbox();
+    let (person, _) = Connection::over(stream, &hello(ClientKind::App, None), tx).unwrap();
+    let opening = std::thread::spawn(move || {
+        let _inbox = inbox;
+        person.request(RequestBody::Open(held_open(home)))
+    });
     (opening, read_from(&gate))
+}
+
+/// A connection spoken by hand, which reads every frame the daemon sends it: answers to
+/// requests no client waits on among them.
+struct Raw {
+    stream: UnixStream,
+    decoder: Decoder,
+}
+
+impl Raw {
+    fn connect(dir: &TermDir) -> Raw {
+        let stream = koyo_daemon::connect(&dir.socket()).unwrap();
+        stream.set_read_timeout(Some(WAIT)).unwrap();
+        let mut raw = Raw {
+            stream,
+            decoder: Decoder::new(),
+        };
+        raw.send(&Message::Hello(hello(ClientKind::App, None)));
+        assert!(matches!(raw.next(), Some(Message::Welcome(_))));
+        raw
+    }
+
+    fn send(&mut self, message: &Message) {
+        let mut out = Vec::new();
+        message.encode(&mut out).unwrap();
+        self.stream.write_all(&out).unwrap();
+    }
+
+    /// The next frame, or `None` at the connection's end, which comes in time.
+    fn next(&mut self) -> Option<Message> {
+        let mut buf = [0u8; 4096];
+        loop {
+            if let Some(frame) = self.decoder.next_frame().unwrap() {
+                return Some(Message::decode(frame).unwrap());
+            }
+            match self.stream.read(&mut buf) {
+                Ok(0) => return None,
+                Ok(n) => self.decoder.feed(&buf[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return None,
+                Err(error) => panic!("the connection didn't end: {error}"),
+            }
+        }
+    }
 }
 
 /// An open on a thread of its own, and how it ended.
@@ -262,30 +324,68 @@ fn a_daemon_asked_to_stop_doesn_t_wait_on_a_program_it_s_making_ready() {
 }
 
 /// A daemon asked to stop answers a request it read before it closes that request's
-/// connection, however late its answer: here an open whose login environment a login shell its
-/// `.profile` holds up, reading a pipe this test writes once the daemon closed the connection
-/// the stop was asked on. The open is refused then, as nothing starts after the stop, and its
-/// client has the refusal.
+/// connection, whatever its client writes meanwhile, which it no longer reads: here an open whose
+/// login environment a login shell its `.profile` holds up, reading a pipe this test writes once
+/// the daemon closed the connection the stop was asked on, and once the open's client wrote
+/// another request. The open is refused then, as nothing starts after the stop; its client reads
+/// that refusal, no answer to the other, and the connection's end. The refusal has to come
+/// within the stop's deadline from the pipe's write, which the login shell's end at once leaves
+/// it.
 #[test]
 fn a_stopping_daemon_answers_a_request_it_read_before_it_closes_its_connection() {
     let dir = test_dir("upgrade-read");
     let _stop = StopOnDrop(dir.clone());
-    let (opening, mut held) = opening_held_at_login(&dir);
+    let (home, gate) = daemon_held_at_login(&dir);
+    let mut person = Raw::connect(&dir);
+    let open = RequestBody::Open(held_open(home));
+    person.send(&Message::Request(Request { req: 1, body: open }));
+    let mut held = read_from(&gate);
     let stopping = connect(&dir, ClientKind::Cli);
     stopping.connection.request(RequestBody::Shutdown).unwrap();
     while stopping.inbox.recv_timeout(WAIT).is_ok() {}
     assert!(stopping.connection.is_closed(), "the daemon never closed the connection");
+    let list = RequestBody::ListTerminals {
+        worktree: None,
+        status: None,
+    };
+    person.send(&Message::Request(Request { req: 2, body: list }));
     held.write_all(b"go\n").unwrap();
     drop(held);
-    match opening.join().unwrap() {
-        Err(ClientError::Protocol(error)) => {
-            assert_eq!(
-                (error.message.as_str(), error.retryable),
-                ("the terminal daemon is stopping", true)
-            );
+    let mut answers = Vec::new();
+    while let Some(message) = person.next() {
+        if let Message::Response(Response { req, outcome }) = message {
+            answers.push(match outcome {
+                Outcome::Err(error) => (req, error.message, error.retryable),
+                Outcome::Ok(body) => panic!("{req} answered {body:?}"),
+            });
         }
-        other => panic!("{other:?}"),
     }
+    let refused = (1, "the terminal daemon is stopping".to_owned(), true);
+    assert_eq!(answers, [refused]);
+    wait_until("the socket to go", || !dir.socket().exists());
+}
+
+/// A program that reads nothing holds up neither its terminal nor the daemon's stop: here one in
+/// raw mode given far more than its terminal holds, whose screen is read meanwhile, and the
+/// daemon then asked to stop.
+#[test]
+fn a_program_that_reads_nothing_holds_up_neither_its_terminal_nor_the_stop() {
+    let dir = test_dir("upgrade-unread");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let person = connect(&dir, ClientKind::App);
+    let reads_nothing = ["/bin/sh", "-c", "stty raw -echo; echo ready; sleep 30"];
+    let (terminal, _) = person.open("unread", &cwd, &reads_nothing, false);
+    let index = person.attach_ready(&terminal.handle);
+    person.connection.input(index, &vec![b'x'; 1 << 20]).unwrap();
+    let screen = person.screen(&terminal.handle);
+    assert!(
+        screen.lines.iter().any(|line| line.contains("ready")),
+        "{:?}",
+        screen.lines
+    );
+    let stopping = connect(&dir, ClientKind::Cli);
+    stopping.connection.request(RequestBody::Shutdown).unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
 }
 

@@ -1,6 +1,6 @@
 //! One client's connection: the handshake, then its frames read and dispatched for as long
-//! as it lasts, and closed once what it owes the client is written; and the `Client` the rest
-//! of the daemon addresses it by.
+//! as it lasts, or until the daemon's stop ends its reading, and closed once what it owes the
+//! client is written; and the `Client` the rest of the daemon addresses it by.
 
 use std::collections::HashMap;
 use std::io::{self, Read as _};
@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
+use koyo_daemon::Woken;
 use koyo_term_control::message::decode_cbor;
 use koyo_term_control::{
     Actor, ActorKind, ClientInfo, ClientKind, DAEMON_VERSION, Decoder, Event, EventKind, FrameKind,
@@ -28,7 +29,7 @@ pub struct Client {
     pub info: ClientInfo,
     pub cwd: Option<PathBuf>,
     pub capabilities: Vec<String>,
-    pub outbound: Arc<Outbound>,
+    pub outbound: Outbound,
     attachments: Mutex<Attachments>,
     /// The client's theme, once it said one: the terminals it leads or opens tell it their
     /// programs.
@@ -118,8 +119,8 @@ impl Client {
     }
 }
 
-/// Runs a connection to its end, then closes it once what it owes the client is written; on the
-/// connection's own thread.
+/// Runs a connection to its end, or until the daemon's stop ends its reading, then closes it
+/// once what it owes the client is written; on the connection's own thread.
 pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
     let client = match handshake(daemon, &mut stream, id) {
         Ok(client) => client,
@@ -138,6 +139,14 @@ pub fn serve(daemon: &Arc<Daemon>, mut stream: UnixStream, id: u32) {
     let mut decoder = Decoder::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
+        match daemon.wait_to_read(&stream) {
+            Ok(Woken::Readable) => {}
+            Ok(Woken::Stopped) => break,
+            Err(error) => {
+                log::warn!("client {id}: waiting to read failed: {error}");
+                break;
+            }
+        }
         let n = match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => n,
