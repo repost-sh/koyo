@@ -119,6 +119,12 @@ impl SettingsSection {
     pub fn titles(&self) -> Vec<&str> {
         self.rows.iter().map(SettingRow::title).collect()
     }
+
+    /// Its row titled `title`.
+    #[cfg(test)]
+    pub fn titled(&self, title: &str) -> Option<&SettingRow> {
+        self.rows.iter().find(|row| row.title() == title)
+    }
 }
 
 impl RenderOnce for SettingsSection {

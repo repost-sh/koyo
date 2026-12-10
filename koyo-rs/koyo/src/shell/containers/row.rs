@@ -1,8 +1,9 @@
-//! A worktree's row while its container is made (`docs/cloud.md` 6.1), under its branch's line:
-//! the step under way beside a spinner (`shell::checklist`), "Making monorepo's environment",
-//! "Making the container", "Installing dependencies", "Starting"; the step that failed, "Couldn't
+//! A worktree's row while its container is made (`docs/cloud.md` 6.1), under its branch's line, a
+//! line of a checklist (`shell::checklist`): the step under way beside a spinner, "Making
+//! monorepo's environment", "Making the container", "Installing dependencies", "Starting"; the
+//! step that failed beside an X where the spinner turned, its words where they stood, "Couldn't
 //! install dependencies", or a later start that did, "Couldn't start: start exited with 1.", with
-//! **Try Again**; nothing once it runs.
+//! **Try Again** under them; nothing once it runs.
 
 use gpui_kit::{
     Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
@@ -11,36 +12,31 @@ use gpui_kit::{
 use koyo_workspace_control::ContainerState;
 
 use super::TryContainerAgain;
-use crate::checklist::Mark;
+use crate::checklist::{Line, Mark};
 use crate::model::BranchUnit;
-use crate::shell::checklist::{Scale, marked};
+use crate::shell::checklist::{self, Scale};
 use crate::theme::Palette;
 
-/// What the row of a worktree whose container is made, or failed, says, and whether it says a
-/// step under way, beside a spinner, or the step that failed, offering **Try Again**.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Said {
-    pub line: String,
-    pub working: bool,
-}
-
 /// What the row of `unit`, a worktree of the project called `project`, says of its container:
-/// nothing while it runs, or it has none.
-pub(crate) fn said(unit: &BranchUnit, project: &str) -> Option<Said> {
+/// the step under way, beside a spinner, or the step that failed, beside an X, which offers **Try
+/// Again**; nothing while it runs, or it has none.
+pub(crate) fn said(unit: &BranchUnit, project: &str) -> Option<Line> {
     let container = unit.container.as_ref()?;
-    Some(Said {
-        line: container.sentence(project)?,
-        working: matches!(container, ContainerState::Working { .. }),
-    })
+    let mark = match container {
+        ContainerState::Working { .. } => Mark::Working,
+        ContainerState::Failed { .. } => Mark::Failed,
+        ContainerState::Running => return None,
+    };
+    Some(Line::marked(mark, container.sentence(project)?))
 }
 
 /// The lines under the row of `unit`, a worktree of the project called `project` and the `at`th
 /// of its project's listed, while its container is made or failed, in the quiet of the row's
-/// host name, the step under way beside a spinner, **Try Again** in the accent.
+/// host name: its line, and under its words **Try Again** in the accent once a step failed.
 pub(crate) fn lines(unit: &BranchUnit, project: &str, at: (usize, usize), p: Palette) -> Option<Div> {
     let said = said(unit, project)?;
     let (project, branch) = at;
-    let try_again = (!said.working).then(|| {
+    let try_again = (said.mark == Some(Mark::Failed)).then(|| {
         let id = ElementId::from(SharedString::from(format!(
             "sidebar-container-{project}-{branch}-try-again"
         )));
@@ -57,11 +53,7 @@ pub(crate) fn lines(unit: &BranchUnit, project: &str, at: (usize, usize), p: Pal
                 window.dispatch_action(Box::new(TryContainerAgain(worktree.clone())), cx);
             })
     });
-    let line = if said.working {
-        marked(Mark::Working, said.line, Scale::Small, p)
-    } else {
-        div().child(said.line)
-    };
+    let line = checklist::line(&said, Scale::Small, p);
     let line = line.debug_selector(move || format!("sidebar-container-{project}-{branch}"));
     Some(
         div()
@@ -74,6 +66,8 @@ pub(crate) fn lines(unit: &BranchUnit, project: &str, at: (usize, usize), p: Pal
             .text_xs()
             .text_color(p.muted)
             .child(line)
-            .children(try_again.map(|button| div().flex().child(button))),
+            .children(try_again.map(|button| {
+                div().pl(px(Scale::Small.indent())).flex().child(button)
+            })),
     )
 }

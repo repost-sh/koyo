@@ -1,9 +1,11 @@
-//! A worktree's row while it moves (`docs/hosts.md` 6.1), under its branch's line: it waits,
-//! "Moves to buildbox when its 2 chats finish", with **Cancel**; it's moving, beside a spinner
-//! (`shell::checklist`), "Moving to buildbox", or, while the server it moves to makes the
-//! environment its project's work needs there, "Making monorepo's environment on vmi3823688"
-//! (`docs/cloud.md` 3.6); it couldn't move, "Couldn't move to buildbox" and why, as 4.6 says it,
-//! with **Try Again**, and **Discard Its Changes** where a parked copy that changed stopped it.
+//! A worktree's row while it moves (`docs/hosts.md` 6.1), under its branch's line, a line of a
+//! checklist (`shell::checklist`), what's under it starting under its words: it waits, "Moves to
+//! buildbox when its 2 chats finish", with no mark, and **Cancel**; it's moving, beside a spinner,
+//! "Moving to buildbox", or, while the server it moves to makes the environment its project's
+//! work needs there, "Making monorepo's environment on vmi3823688" (`docs/cloud.md` 3.6); it
+//! couldn't move, beside an X, "Couldn't move to buildbox" and why, as 4.6 says it, with **Try
+//! Again**, and **Discard Its Changes** where a parked copy that changed stopped it. The words
+//! keep their place as the mark comes, turns or goes.
 
 use gpui_kit::{
     Action, App, Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
@@ -13,18 +15,18 @@ use koyo_workspace_control::{MoveState, Moving, Reason};
 
 use super::words::{moved_to, why};
 use super::{CancelMove, DiscardItsChanges, TryMoveAgain};
-use crate::checklist::Mark;
+use crate::checklist::{Line, Mark};
 use crate::model::BranchUnit;
 use crate::place::WorktreeId;
-use crate::shell::checklist::{Scale, marked};
+use crate::shell::checklist::{self, Scale};
 use crate::theme::Palette;
 
 /// What the row of a worktree that moves says, and what it offers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Said {
-    pub line: String,
-    /// Whether the line says the move under way, beside a spinner.
-    pub working: bool,
+    /// How the move stands: waiting, with no mark; under way, beside a spinner; or failed,
+    /// beside an X.
+    pub line: Line,
     /// Why it couldn't move, under the line.
     pub why: Option<String>,
     pub offers: Vec<Offer>,
@@ -65,32 +67,27 @@ pub(crate) fn said(unit: &BranchUnit, project: &str, cx: &App) -> Option<Said> {
     let there = &naming.to.within;
     Some(match state {
         MoveState::Waiting { chats: 1 } => Said {
-            line: format!("Moves to {there} when its chat finishes"),
-            working: false,
+            line: Line::said(format!("Moves to {there} when its chat finishes")),
             why: None,
             offers: vec![Offer::Cancel],
         },
         MoveState::Waiting { chats } => Said {
-            line: format!("Moves to {there} when its {chats} chats finish"),
-            working: false,
+            line: Line::said(format!("Moves to {there} when its {chats} chats finish")),
             why: None,
             offers: vec![Offer::Cancel],
         },
         MoveState::Moving { environment: false } => Said {
-            line: format!("Moving to {there}"),
-            working: true,
+            line: Line::marked(Mark::Working, format!("Moving to {there}")),
             why: None,
             offers: Vec::new(),
         },
         MoveState::Moving { environment: true } => Said {
-            line: format!("Making {project}'s environment on {there}"),
-            working: true,
+            line: Line::marked(Mark::Working, format!("Making {project}'s environment on {there}")),
             why: None,
             offers: Vec::new(),
         },
         MoveState::Failed { reason } => Said {
-            line: format!("Couldn't move to {there}"),
-            working: false,
+            line: Line::marked(Mark::Failed, format!("Couldn't move to {there}")),
             why: Some(why(&naming, reason)),
             offers: match reason {
                 Reason::ParkedChanged => vec![Offer::Discard, Offer::TryAgain],
@@ -101,8 +98,8 @@ pub(crate) fn said(unit: &BranchUnit, project: &str, cx: &App) -> Option<Said> {
 }
 
 /// The lines under the row of `unit`, a worktree of the project called `project` and the `at`th
-/// of its project's listed, while it moves, in the quiet of the row's host name, the move under
-/// way beside a spinner, its buttons in the accent.
+/// of its project's listed, while it moves, in the quiet of the row's host name: its line, and
+/// under its words why it couldn't move and its buttons, in the accent.
 pub(crate) fn lines(
     unit: &BranchUnit,
     project: &str,
@@ -130,11 +127,7 @@ pub(crate) fn lines(
                 window.dispatch_action(offer.action(worktree.clone()), cx);
             })
     });
-    let line = if said.working {
-        marked(Mark::Working, said.line, Scale::Small, p)
-    } else {
-        div().child(said.line)
-    };
+    let line = checklist::line(&said.line, Scale::Small, p);
     let line = line.debug_selector(move || format!("sidebar-move-{project}-{branch}"));
     Some(
         div()
@@ -147,8 +140,8 @@ pub(crate) fn lines(
             .text_xs()
             .text_color(p.muted)
             .child(line)
-            .children(said.why.map(|why| div().child(why)))
-            .child(div().flex().gap_3().children(buttons)),
+            .children(said.why.map(|why| checklist::line(&Line::said(why), Scale::Small, p)))
+            .child(div().pl(px(Scale::Small.indent())).flex().gap_3().children(buttons)),
     )
 }
 

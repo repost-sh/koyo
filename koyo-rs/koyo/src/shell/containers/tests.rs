@@ -9,8 +9,9 @@ use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{ContainerState, ContainerStep, Head, Listing, Request, WorktreeId};
 use serde_json::Value;
 
-use super::row::{Said, said};
+use super::row::said;
 use super::{RestartContainer, TryContainerAgain};
+use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member};
 use crate::model::BranchUnit;
 use crate::place::HostId;
@@ -21,7 +22,7 @@ const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
 const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
 
 #[test]
-fn the_row_says_how_its_container_stands_and_offers_try_again_when_a_step_failed() {
+fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with_an_x() {
     let worktree = koyo_git::Worktree {
         path: "/var/lib/koyo/work/monorepo-fix-login".into(),
         head: koyo_git::Head::Branch("fix-login".into()),
@@ -32,12 +33,7 @@ fn the_row_says_how_its_container_stands_and_offers_try_again_when_a_step_failed
         unit.container = container;
         said(&unit, "monorepo")
     };
-    let said = |line: &str, working| {
-        Some(Said {
-            line: line.to_owned(),
-            working,
-        })
-    };
+    let said = |mark, line: &str| Some(Line::marked(mark, line));
     let working = |step| Some(ContainerState::Working { step });
     let failed = |step, detail: &str| {
         Some(ContainerState::Failed {
@@ -48,19 +44,21 @@ fn the_row_says_how_its_container_stands_and_offers_try_again_when_a_step_failed
     assert_eq!(row(None), None, "a folder, in no container");
     assert_eq!(
         row(working(ContainerStep::Environment)),
-        said("Making monorepo's environment", true)
+        said(Mark::Working, "Making monorepo's environment")
     );
-    assert_eq!(row(working(ContainerStep::Container)), said("Making the container", true));
-    assert_eq!(row(working(ContainerStep::Install)), said("Installing dependencies", true));
-    assert_eq!(row(working(ContainerStep::Start)), said("Starting", true));
+    let container = said(Mark::Working, "Making the container");
+    assert_eq!(row(working(ContainerStep::Container)), container);
+    let install = said(Mark::Working, "Installing dependencies");
+    assert_eq!(row(working(ContainerStep::Install)), install);
+    assert_eq!(row(working(ContainerStep::Start)), said(Mark::Working, "Starting"));
     assert_eq!(row(Some(ContainerState::Running)), None, "nothing once it runs");
     assert_eq!(
         row(failed(ContainerStep::Install, "npm ci exited with 1")),
-        said("Couldn't install dependencies", false)
+        said(Mark::Failed, "Couldn't install dependencies")
     );
     assert_eq!(
         row(failed(ContainerStep::Start, "start exited with 1")),
-        said("Couldn't start: start exited with 1.", false),
+        said(Mark::Failed, "Couldn't start: start exited with 1."),
         "a later start that failed"
     );
 }

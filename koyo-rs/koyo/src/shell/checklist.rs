@@ -2,8 +2,9 @@
 //! with their first line: a spinner while what it says is under way (`modal::wheel`), a check
 //! once it's done, an X where it failed, the three the same size. A step's mark is under the
 //! words of the line it's a step of; a line said as it is, with no mark, starts where a marked
-//! line's words do. Add Server's sheet, the Environment panel, and the rows that say one step at a
-//! time draw their lines here.
+//! line's words do, so a line's words keep their place as its mark comes, changes or goes. Add
+//! Server's sheet, the Environment panel, and the rows that say how something stands draw their
+//! lines here.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Size;
@@ -51,36 +52,39 @@ impl Scale {
         }
     }
 
-    /// How far a step's mark is from its line's: under that line's words.
-    fn indent(self) -> f32 {
+    /// How far a marked line's words are from its mark's start: where a step's mark goes, and
+    /// what's said under a line, so it starts under that line's words.
+    pub fn indent(self) -> f32 {
         self.mark() + GAP
     }
 }
 
 /// The lines of a checklist, `lines`, in the sheet's or a panel's words.
 pub fn checklist(lines: &[Line], p: Palette) -> Div {
-    let scale = Scale::Text;
-    let line = |line: &Line| {
-        let step = if line.step { scale.indent() } else { 0. };
-        let words = line.words.clone();
-        match line.mark {
-            Some(mark) => marked(mark, words, scale, p).pl(px(step)),
-            None => scale.words(div().pl(px(step + scale.indent()))).child(words),
-        }
-    };
     div()
         .flex()
         .flex_col()
         .gap(px(SPACING))
         .text_color(p.text)
-        .children(lines.iter().map(line))
+        .children(lines.iter().map(|said| line(said, Scale::Text, p)))
+}
+
+/// A line of a checklist, `said`, at `scale`: beside its mark, or, with none, where a marked
+/// line's words start; a step under the words of the line it's a step of.
+pub fn line(said: &Line, scale: Scale, p: Palette) -> Div {
+    let step = if said.step { scale.indent() } else { 0. };
+    let words = said.words.clone();
+    match said.mark {
+        Some(mark) => marked(mark, words, scale, p).pl(px(step)),
+        None => scale.words(div().pl(px(step + scale.indent()))).child(words),
+    }
 }
 
 /// `words` at `scale`, beside the mark of what they say standing as `mark` says. The mark's room
 /// is a line of words of the same size with nothing in it but a space of no width, so it's as
 /// tall as the words' first line, whatever the text's style makes that, and the mark stands
 /// level with it.
-pub fn marked(mark: Mark, words: impl IntoElement, scale: Scale, p: Palette) -> Div {
+fn marked(mark: Mark, words: impl IntoElement, scale: Scale, p: Palette) -> Div {
     let level = div().absolute().inset_0().flex().items_center();
     let room = scale
         .words(div())

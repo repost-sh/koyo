@@ -128,6 +128,11 @@ fn row_of(title: &str, cx: &mut TestAppContext) -> Option<String> {
     (said(cx).into_iter()).find_map(|word| word.strip_prefix(&row).map(str::to_owned))
 }
 
+/// The mark beside what the row of the device `title` says.
+fn mark_of(title: &str, cx: &mut TestAppContext) -> Option<Mark> {
+    cx.read(|cx| sections(cx).iter().find_map(|section| section.titled(title)?.stands_marked()))
+}
+
 #[gpui_kit::test]
 fn a_device_updating_says_where_it_stands_in_its_row(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
@@ -136,40 +141,47 @@ fn a_device_updating_says_where_it_stands_in_its_row(cx: &mut TestAppContext) {
     let studio = three.members[0].device;
     let access = cx.update(|cx| remote_access(cx));
     let release = env!("CARGO_PKG_VERSION");
-    for (updating, says) in [
-        (Updating::Asked, format!("Updating to Koyo {release}")),
+    for (updating, says, mark) in [
+        (Updating::Asked, format!("Updating to Koyo {release}"), Mark::Working),
         (
             Updating::Step(Step::Downloading { received: 2, of: 5 }),
             format!("Downloading Koyo {release}: 40%"),
+            Mark::Working,
         ),
         (
             Updating::Step(Step::Restarting(Daemon::Terminals)),
             format!("Restarting the terminal daemon on Koyo {release}"),
+            Mark::Working,
         ),
         (
             Updating::Reconnecting,
             format!("Updated to Koyo {release}. Reconnecting"),
+            Mark::Working,
         ),
         (
             Updating::Failed("Koyo is open on that Mac. Update it there.".to_owned()),
             "Couldn't update. Koyo is open on that Mac. Update it there.".to_owned(),
+            Mark::Failed,
         ),
     ] {
         cx.update(|cx| stand_in::updating(&access, studio, updating, cx));
         assert_eq!(row_of("koyo-studio", cx), Some(says));
+        assert_eq!(mark_of("koyo-studio", cx), Some(mark));
     }
 }
 
 /// A server's row says how Cloud stands there after how it stands, once the server said: ready,
-/// being prepared, or why it isn't ready.
+/// beside a check, being prepared, beside a spinner, or why it isn't ready, beside an X; and
+/// before, with no mark.
 #[gpui_kit::test]
-fn a_servers_row_says_how_cloud_stands_there(cx: &mut TestAppContext) {
+fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) {
     cx.update(crate::test_support::init);
     let buildbox = member(1, "buildbox", true, None);
     let host = HostId::Member(buildbox.device);
     let listening = alone().status.listening;
     fed(&stand_in::snapshot(listening, vec![stand_in::this_mac(), buildbox]), cx);
     assert_eq!(row_of("buildbox", cx).as_deref(), Some("Connected"), "nothing until it's heard");
+    assert_eq!(mark_of("buildbox", cx), None);
     let cut_off = Readiness::NotReady {
         reason: Unready::NoNetwork {
             bridge: "koyobr0".to_owned(),
@@ -182,18 +194,20 @@ fn a_servers_row_says_how_cloud_stands_there(cx: &mut TestAppContext) {
         done: vec![koyo_workspace_control::Step::Network],
         step: Some(koyo_workspace_control::Step::Base),
     };
-    for (readiness, says) in [
-        (Readiness::Ready, "Connected · Ready for Cloud"),
-        (preparing, "Connected · Preparing for Cloud"),
+    for (readiness, says, mark) in [
+        (Readiness::Ready, "Connected · Ready for Cloud", Mark::Done),
+        (preparing, "Connected · Preparing for Cloud", Mark::Working),
         (
             cut_off,
             "Connected · Koyo's containers on buildbox get no network: something drops their \
              requests to buildbox on koyobr0, as a firewall does. Let them through, then choose \
              Try Again.",
+            Mark::Failed,
         ),
     ] {
         cx.update(|cx| told_cloud(host, cloud(readiness), cx));
         assert_eq!(row_of("buildbox", cx).as_deref(), Some(says));
+        assert_eq!(mark_of("buildbox", cx), Some(mark));
     }
 }
 

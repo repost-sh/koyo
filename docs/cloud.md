@@ -585,8 +585,12 @@ In the voice of the existing sheets. Draft wording.
 - While its container is made, the step it's at, a spinner turning beside it: "Making
   monorepo's environment" (when the project's snapshot for its `.koyo/` is made first), "Making
   the container", "Installing dependencies", "Starting", then nothing. "Couldn't install
-  dependencies" (or the step that failed) and **Try Again**.
-- A later start that failed: "Couldn't start: start exited with 1." and **Try Again**.
+  dependencies" (or the step that failed), an X where the spinner turned, and under it **Try
+  Again**.
+- A later start that failed: "Couldn't start: start exited with 1.", an X beside it, and **Try
+  Again**.
+- The row's line is a line of a checklist, as Add Server's sheet's are: its words keep their
+  place as its mark comes, turns into another or goes, and what's under it starts under them.
 - Its menu has **Restart Container**.
 
 ### 6.2 New Worktree
@@ -624,7 +628,8 @@ The **Environment** panel:
 - **This Mac** when the work is elsewhere, then **Cloud** with each server as in 6.2.
 - While it moves, the worktree's row says the step it's at, a spinner turning beside it:
   "Moving to vmi3823688", or "Making monorepo's environment on vmi3823688" when its
-  environment is made there first.
+  environment is made there first. One that couldn't move says so beside an X (`docs/hosts.md`
+  6.1), its words where the spinner's stood.
 - A worktree with no `.koyo/`: the Move sheet says "fix-login has no .koyo/ environment. Cloud
   needs one." and **Move** is off (the menu itself can't know without reading the worktree's
   files).
@@ -633,11 +638,13 @@ The **Environment** panel:
 
 - **Add Host over SSH…** reads **Add Server over SSH…**, with "A Linux server for Koyo's cloud.",
   and the section's title, "Hosts over SSH", reads "Servers over SSH".
-- A server's row says what Cloud has: "Ready for Cloud", "Preparing for Cloud" with a spinner
-  turning beside it, or why not, with **Try Again** when it isn't ready (but on a Mac), as the
-  sheet has it. A server updating says the step it's at in the same place, the spinner turning
-  beside it too: "Updating to Koyo 1.9", "Installing Koyo 1.9" and the rest; one that couldn't
-  says why, with **Update**.
+- A server's row says what Cloud has: "Ready for Cloud", a check beside it while the server is
+  connected and current; "Preparing for Cloud" with a spinner turning beside it; or why not,
+  beside an X, with **Try Again** when it isn't ready (but on a Mac, where it says so with no
+  mark), as the sheet has it. A server updating says the step it's at in the same place, the
+  spinner turning beside it too: "Updating to Koyo 1.9", "Installing Koyo 1.9" and the rest; one
+  that couldn't says why, beside an X, with **Update**. A device's line keeps its words in place
+  whatever its mark, room kept for one where it has none.
 
 ### 6.6 Add Server over SSH
 

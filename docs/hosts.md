@@ -547,9 +547,12 @@ In the voice of the existing sidebar and sheets. Draft wording.
 
 | A worktree that | Reads |
 |---|---|
-| waits to move | "Moves to buildbox when its 2 chats finish" (one: "when its chat finishes") **Cancel** |
-| is moving | "Moving to buildbox…" |
-| couldn't move | "Couldn't move to buildbox" and 4.6's sentence. **Try Again** |
+| waits to move | "Moves to buildbox when its 2 chats finish" (one: "when its chat finishes"), no mark beside it, **Cancel** |
+| is moving | "Moving to buildbox", a spinner turning beside it |
+| couldn't move | "Couldn't move to buildbox", an X beside it, and 4.6's sentence. **Try Again** |
+
+The row's line is a line of a checklist (`docs/cloud.md` 6.1): its words keep their place as its
+mark comes, turns into another or goes, and what's under it starts under them.
 
 ### 6.2 Moving
 

@@ -31,6 +31,7 @@ use koyo_workspace_control::Readiness;
 
 use super::about;
 use super::components::{PillButton, SettingRow, SettingsSection};
+use crate::checklist::{Line, Mark};
 use crate::modal::{self, Confirm, Tone};
 use crate::place::HostId;
 use crate::remote_access::enrolment;
@@ -161,8 +162,8 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
     } = device;
     let row = SettingRow::new(label);
     if member.this_device {
+        let row = if alone { row.description(ALONE) } else { row.stands(Line::said(state)) };
         return row
-            .description(if alone { ALONE.to_owned() } else { state })
             .control(
                 PillButton::new("remote-access-add", "Add Device…")
                     .on_click(|_, window, cx| show_code(window, cx)),
@@ -175,27 +176,30 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
     let host = HostId::Member(member.device);
     let cloud = workspace_service::cloud(&host, cx).map(|cloud| &cloud.readiness);
     let tries = cloud.is_some_and(enrolment::tries_again);
-    let preparing = matches!(cloud, Some(Readiness::Preparing { .. }));
-    let updates = updating.is_some_and(|updating| !matches!(updating, Updating::Failed(_)));
+    let mark = stands(updating, cloud, &member);
     let cloud = cloud.map(|readiness| of_cloud(readiness, &member.name));
     let said = |stands: String| match &cloud {
         Some(cloud) => format!("{stands} · {cloud}"),
         None => stands,
     };
-    let row = match (updating, &member.behind) {
-        (Some(failed @ Updating::Failed(_)), _) => row
-            .description(said(updating_words(failed)))
-            .control(update_button(&member)),
-        (Some(updating), _) => row.description(said(updating_words(updating))),
+    let (words, row) = match (updating, &member.behind) {
+        (Some(failed @ Updating::Failed(_)), _) => {
+            (said(updating_words(failed)), row.control(update_button(&member)))
+        }
+        (Some(updating), _) => (said(updating_words(updating)), row),
         (None, Some(Behind::ThatDevice { .. })) => {
-            row.description(said(state)).control(update_button(&member))
+            (said(state), row.control(update_button(&member)))
         }
         (None, Some(Behind::ThisDevice { .. })) => {
-            about::updating(row.description(said(state)), &updates::shown(cx), cx)
+            (said(state), about::updating(row, &updates::shown(cx), cx))
         }
-        (None, None) => row.description(said(state)),
+        (None, None) => (said(state), row),
     };
-    let row = row.working(updates || preparing);
+    let row = row.stands(Line {
+        words,
+        mark,
+        step: false,
+    });
     let row = if tries {
         row.control(try_again_button(host, &member, cx))
     } else {
@@ -210,6 +214,22 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
             ask_remove(member.clone(), window, cx);
         }),
     )
+}
+
+/// How a device's row marks how it stands, `member`, `updating` as it says and Cloud there as
+/// `cloud` says: a spinner while it updates or prepares for Cloud; an X where its update failed,
+/// or Cloud there isn't ready for what Try Again can change; a check once it's connected,
+/// current and ready for Cloud; and no mark otherwise, as for a device that isn't a server.
+fn stands(updating: Option<&Updating>, cloud: Option<&Readiness>, member: &Member) -> Option<Mark> {
+    let failed = matches!(updating, Some(Updating::Failed(_)));
+    if updating.is_some() && !failed || matches!(cloud, Some(Readiness::Preparing { .. })) {
+        return Some(Mark::Working);
+    }
+    if failed || cloud.is_some_and(enrolment::tries_again) {
+        return Some(Mark::Failed);
+    }
+    let ready = matches!(cloud, Some(Readiness::Ready));
+    (ready && member.connected && member.behind.is_none()).then_some(Mark::Done)
 }
 
 /// What a server's row says of Cloud there, `readiness`, after how the server stands
