@@ -31,7 +31,8 @@ pub struct ClaudeAccount {
     pub email: String,
     /// Whether it's the account in use, which every device's chats and terminals run as.
     pub in_use: bool,
-    /// When its token runs out, in milliseconds since the Unix epoch.
+    /// An estimate of when its token runs out, in milliseconds since the Unix epoch: a year after
+    /// it was added, as Koyo can't read a token's real expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_expires_at: Option<u64>,
     /// The 7 days first, then the 5 hours when reported, then each model's own weekly limit, as
@@ -57,7 +58,7 @@ impl Operation for ClaudeAccountsList {
     const NAME: &'static str = "claude_accounts_list";
     const TITLE: &'static str = "List Claude accounts";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Claude accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email, whether it's the account in use (`inUse`), which every device's chats and terminals run as, when its token runs out (`tokenExpiresAt`), and its usage as a chat last reported it: the 7-day window, the 5-hour window when reported, and each model's own weekly window, in percent, with when each resets and when it was read. A window past its reset reads 0% with no reset time, as it starts again only at the next message. No tool changes the accounts: switching, adding and removing are the person's.";
+    const DESCRIPTION: &'static str = "The Claude accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email, whether it's the account in use (`inUse`), which every device's chats and terminals run as, an estimate of when its token runs out (`tokenExpiresAt`, a year after it was added: Koyo can't read a token's real expiry), and its usage as a chat last reported it: the 7-day window, the 5-hour window when reported, and each model's own weekly window, in percent, with when each resets and when it was read. A window past its reset reads 0% with no reset time, as it starts again only at the next message. No tool changes the accounts: switching, adding and removing are the person's.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = ClaudeAccountsListOutput;
