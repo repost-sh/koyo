@@ -1,9 +1,7 @@
 //! What a container's own system answers the tests, as far as its start goes: the wait for it to
-//! be up, which fails in one whose system hasn't said it runs, as it would there; and how long a
-//! test holds a container's system starting.
-
-use std::thread;
-use std::time::{Duration, Instant};
+//! be up, which fails in one Incus doesn't read as having said its system runs. That's Koyo's
+//! rule, which the stand-in enforces, rather than the guest's own: Incus forgets a system said it
+//! runs as it restarts, while the system runs on.
 
 use koyo_incus::testing::{Exec, Model, Program};
 
@@ -26,17 +24,4 @@ pub(in crate::cloud) fn said_it_runs(model: &Model, exec: &Exec) -> bool {
 pub(in crate::cloud) fn offline() -> Program {
     let stderr = b"systemd says the system is offline.\n".to_vec();
     Program::Exits { status: 2, stdout: Vec::new(), stderr }
-}
-
-/// How long a test keeps a container's system it holds ([`Model::hold_ready`]) starting before
-/// it lets it say it runs: long enough that what doesn't wait for it runs in it meanwhile, where
-/// the wait for it to be up fails ([`offline`]).
-const BOOTING: Duration = Duration::from_millis(300);
-
-/// Waits while a container's system the test holds is starting ([`BOOTING`]).
-pub(in crate::cloud) fn booting() {
-    let booted = Instant::now() + BOOTING;
-    while let Some(left) = booted.checked_duration_since(Instant::now()) {
-        thread::park_timeout(left);
-    }
 }

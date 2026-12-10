@@ -153,8 +153,9 @@ pub fn until_up(client: &Client, name: &str) -> Result<(), Down> {
 
 /// Returns once the container `name`'s system says it runs: once Incus says `instance-ready` of
 /// it among `events`, its project's lifecycle events, followed since before what has it say so.
-/// Those of other objects, or of none named, go by. One that stops first fails at once; one
-/// whose system says nothing within [`READY`] fails then.
+/// Those of other objects, or of none named, go by. One that stops first fails at once, as does
+/// the follow's end, an event Incus sends not as its API says among what ends it; one whose
+/// system says nothing within [`READY`] fails then.
 fn said_ready(events: &mut Events, name: &str) -> Result<(), Down> {
     let deadline = Instant::now() + READY;
     while let Some(event) = events.next(deadline).map_err(Down::Incus)? {

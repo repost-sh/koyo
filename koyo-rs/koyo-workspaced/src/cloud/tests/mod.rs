@@ -24,7 +24,7 @@ use serde_json::json;
 use super::check::CHECKER;
 use super::prepare::{self, ENVIRONMENTS, Incus, WORKTREES};
 use super::{base, objects};
-pub(super) use guest::{booting, offline, said_it_runs, waits_for_up};
+pub(super) use guest::{offline, said_it_runs, waits_for_up};
 
 const GIB: u64 = 1 << 30;
 const GB: u64 = 1_000_000_000;

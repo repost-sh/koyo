@@ -34,11 +34,10 @@ pub(super) fn asks_to_say_ready(argv: &[String]) -> bool {
 pub(super) fn guest(model: &Model, exec: &Exec) -> Option<Program> {
     if asks_to_say_ready(&exec.argv) {
         model.say_ready(&exec.project, &exec.instance);
-        return Some(Program::exits(if said_it_runs(model, exec) { 0 } else { 1 }));
+        return Some(Program::exits(i32::from(!said_it_runs(model, exec))));
     }
-    (waits_for_up(&exec.argv)).then(|| match said_it_runs(model, exec) {
-        true => Program::exits(0),
-        false => offline(),
+    (waits_for_up(&exec.argv)).then(|| {
+        if said_it_runs(model, exec) { Program::exits(0) } else { offline() }
     })
 }
 

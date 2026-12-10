@@ -65,15 +65,16 @@ impl Client {
 }
 
 impl Events {
-    /// The next event, waiting for it until `deadline`: none once `deadline` has passed. One
-    /// that isn't as Incus's API says is an error of its own, and those after it still come;
-    /// once Incus closed the follow, or its connection broke, each is the error it ended with.
+    /// The next event, waiting for it until `deadline`: none once `deadline` has passed. The
+    /// follow ends as Incus closes it, as its connection breaks, or at an event that isn't as
+    /// Incus's API says, which it can't read on from: the first call after says which, and
+    /// each after that, that it's over.
     pub fn next(&mut self, deadline: Instant) -> Result<Option<Lifecycle>, IncusError> {
         let left = deadline.saturating_duration_since(Instant::now());
         match self.read.recv_timeout(left) {
             Ok(read) => read.map(Some),
             Err(RecvTimeoutError::Timeout) => Ok(None),
-            Err(RecvTimeoutError::Disconnected) => Err(closed(&self.what)),
+            Err(RecvTimeoutError::Disconnected) => Err(over(&self.what)),
         }
     }
 }
@@ -84,22 +85,23 @@ impl Drop for Events {
     }
 }
 
-/// Reads `websocket`'s events, the follow `what`, into `sent`, an event it can't read as the
-/// error it is, until the websocket closes or fails, which is sent last, or its events are let
-/// go. Each read sends the pong a ping it read asks for.
+/// Reads `websocket`'s events, the follow `what`, into `sent`, until the websocket closes or
+/// fails, or it reads an event it can't, which ends it, why sent last; or until its events are
+/// let go. Each read sends the pong a ping it read asks for.
 fn follow<S: io::Read + io::Write>(
     mut websocket: WebSocket<S>,
     what: &str,
     sent: &Sender<Result<Lifecycle, IncusError>>,
 ) {
     loop {
-        let (read, ended) = match websocket.read() {
-            Ok(Message::Text(text)) => (event(what, text.as_bytes()), false),
-            Ok(Message::Binary(bytes)) => (event(what, &bytes), false),
+        let read = match websocket.read() {
+            Ok(Message::Text(text)) => event(what, text.as_bytes()),
+            Ok(Message::Binary(bytes)) => event(what, &bytes),
             Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => continue,
-            Ok(Message::Close(_)) => (Err(closed(what)), true),
-            Err(error) => (Err(IncusError::connection(what, &into_io(error))), true),
+            Ok(Message::Close(_)) => Err(closed(what)),
+            Err(error) => Err(IncusError::connection(what, &into_io(error))),
         };
+        let ended = read.is_err();
         if sent.send(read).is_err() || ended {
             return;
         }
@@ -120,6 +122,12 @@ fn closed(what: &str) -> IncusError {
     IncusError::connection(what, &closed)
 }
 
+/// That the follow `what` is over, its end already said.
+fn over(what: &str) -> IncusError {
+    let over = io::Error::new(io::ErrorKind::NotConnected, "it's over");
+    IncusError::connection(what, &over)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -127,24 +135,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_event_not_as_the_api_says_is_an_error_and_those_after_it_still_come() {
+    fn an_event_not_as_the_api_says_ends_the_follow_saying_so() {
         let (incus, client) = UnixStream::pair().unwrap();
         let mut incus = WebSocket::from_raw_socket(incus, Role::Server, None);
         let client = WebSocket::from_raw_socket(client, Role::Client, None);
         let (sent, read) = mpsc::channel();
         let follower = thread::spawn(move || follow(client, "follow", &sent));
         let started = r#"{"metadata":{"action":"instance-started","name":"web"}}"#;
-        for message in [r#"{"metadata":{}}"#, started] {
+        for message in [started, r#"{"metadata":{}}"#, started] {
             incus.send(Message::text(message)).unwrap();
         }
         let soon = Duration::from_secs(20);
-        assert!(read.recv_timeout(soon).unwrap().is_err());
         let heard = read.recv_timeout(soon).unwrap().unwrap();
         let web = Some("web".to_owned());
         assert_eq!(heard, Lifecycle { action: "instance-started".to_owned(), name: web });
-        incus.close(None).unwrap();
-        incus.flush().unwrap();
-        assert!(read.recv_timeout(soon).unwrap().is_err());
+        let ended = read.recv_timeout(soon).unwrap().unwrap_err();
+        assert!(ended.to_string().contains("an event not as its API says"), "{ended}");
         follower.join().unwrap();
         assert!(read.recv_timeout(soon).is_err());
     }

@@ -4,8 +4,7 @@
 //! says it runs, a parked one left stopped; kept on after Incus restarts, which forgets its
 //! system said so, once its system, asked, says it again; a start that failed said, and **Try
 //! Again** after it; and the server copy's synced files written in as it starts and as they
-//! change, the key spliced in by Koyo's program there. Koyo waits for the container's system once
-//! the stand-in has its pong: its client answers the stand-in's ping only as it reads the events.
+//! change, the key spliced in by Koyo's program there.
 
 use koyo_incus::StateChange;
 use koyo_incus::testing::Exec;
@@ -157,7 +156,6 @@ fn after_the_server_s_boot_the_new_service_runs_each_start_and_leaves_a_parked_o
     let heard = server.standin.events().len();
     server.start_again();
     server.standin.wait_for_since("exited 1", heard);
-    booting();
     assert_eq!(server.model.instances(WORKTREES)[NAME].status, "Running");
     let early = ran_since(&server, before);
     assert!(early.len() == 1 && asks_to_say_ready(&early[0].argv), "{early:?}");

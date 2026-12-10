@@ -3,6 +3,7 @@
 //! while it's made, a second of the same `.koyo/` from the same environment, and **Try Again**
 //! after a step failed.
 
+use koyo_incus::StateChange;
 use koyo_incus::testing::Exec;
 
 use super::*;
@@ -140,17 +141,17 @@ fn nothing_runs_in_a_worktree_s_container_until_its_system_says_it_runs() {
     server.model.hold_ready(WORKTREES, name);
     let (project, made) = server.create_from_mac("fix-login", from_main(), &[]).unwrap();
     server.standin.wait_for(&format!("instance-started of {WORKTREES}/{name}"));
-    booting();
-    assert_eq!(server.model.instances(WORKTREES)[name].status, "Running");
-    let early: Vec<Exec> = (server.standin.execs().into_iter())
+    server.standin.client().change_state(name, StateChange::ForceStop).unwrap();
+    let failed = server.until(&project, &made, |worktree| {
+        matches!(worktree.container, Some(ContainerState::Failed { .. }))
+    });
+    let detail = "The container stopped before its system said it was up.".to_owned();
+    let step = ContainerStep::Container;
+    assert_eq!(failed.container, Some(ContainerState::Failed { step, detail }));
+    let ran: Vec<Exec> = (server.standin.execs().into_iter())
         .filter(|exec| exec.instance == name)
         .collect();
-    assert!(early.is_empty(), "{name} ran {early:?} before its system said it runs");
-    server.model.release_ready(WORKTREES, name);
-    server.until(&project, &made, running);
-    let execs = server.standin.execs();
-    let first = execs.iter().find(|exec| exec.instance == name).unwrap();
-    assert!(waits_for_up(&first.argv), "{name} ran {first:?} first");
+    assert!(ran.is_empty(), "{name} ran {ran:?} before its system said it runs");
 }
 
 #[test]
