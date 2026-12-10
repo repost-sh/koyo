@@ -29,7 +29,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use koyo_git::{Kept, Repo};
+use koyo_git::{GitError, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Layout;
 use parking_lot::Mutex;
@@ -83,12 +83,7 @@ pub fn ensure(
     project: &str,
     missing: &mut dyn FnMut(),
 ) -> Result<String, ScriptFailed> {
-    let tree = match base.repository.environment_at(base.tip) {
-        Ok(Some(environment)) => environment.tree,
-        Ok(None) => base.repository.empty_tree().map_err(|error| error.message)?,
-        Err(error) => return Err(error.message.into()),
-    };
-    let name = snapshot::name(project, &tree);
+    let name = of(base.repository, base.tip, project).map_err(|error| error.message)?;
     let found = snapshot::exists(&server.client, &name)?;
     if !found {
         missing();
@@ -103,6 +98,16 @@ pub fn ensure(
     }
     used(&server.client, &name, SystemTime::now())?;
     Ok(name)
+}
+
+/// The name of the environment of the commit `tip` in `repository` for the project called
+/// `project`: its `.koyo/`'s, or the project's empty one for a commit with no `.koyo/koyo.yml`.
+pub fn of(repository: &Repo, tip: &str, project: &str) -> Result<String, GitError> {
+    let tree = match repository.environment_at(tip)? {
+        Some(environment) => environment.tree,
+        None => repository.empty_tree()?,
+    };
+    Ok(snapshot::name(project, &tree))
 }
 
 /// Notes the environment `name` used at `now`.

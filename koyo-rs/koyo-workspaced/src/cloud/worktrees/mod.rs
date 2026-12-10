@@ -57,7 +57,7 @@ pub(crate) use self::removal::InContainer;
 pub use self::synced::SPLICE;
 use super::prepare::WORKTREES;
 use crate::service::{Service, no_git, stored};
-use crate::store::{Making, Stage, minted};
+use crate::store::{Making, minted};
 use crate::wire;
 
 /// The key a worktree's container keeps the key of its project under, as JSON.
@@ -202,8 +202,9 @@ impl Service {
 
     /// Begins making the worktree `asked` describes in a container of its own: once its base is
     /// found to have an environment, unless it's made to set that up, its branch to be free and
-    /// its container named, its making is kept and carried out on a thread of its own. The
-    /// worktree as it's listed now.
+    /// its container named, its making is kept, at the environment's making when the server has
+    /// none for its `.koyo/` yet, and carried out on a thread of its own. The worktree as it's
+    /// listed now.
     pub(crate) fn make_container(self: &Arc<Self>, asked: Asked) -> Result<Worktree, Failure> {
         let repo = self.open(&asked.project)?;
         let new = self.new_worktree(&asked.name, &asked.start);
@@ -223,6 +224,7 @@ impl Service {
         let naming = self.cloud.makings.naming.lock();
         self.branch_free(&asked, &repo, &branch)?;
         let name = self.container_name(&asked.project, &asked.key, &slug)?;
+        let stage = self.first_stage(&repo, (&asked.project, &asked.key), &asked.tip)?;
         let making = Making {
             worktree: asked.worktree,
             project: asked.project,
@@ -236,7 +238,7 @@ impl Service {
             files: asked.files,
             identity: asked.identity,
             environment: None,
-            stage: Stage::Environment,
+            stage,
             failed: None,
         };
         let listed = self.making_listed(&making);

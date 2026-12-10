@@ -22,6 +22,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     let (project, made) = server.create_from_mac("Fix Login", from_main(), &[".env"]).unwrap();
     assert_eq!(made.path, server.checkout(name));
     assert_eq!(made.head, Head::Branch("fix-login".into()));
+    assert!(working(ContainerStep::Environment)(&made), "{:?}", made.container);
     server.until(&project, &made, working(ContainerStep::Environment));
     server.release(&environment, "install");
     server.until(&project, &made, working(ContainerStep::Container));
@@ -191,6 +192,7 @@ fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch(
     let looking = environment.lock();
     let second = server.client.create_worktree(&project, "docs", from_main()).unwrap();
     assert_eq!(second.path, server.checkout("monorepo-docs"));
+    assert!(working(ContainerStep::Container)(&second), "{:?}", second.container);
     server.until(&project, &second, working(ContainerStep::Container));
     drop(looking);
     server.until(&project, &second, running);

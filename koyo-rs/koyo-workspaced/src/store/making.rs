@@ -55,10 +55,11 @@ pub struct Making {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Stage {
-    /// The project's environment for its `.koyo/`, found, or made when it's missing (`Snapshot`).
+    /// The project's environment for its `.koyo/`, which the server had as the making began:
+    /// found, or made when it went meanwhile (`Snapshot`).
     Environment,
-    /// The project's environment made first, as it was found missing: from that moment, while
-    /// another making makes it or this one does.
+    /// The project's environment made first, as the server had none: from the making's first
+    /// moment, or from when it was found gone, while another making makes it or this one does.
     Snapshot,
     /// Its container copied from that environment, with its devices.
     Copy,

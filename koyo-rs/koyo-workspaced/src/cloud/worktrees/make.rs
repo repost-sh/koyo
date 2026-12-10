@@ -2,7 +2,8 @@
 //! each step kept in the store before it's taken and said to the project's followers:
 //!
 //! 1. the project's environment for the base's `.koyo/`, found or made (`environment::ensure`),
-//!    its making a step of its own from the moment it's found missing, which the row says;
+//!    its making a step of its own, which the row says, from the making's first moment when the
+//!    server has none, or from the moment it's found gone;
 //! 2. the container copied from it, named as its checkout's folder, kept running by the server's
 //!    boot, with its project and worktree in its configuration and its devices (`devices`), a
 //!    copy a step that failed left removed first;
@@ -30,7 +31,7 @@ use std::time::SystemTime;
 use koyo_git::{Kept, Repo};
 use koyo_incus::{Config, NewInstance, Source};
 use koyo_place::Container;
-use koyo_workspace_control::{Key, WorktreeId};
+use koyo_workspace_control::{Code, Failure, Key, WorktreeId};
 
 use super::checkout::{own_repository, remove_own};
 use crate::cloud::exec;
@@ -39,7 +40,7 @@ use super::setup;
 use super::start::{self, Script, ScriptFailed};
 use super::{AUTOSTART, CALLED, DUE, INSTALL, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::base::SNAPSHOT;
-use crate::cloud::environment::{self, Base, prune};
+use crate::cloud::environment::{self, Base, prune, snapshot};
 use crate::cloud::exec::container;
 use crate::cloud::objects::PROFILE;
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
@@ -166,14 +167,35 @@ impl Service {
         }
     }
 
+    /// The step the making of a worktree of the project at `project`, known by `key`, from the
+    /// commit `tip` of the project's repository `repo` here, begins at: the environment's making
+    /// when the server has none for its `.koyo/`, so its row says that from the first, or its
+    /// finding, which the row says as the container's making.
+    pub(super) fn first_stage(
+        &self,
+        repo: &Repo,
+        (project, key): (&Path, &Key),
+        tip: &str,
+    ) -> Result<Stage, Failure> {
+        let name = environment::of(repo, tip, &wire::name(project, key)).map_err(wire::git)?;
+        let made = snapshot::exists(&self.cloud.client(ENVIRONMENTS), &name).map_err(|error| {
+            Failure::new(Code::Internal, format!("Couldn't look for the environment {name}: {error}"))
+        })?;
+        Ok(if made { Stage::Environment } else { Stage::Snapshot })
+    }
+
     /// The environment `making`'s container is copied from, found or made: kept at the
-    /// snapshot's step as it's found missing, so the row says the environment's making only then.
+    /// snapshot's step once it's found missing, so the row says the environment's making only
+    /// then, unless it began there.
     fn environment(&self, making: &mut Making) -> Result<String, String> {
         let asked = making.clone();
         let repository = self.open(&asked.project).map_err(|failure| failure.message)?;
         let kept = Kept::Base(&asked.fetch.0);
         let project = (asked.project.as_path(), &asked.key);
         let mut missing = || {
+            if making.stage == Stage::Snapshot {
+                return;
+            }
             making.stage = Stage::Snapshot;
             log::info!("making {}: {:?}", making.name, making.stage);
             if let Err(error) = self.keep_making(making.clone()) {
