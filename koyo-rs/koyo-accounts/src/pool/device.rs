@@ -2,8 +2,8 @@
 //! accounts it records, the readings it records, the readings it takes in, and the switch of
 //! its own login that follows the pool's choice.
 //!
-//! - It records each account its switcher keeps that the pool doesn't know, with no token: a
-//!   record already there may carry the token the person gave, and stays.
+//! - It records each account its switcher keeps that the pool doesn't know; a record already
+//!   there stays.
 //! - It records each reading it measured later than the pool's of the account, so every
 //!   device's panel says the same; and takes in each of the pool's readings later than its own
 //!   (`Switcher::adopt_pool_readings`), which auto-switch then decides on. A reading taken in
@@ -13,23 +13,24 @@
 
 use std::collections::BTreeMap;
 
-use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME, USAGE};
+use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, ACCOUNT_IN_USE_NAME, CLAUDE_TOKEN, USAGE};
 use koyo_gateway_wire::{Key, Kind};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use super::values::encode;
-use super::{AccountKey, PoolAccount, PoolUsage};
-use crate::oauth::LiveLimits;
+use super::{AccountKey, HostToken, PoolAccount, PoolUsage};
 use crate::switcher::{AccountsSnapshot, Roster};
-use crate::usage_store::{UsageEntry, lay_over};
+use crate::usage_store::UsageEntry;
 
-/// The pool's accounts as a device follows them, by their records' names.
+/// The pool's accounts and servers' tokens as a device follows them, by their records' names.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PoolView {
     pub accounts: BTreeMap<String, PoolAccount>,
     pub usage: BTreeMap<String, PoolUsage>,
     /// The account in use, `None` while the pool says none.
     pub in_use: Option<AccountKey>,
+    /// Each server's Claude tokens, by the server's device id, then by the account each is for.
+    pub tokens: BTreeMap<String, BTreeMap<AccountKey, HostToken>>,
 }
 
 impl PoolView {
@@ -41,21 +42,42 @@ impl PoolView {
         if key.kind == ACCOUNT_IN_USE && key.name == ACCOUNT_IN_USE_NAME {
             self.in_use = bytes.and_then(AccountKey::decode);
         } else if key.kind == ACCOUNT {
-            said(&mut self.accounts, name, bytes.and_then(PoolAccount::decode));
+            said(&mut self.accounts, name.to_owned(), bytes.and_then(PoolAccount::decode));
         } else if key.kind == USAGE {
-            said(&mut self.usage, name, bytes.and_then(PoolUsage::decode));
+            said(&mut self.usage, name.to_owned(), bytes.and_then(PoolUsage::decode));
+        } else if key.kind == CLAUDE_TOKEN
+            && let Some((server, account)) = token_of(name)
+        {
+            let held = self.tokens.entry(server.to_owned()).or_default();
+            said(held, account, bytes.and_then(HostToken::decode));
+            if held.is_empty() {
+                self.tokens.remove(server);
+            }
         }
     }
 }
 
+/// The name of the record of `server`'s token for `account`: `server/email/organizationUuid`,
+/// the server by its device id, which has no `/`.
+pub fn token_name(server: &str, account: &AccountKey) -> String {
+    format!("{server}/{}", account.name())
+}
+
+/// The server and the account a token's record named `name` is of, `None` for a name
+/// [`token_name`] didn't make.
+fn token_of(name: &str) -> Option<(&str, AccountKey)> {
+    let (server, account) = name.split_once('/')?;
+    Some((server, AccountKey::from_name(account)?))
+}
+
 /// `name`'s entry of `records` is `value`, or there's none.
-fn said<T>(records: &mut BTreeMap<String, T>, name: &str, value: Option<T>) {
+fn said<K: Ord, T>(records: &mut BTreeMap<K, T>, name: K, value: Option<T>) {
     match value {
         Some(value) => {
-            records.insert(name.to_owned(), value);
+            records.insert(name, value);
         }
         None => {
-            records.remove(name);
+            records.remove(&name);
         }
     }
 }
@@ -115,7 +137,6 @@ pub fn records_of(snapshot: &AccountsSnapshot, pool: &PoolView) -> Vec<Write> {
                 key,
                 account_uuid: identity.uuid.clone(),
                 organization_name: account.slot.organization_name.clone(),
-                token: None,
             };
             writes.extend(Write::of(ACCOUNT, &name, Some(recorded.encode())));
         }
@@ -144,21 +165,4 @@ pub fn reading_record(name: &str, usage: &UsageEntry, pool: &PoolView) -> Option
 pub fn to_follow(roster: &Roster, in_use: &AccountKey) -> Option<String> {
     let slot = (roster.slots.iter()).find(|slot| in_use.is(&slot.identity) && slot.has_backup)?;
     (roster.current.as_deref() != Some(slot.number.as_str())).then(|| slot.number.clone())
-}
-
-/// A chat's limits, heard at `now` from a chat of the account in use on any device, as that
-/// account's reading: laid over the pool's last reading of it, `over`, so a window the reply
-/// didn't carry keeps its value, as the switcher lays one over its own. `None` when the reply
-/// carried nothing usable.
-pub fn live_reading(limits: &LiveLimits, over: Option<&PoolUsage>, now: f64) -> Option<PoolUsage> {
-    let reading = limits.reading(now)?;
-    let stored = over.map(|known| Value::Object(known.usage.clone()));
-    let usage = match lay_over(stored.as_ref(), &reading) {
-        Value::Object(usage) => usage,
-        _ => Map::new(),
-    };
-    Some(PoolUsage {
-        measured_at: now,
-        usage,
-    })
 }

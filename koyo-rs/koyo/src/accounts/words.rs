@@ -4,7 +4,6 @@
 
 use koyo_accounts::autoswitch::{AutoSwitchEvent, QuarantineReason, Trigger, pct_label};
 use koyo_accounts::oauth::login_expiry_clock;
-use koyo_accounts::pool::TOKEN_LIFE_S;
 
 use super::model::{Bar, Problem, Provider, Row, View};
 
@@ -75,54 +74,8 @@ pub fn mac_login(view: &View) -> Option<String> {
     }
 }
 
-/// What the dialog that takes `email`'s token says: how one is made, and when the account has
-/// one, that saving it empty removes it.
-pub fn token_note(email: &str, given: bool) -> String {
-    let made = format!("Run claude setup-token as {email} and paste what it prints.");
-    if given {
-        made + " Empty removes the token."
-    } else {
-        made
-    }
-}
-
-/// What the pool says of an account under its email in the panel: that it's kept on another
-/// device, and its token for hosts with when it stops working; nothing for an account the pool
-/// doesn't know.
-pub fn for_hosts(row: &Row) -> Option<String> {
-    let pool = row.pool.as_ref()?;
-    let said = match (pool.kept, pool.token) {
-        (true, _) => token(row)?,
-        (false, Some(given)) => format!(
-            "on another device · token until {}",
-            day(given + TOKEN_LIFE_S)
-        ),
-        (false, None) => "on another device · no token".to_owned(),
-    };
-    let mut letters = said.chars();
-    letters
-        .next()
-        .map(|first| first.to_uppercase().chain(letters).collect())
-}
-
-/// An account's token for hosts in a few words: until when it works, or that it has none;
-/// nothing for an account the pool doesn't know.
-pub fn token(row: &Row) -> Option<String> {
-    let pool = row.pool.as_ref()?;
-    Some(match pool.token {
-        Some(given) => format!("token for hosts until {}", day(given + TOKEN_LIFE_S)),
-        None => "no token for hosts".to_owned(),
-    })
-}
-
-/// The day of `at`, seconds since the epoch, here: "7 Dec 2027".
-fn day(at: f64) -> String {
-    chrono::DateTime::from_timestamp(at as i64, 0).map_or_else(String::new, |at| {
-        at.with_timezone(&chrono::Local)
-            .format("%-d %b %Y")
-            .to_string()
-    })
-}
+/// What the panel says under the email of an account the pool knows that this Mac doesn't keep.
+pub const ELSEWHERE: &str = "On another device";
 
 /// An account's last line: when the window resets and how old the reading is, or what keeps it
 /// from being read.
@@ -201,7 +154,6 @@ impl Problem {
 
 #[cfg(test)]
 mod tests {
-    use super::super::model::Pooled;
     use super::*;
 
     fn bar(percent: Option<f64>, resets_at: Option<f64>) -> Bar {
@@ -247,23 +199,6 @@ mod tests {
         let kept = mac_login(&view).unwrap();
         assert_eq!(kept, "The Mac's login, ana@example.com, is account 1.");
         assert_eq!(mac_login(&View::default()), None);
-    }
-
-    #[test]
-    fn an_accounts_line_ends_with_its_token_for_hosts() {
-        let mut row = ana(Some("Max"));
-        assert_eq!(row.under(), "Max · the Mac's login");
-        row.pool = Some(Pooled {
-            token: None,
-            kept: true,
-        });
-        assert_eq!(row.under(), "Max · in use · no token for hosts");
-        row.pool = Some(Pooled {
-            token: Some(0.),
-            kept: true,
-        });
-        let given = row.under();
-        assert!(given.starts_with("Max · in use · token for hosts until "), "{given}");
     }
 
     #[test]

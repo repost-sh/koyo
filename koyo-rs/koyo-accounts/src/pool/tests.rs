@@ -9,6 +9,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt as _;
 
+use koyo_gateway_wire::Key;
+use koyo_gateway_wire::kinds::CLAUDE_TOKEN;
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -117,52 +119,46 @@ fn a_token_is_what_setup_token_prints_and_is_never_shown() {
             "{pasted}"
         );
     }
-    let account = PoolAccount {
-        key: key("ana@example.com"),
-        account_uuid: "uuid-ana".to_owned(),
-        organization_name: "Acme".to_owned(),
-        token: Some(token),
-    };
-    assert_eq!(
-        PoolAccount::decode(&account.encode()),
-        Some(account.clone())
-    );
-    let write = Write::of(koyo_gateway_wire::kinds::ACCOUNT, "ana", Some(account.encode()));
+    assert_eq!(HostToken::decode(&token.encode()), Some(token.clone()));
+    let name = token_name("server-1", &key("ana@example.com"));
+    let write = Write::of(CLAUDE_TOKEN, &name, Some(token.encode()));
     assert!(!format!("{write:?}").contains("sk-ant"));
 }
 
 #[test]
-fn a_process_gets_the_token_unless_the_machines_login_is_the_account_in_use() {
-    let sandbox = Sandbox::new();
-    let vars = sandbox.env().vars;
-    let ana = PoolAccount {
-        key: key("ana@example.com"),
-        account_uuid: "uuid-ana".to_owned(),
-        organization_name: "Acme".to_owned(),
-        token: Some(HostToken::new("sk-ant-oat01-ana", 1.).unwrap()),
+fn a_server_runs_as_the_account_in_use_where_it_holds_its_token_and_stays_put_where_it_doesnt() {
+    let mut pool = PoolView::default();
+    let (ana, bob, carl) = (key("ana@example.com"), key("bob@example.com"), key("carl@example.com"));
+    let record = |server: &str, account: &AccountKey| Key {
+        kind: CLAUDE_TOKEN,
+        name: token_name(server, account).parse().unwrap(),
     };
-    let mut pool = PoolView {
-        accounts: BTreeMap::from([(ana.key.name(), ana.clone())]),
-        usage: BTreeMap::new(),
-        in_use: Some(ana.key.clone()),
+    let token = |secret: &str| HostToken::new(secret, 1.).unwrap().encode();
+    let runs = |pool: &PoolView, running: Option<&AccountKey>| {
+        server_login(pool, "server-1", running).map(|(key, token)| (key.clone(), token.secret().to_owned()))
     };
-    assert_eq!(machine_login(&sandbox.home(), &vars), None);
-    assert_eq!(token_for_start(&pool, None), Some("sk-ant-oat01-ana"));
-    sign_in(&sandbox, "bob@example.com");
-    let bob = machine_login(&sandbox.home(), &vars);
-    assert_eq!(bob, Some(key("bob@example.com")));
+    assert_eq!(runs(&pool, None), None, "it holds none");
+
+    pool.take(&record("server-1", &ana), Some(&token("sk-ant-oat01-ana")));
+    pool.take(&record("server-1", &bob), Some(&token("sk-ant-oat01-bob")));
+    pool.take(&record("server-2", &carl), Some(&token("sk-ant-oat01-carl")));
+    assert_eq!(runs(&pool, None), Some((ana.clone(), "sk-ant-oat01-ana".to_owned())));
+
+    pool.in_use = Some(bob.clone());
+    assert_eq!(runs(&pool, Some(&ana)), Some((bob.clone(), "sk-ant-oat01-bob".to_owned())));
+
+    pool.in_use = Some(carl);
     assert_eq!(
-        token_for_start(&pool, bob.as_ref()),
-        Some("sk-ant-oat01-ana")
+        runs(&pool, Some(&bob)),
+        Some((bob.clone(), "sk-ant-oat01-bob".to_owned())),
+        "carl's token is server-2's, not this one's"
     );
-    sign_in(&sandbox, "ana@example.com");
-    let login = machine_login(&sandbox.home(), &vars);
-    assert_eq!(token_for_start(&pool, login.as_ref()), None);
-    let tokenless = PoolAccount { token: None, ..ana };
-    pool.accounts.insert(tokenless.key.name(), tokenless);
-    assert_eq!(token_for_start(&pool, bob.as_ref()), None);
-    pool.in_use = None;
-    assert_eq!(token_for_start(&pool, bob.as_ref()), None);
+
+    pool.take(&record("server-1", &bob), None);
+    assert_eq!(runs(&pool, Some(&bob)), Some((ana.clone(), "sk-ant-oat01-ana".to_owned())));
+    pool.take(&record("server-1", &ana), None);
+    assert_eq!(runs(&pool, Some(&ana)), None);
+    assert_eq!(pool.tokens.keys().collect::<Vec<_>>(), ["server-2"]);
 }
 
 #[test]
@@ -184,7 +180,7 @@ fn the_machines_login_is_read_where_claude_config_dir_puts_it() {
 }
 
 #[test]
-fn a_device_records_the_accounts_the_pool_lacks_and_leaves_one_it_has_with_its_token() {
+fn a_device_records_the_accounts_the_pool_lacks_and_leaves_one_it_has() {
     let (_sandbox, switcher) = two_kept();
     let mut pool = PoolView::default();
     let writes = records_of(&snapshot(&switcher), &pool);
@@ -196,15 +192,8 @@ fn a_device_records_the_accounts_the_pool_lacks_and_leaves_one_it_has_with_its_t
         ]
     );
     let ana = PoolAccount::decode(writes[0].value.as_deref().unwrap()).unwrap();
-    assert_eq!(
-        (ana.account_uuid.as_str(), ana.token),
-        ("uuid-ana@example.com", None)
-    );
-    let given = PoolAccount {
-        token: Some(HostToken::new("sk-ant-oat01-ana", 1.).unwrap()),
-        ..ana
-    };
-    pool.accounts.insert(given.key.name(), given);
+    assert_eq!(ana.account_uuid, "uuid-ana@example.com");
+    pool.accounts.insert(ana.key.name(), ana);
     let writes = records_of(&snapshot(&switcher), &pool);
     assert_eq!(written(&writes), ["account/bob@example.com/org-acme"]);
 }
@@ -223,7 +212,6 @@ fn a_reading_is_recorded_when_later_than_the_pools_and_one_taken_in_isnt_recorde
                 key,
                 account_uuid: String::new(),
                 organization_name: String::new(),
-                token: None,
             },
         );
     }
@@ -268,32 +256,6 @@ fn a_reading_is_recorded_when_later_than_the_pools_and_one_taken_in_isnt_recorde
     let recorded = PoolUsage::decode(writes[0].value.as_deref().unwrap()).unwrap();
     assert_eq!(recorded.measured_at, now);
     assert_eq!(recorded.usage["seven_day"]["pct"], json!(97.));
-}
-
-#[test]
-fn a_hosts_limits_are_the_account_in_uses_reading_laid_over_the_pools() {
-    let now = 1_800_000_000.;
-    let limits = LiveLimits {
-        five_hour: Some(LiveWindow {
-            utilization_fraction: 0.5,
-            resets_at: Some(now + 3600.),
-        }),
-        seven_day: None,
-        seven_day_overage_included: None,
-    };
-    let over = PoolUsage {
-        measured_at: now - 600.,
-        usage: reading(40.),
-    };
-    let heard = live_reading(&limits, Some(&over), now).unwrap();
-    assert_eq!(heard.measured_at, now);
-    assert_eq!(heard.usage["five_hour"]["pct"], json!(50.));
-    assert_eq!(
-        heard.usage["seven_day"]["pct"],
-        json!(40.),
-        "a window the reply didn't carry stays"
-    );
-    assert_eq!(live_reading(&LiveLimits::default(), Some(&over), now), None);
 }
 
 #[test]

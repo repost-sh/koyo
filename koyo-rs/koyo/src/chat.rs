@@ -426,7 +426,9 @@ impl Chats {
                     cx.emit(ChatsEvent::Removed(removed.thread_id));
                 }
                 Event::HostNotice(notice) => log::info!("the agent host: {}", notice.message),
-                Event::AccountLimits(limits) => crate::accounts::limits_heard(&limits, cx),
+                Event::AccountLimits(limits) if self.on == HostId::This => {
+                    crate::accounts::limits_heard(&limits, cx);
+                }
                 Event::CliSummary(summary) => {
                     shown = true;
                     self.cli.insert(summary.chat.0.clone(), summary);
@@ -442,7 +444,7 @@ impl Chats {
                         cx.notify();
                     }
                 }
-                Event::MoveWaiting(_) => {}
+                Event::AccountLimits(_) | Event::MoveWaiting(_) => {}
                 Event::Unknown { event, .. } => log::debug!("an event of a newer host: {event}"),
             }
         }

@@ -328,8 +328,8 @@ fn account(row: &Row, now: f64, line: f64, window: &Window, p: Palette) -> (Stat
         let (shown, _) = small(organisation, window, p);
         shown.h(px(LINE)).pl(px(INDENT)).truncate()
     });
-    let for_hosts = words::for_hosts(row).map(|said| {
-        let (shown, _) = small(said, window, p);
+    let elsewhere = (!row.kept()).then(|| {
+        let (shown, _) = small(words::ELSEWHERE, window, p);
         shown.h(px(LINE)).pl(px(INDENT)).truncate()
     });
     let windows = (!row.bars.is_empty()).then(|| {
@@ -354,11 +354,11 @@ fn account(row: &Row, now: f64, line: f64, window: &Window, p: Palette) -> (Stat
         .rounded(px(8.))
         .child(header(row.email.clone(), row.in_use, badge, p))
         .children(organisation)
-        .children(for_hosts)
+        .children(elsewhere)
         .children(windows)
         .child((status.pt(px(STATUS_GAP)).pl(px(INDENT))).text_color(tone));
     let organisation = if row.organisation.is_some() { LINE } else { 0. };
-    let organisation = organisation + if row.pool.is_some() { LINE } else { 0. };
+    let organisation = organisation + if row.kept() { 0. } else { LINE };
     let windows = if row.bars.is_empty() {
         0.
     } else {

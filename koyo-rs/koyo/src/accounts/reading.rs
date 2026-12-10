@@ -8,7 +8,7 @@ use koyo_accounts::oauth::{
     self, NETWORK_ERROR, ORG_POLICY_ERROR, RATE_LIMITED_ERROR, TIMEOUT_ERROR, TLS_CERT_ERROR,
     TOKEN_EXPIRED_ERROR,
 };
-use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount, PoolUsage};
+use koyo_accounts::pool::{AccountKey, PoolAccount, PoolUsage};
 use koyo_accounts::switcher::{AccountSnapshot, LiveLimits, LiveWindow};
 use koyo_accounts::usage_store::{PERMANENT_AUTH_ERRORS, UsageEntry};
 use koyo_accounts::{pace, poll_policy};
@@ -139,10 +139,7 @@ pub fn pooled_row(
         measured_at: usage.map(|usage| usage.measured_at),
         problem: None,
         key: Some(account.key.clone()),
-        pool: Some(Pooled {
-            token: account.token.as_ref().map(HostToken::given_at),
-            kept: false,
-        }),
+        pool: Some(Pooled { kept: false }),
     }
 }
 

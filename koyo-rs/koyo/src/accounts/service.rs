@@ -77,10 +77,8 @@ impl Job {
 struct Done {
     /// The accounts after it, or why they couldn't be read; `None` when it didn't take them.
     accounts: Option<Result<AccountsSnapshot, String>>,
-    /// The account in use's usage, after a chat's limits the switcher took.
+    /// The Mac's login's usage, after a chat's limits the switcher took.
     active: Option<UsageEntry>,
-    /// A chat's limits the switcher didn't take: the account in use isn't one it keeps.
-    heard: Option<LiveLimits>,
     /// The account the Mac's login was switched to, by hand or by auto-switch.
     switched: Option<AccountKey>,
     /// Why it failed, or what it warns of.
@@ -112,7 +110,6 @@ fn run(switcher: &Switcher, job: Job) -> Done {
                 Err(why) => (None, Some(why.to_string())),
             };
             return Done {
-                heard: active.is_none().then_some(limits),
                 active,
                 said,
                 ..Done::default()
@@ -434,12 +431,12 @@ impl Accounts {
             self.choose(key);
         }
         self.show_pool();
-        if done.active.is_some() || done.heard.is_some() {
-            self.record_heard(done.active.as_ref(), done.heard.as_ref());
+        if let Some(entry) = &done.active {
+            self.record_heard(entry);
         }
         if let Some(entry) = done.active
             && let Some(row) = (self.view.rows.iter_mut())
-                .find(|row| row.provider == Provider::Anthropic && row.in_use)
+                .find(|row| row.provider == Provider::Anthropic && row.active)
         {
             reading::take_entry(row, &entry, now);
             if let Some(running) = &mut self.running {

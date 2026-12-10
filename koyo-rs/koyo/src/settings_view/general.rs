@@ -244,11 +244,10 @@ pub fn edit_branch_prefix(window: &mut Window, cx: &mut App) {
     };
     let field = Field {
         ids: ["branch-prefix-cancel", "branch-prefix-save"],
-        title: "Branch prefix",
+        title: "Branch prefix".into(),
         note: "New branches go under it, as in prefix/fix-login. Leave it empty for none.".into(),
         placeholder: Some("e.g. your initials"),
         value,
-        secret: false,
         save: Box::new(|value, cx| {
             let prefix = value.trim_matches('/').to_owned();
             settings::update(cx, |settings| {

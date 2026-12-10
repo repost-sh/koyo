@@ -19,7 +19,7 @@ use crate::test_support::{Blank, in_window};
 mod google;
 mod groups;
 mod layout;
-mod pool;
+pub(crate) mod pool;
 mod to_settings;
 
 pub(crate) const USAGE: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -64,7 +64,7 @@ pub(crate) fn kept() -> Sandbox {
 }
 
 /// A sandbox where Koyo keeps ana@example.com (1) and bob@example.com (2), ana's the Mac's.
-fn two_kept() -> Sandbox {
+pub(crate) fn two_kept() -> Sandbox {
     let sandbox = kept();
     sign_in(&sandbox, "bob@example.com");
     let switcher = Switcher::new(sandbox.env());
@@ -74,7 +74,7 @@ fn two_kept() -> Sandbox {
 }
 
 /// The accounts, on `sandbox`, read once as the cadence's first look reads them.
-fn on(sandbox: &Sandbox, cx: &mut TestAppContext) -> Entity<Accounts> {
+pub(crate) fn on(sandbox: &Sandbox, cx: &mut TestAppContext) -> Entity<Accounts> {
     let env = sandbox.env();
     cx.update(|cx| {
         cx.set_global(TestEnv(env));
@@ -103,7 +103,7 @@ fn slot(number: &str, email: &str) -> Slot {
     }
 }
 
-fn usage(week: f64) -> serde_json::Value {
+pub(crate) fn usage(week: f64) -> serde_json::Value {
     json!({
         "five_hour": {"utilization": 12.0, "resets_at": "2099-01-01T00:00:00Z"},
         "seven_day": {"utilization": week, "resets_at": "2099-01-05T00:00:00Z"},

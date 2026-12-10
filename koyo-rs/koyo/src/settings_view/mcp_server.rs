@@ -168,7 +168,7 @@ const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
 fn edit_port(window: &mut Window, cx: &mut App) {
     let field = Field {
         ids: ["mcp-port-cancel", "mcp-port-save"],
-        title: "MCP server port",
+        title: "MCP server port".into(),
         note: format!(
             "The server listens on 127.0.0.1 at this port. {} is the default.",
             control::DEFAULT_PORT
@@ -176,7 +176,6 @@ fn edit_port(window: &mut Window, cx: &mut App) {
         .into(),
         placeholder: None,
         value: control::policy(cx).port.to_string(),
-        secret: false,
         save: Box::new(|value, cx| match value.parse::<u16>() {
             Ok(port) if port >= 1024 => {
                 control::set_port(port, cx);

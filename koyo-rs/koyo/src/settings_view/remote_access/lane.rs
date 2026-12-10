@@ -113,7 +113,7 @@ fn add_device(lane: &mut Lane, _: &Step) -> Ran {
     page(lane)?;
     let before = members(&lane.drawn).unwrap_or_default();
     let window = lane.drawn.window;
-    lane.saw("pressed: Add Device…");
+    lane.saw("pressed: Add Device");
     lane.click_noted(window, "pill-remote-access-add")?;
     lane.until("Add Device open", |drawn| Ok(drawn.cx.read(modal::current::<AddDevice>).is_some()))?;
     let dialog = lane.drawn.cx.read(modal::current::<AddDevice>).ok_or("Add Device closed")?;
@@ -154,11 +154,11 @@ fn written_code(written: &str) -> bool {
         && groups.iter().all(|group| group.len() == 4 && group.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// Opens Join… from the page: its window.
+/// Opens Join from the page: its window.
 fn open_join(lane: &mut Lane) -> Result<AnyWindowHandle> {
     page(lane)?;
     let window = lane.drawn.window;
-    lane.saw("pressed: Join…");
+    lane.saw("pressed: Join");
     lane.click_noted(window, "pill-remote-access-join")?;
     lane.until("Join open", |drawn| Ok(drawn.cx.read(modal::current::<JoinDialog>).is_some()))?;
     lane.dialog()
@@ -188,7 +188,7 @@ fn join_with(lane: &mut Lane, dialog: AnyWindowHandle, address: &str, code: &str
     }))
 }
 
-/// RA-A-05: Join… with the address and code the other device shows, put in
+/// RA-A-05: Join with the address and code the other device shows, put in
 /// `control/RA-A-05.join` from outside: the dialog closes, and the device is listed "Connected".
 fn joined(lane: &mut Lane, _: &Step) -> Ran {
     let dialog = open_join(lane)?;
@@ -222,7 +222,7 @@ fn address_and_code(printed: &str) -> Result<(String, String)> {
     }
 }
 
-/// RA-A-06: Join… with the right address and a wrong code: "That code didn't work."
+/// RA-A-06: Join with the right address and a wrong code: "That code didn't work."
 fn wrong_code(lane: &mut Lane, step: &Step) -> Ran {
     let address = match &step.address {
         Some(address) => address.clone(),
@@ -239,7 +239,7 @@ fn wrong_code(lane: &mut Lane, step: &Step) -> Ran {
     Ok(format!("\"{refused}\""))
 }
 
-/// RA-A-07: Join… with an address nothing answers on: "Can't reach <address>.", and Why? listing
+/// RA-A-07: Join with an address nothing answers on: "Can't reach <address>.", and Why? listing
 /// what it may be, with Show Rule and Copy.
 fn unreachable(lane: &mut Lane, step: &Step) -> Ran {
     let address = step.address.clone().ok_or("the plan gives RA-A-07 no address")?;
@@ -274,8 +274,8 @@ fn add_host_row(lane: &mut Lane, step: &Step) -> Ran {
     let row = row.ok_or("no Servers over SSH row")?;
     let adds = lane.drawn.cx.read(|cx| remote_access(cx).read(cx).adds().adds_any());
     let button = crate::visual::noted("pill-remote-access-add-host").is_some();
-    lane.saw(format!("Add Server over SSH… offered: {button}"));
+    lane.saw(format!("Add Server over SSH offered: {button}"));
     lane.expect(button == adds, "the button only where a server can be added")?;
     lane.expect_planned(step, &words)?;
-    Ok(format!("\"{row}\"{}", if button { ", with Add Server over SSH…" } else { "" }))
+    Ok(format!("\"{row}\"{}", if button { ", with Add Server over SSH" } else { "" }))
 }

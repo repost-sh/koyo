@@ -1,5 +1,5 @@
 //! Koyo's own addition, not in claude-swap: each chat reply's `rate_limit_event` updates the
-//! active account's reading for free (`docs/claude-accounts.md` 4). The agent host passes the
+//! Mac's login's reading for free. The agent host passes the
 //! windows Claude Code read from the response's headers ([`LiveLimits`]); they are made a
 //! reading as cswap makes one from those headers (`oauth/headers.rs`).
 //!
@@ -7,8 +7,8 @@
 //! didn't carry keeps its stored value (a reply without the `7d_oi` bucket doesn't erase it,
 //! and `spend` stays), and adopted as a reading of now, in one locked step of the usage store
 //! (`UsageStore::adopt_over`): it never replaces a newer stored one, and leaves the fetch
-//! state alone. No network and no credential read: the slot is the account in use's, the pool's
-//! choice when there is one (`Switcher::set_choice`), else the live config's identity.
+//! state alone. No network and no credential read: the slot is the live config's identity's, the
+//! login every Claude Code on the Mac runs as.
 
 use crate::pool::AccountKey;
 use crate::switcher::store::Data;
@@ -36,10 +36,10 @@ impl Switcher {
         Switcher::find_account_slot(data, &in_use.email, &in_use.organization_uuid)
     }
 
-    /// Takes a chat reply's rate-limit windows as the account in use's reading (the module
-    /// says how). The slot's entry as adopted, for the app to redraw it, or `None` when nothing
-    /// was: a reading with no window or an unusable one, an account in use the switcher doesn't
-    /// keep, or a stored reading at least as new.
+    /// Takes a chat reply's rate-limit windows as the Mac's login's reading (the module says
+    /// how). The slot's entry as adopted, for the app to redraw it, or `None` when nothing was: a
+    /// reading with no window or an unusable one, a login the switcher doesn't keep, or a stored
+    /// reading at least as new.
     ///
     /// # Errors
     /// As [`Switcher::get_sequence_data`], and the usage store's lock or write.
@@ -47,20 +47,19 @@ impl Switcher {
         let Some(reading) = limits.reading(self.env.now()) else {
             return Ok(None);
         };
-        let live = self.get_current_identity_triple();
-        let Some(in_use) = self.in_use(live.as_ref()) else {
+        let Some(login) = self.get_current_identity_triple().map(|live| AccountKey::of(&live))
+        else {
             return Ok(None);
         };
         let data = self.sequence_data_or_empty()?;
-        let Some(num) =
-            Switcher::find_account_slot(&data, &in_use.email, &in_use.organization_uuid)
+        let Some(num) = Switcher::find_account_slot(&data, &login.email, &login.organization_uuid)
         else {
             return Ok(None);
         };
         let inputs = self.poll_policy_inputs();
         self.usage_store.adopt_over(
             &num,
-            &(in_use.email, in_use.organization_uuid),
+            &(login.email, login.organization_uuid),
             &reading,
             &inputs.model_names(),
         )

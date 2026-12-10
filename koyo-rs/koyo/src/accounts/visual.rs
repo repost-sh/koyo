@@ -1,6 +1,6 @@
 //! The accounts' panel and their button as the app draws them, for accounts made up to show each
-//! state: the active one near auto-switch's line with a model's window, in use for the pool with
-//! a token for hosts, a team's at the line with none, one rate-limited on an old reading, one
+//! state: the active one near auto-switch's line with a model's window, in use for the pool, a
+//! team's at the line, one rate-limited on an old reading, one
 //! the pool keeps on another device, auto-switch on with what it last did; and a Mac's login
 //! Koyo doesn't keep yet, with what went wrong. Saved as PNGs in `.artifacts/qa/accounts/`,
 //! dark and light. The panel is on a menu's fill and the button on a strip like the sidebar's
@@ -205,10 +205,7 @@ fn kept(now: f64) -> View {
         now,
     );
     (active.active, active.in_use) = (true, true);
-    active.pool = Some(Pooled {
-        token: Some(now - 30. * DAY),
-        kept: true,
-    });
+    active.pool = Some(Pooled { kept: true });
     let mut team = account(
         "2",
         "bob@acme.dev",
@@ -221,10 +218,7 @@ fn kept(now: f64) -> View {
         now,
     );
     team.organisation = Some("Acme Inc.".into());
-    team.pool = Some(Pooled {
-        token: None,
-        kept: true,
-    });
+    team.pool = Some(Pooled { kept: true });
     let mut elsewhere = account(
         "dee@example.com/",
         "dee@example.com",
@@ -234,10 +228,7 @@ fn kept(now: f64) -> View {
         now,
     );
     elsewhere.plan = None;
-    elsewhere.pool = Some(Pooled {
-        token: Some(now - 200. * DAY),
-        kept: false,
-    });
+    elsewhere.pool = Some(Pooled { kept: false });
     let mut limited = account(
         "3",
         "carl@example.com",

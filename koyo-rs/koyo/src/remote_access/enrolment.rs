@@ -243,6 +243,14 @@ impl Stage {
         }
     }
 
+    /// The host the code admitted and its name, once it answered.
+    pub fn answered(&self) -> Option<(DeviceId, String)> {
+        match self {
+            Stage::Heard { device, name, .. } => Some((*device, name.clone())),
+            Stage::Ask | Stage::Waiting { .. } | Stage::Admitted { .. } => None,
+        }
+    }
+
     /// Whether the host that answered is to prepare for Cloud again from its start, as Try Again
     /// has it, Cloud there being `cloud` once it's heard: the first time Cloud is looked at since
     /// the host answered, where it isn't ready and isn't being prepared. What the script just did

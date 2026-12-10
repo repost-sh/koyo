@@ -194,6 +194,17 @@ fn a_servers_row_says_and_marks_how_cloud_stands_there(cx: &mut TestAppContext) 
     fed_with(buildbox.clone(), cx);
     assert_eq!(row_of("buildbox", cx).as_deref(), Some("Connected"), "nothing until it's heard");
     assert_eq!(mark_of("buildbox", cx), None);
+    let on_linux = Member {
+        system: Some(System::Linux),
+        ..buildbox.clone()
+    };
+    fed_with(on_linux, cx);
+    assert_eq!(
+        row_of("buildbox", cx).as_deref(),
+        Some("Connected · No Claude account"),
+        "a Linux server paired with none"
+    );
+    fed_with(buildbox.clone(), cx);
     let cut_off = Readiness::NotReady {
         reason: Unready::NoNetwork {
             bridge: "koyobr0".to_owned(),

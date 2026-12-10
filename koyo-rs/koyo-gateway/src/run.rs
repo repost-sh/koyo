@@ -19,7 +19,7 @@ use koyo_daemon::spawn;
 use koyo_gateway_control::{ControlMessage, Listening, Pool, Records, Signer as _, kept};
 
 use crate::Ended;
-use crate::accounts::InUse;
+use crate::accounts::Given;
 #[cfg(target_os = "macos")]
 use crate::awake;
 use crate::config::Config;
@@ -92,10 +92,10 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         move || following::run(&gateway)
     })?;
     gateway.see_self(None);
-    let in_use = InUse::new(&gateway.config.dir);
+    let given = Given::new(&gateway.config.dir);
     spawn("gateway-login", {
-        let (gateway, in_use) = (Arc::clone(&gateway), Arc::clone(&in_use));
-        move || in_login(&gateway, &in_use)
+        let (gateway, given) = (Arc::clone(&gateway), Arc::clone(&given));
+        move || in_login(&gateway, &given)
     })?;
     install_signals(events.clone())?;
     gateway.network.watch(Box::new(move || {
@@ -109,7 +109,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
 
     let ended = follow(&gateway, &inbox, &mut listener);
 
-    in_use.stop();
+    given.stop();
     stopper.stop();
     if let Some(acceptor) = listener.acceptor.take() {
         acceptor.stop();
@@ -226,15 +226,15 @@ impl Listener {
 }
 
 /// Reads the login environment of the user this process runs as, which may take a while, then
-/// keeps in it what a process started here is given of the pool's account in use, and the
+/// keeps in it what a process started here is given of Claude and of Koyo's copies, and the
 /// harnesses.
-fn in_login(gateway: &Arc<Gateway>, in_use: &Arc<InUse>) {
+fn in_login(gateway: &Arc<Gateway>, given: &Arc<Given>) {
     let login = match koyo_daemon::login::of_user() {
         Ok(login) => login,
         Err(error) => return log::error!("couldn't read the login environment: {error}"),
     };
-    if let Err(error) = in_use.follow(gateway, &login) {
-        log::error!("couldn't follow the pool's account in use: {error}");
+    if let Err(error) = given.follow(gateway, &login) {
+        log::error!("couldn't follow what a process started here is given: {error}");
     }
     harnesses::start(gateway, &login);
 }

@@ -1,6 +1,7 @@
 //! A dialog asking for one value: a heading, a note, the field and Save. Enter saves too;
 //! what's typed is checked and kept by the page that asks, its refusal shown as the note. The
-//! dialog is as high as its heading and note wrap to, and a secret shows as dots.
+//! dialog is as high as its heading and note wrap to. A dialog that
+//! asks for several values in turn lays each out as this one does ([`asking`], [`height`]).
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -31,30 +32,57 @@ pub type Save = Box<dyn Fn(&str, &mut App) -> Result<(), SharedString>>;
 pub struct Field {
     /// Its buttons' ids.
     pub ids: [&'static str; 2],
-    pub title: &'static str,
+    pub title: SharedString,
     pub note: SharedString,
     pub placeholder: Option<&'static str>,
     pub value: String,
-    /// Whether what's typed is a secret, which shows as dots.
-    pub secret: bool,
     pub save: Save,
 }
 
 /// Opens the dialog for `field` over `window`.
 pub fn open(field: Field, window: &mut Window, cx: &mut App) {
-    let height = height(field.title, &field.note, window);
+    let height = height(&field.title, &field.note, WIDTH, window);
     modal::open(WIDTH, height, window, cx, |window, cx| {
         FieldDialog::new(field, height, window, cx)
     });
 }
 
-/// The height of a dialog headed `title` saying `note` under it, as their words wrap.
-fn height(title: &'static str, note: &SharedString, window: &Window) -> f32 {
-    let title = modal::heading_height(&title.into(), WIDTH, window);
-    let across = px(WIDTH - 2. * modal::PADDING);
+/// The height of a dialog `width` wide headed `title` saying `note` under it, as their words
+/// wrap.
+pub fn height(title: &SharedString, note: &SharedString, width: f32, window: &Window) -> f32 {
+    let title = modal::heading_height(title, width, window);
+    let across = px(width - 2. * modal::PADDING);
     let note = wrapped_lines(note, &TextStyle::default(), px(NOTE_SIZE), across, window);
     let note = note as f32 * modal::SMALL_LINE;
     2. * modal::PADDING + title + NOTE_GAP + note + 2. * FIELD_GAP + modal::FIELD + modal::FOOTER
+}
+
+/// What a dialog asking for a value shows over its buttons: `title`, `note` under it, and the
+/// field of `input`, with room under them to the buttons.
+pub fn asking(
+    title: SharedString,
+    note: SharedString,
+    input: &Entity<InputState>,
+    p: theme::Palette,
+) -> impl Iterator<Item = gpui_kit::AnyElement> {
+    let note = (div().mt(px(NOTE_GAP)).text_size(px(NOTE_SIZE)))
+        .line_height(px(modal::SMALL_LINE))
+        .text_color(p.muted)
+        .child(note);
+    [
+        div()
+            .debug_selector(|| "field-dialog-heading".into())
+            .child(modal::heading(title))
+            .into_any_element(),
+        note.into_any_element(),
+        div()
+            .mt(px(FIELD_GAP))
+            .debug_selector(|| "field-dialog-field".into())
+            .child(modal::field(Input::new(input), p))
+            .into_any_element(),
+        div().flex_1().into_any_element(),
+    ]
+    .into_iter()
 }
 
 struct FieldDialog {
@@ -69,8 +97,7 @@ struct FieldDialog {
 impl FieldDialog {
     fn new(field: Field, fitted: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
-            let input = (InputState::new(window, cx).default_value(field.value.clone()))
-                .masked(field.secret);
+            let input = InputState::new(window, cx).default_value(field.value.clone());
             match field.placeholder {
                 Some(placeholder) => input.placeholder(placeholder),
                 None => input,
@@ -110,33 +137,17 @@ impl Render for FieldDialog {
             .refused
             .clone()
             .unwrap_or_else(|| self.field.note.clone());
-        let fits = height(self.field.title, &note, window);
+        let fits = height(&self.field.title, &note, WIDTH, window);
         if (fits - self.fitted).abs() >= 0.5 {
             self.fitted = fits;
             modal::fit_height(fits, window, cx);
         }
         let [cancel, save] = self.field.ids;
-        let note = (div().mt(px(NOTE_GAP)).text_size(px(NOTE_SIZE)))
-            .line_height(px(modal::SMALL_LINE))
-            .text_color(p.muted)
-            .child(note);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .debug_selector(|| "field-dialog-heading".into())
-                    .child(modal::heading(self.field.title)),
-            )
-            .child(note)
-            .child(
-                div()
-                    .mt(px(FIELD_GAP))
-                    .debug_selector(|| "field-dialog-field".into())
-                    .child(modal::field(Input::new(&self.input), p)),
-            )
-            .child(div().flex_1())
+            .children(asking(self.field.title.clone(), note, &self.input, p))
             .child(
                 modal::footer(None, p).child(modal::cancel(cancel)).child(
                     Button::new(save, "Save", Tone::Primary)

@@ -21,6 +21,10 @@ pub const ACCOUNT: Kind = Kind::declared("account");
 /// Each Claude account's last usage reading, named as its account.
 pub const USAGE: Kind = Kind::declared("usage");
 
+/// The Claude tokens each server was paired with, one for each account, which what the server
+/// starts runs Claude on: one record each, named `<device>/<email>/<organization>`.
+pub const CLAUDE_TOKEN: Kind = Kind::declared("claude-token");
+
 /// The Claude account in use, one record, [`ACCOUNT_IN_USE_NAME`].
 pub const ACCOUNT_IN_USE: Kind = Kind::declared("account-in-use");
 

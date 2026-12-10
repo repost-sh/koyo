@@ -1,21 +1,24 @@
-//! Koyo's own, not in claude-swap: the pool's Claude accounts (`docs/hosts.md` 5.2, H15). The
-//! devices of a pool share three kinds of record, kept by their gateways and merged as the pool
-//! is (`koyo_gateway_wire::records`), the later of two writes of one key winning:
+//! Koyo's own, not in claude-swap: the pool's Claude accounts and its servers' Claude tokens.
+//! The devices of a pool share four kinds of record, kept by their gateways and merged as the
+//! pool is (`koyo_gateway_wire::records`), the later of two writes of one key winning:
 //!
-//! - [`ACCOUNT`](koyo_gateway_wire::kinds::ACCOUNT), one per account Koyo knows, named by [`AccountKey::name`]: its email and
-//!   organisation, and its token for hosts when the person gave one ([`PoolAccount`]). Every
-//!   device with a window records the accounts its switcher keeps; the token lives in the record
-//!   alone.
+//! - [`ACCOUNT`](koyo_gateway_wire::kinds::ACCOUNT), one per account Koyo knows, named by
+//!   [`AccountKey::name`]: its email and organisation ([`PoolAccount`]). Every device with a
+//!   window records the accounts its switcher keeps.
 //! - [`USAGE`](koyo_gateway_wire::kinds::USAGE), one per account: its last usage reading, recorded by the device that read it
 //!   from its own login, or heard it from a chat of the account in use ([`PoolUsage`]).
-//! - [`ACCOUNT_IN_USE`](koyo_gateway_wire::kinds::ACCOUNT_IN_USE), one record: the account in use, which a switch by hand or by
-//!   auto-switch on any device with a window writes.
+//! - [`ACCOUNT_IN_USE`](koyo_gateway_wire::kinds::ACCOUNT_IN_USE), one record: the account in
+//!   use, which a switch by hand or by auto-switch on any device with a window writes, and which
+//!   each Mac's login follows where Koyo keeps it.
+//! - [`CLAUDE_TOKEN`](koyo_gateway_wire::kinds::CLAUDE_TOKEN), one per server and account the
+//!   person paired, named by [`token_name`]: what `claude setup-token` printed signed in as that
+//!   account, for that server alone ([`HostToken`]). The token lives in the record alone.
 //!
 //! What each device does with them:
 //!
 //! - `values.rs`: what each record says, as JSON in its value.
-//! - `daemons.rs`: what a terminal or a Claude Code started on the machine gets of the account
-//!   in use, which the gateway's process decides for the daemons.
+//! - `daemons.rs`: the account and token a terminal or a Claude Code started on a server gets,
+//!   which the gateway's process decides for the daemons.
 //! - `device.rs`: what a device with a window records of its accounts and readings, the pool's
 //!   readings it takes in, and the switch of its own login that follows the pool's choice.
 //!
@@ -32,8 +35,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::switcher::SlotIdentity;
 
-pub use daemons::{machine_login, token_for_start};
-pub use device::{PoolView, Write, live_reading, reading_record, records_of, to_follow};
+pub use daemons::{machine_login, server_login};
+pub use device::{PoolView, Write, reading_record, records_of, to_follow, token_name};
 pub use values::{HostToken, PoolAccount, PoolUsage, TOKEN_LIFE_S, TokenRefused};
 
 /// An account as the pool knows it: the identity the switcher keys its slots by, an email and

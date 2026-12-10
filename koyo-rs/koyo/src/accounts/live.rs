@@ -1,16 +1,14 @@
-//! A chat's limits, of this Mac's or a host's, as the account in use's reading
-//! (`docs/claude-accounts.md` 4, `docs/hosts.md` 5.2): into the switcher's store, one write each
-//! [`LIVE_EVERY`] at most and none while they haven't moved and the last write stands; then into
-//! the pool, as the switcher took them, or, for an account in use Koyo doesn't keep on this Mac,
-//! laid over the pool's last reading of it.
+//! A chat's limits, of this Mac's chats, as the Mac's login's reading, which those chats run as:
+//! into the switcher's store, one write each [`LIVE_EVERY`] at most and none while they haven't
+//! moved and the last write stands; then into the pool, as the switcher took them. A server's
+//! chats run on its own token, whose account Koyo can't tell, and say nothing of an account.
 
 use std::time::Duration;
 
 use gpui_kit::{Context, Task};
-use koyo_accounts::pool::{self, live_reading, reading_record};
+use koyo_accounts::pool::{self, reading_record};
 use koyo_accounts::switcher::LiveLimits;
 use koyo_accounts::usage_store::UsageEntry;
-use koyo_gateway_control::kinds;
 
 use super::{Accounts, Job, reading};
 
@@ -36,11 +34,10 @@ pub struct Heard {
 }
 
 impl Accounts {
-    /// A chat's limits, of this Mac's or a host's, for the account in use: into the store at
-    /// once, or the newest of them [`LIVE_EVERY`] after the last write. With no account in use,
-    /// nothing.
+    /// A chat's limits, of this Mac's, for the Mac's login: into the store at once, or the
+    /// newest of them [`LIVE_EVERY`] after the last write. With no login Koyo keeps, nothing.
     pub(super) fn heard(&mut self, limits: LiveLimits, cx: &mut Context<Self>) {
-        if self.view.in_use().is_none() {
+        if self.view.active().is_none() {
             return;
         }
         let Some(heard) = self
@@ -89,25 +86,18 @@ impl Accounts {
         self.ask(Job::Live(limits), cx);
     }
 
-    /// Records in the pool the account in use's reading after a chat's limits: `entry`, as the
-    /// switcher took them, or `limits` the switcher didn't take, as it doesn't keep that account,
-    /// laid over the pool's last reading of it. Nothing until the gateway gave the readings whole.
-    pub(super) fn record_heard(&self, entry: Option<&UsageEntry>, limits: Option<&LiveLimits>) {
+    /// Records in the pool the Mac's login's reading after a chat's limits, `entry`, as the
+    /// switcher took them. Nothing until the gateway gave the readings whole.
+    pub(super) fn record_heard(&self, entry: &UsageEntry) {
         let Some(pool) = self.pool.as_ref().filter(|pool| pool.holds()) else {
             return;
         };
-        let Some(name) = (self.view.in_use())
+        let Some(name) = (self.view.active())
             .and_then(|row| row.key.as_ref())
             .map(pool::AccountKey::name)
         else {
             return;
         };
-        let write = match (entry, limits) {
-            (Some(entry), _) => reading_record(&name, entry, &pool.view),
-            (None, Some(limits)) => live_reading(limits, pool.view.usage.get(&name), super::now())
-                .and_then(|reading| pool::Write::of(kinds::USAGE, &name, Some(reading.encode()))),
-            (None, None) => None,
-        };
-        self.record(write.into_iter().collect());
+        self.record(reading_record(&name, entry, &pool.view).into_iter().collect());
     }
 }

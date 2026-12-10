@@ -1,11 +1,11 @@
-//! What the pool's records say of the accounts, each a JSON object in the record's value, which
-//! holds 4 KiB at most: an account with its token takes a few hundred bytes, a reading about a
-//! kilobyte.
+//! What the pool's records say of the accounts and the servers' Claude tokens, each a JSON object
+//! in the record's value, which holds 4 KiB at most: an account or a token takes a few hundred
+//! bytes, a reading about a kilobyte.
 
 use std::fmt;
 
 use koyo_gateway_wire::Kind;
-use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
+use koyo_gateway_wire::kinds::{ACCOUNT, ACCOUNT_IN_USE, CLAUDE_TOKEN, USAGE};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -35,13 +35,11 @@ pub struct PoolAccount {
     /// Its organisation's name, `""` for a personal account.
     #[serde(default)]
     pub organization_name: String,
-    /// Its token for hosts, when the person gave one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token: Option<HostToken>,
 }
 
-/// An account's token for hosts: what `claude setup-token` printed, signed in as the account,
-/// and when the person gave it. Never logged: its `Debug` says only when it was given.
+/// A server's Claude token, as its [`CLAUDE_TOKEN`] record says it: what `claude setup-token`
+/// printed, and when the person gave it to the server. Never logged: its `Debug` says only when
+/// it was given.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostToken {
@@ -91,7 +89,7 @@ impl HostToken {
         })
     }
 
-    /// The token itself, for the environment of what runs as the account alone.
+    /// The token itself, for the environment of what the server starts alone.
     pub fn secret(&self) -> &str {
         &self.token
     }
@@ -144,6 +142,16 @@ impl PoolAccount {
 
     pub fn decode(bytes: &[u8]) -> Option<PoolAccount> {
         decode(&ACCOUNT, bytes)
+    }
+}
+
+impl HostToken {
+    pub fn encode(&self) -> Vec<u8> {
+        encode(self)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<HostToken> {
+        decode(&CLAUDE_TOKEN, bytes)
     }
 }
 

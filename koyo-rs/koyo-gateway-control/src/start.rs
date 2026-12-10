@@ -1,15 +1,13 @@
-//! What a process the terminal daemon or the agent host starts on this machine is given of the
-//! pool's account (`docs/hosts.md` 5.2, Tokens): the variables to set over the login environment
-//! it starts in, and the account a Claude Code started so runs as, which what it says of its
-//! account follows. The account in use's token, or none where the machine's own login is that
-//! account or there is no token to give; on a host the token always, as a copy of Koyo's has no
-//! login of its own and a login the person has on the host is never looked at. What a host's
-//! processes are given of Koyo's copies follows from whom it follows, not from the account, and
+//! What a process the terminal daemon or the agent host starts on this machine is given of
+//! Claude: the variables to set over the login environment it starts in, and the account a Claude
+//! Code started so runs as, which what it says of its account follows. On a server the token it
+//! was paired with for the account it runs as; elsewhere no variable, the machine's own login
+//! serving. What a host's processes are given of Koyo's copies follows from whom it follows and
 //! is kept apart (`crate::as_host`). The gateway's process decides it as the pool's records or
-//! the machine's own login change (`koyo_accounts::pool::token_for_start`) and keeps it in
-//! [`GatewayDir::start_environment`], readable by its user alone; the terminal daemon and the
-//! agent host read it whenever they start one, and merge it as it is. No file is no variable: a
-//! machine whose gateway doesn't run is in no pool, and its own login serves.
+//! the machine's own login change (`koyo_accounts::pool::server_login`) and
+//! keeps it in [`GatewayDir::start_environment`], readable by its user alone; the terminal daemon
+//! and the agent host read it whenever they start one, and merge it as it is. No file is no
+//! variable: a machine whose gateway doesn't run is in no pool, and its own login serves.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -29,14 +27,14 @@ const TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 pub struct StartEnvironment {
     /// The variables to set, by name.
     vars: BTreeMap<String, String>,
-    /// The Claude account a Claude Code started now runs as, `email/organization`: the account
-    /// in use where it's given its token, else the machine's own login; none where that's
-    /// signed in to none.
+    /// The Claude account a Claude Code started now runs as, `email/organization`: on a server
+    /// the one whose token it's given, elsewhere the machine's own login; none where there's
+    /// neither.
     account: Option<String>,
 }
 
 impl StartEnvironment {
-    /// What a process started now is given with `token`, the account in use's, to give, or
+    /// What a process started now is given with `token`, the server's for `account`, to give, or
     /// nothing; a Claude Code started so running as `account`.
     pub fn new(token: Option<&str>, account: Option<String>) -> StartEnvironment {
         let vars = token.map(|token| (TOKEN.to_owned(), token.to_owned()));

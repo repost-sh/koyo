@@ -5,13 +5,18 @@
 //! server answers, where it isn't ready; said as it changes, its firewall's lines copied, and Try
 //! Again asked of the server.
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext};
 use koyo_gateway_control::{Admitted, CodeId, DeviceId, Listening, Snapshot};
 use koyo_term_control::Program;
 use koyo_term_session::test_host::Host;
 use koyo_workspace_control::{Check, Readiness, Request, Step, Unready};
 
+use super::closing::Closing;
 use super::{AddHost, open};
+use crate::accounts::tests::pool::{given_back, pool_on};
+use crate::accounts::tests::{USAGE, two_kept, usage};
+use crate::accounts::{self, TestEnv};
+use crate::settings_view::remote_access::pairing::Pairing;
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Hosts, Member};
 use crate::modal;
@@ -282,4 +287,31 @@ fn a_server_ready_or_being_prepared_as_it_answers_isnt_prepared_again(cx: &mut T
         );
         cx.update(modal::close);
     }
+}
+
+/// Once the server is ready, the sheet's last button is Next while this Mac keeps a Claude account
+/// the server isn't paired with, and goes on to pairing it with them in a dialog of its own, over
+/// the app's window; Done while it keeps none.
+#[gpui_kit::test]
+fn a_ready_server_goes_on_to_pairing_with_the_claude_accounts_this_mac_keeps(
+    cx: &mut TestAppContext,
+) {
+    let sandbox = two_kept();
+    sandbox.http.queue_json(USAGE, 200, &usage(41.));
+    cx.update(|cx| cx.set_global(TestEnv(sandbox.env())));
+    let (_window, sheet, _server, _fed) =
+        admitted(("add-server-pairing", 4), true, Some(Readiness::Ready), cx);
+    let accounts = cx.update(|cx| accounts::accounts(cx));
+    cx.update(accounts::window_activated);
+    let gateway = pool_on(&accounts, cx);
+    given_back(&accounts, &gateway, cx);
+    until(cx, "buildbox ready, and done", |cx| shown(&sheet, cx).1);
+    assert_eq!(cx.read(|cx| sheet.read(cx).ending(true, cx)), Closing::Pairing);
+
+    let over = cx.read(modal::window).expect("the sheet");
+    let cx = &mut VisualTestContext::from_window(over, cx);
+    cx.update(|window, cx| sheet.update(cx, |sheet, cx| sheet.close(Closing::Pairing, window, cx)));
+    cx.run_until_parked();
+    assert!(cx.read(modal::current::<AddHost>).is_none(), "the sheet closed");
+    assert!(cx.read(modal::current::<Pairing>).is_some(), "pairing asks for the accounts");
 }

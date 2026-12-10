@@ -7,22 +7,22 @@ use std::sync::mpsc::{self, Receiver};
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_accounts::env::Clock as _;
-use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount, PoolUsage, Write};
+use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount, PoolUsage, Write, token_name};
 use koyo_accounts::testing::Sandbox;
 use koyo_agent::protocol::limits::{AccountLimits, LimitStatus};
-use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, USAGE};
+use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, CLAUDE_TOKEN, USAGE};
 use koyo_gateway_control::{Key, Kind};
 use serde_json::json;
 
 use super::super::button;
 use super::super::pool::Pool;
 use super::{USAGE as USAGE_URL, kept, on, slot, two_kept, usage, window};
-use crate::accounts::{Accounts, Job, limits_heard, words};
+use crate::accounts::{Accounts, Job, Provider, limits_heard};
 use crate::pool_records::{Heard, Said};
 use crate::settings;
 use koyo_accounts::paths::CLAUDE_CODE_KEYCHAIN_SERVICE;
 
-fn key(email: &str) -> AccountKey {
+pub(crate) fn key(email: &str) -> AccountKey {
     AccountKey {
         email: email.to_owned(),
         organization_uuid: "org-acme".to_owned(),
@@ -33,10 +33,20 @@ fn key(email: &str) -> AccountKey {
 /// none yet; and where the window's writes come, which a gateway would take.
 fn pooled(sandbox: &Sandbox, cx: &mut TestAppContext) -> (Entity<Accounts>, Receiver<Vec<Write>>) {
     let accounts = on(sandbox, cx);
+    let written = pool_on(&accounts, cx);
+    (accounts, written)
+}
+
+/// `accounts` following a pool whose gateway gave every kind of record whole, none yet; and
+/// where their writes come, which a gateway would take.
+pub(crate) fn pool_on(
+    accounts: &Entity<Accounts>,
+    cx: &mut TestAppContext,
+) -> Receiver<Vec<Write>> {
     let (writes, written) = mpsc::channel();
     accounts.update(cx, |accounts, _| accounts.pool = Some(Pool::new(writes)));
-    heard(&accounts, Heard::Held(Vec::new()), cx);
-    (accounts, written)
+    heard(accounts, Heard::Held(Vec::new()), cx);
+    written
 }
 
 fn heard(accounts: &Entity<Accounts>, heard: Heard, cx: &mut TestAppContext) {
@@ -45,7 +55,7 @@ fn heard(accounts: &Entity<Accounts>, heard: Heard, cx: &mut TestAppContext) {
 }
 
 /// What the window wrote since this was asked last, which the gateway gives back to it.
-fn given_back(
+pub(crate) fn given_back(
     accounts: &Entity<Accounts>,
     gateway: &Receiver<Vec<Write>>,
     cx: &mut TestAppContext,
@@ -117,14 +127,6 @@ fn the_accounts_and_a_switch_are_recorded_for_every_device(cx: &mut TestAppConte
     let first = given_back(&accounts, &gateway, cx);
     let (ana, bob) = (key("ana@example.com"), key("bob@example.com"));
     assert_eq!(names(&first, &ACCOUNT), [ana.name(), bob.name()]);
-    assert!(
-        (first.iter())
-            .filter(|write| write.key.kind == ACCOUNT)
-            .all(|write| PoolAccount::decode(write.value.as_deref().unwrap())
-                .unwrap()
-                .token
-                .is_none())
-    );
     assert_eq!(names(&first, &USAGE), [ana.name()]);
     assert_eq!(
         in_use(&first),
@@ -140,7 +142,7 @@ fn the_accounts_and_a_switch_are_recorded_for_every_device(cx: &mut TestAppConte
     let switched = given_back(&accounts, &gateway, cx);
     assert_eq!(in_use(&switched), Some(bob));
     accounts.read_with(cx, |accounts, _| {
-        let row = accounts.view.in_use().unwrap();
+        let row = accounts.view.in_use_for(Provider::Anthropic).unwrap();
         assert_eq!((row.email.as_ref(), row.active), ("bob@example.com", true));
     });
 }
@@ -167,7 +169,6 @@ fn a_choice_made_elsewhere_moves_the_macs_login_only_to_a_login_koyo_keeps(
         key: key("carl@example.com"),
         account_uuid: "uuid-carl".to_owned(),
         organization_name: "Acme".to_owned(),
-        token: None,
     };
     elsewhere(&accounts, ACCOUNT, &carl.key.name(), carl.encode(), cx);
     chosen_elsewhere(&accounts, "carl@example.com", cx);
@@ -176,7 +177,7 @@ fn a_choice_made_elsewhere_moves_the_macs_login_only_to_a_login_koyo_keeps(
         "carl isn't kept here"
     );
     accounts.read_with(cx, |accounts, _| {
-        let row = accounts.view.in_use().unwrap();
+        let row = accounts.view.in_use_for(Provider::Anthropic).unwrap();
         assert_eq!(row.email.as_ref(), "carl@example.com");
         assert!(!row.kept() && !row.active);
         assert_eq!(
@@ -206,7 +207,7 @@ fn of_two_switches_the_later_one_holds(cx: &mut TestAppContext) {
     assert!(macs_login(&sandbox).contains("sk-ant-oat01-ana@example.com"));
     accounts.read_with(cx, |accounts, _| {
         assert_eq!(
-            accounts.view.in_use().unwrap().email.as_ref(),
+            accounts.view.in_use_for(Provider::Anthropic).unwrap().email.as_ref(),
             "ana@example.com"
         );
     });
@@ -245,7 +246,7 @@ fn auto_switch_moves_on_the_pools_readings_and_names_the_account_in_use(cx: &mut
 }
 
 #[gpui_kit::test]
-fn a_hosts_limits_are_the_account_in_uses_reading(cx: &mut TestAppContext) {
+fn a_chats_limits_are_the_macs_logins_reading_whatever_the_pool_chose(cx: &mut TestAppContext) {
     let sandbox = kept();
     sandbox.http.queue_json(USAGE_URL, 200, &usage(41.));
     let (accounts, gateway) = pooled(&sandbox, cx);
@@ -254,7 +255,6 @@ fn a_hosts_limits_are_the_account_in_uses_reading(cx: &mut TestAppContext) {
         key: key("carl@example.com"),
         account_uuid: "uuid-carl".to_owned(),
         organization_name: String::new(),
-        token: None,
     };
     elsewhere(&accounts, ACCOUNT, &carl.key.name(), carl.encode(), cx);
     chosen_elsewhere(&accounts, "carl@example.com", cx);
@@ -268,64 +268,55 @@ fn a_hosts_limits_are_the_account_in_uses_reading(cx: &mut TestAppContext) {
         seven_day: Some(window(0.83)),
         seven_day_overage_included: None,
     };
+    sandbox.clock.advance(5.);
     cx.update(|cx| limits_heard(&limits, cx));
     cx.run_until_parked();
     let recorded = given_back(&accounts, &gateway, cx);
-    let reading = (recorded.iter())
-        .find(|write| write.key.kind == USAGE && write.key.name.as_str() == carl.key.name())
-        .and_then(|write| PoolUsage::decode(write.value.as_deref()?))
-        .unwrap();
+    let ana = key("ana@example.com").name();
+    let readings: Vec<_> = (recorded.iter())
+        .filter(|write| write.key.kind == USAGE)
+        .map(|write| write.key.name.as_str().to_owned())
+        .collect();
+    assert_eq!(readings, [ana], "carl's isn't this Mac's login");
+    let reading = PoolUsage::decode(recorded[0].value.as_deref().unwrap()).unwrap();
     assert_eq!(reading.usage["seven_day"]["pct"], json!(83.));
     accounts.read_with(cx, |accounts, _| {
-        let row = accounts.view.in_use().unwrap();
+        let row = accounts.view.active().unwrap();
         assert_eq!(
             (row.email.as_ref(), row.bars[0].percent),
-            ("carl@example.com", Some(83.))
+            ("ana@example.com", Some(83.))
         );
     });
 }
 
 #[gpui_kit::test]
-fn a_token_for_hosts_is_kept_in_the_accounts_record_alone(cx: &mut TestAppContext) {
-    let sandbox = kept();
+fn a_server_is_paired_with_an_account_by_a_record_of_its_own_and_unpaired_by_its_removal(
+    cx: &mut TestAppContext,
+) {
+    let sandbox = two_kept();
     sandbox.http.queue_json(USAGE_URL, 200, &usage(41.));
     let (accounts, gateway) = pooled(&sandbox, cx);
     given_back(&accounts, &gateway, cx);
-    let ana = key("ana@example.com").name();
-    assert_eq!(
-        HostToken::new("hello", 0.).unwrap_err().to_string(),
-        "That isn't a token claude setup-token prints: those start with sk-ant-oat."
-    );
-    let pasted = " sk-ant-oat01-stand-in_FOR-tests \n";
-    let token = HostToken::new(pasted, sandbox.clock.now()).unwrap();
-    accounts.read_with(cx, |accounts, _| accounts.give_token(&ana, Some(token)));
-    let given = given_back(&accounts, &gateway, cx);
-    let recorded = PoolAccount::decode(given[0].value.as_deref().unwrap()).unwrap();
-    assert_eq!(
-        recorded.token.unwrap().secret(),
-        "sk-ant-oat01-stand-in_FOR-tests"
-    );
+    let (ana, bob) = (key("ana@example.com"), key("bob@example.com"));
     accounts.read_with(cx, |accounts, _| {
-        let row = accounts.view.in_use().unwrap();
-        let said = words::for_hosts(row).unwrap();
-        assert!(said.starts_with("Token for hosts until "), "{said}");
-        let token = words::token(row).unwrap();
-        assert!(token.starts_with("token for hosts until "), "{token}");
+        assert_eq!(accounts.kept_logins(), [ana.clone(), bob.clone()]);
+    });
+    let token = HostToken::new("sk-ant-oat01-stand-in_FOR-tests", sandbox.clock.now()).unwrap();
+    accounts.read_with(cx, |accounts, _| accounts.pair("server-1", &ana, Some(&token)));
+    let paired = given_back(&accounts, &gateway, cx);
+    assert_eq!(names(&paired, &CLAUDE_TOKEN), [token_name("server-1", &ana)]);
+    accounts.read_with(cx, |accounts, _| {
+        let held = accounts.paired("server-1").unwrap();
+        assert_eq!(held.keys().collect::<Vec<_>>(), [&ana]);
+        assert_eq!(held[&ana].secret(), "sk-ant-oat01-stand-in_FOR-tests");
+        assert!(accounts.paired("server-2").is_none());
     });
     assert!(!kept_anywhere(sandbox.root(), "stand-in_FOR-tests"));
 
-    accounts.read_with(cx, |accounts, _| accounts.give_token(&ana, None));
-    let removed = given_back(&accounts, &gateway, cx);
-    assert!(
-        PoolAccount::decode(removed[0].value.as_deref().unwrap())
-            .unwrap()
-            .token
-            .is_none()
-    );
-    accounts.read_with(cx, |accounts, _| {
-        let said = words::for_hosts(accounts.view.in_use().unwrap());
-        assert_eq!(said.as_deref(), Some("No token for hosts"));
-    });
+    accounts.read_with(cx, |accounts, _| accounts.pair("server-1", &ana, None));
+    let unpaired = given_back(&accounts, &gateway, cx);
+    assert_eq!(unpaired[0].value, None);
+    accounts.read_with(cx, |accounts, _| assert!(accounts.paired("server-1").is_none()));
 }
 
 /// Whether a file under `dir` holds `text`.

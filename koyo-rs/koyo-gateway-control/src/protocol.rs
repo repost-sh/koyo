@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 /// The daemon's version, in [`Welcome::version`]: a client meets a daemon of its own build's
 /// version or has it replaced. Any change to what the daemon runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 17;
+pub const DAEMON_VERSION: u32 = 18;
 
 /// The client's first frame.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

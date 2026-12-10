@@ -1,19 +1,20 @@
-//! What a process the terminal daemon or the agent host starts on this machine is given
-//! (`docs/hosts.md` 5.2): of the account (`koyo_gateway_control::start`), and on a host of Koyo's
-//! copies (`koyo_gateway_control::as_host`). The gateway's process follows the pool's records of
-//! whom this device follows (`follows`), of the account in use and of the accounts, and on a
-//! device that follows no one watches the machine's own Claude login, the global config Claude
-//! Code reads in the login environment's home (`watch`); as any changes, it decides both. Of the
-//! account: on a device that follows no one the account in use's token unless that login is the
-//! account (`koyo_accounts::pool::token_for_start`); on a host the account in use's token always,
-//! the person's login there never looked at. Of the copies: on a host, their programs first on
-//! the `PATH` and each copy's variables, which follow from whom it follows alone. It keeps each
-//! in its file in its folder, readable by its user alone, writing one only as what it says
-//! changes. The account's goes as the gateway stops: a machine whose gateway doesn't run is in no
-//! pool, and its own login serves. The copies' stays as long as the device follows its main
-//! machine, across the gateway's stops, starts and updates, so a process started meanwhile still
-//! runs Koyo's copies in their own folders, and the agent host, which starts again as it
-//! changes, runs on. The terminal daemon and the agent host merge both into whatever they start.
+//! What a process the terminal daemon or the agent host starts on this machine is given: of
+//! Claude (`koyo_gateway_control::start`), and on a host of Koyo's copies
+//! (`koyo_gateway_control::as_host`). The gateway's process follows the pool's records of whom
+//! this device follows (`follows`), of the account in use and of the servers' Claude tokens, and
+//! on a device that follows no one watches the machine's own Claude login, the global config
+//! Claude Code reads in the login environment's home (`watch`); as any changes, it decides both.
+//! Of Claude: on a server the account it runs as and the token the person paired it with for
+//! that account (`koyo_accounts::pool::server_login`), the person's login there never looked at;
+//! on a device that follows no one nothing, as its own login serves. Of the copies: on a host,
+//! their programs first on the `PATH` and each copy's variables, which follow from whom it
+//! follows alone. It keeps each in its file in its folder, readable by its user alone, writing
+//! one only as what it says changes. Claude's goes as the gateway stops: a machine whose gateway
+//! doesn't run is in no pool, and its own login serves. The copies' stays as long as the device
+//! follows its main machine, across the gateway's stops, starts and updates, so a process started
+//! meanwhile still runs Koyo's copies in their own folders, and the agent host, which starts
+//! again as it changes, runs on. The terminal daemon and the agent host merge both into whatever
+//! they start.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -22,11 +23,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, select};
-use koyo_accounts::pool::{AccountKey, PoolView, machine_login, token_for_start};
+use koyo_accounts::pool::{AccountKey, PoolView, machine_login, server_login};
 use koyo_accounts::{Vars, paths};
 use koyo_daemon::harnesses::Copies;
 use koyo_gateway_control::as_host::AsHost;
-use koyo_gateway_control::kinds::{ACCOUNT, ACCOUNT_IN_USE, FOLLOWS};
+use koyo_gateway_control::kinds::{ACCOUNT_IN_USE, CLAUDE_TOKEN, FOLLOWS};
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, Followed, GatewayDir};
 use parking_lot::Mutex;
@@ -36,7 +37,7 @@ use crate::gateway::Gateway;
 use crate::watch::{Changed, Watch, settle};
 
 /// The files, and what they last said.
-pub struct InUse {
+pub struct Given {
     dir: GatewayDir,
     state: Mutex<State>,
 }
@@ -77,21 +78,24 @@ struct Following {
     /// This device, and the main machine it follows, if any.
     device: DeviceId,
     main: Option<DeviceId>,
+    /// The account a process started here last ran as, on a server.
+    running: Option<AccountKey>,
 }
 
 impl Following {
-    /// What a process started now is given of the account.
-    fn given(&self) -> StartEnvironment {
-        let pool = &self.pool;
+    /// What a process started now is given of Claude: on a server, the account it runs as and
+    /// its token there, which it runs as from then on; elsewhere nothing, Claude running as the
+    /// machine's own login.
+    fn given(&mut self) -> StartEnvironment {
         if self.main.is_some() {
-            let token = token_for_start(pool, None);
-            let runs_as = token.and(pool.in_use.as_ref()).map(AccountKey::name);
-            return StartEnvironment::new(token, runs_as);
+            let device = self.device.to_string();
+            let login = server_login(&self.pool, &device, self.running.as_ref());
+            self.running = login.map(|(account, _)| account.clone());
+            let token = login.map(|(_, token)| token.secret());
+            return StartEnvironment::new(token, self.running.as_ref().map(AccountKey::name));
         }
         let own = machine_login(&self.login.home, &self.login.vars);
-        let token = token_for_start(pool, own.as_ref());
-        let runs_as = if token.is_some() { pool.in_use.as_ref() } else { own.as_ref() };
-        StartEnvironment::new(token, runs_as.map(AccountKey::name))
+        StartEnvironment::new(None, own.as_ref().map(AccountKey::name))
     }
 
     /// What this device is as a host: the main machine it follows, and what a process started
@@ -130,18 +134,18 @@ impl Following {
     }
 }
 
-impl InUse {
+impl Given {
     /// The files in the gateway's folder `dir`.
-    pub fn new(dir: &GatewayDir) -> Arc<InUse> {
-        Arc::new(InUse {
+    pub fn new(dir: &GatewayDir) -> Arc<Given> {
+        Arc::new(Given {
             dir: dir.clone(),
             state: Mutex::default(),
         })
     }
 
     /// Reads what the copies' file holds, then keeps the files as the main machine this device
-    /// follows, the pool's account in use, the accounts' records, and the machine's own login in
-    /// the login environment `login` say, on a thread of its own, for as long as the daemon runs.
+    /// follows, the account in use, the servers' Claude tokens, and the machine's own login in the
+    /// login environment `login` say, on a thread of its own, for as long as the daemon runs.
     pub fn follow(
         self: &Arc<Self>,
         gateway: &Gateway,
@@ -161,8 +165,9 @@ impl InUse {
             copies: Copies::in_data(root.parent().unwrap_or(root)),
             device: gateway.device(),
             main: None,
+            running: None,
         };
-        let kinds = BTreeSet::from([ACCOUNT_IN_USE, ACCOUNT, FOLLOWS]);
+        let kinds = BTreeSet::from([ACCOUNT_IN_USE, CLAUDE_TOKEN, FOLLOWS]);
         let (now, heard) = gateway.follow_records(kinds);
         following.take(Followed::Taken(now), &crossbeam_channel::never());
         let (changes, seen) = crossbeam_channel::unbounded();
@@ -208,8 +213,7 @@ impl InUse {
         log::warn!("stopped deciding what a process started here is given");
     }
 
-    /// The gateway stops: the account's file goes, the copies' stays, and nothing writes them
-    /// again.
+    /// The gateway stops: Claude's file goes, the copies' stays, and nothing writes them again.
     pub fn stop(&self) {
         let mut state = self.state.lock();
         state.stopped = true;
@@ -221,8 +225,8 @@ impl InUse {
         }
     }
 
-    /// Keeps `host` in the copies' file, then `environment` in the account's, each unless it
-    /// says it already or the gateway stopped.
+    /// Keeps `host` in the copies' file, then `environment` in Claude's, each unless it says it
+    /// already or the gateway stopped.
     fn write(&self, environment: StartEnvironment, host: Option<AsHost>) {
         let mut state = self.state.lock();
         if state.stopped {

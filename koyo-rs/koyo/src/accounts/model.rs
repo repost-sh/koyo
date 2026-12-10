@@ -136,11 +136,9 @@ pub struct Row {
     pub pool: Option<Pooled>,
 }
 
-/// What the pool says of a Claude account (`docs/hosts.md` 5.2, H15), the same on every device.
+/// What the pool says of a Claude account, the same on every device.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pooled {
-    /// When its token for hosts was given, if it has one.
-    pub token: Option<f64>,
     /// Whether Koyo keeps its login on this Mac. One it doesn't is the pool's alone: a click makes
     /// it the account in use, and its reading is the one another device recorded.
     pub kept: bool,
@@ -155,8 +153,8 @@ impl Row {
     }
 
     /// The line under a Claude account's email: organisation, plan, whether it's the account
-    /// in use or the Mac's login, whether it's held out of auto-switch, whether this Mac keeps
-    /// it, and its token for hosts.
+    /// in use or the Mac's login, whether it's held out of auto-switch, and whether this Mac
+    /// keeps it.
     pub fn under(&self) -> String {
         let in_use = self.pool.is_some() && self.in_use;
         let place = match (in_use, self.active) {
@@ -164,14 +162,12 @@ impl Row {
             (false, true) => Some("the Mac's login"),
             (false, false) => None,
         };
-        let token = super::words::token(self);
         let under = [
             self.organisation.as_deref(),
             self.plan.as_deref(),
             place,
             self.disabled.then_some("held out of auto-switch"),
             (!self.kept()).then_some("kept on another device"),
-            token.as_deref(),
         ];
         under.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     }
@@ -236,11 +232,6 @@ impl View {
     /// The active Claude account, if any.
     pub fn active(&self) -> Option<&Row> {
         self.active_for(Provider::Anthropic)
-    }
-
-    /// The Claude account in use, if any: the pool's, or with no pool the Mac's login.
-    pub fn in_use(&self) -> Option<&Row> {
-        self.in_use_for(Provider::Anthropic)
     }
 
     /// The account in use for `provider`, if any: Claude's is the pool's, or with no pool the

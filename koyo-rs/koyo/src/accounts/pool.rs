@@ -1,6 +1,6 @@
-//! The pool's Claude accounts as this device's window takes part in them (`docs/hosts.md` 5.2,
-//! H15; `koyo_accounts::pool`). The app follows the pool's account in use, accounts and usage
-//! readings through its gateway's local API, on one connection as `crate::pool_records` follows
+//! The pool's Claude accounts as this device's window takes part in them (`koyo_accounts::pool`).
+//! The app follows the pool's account in use, accounts, usage
+//! readings and servers' tokens through its gateway's local API, on one connection as `crate::pool_records` follows
 //! them; while the gateway can't be reached nothing is known of the pool, as remote access is
 //! off. What it writes goes to the gateway on a thread of its own, one write after another, so a
 //! later switch is never stamped before an earlier one.
@@ -16,15 +16,16 @@
 //!   its login; and it takes in the pool's readings (`Job::Follow`). A chat's limits, from this
 //!   Mac or a host, are the account in use's reading.
 //! - The panel lists the pool's accounts this Mac doesn't keep too, with the pool's readings, and
-//!   a click makes one the account in use. Each account's token for hosts is given, replaced or
-//!   removed in Settings → Accounts, and lives in its record alone.
+//!   a click makes one the account in use.
+//! - It follows the tokens each server was paired with, one per account, and pairs a server with
+//!   an account this Mac keeps, or unpairs it (Settings → Remote access).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc;
 
 use futures::StreamExt as _;
 use gpui_kit::Context;
-use koyo_accounts::pool::{AccountKey, HostToken, PoolAccount, PoolView, Write, records_of};
+use koyo_accounts::pool::{AccountKey, HostToken, PoolView, Write, records_of, token_name};
 use koyo_accounts::switcher::AccountsSnapshot;
 use koyo_gateway_control::{Bytes, Client, ClientError, GatewayDir, Writing, kinds};
 
@@ -69,7 +70,12 @@ impl Pool {
 /// as the app runs; `None` when no thread could be started, which is logged.
 pub fn follow(data: &std::path::Path, cx: &mut Context<Accounts>) -> Option<Pool> {
     let dir = GatewayDir::in_data(data);
-    let followed = vec![kinds::ACCOUNT_IN_USE, kinds::ACCOUNT, kinds::USAGE];
+    let followed = vec![
+        kinds::ACCOUNT_IN_USE,
+        kinds::ACCOUNT,
+        kinds::USAGE,
+        kinds::CLAUDE_TOKEN,
+    ];
     let mut hearing = pool_records::follow("accounts-pool", dir.clone(), followed, looks(cx))?;
     let (writes, written) = mpsc::channel::<Vec<Write>>();
     let writing = blocking::thread("accounts-pool-writes", move |may| {
@@ -220,10 +226,7 @@ impl Accounts {
                 continue;
             };
             let name = key.name();
-            row.pool = pool.accounts.get(&name).map(|account| Pooled {
-                token: account.token.as_ref().map(HostToken::given_at),
-                kept: true,
-            });
+            row.pool = pool.accounts.contains_key(&name).then_some(Pooled { kept: true });
             kept.insert(name);
         }
         let Some(pool) = pool else {
@@ -247,17 +250,24 @@ impl Accounts {
         self.record(vec![Write::in_use(key)]);
     }
 
-    /// Gives the account the pool knows as `name` its token for hosts, or takes it away with
-    /// `None`.
-    pub(crate) fn give_token(&self, name: &str, token: Option<HostToken>) {
-        let Some(account) = (self.pool.as_ref()).and_then(|pool| pool.view.accounts.get(name))
-        else {
-            return;
-        };
-        let given = PoolAccount {
-            token,
-            ..account.clone()
-        };
-        self.record(Write::of(kinds::ACCOUNT, name, Some(given.encode())).into_iter().collect());
+    /// The Claude accounts this Mac keeps, which a server may be paired with.
+    pub(crate) fn kept_logins(&self) -> Vec<AccountKey> {
+        (self.view.rows.iter())
+            .filter(|row| row.provider == Provider::Anthropic && row.kept())
+            .filter_map(|row| row.key.clone())
+            .collect()
+    }
+
+    /// The tokens the server `server`, by its device id, was paired with, by account.
+    pub(crate) fn paired(&self, server: &str) -> Option<&BTreeMap<AccountKey, HostToken>> {
+        self.pool.as_ref()?.view.tokens.get(server)
+    }
+
+    /// Pairs the server `server`, by its device id, with `account` by `token`, for every device
+    /// of the pool, or unpairs it with `None`.
+    pub(crate) fn pair(&self, server: &str, account: &AccountKey, token: Option<&HostToken>) {
+        let name = token_name(server, account);
+        let value = token.map(HostToken::encode);
+        self.record(Write::of(kinds::CLAUDE_TOKEN, &name, value).into_iter().collect());
     }
 }

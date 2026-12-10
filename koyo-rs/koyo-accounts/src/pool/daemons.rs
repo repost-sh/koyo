@@ -1,17 +1,12 @@
-//! What a Claude Code or a terminal started on the machine gets of the pool's account in use
-//! (`docs/hosts.md` 5.2, Tokens), which the gateway's process decides for the machine's daemons
-//! as the pool's records or the machine's own login change, and writes for them to merge into
-//! what they start (`koyo_gateway_control::start`).
-//!
-//! Where the machine's own Claude login is the account in use ([`machine_login`], the
-//! `oauthAccount` of its global config, as the switcher reads the live login), a process gets
-//! nothing, so the login serves: a token would take its place and can't do all a login does.
-//! Anywhere else it gets the account's token; with no token for the account, nothing, and Claude
-//! Code says what it says signed out.
+//! What a Claude Code or a terminal started on a server gets of the pool: the account it runs as
+//! and that server's own token for it, which the gateway's process decides for the machine's
+//! daemons as the pool's records change, and writes for them to merge into what they start
+//! (`koyo_gateway_control::start`). A Mac gets none: its own login serves, and follows the
+//! account in use where Koyo keeps it.
 
 use std::path::Path;
 
-use super::{AccountKey, PoolView};
+use super::{AccountKey, HostToken, PoolView};
 use crate::Vars;
 use crate::credentials::parse_oauth_account;
 use crate::oauth::value::str_at;
@@ -30,13 +25,19 @@ pub fn machine_login(home: &Path, vars: &Vars) -> Option<AccountKey> {
     })
 }
 
-/// The token a process started now gets, as the pool `pool` says: the account in use's, unless
-/// the machine's `login` is that account; none with no account in use or no token for it.
-pub fn token_for_start<'a>(pool: &'a PoolView, login: Option<&AccountKey>) -> Option<&'a str> {
-    let in_use = pool.in_use.as_ref()?;
-    if login == Some(in_use) {
-        return None;
-    }
-    let account = pool.accounts.get(&in_use.name())?;
-    account.token.as_ref().map(super::HostToken::secret)
+/// The account a process started now on the server `device` runs as, and the server's token for
+/// it, as the pool `pool` says: the account in use, when the server holds a token for it; else
+/// the one it runs as, `running`, while it still holds that one's; else the first it holds; none
+/// while it holds none. So a server follows the pool's choice as a Mac does, to an account it
+/// holds alone.
+pub fn server_login<'a>(
+    pool: &'a PoolView,
+    device: &str,
+    running: Option<&AccountKey>,
+) -> Option<(&'a AccountKey, &'a HostToken)> {
+    let held = pool.tokens.get(device)?;
+    let held_of = |account: Option<&AccountKey>| held.get_key_value(account?);
+    (held_of(pool.in_use.as_ref()))
+        .or_else(|| held_of(running))
+        .or_else(|| held.iter().next())
 }

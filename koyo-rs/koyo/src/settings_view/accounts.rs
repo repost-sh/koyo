@@ -1,14 +1,11 @@
-//! Settings → Accounts: Claude Code account management, each account's token for hosts and
-//! auto-switch, plus manual Google Antigravity profiles and opt-in passive `statusLine` quota
-//! tracking. Nothing here is reachable by `settings_set` or any agent's tool: only the person
+//! Settings → Accounts: Claude Code account management and auto-switch, plus manual Google
+//! Antigravity profiles and opt-in passive `statusLine` quota tracking. Nothing here is reachable by `settings_set` or any agent's tool: only the person
 //! changes how their accounts are managed.
 
 use gpui_kit::{App, SharedString};
 use koyo_accounts::autoswitch::{THRESHOLD_MAX, THRESHOLD_MIN};
-use koyo_accounts::pool::HostToken;
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
-use super::field_dialog::{self, Field};
 use super::native_switch::NativeSwitch;
 use crate::accounts::{self, Accounts, GoogleAccount, Job, Provider, Row, words};
 use crate::settings::{self, ProjectScript, SetAccountsThreshold, checked_menu};
@@ -50,21 +47,10 @@ fn managing() -> SettingsSection {
     )
 }
 
-/// A Claude account's row: where it stands and its token for hosts, Give or Replace Token for
-/// one the pool knows, and for one this Mac keeps, Hold Out or Put Back, and Remove.
+/// A Claude account's row: where it stands, and for one this Mac keeps, Hold Out or Put Back,
+/// and Remove.
 fn account(row: &Row) -> SettingRow {
-    let mut shown = SettingRow::new(row.email.clone()).description(row.under());
-    if let Some(name) = row.key.as_ref().map(koyo_accounts::pool::AccountKey::name) {
-        let given = row.pool.as_ref().is_some_and(|pool| pool.token.is_some());
-        let email = row.email.clone();
-        shown = shown.control(
-            PillButton::new(
-                SharedString::from(format!("accounts-token-{}", row.email)),
-                if given { "Replace Token" } else { "Give Token" },
-            )
-            .on_click(move |_, window, cx| ask_token(name.clone(), &email, given, window, cx)),
-        );
-    }
+    let shown = SettingRow::new(row.email.clone()).description(row.under());
     if !row.kept() {
         return shown;
     }
@@ -114,30 +100,6 @@ fn kept(cx: &App) -> SettingsSection {
                         }),
                 ),
         )
-}
-
-/// Asks for the token of the account the pool knows as `name`, `email`'s, and gives it. When the
-/// account has one, `given`, saving the field empty removes it.
-fn ask_token(name: String, email: &str, given: bool, window: &mut gpui_kit::Window, cx: &mut App) {
-    let field = Field {
-        ids: ["accounts-token-cancel", "accounts-token-save"],
-        title: "Token for hosts",
-        note: words::token_note(email, given).into(),
-        placeholder: Some("sk-ant-oat01-…"),
-        value: String::new(),
-        secret: true,
-        save: Box::new(move |pasted, cx| {
-            let token = if given && pasted.trim().is_empty() {
-                None
-            } else {
-                let token = HostToken::new(pasted, accounts::now());
-                Some(token.map_err(|refused| SharedString::from(refused.to_string()))?)
-            };
-            accounts::accounts(cx).read(cx).give_token(&name, token);
-            Ok(())
-        }),
-    };
-    field_dialog::open(field, window, cx);
 }
 
 /// Auto-switch and its threshold (Claude accounts only).
