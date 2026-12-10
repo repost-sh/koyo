@@ -40,7 +40,7 @@ Preconditions: the baseline. The test settings are `.superpowers/v/c/settings.js
 
 ## Gotchas
 
-- On disk the keys are Rust's snake_case names (`agent_desktop`, `on_quit`, `worktrees_dir`,
+- On disk the keys are Rust's snake_case names (`agent_desktop`, `on_quit`, `downloads_dir`,
   `address_bar`), with camelCase inside `externalControl` and `accounts`. The layout's values are
   `"TopRail"` / `"Sidebar"` for `tabs`, `"Sidebar"` / `"Page"` for `address_bar`. `settings_set`
   takes camelCase (`sidebarWidth`, `previewFiles`).

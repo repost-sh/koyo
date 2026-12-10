@@ -256,15 +256,16 @@ HTML
 </script>
 </body>
 HTML
-  # Settings: the fixture project, the agent desktop off (a test Koyo must never make a desktop
-  # of its own), the Mac's Claude login left alone (accounts.manage), quitting ends what runs,
-  # worktrees and downloads inside the checkout, and app control on for this helper's client alone, its MCP
-  # server on a port the system picks so it never answers on the owner's 6272. `desktop` and
-  # `devices` aren't granted. `tabs` and `address_bar` are written only when given, so Koyo's
-  # defaults apply otherwise.
-  jq -n --arg repo "$FIX/repo" --arg wt "$V/worktrees" --arg dl "$V/downloads" \
+  # Settings: the agent desktop off (a test Koyo must never make a desktop of its own), the Mac's
+  # Claude login left alone (accounts.manage), quitting ends what runs, downloads inside the
+  # checkout, and app control on for this helper's client alone, its MCP server on a port the
+  # system picks so it never answers on the owner's 6272. `desktop` and `devices` aren't
+  # granted. `tabs` and `address_bar` are written only when given, so Koyo's defaults apply
+  # otherwise. The projects and the worktrees folder are the host's, kept by its workspace
+  # service, which a settings file outside the data folder never reaches: `confirm` sets them.
+  jq -n --arg dl "$V/downloads" \
     --arg tabs "$tabs" --arg address_bar "$address_bar" --arg client "$CLIENT" '{
-    projects: [$repo], worktrees_dir: $wt, downloads_dir: $dl, agent_desktop: false,
+    downloads_dir: $dl, agent_desktop: false,
     on_quit: "End",
     accounts: { manage: false, autoSwitch: false },
     externalControl: { enabled: true, port: 0, showWhatAgentsOpen: false, pagesOpenAt: "fill",
@@ -312,6 +313,12 @@ cmd_confirm() {
   local tick; tick=$(cmd_probe 'tick on')
   echo "$tick" | grep -q "ticking true" || die "the probe didn't start ticking: $tick"
   echo "ticking" > "$S/tick"
+  # The fixture project and new worktrees inside the checkout, set as the host's: both are its
+  # workspace service's, and setting them again after a relaunch changes nothing.
+  cmd_app settings_set "$(jq -nc --arg wt "$V/worktrees" '{worktreesDir: $wt}')" >/dev/null ||
+    die "couldn't have new worktrees go in $V/worktrees"
+  cmd_app project_add "$(jq -nc --arg repo "$FIX/repo" '{path: $repo}')" >/dev/null ||
+    die "couldn't add the fixture project $FIX/repo"
   record "## $(now) confirmed pid $pid, isolated, ticking"
   echo "test Koyo pid $pid: isolated (KOYO_DATA_DIR=$D), control socket up, probe ticking"
 }

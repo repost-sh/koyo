@@ -84,11 +84,10 @@ Read these before every run. Each one protects the owner's machine.
    replaces it (rule 7). The agent desktop starts apps with no
    environment of yours, so the bundle carries its own. The command then empties
    `d c l p t s fixture downloads` and seeds `c/settings.json`:
-   - the fixture repository `.superpowers/v/fixture/repo` as the only project;
    - `agent_desktop: false` and `accounts.manage: false`;
    - `on_quit: "End"`;
-   - `worktrees_dir` and `downloads_dir` inside `.superpowers/v`, so a page's download never
-     lands in the owner's Downloads folder;
+   - `downloads_dir` inside `.superpowers/v`, so a page's download never lands in the owner's
+     Downloads folder;
    - app control on for the client `koyo-verify` alone, with no `desktop` or `devices` scope, and
      its MCP server on port 0, so it never takes the owner's 6272;
    - `tabs` (`--tabs TopRail|Sidebar`) and `address_bar` (`--address-bar Sidebar|Page`), only when
@@ -119,9 +118,12 @@ Read these before every run. Each one protects the owner's machine.
    First it checks the process's environment (`ps eww`) for this instance's three folders. If
    any is missing it kills the process and fails, and you drive nothing. It records the pid and
    start time. Then it waits up to 60 s for the control socket, for the log line
-   `app control listens on`, and for `app_status` to answer. Last, it sends the probe one
-   `tick on`, which keeps the window drawing on a desktop that isn't shown. When the instance is
-   ready, it prints
+   `app control listens on`, and for `app_status` to answer. Then it sends the probe one
+   `tick on`, which keeps the window drawing on a desktop that isn't shown. Last, through app
+   control, it has new worktrees go in `.superpowers/v/worktrees` and adds the fixture
+   repository `.superpowers/v/fixture/repo` as a project: both are the host's, kept by its
+   workspace service, which the instance's settings file, kept outside its data folder, never
+   reaches. When the instance is ready, it prints
    `test Koyo pid N: isolated (KOYO_DATA_DIR=…), control socket up, probe ticking`.
 
 5. **Start the evidence folder**:
