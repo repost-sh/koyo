@@ -28,8 +28,8 @@ pub use client::{Client, ClientError, Connector, Notice, greet};
 pub use cloud::{Check, Cloud, Pool, Readiness, Step, Unready};
 pub use container::{ContainerState, ContainerStep};
 pub use environment::{
-    ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, KoyoScripts, Read, Save, SaveStep,
-    Written,
+    ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, KoyoYml, Nix,
+    Package, Read, Save, SaveStep, Written,
 };
 pub use model::{
     Added, Bases, Created, CreatedIn, Facts, Followed, Head, Identity, Inspected, Key, Listing,

@@ -1,15 +1,21 @@
-//! `.koyo/koyo.yml` (`docs/cloud.md` 3.5): how a project is installed and started, each a shell
-//! script run in the checkout by `bash -l`. Only the server reads it.
+//! `.koyo/koyo.yml` (`docs/cloud.md` 3.5): the compose files whose services a worktree runs, and
+//! how the project is installed and started, each a shell script run in the checkout by
+//! `bash -l`. Every key may be missing, and a project that needs nothing has none. Only the
+//! server reads it.
 
 use serde::Deserialize;
 
-/// The file's whole content: either script may be missing.
+/// The file's whole content.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KoyoYml {
+    /// The compose files whose services run each time a worktree's container starts, before
+    /// `start`, each a path in the checkout.
+    #[serde(default)]
+    pub services: Vec<String>,
     /// Installs the project's dependencies, when a worktree's container is made.
     pub install: Option<String>,
-    /// Starts the project's services, each time a worktree's container starts.
+    /// Starts what else the project runs, each time a worktree's container starts.
     pub start: Option<String>,
 }
 
@@ -26,16 +32,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_scripts_are_read_and_either_may_be_missing() {
-        let yml = b"install: pnpm install --frozen-lockfile\nstart: |\n  pg_ctl start\n  echo up\n";
+    fn the_services_and_scripts_are_read_and_any_may_be_missing() {
+        let services = "services:\n  - compose.yml\n  - .koyo/compose.yml\n";
+        let scripts = "install: pnpm install\nstart: |\n  pnpm dev &\n  echo up\n";
+        let yml = format!("{services}{scripts}");
         assert_eq!(
-            parse(yml),
+            parse(yml.as_bytes()),
             Ok(KoyoYml {
-                install: Some("pnpm install --frozen-lockfile".into()),
-                start: Some("pg_ctl start\necho up\n".into()),
+                services: vec!["compose.yml".into(), ".koyo/compose.yml".into()],
+                install: Some("pnpm install".into()),
+                start: Some("pnpm dev &\necho up\n".into()),
             })
         );
-        assert_eq!(parse(b"start: make run\n").map(|yml| yml.install), Ok(None));
+        assert_eq!(parse(b"start: make run\n").map(|yml| yml.services), Ok(Vec::new()));
+        assert_eq!(parse(b"services: [compose.yml]\n").map(|yml| yml.install), Ok(None));
         assert_eq!(parse(b"\n"), Ok(KoyoYml::default()));
     }
 

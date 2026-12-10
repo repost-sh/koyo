@@ -249,6 +249,9 @@ fn the_profile_gives_containers_every_core_but_the_first_and_the_memory_but_3_gi
         ("limits.cpu", "1-7"),
         ("limits.memory", "21985280000"),
         ("limits.memory.enforce", "hard"),
+        ("security.nesting", "true"),
+        ("security.syscalls.intercept.mknod", "true"),
+        ("security.syscalls.intercept.setxattr", "true"),
     ]);
     let devices = Devices::from([
         ("root".to_owned(), settings(&[("type", "disk"), ("path", "/"), ("pool", "koyo")])),
@@ -263,10 +266,9 @@ fn the_profile_gives_containers_every_core_but_the_first_and_the_memory_but_3_gi
         assert_eq!(server.model.profile(project, "koyo"), Some((config.clone(), devices.clone())));
     }
     let profile = objects::profile;
-    let one_core = settings(&[
-        ("limits.memory", &GIB.to_string()),
-        ("limits.memory.enforce", "hard"),
-    ]);
+    let mut one_core = config;
+    one_core.remove("limits.cpu");
+    one_core.insert("limits.memory".to_owned(), GIB.to_string());
     assert_eq!(profile(1, 4 * GIB).unwrap().config, one_core);
     assert_eq!(profile(2, 8 * GIB).unwrap().config["limits.cpu"], "1-1");
     assert_eq!(profile(4, 3 * GIB), Err(Unready::NoMemory { total: 3 * GIB, keeps: 3 * GIB }));
@@ -301,7 +303,13 @@ fn the_profile_follows_the_machine_it_s_on_now() {
         client.put_profile("koyo", &stale.config, &stale.devices).unwrap();
     }
     assert_eq!(one_core.prepare().0.readiness, Readiness::Ready);
-    let now = settings(&[("limits.memory", &GIB.to_string()), ("limits.memory.enforce", "hard")]);
+    let now = settings(&[
+        ("limits.memory", &GIB.to_string()),
+        ("limits.memory.enforce", "hard"),
+        ("security.nesting", "true"),
+        ("security.syscalls.intercept.mknod", "true"),
+        ("security.syscalls.intercept.setxattr", "true"),
+    ]);
     for project in [WORKTREES, ENVIRONMENTS] {
         assert_eq!(one_core.model.profile(project, "koyo").unwrap().0, now);
     }

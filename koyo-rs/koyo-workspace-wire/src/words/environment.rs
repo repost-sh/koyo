@@ -41,15 +41,14 @@ impl SaveStep {
         }
     }
 
-    /// What failed, from `detail`, as it says it: a script by its name, and what stopped
-    /// anything else.
+    /// What failed, from `detail`, as it says it: `install` by its name; the part of the start
+    /// that failed, its services or `start`, and what stopped anything else, as `detail` says.
     fn failed(self, detail: &str) -> String {
         match self {
-            SaveStep::Environment | SaveStep::Container => {
+            SaveStep::Environment | SaveStep::Container | SaveStep::Start => {
                 format!("Couldn't make the environment: {detail}.")
             }
             SaveStep::Install => "Couldn't make the environment: install failed.".to_owned(),
-            SaveStep::Start => "Couldn't make the environment: start failed.".to_owned(),
             SaveStep::Branch => format!("Couldn't save on {ENVIRONMENT_BRANCH}: {detail}."),
         }
     }
@@ -95,6 +94,14 @@ mod tests {
         assert_eq!(
             failed(SaveStep::Install, "install exited with 1").as_deref(),
             Some("Couldn't make the environment: install failed.")
+        );
+        assert_eq!(
+            failed(SaveStep::Start, "docker compose up exited with 1").as_deref(),
+            Some("Couldn't make the environment: docker compose up exited with 1.")
+        );
+        assert_eq!(
+            failed(SaveStep::Start, "start exited with 1").as_deref(),
+            Some("Couldn't make the environment: start exited with 1.")
         );
         assert_eq!(
             failed(SaveStep::Environment, "nix print-dev-env exited with 1").as_deref(),

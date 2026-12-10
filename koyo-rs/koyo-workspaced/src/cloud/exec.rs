@@ -1,13 +1,14 @@
 //! Running a program in a container of Koyo's, as `koyo` (`docs/cloud.md` 3.3): Koyo's own
-//! work, run plain and waited on ([`plain`]); the person's scripts, `install` and `start`, run in
-//! a login shell, which loads the project's environment, and waited on, what they leave running
-//! running on ([`login`]); a container of either of Koyo's projects reached by its name, and
-//! started for Koyo's execs ([`boot`]).
+//! work, run plain and waited on ([`plain`]); the person's scripts, `install` and `start`, and
+//! Compose on the project's compose files, run in a login shell, which loads the project's
+//! environment, and waited on, what they leave running running on ([`login`], [`login_printed`]);
+//! a container of either of Koyo's projects reached by its name, and started for Koyo's execs
+//! ([`boot`]).
 
 use std::io::{Read, Write as _};
 use std::path::Path;
 
-use koyo_incus::Client;
+use koyo_incus::{Client, IncusError};
 use koyo_place::{Config, Container, Exec, Layout, Place, Places, Run};
 
 use super::run;
@@ -57,41 +58,20 @@ pub fn plain_given(
     cwd: &str,
     (environment, input): (&Config, &[u8]),
 ) -> Result<Vec<u8>, String> {
-    let argv: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
+    let argv = owned(argv);
     let exec = Exec {
         argv: &argv,
         cwd,
         environment,
     };
-    let Run {
-        mut stdin,
-        stdout,
-        stderr,
-        process,
-    } = container.run(&exec).map_err(|error| error.to_string())?;
-    let (printed, said) = std::thread::scope(|scope| {
-        scope.spawn(move || {
-            let _ = stdin.write_all(input);
-        });
-        both(stdout, stderr)
-    });
-    let status = process.wait().map_err(|error| error.to_string())?;
-    if status == 0 {
-        return Ok(printed);
-    }
-    let said = tail(&said, TAIL);
-    let program = argv.first().map_or("", String::as_str);
-    Err(if said.is_empty() {
-        format!("{program} exited with {status}")
-    } else {
-        format!("{program} exited with {status}: {said}")
-    })
+    printed(container.run(&exec), &argv, input)
 }
 
-/// Runs `script` with bash in a login shell in `container`, in the folder `cwd`, its input
-/// empty, to its end: what it starts and leaves running, a service of `start`'s, runs on.
-pub fn login(container: &Container, script: &str, cwd: &str) -> Result<Ran, String> {
-    let argv = ["bash".to_owned(), "-c".to_owned(), script.to_owned()];
+/// Runs `argv` in a login shell in `container`, in the folder `cwd`, its input empty, to its end:
+/// how it ended, and all it printed and said. What it starts and leaves running, a service of
+/// `start`'s, runs on.
+pub fn login(container: &Container, argv: &[&str], cwd: &str) -> Result<Ran, String> {
+    let argv = owned(argv);
     let exec = Exec {
         argv: &argv,
         cwd,
@@ -112,6 +92,54 @@ pub fn login(container: &Container, script: &str, cwd: &str) -> Result<Ran, Stri
         status,
         output: tail(&all, OUTPUT),
     })
+}
+
+/// Runs `argv` in a login shell in `container`, in the folder `cwd`, as [`login`] does, its input
+/// empty, to its end: what it printed, or, when it failed, what it said.
+pub fn login_printed(container: &Container, argv: &[&str], cwd: &str) -> Result<Vec<u8>, String> {
+    let argv = owned(argv);
+    let exec = Exec {
+        argv: &argv,
+        cwd,
+        environment: &Config::new(),
+    };
+    printed(container.run_script(&exec), &argv, &[])
+}
+
+/// `run`, a program `argv` started, given `input`, its whole input, to its end: what it printed,
+/// or, when it failed, what it said.
+fn printed(
+    run: Result<Run, IncusError>,
+    argv: &[String],
+    input: &[u8],
+) -> Result<Vec<u8>, String> {
+    let Run {
+        mut stdin,
+        stdout,
+        stderr,
+        process,
+    } = run.map_err(|error| error.to_string())?;
+    let (printed, said) = std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _ = stdin.write_all(input);
+        });
+        both(stdout, stderr)
+    });
+    let status = process.wait().map_err(|error| error.to_string())?;
+    if status == 0 {
+        return Ok(printed);
+    }
+    let said = tail(&said, TAIL);
+    let program = argv.first().map_or("", String::as_str);
+    Err(if said.is_empty() {
+        format!("{program} exited with {status}")
+    } else {
+        format!("{program} exited with {status}: {said}")
+    })
+}
+
+fn owned(argv: &[&str]) -> Vec<String> {
+    argv.iter().map(|word| (*word).to_owned()).collect()
 }
 
 /// What `printed` and `said` give, each read to its end at once.

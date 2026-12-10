@@ -14,8 +14,11 @@
 //! the network check or the base's build, which need the network: the test makes Koyo's
 //! projects, their profiles and the base itself, then says Cloud is ready. Stubs stand in for what
 //! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, or, to
-//! `nix eval`, the names of two packages, and the home's `.profile`, which loads Koyo's profile as
-//! the base's `/etc/profile.d` hook does. Each
+//! `nix eval`, the name and version of two packages; `docker`, on the login shell's `PATH` as the
+//! base's is on every one's, whose `compose … up` notes `services` where `start` notes `started`,
+//! or fails while the test says so, and whose `compose … config` prints a project of one service
+//! (`stubs::docker`); and the home's `.profile`, which loads Koyo's profile as the base's
+//! `/etc/profile.d` hook does. Each
 //! step the test watches waits at a gate of its own, a FIFO a stub reads a line from, so the
 //! listing is read while that step is under way. Koyo's own program in a container, an agent
 //! host and what a container's own system answers are stubs too (`stubs`).
@@ -65,7 +68,7 @@ use crate::moves::base::{Sent, set_up};
 use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
-use stubs::{agent_host, guest, own_program};
+use stubs::{agent_host, docker, guest, own_program};
 
 /// The server's name.
 const SERVER: &str = "vmi3823688";
@@ -75,6 +78,11 @@ const WAIT: Duration = Duration::from_secs(60);
 const SECRET: &str = "SECRET=tick-me-4471";
 /// What the unticked `.env.production` holds, which never leaves this Mac.
 const PRODUCTION: &str = "DATABASE=prod-never-9823";
+/// The lock of this Mac's flake: nixpkgs at `nixos-26.11`.
+const FLAKE_LOCK: &str = r#"{"nodes": {"nixpkgs": {"locked": {"owner": "NixOS", "repo": "nixpkgs",
+"rev": "0d3b", "type": "github"}, "original": {"owner": "NixOS", "ref": "nixos-26.11",
+"repo": "nixpkgs", "type": "github"}}, "root": {"inputs": {"nixpkgs": "nixpkgs"}}},
+"root": "root", "version": 7}"#;
 /// The id of the project's key ([`key`]), which its worktrees' containers keep as `minted:<id>`.
 const PROJECT_ID: &str = "01a25a00-0000-7000-8000-000000000001";
 
@@ -159,13 +167,17 @@ impl Server {
         let gate = format!("{gates}/\"$(basename \"$PWD\")\"-develop");
         let fail = root.join("fail-develop");
         script(&nix, &format!(
-            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[\"nodejs\",\"postgresql\"]'; exit 0; fi\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then exit 1; fi\necho 'export FROM_FLAKE=1'\n",
+            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[{{\"name\":\"nodejs\",\"version\":\"22.11.0\"}},{{\"name\":\"postgresql\",\"version\":null}}]'; exit 0; fi\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then exit 1; fi\necho 'export FROM_FLAKE=1'\n",
             fail = fail.display(),
         ));
         own_program(&root);
         fs::write(root.join("meminfo"), "MemTotal:        2097152 kB\n").unwrap();
         let forgotten = agent_host(&root.join("a.sock"));
-        fs::write(Path::new(&layout.home).join(".profile"), ". \"$HOME/.koyo/profile\"\n").unwrap();
+        docker(&root);
+        let bin = root.join("bin");
+        let profile =
+            format!("export PATH=\"{}:$PATH\"\n. \"$HOME/.koyo/profile\"\n", bin.display());
+        fs::write(Path::new(&layout.home).join(".profile"), profile).unwrap();
         let client = |project: &str| Client::new(&standin.socket, project);
         let profile = Profile { config: Config::new(), devices: Devices::new() };
         for project in [WORKTREES, ENVIRONMENTS] {
@@ -367,14 +379,15 @@ fn connect(service: &Arc<Service>) -> (Workspace, Receiver<Notice>) {
     (client, notices)
 }
 
-/// This Mac's repository of the project: its `.koyo/`, whose `install` and `start` each wait at
-/// their gate, and its ignored `.env` and `.env.production`.
+/// This Mac's repository of the project: its compose file and pnpm's lockfile; its `.koyo/`,
+/// whose services are the compose file's, whose `install` and `start` each wait at their gate,
+/// and whose flake's lock pins `nixos-26.11`; and its ignored `.env` and `.env.production`.
 fn mac(root: &Path, gates: &str) -> PathBuf {
     let mac = PathBuf::from(folder(root, "mac"));
     git(&mac, &["init", "--quiet", "-b", "main"]);
     let gate = |step: &str| format!("{gates}/\"$(basename \"$PWD\")\"-{step}");
     let yml = format!(
-        "install: |\n  echo \"installing $(basename \"$PWD\")\"\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  if [ -e {failed}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\n  echo started >> started\n",
+        "services:\n  - compose.yml\ninstall: |\n  echo \"installing $(basename \"$PWD\")\"\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  if [ -e {failed}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\n  echo started >> started\n",
         install = gate("install"),
         start = gate("start"),
         fail = root.join("fail-install").display(),
@@ -383,6 +396,9 @@ fn mac(root: &Path, gates: &str) -> PathBuf {
     fs::create_dir(mac.join(".koyo")).unwrap();
     fs::write(mac.join(".koyo/koyo.yml"), yml).unwrap();
     fs::write(mac.join(".koyo/flake.nix"), "{ outputs = _: { }; }\n").unwrap();
+    fs::write(mac.join(".koyo/flake.lock"), FLAKE_LOCK).unwrap();
+    fs::write(mac.join("compose.yml"), "services:\n  db:\n    image: postgres:16\n").unwrap();
+    fs::write(mac.join("pnpm-lock.yaml"), "lockfileVersion: '9.0'\n").unwrap();
     fs::write(mac.join(".gitignore"), ".env*\ninstalled\nstarted\n").unwrap();
     git(&mac, &["add", "."]);
     git(&mac, &["commit", "--quiet", "-m", "first"]);

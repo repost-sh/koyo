@@ -125,7 +125,8 @@ fn a_worktree_leaves_its_container_parked_and_comes_back_to_it_without_installin
     assert_eq!(status(&checkout), "?? back.txt\n?? notes.txt\n");
     assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
     assert_eq!(installs(&a, NAME), 1);
-    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "started\nstarted\n");
+    let twice = "services\nstarted\nservices\nstarted\n";
+    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), twice);
     assert_eq!(a.model.instances(WORKTREES)[NAME].config["boot.autostart"], "true");
     assert!(parked(&b, NAME));
     assert!(!listed(&b, &there, &made.id));

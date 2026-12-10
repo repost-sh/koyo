@@ -133,7 +133,7 @@ fn a_worktree_moves_into_its_own_container_with_its_status_and_its_ticked_files_
     let objects = git(&project, &["cat-file", "--batch-all-objects", "--batch-check"]);
     assert!(!objects.contains(secret.trim()), "the server's repository has the ticked file");
     assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
-    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "started\n");
+    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "services\nstarted\n");
     let own = server.root.join("workspace/makings");
     assert_eq!(fs::read_dir(own).map_or(0, Iterator::count), 0);
     let repository = PathBuf::from(server.layout.repository());

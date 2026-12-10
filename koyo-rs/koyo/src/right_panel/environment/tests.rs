@@ -1,23 +1,49 @@
 //! The Environment panel's words (`docs/cloud.md` 6.3): what it says in each of its six states,
-//! which worktree has it, and what **Send to Agent** says.
+//! what's written section by section, or that a project needs nothing, which worktree has it, and
+//! what **Send to Agent** says.
 
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ContainerState, Environment, KoyoScripts, Read, Save, SaveStep, Written,
+    ComposeService, ContainerState, Dependency, Environment, KoyoYml, Nix, Package, Read, Save,
+    SaveStep, Written,
 };
 
+use super::shown::{Row, Section, Shown};
 use super::{Agent, Offer, Said, said, sets_up, to_agent};
 use crate::checklist::{Line, Mark};
 
 fn written() -> Written {
+    let package = |name: &str, version: Option<&str>| Package {
+        name: name.into(),
+        version: version.map(Into::into),
+    };
     Written {
         tree: "4b825dc6".into(),
-        scripts: Read::Read(KoyoScripts {
+        nix: Nix {
+            nixpkgs: Read::Read("nixos-26.11".into()),
+            packages: Read::Read(vec![package("nodejs", Some("22.11.0")), package("pnpm", None)]),
+        },
+        dependencies: Read::Read(vec![Dependency {
+            manager: "pnpm".into(),
+            lockfile: "pnpm-lock.yaml".into(),
+        }]),
+        yml: Read::Read(KoyoYml {
+            services: Read::Read(vec![
+                ComposeService {
+                    name: "db".into(),
+                    image: Some("postgres:16".into()),
+                    ports: vec!["5432".into(), "5433".into()],
+                },
+                ComposeService {
+                    name: "worker".into(),
+                    image: None,
+                    ports: Vec::new(),
+                },
+            ]),
             install: Some("pnpm install --frozen-lockfile".into()),
-            start: Some("pnpm db:up".into()),
+            start: None,
         }),
-        packages: Read::Read(vec!["nodejs_22".into(), "pnpm".into()]),
     }
 }
 
@@ -62,6 +88,91 @@ fn each_state_says_what_the_panel_says() {
     assert_eq!(says(&saved, false), (true, none(), merge, None, None), "saved");
     assert_eq!(Offer::Save.label(), "Save");
     assert_eq!(Offer::SendToAgent.label(), "Send to Agent");
+}
+
+#[test]
+fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
+    let named = |name, detail: Option<&str>| Row::Named {
+        name,
+        detail: detail.map(Into::into),
+    };
+    let section = |heading, rows| Section { heading, rows };
+    let environment = Environment {
+        written: Some(written()),
+        save: Save::Unsaved,
+    };
+    let sections = vec![
+        section("Nix", vec![
+            named("nixpkgs", Some("nixos-26.11")),
+            named("nodejs", Some("22.11.0")),
+            named("pnpm", None),
+        ]),
+        section("Dependencies", vec![named("pnpm", Some("pnpm-lock.yaml"))]),
+        section("Services", vec![
+            named("db", Some("postgres:16 · 5432, 5433")),
+            named("worker", None),
+        ]),
+        section("Install", vec![Row::Code("pnpm install --frozen-lockfile")]),
+    ];
+    let shown = said(&environment, Some(&agent(false)), "monorepo").written;
+    assert_eq!(shown, Some(Shown::Sections(sections)), "no start written, so no Start");
+
+    let mut unread = written();
+    unread.nix.packages = Read::Unread {
+        why: "nix eval exited with 1".into(),
+    };
+    unread.dependencies = Read::Read(Vec::new());
+    unread.yml = Read::Unread {
+        why: ".koyo/koyo.yml doesn't read: unknown field `build`".into(),
+    };
+    let environment = Environment {
+        written: Some(unread),
+        save: Save::Unsaved,
+    };
+    let sections = vec![
+        section("Nix", vec![
+            named("nixpkgs", Some("nixos-26.11")),
+            Row::Unread("nix eval exited with 1"),
+        ]),
+        section("koyo.yml", vec![Row::Unread(
+            ".koyo/koyo.yml doesn't read: unknown field `build`",
+        )]),
+    ];
+    let shown = said(&environment, Some(&agent(false)), "monorepo").written;
+    assert_eq!(shown, Some(Shown::Sections(sections)), "no dependencies, so no Dependencies");
+}
+
+#[test]
+fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
+    let mut nothing = written();
+    nothing.nix.packages = Read::Read(Vec::new());
+    nothing.dependencies = Read::Read(Vec::new());
+    nothing.yml = Read::Read(KoyoYml {
+        services: Read::Read(Vec::new()),
+        install: None,
+        start: None,
+    });
+    let environment = |written: &Written| Environment {
+        written: Some(written.clone()),
+        save: Save::Unsaved,
+    };
+    let needs_nothing = environment(&nothing);
+    let said_of = said(&needs_nothing, Some(&agent(false)), "monorepo");
+    let line = "monorepo needs nothing installed or started.".to_owned();
+    assert_eq!(said_of.written, Some(Shown::Nothing(line)));
+    assert_eq!(said_of.offer, Some(Offer::Save));
+
+    let mut started = nothing;
+    if let Read::Read(yml) = &mut started.yml {
+        yml.start = Some("pnpm dev".into());
+    }
+    let start = environment(&started);
+    let only_start = Shown::Sections(vec![Section {
+        heading: "Start",
+        rows: vec![Row::Code("pnpm dev")],
+    }]);
+    let said_of = said(&start, Some(&agent(false)), "monorepo");
+    assert_eq!(said_of.written, Some(only_start), "Nix with no packages has nothing in it");
 }
 
 /// A line of the save's checklist, marked as `mark` says; a step of the save's when `step`.

@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::{DEVICE, call, round_trip};
 use crate::environment::{
-    Environment, FollowedEnvironment, KoyoScripts, Read, Save, SaveStep, Written,
+    ComposeService, Dependency, Environment, FollowedEnvironment, KoyoYml, Nix, Package, Read,
+    Save, SaveStep, Written,
 };
 use crate::model::{Key, Ref, WorktreeId};
 use crate::protocol::{Request, ServerFrame};
@@ -86,11 +87,32 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
     );
     let written = Written {
         tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904".into(),
-        scripts: Read::Read(KoyoScripts {
+        nix: Nix {
+            nixpkgs: Read::Read("nixos-26.11".into()),
+            packages: Read::Read(vec![
+                Package {
+                    name: "nodejs".into(),
+                    version: Some("22.11.0".into()),
+                },
+                Package {
+                    name: "pnpm".into(),
+                    version: None,
+                },
+            ]),
+        },
+        dependencies: Read::Read(vec![Dependency {
+            manager: "pnpm".into(),
+            lockfile: "pnpm-lock.yaml".into(),
+        }]),
+        yml: Read::Read(KoyoYml {
+            services: Read::Read(vec![ComposeService {
+                name: "db".into(),
+                image: Some("postgres:16".into()),
+                ports: vec!["5432".into()],
+            }]),
             install: Some("pnpm install".into()),
             start: None,
         }),
-        packages: Read::Read(vec!["nodejs_22".into(), "postgresql_17".into()]),
     };
     round_trip(
         &ServerFrame::Environment(FollowedEnvironment {
@@ -107,8 +129,14 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
         &json!({"type": "environment", "project": "/data/workspace/repositories/monorepo.git",
             "worktree": "4444", "environment": {
                 "written": {"tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-                    "scripts": {"read": {"install": "pnpm install", "start": null}},
-                    "packages": {"read": ["nodejs_22", "postgresql_17"]}},
+                    "nix": {"nixpkgs": {"read": "nixos-26.11"},
+                        "packages": {"read": [{"name": "nodejs", "version": "22.11.0"},
+                            {"name": "pnpm", "version": null}]}},
+                    "dependencies": {"read": [{"manager": "pnpm",
+                        "lockfile": "pnpm-lock.yaml"}]},
+                    "yml": {"read": {"services": {"read": [{"name": "db",
+                        "image": "postgres:16", "ports": ["5432"]}]},
+                        "install": "pnpm install", "start": null}}},
                 "save": {"kind": "saving", "done": ["environment", "container"],
                     "step": "install"}}}),
     );

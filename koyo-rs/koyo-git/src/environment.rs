@@ -17,7 +17,7 @@ use koyo_place::Place;
 pub use save::EnvironmentCommit;
 
 use crate::carry::index_of;
-use crate::command::{Result, spelled};
+use crate::command::{Git, Result, nul_fields, spelled};
 use crate::files;
 use crate::hookless::Hookless;
 use crate::pipe::base_ref;
@@ -56,6 +56,18 @@ impl Kept<'_> {
 pub fn environment_in(place: &Place, worktree: &Path) -> Result<bool> {
     let kinds = files::kinds(place, worktree, &[FILE])?;
     Ok(kinds.first().is_some_and(|kind| kind.as_ref().is_some_and(|kind| kind.file)))
+}
+
+/// The files git tracks in the checkout at `worktree`, in `place`, at any depth, named one of
+/// `names`, which names one at least: their paths in it, in git's order. A project's lockfiles
+/// are found so (`docs/cloud.md` 4.2 step 4).
+pub fn tracked_named(place: &Place, worktree: &Path, names: &[&str]) -> Result<Vec<String>> {
+    let specs = names.iter().map(|name| format!(":(glob)**/{name}"));
+    let listed = (Git::at(place, worktree))
+        .args(["ls-files", "-z", "--"])
+        .args(specs)
+        .read()?;
+    Ok(nul_fields(&listed).filter(|path| !path.is_empty()).map(str::to_owned).collect())
 }
 
 /// A commit's environment, as its repository holds it.

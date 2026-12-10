@@ -4,10 +4,12 @@
 //! container of its own and saves it on `koyo/environment` in the container's repository and the
 //! server's, which a second service, as this Mac's, takes, saying the steps it took as it goes;
 //! or says which step failed, after which steps, and its output, committing nothing; and a save
-//! of an environment the server has says only its trial.
+//! of an environment the server has says only its trial; services that don't come up in the
+//! trial fail its start, saying so, before `start` runs.
 
 use koyo_workspace_control::{
-    ENVIRONMENT_BRANCH, Environment, KoyoScripts, Read, Save, SaveStep, Written,
+    ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, KoyoYml, Nix, Package, Read, Save,
+    SaveStep, Written,
 };
 
 use super::*;
@@ -43,7 +45,7 @@ fn set_up(server: &Server) -> (PathBuf, Worktree) {
 /// Writes this Mac's `.koyo/` into the checkout `checkout`, as the agent would.
 fn write_koyo(server: &Server, checkout: &Path) {
     fs::create_dir_all(checkout.join(".koyo")).unwrap();
-    for file in ["koyo.yml", "flake.nix"] {
+    for file in ["koyo.yml", "flake.nix", "flake.lock"] {
         let from = server.mac.join(".koyo").join(file);
         fs::copy(from, checkout.join(".koyo").join(file)).unwrap();
     }
@@ -170,18 +172,37 @@ fn the_environment_followed_says_what_the_agent_writes_in_koyo() {
     let tree = git(&server.mac, &["rev-parse", "main:.koyo"]).trim().to_owned();
     let Some(Written {
         tree: written_tree,
-        scripts: Read::Read(KoyoScripts { install, start }),
-        packages,
+        nix,
+        dependencies,
+        yml: Read::Read(KoyoYml { services, install, start }),
     }) = written.written.clone()
     else {
-        panic!("the scripts didn't read: {written:?}");
+        panic!("koyo.yml didn't read: {written:?}");
     };
     assert_eq!(written_tree, tree);
+    let package = |name: &str, version: Option<&str>| Package {
+        name: name.into(),
+        version: version.map(Into::into),
+    };
+    let packages = vec![package("nodejs", Some("22.11.0")), package("postgresql", None)];
+    let nixpkgs = Read::Read("nixos-26.11".to_owned());
+    assert_eq!(nix, Nix { nixpkgs, packages: Read::Read(packages) });
+    let pnpm = Dependency {
+        manager: "pnpm".into(),
+        lockfile: "pnpm-lock.yaml".into(),
+    };
+    assert_eq!(dependencies, Read::Read(vec![pnpm]));
+    let db = ComposeService {
+        name: "db".into(),
+        image: Some("postgres:16".into()),
+        ports: vec!["5432".into()],
+    };
+    assert_eq!(services, Read::Read(vec![db]));
     assert!(install.unwrap().contains("echo \"$FROM_FLAKE\" > installed"));
     assert!(start.unwrap().contains("echo started >> started"));
-    assert_eq!(packages, Read::Read(vec!["nodejs".to_owned(), "postgresql".to_owned()]));
     assert_eq!(written.save, Save::Unsaved);
-    assert_eq!(status(&checkout), "?? .koyo/flake.nix\n?? .koyo/koyo.yml\n");
+    let written = "?? .koyo/flake.lock\n?? .koyo/flake.nix\n?? .koyo/koyo.yml\n";
+    assert_eq!(status(&checkout), written);
 }
 
 #[test]
@@ -227,7 +248,7 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     let said = git(&repository, &["log", "-1", "--format=%an <%ae>%n%s%n%P", &commit]);
     assert_eq!(said, format!("Ada <ada@example.com>\nAdd Koyo environment\n{base}\n"));
     let changed = git(&repository, &["diff", "--name-only", &base, &commit]);
-    assert_eq!(changed, ".koyo/flake.nix\n.koyo/koyo.yml\n");
+    assert_eq!(changed, ".koyo/flake.lock\n.koyo/flake.nix\n.koyo/koyo.yml\n");
     assert_eq!(git(&checkout, &["rev-parse", "HEAD"]).trim(), commit);
     assert_eq!(status(&checkout), " M README.md\nA  notes.md\n");
     assert_eq!(tip(&project, &branch), Some(commit.clone()));
@@ -242,7 +263,7 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     assert!(!environments.contains_key(&format!("{environment}-trial")));
     let trial = server.checkout(&format!("{environment}-trial"));
     assert_eq!(fs::read_to_string(trial.join("installed")).unwrap(), "1\n");
-    assert_eq!(fs::read_to_string(trial.join("started")).unwrap(), "started\n");
+    assert_eq!(fs::read_to_string(trial.join("started")).unwrap(), "services\nstarted\n");
     let container = &server.model.instances(WORKTREES)[NAME];
     assert_eq!(container.config.get("user.koyo.saved"), Some(&tree));
 
@@ -304,6 +325,30 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
         .unwrap();
     let changed = server.client.follow_environment(&project, &made.id).unwrap();
     assert_eq!(changed.save, Save::Unsaved);
+}
+
+#[test]
+fn services_that_don_t_come_up_in_the_trial_fail_its_start_before_start_runs() {
+    let server = Server::new("cloud-save-services");
+    let (project, made) = set_up(&server);
+    write_koyo(&server, &server.checkout(NAME));
+    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    let trial = format!("{}-trial", snapshot::name("monorepo", &followed.written.unwrap().tree));
+    fs::write(server.root.join(format!("fail-services-{trial}")), "").unwrap();
+
+    let taker: Taker = Box::new(|_, _| Ok(()));
+    server.service.save(&project, &made.id, taker).unwrap();
+    let failed = environment_until(&server, |environment| {
+        matches!(environment.save, Save::Failed { .. })
+    });
+    let said = Save::Failed {
+        done: vec![SaveStep::Environment, SaveStep::Container, SaveStep::Install],
+        step: SaveStep::Start,
+        detail: "docker compose up exited with 1".to_owned(),
+        output: "Error response from daemon: pull access denied for postgres".to_owned(),
+    };
+    assert_eq!(failed.save, said);
+    assert!(!server.checkout(&trial).join("started").exists(), "start ran");
 }
 
 #[test]

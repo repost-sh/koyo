@@ -5,7 +5,10 @@
 //! it's asked, then waits at the splice gate. On the server, its `pipe` serves a fetch from this
 //! Mac's repository, as the connection of a move's fetch does, or, in a pool, hands the fetch to
 //! the test to join (`gateway`). A stand-in agent host has no chats to hold or hand over, and
-//! keeps the folders whose chats it's asked to forget ([`agent_host`]). A container's own system
+//! keeps the folders whose chats it's asked to forget ([`agent_host`]). Docker's CLI in a
+//! container ([`docker`]): `compose … up` notes `services` in the folder it's run in, as `start`
+//! notes `started`, or fails, saying so, while the test has left a `fail-services-<folder>` file;
+//! `compose … config` prints a project of the one service `db`. A container's own system
 //! answers what this machine can't ([`guest`]): this machine is up, so the wait for a container
 //! to be up ends at once, once its system said it runs, and asked to say its system runs, a
 //! container says so at once, or, held, fails the ask.
@@ -74,6 +77,26 @@ splice)
   value=$(cat)
   printf '%s %s\n' "$2" "$value" >> "{root}/splices"
   if [ -p "{root}/gates/splice" ]; then read _ < "{root}/gates/splice"; fi;;
+esac
+"#));
+}
+
+/// Docker's CLI, as a container's login shell finds it, in `root`'s `bin`, as the module's
+/// documentation says.
+pub(super) fn docker(root: &Path) {
+    let root = root.display();
+    script(Path::new(&format!("{root}/bin/docker")), &format!(r#"#!/bin/sh
+case " $* " in
+*" config "*)
+  port='{{"mode":"ingress","target":5432,"published":"5432","protocol":"tcp"}}'
+  db="{{\"image\":\"postgres:16\",\"ports\":[$port]}}"
+  echo "{{\"name\":\"monorepo\",\"services\":{{\"db\":$db}}}}";;
+*" up "*)
+  if [ -e "{root}/fail-services-$(basename "$PWD")" ]; then
+    echo "Error response from daemon: pull access denied for postgres" >&2
+    exit 1
+  fi
+  echo services >> started;;
 esac
 "#));
 }

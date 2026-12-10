@@ -20,22 +20,61 @@ pub struct Environment {
     pub save: Save,
 }
 
-/// A checkout's `.koyo/` as it stands.
+/// A checkout's `.koyo/` as it stands, and what it makes of the project, in the order the
+/// Environment panel shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Written {
     /// The id of its tree, as it would be committed.
     pub tree: String,
-    /// Its `.koyo/koyo.yml`'s scripts.
-    pub scripts: Read<KoyoScripts>,
-    /// The names of the packages its flake's dev shell takes.
-    pub packages: Read<Vec<String>>,
+    /// What Nix gives the project.
+    pub nix: Nix,
+    /// The package managers the project installs its dependencies with, each by a lockfile of
+    /// the checkout's.
+    pub dependencies: Read<Vec<Dependency>>,
+    /// Its `.koyo/koyo.yml`.
+    pub yml: Read<KoyoYml>,
 }
 
-/// How a project is installed and started, as `.koyo/koyo.yml` says: either may be missing.
+/// What the flake in `.koyo/` gives the project.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KoyoScripts {
+pub struct Nix {
+    /// The nixpkgs release branch its `.koyo/flake.lock` pins.
+    pub nixpkgs: Read<String>,
+    /// The packages its dev shell takes.
+    pub packages: Read<Vec<Package>>,
+}
+
+/// A package of the dev shell's: its name, and its version where it has one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Package {
+    pub name: String,
+    pub version: Option<String>,
+}
+
+/// A package manager the project uses, as a lockfile it installs from says: its name, and the
+/// lockfile's path in the checkout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dependency {
+    pub manager: String,
+    pub lockfile: String,
+}
+
+/// What `.koyo/koyo.yml` runs: the services of its `services` files, as `docker compose config`
+/// resolves them, then its scripts; any may be missing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KoyoYml {
+    pub services: Read<Vec<ComposeService>>,
     pub install: Option<String>,
     pub start: Option<String>,
+}
+
+/// A service a compose file runs: its name, the image it runs, unless it's built, and the ports
+/// it publishes, each as Compose says it, `5432`, or with its protocol when that isn't TCP.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComposeService {
+    pub name: String,
+    pub image: Option<String>,
+    pub ports: Vec<String>,
 }
 
 /// A part of what's written, read; or why it couldn't be, as a file that doesn't parse.

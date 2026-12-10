@@ -1,17 +1,18 @@
 //! The Environment panel (`docs/cloud.md` 4.2 step 4, 6.3), beside the chat of a worktree in
 //! Cloud whose agent sets its project's environment up on `koyo/environment`: what the checkout's
-//! `.koyo/` holds as the server follows it (`environment.follow`), its install and start scripts
-//! and the packages its flake names, and how it stands. Nothing written yet; written, its agent
-//! at work, or done with **Save**; being saved from scratch, a checklist of the steps it took
-//! and the one it's at (`crate::checklist`); saved; or that checklist with an X on the step that
-//! failed, what failed and its output under it, and **Send to Agent**, which puts the failure in
-//! the setup's chat as the person's message. The setup's chat is the one its server's agent host
+//! `.koyo/` holds as the server follows it (`environment.follow`), section by section, its Nix,
+//! dependencies, services, install and start (`shown`), and how it stands. Nothing written yet;
+//! written, its agent at work, or done with **Save**; being saved from scratch, a checklist of
+//! the steps it took and the one it's at (`crate::checklist`); saved; or that checklist with an
+//! X on the step that failed, what failed and its output under it, and **Send to Agent**, which
+//! puts the failure in the setup's chat as the person's message. The setup's chat is the one its server's agent host
 //! lists in the worktree as made with the setup brief, so a window opened again finds it too.
 //! **Save** has the server save it, this Mac taking its branch. The window hears each change over
 //! the server's connection (`projects/listing.rs`), and follows each panel again once that
 //! connection is back. How it looks is `render`'s.
 
 mod render;
+mod shown;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "visual-check")]
@@ -25,7 +26,7 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveStep, Written,
+    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveStep,
 };
 
 use super::follow::focus_once;
@@ -36,6 +37,7 @@ use crate::hosts::Hosts;
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
 use crate::workspace_service::{self, on_host};
+use shown::{Shown, shown};
 
 /// What the panel says while nothing is written yet.
 const UNWRITTEN: &str = "No environment yet. The agent is working.";
@@ -91,8 +93,8 @@ impl Offer {
 /// What the panel says of an environment (6.3).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Said<'a> {
-    /// What's written, its scripts and packages, shown first: none before there's a `koyo.yml`.
-    pub written: Option<&'a Written>,
+    /// What's written, shown first: none before there's a `koyo.yml`.
+    pub written: Option<Shown<'a>>,
     /// A save under way, or one that failed, and its steps: "Making the environment from
     /// scratch", and under it "Installing dependencies"; under a failed one, what failed,
     /// "Couldn't make the environment: install failed.", as the sheet says why a server isn't
@@ -116,7 +118,7 @@ pub(crate) fn said<'a>(
 ) -> Said<'a> {
     let written = environment.written.as_ref();
     let said = Said {
-        written,
+        written: written.map(|written| shown(written, project)),
         checklist: Vec::new(),
         sentence: None,
         output: None,

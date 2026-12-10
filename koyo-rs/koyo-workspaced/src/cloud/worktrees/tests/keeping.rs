@@ -25,10 +25,17 @@ fn made(test: &str) -> (Server, PathBuf, Worktree) {
     (server, project, listed)
 }
 
-/// How many times `start` has run in the checkout.
+/// How many times `start` has run in the checkout, its services brought up just before each.
 fn starts(server: &Server) -> usize {
     let started = fs::read_to_string(server.checkout(NAME).join("started")).unwrap();
-    started.lines().count()
+    let lines: Vec<&str> = started.lines().collect();
+    let starts: Vec<usize> = (lines.iter().enumerate())
+        .filter_map(|(at, line)| (*line == "started").then_some(at))
+        .collect();
+    let after_services =
+        |at: &usize| at.checked_sub(1).is_some_and(|before| lines[before] == "services");
+    assert!(starts.iter().all(after_services), "{started}");
+    starts.len()
 }
 
 /// What ran in the container since the first `before` execs, in order.

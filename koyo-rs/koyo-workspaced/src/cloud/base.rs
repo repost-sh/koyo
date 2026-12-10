@@ -81,3 +81,19 @@ pub fn build(client: &Client) -> Result<(), Unready> {
         .and_then(|()| client.create_snapshot(&name, SNAPSHOT))
         .map_err(|error| unready(&error))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::RECIPE;
+
+    #[test]
+    fn the_base_runs_docker_and_compose_its_socket_koyo_s_group() {
+        let lines: Vec<&str> = RECIPE.lines().collect();
+        let has = |line: &str| lines.contains(&line);
+        assert!(has("apt-get install --yes docker.io docker-compose"));
+        assert!(has("systemctl enable docker.service docker.socket"));
+        let drop_in = "/etc/systemd/system/docker.socket.d/koyo.conf";
+        assert!(has(&format!("printf '%s\\n' '[Socket]' 'SocketGroup=koyo' >{drop_in}")));
+        assert!(!RECIPE.contains("usermod"), "koyo's execs carry no group but its own");
+    }
+}

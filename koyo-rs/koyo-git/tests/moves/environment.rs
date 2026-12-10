@@ -114,3 +114,17 @@ fn a_saved_branch_is_taken_as_git_allows_and_refused_in_its_words() {
     assert_eq!(open.message, refused);
     assert_eq!(commit(app, BRANCH), tip);
 }
+
+#[test]
+fn a_checkout_s_lockfiles_are_the_files_it_tracks_of_their_names_at_any_depth() {
+    let hosts = Hosts::new();
+    let checkout = &hosts.worktree;
+    write(checkout, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    write(checkout, "api/uv.lock", "version = 1\n");
+    git(checkout, &["add", "pnpm-lock.yaml", "api/uv.lock"]);
+    write(checkout, "web/package-lock.json", "{}\n");
+
+    let names = ["package-lock.json", "pnpm-lock.yaml", "uv.lock"];
+    let found = koyo_git::tracked_named(&Place::Here, checkout, &names).unwrap();
+    assert_eq!(found, ["api/uv.lock", "pnpm-lock.yaml"]);
+}

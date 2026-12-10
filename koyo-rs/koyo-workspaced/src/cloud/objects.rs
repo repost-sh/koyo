@@ -4,7 +4,8 @@
 //! `koyo-environments`, which use the default project's networks and keep images and profiles
 //! of their own; and in each the profile `koyo`, which every container of Koyo's takes: the
 //! machine but its first core and 3 GiB, its disk in the pool, and its network the bridge, each
-//! container's port isolated from the others'.
+//! container's port isolated from the others'; and, unprivileged as it stays, nesting, with the
+//! `mknod` and `setxattr` calls Incus answers for it, which Docker in the container needs.
 
 use koyo_incus::{Client, Config, Devices, IncusError};
 use koyo_workspace_control::Unready;
@@ -59,7 +60,8 @@ pub fn bridge(server: &Client) -> Result<(), IncusError> {
 
 /// The profile `koyo` on a machine of `cores` processor threads whose kernel has `memory`
 /// (`MemTotal`): containers pinned to every core but the first, none pinned on a machine of one;
-/// each one's memory capped hard at the kernel's total less what the system keeps.
+/// each one's memory capped hard at the kernel's total less what the system keeps; each one
+/// nesting Docker's containers.
 pub fn profile(cores: u32, memory: u64) -> Result<Profile, Unready> {
     let shared = (memory.checked_sub(MEMORY_KEPT))
         .filter(|shared| *shared > 0)
@@ -67,7 +69,12 @@ pub fn profile(cores: u32, memory: u64) -> Result<Profile, Unready> {
             total: memory,
             keeps: MEMORY_KEPT,
         })?;
-    let mut config = settings(&[("limits.memory.enforce", "hard")]);
+    let mut config = settings(&[
+        ("limits.memory.enforce", "hard"),
+        ("security.nesting", "true"),
+        ("security.syscalls.intercept.mknod", "true"),
+        ("security.syscalls.intercept.setxattr", "true"),
+    ]);
     config.insert("limits.memory".to_owned(), shared.to_string());
     if cores > 1 {
         config.insert("limits.cpu".to_owned(), format!("1-{}", cores - 1));

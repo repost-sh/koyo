@@ -1,17 +1,18 @@
 //! How the Environment panel looks: its header, then, until it has read `.koyo/`, that it reads
-//! it, beside a spinner; then what's written, the install and start scripts and the packages,
-//! each under its name; then how it stands, a save's checklist (`shell::checklist`), what failed
-//! and the output of the step that did, and **Save** or **Send to Agent**; what went wrong last
-//! under all of it.
+//! it, beside a spinner; then what's written, section by section (`shown`), each heading over a
+//! card of rows, a name and then, muted, what it is, a hairline between each two, as a settings
+//! section's rows, and a script as compact code; or the one line of a project that needs
+//! nothing; then how it stands, a save's checklist (`shell::checklist`), what failed and the
+//! output of the step that did, and **Save** or **Send to Agent**; what went wrong last under all
+//! of it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::{
     Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use koyo_workspace_control::{KoyoScripts, Read, Written};
-
+use super::shown::{Row, Section, Shown};
 use super::{EnvironmentPanel, Offer, Said};
 use crate::right_panel::{close_button, note, panel_bar};
 use crate::checklist::{Line, Mark};
@@ -84,7 +85,7 @@ impl EnvironmentPanel {
             .flex()
             .flex_col()
             .gap_3()
-            .children(said.written.map(|written| self::written(written, p)))
+            .children(said.written.map(|shown| written(shown, p)))
             .child(
                 div()
                     .flex()
@@ -98,50 +99,54 @@ impl EnvironmentPanel {
     }
 }
 
-/// The install and start scripts and the packages `written` names, each under its name; what
-/// couldn't be read, why.
-fn written(written: &Written, p: Palette) -> Div {
-    let scripts = |pick: fn(&KoyoScripts) -> &Option<String>| match &written.scripts {
-        Read::Read(scripts) => {
-            (pick(scripts).clone()).map_or_else(|| none(p), |script| code(script, p))
+/// What's written, as `shown` shows it: each section, or the one line of a project that needs
+/// nothing.
+fn written(shown: Shown<'_>, p: Palette) -> Div {
+    let column = div().flex().flex_col().gap_3();
+    match shown {
+        Shown::Sections(sections) => {
+            column.children(sections.into_iter().map(|each| section(each, p)))
         }
-        Read::Unread { why } => unread(why, p),
-    };
-    let packages = match &written.packages {
-        Read::Read(packages) if packages.is_empty() => none(p),
-        Read::Read(packages) => code(packages.join(" "), p),
-        Read::Unread { why } => unread(why, p),
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(part("Install", scripts(|scripts| &scripts.install), p))
-        .child(part("Start", scripts(|scripts| &scripts.start), p))
-        .child(part("Packages", packages, p))
+        Shown::Nothing(said) => column.child(div().child(said)),
+    }
 }
 
-/// What's written under `name`.
-fn part(name: &'static str, shown: Div, p: Palette) -> Div {
-    let name = div()
+/// A section: its heading over its rows, a script as compact code, the rest on a card, a
+/// hairline between each two.
+fn section(section: Section<'_>, p: Palette) -> Div {
+    let heading = div()
         .text_xs()
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.muted)
-        .child(name);
-    div().flex().flex_col().gap_1().child(name).child(shown)
+        .child(section.heading);
+    let rows = section.rows.into_iter().enumerate().map(|(index, each)| {
+        let line = (index > 0).then(|| div().mx_3().h(px(1.)).bg(p.hairline));
+        div().children(line).child(row(each, p))
+    });
+    let card = div()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(p.hairline)
+        .bg(p.raised)
+        .flex()
+        .flex_col()
+        .children(rows);
+    div().flex().flex_col().gap_1().child(heading).child(card)
 }
 
-/// A script or the packages, as written.
-fn code(text: impl Into<SharedString>, p: Palette) -> Div {
-    div().font_family(p.mono).text_xs().child(text.into())
-}
-
-/// What's not written.
-fn none(p: Palette) -> Div {
-    div().text_xs().text_color(p.muted).child("None")
-}
-
-/// Why it couldn't be read.
-fn unread(why: &str, p: Palette) -> Div {
-    div().text_xs().text_color(p.danger).child(why.to_owned())
+/// A row: a name, then what it is, muted; a script, as written; or why a part couldn't be read.
+fn row(row: Row<'_>, p: Palette) -> Div {
+    let line = div().px_3().py(px(6.)).text_xs();
+    match row {
+        Row::Named { name, detail } => line
+            .flex()
+            .justify_between()
+            .gap_3()
+            .child(div().flex_none().child(name.to_owned()))
+            .children(detail.map(|detail| {
+                div().min_w_0().truncate().text_color(p.muted).child(detail)
+            })),
+        Row::Code(script) => line.font_family(p.mono).child(script.to_owned()),
+        Row::Unread(why) => line.text_color(p.danger).child(why.to_owned()),
+    }
 }

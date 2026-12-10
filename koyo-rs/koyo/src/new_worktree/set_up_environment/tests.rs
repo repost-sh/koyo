@@ -14,7 +14,8 @@ use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams};
 use koyo_agent::protocol::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
 use koyo_workspace_control::{
     ContainerState, ContainerStep, CreatedIn, Environment, Followed, FollowedEnvironment, Head,
-    KoyoScripts, Listing, Read, Readiness, Request, Save, SaveStep, Worktree, WorktreeId, Written,
+    KoyoYml, Listing, Nix, Package, Read, Readiness, Request, Save, SaveStep, Worktree,
+    WorktreeId, Written,
 };
 use serde_json::{Value, json};
 
@@ -214,11 +215,19 @@ type Said = (Option<String>, Vec<Line>, Option<String>, Option<Offer>);
 fn written() -> Written {
     Written {
         tree: "4b825dc6".into(),
-        scripts: Read::Read(KoyoScripts {
+        nix: Nix {
+            nixpkgs: Read::Read("nixos-26.11".into()),
+            packages: Read::Read(vec![Package {
+                name: "nodejs".into(),
+                version: Some("22.11.0".into()),
+            }]),
+        },
+        dependencies: Read::Read(Vec::new()),
+        yml: Read::Read(KoyoYml {
+            services: Read::Read(Vec::new()),
             install: Some("pnpm install --frozen-lockfile".into()),
             start: Some("pnpm db:up".into()),
         }),
-        packages: Read::Read(vec!["nodejs_22".into(), "pnpm".into(), "postgresql_16".into()]),
     }
 }
 

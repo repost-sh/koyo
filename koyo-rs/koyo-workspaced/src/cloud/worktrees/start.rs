@@ -4,15 +4,17 @@
 //! 1. Koyo's files in its home (`setup`): the terminal's resources and the profile;
 //! 2. the project's environment made from the checkout's own `.koyo/` ([`develop`]), so a change
 //!    there reaches the container when it starts again, and never in between;
-//! 3. the checkout's `start` run in a login shell ([`run`]), then noted on the container as run
-//!    for the start it last had ([`started`]).
+//! 3. the checkout's services, the services of the compose files its `services` names, brought
+//!    up and ready (`docker compose -f <each> up --detach --wait`), then its `start`, each run in
+//!    a login shell ([`run`]), then noted on the container as run for the start it last had
+//!    ([`started`]).
 //!
 //! `install` runs the same way, once, as the container is made, or, for a container a move made,
 //! at its keeper's first start, while it's due there ([`INSTALL`]). Each later start runs them
 //! all again ([`Service::start_sequence`]), with the server copy's synced files among Koyo's
 //! (`synced`). A checkout with no `.koyo/koyo.yml` has the empty environment (`docs/cloud.md`
-//! 4.2): an empty `environment.sh`, and nothing to install or start. A script that fails says so
-//! with the last of what it printed ([`ScriptFailed`]).
+//! 4.2): an empty `environment.sh`, and nothing to install or start. A part that fails says
+//! which, with the last of what it printed ([`ScriptFailed`]).
 
 use koyo_incus::{Client, Config};
 use koyo_place::Container;
@@ -20,7 +22,7 @@ use koyo_workspace_control::ContainerStep;
 
 use super::setup::{self, environment_file};
 use super::{DUE, INSTALL};
-use crate::cloud::environment::yml::{self, KoyoYml};
+use crate::cloud::environment::yml;
 use crate::cloud::exec::{container, login, plain};
 use crate::cloud::prepare::WORKTREES;
 use crate::service::Service;
@@ -46,10 +48,12 @@ impl From<String> for ScriptFailed {
     }
 }
 
-/// A script of `.koyo/koyo.yml`.
+/// A step `.koyo/koyo.yml` says how to take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Script {
+    /// `install`.
     Install,
+    /// The services of the `services` files, then `start`.
     Start,
 }
 
@@ -60,13 +64,17 @@ impl Script {
             Script::Start => "start",
         }
     }
+}
 
-    fn of(self, yml: KoyoYml) -> Option<String> {
-        match self {
-            Script::Install => yml.install,
-            Script::Start => yml.start,
-        }
+/// Compose on the compose files `files` of a checkout, in order, as one project: `command` of
+/// `docker compose -f <each>`.
+pub fn compose<'a>(files: &'a [String], command: &[&'a str]) -> Vec<&'a str> {
+    let mut argv = vec!["docker", "compose"];
+    for file in files {
+        argv.extend(["-f", file.as_str()]);
     }
+    argv.extend(command);
+    argv
 }
 
 /// Makes the project's environment in `container` from the `.koyo/` of its checkout at
@@ -88,21 +96,43 @@ pub fn develop(container: &Container, checkout: &str) -> Result<(), String> {
     plain(container, &["mv", "-f", "--", &beside, &file], "/").map(drop)
 }
 
-/// Runs `script` of the `.koyo/koyo.yml` of the checkout at `checkout` in `container`, in the
-/// checkout, by bash in a login shell: done at once when it has no such file, or the file no such
-/// script.
+/// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
+/// says how to take, in the checkout, in a login shell: for `start`, the services of its
+/// `services` files brought up first, and ready, then each script by bash. Done at once when it
+/// has no such file, and each part the file doesn't name.
 pub fn run(container: &Container, checkout: &str, script: Script) -> Result<(), ScriptFailed> {
     let Some(bytes) = koyo_yml(container, checkout)? else {
         return Ok(());
     };
-    let Some(source) = script.of(yml::parse(&bytes)?) else {
-        return Ok(());
+    let yml = yml::parse(&bytes)?;
+    let source = match script {
+        Script::Install => yml.install,
+        Script::Start => {
+            if !yml.services.is_empty() {
+                let up = compose(&yml.services, &["up", "--detach", "--wait"]);
+                part(container, checkout, "docker compose up", &up)?;
+            }
+            yml.start
+        }
     };
-    let ran = login(container, &source, checkout)?;
+    match source {
+        Some(source) => part(container, checkout, script.name(), &["bash", "-c", &source]),
+        None => Ok(()),
+    }
+}
+
+/// Runs `argv`, the part of a step called `name`, in `container`, in the checkout at `checkout`,
+/// in a login shell: what failed, by that name, and the last of what it printed.
+fn part(
+    container: &Container,
+    checkout: &str,
+    name: &str,
+    argv: &[&str],
+) -> Result<(), ScriptFailed> {
+    let ran = login(container, argv, checkout)?;
     if ran.status == 0 {
         return Ok(());
     }
-    let name = script.name();
     log::warn!(
         "{name} in {} exited with {}: {}",
         container.name(),
@@ -141,9 +171,9 @@ fn installed(client: &Client, name: &str) -> Result<(), String> {
 impl Service {
     /// Runs what runs each time the container `name` starts, in it: Koyo's files in its home,
     /// the project's environment from its checkout's `.koyo/`, `install` while it's due there,
-    /// then due no more, and its `start`, noted as run for this start. `working` hears the step
-    /// the row says as each begins: installing while `install` is due, then starting. What
-    /// failed: that step, and why.
+    /// then due no more, and its services and `start`, noted as run for this start. `working`
+    /// hears the step the row says as each begins: installing while `install` is due, then
+    /// starting. What failed: that step, and why.
     pub(crate) fn start_sequence(
         &self,
         name: &str,

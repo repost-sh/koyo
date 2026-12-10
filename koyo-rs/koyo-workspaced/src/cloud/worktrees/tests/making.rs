@@ -37,7 +37,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     let checkout = server.checkout(name);
     assert_eq!(git(&checkout, &["branch", "--show-current"]).trim(), "fix-login");
     assert_eq!(fs::read_to_string(checkout.join("installed")).unwrap(), "1\n");
-    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "started\n");
+    assert_eq!(fs::read_to_string(checkout.join("started")).unwrap(), "services\nstarted\n");
     assert_eq!(fs::read_to_string(checkout.join(".env")).unwrap(), format!("{SECRET}\n"));
     assert!(!checkout.join(".env.production").exists());
     let shared = git(&project, &["cat-file", "--batch-all-objects", "--batch"]);
