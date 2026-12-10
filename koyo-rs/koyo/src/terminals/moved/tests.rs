@@ -1,10 +1,11 @@
 //! Terminal tabs as their checkout moves to another host (`docs/hosts.md` H2, 4.1): a shell's
-//! gets a new shell there, a chat's in its provider's own CLI the same chat there.
+//! gets a new shell there, called as its own was when it was given the name, else after the shell
+//! there; a chat's in its provider's own CLI the same chat there.
 
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::DeviceId;
 use koyo_term::Source;
-use koyo_term_control::{CliChat, Handle, Naming, Place, Program, Selector};
+use koyo_term_control::{CliChat, Handle, NameFrom, Naming, Place, Program, Selector};
 use koyo_workspace_control::{MoveState, Moving};
 
 use super::super::{Shown, Terminals};
@@ -18,8 +19,13 @@ use crate::test_support::{repo, select, shell_with};
 const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
 
 /// A window over this Mac's project with the worktree feat, selected, one tab on it: the shell
-/// `dev`, terminal tab 7.
+/// `dev`, given the name, terminal tab 7.
 fn feat_with_a_shell() -> (Workspace, Terminals) {
+    feat_with_a_shell_called("dev", NameFrom::Given)
+}
+
+/// As `feat_with_a_shell`, its shell called `name`, from `name_from`.
+fn feat_with_a_shell_called(name: &str, name_from: NameFrom) -> (Workspace, Terminals) {
     let mut workspace = Workspace::of_stand_ins([Seat::here("/src/app")]);
     let main = koyo_git::Worktree {
         path: "/src/app".into(),
@@ -43,7 +49,8 @@ fn feat_with_a_shell() -> (Workspace, Terminals) {
     let mut terminals = Terminals::default();
     let source = Source::Existing {
         handle: Handle("term_dev".into()),
-        name: "dev".into(),
+        name: name.into(),
+        name_from,
     };
     let shown = Shown {
         host: HostId::This,
@@ -60,6 +67,7 @@ fn and_a_cli_chat(workspace: &mut Workspace, terminals: &mut Terminals) {
     let source = Source::Existing {
         handle: Handle("term_chat".into()),
         name: cli_chat::terminal_name(&chat),
+        name_from: NameFrom::Given,
     };
     workspace.push_tab(Tab::Single(Pane::of_cli_chat(chat, 9)));
     terminals.sources.insert(
@@ -107,21 +115,33 @@ fn opens(terminals: &Terminals) -> Option<(HostId, Place, Naming)> {
 }
 
 #[test]
-fn a_shell_tab_gets_a_new_shell_of_its_name_where_its_checkout_arrives() {
-    let (mut workspace, mut terminals) = feat_with_a_shell();
-    moves(&mut workspace, Some(MoveState::Moving { environment: false }));
-    assert!(terminals.follow_moves(&workspace).left.is_empty(), "under way, it stays");
-    assert_eq!(opens(&terminals), None, "its terminal is where it was until it arrives");
+fn a_shell_tab_gets_a_new_shell_where_its_checkout_arrives_called_as_its_name_came() {
+    let named = [
+        ("dev", NameFrom::Given, None, Naming::Exactly("dev".into())),
+        ("zsh", NameFrom::Made, None, Naming::Shell),
+        ("zsh", NameFrom::Made, Some("zsh"), Naming::Shell),
+        ("zsh", NameFrom::Made, Some("tests"), Naming::Exactly("tests".into())),
+    ];
+    for (name, name_from, renamed, called) in named {
+        let (mut workspace, mut terminals) = feat_with_a_shell_called(name, name_from);
+        if let Some(to) = renamed {
+            terminals.renamed(HostId::This, &Handle("term_dev".into()), to);
+        }
+        moves(&mut workspace, Some(MoveState::Moving { environment: false }));
+        assert!(terminals.follow_moves(&workspace).left.is_empty(), "under way, it stays");
+        assert_eq!(opens(&terminals), None, "its terminal is where it was until it arrives");
 
-    arrives(feat(&mut workspace));
-    let moved = terminals.follow_moves(&workspace);
-    assert!(moved.left.is_empty());
-    let there = Place::worktree(Selector::Path("/home/me/feat".into()));
-    assert_eq!(
-        opens(&terminals),
-        Some((HostId::Member(BUILDBOX), there, Naming::Exactly("dev".into()))),
-        "a new shell called dev, on buildbox, in its folder there"
-    );
+        arrives(feat(&mut workspace));
+        let moved = terminals.follow_moves(&workspace);
+        assert!(moved.left.is_empty());
+        let there = Place::worktree(Selector::Path("/home/me/feat".into()));
+        assert_eq!(
+            opens(&terminals),
+            Some((HostId::Member(BUILDBOX), there, called)),
+            "{name}, renamed {renamed:?}: a new shell on buildbox, in its folder there, called \
+             so if given the name, else after buildbox's shell"
+        );
+    }
 }
 
 #[test]

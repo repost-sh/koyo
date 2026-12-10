@@ -14,7 +14,8 @@ use gpui_kit::{
 };
 #[cfg(test)]
 use koyo_term_control::{
-    Actor, Control, Event, EventKind, Handle, Status, TerminalRecord, TerminalSummary, WorktreeRef,
+    Actor, Control, Event, EventKind, Handle, NameFrom, Status, TerminalRecord, TerminalSummary,
+    WorktreeRef,
 };
 
 #[cfg(test)]
@@ -437,5 +438,6 @@ pub fn terminal_record(
         last_output_ms: 1,
         pinned: None,
         chat: None,
+        name_from: NameFrom::Given,
     }
 }

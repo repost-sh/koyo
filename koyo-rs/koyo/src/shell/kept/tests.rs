@@ -199,6 +199,7 @@ fn the_file_reads_back_what_was_written_and_a_bad_one_is_nothing() {
     let terminal = KeptTree::Pane(KeptPane::Terminal {
         handle: koyo_term_control::Handle("term_01".into()),
         name: "zsh".into(),
+        name_from: koyo_term_control::NameFrom::Made,
     });
     let chat = KeptTree::Pane(KeptPane::Chat {
         thread: koyo_agent::protocol::ids::ThreadId("0001".into()),

@@ -6,10 +6,10 @@ use bytes::Bytes;
 use koyo_term_wire::{
     Actor, ActorKind, AttachMode, Auth, CliChat, ClientInfo, ClientKind, Control, ControlChange,
     Controller, ErrorCode, ErrorDetails, Event, EventKind, Exit, Handle, Hello, IfExists, Input,
-    Lagging, Message, Naming, OpenRequest, Outcome, Output, PROTOCOL, Paste, Pinned, Place, Program,
-    Progress, ProtocolError, Request, RequestBody, Response, ResponseBody, ScreenCursor,
-    ScreenRead, Selector, SendRequest, Signal, Size, SnapshotChunk, Speaks, Status, TerminalRecord,
-    TerminalSummary, Theme, Welcome, WorktreeRef, WorktreeSummary,
+    Lagging, Message, NameFrom, Naming, OpenRequest, Outcome, Output, PROTOCOL, Paste, Pinned,
+    Place, Program, Progress, ProtocolError, Request, RequestBody, Response, ResponseBody,
+    ScreenCursor, ScreenRead, Selector, SendRequest, Signal, Size, SnapshotChunk, Speaks, Status,
+    TerminalRecord, TerminalSummary, Theme, Welcome, WorktreeRef, WorktreeSummary,
 };
 
 fn agent() -> Actor {
@@ -78,6 +78,7 @@ fn record() -> TerminalRecord {
             by: agent(),
         }),
         chat: Some(chat()),
+        name_from: NameFrom::Made,
     }
 }
 

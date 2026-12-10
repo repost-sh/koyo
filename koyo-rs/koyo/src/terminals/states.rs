@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use koyo_term_control::{
-    Actor, CliChat, Control, ControlChange, Controller, Event, EventKind, Handle, Status,
-    TerminalRecord,
+    Actor, CliChat, Control, ControlChange, Controller, Event, EventKind, Handle, NameFrom,
+    Status, TerminalRecord,
 };
 
 /// How long the notice of a takeover by typing stays up.
@@ -27,6 +27,8 @@ pub struct State {
     pub pid: Option<u32>,
     /// The chat it runs, when it draws a provider's own CLI as one.
     pub chat: Option<CliChat>,
+    /// Where its name came from.
+    pub name_from: NameFrom,
 }
 
 impl State {
@@ -42,6 +44,7 @@ impl State {
             control: record.control.clone(),
             pid: record.pid,
             chat: record.chat.clone(),
+            name_from: record.name_from,
         }
     }
 
@@ -148,7 +151,10 @@ impl States {
                 change
             }
             EventKind::Renamed { name, .. } => {
-                name.clone_into(&mut state.name);
+                if *name != state.name {
+                    name.clone_into(&mut state.name);
+                    state.name_from = NameFrom::Given;
+                }
                 Change::Nothing
             }
             EventKind::Spawned { pid, .. } => {
@@ -328,6 +334,7 @@ mod tests {
             last_output_ms: 1,
             pinned: None,
             chat: None,
+            name_from: NameFrom::Given,
         };
         let (server, shell) = (record("server", "/w/feat"), record("shell", "/w/feat"));
         let mut states = States::default();

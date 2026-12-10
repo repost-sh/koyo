@@ -120,6 +120,7 @@ impl Shell {
         let source = Source::Existing {
             handle: handle.clone(),
             name: name.clone(),
+            name_from: state.name_from,
         };
         let id = self.terminals.add(HostId::This, source);
         let pane = self

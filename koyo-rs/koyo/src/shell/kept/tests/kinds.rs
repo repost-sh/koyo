@@ -5,7 +5,7 @@
 
 use gpui_kit::TestAppContext;
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_term_control::Handle;
+use koyo_term_control::{Handle, NameFrom};
 
 use super::{file, launched, main_with, page, written};
 use crate::browser::Dock;
@@ -34,6 +34,7 @@ fn each_kind_of_pane_is_kept_as_what_it_shows_and_comes_back_so(cx: &mut TestApp
         KeptTree::Pane(KeptPane::Terminal {
             handle: Handle("term_kinds".into()),
             name: "zsh".into(),
+            name_from: NameFrom::Given,
         }),
         KeptTree::Pane(KeptPane::Chat {
             thread: ThreadId("0001".into()),

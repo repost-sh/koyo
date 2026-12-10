@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::terminal::{CliChat, Selector, Size};
+use crate::terminal::{CliChat, NameFrom, Selector, Size};
 
 /// What `Open` does when the name is taken in the worktree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +31,17 @@ pub enum Naming {
     After(String),
     /// After the host's shell, as `After` names: `zsh`, `zsh-2`.
     Shell,
+}
+
+impl Naming {
+    /// Where the name of a terminal it opens comes from: given, when asked for exactly; else
+    /// made from what the terminal runs.
+    pub fn name_from(&self) -> NameFrom {
+        match self {
+            Naming::Exactly(_) => NameFrom::Given,
+            Naming::After(_) | Naming::Shell => NameFrom::Made,
+        }
+    }
 }
 
 /// What a new terminal runs.

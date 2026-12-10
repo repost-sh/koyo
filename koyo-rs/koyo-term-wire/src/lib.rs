@@ -33,9 +33,9 @@ pub use protocol::{
     ScreenRead, SendRequest, Signal, Speaks, Welcome, WorktreeSummary,
 };
 pub use terminal::{
-    Actor, ActorKind, CliChat, Control, Controller, Exit, Handle, PIN_CELLS, Pinned, Progress,
-    Selector, Size, Status, TerminalRecord, TerminalSummary, WorktreeRef, clamp_pin_cells,
-    pin_cells_error, worktree_root,
+    Actor, ActorKind, CliChat, Control, Controller, Exit, Handle, NameFrom, PIN_CELLS, Pinned,
+    Progress, Selector, Size, Status, TerminalRecord, TerminalSummary, WorktreeRef,
+    clamp_pin_cells, pin_cells_error, worktree_root,
 };
 pub use theme::Theme;
 pub use ulid::now_ms;

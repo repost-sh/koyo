@@ -198,6 +198,7 @@ impl Shell {
                     self.terminal_closed(id, cx);
                 }
             }
+            EventKind::Renamed { name, .. } => self.terminals.renamed(host, &event.handle, name),
             _ => {}
         }
         let states = &mut self.terminals.of_mut(host).states;
@@ -250,6 +251,7 @@ impl Shell {
         let source = Source::Existing {
             handle: record.handle.clone(),
             name: record.name.clone(),
+            name_from: record.name_from,
         };
         let id = self.terminals.add(host, source);
         let title = record.name.clone().into();

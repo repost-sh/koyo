@@ -17,29 +17,63 @@ use std::path::{Path, PathBuf};
 use gpui_kit::Context;
 use koyo_gateway_control::Service;
 use koyo_term::Source;
-use koyo_term_control::{ActorKind, Handle, TerminalRecord, TerminalSummary};
+use koyo_term_control::{ActorKind, Handle, NameFrom, TerminalRecord, TerminalSummary};
 
 use super::watch::Listed;
-use super::{Terminals, open_request};
+use super::{Terminals, new_shell, open_request};
 use crate::hosts::{self, Heard, Hosts};
 use crate::model::BranchUnit;
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 
 impl Terminals {
-    /// The terminal tab `id` shows as the window keeps it for the next one: its handle and its
-    /// name, once the daemon runs it.
-    pub(crate) fn kept(&self, id: u64) -> Option<(&Handle, &str)> {
+    /// The terminal tab `id` shows as the window keeps it for the next one: its handle, its name
+    /// and where its name came from, once the daemon runs it.
+    pub(crate) fn kept(&self, id: u64) -> Option<(&Handle, &str, NameFrom)> {
         match &self.sources.get(&id)?.source {
-            Source::Existing { handle, name } => Some((handle, name)),
+            Source::Existing {
+                handle,
+                name,
+                name_from,
+            } => Some((handle, name, *name_from)),
             Source::Open(_) => None,
         }
     }
 
-    /// A tab for `host`'s terminal `handle`, called `name`, that the window showed when it was
-    /// last open: it shows that terminal again, if the host's list says it still runs.
-    pub(crate) fn bring_back(&mut self, host: HostId, handle: Handle, name: String) -> u64 {
-        let id = self.add(host, Source::Existing { handle, name });
+    /// `host`'s terminal `handle` was renamed `to`: the tab that shows it keeps its name, as the
+    /// daemon does, given it when it's another (`TerminalRecord::give_name`).
+    pub(super) fn renamed(&mut self, host: HostId, handle: &Handle, to: &str) {
+        let Some(id) = self.tab_of(host, handle) else {
+            return;
+        };
+        let Some(shown) = self.sources.get_mut(&id) else {
+            return;
+        };
+        if let Source::Existing {
+            name, name_from, ..
+        } = &mut shown.source
+            && name != to
+        {
+            to.clone_into(name);
+            *name_from = NameFrom::Given;
+        }
+    }
+
+    /// A tab for `host`'s terminal `handle`, called `name` from `name_from`, that the window
+    /// showed when it was last open: it shows that terminal again, if the host's list says it
+    /// still runs.
+    pub(crate) fn bring_back(
+        &mut self,
+        host: HostId,
+        handle: Handle,
+        (name, name_from): (String, NameFrom),
+    ) -> u64 {
+        let source = Source::Existing {
+            handle,
+            name,
+            name_from,
+        };
+        let id = self.add(host, source);
         self.unconfirmed.insert(id);
         id
     }
@@ -146,6 +180,7 @@ impl Shell {
                 None => Source::Existing {
                     handle: record.handle.clone(),
                     name: name.clone(),
+                    name_from: record.name_from,
                 },
                 Some(exit)
                     if exit.daemon_restart
@@ -221,6 +256,7 @@ impl Shell {
         let source = Source::Existing {
             handle: record.handle.clone(),
             name: record.name.clone(),
+            name_from: record.name_from,
         };
         if let Some(tab) = self.terminals.tab_of(host, &record.handle) {
             return self.terminals.confirm(tab, source);
@@ -259,7 +295,12 @@ impl Shell {
             let Some(name) = record["name"].as_str().filter(|_| shell) else {
                 continue;
             };
-            let request = Source::Open(Box::new(open_request(&worktree, name.to_owned())));
+            let name_from = if record["name_from"] == "made" {
+                NameFrom::Made
+            } else {
+                NameFrom::Given
+            };
+            let request = Source::Open(Box::new(new_shell(&worktree, name.to_owned(), name_from)));
             let handle = record["handle"]
                 .as_str()
                 .map(|handle| Handle(handle.to_owned()));

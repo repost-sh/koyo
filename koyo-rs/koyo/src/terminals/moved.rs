@@ -1,8 +1,10 @@
 //! Terminal tabs as their checkout moves to another host (`docs/hosts.md` H2, 4.1, 4.3): a
 //! terminal is a process and ends where it is, as the move stops it, but its tab stays, and gets
 //! a new terminal on the host the checkout arrives on, in its folder there. A shell's tab gets a
-//! new shell of its name; a chat's in its provider's own CLI gets the chat again, whose new CLI
-//! resumes the conversation that went with the worktree (5.1), as it does after its CLI exited.
+//! new shell, of its name when it was given the name, else named after the shell there, as its
+//! name was made from the one it left; a chat's in its provider's own CLI gets the chat again,
+//! whose new CLI resumes the conversation that went with the worktree (5.1), as it does after
+//! its CLI exited.
 //! A shell's tab whose terminal ended as its checkout moved, and whose move ended where it was,
 //! closes, as its terminal did; a chat's starts its CLI again where it is, its chat kept there.
 
@@ -12,7 +14,7 @@ use gpui_kit::Context;
 use koyo_term::Source;
 use koyo_term_control::{OpenRequest, Place, Selector};
 
-use super::{Shown, Terminals, open_request};
+use super::{Shown, Terminals, new_shell};
 use crate::model::Workspace;
 use crate::place::Seat;
 use crate::shell::Shell;
@@ -59,14 +61,17 @@ impl Terminals {
         moved
     }
 
-    /// Has terminal tab `id` open a new shell at `seat`, called as its terminal was, its view
-    /// made again: whether it had one to let go of.
+    /// Has terminal tab `id` open a new shell at `seat`, called as its terminal was when it was
+    /// given the name, else after the shell there (`new_shell`), its view made again: whether it
+    /// had one to let go of.
     fn reopen(&mut self, id: u64, seat: &Seat) -> bool {
         let Some(shown) = self.sources.get(&id) else {
             return false;
         };
         let request = match &shown.source {
-            Source::Existing { name, .. } => open_request(&seat.path, name.clone()),
+            Source::Existing {
+                name, name_from, ..
+            } => new_shell(&seat.path, name.clone(), *name_from),
             Source::Open(request) => OpenRequest {
                 place: Place::worktree(Selector::Path(seat.path.clone())),
                 ..(**request).clone()

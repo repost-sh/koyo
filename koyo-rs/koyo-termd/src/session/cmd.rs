@@ -283,7 +283,7 @@ impl Session {
         labels: Option<BTreeSet<String>>,
     ) {
         if let Some(name) = name {
-            self.record.name = name;
+            self.record.give_name(name);
         }
         if let Some(title) = title {
             self.record.title = Some(title);

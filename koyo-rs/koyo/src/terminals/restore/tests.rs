@@ -4,7 +4,9 @@ use std::path::Path;
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
-use koyo_term_control::{ClientError, Handle, Status, TerminalRecord, TerminalSummary};
+use koyo_term_control::{
+    ClientError, Handle, NameFrom, Status, TerminalRecord, TerminalSummary,
+};
 
 use crate::hosts::{self, Hosts, Link, Member};
 use crate::place::{HostId, Seat};
@@ -105,7 +107,8 @@ fn a_list_that_fails_closes_no_pane_and_one_that_lands_later_restores_and_reconc
             path: root.clone(),
         };
         for (handle, name) in [("term_kept", "zsh"), ("term_gone", "build")] {
-            let id = shell.terminals.bring_back(member, Handle(handle.into()), name.into());
+            let named = (name.into(), NameFrom::Made);
+            let id = shell.terminals.bring_back(member, Handle(handle.into()), named);
             shell.workspace.add_terminal_tab(&at, id, name.into(), false);
         }
     });

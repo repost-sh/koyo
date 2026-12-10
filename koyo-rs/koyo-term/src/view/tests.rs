@@ -14,7 +14,9 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, font, hsla, px,
 };
 use koyo_frame::{Behind, Side};
-use koyo_term_control::{DaemonCommand, EventKind, Handle, OwnDaemon, PROTOCOL, TermDir};
+use koyo_term_control::{
+    DaemonCommand, EventKind, Handle, NameFrom, OwnDaemon, PROTOCOL, TermDir,
+};
 use koyo_term_engine::{Engine, Frame, Rgb, Size};
 
 use super::{BLINK, Source, TerminalEvent, TerminalView};
@@ -80,6 +82,7 @@ fn view_with_the_keyboard(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<T
     let source = Source::Existing {
         handle: Handle::generate(),
         name: "zsh".into(),
+        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
     let view = shown.root(cx).unwrap();
@@ -195,6 +198,7 @@ fn host_view(client: Arc<TermClient>, cx: &mut TestAppContext) -> Entity<Termina
     let source = Source::Existing {
         handle: Handle::generate(),
         name: "zsh".into(),
+        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
     let view = shown.root(cx).unwrap();
@@ -261,6 +265,7 @@ async fn the_notice_of_a_host_away_lies_above_the_grid_and_covers_none_of_it(
     let source = Source::Existing {
         handle: Handle::generate(),
         name: "zsh".into(),
+        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
     let view = shown.root(cx).unwrap();
@@ -301,6 +306,7 @@ fn a_view_of_a_host_ahead_says_what_this_side_needs(cx: &mut TestAppContext) {
     let source = Source::Existing {
         handle: Handle::generate(),
         name: "zsh".into(),
+        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|window, cx| TerminalView::new(client, source, look(), window, cx));
     let view = shown.root(cx).unwrap();

@@ -120,6 +120,7 @@ fn start(
     open: OpenRequest,
 ) -> Result<ResponseBody, ProtocolError> {
     let (command, chat) = daemon.host.command(open.program, &cwd);
+    let name_from = open.name.name_from();
     let record = TerminalRecord {
         handle: Handle::generate(),
         worktree,
@@ -144,6 +145,7 @@ fn start(
         last_output_ms: 0,
         pinned: None,
         chat,
+        name_from,
     };
     let handle = record.handle.clone();
     let record = run(daemon, client, record)?;

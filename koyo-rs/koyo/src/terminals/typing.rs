@@ -74,7 +74,7 @@ mod tests {
 
     use gpui_kit::TestAppContext;
     use koyo_term::Source;
-    use koyo_term_control::{Actor, Control, Size, TerminalRecord};
+    use koyo_term_control::{Actor, Control, NameFrom, Size, TerminalRecord};
 
     use super::*;
     use crate::test_support::{repo, shell_with, status_event};
@@ -105,6 +105,7 @@ mod tests {
             last_output_ms: 1,
             pinned: None,
             chat: None,
+            name_from: NameFrom::Given,
         }
     }
 
@@ -119,6 +120,7 @@ mod tests {
             let source = Source::Existing {
                 handle: handle.clone(),
                 name: "zsh".into(),
+                name_from: NameFrom::Made,
             };
             let id = shell.terminals.add(HostId::This, source);
             shell.terminals.typing.insert(id, "echo hi".into());

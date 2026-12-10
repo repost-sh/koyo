@@ -9,7 +9,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use koyo_term_control::{
-    ClientKind, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody, Selector,
+    ClientKind, NameFrom, Naming, OpenRequest, Place, Program, RequestBody, ResponseBody,
+    Selector,
 };
 
 use super::{Client, DAEMON, StopOnDrop, connect, test_dir, wait_until};
@@ -49,6 +50,46 @@ fn two_opens_at_once_after_the_shell_get_two_names() {
     };
     let after = OpenRequest::new(place, Naming::After(base.clone()), Program::Shell);
     assert_eq!(clients[0].opened(after).0.name, format!("{base}-3"));
+}
+
+/// A name made from what a terminal runs, after its shell or its program, is told apart from one
+/// it was given, asked for by name or by a rename that changes it: a new shell for its tab on
+/// another host is named after its own shell there for the one, and keeps the other.
+#[test]
+fn a_name_after_the_shell_or_a_program_is_made_and_one_asked_for_or_renamed_to_is_given() {
+    let dir = test_dir("host-name-from");
+    let _stop = StopOnDrop(dir.clone());
+    let client = connect(&dir, ClientKind::App);
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let open = |naming: Naming| {
+        let place = Place::Worktree {
+            selector: Selector::Current,
+            cwd: Some(cwd.clone()),
+        };
+        let sleeps = Program::Line("sleep 30".into());
+        client.opened(OpenRequest::new(place, naming, sleeps)).0
+    };
+    let shell = open(Naming::Shell);
+    let after = open(Naming::After("dev".into()));
+    let given = open(Naming::Exactly("server".into()));
+    let from = [&shell, &after, &given].map(|terminal| terminal.name_from);
+    assert_eq!(from, [NameFrom::Made, NameFrom::Made, NameFrom::Given]);
+    assert_eq!(client.record(&shell.handle).name_from, NameFrom::Made, "as listed");
+
+    let rename = |name: &str| {
+        let renaming = RequestBody::Rename {
+            handle: shell.handle.clone(),
+            name: Some(name.to_owned()),
+            title: None,
+            labels: None,
+        };
+        client.connection.request(renaming).unwrap();
+        client.record(&shell.handle)
+    };
+    let same = rename(&shell.name);
+    assert_eq!(same.name_from, NameFrom::Made, "renamed to the name it has, it's still made");
+    let renamed = rename("tests");
+    assert_eq!((renamed.name.as_str(), renamed.name_from), ("tests", NameFrom::Given));
 }
 
 #[test]

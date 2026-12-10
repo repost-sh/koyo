@@ -71,6 +71,7 @@ fn running(shell: &Entity<Shell>, id: u64, handle: &str, chat: &CliChat, cx: &mu
         let source = Source::Existing {
             handle: record.handle,
             name: record.name,
+            name_from: record.name_from,
         };
         let host = HostId::This;
         shell.terminals.sources.insert(id, Shown { host, source });

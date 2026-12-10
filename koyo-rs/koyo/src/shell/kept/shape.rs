@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use gpui_kit::{App, Context};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_browser_ipc::Session;
-use koyo_term_control::{CliChat, Handle};
+use koyo_term_control::{CliChat, Handle, NameFrom};
 use serde::{Deserialize, Serialize};
 
 use crate::browser;
@@ -42,10 +42,13 @@ pub enum KeptPane {
         #[serde(default, skip_serializing_if = "Session::is_empty")]
         session: Session,
     },
-    /// A terminal the daemon runs, by its handle and its name.
+    /// A terminal the daemon runs, by its handle and its name, and where its name came from
+    /// (older files leave it out, and keep the name).
     Terminal {
         handle: Handle,
         name: String,
+        #[serde(default)]
+        name_from: NameFrom,
     },
     /// A chat, by its thread, titled as it was until the host says, and its provider when not
     /// Claude (older files omit it and default to Claude).
@@ -136,16 +139,17 @@ impl Shell {
                 session: browser.session(cx),
             }),
             Content::Terminal(id) => {
-                let (handle, name) = self.terminals.kept((*id)?)?;
+                let (handle, name, name_from) = self.terminals.kept((*id)?)?;
                 Some(KeptPane::Terminal {
                     handle: handle.clone(),
                     name: name.to_owned(),
+                    name_from,
                 })
             }
             Content::CliChat(cli) => Some(KeptPane::CliChat {
                 chat: cli.chat.clone(),
                 title: pane.title.to_string(),
-                terminal: (self.terminals.kept(cli.terminal)).map(|(handle, _)| handle.clone()),
+                terminal: (self.terminals.kept(cli.terminal)).map(|(handle, ..)| handle.clone()),
             }),
             Content::Chat(chat) => Some(match &chat.thread {
                 Some(thread) => KeptPane::Chat {
@@ -222,8 +226,13 @@ impl Shell {
                 let by = if *by_agent { By::Agent } else { By::Person };
                 Some(browser::page_brought_back(url, title, by, session.clone(), cx))
             }
-            KeptPane::Terminal { handle, name } => {
-                let id = self.terminals.bring_back(host, handle.clone(), name.clone());
+            KeptPane::Terminal {
+                handle,
+                name,
+                name_from,
+            } => {
+                let named = (name.clone(), *name_from);
+                let id = self.terminals.bring_back(host, handle.clone(), named);
                 Some(Pane {
                     title: name.clone().into(),
                     ..Pane::of(Content::Terminal(Some(id)))
@@ -251,7 +260,8 @@ impl Shell {
                 let id = match terminal {
                     Some(handle) => {
                         let name = cli_chat::terminal_name(chat);
-                        self.terminals.bring_back(host, handle.clone(), name)
+                        let named = (name, NameFrom::Given);
+                        self.terminals.bring_back(host, handle.clone(), named)
                     }
                     None => self.terminals.add_chat(),
                 };

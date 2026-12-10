@@ -210,7 +210,7 @@ impl Registry {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use koyo_term_control::{Actor, Size};
+    use koyo_term_control::{Actor, NameFrom, Size};
 
     use super::*;
 
@@ -243,6 +243,7 @@ mod tests {
             last_output_ms: 1,
             pinned: None,
             chat: None,
+            name_from: NameFrom::Given,
         }
     }
 

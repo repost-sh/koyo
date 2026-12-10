@@ -4,7 +4,7 @@
 
 use gpui_kit::{AppContext as _, TestAppContext};
 use koyo_agent::protocol::ids::ThreadId;
-use koyo_term_control::{Actor, ActorKind, Exit, Handle};
+use koyo_term_control::{Actor, ActorKind, Exit, Handle, NameFrom};
 
 use super::{
     at, file, launched, main_with, opened, page, project, read_file, split, tabs_of, titles,
@@ -327,6 +327,7 @@ fn kept_terminal(handle: &str, name: &str) -> KeptTree {
     KeptTree::Pane(KeptPane::Terminal {
         handle: Handle(handle.into()),
         name: name.into(),
+        name_from: NameFrom::Given,
     })
 }
 
@@ -374,7 +375,7 @@ fn a_terminal_that_ended_leaves_its_pane_and_one_opened_meanwhile_gets_a_tab(
         let shell = shell.read(cx);
         let pane = shell.workspace.branch().unwrap().tabs()[0].first();
         let kept = shell.terminals.kept(pane.terminal().unwrap());
-        kept.map(|(handle, name)| (handle.0.clone(), name.to_owned()))
+        kept.map(|(handle, name, _)| (handle.0.clone(), name.to_owned()))
     });
     assert_eq!(shows, Some(("term_a".to_owned(), "zsh".to_owned())));
     let now = written(&path, cx);

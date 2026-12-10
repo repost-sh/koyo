@@ -312,7 +312,7 @@ impl Daemon {
             ProtocolError::new(ErrorCode::TerminalNotFound, format!("no terminal {handle}"))
         })?;
         if let Some(name) = name {
-            record.name = name;
+            record.give_name(name);
         }
         if let Some(title) = title {
             record.title = Some(title);

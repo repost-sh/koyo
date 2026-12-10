@@ -13,7 +13,7 @@ use gpui_kit::{AppContext as _, Context, Focusable as _, Window};
 use koyo_term_control::{Handle, Naming, RequestBody, Status};
 
 use super::states::State;
-use super::{Shown, open_request};
+use super::{Shown, new_shell};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::{Shell, confirm};
 
@@ -60,7 +60,7 @@ impl Shell {
             .filter_map(|id| {
                 let shown = self.terminals.sources.get(id)?;
                 match &shown.source {
-                    Source::Existing { handle, name } => {
+                    Source::Existing { handle, name, .. } => {
                         match self.terminals.state(&shown.host, handle) {
                             Some(state) => {
                                 busy(state).then(|| (state.name.as_str(), doing(state)))
@@ -97,9 +97,14 @@ impl Shell {
                 continue;
             };
             match source {
-                Source::Existing { handle, name } => {
+                Source::Existing {
+                    handle,
+                    name,
+                    name_from,
+                } => {
                     handles.push((host, handle));
-                    let shell = Source::Open(Box::new(open_request(&worktree.path, name)));
+                    let shell = new_shell(&worktree.path, name, name_from);
+                    let shell = Source::Open(Box::new(shell));
                     (self.terminals.sources).insert(id, Shown { host, source: shell });
                 }
                 Source::Open(request) => handles.extend(

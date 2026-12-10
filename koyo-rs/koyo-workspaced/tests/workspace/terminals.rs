@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use koyo_term_control::{
-    Actor, ActorKind, Control, Decoder, ErrorCode, Handle, Message, Outcome, PROTOCOL,
+    Actor, ActorKind, Control, Decoder, ErrorCode, Handle, Message, NameFrom, Outcome, PROTOCOL,
     ProtocolError, Request, RequestBody, Response, ResponseBody, Selector, Size, Status,
     TerminalRecord, TerminalSummary, Welcome, WorktreeRef,
 };
@@ -227,5 +227,6 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         last_output_ms: 0,
         pinned: None,
         chat: None,
+        name_from: NameFrom::Given,
     }
 }

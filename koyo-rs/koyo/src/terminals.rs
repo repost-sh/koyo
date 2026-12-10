@@ -16,7 +16,7 @@ use gpui_kit::{
 use koyo_host::daemons::Daemon;
 use koyo_term::{LinkTarget, Look, OwnTerminals, Source, TerminalEvent, TerminalView};
 use koyo_term_control::{
-    CliChat, Handle, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, TermDir,
+    CliChat, Handle, NameFrom, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, TermDir,
 };
 
 use crate::cli_chat;
@@ -135,7 +135,7 @@ impl Terminals {
 
     /// The terminal tab `id` shows, once it's known.
     fn handle_of(&self, id: u64) -> Option<&Handle> {
-        self.kept(id).map(|(handle, _)| handle)
+        self.kept(id).map(|(handle, ..)| handle)
     }
 
     /// The host of terminal tab `id`.
@@ -201,6 +201,20 @@ fn open_request(worktree: &Path, name: String) -> OpenRequest {
             Naming::Exactly(name),
             Program::Shell,
         )
+    }
+}
+
+/// What opens a new shell in the checkout at `worktree` for a tab whose terminal, called `name`,
+/// ended: called so when the terminal was given the name (`open_request`); else named after the
+/// shell that runs there, as its name was made from the one that ran (`docs/hosts.md` H2).
+fn new_shell(worktree: &Path, name: String, name_from: NameFrom) -> OpenRequest {
+    match name_from {
+        NameFrom::Given => open_request(worktree, name),
+        NameFrom::Made => OpenRequest::new(
+            Place::worktree(Selector::Path(worktree.to_path_buf())),
+            Naming::Shell,
+            Program::Shell,
+        ),
     }
 }
 
@@ -333,6 +347,7 @@ impl Shell {
                 let source = Source::Existing {
                     handle: record.handle.clone(),
                     name: name.clone(),
+                    name_from: record.name_from,
                 };
                 self.terminals.sources.insert(id, Shown { host, source });
                 self.type_waiting(cx);

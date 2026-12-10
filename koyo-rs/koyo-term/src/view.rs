@@ -14,7 +14,9 @@ use gpui_kit::{
     Styled as _, Task, Window, actions, div, point, size,
 };
 use koyo_frame::Behind;
-use koyo_term_control::{Exit, Handle, Naming, OpenRequest, Pinned, Size, TerminalRecord};
+use koyo_term_control::{
+    Exit, Handle, NameFrom, Naming, OpenRequest, Pinned, Size, TerminalRecord,
+};
 use koyo_term_engine::{Cursor, Frame, OptionAsAlt};
 
 use crate::element::{Grid, PinnedLook, TerminalElement};
@@ -82,10 +84,15 @@ pub fn bind_keys(cx: &mut App) {
 /// Half a blink.
 const BLINK: Duration = Duration::from_millis(530);
 
-/// The terminal a view shows: one the daemon keeps already, or one to open.
+/// The terminal a view shows: one the daemon keeps already, by its handle, its name and where
+/// its name came from, or one to open, named as its request says.
 #[derive(Clone, Debug)]
 pub enum Source {
-    Existing { handle: Handle, name: String },
+    Existing {
+        handle: Handle,
+        name: String,
+        name_from: NameFrom,
+    },
     Open(Box<OpenRequest>),
 }
 
@@ -217,7 +224,7 @@ impl TerminalView {
             cx.on_blur(&focus, window, |this, _, cx| this.focused(false, cx)),
         ];
         let (handle, name, link, request) = match source {
-            Source::Existing { handle, name } => (Some(handle), name, Link::Waiting, None),
+            Source::Existing { handle, name, .. } => (Some(handle), name, Link::Waiting, None),
             Source::Open(request) => {
                 let name = match &request.name {
                     Naming::Exactly(name) | Naming::After(name) => name.clone(),

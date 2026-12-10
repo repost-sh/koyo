@@ -261,7 +261,7 @@ the account on the hosts when i change it here on Koyo". Its design is 5.2.
 | Goes | Every chat of the worktree: its records, its attachments, the agent's transcript (H7) |
 | Goes, first arrival only | The ignored files the person kept ticked (4.4) |
 | Stays | Every other ignored file: dependencies, build output |
-| Ends | The worktree's terminals and CLI chats; each tab gets a new one on the destination when it's next shown, and a CLI chat's resumes its conversation (5.1) |
+| Ends | The worktree's terminals and CLI chats; each tab gets a new one on the destination when it's next shown, and a CLI chat's resumes its conversation (5.1). A shell's new one keeps a name it was given, asked for or renamed to, and is named after the destination's shell when its name was made from the one it left (`zsh` on a Mac, `bash` in a server's container) |
 | Stays in the window | Browser pages, the layout, drafts |
 
 ### 4.2 Asking

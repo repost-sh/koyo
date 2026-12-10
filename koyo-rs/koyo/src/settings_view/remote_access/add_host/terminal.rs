@@ -176,6 +176,7 @@ impl AddHost {
         let source = Source::Existing {
             handle: opened.record.handle.clone(),
             name: opened.record.name.clone(),
+            name_from: opened.record.name_from,
         };
         let client = Arc::clone(&opened.client);
         let view = cx.new(|cx| TerminalView::new(client, source, look, window, cx));

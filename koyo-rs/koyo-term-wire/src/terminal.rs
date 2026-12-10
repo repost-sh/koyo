@@ -330,9 +330,35 @@ pub struct TerminalRecord {
     /// The chat it runs, when it runs a provider's CLI as one.
     #[serde(default)]
     pub chat: Option<CliChat>,
+    /// Where its name came from: given it, or made from what it runs. Older records leave it out,
+    /// and keep their names.
+    #[serde(default)]
+    pub name_from: NameFrom,
+}
+
+/// Where a terminal's name came from, which says what a new terminal for its tab on another
+/// host is called (`docs/hosts.md` H2): the same, for a name it was given; after the shell it
+/// runs there, for one made from what it ran here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameFrom {
+    /// Asked for by name as it opened (`Naming::Exactly`), or given it by a rename.
+    #[default]
+    Given,
+    /// Made from what it runs as it opened: its shell (`Naming::Shell`), or its program
+    /// (`Naming::After`).
+    Made,
 }
 
 impl TerminalRecord {
+    /// Renames it `name`: a name other than the one it has is given it.
+    pub fn give_name(&mut self, name: String) {
+        if name != self.name {
+            self.name = name;
+            self.name_from = NameFrom::Given;
+        }
+    }
+
     /// Whether `cwd` has left the worktree the terminal belongs to.
     pub fn outside_worktree(&self) -> bool {
         self.worktree

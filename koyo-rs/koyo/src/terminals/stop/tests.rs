@@ -1,6 +1,6 @@
 use gpui_kit::{Entity, TestAppContext};
 use koyo_term::Source;
-use koyo_term_control::{Control, Handle, Status, TerminalRecord};
+use koyo_term_control::{Control, Handle, NameFrom, Status, TerminalRecord};
 
 use super::busy;
 use crate::place::{HostId, Seat};
@@ -18,6 +18,7 @@ pub(in crate::terminals) fn tab(shell: &Entity<Shell>, record: &TerminalRecord, 
         let source = Source::Existing {
             handle: record.handle.clone(),
             name: record.name.clone(),
+            name_from: record.name_from,
         };
         let id = shell.terminals.add(HostId::This, source);
         let worktree = Seat::here(&record.worktree.as_ref().unwrap().path);
@@ -45,6 +46,7 @@ fn only_a_shell_at_its_prompt_or_a_program_that_ended_is_safe_to_end() {
         control: Control::default(),
         pid: None,
         chat: None,
+        name_from: NameFrom::Made,
     };
     assert!(!busy(&state(Status::Idle, "prompt")));
     assert!(!busy(&state(Status::Exited, "exited 0")));
