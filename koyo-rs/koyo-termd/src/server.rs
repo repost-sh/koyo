@@ -14,13 +14,14 @@ use koyo_term_control::{
     ErrorCode, Event, EventKind, Exit, Handle, Input, Message, Paste, ProtocolError, Request,
     RequestBody, ResponseBody, Selector, Status, TermDir, TerminalRecord, TerminalSummary, now_ms,
 };
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 
 use crate::connection::{Client, done};
 use crate::host::Host;
 use crate::registry::Registry;
 use crate::route::{Route, route};
 use crate::session::{Cmd, Ended, Reply, SessionHandle};
+use stopping::Sessions;
 use crate::worktree;
 
 pub struct Daemon {
@@ -29,7 +30,9 @@ pub struct Daemon {
     pub host: Host,
     pub registry: Mutex<Registry>,
     clients: Mutex<HashMap<u32, Arc<Client>>>,
-    sessions: Mutex<HashMap<Handle, Arc<SessionHandle>>>,
+    sessions: Mutex<Sessions>,
+    /// Told as the last session starting is added or fails.
+    started: Condvar,
     next_client: AtomicU32,
     stopping: AtomicBool,
     /// Held shared by each request being answered, and by the daemon's stop at last alone.
@@ -49,6 +52,7 @@ impl Daemon {
             registry: Mutex::new(registry),
             clients: Mutex::default(),
             sessions: Mutex::default(),
+            started: Condvar::new(),
             next_client: AtomicU32::new(1),
             stopping: AtomicBool::new(false),
             answering: RwLock::new(()),
@@ -73,7 +77,8 @@ impl Daemon {
 
     pub fn remove_client(&self, client: &Arc<Client>) {
         self.clients.lock().remove(&client.id);
-        let sessions: Vec<Arc<SessionHandle>> = self.sessions.lock().values().cloned().collect();
+        let sessions: Vec<Arc<SessionHandle>> =
+            self.sessions.lock().live.values().cloned().collect();
         for session in sessions {
             let _ = session.tx.send(Cmd::ClientGone {
                 client_id: client.id,
@@ -90,14 +95,14 @@ impl Daemon {
     }
 
     pub fn session(&self, handle: &Handle) -> Option<Arc<SessionHandle>> {
-        self.sessions.lock().get(handle).cloned()
+        self.sessions.lock().live.get(handle).cloned()
     }
 
     /// Keeps `client`'s theme, for the terminals it opens from now on, and has the running
     /// ones it leads take it.
     fn set_theme(&self, client: &Client, theme: koyo_term_control::Theme) {
         client.set_theme(theme);
-        for session in self.sessions.lock().values() {
+        for session in self.sessions.lock().live.values() {
             let _ = session.tx.send(Cmd::FollowTheme);
         }
     }
@@ -122,10 +127,11 @@ impl Daemon {
     /// Answers a request, on the connection's thread; requests about a terminal's process
     /// go to its session, which answers in its own time.
     pub fn request(self: &Arc<Self>, client: &Arc<Client>, request: Request) {
+        let req = request.req;
         let Some(_answering) = self.answering() else {
+            client.respond(req, Err(stopping::refused()));
             return;
         };
-        let req = request.req;
         let body = match route(request.body, || Reply::new(Arc::clone(client), req)) {
             Route::Session(handle, cmd) => return self.to_session(client, req, &handle, cmd),
             Route::Daemon(body) => body,
@@ -169,8 +175,8 @@ impl Daemon {
             }
             RequestBody::Shutdown => {
                 log::info!("client {} asked the daemon to shut down", client.id);
-                client.respond(req, done());
                 self.stop();
+                client.respond(req, done());
             }
             _ => {}
         }
@@ -289,7 +295,7 @@ impl Daemon {
         let terminals = registry
             .list(path.as_deref(), None)
             .into_iter()
-            .map(|record| match sessions.get(&record.handle) {
+            .map(|record| match sessions.live.get(&record.handle) {
                 Some(session) => TerminalSummary {
                     record: session.live.record.lock().clone().unwrap_or(record),
                     preview: session.live.preview.lock().clone(),
@@ -378,16 +384,11 @@ impl Daemon {
         }
     }
 
-    /// Starts sending `session` commands.
-    pub fn add_session(&self, handle: Handle, session: SessionHandle) {
-        self.sessions.lock().insert(handle, Arc::new(session));
-    }
-
     /// Called by a session's thread as it ends. A program the daemon's stop ended is kept as
     /// ended by it, and the daemon writes its registry out last, so the daemon started next
     /// tells it from one whose daemon died under it, which records nothing (`Registry::load`).
     pub fn session_ended(&self, handle: &Handle, ended: &Ended) {
-        self.sessions.lock().remove(handle);
+        self.sessions.lock().live.remove(handle);
         match ended {
             Ended::Closed => {
                 self.registry.lock().remove(handle);

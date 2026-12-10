@@ -202,7 +202,7 @@ pub(crate) mod tests {
     use koyo_place::{Client, Layout};
 
     /// A host whose worktrees' containers are in `/work`, which only the tests name.
-    fn host(shell: impl Into<PathBuf>) -> Host {
+    pub(crate) fn host(shell: impl Into<PathBuf>) -> Host {
         let layout = Layout {
             work: "/work".to_owned(),
             home: "/home/koyo".to_owned(),

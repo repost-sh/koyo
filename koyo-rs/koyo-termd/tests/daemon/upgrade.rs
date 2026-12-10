@@ -3,7 +3,8 @@
 //! another build stopped for this one (`docs/terminals.md` 5.1): asked to when it takes the
 //! client's hello, signalled through its lock's pid when it refuses it, and its terminals
 //! remembered for the daemon started next, each saying whether the daemon was stopped under it
-//! or died. A daemon asked to stop answers the requests it took before it goes.
+//! or died. A daemon asked to stop answers the requests it took before it goes, and refuses
+//! those it's asked after, saying it's stopping.
 
 use std::io::Write as _;
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -136,7 +137,8 @@ fn a_daemon_that_takes_the_hello_is_asked_to_stop() {
 }
 
 /// A daemon asked to stop answers the requests it took: here an open held up reading a
-/// checkout's `HEAD`, a pipe this test writes only once the stop was answered.
+/// checkout's `HEAD`, a pipe this test writes only once the stop was answered. One it's asked
+/// after it's stopping it refuses, saying so.
 #[test]
 fn a_daemon_asked_to_stop_answers_the_requests_it_took() {
     let dir = test_dir("upgrade-answers");
@@ -172,7 +174,16 @@ fn a_daemon_asked_to_stop_answers_the_requests_it_took() {
         }
     };
     let stopping = connect(&dir, ClientKind::Cli);
+    let late = connect(&dir, ClientKind::Cli);
     stopping.connection.request(RequestBody::Shutdown).unwrap();
+    let listing = std::thread::spawn({
+        let connection = Arc::clone(&late.connection);
+        let list = RequestBody::ListTerminals {
+            worktree: None,
+            status: None,
+        };
+        move || connection.request(list)
+    });
     std::fs::write(checkout.join("HEAD.file"), "ref: refs/heads/main\n").unwrap();
     std::fs::rename(checkout.join("HEAD.file"), &head).unwrap();
     reading.write_all(b"ref: refs/heads/main\n").unwrap();
@@ -183,6 +194,15 @@ fn a_daemon_asked_to_stop_answers_the_requests_it_took() {
         matches!(opened, Ok(ResponseBody::Opened { .. })),
         "{opened:?}"
     );
+    match listing.join().unwrap() {
+        Err(ClientError::Protocol(error)) => {
+            assert_eq!(
+                (error.message.as_str(), error.retryable),
+                ("the terminal daemon is stopping", true)
+            );
+        }
+        other => panic!("{other:?}"),
+    }
     wait_until("the socket to go", || !dir.socket().exists());
 }
 

@@ -146,6 +146,7 @@ fn start(
         chat,
     };
     let handle = record.handle.clone();
+    let starting = daemon.starting()?;
     let session = session::start(daemon, record, client.theme())?;
     let record = session
         .live
@@ -154,7 +155,7 @@ fn start(
         .clone()
         .ok_or_else(|| ProtocolError::new(ErrorCode::Internal, "the session kept no record"))?;
     daemon.registry.lock().put(record.clone());
-    daemon.add_session(handle.clone(), session);
+    starting.add(handle.clone(), session);
     daemon.persist();
     daemon.broadcast(
         &handle,
@@ -207,6 +208,7 @@ fn reopen(
         exit: None,
         ..existing
     };
+    let starting = daemon.starting()?;
     let session = session::start(daemon, record, client.theme())?;
     let record = session
         .live
@@ -215,7 +217,7 @@ fn reopen(
         .clone()
         .ok_or_else(|| ProtocolError::new(ErrorCode::Internal, "the session kept no record"))?;
     daemon.registry.lock().put(record.clone());
-    daemon.add_session(handle, session);
+    starting.add(handle, session);
     daemon.persist();
     Ok(Some(ResponseBody::Opened {
         terminal: Box::new(record),
