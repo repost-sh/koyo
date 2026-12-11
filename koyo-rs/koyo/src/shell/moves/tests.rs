@@ -21,7 +21,7 @@ use super::sheet::{CHECKING, MoveSheet};
 use super::words::sheet_lines;
 use super::{CancelMove, DiscardItsChanges};
 use crate::checklist::{Line, Mark};
-use crate::hosts::{self, Member};
+use crate::hosts::{self, Member, Pool};
 use crate::modal;
 use crate::place::HostId;
 use crate::shell::Shell;
@@ -39,7 +39,7 @@ fn json(value: impl serde::Serialize) -> Value {
 
 /// The pool: this Mac, and `members`.
 fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
-    cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members));
+    cx.update(|cx| hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members })));
 }
 
 /// A move of fix-login from `from` to `to`, the latter known in the pool by `to_device`, as the

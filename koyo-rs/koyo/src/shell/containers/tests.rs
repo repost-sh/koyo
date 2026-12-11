@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::row::said;
 use super::{Opening, RestartContainer, TryContainerAgain};
 use crate::checklist::{Line, Mark};
-use crate::hosts::{self, Member};
+use crate::hosts::{self, Member, Pool};
 use crate::model::{BranchUnit, Pane, PaneKind, Tab};
 use crate::place::HostId;
 use crate::right_panel::environment::{self, Setup};
@@ -129,7 +129,7 @@ fn try_again_and_restart_container_ask_the_server_the_worktree_is_on(cx: &mut Te
         workspace: Box::new(connect),
         ..Member::unreachable(BUILDBOX, "buildbox")
     };
-    cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), vec![member]));
+    cx.update(|cx| hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members: vec![member] })));
     let listed = |cx: &mut TestAppContext| {
         shell.read_with(cx, |shell, _| shell.workspace.unit_of(&worktree).is_some())
     };

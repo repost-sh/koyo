@@ -8,7 +8,7 @@ use koyo_workspace_control::{MoveState, Moving, Reason, WorktreeId};
 
 use super::{Offer, Said, said};
 use crate::checklist::{Line, Mark};
-use crate::hosts::{self, Member};
+use crate::hosts::{self, Member, Pool};
 use crate::model::BranchUnit;
 use crate::place::HostId;
 use crate::test_support::init;
@@ -20,7 +20,7 @@ const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
 fn the_row_marks_how_the_move_stands_and_offers_what_can_be_done(cx: &mut TestAppContext) {
     cx.update(init);
     let members = vec![Member::unreachable(BUILDBOX, "buildbox")];
-    cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members));
+    cx.update(|cx| hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members })));
     let worktree = koyo_git::Worktree {
         path: "/work/fix-login".into(),
         head: koyo_git::Head::Branch("fix-login".into()),

@@ -24,11 +24,13 @@ use crate::checklist::Line;
 use crate::place::HostId;
 
 mod link;
+mod pool;
 mod retry;
 #[cfg(test)]
 mod tests;
 
 pub use link::{Heard, Link};
+pub use pool::{Pool, follow_pool};
 pub use retry::{REACHING, Retry};
 use retry::Wake;
 
@@ -252,8 +254,9 @@ pub struct Hosts {
     /// (`docs/hosts.md` 4.2).
     this_key: Option<DeviceId>,
     members: BTreeMap<DeviceId, Host>,
-    /// The keys of the pool's other members that are hosts while the gateway shows the pool:
-    /// none while it shows none, as remote access is off or it can't be reached.
+    /// The keys of the pool's other members that are hosts while the gateway shows the pool, on
+    /// the network or not: none while it shows none, as before it first answers or while it
+    /// can't be reached.
     pool: Option<BTreeSet<DeviceId>>,
 }
 
@@ -312,16 +315,6 @@ impl Hosts {
         let (key, name) = this.unzip();
         self.this_key = key;
         self.this.name = name.unwrap_or_else(|| THIS.to_owned());
-    }
-
-    /// Whether the host `id` left the pool: a member the gateway doesn't list while it shows the
-    /// pool, as one removed from it is, its records gone with it. None did while the gateway shows
-    /// no pool, as before it first does.
-    pub fn left_pool(&self, id: &HostId) -> bool {
-        match (id, &self.pool) {
-            (HostId::Member(key), Some(pool)) => !pool.contains(key),
-            (HostId::Member(_), None) | (HostId::This, _) => false,
-        }
     }
 
     /// The pool's key of the host `id`: none for this machine while remote access is off.
@@ -466,16 +459,6 @@ pub fn init(cx: &mut App, own: Own) {
 #[cfg(test)]
 pub fn set_members(cx: &mut App, members: Vec<Member>) {
     cx.global_mut::<Hosts>().set_members(members);
-}
-
-/// The gateway shows the pool (`crate::gateway_feed`): this machine is the device `this`, by its
-/// key and its name, none while remote access is off, and the pool's other members that are
-/// hosts are `members`.
-pub fn follow_pool(cx: &mut App, this: Option<(DeviceId, String)>, members: Vec<Member>) {
-    let hosts = cx.global_mut::<Hosts>();
-    hosts.pool = this.is_some().then(|| members.iter().map(|member| member.key).collect());
-    hosts.name_this(this);
-    hosts.set_members(members);
 }
 
 /// What a client following `service` of host `id` heard of its connection, `word`; those who

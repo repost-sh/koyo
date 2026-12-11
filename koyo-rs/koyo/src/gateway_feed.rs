@@ -9,7 +9,8 @@
 //! through the gateway, with what the devices list says of one behind; this machine is known by
 //! this device's key and called what the gateway calls it. While the gateway is on no network,
 //! as remote access is off, or can't be reached, there are no members, and this machine is
-//! "This Mac".
+//! "This Mac"; which hosts the pool has is followed whenever the gateway answers, on the network
+//! or not, so a server removed from it leaves the window either way (`hosts::Pool`).
 
 use std::io;
 use std::path::Path;
@@ -25,7 +26,7 @@ use koyo_gateway_control::{
 use koyo_host::remote;
 
 use crate::blocking::{self, Blocking};
-use crate::hosts::{self, ChatConnector, Member, REACHING};
+use crate::hosts::{self, ChatConnector, Member, Pool, REACHING};
 use crate::pool_records::{own_gateway, wait};
 use crate::remote_access::looks;
 
@@ -98,33 +99,36 @@ fn watch(
 /// Takes in what the gateway in `dir` showed, `snapshot`, or that it can't be reached: into the
 /// hosts registry, and into remote access as Settings shows it (`crate::remote_access`).
 fn take(dir: &GatewayDir, snapshot: Option<&Snapshot>, cx: &mut App) {
-    let (this, members) = pool_of(snapshot, dir);
-    hosts::follow_pool(cx, this, members);
+    hosts::follow_pool(cx, snapshot.map(|snapshot| pool_of(snapshot, dir)));
     crate::remote_access::took(snapshot, cx);
 }
 
-/// This device, by its key and its name, and the pool's other hosts, as `snapshot` of the gateway
-/// in `dir` shows them while it's on the network: none and none while it's on no network, as
-/// remote access is off, or can't be reached.
-fn pool_of(
-    snapshot: Option<&Snapshot>,
-    dir: &GatewayDir,
-) -> (Option<(DeviceId, String)>, Vec<Member>) {
-    match snapshot {
-        Some(snapshot) if snapshot.status.listening != Listening::Off => {
-            let status = &snapshot.status;
-            (Some((status.device, status.name.clone())), members_of(snapshot, dir))
-        }
-        _ => (None, Vec::new()),
+/// The pool as `snapshot` of the gateway in `dir` shows it: while it's on the network, this
+/// device, by its key and its name, and the pool's other hosts; while it's on no network, as
+/// remote access is off, the keys of the pool's other hosts alone.
+fn pool_of(snapshot: &Snapshot, dir: &GatewayDir) -> Pool {
+    if snapshot.status.listening == Listening::Off {
+        let keys = (snapshot.members.iter()).filter(|member| is_host(member));
+        return Pool::Off(keys.map(|member| member.device).collect());
+    }
+    let status = &snapshot.status;
+    Pool::On {
+        this: (status.device, status.name.clone()),
+        members: members_of(snapshot, dir),
     }
 }
 
-/// The members of `snapshot` that are hosts, reached through the gateway in `dir`: those with an
-/// address, which a phone hasn't, but this device, each with which of it and this device is
-/// behind the other, if one is.
+/// Whether the pool's `member` is one of its other hosts: one with an address, which a phone
+/// hasn't, but this device.
+fn is_host(member: &koyo_gateway_control::Member) -> bool {
+    !member.this_device && member.address.is_some()
+}
+
+/// The members of `snapshot` that are hosts ([`is_host`]), reached through the gateway in `dir`,
+/// each with which of it and this device is behind the other, if one is.
 fn members_of(snapshot: &Snapshot, dir: &GatewayDir) -> Vec<Member> {
     (remote::listed(snapshot.members.clone()).into_iter())
-        .filter(|listed| !listed.member.this_device && listed.member.address.is_some())
+        .filter(|listed| is_host(&listed.member))
         .map(|listed| listed.member)
         .map(|member| Member {
             key: member.device,

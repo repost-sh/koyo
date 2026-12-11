@@ -1,6 +1,7 @@
+use gpui_kit::TestAppContext;
 use koyo_gateway_control::{DeviceId, GatewayDir, Listening, Member, Snapshot, Status, System};
 
-use super::{members_of, pool_of};
+use super::{members_of, take};
 use crate::hosts::{Hosts, Own};
 use crate::place::HostId;
 
@@ -74,17 +75,29 @@ fn the_registry_takes_the_pools_hosts_but_this_device_and_a_phone_and_drops_one_
     assert_eq!(hosts.this().name(), "This Mac");
 }
 
-#[test]
-fn a_gateway_on_no_network_names_no_device_and_lists_no_hosts_as_remote_access_is_off() {
+#[gpui_kit::test]
+fn a_gateway_on_no_network_names_no_device_and_lists_no_hosts_but_shows_who_left_the_pool(
+    cx: &mut TestAppContext,
+) {
+    cx.update(crate::test_support::init);
     let dir = GatewayDir::at("/nowhere/gateway");
     let pool = vec![member(1, "Studio", true, true), member(4, "Laptop", true, false)];
-    let (this, members) = pool_of(Some(&snapshot(pool.clone())), &dir);
-    assert_eq!(this, Some((device(1), "Studio".to_owned())));
-    assert_eq!(members.len(), 1);
+    let (laptop, removed) = (HostId::Member(device(4)), HostId::Member(device(2)));
+    let shown = |cx: &mut TestAppContext| {
+        cx.read(|cx| {
+            let hosts = Hosts::global(cx);
+            let ids: Vec<HostId> = hosts.all().map(crate::hosts::Host::id).collect();
+            let left = [&laptop, &removed].map(|host| hosts.left_pool(host));
+            (ids, hosts.this().name().to_owned(), left)
+        })
+    };
+    cx.update(|cx| take(&dir, Some(&snapshot(pool.clone())), cx));
+    let on = (vec![HostId::This, laptop], "Studio".to_owned(), [false, true]);
+    assert_eq!(shown(cx), on);
 
     let mut off = snapshot(pool);
     off.status.listening = Listening::Off;
-    let (this, members) = pool_of(Some(&off), &dir);
-    assert_eq!(this, None);
-    assert!(members.is_empty(), "remote access off: no members");
+    cx.update(|cx| take(&dir, Some(&off), cx));
+    let off = (vec![HostId::This], "This Mac".to_owned(), [false, true]);
+    assert_eq!(shown(cx), off, "remote access off: no members, and the pool as it stands");
 }

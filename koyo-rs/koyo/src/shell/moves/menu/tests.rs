@@ -9,7 +9,7 @@ use koyo_gateway_control::{Behind, DeviceId, Service, System};
 use koyo_workspace_control::{Check, Facts, Readiness, Step, Unready};
 
 use super::{Entry, Item, destinations};
-use crate::hosts::{self, Heard, Member};
+use crate::hosts::{self, Heard, Member, Pool};
 use crate::place::HostId;
 use crate::test_support::init;
 use crate::workspace_service::stand_in::cloud;
@@ -55,7 +55,7 @@ fn pool(members: Vec<(Member, Option<Readiness>)>, cx: &mut TestAppContext) {
             .filter_map(|(member, heard)| Some((HostId::Member(member.key), heard.clone()?)))
             .collect();
         let members = members.into_iter().map(|(member, _)| member).collect();
-        hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members);
+        hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members }));
         for (host, readiness) in heard {
             told_cloud(host, cloud(readiness), cx);
         }

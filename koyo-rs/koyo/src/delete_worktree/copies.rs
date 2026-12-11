@@ -66,7 +66,7 @@ mod tests {
     use koyo_workspace_control::Copies;
 
     use super::lines;
-    use crate::hosts::{self, Member};
+    use crate::hosts::{self, Member, Pool};
     use crate::test_support::init;
 
     #[gpui_kit::test]
@@ -81,7 +81,7 @@ mod tests {
                 Member::unreachable(mini, "mini"),
                 Member::unreachable(buildbox, "buildbox"),
             ];
-            hosts::follow_pool(cx, Some((this, "Mac".to_owned())), members);
+            hosts::follow_pool(cx, Some(Pool::On { this: (this, "Mac".to_owned()), members }));
         });
         let said = |copies: Copies| cx.read(|cx| lines(&copies, cx));
 

@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::NewWorktreeDialog;
 use super::cloud::{On, Primary};
-use crate::hosts::{self, Member};
+use crate::hosts::{self, Member, Pool};
 use crate::modal;
 use crate::model::{BranchUnit, PaneKind};
 use crate::place::{HostId, Seat};
@@ -114,7 +114,7 @@ fn idle(key: (DeviceId, &str), readiness: Readiness) -> Member {
 }
 
 pub(super) fn pool(members: Vec<Member>, cx: &mut TestAppContext) {
-    cx.update(|cx| hosts::follow_pool(cx, Some((THIS, "Mac".to_owned())), members));
+    cx.update(|cx| hosts::follow_pool(cx, Some(Pool::On { this: (THIS, "Mac".to_owned()), members })));
 }
 
 /// Opens New Worktree over `window` for the project whose main checkout on this Mac is `root`,
