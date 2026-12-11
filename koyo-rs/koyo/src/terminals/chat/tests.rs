@@ -92,7 +92,7 @@ fn a_chat_in_a_providers_cli_opens_as_the_chats_one_command(cx: &mut TestAppCont
     else {
         panic!("a chat's terminal opens by a request, on this machine");
     };
-    assert_eq!(request.program, Program::Chat(chat.clone()));
+    assert_eq!(request.program, Some(Program::Chat(chat.clone())));
     assert_eq!(request.name, Naming::Exactly(cli_chat::terminal_name(&chat)));
     assert!(request.respawn);
 }
@@ -147,7 +147,7 @@ fn closing_its_tab_ends_its_terminal_without_asking_and_it_opens_again_as_the_ch
     else {
         panic!("the tab brought back opens its chat again once the old terminal is gone");
     };
-    assert_eq!(request.program, Program::Chat(chat));
+    assert_eq!(request.program, Some(Program::Chat(chat)));
 }
 
 #[gpui_kit::test]

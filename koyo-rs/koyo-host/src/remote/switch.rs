@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use koyo_agent::client::stop_host;
 use koyo_agent::protocol::methods::{ClientKind as AgentClient, HelloParams};
-use koyo_daemon::service::{self, Manager, OwnJob, System};
+use koyo_daemon::service::{self, Job, Manager, OwnJob, Standing, System};
 use koyo_gateway_control::update::Daemon;
 use koyo_gateway_control::{Client, GatewayDir, Status as GatewayStatus};
 use koyo_term_control::{
@@ -97,20 +97,23 @@ impl<M: Manager> Remote<'_, M> {
         Ok(State::On(status))
     }
 
-    /// Turns remote access on, registering what of the four daemons' jobs is missing, and says
-    /// what the gateway says of itself, where it listens among it. On Linux it makes sure this
+    /// Turns remote access on, registering what of the four daemons' jobs is missing, or as
+    /// another release wrote it, and says what the gateway says of itself, where it listens
+    /// among it. On Linux it makes sure this
     /// user lingers, so the daemons run once they log out, and says whether they do: where only
     /// an administrator can let them, remote access is on all the same, for as long as the user
     /// is logged in (`docs/remote.md` 8.4). Refused while terminals run that it would end,
     /// unless `end_terminals`.
     pub fn switch_on(&self, end_terminals: bool, may: Blocking<'_>) -> Result<On, Refused> {
-        let mut unregistered = Vec::new();
+        let mut registering = Vec::new();
         for daemon in All::ALL {
-            if !self.registered(daemon, may)? {
-                unregistered.push(daemon);
+            let standing = (self.job(daemon)?.standing(self.manager))
+                .map_err(|error| cant(daemon, &error))?;
+            if standing != Standing::Current {
+                registering.push((daemon, standing));
             }
         }
-        if unregistered.contains(&Daemon::Terminals) {
+        if registering.iter().any(|(daemon, _)| *daemon == Daemon::Terminals) {
             self.terminals_may_end(end_terminals, may)?;
         }
         #[cfg(target_os = "linux")]
@@ -119,7 +122,7 @@ impl<M: Manager> Remote<'_, M> {
         })?;
         #[cfg(target_os = "macos")]
         let until_logout = None;
-        through_hang_up(|| self.keep(&unregistered, may))?;
+        through_hang_up(|| self.keep(&registering, may))?;
         let status = (self.started_gateway(may)?.status())
             .map_err(|error| format!("Koyo's gateway didn't answer: {error}."))?;
         Ok(On {
@@ -193,11 +196,16 @@ impl<M: Manager> Remote<'_, M> {
         Ok(())
     }
 
-    /// Has the manager keep the four daemons: each of `unregistered` given over to its job
-    /// ([`Self::give_over`]), then all four started, once each listens.
-    fn keep(&self, unregistered: &[Daemon], may: Blocking<'_>) -> Result<(), String> {
-        for daemon in unregistered.iter().copied() {
-            self.give_over(daemon, may)?;
+    /// Has the manager keep the four daemons: each of `registering` registered, one missing given
+    /// over to its job ([`Self::give_over`]), one another release wrote written over, which
+    /// restarts its daemon as this one says; then all four started, once each listens.
+    fn keep(&self, registering: &[(Daemon, Standing)], may: Blocking<'_>) -> Result<(), String> {
+        for (daemon, standing) in registering.iter().copied() {
+            if standing == Standing::Unregistered {
+                self.give_over(daemon, may)?;
+            } else {
+                self.register(daemon)?;
+            }
         }
         for daemon in All::ALL {
             (service::start(self.daemons.dir(daemon), self.manager))
@@ -219,9 +227,17 @@ impl<M: Manager> Remote<'_, M> {
             format!("Koyo can't hold {}'s start: {error}.", All::name(daemon))
         })?;
         self.stop(daemon, may)?;
-        let job = (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error))?;
-        job.register(self.manager)
-            .map_err(|error| cant(daemon, &error))
+        self.register(daemon)
+    }
+
+    /// Registers `daemon`'s job, which starts its daemon, or restarts it as the job says.
+    fn register(&self, daemon: Daemon) -> Result<(), String> {
+        (self.job(daemon)?.register(self.manager)).map_err(|error| cant(daemon, &error))
+    }
+
+    /// `daemon`'s job, as this release writes it.
+    fn job(&self, daemon: Daemon) -> Result<Job, String> {
+        (self.daemons.job(daemon)).map_err(|error| cant(daemon, &error))
     }
 
     /// A connection to the gateway when remote access is on; else the sentence that says it's

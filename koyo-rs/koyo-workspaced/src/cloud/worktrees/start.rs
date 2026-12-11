@@ -101,17 +101,13 @@ pub fn develop(container: &Container, checkout: &str) -> Result<(), String> {
 /// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
 /// says how to take, in the checkout, in a login shell: for `start`, the services of its
 /// `services` files brought up first, and ready, then each script by bash. Done at once when it
-/// has no such file, and each part the file doesn't name. What the file says, the empty one
-/// when there's none.
+/// has no such file, and each part the file doesn't name. What the file says ([`written`]).
 pub fn run(
     container: &Container,
     checkout: &str,
     script: Script,
 ) -> Result<yml::KoyoYml, ScriptFailed> {
-    let Some(bytes) = koyo_yml(container, checkout)? else {
-        return Ok(yml::KoyoYml::default());
-    };
-    let yml = yml::parse(&bytes)?;
+    let yml = written(container, checkout)?;
     let source = match script {
         Script::Install => yml.install.as_deref(),
         Script::Start => {
@@ -150,6 +146,15 @@ fn part(
         detail: format!("{name} exited with {}", ran.status),
         output: ran.output,
     })
+}
+
+/// What the `.koyo/koyo.yml` of the checkout at `checkout` in `container` says, the empty file's
+/// when it has none.
+pub fn written(container: &Container, checkout: &str) -> Result<yml::KoyoYml, String> {
+    match koyo_yml(container, checkout)? {
+        Some(bytes) => yml::parse(&bytes),
+        None => Ok(yml::KoyoYml::default()),
+    }
 }
 
 /// What the `.koyo/koyo.yml` of the checkout at `checkout` in `container` holds; none when it has

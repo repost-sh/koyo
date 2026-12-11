@@ -117,7 +117,9 @@ pub enum Account {
 pub struct OpenRequest {
     pub place: Place,
     pub name: Naming,
-    pub program: Program,
+    /// What it runs, a new terminal and one run again (`respawn`) alike; none asked, a new one
+    /// runs the host's login shell, and one run again what it ran.
+    pub program: Option<Program>,
     pub env: BTreeMap<String, String>,
     /// Whether its program runs as the account in use; left out, it does.
     #[serde(default)]
@@ -127,7 +129,7 @@ pub struct OpenRequest {
     /// What a name given `Naming::Exactly` does when the worktree has a terminal by it.
     pub if_exists: IfExists,
     /// Start the process again when the terminal named exactly exists but its process has
-    /// exited.
+    /// exited: the program asked, or what it ran when none is.
     pub respawn: bool,
 }
 
@@ -139,7 +141,7 @@ impl OpenRequest {
         OpenRequest {
             place,
             name,
-            program,
+            program: Some(program),
             env: BTreeMap::new(),
             account: Account::InUse,
             size: None,

@@ -215,3 +215,20 @@ fn at_the_screen_the_apps_jobs_loaded_over_ssh_move_to_the_screens_domain() {
     );
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_job_stands_as_its_list_says_it_in_the_session_the_list_names() {
+    let root = scratch("launchd-standing");
+    let job = job();
+    let manager = Fake::new(&root, root.join("loaded"), false);
+    assert_eq!(standing(&job, &manager).unwrap(), Standing::Unregistered);
+    let file = root.join(format!("{}.plist", job.label()));
+    fs::write(&file, property_list(&job, Session::Background).unwrap()).unwrap();
+    assert_eq!(standing(&job, &manager).unwrap(), Standing::Current);
+    let dir = DaemonDir::new("/data/koyo/workspace", "workspace");
+    let moved = Path::new("/Applications/Koyo Dev.app/Contents/MacOS/koyo");
+    let other = Job::of(&dir, moved, &["workspace"], &[]).unwrap();
+    assert_eq!(standing(&other, &manager).unwrap(), Standing::Stale);
+    assert!(manager.ran().is_empty(), "launchd isn't asked");
+    fs::remove_dir_all(&root).unwrap();
+}

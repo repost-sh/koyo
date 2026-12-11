@@ -185,3 +185,20 @@ fn a_user_is_let_linger_where_they_may_and_else_named_for_an_administrator() {
     assert_eq!(refused.ran(), [state, enable]);
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_job_stands_unregistered_then_as_written_then_stale_till_its_unit_is_written_again() {
+    let root = scratch("systemd-standing");
+    let manager = Fake::new(&root, root.join("loaded"), false);
+    let job = job();
+    assert_eq!(standing(&job, &manager).unwrap(), Standing::Unregistered);
+    register(&job, &manager).unwrap();
+    assert_eq!(standing(&job, &manager).unwrap(), Standing::Current);
+    let notifying = job.notifying();
+    assert_eq!(standing(&notifying, &manager).unwrap(), Standing::Stale);
+    manager.ran();
+    rewrite(&notifying, &manager).unwrap();
+    assert_eq!(manager.ran(), ["daemon-reload".to_owned()], "written, never restarted");
+    assert_eq!(standing(&notifying, &manager).unwrap(), Standing::Current);
+    fs::remove_dir_all(&root).unwrap();
+}

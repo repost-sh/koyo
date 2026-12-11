@@ -57,7 +57,8 @@ pub struct OpenArgs {
     pub labels: Option<Vec<String>>,
     /// When the name is taken: `attach` to that terminal (the default) or `error`.
     pub if_exists: Option<IfExistsArg>,
-    /// Start the program again when the terminal exists but its program ended.
+    /// Start the program again when the terminal exists but its program ended: `command`, or,
+    /// left out, what it ran.
     pub respawn: Option<bool>,
     /// Take control when it's free; true unless given.
     pub claim: Option<bool>,

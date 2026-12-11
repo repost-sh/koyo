@@ -5,9 +5,7 @@
 //! it's asked, then waits at the splice gate. On the server, its `pipe` serves a fetch from this
 //! Mac's repository, as the connection of a move's fetch does, or, in a pool, hands the fetch to
 //! the test to join (`gateway`). A stand-in agent host has no chats to hold or hand over, and
-//! keeps the folders whose chats it's asked to forget ([`agent_host`]). A stand-in terminal
-//! daemon, which a test that runs processes starts, keeps each terminal it's asked to open, and
-//! by whom, and runs no program ([`terminal_daemon`]). Docker's CLI in a
+//! keeps the folders whose chats it's asked to forget ([`agent_host`]). Docker's CLI in a
 //! container ([`docker`]): `compose … up` notes `services` in the folder it's run in, as `start`
 //! notes `started`, or fails, saying so, while the test has left a `fail-services-<folder>` file;
 //! `compose … config` prints a project of the one service `db`. A container's own system
@@ -16,20 +14,14 @@
 //! container says so at once, or, held, fails the ask. Koyo's own program's reader of a
 //! checkout's environment is the reader itself, run in this process ([`reader`]).
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use koyo_incus::testing::{Exec, Model, Program};
-use koyo_term_control::{
-    Account, Actor, ClientKind, Control, Decoder, Handle, Message, NameFrom, Naming, OpenRequest,
-    Outcome, PROTOCOL, Place, Request, RequestBody, Response, ResponseBody, Selector, Size,
-    Status, TerminalRecord, Welcome,
-};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
@@ -196,113 +188,5 @@ fn answer_agents(stream: &UnixStream, forgotten: &Mutex<Vec<String>>) {
             method => panic!("the agent host wasn't to be asked {method:?}"),
         };
         writeln!(answers, "{}", json!({ "id": asked["id"], "result": result })).unwrap();
-    }
-}
-
-/// What a stand-in terminal daemon was asked to open, in order, each beside the kind of client
-/// that asked.
-pub(super) type Opened = Arc<Mutex<Vec<(ClientKind, OpenRequest)>>>;
-
-/// A stand-in terminal daemon on `socket`: it welcomes a client, and keeps each open it's asked,
-/// answering that it opened the terminal, or found it, once one by its name was opened at the
-/// same place.
-pub(super) fn terminal_daemon(socket: &Path) -> Opened {
-    let listener = UnixListener::bind(socket).unwrap();
-    let opened = Opened::default();
-    let keeping = Arc::clone(&opened);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let keeping = Arc::clone(&keeping);
-            std::thread::spawn(move || answer_terminals(stream, &keeping));
-        }
-    });
-    opened
-}
-
-fn answer_terminals(mut stream: UnixStream, opened: &Mutex<Vec<(ClientKind, OpenRequest)>>) {
-    let mut decoder = Decoder::new();
-    let mut buffer = vec![0u8; 64 * 1024];
-    let mut kind = None;
-    loop {
-        while let Some(frame) = decoder.next_frame().unwrap() {
-            let answer = match Message::decode(frame).unwrap() {
-                Message::Hello(hello) => {
-                    kind = Some(hello.client.kind);
-                    Message::Welcome(Welcome {
-                        protocol: PROTOCOL,
-                        release: "1.0.0".into(),
-                        daemon_version: "1".into(),
-                        client_id: 1,
-                        actor: Actor::system(),
-                        features: Vec::new(),
-                    })
-                }
-                Message::Request(Request {
-                    req,
-                    body: RequestBody::Open(open),
-                }) => {
-                    let mut opened = opened.lock();
-                    let same = |(_, was): &(ClientKind, OpenRequest)| {
-                        was.place == open.place && was.name == open.name
-                    };
-                    let existed = opened.iter().any(same);
-                    opened.push((kind.unwrap(), open.clone()));
-                    let terminal = Box::new(record(&open));
-                    let outcome = Outcome::Ok(ResponseBody::Opened { terminal, existed });
-                    Message::Response(Response { req, outcome })
-                }
-                other => panic!("the terminal daemon wasn't to be sent {other:?}"),
-            };
-            let mut out = Vec::new();
-            answer.encode(&mut out).unwrap();
-            if stream.write_all(&out).is_err() {
-                return;
-            }
-        }
-        match stream.read(&mut buffer) {
-            Ok(0) | Err(_) => return,
-            Ok(read) => decoder.feed(&buffer[..read]),
-        }
-    }
-}
-
-/// The terminal `open` asks for, as the stand-in says it opened it.
-fn record(open: &OpenRequest) -> TerminalRecord {
-    let Place::Worktree {
-        selector: Selector::Path(cwd),
-        ..
-    } = &open.place
-    else {
-        panic!("the terminal daemon wasn't to be asked for {:?}", open.place);
-    };
-    let Naming::Exactly(name) = &open.name else {
-        panic!("the terminal daemon wasn't to be asked for {:?}", open.name);
-    };
-    TerminalRecord {
-        handle: Handle(format!("term_{name}")),
-        worktree: None,
-        name: name.clone(),
-        title: None,
-        cwd: cwd.clone(),
-        command: Vec::new(),
-        env: BTreeMap::new(),
-        account: Account::InUse,
-        size: Size::cells(80, 24),
-        labels: BTreeSet::new(),
-        created_ms: 0,
-        created_by: Actor::system(),
-        incarnation: 1,
-        pid: Some(1),
-        exit: None,
-        status: Status::Unknown,
-        status_reason: String::new(),
-        last_exit: None,
-        progress: None,
-        control: Control::default(),
-        attached_clients: 0,
-        last_output_ms: 0,
-        pinned: None,
-        chat: None,
-        name_from: NameFrom::Given,
     }
 }

@@ -162,6 +162,60 @@ fn the_registry_survives_a_restart_and_respawns() {
     wait_until("the socket to go", || !dir.socket().exists());
 }
 
+/// A terminal run again runs the program asked, and what it ran when none is asked.
+#[test]
+fn a_terminal_run_again_runs_the_program_asked_and_what_it_ran_when_none_is() {
+    let dir = test_dir("respawn-asked");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let a = connect(&dir, ClientKind::Cli);
+    let once = ["/bin/sh", "-c", "printf 'one\\n'"];
+    let (terminal, _) = a.open("proc", &cwd, &once, false);
+    let handle = terminal.handle;
+    wait_until("its program to end", || a.record(&handle).pid.is_none());
+    let twice = ["/bin/sh", "-c", "printf 'two\\n'; sleep 30"];
+    let (again, existed) = a.open("proc", &cwd, &twice, true);
+    assert!(existed);
+    assert_eq!(again.command, twice);
+    let screen = || a.screen(&handle).lines.join("\n");
+    wait_until("the program asked to print", || screen().contains("two"));
+    a.connection
+        .request(RequestBody::Signal {
+            handle: handle.clone(),
+            signal: koyo_term_control::Signal::Kill,
+        })
+        .unwrap();
+    wait_until("it to end again", || a.record(&handle).pid.is_none());
+    let (third, _) = a.open("proc", &cwd, &[], true);
+    assert_eq!(third.command, twice, "none asked: what it ran");
+}
+
+/// A terminal run again after the daemon restarted is said to every client as opened, as it was
+/// opened first.
+#[test]
+fn a_terminal_run_again_after_the_daemon_restarted_is_said_opened() {
+    let dir = test_dir("respawn-said");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let a = connect(&dir, ClientKind::Cli);
+    let (terminal, _) = a.open("sleeper", &cwd, &["/bin/sh", "-c", "sleep 30"], false);
+    a.connection.request(RequestBody::Shutdown).unwrap();
+    wait_until("the socket to go", || !dir.socket().exists());
+
+    let b = connect(&dir, ClientKind::Cli);
+    let watching = connect(&dir, ClientKind::App);
+    b.open("sleeper", &cwd, &[], true);
+    let opened = watching.event_until(&terminal.handle, |kind| {
+        matches!(kind, EventKind::Opened { .. })
+    });
+    let EventKind::Opened { terminal: again } = opened else {
+        panic!("{opened:?}");
+    };
+    assert_eq!(again.incarnation, 2);
+    b.connection.request(RequestBody::Shutdown).unwrap();
+    wait_until("the socket to go", || !dir.socket().exists());
+}
+
 #[test]
 fn worktree_selectors_scope_the_list() {
     let dir = test_dir("scoped");

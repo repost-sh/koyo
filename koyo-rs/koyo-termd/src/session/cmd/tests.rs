@@ -119,7 +119,8 @@ fn a_program_asked_to_start_again_twice_at_once_starts_once_and_both_are_answere
     for req in [2, 3] {
         let launch = crate::session::launch(&daemon, &live, None).unwrap();
         let reply = Reply::new(Arc::clone(&client), req);
-        session.tx.send(Cmd::Respawn { launch, reply }).unwrap();
+        let runs = (live.command.clone(), live.chat.clone());
+        session.tx.send(Cmd::Respawn { launch, runs, reply }).unwrap();
     }
     let answered = [2, 3].map(|req| match person.answer(req) {
         Outcome::Ok(ResponseBody::Opened { terminal, existed }) => (existed, terminal.incarnation),

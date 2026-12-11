@@ -1,14 +1,16 @@
 //! The host's terminal daemon, as the service reaches it to say what runs in a worktree, to stop
 //! that before the worktree goes (`docs/remote.md` 7.2), and to run a Cloud worktree's processes
-//! as its container starts: only connected to, at the socket its command line names, and never
-//! started, as Koyo's own service (`ClientKind::Koyo`), so what it opens is Koyo's. With no daemon
-//! listening there, the host runs no terminals, and none run in any worktree.
+//! as its container starts, and followed, to hear it go and come back, as it does when it
+//! restarts: only connected to, at the socket its command line names, and never started, as
+//! Koyo's own service (`ClientKind::Koyo`), so what it opens is Koyo's. With no daemon listening
+//! there, the host runs no terminals, and none run in any worktree.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crossbeam_channel::Receiver;
 use koyo_term_control::{
-    ClientKind, Connection, Hello, Naming, OpenRequest, Place, Program, RequestBody,
+    ClientKind, Connection, Hello, Message, Naming, OpenRequest, Place, Program, RequestBody,
     ResponseBody, Selector, TerminalRecord,
 };
 use koyo_workspace_control::{Code, Failure, Terminal};
@@ -32,7 +34,7 @@ impl Terminals {
 
     /// The terminals that run in the worktree at `path`, by name.
     pub fn running_in(&self, path: &Path) -> Result<Vec<Terminal>, Failure> {
-        let Some(daemon) = self.connect()? else {
+        let Some((daemon, _)) = self.connect()? else {
             return Ok(Vec::new());
         };
         let mut terminals: Vec<Terminal> = (daemon.list(path)?.iter()).map(terminal).collect();
@@ -43,7 +45,7 @@ impl Terminals {
     /// Stops every terminal that runs in the worktree at `path`, one after the other, each
     /// gone once the daemon answers, so none of their programs is left in a folder about to go.
     pub fn stop_in(&self, path: &Path) -> Result<(), Failure> {
-        let Some(daemon) = self.connect()? else {
+        let Some((daemon, _)) = self.connect()? else {
             return Ok(());
         };
         for record in daemon.list(path)? {
@@ -60,13 +62,14 @@ impl Terminals {
 
     /// Runs each of `processes`, by its name, in the worktree at `path`, in a terminal of its own
     /// called by that name: its command, a line run there by the login shell. A terminal whose
-    /// process runs is left as it is, and one whose process ended runs again. That the terminals
-    /// aren't running, when no daemon listens and there's a process.
+    /// process runs is left as it is, and one whose process ended runs again, its command as
+    /// asked now. That the terminals aren't running, when no daemon listens and there's a
+    /// process.
     pub fn run_processes(&self, path: &Path, processes: &[(&str, &str)]) -> Result<(), Failure> {
         if processes.is_empty() {
             return Ok(());
         }
-        let daemon = (self.connect()?).ok_or_else(|| failure(NOT_RUNNING.to_owned()))?;
+        let (daemon, _) = (self.connect()?).ok_or_else(|| failure(NOT_RUNNING.to_owned()))?;
         for (name, command) in processes {
             let open = OpenRequest {
                 respawn: true,
@@ -87,8 +90,19 @@ impl Terminals {
         Ok(())
     }
 
-    /// A connection to the daemon, or none when no daemon listens on its socket.
-    fn connect(&self) -> Result<Option<Daemon>, Failure> {
+    /// The daemon followed: a connection to it, which ends as it goes; none when no daemon
+    /// listens on its socket.
+    pub fn follow(&self) -> Result<Option<Followed>, Failure> {
+        let followed = self.connect()?;
+        Ok(followed.map(|(daemon, heard)| Followed {
+            _daemon: daemon,
+            heard,
+        }))
+    }
+
+    /// A connection to the daemon, and what it says unasked on it, which ends with it; or none
+    /// when no daemon listens on its socket.
+    fn connect(&self) -> Result<Option<(Daemon, Receiver<Message>)>, Failure> {
         let stream = match koyo_daemon::connect(&self.socket) {
             Ok(stream) => stream,
             Err(error) if koyo_daemon::not_running(&error) => return Ok(None),
@@ -100,10 +114,24 @@ impl Terminals {
             }
         };
         let hello = Hello::new(ClientKind::Koyo, "koyo-workspaced", self.release.clone());
-        let (inbox, _) = koyo_term_control::client::inbox();
+        let (inbox, heard) = koyo_term_control::client::inbox();
         let (connection, _) = Connection::over(stream, &hello, inbox)
             .map_err(|error| failure(format!("Couldn't reach the terminals: {error}")))?;
-        Ok(Some(Daemon(connection)))
+        Ok(Some((Daemon(connection), heard)))
+    }
+}
+
+/// The daemon followed: its connection, held open, and what it says on it unasked, which ends as
+/// the daemon goes.
+pub struct Followed {
+    _daemon: Daemon,
+    heard: Receiver<Message>,
+}
+
+impl Followed {
+    /// What the daemon says unasked, which ends once it's gone.
+    pub fn heard(&self) -> &Receiver<Message> {
+        &self.heard
     }
 }
 

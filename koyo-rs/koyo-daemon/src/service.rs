@@ -117,6 +117,31 @@ impl Job {
         fs::create_dir_all(&self.folder)?;
         platform::register(self, manager)
     }
+
+    /// How the job stands with `manager`: not registered, registered as another release wrote
+    /// it, or as it is.
+    pub fn standing(&self, manager: &impl Manager) -> io::Result<Standing> {
+        platform::standing(self, manager)
+    }
+
+    /// Writes the job over the one registered, which another release wrote, and has `manager`
+    /// read it again, for its daemon to run as it says from its next start; neither starts nor
+    /// stops the daemon. On Linux, where an update writes its release's jobs before it restarts
+    /// their daemons.
+    #[cfg(target_os = "linux")]
+    pub fn rewrite(&self, manager: &impl Manager) -> io::Result<()> {
+        platform::rewrite(self, manager)
+    }
+}
+
+/// How a job stands with its manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Unregistered,
+    /// Registered, but not as the job is: as another release wrote it.
+    Stale,
+    /// Registered as the job is.
+    Current,
 }
 
 /// `text` as UTF-8, or the error that says it isn't.

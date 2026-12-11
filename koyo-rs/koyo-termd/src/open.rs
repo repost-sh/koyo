@@ -9,7 +9,7 @@ use std::sync::Arc;
 use koyo_place::Places;
 use koyo_term_control::{
     Control, ErrorCode, ErrorDetails, EventKind, Handle, IfExists, Naming, OpenRequest, Place,
-    ProtocolError, ResponseBody, Status, TerminalRecord, WorktreeRef, now_ms,
+    Program, ProtocolError, ResponseBody, Status, TerminalRecord, WorktreeRef, now_ms,
 };
 
 use crate::connection::Client;
@@ -48,7 +48,7 @@ pub fn open(
                     handle: existing.handle,
                 }));
             }
-            return reopen(daemon, client, req, existing, open.respawn);
+            return reopen(daemon, client, req, existing, (open.respawn, open.program));
         }
         Naming::After(base) => base.clone(),
         Naming::Shell => daemon.host.shell_name(&cwd),
@@ -119,7 +119,8 @@ fn start(
     name: String,
     open: OpenRequest,
 ) -> Result<ResponseBody, ProtocolError> {
-    let (command, chat) = daemon.host.command(open.program, &cwd);
+    let program = open.program.unwrap_or(Program::Shell);
+    let (command, chat) = daemon.host.command(program, &cwd);
     let name_from = open.name.name_from();
     let record = TerminalRecord {
         handle: Handle::generate(),
@@ -163,24 +164,28 @@ fn start(
     })
 }
 
-/// A terminal that exists: as it is, or run again when asked and it has exited.
+/// A terminal that exists: as it is, or, when asked to `respawn` and it has exited, run again,
+/// running `program` where one is asked. One run again that ended with the daemon before is
+/// said opened to every client, as it was first.
 fn reopen(
     daemon: &Arc<Daemon>,
     client: &Arc<Client>,
     req: u32,
     existing: TerminalRecord,
-    respawn: bool,
+    (respawn, program): (bool, Option<Program>),
 ) -> Result<Option<ResponseBody>, ProtocolError> {
     let handle = existing.handle.clone();
     if let Some(session) = daemon.session(&handle) {
         let live = session.live.record.lock().clone().unwrap_or(existing);
         if respawn && live.pid.is_none() {
+            let live = asked(daemon, live, program);
             let theme = *session.live.theme.lock();
             let launch = session::launch(daemon, &live, theme)?;
             session
                 .tx
                 .send(Cmd::Respawn {
                     launch,
+                    runs: (live.command, live.chat),
                     reply: Reply::new(Arc::clone(client), req),
                 })
                 .map_err(|_gone| {
@@ -202,13 +207,33 @@ fn reopen(
     let record = TerminalRecord {
         incarnation: existing.incarnation + 1,
         exit: None,
-        ..existing
+        ..asked(daemon, existing, program)
     };
     let record = run(daemon, client, record)?;
+    daemon.broadcast(
+        &handle,
+        &EventKind::Opened {
+            terminal: Box::new(record.clone()),
+        },
+    );
     Ok(Some(ResponseBody::Opened {
         terminal: Box::new(record),
         existed: true,
     }))
+}
+
+/// `record`, running `program` in its folder where one is asked, which the host builds; as it
+/// is where none is.
+fn asked(daemon: &Daemon, record: TerminalRecord, program: Option<Program>) -> TerminalRecord {
+    let Some(program) = program else {
+        return record;
+    };
+    let (command, chat) = daemon.host.command(program, &record.cwd);
+    TerminalRecord {
+        command,
+        chat,
+        ..record
+    }
 }
 
 /// Starts `record`'s program in the theme of `client`, who opened it or asked for it again, and

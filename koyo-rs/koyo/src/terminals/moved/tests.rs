@@ -225,7 +225,7 @@ fn a_cli_chat_opens_as_the_same_chat_on_the_host_its_checkout_moved_to_and_not_w
         assert_eq!(host, buildbox);
         let there = Place::worktree(Selector::Path("/home/me/feat".into()));
         assert_eq!(request.place, there);
-        assert_eq!(request.program, Program::Chat(chat.clone()), "the same chat, resumed there");
+        assert_eq!(request.program, Some(Program::Chat(chat.clone())), "the same chat, resumed there");
         assert_eq!(request.name, Naming::Exactly(cli_chat::terminal_name(&chat)));
     });
 }

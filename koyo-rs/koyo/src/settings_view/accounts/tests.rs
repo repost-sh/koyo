@@ -220,7 +220,7 @@ fn add_account_asks_for_the_email_then_runs_setup_token_withholding_the_account_
     let (sheet, over, daemon, request) = running(opens, window, &home, cx);
     let note = cx.read(|cx| sheet.read(cx).asks.note());
     assert!(note.starts_with("Sign in as dee@example.com in the browser"), "{note}");
-    assert_eq!(request.program, Program::Line("claude setup-token".to_owned()));
+    assert_eq!(request.program, Some(Program::Line("claude setup-token".to_owned())));
     assert_eq!(request.place, Place::NoWorktree { cwd: home.clone() }, "a terminal no tab adopts");
     assert_eq!(request.account, Account::Withheld, "given none of the account in use");
 

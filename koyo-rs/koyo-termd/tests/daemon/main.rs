@@ -114,9 +114,10 @@ impl Client {
         };
         let program = Program::argv(command.iter().map(|s| (*s).to_owned()).collect());
         self.opened(OpenRequest {
+            program: (!command.is_empty()).then_some(program),
             size: Some(Size::cells(60, 12)),
             respawn,
-            ..OpenRequest::new(place, Naming::Exactly(name.into()), program)
+            ..OpenRequest::new(place, Naming::Exactly(name.into()), Program::Shell)
         })
     }
 

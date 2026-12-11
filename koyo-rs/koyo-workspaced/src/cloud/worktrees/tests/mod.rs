@@ -1,6 +1,6 @@
 //! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7: `making`),
 //! kept running (claim 12: `keeping`), its processes each run in a terminal of its own (3.5:
-//! `processes`), its branches kept and its worktree removed (claim 8: `removal`), a project's
+//! `processes`, against a stand-in terminal daemon: `terminal_daemon`), its branches kept and its worktree removed (claim 8: `removal`), a project's
 //! environment set up, followed and saved (4.2: `setup`), a worktree moved into a container of
 //! its own from this Mac (3.6, claim 9: `moves_into`), and from one server to another and back to
 //! its parked container (claim 10: `moves_round`, the two joined in one pool by stand-in
@@ -35,6 +35,7 @@ mod processes;
 mod removal;
 mod setup;
 mod stubs;
+mod terminal_daemon;
 
 use std::fs;
 use std::io::BufReader;

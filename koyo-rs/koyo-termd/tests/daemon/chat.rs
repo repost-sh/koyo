@@ -26,7 +26,7 @@ fn a_chats_stamp_is_listed_and_survives_a_restart_and_a_respawn() {
             cwd: Some(cwd.clone()),
         },
         name: Naming::Exactly("chat-0b5e6f0a".into()),
-        program: Program::Chat(chat.clone()),
+        program: Some(Program::Chat(chat.clone())),
         env: BTreeMap::new(),
         account: Account::InUse,
         size: Some(Size::cells(60, 12)),

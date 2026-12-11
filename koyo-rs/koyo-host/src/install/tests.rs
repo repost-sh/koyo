@@ -189,3 +189,40 @@ fn current_names_a_whole_version_at_every_instant_of_a_flip() {
     assert!(reading.join().unwrap() > 0);
     fs::remove_dir_all(&path).unwrap();
 }
+
+/// An update writes again each daemon's job registered as another release wrote it, the daemons
+/// left to its restart, and leaves the job written as this release writes it and the one not
+/// registered alone.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_update_writes_again_the_jobs_another_release_wrote_and_leaves_the_rest() {
+    use koyo_daemon::service::Standing;
+    use koyo_daemon::service::fake::Fake;
+    use koyo_gateway_control::update::Daemon as Kept;
+
+    use crate::daemons::All;
+
+    let root = scratch("rewrite-stale");
+    let incus = Path::new("/var/lib/incus/unix.socket");
+    let koyo = Path::new("/opt/koyo/current/koyo");
+    let host = Path::new("/opt/koyo/current/koyo-agent-host");
+    let all = All::run_by(&root.join("d"), koyo, host, incus).unwrap();
+    let manager = Fake::new(root.join("jobs"), root.join("loaded"), false);
+    let terminal = all.job(Kept::Terminals).unwrap();
+    let workspace = all.job(Kept::Workspace).unwrap();
+    terminal.register(&manager).unwrap();
+    workspace.register(&manager).unwrap();
+    let unit = root.join("jobs").join(format!("{}.service", terminal.label()));
+    let before = fs::read_to_string(&unit).unwrap().replace("Type=notify\n", "");
+    fs::write(&unit, before).unwrap();
+    manager.ran();
+
+    all.rewrite_stale(&manager, Blocking::lent()).unwrap();
+    assert_eq!(manager.ran(), ["daemon-reload".to_owned()], "written, no daemon restarted");
+    for daemon in [Kept::Terminals, Kept::Workspace] {
+        assert_eq!(all.job(daemon).unwrap().standing(&manager).unwrap(), Standing::Current);
+    }
+    let chats = all.job(Kept::Chats).unwrap();
+    assert_eq!(chats.standing(&manager).unwrap(), Standing::Unregistered);
+    fs::remove_dir_all(&root).unwrap();
+}

@@ -155,7 +155,8 @@ pub fn main(args: impl Iterator<Item = String>, release: &str, may: Blocking<'_>
     }
 }
 
-/// Puts in place the version this program, Koyo's `release`, is in.
+/// Puts in place the version this program, Koyo's `release`, is in, and, on Linux, writes again
+/// the daemons' jobs another release wrote ([`rewrite_jobs`]).
 fn install_this(
     mut args: impl Iterator<Item = String>,
     release: &str,
@@ -175,7 +176,19 @@ fn install_this(
             executable.display()
         ));
     };
-    install(&root, release, may)
+    install(&root, release, may)?;
+    #[cfg(target_os = "linux")]
+    rewrite_jobs(may)?;
+    Ok(())
+}
+
+/// Writes again this install's daemons' jobs registered as another release wrote them, for the
+/// restart an update follows its install with to run each as this release says.
+#[cfg(target_os = "linux")]
+fn rewrite_jobs(may: Blocking<'_>) -> Result<(), String> {
+    let (daemons, manager) = crate::daemons::All::of_this_user(may)?;
+    (daemons.rewrite_stale(&manager, may))
+        .map_err(|error| format!("Koyo couldn't write its daemons' jobs again: {error}."))
 }
 
 /// Puts `version` in place in `root`: its folder checked and marked complete, when it isn't

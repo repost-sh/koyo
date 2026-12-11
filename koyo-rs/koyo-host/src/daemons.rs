@@ -18,6 +18,8 @@ use koyo_agent::client::{self, ClientError, Connected};
 use koyo_agent::own::OwnHost;
 use koyo_agent::protocol::methods::HelloParams;
 use koyo_daemon::DaemonDir;
+#[cfg(target_os = "linux")]
+use koyo_daemon::service::{Manager, Standing};
 use koyo_daemon::service::{self, Job, System};
 use koyo_gateway_control::update::Daemon as Kept;
 use koyo_gateway_control::{GatewayDir, Service};
@@ -366,6 +368,20 @@ impl All {
             Kept::Workspace => self.workspace.job(),
             Kept::Gateway => self.gateway.job(),
         }
+    }
+
+    /// Writes again each of the four daemons' jobs registered with `manager` as another release
+    /// wrote it, for each daemon to run as this release says from its next start, as an update's
+    /// restart is: none is stopped or started here.
+    #[cfg(target_os = "linux")]
+    pub fn rewrite_stale(&self, manager: &impl Manager, _: Blocking<'_>) -> io::Result<()> {
+        for daemon in All::ALL {
+            let job = self.job(daemon)?;
+            if job.standing(manager)? == Standing::Stale {
+                job.rewrite(manager)?;
+            }
+        }
+        Ok(())
     }
 
     /// The terminal daemon's folder, as its clients take it.

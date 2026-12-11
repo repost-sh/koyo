@@ -69,7 +69,7 @@ mod tests {
     fn a_chats_terminal_runs_the_chat_and_opens_again_after_its_process_ended() {
         let chat = mint("claude");
         let request = request(&chat, Path::new("/work"));
-        assert_eq!(request.program, Program::Chat(chat));
+        assert_eq!(request.program, Some(Program::Chat(chat)));
         assert!(request.respawn);
     }
 

@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use bytes::Bytes;
 use koyo_term_control::{
-    Actor, ActorKind, AttachMode, ErrorCode, EventKind, ProtocolError, ResponseBody, SendRequest,
-    Signal, Size,
+    Actor, ActorKind, AttachMode, CliChat, ErrorCode, EventKind, ProtocolError, ResponseBody,
+    SendRequest, Signal, Size,
 };
 
 use super::spawning::Launch;
@@ -125,9 +125,10 @@ pub enum Cmd {
         reply: Reply,
     },
     /// Start the program again after it exited, as `launch` starts it, unless it runs again
-    /// already.
+    /// already: `runs`, its command and the chat it runs, if any, from then on.
     Respawn {
         launch: Launch,
+        runs: (Vec<String>, Option<CliChat>),
         reply: Reply,
     },
     Close {
@@ -212,7 +213,11 @@ impl Session {
                 labels,
             } => self.rename(&reply, name, title, labels),
             Cmd::Signal { reply, signal } => self.signal(&reply, signal),
-            Cmd::Respawn { launch, reply } => self.respawn(launch, &reply),
+            Cmd::Respawn {
+                launch,
+                runs,
+                reply,
+            } => self.respawn(launch, runs, &reply),
             Cmd::ReadStream {
                 reply,
                 since,
@@ -346,10 +351,18 @@ impl Session {
     }
 
     /// Starts the program again as `launch` starts it, unless it runs already, as when two
-    /// clients asked for it again at once: either way the terminal is answered as it is then.
-    fn respawn(&mut self, launch: Launch, reply: &Reply) {
+    /// clients asked for it again at once, the terminal running `command`, and `chat` where it
+    /// runs one, from then on: either way the terminal is answered as it is then.
+    fn respawn(
+        &mut self,
+        launch: Launch,
+        (command, chat): (Vec<String>, Option<CliChat>),
+        reply: &Reply,
+    ) {
         if self.pty.is_none() {
             self.record.incarnation += 1;
+            self.record.command = command;
+            self.record.chat = chat;
             if let Err(error) = self.spawn_with(launch) {
                 return reply.err(error);
             }

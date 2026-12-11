@@ -60,10 +60,10 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
             cwd: Some(home),
         },
         name: Naming::Exactly("zsh".into()),
-        program: Program::Argv {
+        program: Some(Program::Argv {
             program: "/bin/zsh".into(),
             args: vec!["-i".into()],
-        },
+        }),
         env: BTreeMap::from([
             ("HOME".to_owned(), home_text.clone()),
             ("ZDOTDIR".to_owned(), home_text),

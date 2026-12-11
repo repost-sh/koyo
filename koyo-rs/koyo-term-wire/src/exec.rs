@@ -275,11 +275,10 @@ impl Executor {
     }
 
     fn open(&self, args: OpenArgs) -> Result<Done, ProtocolError> {
-        let program = match args.command {
-            Some(CommandArg::Line(line)) => Program::Line(line),
-            Some(CommandArg::Argv(given)) => Program::argv(given),
-            None => Program::Shell,
-        };
+        let program = args.command.map(|command| match command {
+            CommandArg::Line(line) => Program::Line(line),
+            CommandArg::Argv(given) => Program::argv(given),
+        });
         let request = OpenRequest {
             place: Place::Worktree {
                 selector: (args.worktree.as_deref()).map_or(Selector::Current, Selector::parse),

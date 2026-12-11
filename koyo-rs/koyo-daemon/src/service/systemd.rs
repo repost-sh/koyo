@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use super::{Job, Manager, command};
+use super::{Job, Manager, Standing, command};
 use crate::user_name;
 
 /// systemd's command, and the words it takes before any: the user's manager, not the system's.
@@ -89,6 +89,23 @@ pub(super) fn register(job: &Job, manager: &impl Manager) -> io::Result<()> {
     command(manager, &[OsStr::new("daemon-reload")])?;
     command(manager, &[OsStr::new("enable"), OsStr::new(&name)])?;
     command(manager, &[OsStr::new("restart"), OsStr::new(&name)])
+}
+
+/// How `job` stands with `manager`: its unit missing, another one, or its own.
+pub(super) fn standing(job: &Job, manager: &impl Manager) -> io::Result<Standing> {
+    match fs::read_to_string(file(manager, &job.label)) {
+        Ok(written) if written == unit(job) => Ok(Standing::Current),
+        Ok(_) => Ok(Standing::Stale),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Standing::Unregistered),
+        Err(error) => Err(error),
+    }
+}
+
+/// Writes `job`'s unit over the one there and has the manager read its units again, which
+/// neither starts nor stops its daemon: it runs as the unit says from its next start.
+pub(super) fn rewrite(job: &Job, manager: &impl Manager) -> io::Result<()> {
+    fs::write(file(manager, &job.label), unit(job))?;
+    command(manager, &[OsStr::new("daemon-reload")])
 }
 
 /// Disables and stops the unit of the job `label`, which returns once its daemon has ended, and

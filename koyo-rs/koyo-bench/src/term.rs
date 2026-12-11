@@ -253,7 +253,7 @@ impl Client {
                 cwd: Some(checkout_root()),
             },
             name: Naming::Exactly("bench".into()),
-            program: Program::argv(command),
+            program: Some(Program::argv(command)),
             env: BTreeMap::new(),
             account: Account::InUse,
             size: Some(Size::cells(COLS, ROWS)),

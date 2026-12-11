@@ -148,7 +148,7 @@ fn open(
             cwd: option(options, "--cwd").map(PathBuf::from),
         },
         name: Naming::Exactly(name.clone()),
-        program: Program::argv(command),
+        program: (!command.is_empty()).then(|| Program::argv(command)),
         env: BTreeMap::new(),
         account: Account::InUse,
         size: Some(window_size().unwrap_or_default()),

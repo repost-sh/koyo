@@ -102,10 +102,10 @@ fn requests() -> Vec<RequestBody> {
             cwd: Some("/w/feat-x/web".into()),
         },
         name: Naming::Exactly("dev".into()),
-        program: Program::Argv {
+        program: Some(Program::Argv {
             program: "pnpm".into(),
             args: vec!["dev".into()],
-        },
+        }),
         env: BTreeMap::new(),
         account: Account::Withheld,
         size: Some(Size::default()),

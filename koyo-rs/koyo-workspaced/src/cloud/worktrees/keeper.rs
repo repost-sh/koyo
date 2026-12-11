@@ -20,8 +20,10 @@
 //! from a second, twice as long each time, to a minute, until a round lasts that long, then
 //! starts the next.
 //! While the watcher runs, the keeper writes the server copy's synced files into the container
-//! as they change (`synced`), and, asked to, restarts it (`restart`), or runs its start sequence
-//! again after one that failed (**Try Again**). Its worktree's removal (`removal`) and the
+//! as they change (`synced`), runs its processes again once its start sequence ran each time the
+//! host's terminal daemon is reached, as after it restarted, which ended them (`terminals`), and,
+//! asked to, restarts it (`restart`), or runs its start sequence again after one that failed
+//! (**Try Again**). Its worktree's removal (`removal`) and the
 //! service's stop have it stand aside first: its watcher ends, and its thread with it. A
 //! container gone from Incus ends its keeper. Containers the boot doesn't start, parked ones,
 //! have none.
@@ -40,7 +42,7 @@ use koyo_workspace_control::{ContainerStep, WorktreeId};
 use parking_lot::Mutex;
 
 use self::now::Now;
-use super::start::STARTED;
+use super::start::{self, STARTED};
 use super::{AUTOSTART, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::exec::{self, container};
 use crate::cloud::prepare::WORKTREES;
@@ -50,6 +52,7 @@ use crate::service::Service;
 use crate::watch::WATCH;
 
 mod now;
+mod terminals;
 
 /// How long a keeper waits before it starts a stopped container again: first, and at most.
 const FIRST: Duration = Duration::from_secs(1);
@@ -61,6 +64,8 @@ pub struct Keepers {
     kept: Mutex<HashMap<String, Arc<Kept>>>,
     /// Ends the watch of the server copy's synced files, once it runs.
     syncing: Mutex<Option<Sender<()>>>,
+    /// Ends the follow of the host's terminal daemon, once it runs.
+    following: Mutex<Option<Sender<()>>>,
     /// Held while a container's branches are fetched, one fetch at a time.
     pub fetching: Mutex<()>,
 }
@@ -82,6 +87,8 @@ enum Ask {
     StartAgain,
     /// The server copy's synced files changed.
     Sync,
+    /// The host's terminal daemon was reached: its processes, if its start sequence ran.
+    RunProcesses,
     StandAside,
 }
 
@@ -117,9 +124,11 @@ impl Keepers {
         }
     }
 
-    /// Has every keeper stand aside, waiting for each, and stops syncing the server copy's files.
+    /// Has every keeper stand aside, waiting for each, and stops syncing the server copy's files
+    /// and following the terminal daemon.
     pub fn stop(&self) {
         drop(self.syncing.lock().take());
+        drop(self.following.lock().take());
         let names: Vec<String> = self.kept.lock().keys().cloned().collect();
         for name in names {
             self.stand_aside(&name);
@@ -168,6 +177,7 @@ impl Service {
         }
         drop(kept);
         self.sync_on_change();
+        self.follow_terminals();
     }
 
     /// Keeps each container on the server its boot starts running, but those being made, each
@@ -240,7 +250,7 @@ impl Service {
                 Ok(Ask::StandAside) | Err(RecvTimeoutError::Disconnected) => return,
                 Ok(Ask::Restart) => restart = true,
                 Ok(Ask::StartAgain) => tried = None,
-                Ok(Ask::Sync) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Ask::Sync | Ask::RunProcesses) | Err(RecvTimeoutError::Timeout) => {}
             }
             wait = (wait * 2).min(MOST);
         }
@@ -343,6 +353,7 @@ impl Service {
                     Ok(Ask::Restart) => return Ok(Ended::Restart),
                     Ok(Ask::StartAgain) => self.start_kept(kept),
                     Ok(Ask::Sync) => self.sync_kept(kept),
+                    Ok(Ask::RunProcesses) => self.run_kept_processes(kept),
                 },
                 recv(lines) -> line => {
                     let Ok(line) = line else {
@@ -372,6 +383,21 @@ impl Service {
             log::warn!("couldn't fetch the branches of {}: {error}", kept.name);
         }
         self.follows.changed(&kept.project);
+    }
+
+    /// Runs `kept`'s container's processes, once its start sequence ran.
+    fn run_kept_processes(&self, kept: &Kept) {
+        if *kept.now.lock() != Now::Running {
+            return;
+        }
+        let client = self.cloud.client(WORKTREES);
+        let checkout = self.checkout_of(&kept.name);
+        let ran = container(&client, &self.cloud.layout, &kept.name)
+            .and_then(|container| start::written(&container, &checkout))
+            .and_then(|yml| self.run_processes(&kept.name, &yml));
+        if let Err(error) = ran {
+            log::warn!("couldn't run the processes of {}: {error}", kept.name);
+        }
     }
 
     /// Writes the server copy's synced files into `kept`'s container, as they changed.

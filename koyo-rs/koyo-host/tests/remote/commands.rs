@@ -10,6 +10,8 @@ use std::rc::Rc;
 use koyo_gateway_control::{
     DeviceId, Greeting, Hello as WireHello, JoinCode, Listening, Member, Release, WIRE, framing,
 };
+use koyo_daemon::service::Standing;
+use koyo_gateway_control::update::Daemon as Kept;
 use koyo_host::blocking::Blocking;
 use koyo_host::remote::{NotJoined, State};
 
@@ -44,6 +46,34 @@ fn on_registers_the_four_jobs_says_where_the_gateway_listens_and_once_on_changes
         "{ran:?}"
     );
     assert_eq!(alpha.registered(), 4);
+}
+
+/// A job registered as another release wrote it is registered again as this one writes it, as
+/// a missing one is, and the others are left as they are.
+#[test]
+fn on_registers_again_a_job_another_release_wrote() {
+    let alpha = Host::new("alpha");
+    alpha.said(&["on"]);
+    let workspace = alpha.daemons.job(Kept::Workspace).unwrap();
+    let file = std::fs::read_dir(super::jobs_folder(&alpha.root.join("h")))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.to_string_lossy().contains(workspace.label()))
+        .unwrap();
+    let written = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, written.replace(super::PROGRAM, "/elsewhere/koyo")).unwrap();
+    assert_eq!(workspace.standing(&alpha.manager).unwrap(), Standing::Stale);
+
+    alpha.manager.ran();
+    alpha.said(&["on"]);
+    assert_eq!(workspace.standing(&alpha.manager).unwrap(), Standing::Current);
+    let ran = alpha.manager.ran();
+    let acts = ["bootout", "bootstrap", "enable", "restart"];
+    let acted: Vec<&String> = (ran.iter())
+        .filter(|command| acts.iter().any(|act| command.starts_with(act)))
+        .collect();
+    assert!(!acted.is_empty(), "{ran:?}");
+    assert!(acted.iter().all(|command| command.contains(workspace.label())), "{ran:?}");
 }
 
 #[test]

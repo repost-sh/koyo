@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use plist::{Dictionary, Value};
 
-use super::{Job, Manager, command};
+use super::{Job, Manager, Standing, command};
 
 /// launchd's command, and the words it takes before any.
 #[cfg(target_os = "macos")]
@@ -172,6 +172,20 @@ pub(super) fn register(job: &Job, manager: &impl Manager) -> io::Result<()> {
     fs::create_dir_all(manager.jobs())?;
     fs::write(&file, property_list(job, session)?)?;
     bootstrap(manager, &session.domain(manager.user()), &file)
+}
+
+/// How `job` stands with `manager`: its list missing, another one, or its own in the session the
+/// list names.
+pub(super) fn standing(job: &Job, manager: &impl Manager) -> io::Result<Standing> {
+    let file = file(manager, &job.label);
+    let Some(session) = recorded(&file)? else {
+        return Ok(Standing::Unregistered);
+    };
+    if fs::read(&file)? == property_list(job, session)? {
+        Ok(Standing::Current)
+    } else {
+        Ok(Standing::Stale)
+    }
 }
 
 /// Boots the job `label` out of the domain its list names and deletes the list.
