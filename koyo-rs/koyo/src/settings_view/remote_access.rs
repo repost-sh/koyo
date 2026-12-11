@@ -235,6 +235,7 @@ fn row(device: Listed, alone: bool, updating: Option<&Updating>, cx: &App) -> Se
     };
     let row = row.stands(Line {
         words,
+        aside: None,
         mark,
         step: false,
     });

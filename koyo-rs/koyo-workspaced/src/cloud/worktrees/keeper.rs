@@ -234,7 +234,7 @@ impl Service {
                 Err(error) => {
                     log::warn!("couldn't keep {} running: {error}", kept.name);
                     let working = match *kept.now.lock() {
-                        Now::Working(step) => Some(step),
+                        Now::Working { step, .. } => Some(step),
                         Now::Running | Now::Failed { .. } => None,
                     };
                     if let Some(step) = working {

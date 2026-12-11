@@ -163,6 +163,8 @@ pub struct Shell {
     /// The new worktrees in Cloud, each with what's done on it once its container runs: its
     /// chat opened, or told what to do (`containers`).
     chats_once_running: Vec<(WorktreeId, containers::Opening)>,
+    /// The next tick of the time a step of a container's making has taken, on its row.
+    making_ticks: Option<Task<()>>,
     _subscriptions: [Subscription; 15],
 }
 
@@ -257,6 +259,7 @@ impl Shell {
             projects_followed: HashMap::new(),
             moves: cx.new(|_| moves::Asks::default()),
             chats_once_running: Vec::new(),
+            making_ticks: None,
             _subscriptions,
         };
         shell.restore_window(cx);
@@ -421,6 +424,7 @@ impl Render for Shell {
             return root.bg(gpui_kit::black()).child(page).into_any_element();
         }
         self.step_swipe(window, cx);
+        self.making_ticks = crate::sight::tick_later(containers::working(self), window, cx);
         let p = theme::palette(cx);
         let width = self.sidebar_width(cx);
         let shown = self.move_rails(window, cx);

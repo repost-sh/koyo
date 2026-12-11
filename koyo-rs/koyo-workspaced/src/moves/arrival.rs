@@ -108,9 +108,15 @@ impl Service {
                 log::error!("couldn't keep the move {id} making its environment: {why}");
             }
         };
-        let environment =
-            (self.ensure_environment(&server, project, Kept::Move(id), work, &mut missing))
-                .map_err(|failed| halted(failed.detail()))?;
+        let unheard = |_| {};
+        let environment = self.ensure_environment(
+            &server,
+            project,
+            Kept::Move(id),
+            work,
+            (&mut missing, &unheard),
+        );
+        let environment = environment.map_err(|failed| halted(failed.detail()))?;
         arriving.environment = Some(environment.clone());
         arriving.step = Arrive::Container;
         self.keep_told(arriving)?;

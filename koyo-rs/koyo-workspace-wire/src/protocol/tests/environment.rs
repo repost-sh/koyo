@@ -13,6 +13,7 @@ use crate::environment::{
     Save, SaveFailure, SaveStep, Written,
 };
 use crate::model::{Identity, Key, Ref, Signature, WorktreeId};
+use crate::pace::Pace;
 use crate::protocol::{Request, ServerFrame};
 
 fn monorepo() -> Key {
@@ -141,6 +142,12 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                 save: Save::Saving {
                     done: vec![SaveStep::Environment, SaveStep::Container],
                     step: SaveStep::Install,
+                    pace: Pace {
+                        since: 1_781_000_000,
+                        count: None,
+                        takes: Some(60),
+                        after: Some(30),
+                    },
                 },
             },
         })),
@@ -157,7 +164,8 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                     "yml": {"read": {"install": "pnpm install", "start": null,
                         "processes": {"web": "pnpm dev"}}}},
                 "save": {"kind": "saving", "done": ["environment", "container"],
-                    "step": "install"}}}),
+                    "step": "install", "pace": {"since": 1_781_000_000, "count": null,
+                        "takes": 60, "after": 30}}}}),
     );
     let unread: Part<Vec<String>> = Part::Unread {
         why: "nix eval exited with 1".into(),

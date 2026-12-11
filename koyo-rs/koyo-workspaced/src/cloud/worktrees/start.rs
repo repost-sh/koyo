@@ -20,12 +20,14 @@
 
 use koyo_incus::{Client, Config};
 use koyo_place::Container;
-use koyo_workspace_control::ContainerStep;
+use koyo_workspace_control::{ContainerStep, Count};
 
 use super::setup::{self, environment_file};
 use super::{DUE, INSTALL};
 use crate::cloud::environment::yml;
-use crate::cloud::exec::{Unprinted, container, login, plain, plain_ran};
+use crate::cloud::exec::{container, login, plain, plain_heard};
+use crate::cloud::nix;
+use crate::cloud::pace::Counting;
 use crate::cloud::prepare::WORKTREES;
 use crate::service::Service;
 
@@ -95,22 +97,16 @@ pub fn compose<'a>(files: &'a [String], command: &[&'a str]) -> Vec<&'a str> {
 /// Makes the project's environment in `container` from the `.koyo/` of its checkout at
 /// `checkout`: `nix print-dev-env` of it as a path, so files not yet committed count, run plain,
 /// or nothing while it has no `.koyo/koyo.yml`; what it printed written beside the environment's
-/// file, then moved over it. Nix ending in failure is the project's, with what it said.
-pub fn develop(container: &Container, checkout: &str) -> Result<(), ScriptFailed> {
+/// file, then moved over it. `heard` hears how many paths Nix has fetched and built of all it
+/// said it would, as that changes (`nix`), and that nothing's counted once it's done. Nix ending
+/// in failure is the project's, with what it said.
+pub fn develop(
+    container: &Container,
+    checkout: &str,
+    heard: &dyn Fn(Option<Count>),
+) -> Result<(), ScriptFailed> {
     let printed = match koyo_yml(container, checkout)? {
-        Some(_) => {
-            let nix = format!("{}/.nix-profile/bin/nix", container.home());
-            let flake = format!("path:{checkout}/.koyo");
-            plain_ran(container, &[&nix, "print-dev-env", &flake], checkout).map_err(|unprinted| {
-                match unprinted {
-                    Unprinted::Unrun(why) => ScriptFailed::Koyo(why),
-                    Unprinted::Ended(ran) => ScriptFailed::Project {
-                        detail: format!("nix print-dev-env exited with {}", ran.status),
-                        output: ran.output,
-                    },
-                }
-            })?
-        }
+        Some(_) => print_dev_env(container, checkout, heard)?,
         None => Vec::new(),
     };
     let file = environment_file(container);
@@ -118,6 +114,33 @@ pub fn develop(container: &Container, checkout: &str) -> Result<(), ScriptFailed
     (container.write(&beside, &printed, 0o644)).map_err(|error| error.to_string())?;
     let moved = plain(container, &["mv", "-f", "--", &beside, &file], "/");
     moved.map(drop).map_err(ScriptFailed::from)
+}
+
+/// What `nix print-dev-env` prints of the `.koyo/` of the checkout at `checkout` in `container`,
+/// what it counts heard by `heard` as it runs.
+fn print_dev_env(
+    container: &Container,
+    checkout: &str,
+    heard: &dyn Fn(Option<Count>),
+) -> Result<Vec<u8>, ScriptFailed> {
+    let nix = format!("{}/.nix-profile/bin/nix", container.home());
+    let flake = format!("path:{checkout}/.koyo");
+    let argv = [&nix, "print-dev-env", "--log-format", "internal-json", &flake];
+    let mut log = nix::Log::default();
+    let mut counting = Counting::to(heard);
+    let ran = plain_heard(container, &argv, checkout, &mut |line| {
+        if let Some(count) = log.read(line) {
+            counting.counted(count);
+        }
+    });
+    counting.done();
+    match ran.map_err(ScriptFailed::Koyo)? {
+        (0, printed) => Ok(printed),
+        (status, _) => Err(ScriptFailed::Project {
+            detail: format!("nix print-dev-env exited with {status}"),
+            output: log.said().to_owned(),
+        }),
+    }
 }
 
 /// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
@@ -239,7 +262,8 @@ impl Service {
         let container = container(&client, &self.cloud.layout, name).map_err(at(step))?;
         let checkout = self.checkout_of(name);
         self.home_files(&container).map_err(at(step))?;
-        develop(&container, &checkout).map_err(|failed| at(step)(failed.detail()))?;
+        let heard = |_| {};
+        develop(&container, &checkout, &heard).map_err(|failed| at(step)(failed.detail()))?;
         let yml = written(&container, &checkout).map_err(at(step))?;
         if due {
             (take(&container, &checkout, Script::Install, &yml))

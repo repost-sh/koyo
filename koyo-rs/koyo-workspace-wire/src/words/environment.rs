@@ -78,6 +78,12 @@ mod tests {
         let saving = Save::Saving {
             done: vec![SaveStep::Environment, SaveStep::Container],
             step: SaveStep::Install,
+            pace: crate::pace::Pace {
+                since: 0,
+                count: None,
+                takes: None,
+                after: None,
+            },
         };
         assert_eq!(saving.sentence(), None, "its steps say it");
         let said = [

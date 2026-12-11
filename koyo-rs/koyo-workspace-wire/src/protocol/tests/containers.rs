@@ -7,6 +7,7 @@ use super::{call, round_trip};
 use crate::container::{ContainerState, ContainerStep};
 use crate::model::{Bases, Head, Offered, Ref, Worktree, WorktreeId};
 use crate::moves::OfferedFile;
+use crate::pace::{Count, Pace};
 use crate::protocol::Request;
 
 #[test]
@@ -69,17 +70,33 @@ fn a_worktree_s_container_is_listed_as_it_stands() {
         json!({"id": "3333", "path": "/var/lib/koyo/work/app-fix", "head": {"branch": "fix"},
             "main": false, "moves": 0, "moving": null, "container": container})
     };
+    let counted = Pace {
+        since: 1_781_000_000,
+        count: Some(Count { done: 3, of: 12 }),
+        takes: Some(240),
+        after: Some(95),
+    };
     round_trip(
         &worktree(ContainerState::Working {
             step: ContainerStep::Environment,
+            pace: counted,
         }),
-        &wire(json!({"kind": "working", "step": "environment"})),
+        &wire(json!({"kind": "working", "step": "environment", "pace": {"since": 1_781_000_000,
+            "count": {"done": 3, "of": 12}, "takes": 240, "after": 95}})),
     );
+    let first = Pace {
+        since: 1_781_000_240,
+        count: None,
+        takes: None,
+        after: None,
+    };
     round_trip(
         &worktree(ContainerState::Working {
             step: ContainerStep::Container,
+            pace: first,
         }),
-        &wire(json!({"kind": "working", "step": "container"})),
+        &wire(json!({"kind": "working", "step": "container", "pace": {"since": 1_781_000_240,
+            "count": null, "takes": null, "after": null}})),
     );
     round_trip(
         &worktree(ContainerState::Running),

@@ -14,8 +14,9 @@
 //! The server's kernel has 2 GiB, which the preparation finds too small, so it never reaches
 //! the network check or the base's build, which need the network: the test makes Koyo's
 //! projects, their profiles and the base itself, then says Cloud is ready. Stubs stand in for what
-//! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, or, to
-//! `nix eval`, the name and version of two packages; `docker`, on the login shell's `PATH` as the
+//! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, saying
+//! on its log as Nix's JSON does that it's copied 1 of 4 paths, then all 4, or, to `nix eval`,
+//! the name and version of two packages; `docker`, on the login shell's `PATH` as the
 //! base's is on every one's, whose `compose … up` notes `services` where `start` notes `started`,
 //! or fails while the test says so, and whose `compose … config` prints a project of one service
 //! (`stubs::docker`); and the home's `.profile`, which loads Koyo's profile as the base's
@@ -52,7 +53,7 @@ use koyo_incus::testing::{Container, Model, Standin};
 use koyo_incus::{Client, Config, Devices, Resources};
 use koyo_place::Layout;
 use koyo_workspace_control::{
-    Client as Workspace, Cloud, Code, ContainerState, ContainerStep, Failure, FetchId, Head,
+    Client as Workspace, Cloud, Code, ContainerState, ContainerStep, Count, Failure, FetchId, Head,
     Identity, Key, Notice, Readiness, Ref, Sending, Start, WorkspaceDir, Worktree,
 };
 use parking_lot::Mutex;
@@ -82,6 +83,16 @@ const WAIT: Duration = Duration::from_secs(60);
 const SECRET: &str = "SECRET=tick-me-4471";
 /// What the unticked `.env.production` holds, which never leaves this Mac.
 const PRODUCTION: &str = "DATABASE=prod-never-9823";
+/// What the stub of `nix print-dev-env` says on its log, as `--log-format internal-json` does,
+/// before its gate: it's to copy 4 paths, and has copied 1.
+const NIX_COUNTING: &str = r#"echo '@nix {"action":"start","id":1,"level":0,"type":102,"text":""}' >&2
+echo '@nix {"action":"result","id":1,"type":106,"fields":[103,4]}' >&2
+echo '@nix {"action":"start","id":2,"level":4,"type":103,"text":""}' >&2
+echo '@nix {"action":"result","id":2,"type":105,"fields":[1,4,1,0]}' >&2
+"#;
+/// What that comes to.
+const COUNTED: Count = Count { done: 1, of: 4 };
+
 /// The lock of this Mac's flake: nixpkgs at `nixos-26.11`.
 const FLAKE_LOCK: &str = r#"{"nodes": {"nixpkgs": {"locked": {"owner": "NixOS", "repo": "nixpkgs",
 "rev": "0d3b", "type": "github"}, "original": {"owner": "NixOS", "ref": "nixos-26.11",
@@ -180,8 +191,9 @@ impl Server {
         let gate = format!("{gates}/\"$(basename \"$PWD\")\"-develop");
         let fail = root.join("fail-develop");
         script(&nix, &format!(
-            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[{{\"name\":\"nodejs\",\"version\":\"22.11.0\"}},{{\"name\":\"postgresql\",\"version\":null}}]'; exit 0; fi\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then cat {fail} >&2; exit 1; fi\necho 'export FROM_FLAKE=1'\n",
+            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[{{\"name\":\"nodejs\",\"version\":\"22.11.0\"}},{{\"name\":\"postgresql\",\"version\":null}}]'; exit 0; fi\n{counting}if [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then sed 's/.*/@nix {{\"action\":\"msg\",\"level\":0,\"msg\":\"&\"}}/' {fail} >&2; exit 1; fi\necho '@nix {{\"action\":\"result\",\"id\":2,\"type\":105,\"fields\":[4,4,0,0]}}' >&2\necho 'export FROM_FLAKE=1'\n",
             fail = fail.display(),
+            counting = NIX_COUNTING,
         ));
         own_program(&root);
         fs::write(root.join("meminfo"), "MemTotal:        2097152 kB\n").unwrap();
@@ -431,7 +443,20 @@ fn from_main() -> Start {
 }
 
 fn working(step: ContainerStep) -> impl Fn(&Worktree) -> bool {
-    move |worktree| worktree.container == Some(ContainerState::Working { step })
+    move |worktree| {
+        matches!(worktree.container, Some(ContainerState::Working { step: at, .. }) if at == step)
+    }
+}
+
+/// Whether a worktree's container is made at `step`, Nix having counted what the stub says it
+/// has before its gate ([`COUNTED`]).
+fn counted(step: ContainerStep) -> impl Fn(&Worktree) -> bool {
+    move |worktree| match worktree.container {
+        Some(ContainerState::Working { step: at, pace }) => {
+            at == step && pace.count == Some(COUNTED)
+        }
+        _ => false,
+    }
 }
 
 fn running(worktree: &Worktree) -> bool {

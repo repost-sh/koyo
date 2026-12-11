@@ -11,7 +11,7 @@ use std::path::Path;
 use koyo_git::Repo;
 use koyo_incus::{IncusError, NewInstance, Source};
 use koyo_place::Place;
-use koyo_workspace_control::SaveStep;
+use koyo_workspace_control::{Count, SaveStep};
 
 use super::Server;
 use crate::cloud::base::SNAPSHOT;
@@ -27,15 +27,17 @@ const TRIAL: &str = "-trial";
 
 /// Tries the environment `environment` of the project whose repository on the server is
 /// `repository`, saying each step after the container's with `step` as it's taken, the one before
-/// it done: the step that failed, and how.
+/// it done, and what Nix counts as it makes the project's environment there with `heard`: the
+/// step that failed, and how.
 pub fn trial(
     server: &Server<'_>,
     repository: &Path,
     environment: &str,
     step: &dyn Fn(SaveStep),
+    heard: &dyn Fn(Option<Count>),
 ) -> Result<(), (SaveStep, ScriptFailed)> {
     let name = format!("{environment}{TRIAL}");
-    let tried = steps(server, repository, environment, &name, step);
+    let tried = steps(server, repository, environment, &name, step, heard);
     if let Err(error) = run::remove(&server.client, &name) {
         log::warn!("couldn't remove the trial {name}: {error}");
     }
@@ -48,6 +50,7 @@ fn steps(
     environment: &str,
     name: &str,
     step: &dyn Fn(SaveStep),
+    heard: &dyn Fn(Option<Count>),
 ) -> Result<(), (SaveStep, ScriptFailed)> {
     let at = |failed: String| (SaveStep::Container, ScriptFailed::from(failed));
     let incus = |error: IncusError| at(error.to_string());
@@ -71,7 +74,7 @@ fn steps(
         .map_err(|error| at(error.message))?;
     let checkout = format!("{}/{name}", server.layout.work);
     (own.check_out_environment(Path::new(&checkout))).map_err(|error| at(error.message))?;
-    start::develop(&container, &checkout).map_err(|failed| (SaveStep::Container, failed))?;
+    start::develop(&container, &checkout, heard).map_err(|failed| (SaveStep::Container, failed))?;
     let yml = start::written(&container, &checkout).map_err(at)?;
     let scripts = [
         (Script::Install, SaveStep::Install),

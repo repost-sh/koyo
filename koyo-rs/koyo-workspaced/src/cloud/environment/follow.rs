@@ -5,12 +5,13 @@
 //! hears comes in the order it was read. It reads the environment as the follow begins, then
 //! again each time it's woken: as a follower joins, which first hears what was sent last; as its
 //! container's making ends (`worktrees::make`); by its container's keeper as its watcher sees
-//! `.koyo/` change (`worktrees::keeper`); and by its save at each step (`save`). It lets a burst
-//! of wakes settle first, reads off the keeper's thread, and sends what's read only when it
-//! differs from what it sent last: the cheap parts as soon as they're read, then the rest, a part
-//! still being read keeping what was read of it last. Each read is noted in the log: how long it
-//! took, and its first part, and how many followers it reached, or that it was as sent last. It
-//! ends when its last follower's connection does.
+//! `.koyo/` change (`worktrees::keeper`); and by its save at each step (`save`), or as the step
+//! under way goes on, when it sends what it read last with the save as it is now, as nothing
+//! written changed. It lets a burst of wakes settle first, reads off the keeper's thread, and
+//! sends what's read only when it differs from what it sent last: the cheap parts as soon as
+//! they're read, then the rest, a part still being read keeping what was read of it last. Each
+//! read is noted in the log: how long it took, and its first part, and how many followers it
+//! reached, or that it was as sent last. It ends when its last follower's connection does.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -48,8 +49,31 @@ struct Followed {
 enum Wake {
     /// The environment may have changed.
     Changed,
+    /// The step its save is at goes on: what's written is as it was read.
+    Saving,
     /// A connection joined the follow: its id.
     Joined(u64),
+}
+
+/// The wakes of a burst: the connections that joined, and whether what's written is to be read
+/// again, or only the save's step under way sent as it goes now.
+#[derive(Default)]
+struct Burst {
+    joined: Vec<u64>,
+    read: bool,
+}
+
+impl Burst {
+    fn note(&mut self, wake: Wake) {
+        match wake {
+            Wake::Changed => self.read = true,
+            Wake::Saving => {}
+            Wake::Joined(connection) => {
+                self.joined.push(connection);
+                self.read = true;
+            }
+        }
+    }
 }
 
 /// An environment's follow's thread: whose it is, its container, and what it sent last.
@@ -66,8 +90,18 @@ struct Following {
 impl EnvironmentFollows {
     /// Wakes the follow of the environment of the worktree `worktree`, if it's followed.
     pub fn changed(&self, worktree: &WorktreeId) {
+        self.wake(worktree, Wake::Changed);
+    }
+
+    /// Wakes the follow of the environment of the worktree `worktree`, if it's followed, to send
+    /// how its save's step under way goes now.
+    pub fn saving(&self, worktree: &WorktreeId) {
+        self.wake(worktree, Wake::Saving);
+    }
+
+    fn wake(&self, worktree: &WorktreeId, wake: Wake) {
         if let Some(followed) = self.followed.lock().get(worktree) {
-            let _ = followed.wake.send(Wake::Changed);
+            let _ = followed.wake.send(wake);
         }
     }
 
@@ -149,27 +183,31 @@ impl Service {
 impl Following {
     fn run(mut self) {
         self.read();
-        let mut joined = Vec::new();
         while let Ok(wake) = self.woken.recv() {
-            joined.clear();
-            note(wake, &mut joined);
-            if !self.settle(&mut joined) {
+            let mut burst = Burst::default();
+            burst.note(wake);
+            if !self.settle(&mut burst) {
                 return;
             }
             if let Some(last) = self.last.clone() {
-                self.tell(last, |subscriber| joined.contains(&subscriber.connection));
+                self.tell(last, |subscriber| burst.joined.contains(&subscriber.connection));
             }
-            self.read();
+            match (burst.read, self.service.saving_now(&self.worktree), &self.last) {
+                (false, Some(save), Some(last)) => {
+                    let written = last.written.clone();
+                    self.offer(Environment { written, save });
+                }
+                _ => self.read(),
+            }
         }
     }
 
-    /// Waits for a burst of wakes to end, noting each connection that joined meanwhile in
-    /// `joined`: whether the follow goes on.
-    fn settle(&self, joined: &mut Vec<u64>) -> bool {
+    /// Waits for a burst of wakes to end, noting them in `burst`: whether the follow goes on.
+    fn settle(&self, burst: &mut Burst) -> bool {
         let until = Instant::now() + MOST_SETTLE;
         loop {
             match self.woken.recv_timeout(SETTLE) {
-                Ok(wake) => note(wake, joined),
+                Ok(wake) => burst.note(wake),
                 Err(RecvTimeoutError::Timeout) => return true,
                 Err(RecvTimeoutError::Disconnected) => return false,
             }
@@ -255,12 +293,5 @@ impl Following {
             }
         }
         subscribers.len() - gone.len()
-    }
-}
-
-/// Notes the connection `wake` says joined, if it says one did, in `joined`.
-fn note(wake: Wake, joined: &mut Vec<u64>) {
-    if let Wake::Joined(connection) = wake {
-        joined.push(connection);
     }
 }

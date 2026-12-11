@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use gpui_kit::{AppContext as _, TestAppContext};
 use koyo_gateway_control::{DeviceId, System};
 use koyo_workspace_control::{
-    ContainerState, ContainerStep, Environment, Head, Listing, Request, Save, WorktreeId, Written,
+    ContainerState, ContainerStep, Environment, Head, Listing, Pace, Request, Save, WorktreeId,
+    Written,
 };
 use serde_json::Value;
 
@@ -18,11 +19,13 @@ use crate::hosts::{self, Member, Pool};
 use crate::model::{BranchUnit, Pane, PaneKind, Tab};
 use crate::place::HostId;
 use crate::right_panel::environment::{self, Setup};
-use crate::test_support::{draw, shell_on};
+use crate::test_support::{draw, shell_on, under_way};
 use crate::workspace_service::stand_in::{StandIn, checkout, keeping, main_checkout, until};
 
 const THIS: DeviceId = DeviceId::from_bytes([1; 32]);
 const BUILDBOX: DeviceId = DeviceId::from_bytes([2; 32]);
+/// When the rows are read, in seconds since 1970.
+const NOW: u64 = 1_781_000_000;
 
 #[test]
 fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with_an_x() {
@@ -34,10 +37,13 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
     let row = |container: Option<ContainerState>| {
         let mut unit = BranchUnit::new(WorktreeId("w".into()), HostId::This, worktree.clone());
         unit.container = container;
-        said(&unit, "monorepo")
+        said(&unit, "monorepo", NOW)
     };
     let said = |mark, line: &str| Some(Line::marked(mark, line));
-    let working = |step| Some(ContainerState::Working { step });
+    let working = |step| {
+        let pace = under_way(NOW);
+        Some(ContainerState::Working { step, pace })
+    };
     let failed = |step, detail: &str| {
         Some(ContainerState::Failed {
             step,
@@ -68,6 +74,27 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
     );
 }
 
+#[test]
+fn the_step_under_way_says_how_long_it_s_taken_and_what_s_left_beside_it() {
+    let worktree = koyo_git::Worktree {
+        path: "/var/lib/koyo/work/monorepo-fix-login".into(),
+        head: koyo_git::Head::Branch("fix-login".into()),
+        is_main: false,
+    };
+    let mut unit = BranchUnit::new(WorktreeId("w".into()), HostId::This, worktree);
+    let pace = Pace {
+        takes: Some(180),
+        after: Some(150),
+        ..under_way(NOW)
+    };
+    let step = ContainerStep::Install;
+    unit.container = Some(ContainerState::Working { step, pace });
+    let installing = Line::marked(Mark::Working, "Installing");
+    assert_eq!(said(&unit, "monorepo", NOW), Some(installing.clone()), "its first second");
+    let left = Some("1m 42s · about 4 min left".to_owned());
+    assert_eq!(said(&unit, "monorepo", NOW + 102), Some(installing.beside(left)));
+}
+
 /// The worktree an agent sets its project's environment up in, on `koyo/environment`, says its
 /// container's making as its Environment panel does, at every step.
 #[test]
@@ -85,7 +112,7 @@ fn the_setups_row_says_its_container_being_made_as_its_panel_does() {
         making: true,
         agent: None,
     };
-    let panel = environment::said(&nothing_yet, &making, "monorepo").working;
+    let panel = environment::said(&nothing_yet, &making, "monorepo", NOW).working;
     let panel = panel.map(|words| Line::marked(Mark::Working, words));
     for step in [
         ContainerStep::Environment,
@@ -94,8 +121,9 @@ fn the_setups_row_says_its_container_being_made_as_its_panel_does() {
         ContainerStep::Start,
     ] {
         let mut unit = BranchUnit::new(WorktreeId("e".into()), HostId::This, worktree.clone());
-        unit.container = Some(ContainerState::Working { step });
-        assert_eq!(said(&unit, "monorepo"), panel, "{step:?}");
+        let pace = under_way(NOW);
+        unit.container = Some(ContainerState::Working { step, pace });
+        assert_eq!(said(&unit, "monorepo", NOW), panel, "{step:?}");
     }
 }
 
@@ -167,6 +195,7 @@ fn a_new_worktrees_chat_opens_once_its_container_runs_behind_what_the_person_ope
             let unit = shell.workspace.branch_mut().expect("the checkout is selected");
             unit.container = Some(ContainerState::Working {
                 step: ContainerStep::Install,
+                pace: under_way(NOW),
             });
             if opened {
                 unit.open(usize::MAX, Tab::Single(Pane::new(PaneKind::Editor)));

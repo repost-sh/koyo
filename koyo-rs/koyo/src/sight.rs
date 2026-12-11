@@ -3,8 +3,9 @@
 
 use std::cell::Cell;
 use std::collections::HashSet;
+use std::time::Duration;
 
-use gpui_kit::{App, Context, EntityId, Subscription, WeakEntity, Window};
+use gpui_kit::{App, Context, EntityId, Subscription, Task, WeakEntity, Window};
 
 thread_local! {
     /// Whether a window nothing shows counts as seen all the same: the harness's (`tick`,
@@ -28,6 +29,23 @@ pub(crate) fn unseen_counts() -> bool {
 /// Whether a person can see what `window` draws: it's on screen, or counts as so.
 pub(crate) fn window_seen(window: &Window) -> bool {
     window.is_visible() || unseen_counts()
+}
+
+/// A second's tick from this drawing, for the elapsed time of what's `running`, in a window seen:
+/// a chat's run, a step of a container's making or of a save. Each tick draws it again, which
+/// asks for the next one, so nothing ticks while it isn't drawn or seen; the window drawn again
+/// once it's seen draws it with the time it is, and the ticks go on from there.
+pub(crate) fn tick_later<T: 'static>(
+    running: bool,
+    window: &Window,
+    cx: &mut Context<T>,
+) -> Option<Task<()>> {
+    (running && window_seen(window)).then(|| {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+    })
 }
 
 /// The elements that draw a thing in a window seen, by their state's entity: it's in sight while

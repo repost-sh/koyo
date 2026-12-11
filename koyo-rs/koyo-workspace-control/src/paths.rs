@@ -74,6 +74,12 @@ impl WorkspaceDir {
         self.root.join("makings.json")
     }
 
+    /// How long each step of each project's makings and saves took the last times
+    /// (`docs/cloud.md` 6.1, 6.3): JSON.
+    pub fn timings(&self) -> PathBuf {
+        self.root.join("timings.json")
+    }
+
     /// The repositories of each making's own, `<worktree>.git`, which the ignored files a new
     /// worktree takes along are fetched into, and never shared into a container (`docs/cloud.md`
     /// 3.5).

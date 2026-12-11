@@ -4,9 +4,10 @@
 //! over what's known of the project before the agent wrote anything, its dependencies and
 //! services, then with its flake written too; what's written, section by section, with **Save**;
 //! a project that needs nothing, in one line; parts that couldn't be read, each saying why; a
-//! save under way, the steps it took checked and the one it's at turning, a line each; then one
-//! that failed, an X on the step that failed, what failed and its output under it, with **Send
-//! to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
+//! save under way, the steps it took checked and the one it's at turning, a line each, how long
+//! it's taken and what's left beside it, and, building the environment, how much Nix has fetched
+//! as a bar under it; then one that failed, an X on the step that failed, what failed and its
+//! output under it, with **Send to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/environment && mkdir -p $Q/tmp &&
@@ -26,8 +27,8 @@ use gpui_kit::{
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_workspace_control::{
-    ComposeService, ContainerState, ContainerStep, Dependency, Environment, KoyoYml, Nix, Package,
-    Part, Save, SaveFailure, SaveStep, WorktreeId, Written,
+    ComposeService, ContainerState, ContainerStep, Count, Dependency, Environment, KoyoYml, Nix,
+    Package, Pace, Part, Save, SaveFailure, SaveStep, WorktreeId, Written,
 };
 
 use super::{Agent, EnvironmentPanel, Place, Setup};
@@ -52,8 +53,8 @@ fn draw() -> Result<Vec<String>> {
         .collect())
 }
 
-/// This checkout's row in the sidebar while its container is made, at installing its
-/// dependencies.
+/// This checkout's row in the sidebar while its container is made, at the container, Nix
+/// counting what it fetches, how long it's taken and what's left beside it.
 fn making() -> Result<PathBuf> {
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
     let shell = drawn.shell.clone();
@@ -61,7 +62,8 @@ fn making() -> Result<PathBuf> {
         shell.update(cx, |shell, cx| {
             if let Some(unit) = shell.workspace.branch_mut() {
                 unit.container = Some(ContainerState::Working {
-                    step: ContainerStep::Install,
+                    step: ContainerStep::Container,
+                    pace: paced(Some(Count { done: 37, of: 112 })),
                 });
             }
             cx.notify();
@@ -84,6 +86,12 @@ fn panel() -> Result<Vec<PathBuf>> {
     let saving = Save::Saving {
         done: [made.as_slice(), &[SaveStep::Install]].concat(),
         step: SaveStep::Services,
+        pace: paced(None),
+    };
+    let building = Save::Saving {
+        done: Vec::new(),
+        step: SaveStep::Environment,
+        pace: paced(Some(Count { done: 37, of: 112 })),
     };
     let failed = Save::Failed {
         done: made,
@@ -108,6 +116,7 @@ fn panel() -> Result<Vec<PathBuf>> {
         (environment(filled(), Save::Unsaved), false, "environment-filled.png"),
         (environment(nothing(), Save::Unsaved), false, "environment-nothing.png"),
         (environment(unread(), Save::Unsaved), false, "environment-unread.png"),
+        (environment(filled(), building), false, "environment-saving-nix.png"),
         (environment(filled(), saving), false, "environment-saving.png"),
         (environment(filled(), failed), false, "environment-failed.png"),
     ];
@@ -127,6 +136,17 @@ fn panel() -> Result<Vec<PathBuf>> {
         saved.push(path);
     }
     Ok(saved)
+}
+
+/// A step under way for 1m 42s of the 3 minutes it took the last times, 2m 30s of steps after
+/// it, `count` of it done as Nix counts it.
+fn paced(count: Option<Count>) -> Pace {
+    Pace {
+        since: Pace::now() - 102,
+        count,
+        takes: Some(180),
+        after: Some(150),
+    }
 }
 
 /// What's written of a project of Node and Postgres: Nix's packages, pnpm's lockfile, its
@@ -236,6 +256,7 @@ impl Stage {
             },
             saving: false,
             error: None,
+            ticking: None,
             focus: cx.focus_handle(),
         });
         Stage { panel }

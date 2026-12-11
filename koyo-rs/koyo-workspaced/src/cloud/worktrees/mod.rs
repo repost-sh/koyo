@@ -30,6 +30,7 @@ pub mod keeper;
 mod list;
 mod make;
 pub mod name;
+mod paced;
 mod park;
 mod removal;
 mod restart;
@@ -58,6 +59,7 @@ pub use self::synced::SPLICE;
 use super::prepare::WORKTREES;
 use crate::service::{Service, no_git, stored};
 use crate::store::{Making, minted};
+use paced::Paces;
 use crate::wire;
 
 /// The key a worktree's container keeps the key of its project under, as JSON.
@@ -83,6 +85,8 @@ pub const DUE: &str = "due";
 #[derive(Debug, Default)]
 pub struct Makings {
     running: Mutex<HashSet<WorktreeId>>,
+    /// How the step each making under way is at goes.
+    paces: Paces,
     pub(crate) naming: Mutex<()>,
 }
 
@@ -389,7 +393,10 @@ impl Service {
                 step,
                 detail: detail.clone(),
             },
-            None => ContainerState::Working { step },
+            None => ContainerState::Working {
+                step,
+                pace: self.making_pace(making),
+            },
         };
         Worktree {
             id: making.worktree.clone(),

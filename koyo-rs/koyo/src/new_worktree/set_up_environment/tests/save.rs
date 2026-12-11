@@ -4,7 +4,7 @@
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_workspace_control::{
-    ContainerState, Environment, Identity, Request, Save, SaveFailure, SaveStep, Signature,
+    ContainerState, Environment, Identity, Pace, Request, Save, SaveFailure, SaveStep, Signature,
 };
 use serde_json::Value;
 
@@ -46,6 +46,12 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
         save: Save::Saving {
             done: vec![SaveStep::Container],
             step: SaveStep::Install,
+            pace: Pace {
+                since: Pace::now() + 60,
+                count: None,
+                takes: None,
+                after: None,
+            },
         },
     });
     let saving = (

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::model::WorktreeId;
+use crate::pace::Pace;
 
 /// The branch a project's environment is set up and saved on, on the server and on this Mac.
 pub const ENVIRONMENT_BRANCH: &str = "koyo/environment";
@@ -104,9 +105,14 @@ pub enum Part<T> {
 pub enum Save {
     /// What's written isn't what was saved last, or nothing was.
     Unsaved,
-    /// Being saved: the steps it took, `done`, in order, then the one it's at, `step`. A step it
-    /// needn't take, as an environment the server has already, is never said.
-    Saving { done: Vec<SaveStep>, step: SaveStep },
+    /// Being saved: the steps it took, `done`, in order, then the one it's at, `step`, going as
+    /// `pace` says. A step it needn't take, as an environment the server has already, is never
+    /// said.
+    Saving {
+        done: Vec<SaveStep>,
+        step: SaveStep,
+        pace: Pace,
+    },
     /// What's written is what was saved last, on [`ENVIRONMENT_BRANCH`].
     Saved,
     /// After the steps it took, `done`, `step` failed, as `failure` says: nothing was committed.

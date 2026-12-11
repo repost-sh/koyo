@@ -33,7 +33,7 @@ use crate::place::{HostId, Seat};
 use crate::right_panel::View;
 use crate::right_panel::environment::{EnvironmentPanel, Offer, to_agent};
 use crate::shell::Shell;
-use crate::test_support::shell_on;
+use crate::test_support::{shell_on, under_way};
 use crate::workspace_service::stand_in::{
     StandIn, checkout, listed_by_service, main_checkout, until,
 };
@@ -266,7 +266,8 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
     let named = root.file_name().unwrap().to_string_lossy().into_owned();
     let project = PathBuf::from(format!("/var/lib/koyo/projects/{named}"));
     let made = PathBuf::from(format!("/var/lib/koyo/work/{named}-environment"));
-    let making = environment(&made, ContainerState::Working { step: ContainerStep::Container });
+    let step = ContainerStep::Container;
+    let making = environment(&made, ContainerState::Working { step, pace: under_way(1_781_000_000) });
     let listed = vec![main_checkout(&project), making.clone()];
     let (in_project, answer_key, answer_name) = (project.clone(), key.clone(), named.clone());
     let (there, member) = server((BUILDBOX, "buildbox"), Readiness::Ready, move |request| {

@@ -1,5 +1,7 @@
 //! A checklist as Koyo draws one (`crate::checklist`): each line's mark beside its words, level
-//! with their first line: a spinner while what it says is under way (`modal::wheel`), a check
+//! with their first line, what's said beside the words after them, quieter, or under them where
+//! the line hasn't the room, and how much of what a line says is done as a bar under it where
+//! that's counted: a spinner while what it says is under way (`modal::wheel`), a check
 //! once it's done, an X where it failed, the three the same size. A step's mark is under the
 //! words of the line it's a step of; a line said as it is, with no mark, starts where a marked
 //! line's words do, so a line's words keep their place as its mark comes, changes or goes; a line
@@ -9,7 +11,7 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Size;
-use gpui_kit::{AnyElement, Div, IntoElement, ParentElement as _, Styled as _, div, px};
+use gpui_kit::{AnyElement, Div, IntoElement, ParentElement as _, Styled as _, div, px, relative};
 
 use super::{cut_to_fit, icon};
 use crate::checklist::{Line, Mark};
@@ -18,6 +20,10 @@ use crate::theme::Palette;
 
 /// Between a mark and its words.
 const GAP: f32 = 8.;
+/// Between a line's words and what's said beside them.
+const ASIDE: f32 = 6.;
+/// How thick a bar of how much is done is, and the room over and under it.
+const BAR: f32 = 3.;
 /// Between a checklist's lines.
 const SPACING: f32 = 4.;
 /// How tall a line of a sheet's or a panel's checklist is.
@@ -74,11 +80,31 @@ pub fn checklist(lines: &[Line], p: Palette) -> Div {
 /// line's words start; a step under the words of the line it's a step of.
 pub fn line(said: &Line, scale: Scale, p: Palette) -> Div {
     let step = if said.step { scale.indent() } else { 0. };
-    let words = said.words.clone();
+    let words = words(said, p);
     match said.mark {
         Some(mark) => marked(mark, words, scale, p).pl(px(step)),
         None => scale.words(div().pl(px(step + scale.indent()))).child(words),
     }
+}
+
+/// A line's words, and what's said beside them, quieter, or under them where the line hasn't the
+/// room.
+fn words(said: &Line, p: Palette) -> AnyElement {
+    let Some(aside) = &said.aside else {
+        return said.words.clone().into_any_element();
+    };
+    (div().flex().flex_wrap().gap_x(px(ASIDE)))
+        .child(said.words.clone())
+        .child(div().text_color(p.muted).child(aside.clone()))
+        .into_any_element()
+}
+
+/// How much of what a line says is done, `share` of it, as a bar under the line's words, at
+/// `scale`, as a chat's details card shows how full its context is.
+pub fn bar(share: f32, scale: Scale, p: Palette) -> Div {
+    let done = div().h_full().rounded_full().bg(p.accent).w(relative(share));
+    let track = div().h(px(BAR)).w_full().rounded_full().bg(p.hairline).child(done);
+    div().pl(px(scale.indent())).py(px(BAR)).child(track)
 }
 
 /// A line said in place of a wait, `said`, at `scale`: beside its mark while it has one, as while

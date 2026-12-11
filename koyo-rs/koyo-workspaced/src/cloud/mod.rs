@@ -15,7 +15,9 @@ mod base;
 mod check;
 pub mod environment;
 mod exec;
+mod nix;
 mod objects;
+pub mod pace;
 mod prepare;
 mod run;
 #[cfg(test)]

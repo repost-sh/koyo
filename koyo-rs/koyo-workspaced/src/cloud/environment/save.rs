@@ -27,6 +27,8 @@
 //! what it failed for. One save of a worktree runs at a time, and none while its container is
 //! made.
 
+mod steps;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -37,17 +39,19 @@ use koyo_git::{EnvironmentCommit, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Place;
 use koyo_workspace_control::{
-    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveFailure, SaveStep,
-    Signature, WorktreeId,
+    Code, Count, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Pace, Save, SaveFailure,
+    SaveStep, Signature, WorktreeId,
 };
 use parking_lot::Mutex;
 
 use super::written::{self, Reading};
+use super::yml::KoyoYml;
+use self::steps::{pace_of, plan, timed};
 use super::{Base, Server, ensure, trial};
 use crate::cloud::exec::container;
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
 use crate::cloud::worktrees::InContainer;
-use crate::cloud::worktrees::start::ScriptFailed;
+use crate::cloud::worktrees::start::{self, ScriptFailed};
 use crate::service::{Service, not_listed};
 use crate::store::minted;
 use crate::wire;
@@ -81,11 +85,13 @@ enum Held {
     },
 }
 
-/// How far a save under way is: the steps it took, in order, and the one it's at.
+/// How far a save under way is: the steps it took, in order, and the one it's at, going as
+/// `pace` says.
 #[derive(Clone, Debug)]
 struct Progress {
     done: Vec<SaveStep>,
     step: SaveStep,
+    pace: Pace,
 }
 
 /// A worktree's environment as it's read: what's written as far as it's read, and its save.
@@ -110,8 +116,9 @@ impl EnvironmentReading {
 }
 
 /// A save under way: of the worktree `worktree` of `project`, known by `key`, whose container is
-/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for, its commit by `by`; and how
-/// far it is.
+/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for, its commit by `by`; the
+/// steps after the container's it takes, `plan`, as its `.koyo/koyo.yml` names them; and how far
+/// it is.
 struct Saving {
     project: PathBuf,
     key: Key,
@@ -119,6 +126,7 @@ struct Saving {
     name: String,
     tree: String,
     by: koyo_git::Signature,
+    plan: Vec<SaveStep>,
     progress: RefCell<Progress>,
 }
 
@@ -150,9 +158,14 @@ impl Service {
             Failure::new(Code::Refused, "Nothing is written in .koyo/koyo.yml yet.")
         })?;
         drop(reading);
+        let yml = (self.yml_of(&name)).map_err(|error| Failure::new(Code::Internal, error))?;
+        let plan = plan(&yml);
+        let step = SaveStep::Container;
+        let pace = pace_of(&self.store.lock(), (project, &plan), step, Pace::now());
         let progress = Progress {
             done: Vec::new(),
-            step: SaveStep::Container,
+            step,
+            pace,
         };
         {
             let mut held = self.cloud.saves.held.lock();
@@ -168,6 +181,7 @@ impl Service {
             name,
             tree,
             by: wire::signature(by),
+            plan,
             progress: RefCell::new(progress),
         };
         let service = Arc::clone(self);
@@ -193,7 +207,9 @@ impl Service {
         let reading = if making { Reading::nothing() } else { self.written(name)? };
         let held = self.cloud.saves.held.lock().get(worktree).cloned();
         let save = match (held, &reading.now().tree) {
-            (Some(Held::Saving(Progress { done, step })), _) => Save::Saving { done, step },
+            (Some(Held::Saving(Progress { done, step, pace })), _) => {
+                Save::Saving { done, step, pace }
+            }
             (
                 Some(Held::Failed {
                     tree,
@@ -215,6 +231,25 @@ impl Service {
         Ok(EnvironmentReading { reading, save })
     }
 
+    /// The save of the worktree `worktree` while it's under way.
+    pub(crate) fn saving_now(&self, worktree: &WorktreeId) -> Option<Save> {
+        match self.cloud.saves.held.lock().get(worktree)? {
+            Held::Saving(Progress { done, step, pace }) => Some(Save::Saving {
+                done: done.clone(),
+                step: *step,
+                pace: *pace,
+            }),
+            Held::Failed { .. } => None,
+        }
+    }
+
+    /// What the `.koyo/koyo.yml` of the checkout of the container `name` says.
+    fn yml_of(&self, name: &str) -> Result<KoyoYml, String> {
+        let layout = &self.cloud.layout;
+        let container = container(&self.cloud.client(WORKTREES), layout, name)?;
+        start::written(&container, &self.checkout_of(name))
+    }
+
     /// What the checkout of the container `name` has written in `.koyo/`, as it's read there.
     fn written(&self, name: &str) -> Result<Reading, String> {
         let layout = &self.cloud.layout;
@@ -229,6 +264,8 @@ impl Service {
         match ended {
             Ok(()) => {
                 log::info!("saved the environment of {}", saving.name);
+                let since = saving.progress.borrow().pace.since;
+                self.timed(saving, SaveStep::Branch, since);
                 held.remove(&saving.worktree);
             }
             Err((step, failed)) => {
@@ -248,21 +285,47 @@ impl Service {
         self.environment_changed(&saving.worktree);
     }
 
-    /// Says `saving` took the step it was at, and is at `step` now.
+    /// Says `saving` took the step it was at, its time noted, and is at `step` now.
     fn took(&self, saving: &Saving, step: SaveStep) {
+        let (took, since) = {
+            let progress = saving.progress.borrow();
+            (progress.step, progress.pace.since)
+        };
+        self.timed(saving, took, since);
+        let pace = saving.pace(&self.store.lock(), step, Pace::now());
         let mut progress = saving.progress.borrow_mut();
-        let took = progress.step;
         progress.done.push(took);
         progress.step = step;
+        progress.pace = pace;
         drop(progress);
         self.saving(saving);
+    }
+
+    /// Notes that `step` of `saving`, begun at `since`, took until now.
+    fn timed(&self, saving: &Saving, step: SaveStep, since: u64) {
+        let took = Pace::now().saturating_sub(since);
+        if let Err(error) = self.store.lock().took(&saving.project, timed(step), took) {
+            log::warn!("couldn't note how long saving {} took: {error}", saving.name);
+        }
     }
 
     /// Says `saving` is at the project's environment, found missing, in place of the container:
     /// the container's made only once the environment is.
     fn making_environment(&self, saving: &Saving) {
-        saving.progress.borrow_mut().step = SaveStep::Environment;
+        let pace = saving.pace(&self.store.lock(), SaveStep::Environment, Pace::now());
+        let mut progress = saving.progress.borrow_mut();
+        progress.step = SaveStep::Environment;
+        progress.pace = pace;
+        drop(progress);
         self.saving(saving);
+    }
+
+    /// Says what the tool at work in `saving`'s step counts now.
+    fn saving_counted(&self, saving: &Saving, count: Option<Count>) {
+        saving.progress.borrow_mut().pace.count = count;
+        let progress = saving.progress.borrow().clone();
+        (self.cloud.saves.held.lock()).insert(saving.worktree.clone(), Held::Saving(progress));
+        self.follows.environments.saving(&saving.worktree);
     }
 
     /// Says how far `saving` is.
@@ -328,16 +391,18 @@ impl Service {
         };
         let project = wire::name(&saving.project, &saving.key);
         let mut step = SaveStep::Container;
-        let found = ensure(&self.cloud.environments, &environments, &base, &project, &mut || {
+        let heard = |count| self.saving_counted(saving, count);
+        let mut missing = || {
             step = SaveStep::Environment;
             self.making_environment(saving);
-        });
+        };
+        let found = ensure(&self.cloud.environments, &environments, &base, &project, (&mut missing, &heard));
         let environment = found.map_err(|failed| (step, failed))?;
         if step == SaveStep::Environment {
             self.took(saving, SaveStep::Container);
         }
         let step = |step| self.took(saving, step);
-        trial::trial(&environments, server.path(), &environment, &step)?;
+        trial::trial(&environments, server.path(), &environment, &step, &heard)?;
         Ok(tree)
     }
 

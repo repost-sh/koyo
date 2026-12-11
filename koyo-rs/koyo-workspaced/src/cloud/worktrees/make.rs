@@ -32,7 +32,7 @@ use std::time::SystemTime;
 use koyo_git::{Kept, Repo};
 use koyo_incus::{Config, NewInstance, Source};
 use koyo_place::Container;
-use koyo_workspace_control::{Code, Failure, Key, WorktreeId};
+use koyo_workspace_control::{Code, Count, Failure, Key, WorktreeId};
 
 use super::checkout::{own_repository, remove_own};
 use crate::cloud::exec;
@@ -85,6 +85,9 @@ pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
         log::info!("making {}: {:?}", making.name, making.stage);
         let taken = service.take(&mut making);
         let next = making.stage.next();
+        if taken.is_ok() && next.is_none_or(|next| next.said() != making.stage.said()) {
+            service.making_took(&making);
+        }
         let going = match (taken, next) {
             (Ok(()), Some(next)) => service
                 .keep_making(Making {
@@ -93,11 +96,13 @@ pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
                 })
                 .map(|()| true),
             (Ok(()), None) => {
+                service.cloud.makings.paces.forget(worktree);
                 service.finish(&making);
                 Ok(false)
             }
             (Err(detail), _) => {
                 log::warn!("making {} failed at {:?}: {detail}", making.name, making.stage);
+                service.cloud.makings.paces.forget(worktree);
                 let failed = Making {
                     failed: Some(detail),
                     ..making
@@ -160,7 +165,10 @@ impl Service {
             Stage::Carried => self.write_carried(making, &self.container(making)?, &checkout),
             Stage::Files => self.koyo_files(making, &self.container(making)?),
             Stage::Develop => {
-                start::develop(&self.container(making)?, &checkout).map_err(ScriptFailed::detail)
+                let step = making.stage.said();
+                let heard = |count| self.making_counted(making, step, count);
+                (start::develop(&self.container(making)?, &checkout, &heard))
+                    .map_err(ScriptFailed::detail)
             }
             Stage::Install => self.script(making, &checkout, Script::Install),
             Stage::Services => self.script(making, &checkout, Script::Services),
@@ -215,20 +223,22 @@ impl Service {
                 log::error!("couldn't keep the making of {}: {error}", making.worktree);
             }
         };
-        (self.ensure_environment(&repository, project, kept, &asked.tip, &mut missing))
+        let step = Stage::Snapshot.said();
+        let heard = |count| self.making_counted(&asked, step, count);
+        (self.ensure_environment(&repository, project, kept, &asked.tip, (&mut missing, &heard)))
             .map_err(ScriptFailed::detail)
     }
 
     /// The environment of the commit `tip`, kept as `kept` says in `repository`, the server's
     /// repository of the project at `project` known by its key: found, or made, `missing` told
-    /// as it's found missing.
+    /// as it's found missing and `heard` what Nix counts as it's made.
     pub(crate) fn ensure_environment(
         &self,
         repository: &Repo,
         (project, key): (&Path, &Key),
         kept: Kept<'_>,
         tip: &str,
-        missing: &mut dyn FnMut(),
+        told: (&mut dyn FnMut(), &dyn Fn(Option<Count>)),
     ) -> Result<String, ScriptFailed> {
         let server = environment::Server {
             client: self.cloud.client(ENVIRONMENTS),
@@ -241,7 +251,7 @@ impl Service {
             tip,
         };
         let project = wire::name(project, key);
-        environment::ensure(&self.cloud.environments, &server, &base, &project, missing)
+        environment::ensure(&self.cloud.environments, &server, &base, &project, told)
     }
 
     /// Copies `making`'s container from its environment.

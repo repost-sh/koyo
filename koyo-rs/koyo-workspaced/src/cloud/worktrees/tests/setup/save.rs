@@ -1,15 +1,22 @@
 //! **Save** (`docs/cloud.md` 4.2 step 5), which makes the environment from scratch, tries it in a
 //! container of its own and saves it on `koyo/environment` in the container's repository and the
 //! server's, its commit by whom the save says, which a second service, as this Mac's, takes,
-//! saying the steps it took as it goes; or says which step failed, after which steps: the
+//! saying the steps it took as it goes, since when the one under way began and what Nix counted
+//! of it, and noting how long each took; or says which step failed, after which steps: the
 //! project's, Nix, `install`, its services or `start`, with its output, committing nothing, or
 //! Koyo's own work, why, in a line; and a save of an environment the server has says only its
 //! trial; services that don't come up in the trial fail their own step, saying so, before
 //! `start` runs.
 
-use koyo_workspace_control::{Identity, SaveFailure, Signature};
+use koyo_workspace_control::{Identity, Pace, SaveFailure, Signature};
 
 use super::*;
+use crate::store::{Store, Timed};
+
+/// Whether `save` is under way at `step`, after the steps `done`.
+fn at(save: &Save, done: &[SaveStep], step: SaveStep) -> bool {
+    matches!(save, Save::Saving { done: took, step: now, .. } if took == done && *now == step)
+}
 
 /// Whom git commits as in the project's checkout on the Mac that saves, who a save's commit is
 /// by: not whom the container's repository commits as, Ada.
@@ -38,33 +45,54 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     server.client.follow_environment(&project, &made.id).unwrap();
     let tree = written_tree(&server);
     let environment = snapshot::name("monorepo", &tree);
+    server.gate(&environment, "develop");
     server.gate(&environment, "install");
     let trial = format!("{environment}-trial");
     server.gate(&trial, "start");
 
     let asked = Arc::new(Mutex::new(Vec::new()));
+    let before = Pace::now();
     server.service.save(&project, &made.id, by(), taken_by(&mac, &project, &asked)).unwrap();
-    let saving = Save::Saving {
-        done: Vec::new(),
-        step: SaveStep::Environment,
+    let counting = environment_until(&server, |environment| match environment.save {
+        Save::Saving { step, pace, .. } => {
+            step == SaveStep::Environment && pace.count == Some(COUNTED)
+        }
+        _ => false,
+    });
+    let Save::Saving { done, pace, .. } = counting.save else {
+        panic!("{:?}", counting.save);
     };
-    environment_until(&server, |environment| environment.save == saving);
+    assert!(done.is_empty());
+    assert!(pace.since >= before && pace.since <= Pace::now(), "{pace:?}");
+    assert!(pace.takes.is_some(), "as the setup's making built the empty environment");
+    assert_eq!(pace.after, None, "no save tried an environment before");
     let again = server.service.save(&project, &made.id, by(), taken_by(&mac, &project, &asked));
     assert_eq!(again.unwrap_err().message, "Its environment is being saved.");
+    server.pass(&format!("{environment}-develop"));
+    environment_until(&server, |environment| at(&environment.save, &[], SaveStep::Environment));
     server.pass(&format!("{environment}-install"));
-    let starting = Save::Saving {
-        done: vec![
-            SaveStep::Environment,
-            SaveStep::Container,
-            SaveStep::Install,
-            SaveStep::Services,
-        ],
-        step: SaveStep::Start,
-    };
-    environment_until(&server, |environment| environment.save == starting);
+    let took = [
+        SaveStep::Environment,
+        SaveStep::Container,
+        SaveStep::Install,
+        SaveStep::Services,
+    ];
+    environment_until(&server, |environment| at(&environment.save, &took, SaveStep::Start));
     server.pass(&format!("{trial}-start"));
     let saved = environment_until(&server, |environment| environment.save == Save::Saved);
     assert_eq!(saved.written.tree.unwrap(), tree);
+    let store = Store::load(&server.dir).unwrap();
+    let timed = [
+        Timed::Environment,
+        Timed::Trial,
+        Timed::Install,
+        Timed::Services,
+        Timed::Start,
+        Timed::Branch,
+    ];
+    for step in timed {
+        assert!(store.takes(&project, step).is_some(), "how long {step:?} took is noted");
+    }
 
     let repository = PathBuf::from(server.layout.repository());
     let branch = format!("refs/heads/{ENVIRONMENT_BRANCH}");
@@ -251,11 +279,7 @@ fn a_save_of_an_environment_the_server_has_never_says_it_s_made() {
     let taker: Taker = Box::new(|_, _| Ok(()));
     server.service.save(&project, &made.id, by(), taker).unwrap();
     let saving = environment_until(&server, |now| matches!(now.save, Save::Saving { .. }));
-    let container = Save::Saving {
-        done: Vec::new(),
-        step: SaveStep::Container,
-    };
-    assert_eq!(saving.save, container);
+    assert!(at(&saving.save, &[], SaveStep::Container), "{:?}", saving.save);
     drop(looking);
     let said = Mutex::new(Vec::new());
     let ended = environment_until(&server, |now| {
@@ -264,7 +288,7 @@ fn a_save_of_an_environment_the_server_has_never_says_it_s_made() {
     });
     assert_eq!(ended.save, Save::Saved);
     let making = |save: &Save| match save {
-        Save::Saving { done, step } | Save::Failed { done, step, .. } => {
+        Save::Saving { done, step, .. } | Save::Failed { done, step, .. } => {
             done.iter().chain([step]).any(|step| *step == SaveStep::Environment)
         }
         Save::Unsaved | Save::Saved => false,

@@ -4,11 +4,13 @@
 //! words it here, naming each host as it calls it: the window this Mac as "this Mac". A host's
 //! readiness for Cloud is worded here too (`cloud`, `docs/cloud.md` 6.6), how a worktree's
 //! container stands on its row (`container`, 6.1), and an environment's setup on its row and in
-//! its panel, and its save in the panel (`environment`, 4.2, 6.3).
+//! its panel, and its save in the panel (`environment`, 4.2, 6.3), and how a step under way goes
+//! beside it (`pace`).
 
 mod cloud;
 mod container;
 mod environment;
+mod pace;
 
 use koyo_gateway_wire::DeviceId;
 

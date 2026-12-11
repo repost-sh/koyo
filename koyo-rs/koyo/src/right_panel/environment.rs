@@ -2,8 +2,8 @@
 //! Cloud whose agent sets its project's environment up on `koyo/environment`: what the checkout's
 //! `.koyo/` holds and what it makes of the project as the server follows it
 //! (`environment.follow`), section by section, its Nix, dependencies, services, install and start
-//! (`shown`), each as soon as it's known, and how it stands. Its container being made, or its
-//! agent at work, said beside a spinner; done with **Save**, once there's a `.koyo/koyo.yml`;
+//! (`shown`), each as soon as it's known, and how it stands (`said`). Its container being made, or
+//! its agent at work, said beside a spinner; done with **Save**, once there's a `.koyo/koyo.yml`;
 //! being saved, a checklist of the steps it took and the one it's at, a line each
 //! (`crate::checklist`); saved; or that checklist with an X on the step that failed, what failed
 //! and its output under it, and **Send to Agent**, which puts the failure in the setup's chat as
@@ -15,6 +15,7 @@
 //! How it looks is `render`'s.
 
 mod render;
+mod said;
 mod shown;
 #[cfg(test)]
 mod tests;
@@ -24,25 +25,24 @@ pub(crate) mod visual;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveFailure,
-    SaveStep, Setting, Signature,
+    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Pace, Save, SaveFailure,
+    Setting, Signature,
 };
 
 use super::follow::focus_once;
 use super::side::Side;
 use super::{RightPanel, View};
 use crate::blocking::{self, Blocking};
-use crate::checklist::{Line, Mark};
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
 use crate::workspace_service::{self, on_host, wire};
-use shown::{Shown, shown};
+pub(crate) use said::{Offer, Said, said, to_agent};
 
 /// Whether a worktree whose container is `container`, none for a folder, checked out at `head`,
 /// is one in Cloud an agent sets its project's environment up in: in a container, on
@@ -99,113 +99,6 @@ pub(crate) enum EnvironmentEvent {
     SendToAgent { thread: ThreadId, text: String },
 }
 
-/// What the panel offers to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Offer {
-    Save,
-    SendToAgent,
-}
-
-impl Offer {
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Offer::Save => "Save",
-            Offer::SendToAgent => "Send to Agent",
-        }
-    }
-}
-
-/// What the panel says of an environment (6.3).
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Said<'a> {
-    /// How the setup stands while it's under way, said first, beside a spinner, as its worktree's
-    /// row says it ([`Setting::sentence`]): "Making monorepo's container", "Setting up monorepo's
-    /// environment".
-    pub working: Option<String>,
-    /// What's written, each section as soon as it's known.
-    pub written: Shown<'a>,
-    /// A save under way, or one that failed: each step it took checked, a line each, then the
-    /// one it's at beside a spinner, "Installing", or the one that failed beside an X and what
-    /// failed under it, "Couldn't make the environment: install failed.", as the sheet says why
-    /// a server isn't ready.
-    pub checklist: Vec<Line>,
-    /// How it stands otherwise: "Saved on koyo/environment. …".
-    pub sentence: Option<String>,
-    /// What the part of the project's a save failed at printed last, when it printed anything.
-    pub output: Option<&'a str>,
-    pub offer: Option<Offer>,
-}
-
-/// What the panel says of `environment` in the project called `project`, its `setup` as the
-/// window knows it: its container being made, or its agent at work, and what's known so far;
-/// what's written, and **Save** once there's a `.koyo/koyo.yml` to save; being saved, its steps
-/// under way and done; saved; or those steps, the one that failed marked so, and what failed:
-/// Koyo's own work, why, alone; or the project's, its output when it printed any, to send to the
-/// agent, which can mend it.
-pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &str) -> Said<'a> {
-    let said = Said {
-        working: None,
-        written: shown(&environment.written, project),
-        checklist: Vec::new(),
-        sentence: None,
-        output: None,
-        offer: None,
-    };
-    match &environment.save {
-        Save::Saving { done, step } => Said {
-            checklist: saving(Mark::Working, done, *step),
-            ..said
-        },
-        Save::Failed { done, step, failure } => {
-            let mut checklist = saving(Mark::Failed, done, *step);
-            checklist.extend(environment.save.sentence().map(Line::said));
-            let (output, offer) = match failure {
-                SaveFailure::Koyo { .. } => (None, None),
-                SaveFailure::Project { output, .. } => {
-                    let printed = (!output.is_empty()).then_some(output.as_str());
-                    (printed, setup.agent.as_ref().map(|_| Offer::SendToAgent))
-                }
-            };
-            Said {
-                checklist,
-                output,
-                offer,
-                ..said
-            }
-        }
-        Save::Saved => Said {
-            sentence: environment.save.sentence(),
-            ..said
-        },
-        Save::Unsaved => match setup.setting() {
-            Some(setting) => Said {
-                working: Some(setting.sentence(project)),
-                ..said
-            },
-            None => Said {
-                offer: environment.written.tree.as_ref().map(|_| Offer::Save),
-                ..said
-            },
-        },
-    }
-}
-
-/// A save's steps, a line each: those it took, `done`, checked, then `step`, marked as `mark`
-/// says, under way or failed.
-fn saving(mark: Mark, done: &[SaveStep], step: SaveStep) -> Vec<Line> {
-    let done = done.iter().map(|done| Line::marked(Mark::Done, done.working()));
-    done.chain([Line::marked(mark, step.working())]).collect()
-}
-
-/// What **Send to Agent** says to the agent of a save that failed as `detail` says, after
-/// printing `output`: "Saving the environment failed: install exited with 1." and the output,
-/// fenced as it printed it.
-pub(crate) fn to_agent(detail: &str, output: &str) -> String {
-    let longest = (output.split(|c| c != '`')).map(str::len).max().unwrap_or(0);
-    let fence = "`".repeat(longest.max(2) + 1);
-    format!("Saving the environment failed: {detail}.\n\n{fence}\n{output}\n{fence}")
-}
-
 /// Whom git commits as in the checkout `here` on this Mac, as the server takes it: refused in
 /// git's words when git can't say who.
 fn signature(here: &Path, _: Blocking<'_>) -> Result<Signature, String> {
@@ -224,6 +117,8 @@ pub(crate) struct EnvironmentPanel {
     saving: bool,
     /// What went wrong last: following it, saving it, or telling the agent.
     error: Option<SharedString>,
+    /// The next tick of the time the step of a save under way has taken.
+    ticking: Option<Task<()>>,
     focus: FocusHandle,
 }
 
@@ -238,6 +133,7 @@ impl EnvironmentPanel {
             setup: Setup::default(),
             saving: false,
             error: None,
+            ticking: None,
             focus: cx.focus_handle(),
         };
         panel.follow(cx);
@@ -361,7 +257,13 @@ impl EnvironmentPanel {
     /// What it says now, once the server said what's written.
     pub(crate) fn said(&self) -> Option<Said<'_>> {
         let environment = self.environment.as_ref()?;
-        Some(said(environment, &self.setup, &self.place.name))
+        Some(said(environment, &self.setup, &self.place.name, Pace::now()))
+    }
+
+    /// Whether a save of it is under way, whose time goes on.
+    fn saving_now(&self) -> bool {
+        let save = self.environment.as_ref().map(|environment| &environment.save);
+        matches!(save, Some(Save::Saving { .. }))
     }
 }
 

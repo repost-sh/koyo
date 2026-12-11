@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use gpui_kit::{Action, Context, Div, Entity, InteractiveElement as _, Window};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::Prompt;
+use koyo_workspace_control::ContainerState;
 
 use crate::chat::Chats;
 use crate::modal;
@@ -28,6 +29,13 @@ mod set_up;
 mod tests;
 
 pub(crate) use row::lines;
+
+/// Whether a worktree's container is being made or started in `shell`'s window, its row counting
+/// the time its step takes.
+pub(super) fn working(shell: &Shell) -> bool {
+    let units = shell.workspace.projects.iter().flat_map(|project| &project.branches);
+    units.into_iter().any(|unit| matches!(unit.container, Some(ContainerState::Working { .. })))
+}
 
 /// Takes the making of the worktree's container from the step that failed.
 #[derive(Clone, Debug, PartialEq, Action)]

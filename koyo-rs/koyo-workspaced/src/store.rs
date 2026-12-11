@@ -2,8 +2,9 @@
 //! each with the key it's known by (`docs/hosts.md` 3.1), the folder new worktrees go in
 //! (`settings.json`), the moves from and to the host not yet settled (`moves.json`, `moves`), the
 //! worktrees removed here whose parked copies other hosts are still to be told of
-//! (`removals.json`, `removals`), and the worktrees in containers being made (`makings.json`,
-//! `making`).
+//! (`removals.json`, `removals`), the worktrees in containers being made (`makings.json`,
+//! `making`), and how long each step of a project's makings and saves took the last times
+//! (`timings.json`, `timings`).
 //! Each file is JSON, replaced whole, so a crash leaves the file before or the file after and
 //! never half of one; and written before what's kept in memory changes, so the two never differ.
 //! A checkout's id is kept with the checkout (`record`).
@@ -11,6 +12,7 @@
 mod making;
 mod moves;
 mod removals;
+mod timings;
 
 use std::fs::{self, Permissions};
 use std::io;
@@ -27,6 +29,8 @@ use self::making::MakingsFile;
 pub use self::moves::{Arrive, Arriving, Landing, Leave, Leaving, MovesFile};
 pub use self::removals::Removal;
 use self::removals::RemovalsFile;
+pub use self::timings::Timed;
+use self::timings::TimingsFile;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 struct ProjectsFile {
@@ -114,6 +118,7 @@ pub struct Store {
     moves: MovesFile,
     removals: RemovalsFile,
     makings: MakingsFile,
+    timings: TimingsFile,
 }
 
 impl Store {
@@ -135,6 +140,7 @@ impl Store {
             moves: kept::load(&dir.moves())?,
             removals: kept::load(&dir.removals())?,
             makings: kept::load(&dir.makings())?,
+            timings: kept::load(&dir.timings())?,
             dir: dir.clone(),
         })
     }
@@ -187,8 +193,10 @@ impl Store {
         })
     }
 
-    /// Takes `project` off, with its key, if it's there. Whether it was taken off.
+    /// Takes `project` off, with its key and its steps' times, if it's there. Whether it was
+    /// taken off.
     pub fn remove(&mut self, project: &Path) -> io::Result<bool> {
+        self.forget_timings(project)?;
         self.update(|projects| {
             let before = projects.len();
             projects.retain(|kept| kept.path != project);

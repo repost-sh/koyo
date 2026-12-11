@@ -118,23 +118,6 @@ pub(super) struct GoBackTo(pub(super) RunId);
 /// A person clicked the picture at this path, which a message attached.
 pub(super) struct OpenPicture(pub(super) PathBuf);
 
-/// A second's tick from this drawing, for the elapsed time of what's `running`, in a window seen
-/// ([`crate::sight`]). Each tick draws it again, which asks for the next one, so nothing ticks
-/// while it isn't drawn or seen; the window drawn again once it's seen draws it with the time it
-/// is, and the ticks go on from there.
-pub(super) fn tick_later<T: 'static>(
-    running: bool,
-    window: &Window,
-    cx: &mut Context<T>,
-) -> Option<Task<()>> {
-    (running && crate::sight::window_seen(window)).then(|| {
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-    })
-}
-
 impl Timeline {
     pub(super) fn new(
         source: TimelineSource,
@@ -441,7 +424,7 @@ impl Render for Timeline {
             self.renders += 1;
         }
         let running = self.running.is_some() || self.subagent_running;
-        self.ticking = tick_later(running, window, cx);
+        self.ticking = crate::sight::tick_later(running, window, cx);
         let drawing = self.drawing(cx);
         MessageScroller::new(
             "chat-timeline",

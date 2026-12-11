@@ -10,7 +10,7 @@ impl ContainerState {
     /// "Couldn't install dependencies"; nothing once it runs.
     pub fn sentence(&self) -> Option<String> {
         match self {
-            ContainerState::Working { step } => Some(step.working()),
+            ContainerState::Working { step, .. } => Some(step.working()),
             ContainerState::Running => None,
             ContainerState::Failed { step, detail } => Some(step.failed(detail)),
         }
@@ -47,7 +47,13 @@ mod tests {
 
     #[test]
     fn each_step_reads_as_the_row_says_it() {
-        let working = |step| ContainerState::Working { step }.sentence();
+        let pace = crate::pace::Pace {
+            since: 0,
+            count: None,
+            takes: None,
+            after: None,
+        };
+        let working = |step| ContainerState::Working { step, pace }.sentence();
         assert_eq!(
             working(ContainerStep::Environment).as_deref(),
             Some("Building the environment")

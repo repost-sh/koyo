@@ -62,6 +62,18 @@ pub use started::init;
 #[cfg(feature = "visual-check")]
 pub use started::launch;
 
+/// A step under way since `since`, in seconds since 1970, nothing counted of it and no times
+/// of the last makings to go by.
+#[cfg(test)]
+pub fn under_way(since: u64) -> koyo_workspace_control::Pace {
+    koyo_workspace_control::Pace {
+        since,
+        count: None,
+        takes: None,
+        after: None,
+    }
+}
+
 /// A folder for one test under the target folder, empty, named after `name` and a number of its
 /// own: two tests that pick one name don't empty each other's folder while both run.
 #[cfg(test)]

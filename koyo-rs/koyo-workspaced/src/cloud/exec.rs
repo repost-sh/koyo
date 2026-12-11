@@ -5,7 +5,7 @@
 //! a container of either of Koyo's projects reached by its name, and started for Koyo's execs
 //! ([`boot`]).
 
-use std::io::{Read, Write as _};
+use std::io::{BufRead as _, BufReader, Read, Write as _};
 use std::path::Path;
 
 use koyo_incus::{Client, IncusError};
@@ -27,7 +27,7 @@ pub struct Ran {
 
 /// Why a program run plain printed nothing to go on: it couldn't run, as the text says, or it
 /// ran and ended as [`Ran`] says.
-pub enum Unprinted {
+enum Unprinted {
     Unrun(String),
     Ended(Ran),
 }
@@ -80,16 +80,45 @@ pub fn plain_given(
     })
 }
 
-/// Runs `argv` plain in `container`, in the folder `cwd`, its input empty, to its end: what it
-/// printed, or why it printed nothing to go on.
-pub fn plain_ran(container: &Container, argv: &[&str], cwd: &str) -> Result<Vec<u8>, Unprinted> {
+/// Runs `argv` plain in `container`, in the folder `cwd`, its input empty, to its end, each line
+/// it says heard by `heard` as it says it: its exit status and what it printed, or why it
+/// couldn't run.
+pub fn plain_heard(
+    container: &Container,
+    argv: &[&str],
+    cwd: &str,
+    heard: &mut dyn FnMut(&str),
+) -> Result<(i32, Vec<u8>), String> {
     let argv = owned(argv);
     let exec = Exec {
         argv: &argv,
         cwd,
         environment: &Config::new(),
     };
-    printed(container.run(&exec), &[])
+    let Run {
+        stdin,
+        stdout,
+        stderr,
+        process,
+    } = container.run(&exec).map_err(|error| error.to_string())?;
+    drop(stdin);
+    let printed = std::thread::scope(|scope| {
+        let printing = scope.spawn(move || {
+            let mut bytes = Vec::new();
+            let mut stdout = stdout;
+            let _ = stdout.read_to_end(&mut bytes);
+            bytes
+        });
+        let mut said = BufReader::new(stderr);
+        let mut line = Vec::new();
+        while said.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+            heard(String::from_utf8_lossy(&line).trim_end());
+            line.clear();
+        }
+        (printing.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    });
+    let status = process.wait().map_err(|error| error.to_string())?;
+    Ok((status, printed))
 }
 
 /// Runs `argv` in a login shell in `container`, in the folder `cwd`, its input empty, to its end:

@@ -17,7 +17,7 @@ use super::Chats;
 use super::rows::word_button;
 use super::subagents::avatar;
 use super::thread::ChatThread;
-use super::timeline::tick_later;
+use crate::sight::tick_later;
 use crate::shell::cut_to_fit;
 use crate::theme::{self, Palette};
 

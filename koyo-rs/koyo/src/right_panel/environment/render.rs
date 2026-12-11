@@ -3,8 +3,10 @@
 //! a spinner; what's written, section by section (`shown`), each heading over a card of rows, a
 //! name and then, muted, what it is, a hairline between each two, as a settings section's rows,
 //! and a script as compact code; or the one line of a project that needs nothing; then how it
-//! stands, a save's checklist (`shell::checklist`), what failed and the output of the step that
-//! did, and **Save** or **Send to Agent**; what went wrong last under all of it.
+//! stands, a save's checklist (`shell::checklist`), how long its step under way has taken beside
+//! it, counted a second at a time while the window's seen, and how much of it is done as a bar
+//! under it where that's counted; what failed and the output of the step that did, and **Save**
+//! or **Send to Agent**; what went wrong last under all of it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -19,6 +21,7 @@ use crate::checklist::{Line, Mark};
 use crate::cut::Cut;
 use crate::shell::checklist::{self, Scale, checklist};
 use crate::shell::solid;
+use crate::sight::tick_later;
 use crate::theme::{self, Palette};
 
 /// How high the output of a step that failed shows at most before it scrolls.
@@ -27,8 +30,9 @@ const OUTPUT: f32 = 240.;
 const READING: &str = "Reading .koyo/";
 
 impl Render for EnvironmentPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
+        self.ticking = tick_later(self.saving_now(), window, cx);
         let body = match self.said() {
             Some(said) => self.stands(said, p, cx).into_any_element(),
             None if self.error.is_none() => {
@@ -56,6 +60,7 @@ impl EnvironmentPanel {
         let working = (said.working.as_deref())
             .map(|working| checklist::line(&Line::marked(Mark::Working, working), Scale::Text, p));
         let steps = (!said.checklist.is_empty()).then(|| checklist(&said.checklist, p));
+        let count = said.count.map(|count| checklist::bar(count.share(), Scale::Text, p));
         let sentence = said.sentence.map(|sentence| div().child(sentence));
         let output = said.output.map(|output| {
             div()
@@ -96,6 +101,7 @@ impl EnvironmentPanel {
                     .flex_col()
                     .gap_2()
                     .children(steps)
+                    .children(count)
                     .children(sentence)
                     .children(output)
                     .children(offer.map(|offer| div().flex().child(offer))),

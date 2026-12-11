@@ -1,6 +1,7 @@
 //! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), nothing
 //! run in it until its system says it runs (3.3), its row saying the environment's making only
-//! while it's made, its commits as git commits on the Mac it's made from, a second of the same
+//! while it's made, what Nix counts of its step as it makes the project's environment there, and
+//! for a second making how long its steps take as the first's took, its commits as git commits on the Mac it's made from, a second of the same
 //! `.koyo/` from the same environment, and **Try Again** after a step failed.
 
 use koyo_incus::StateChange;
@@ -26,6 +27,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     server.until(&project, &made, working(ContainerStep::Environment));
     server.release(&environment, "install");
     server.until(&project, &made, working(ContainerStep::Container));
+    server.until(&project, &made, counted(ContainerStep::Container));
     server.release(name, "develop");
     server.until(&project, &made, working(ContainerStep::Install));
     server.release(name, "install");
@@ -213,6 +215,11 @@ fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch(
     let second = server.client.create_worktree(&project, "docs", from_main()).unwrap();
     assert_eq!(second.path, server.checkout("monorepo-docs"));
     assert!(working(ContainerStep::Container)(&second), "{:?}", second.container);
+    let Some(ContainerState::Working { pace, .. }) = second.container else {
+        panic!("{:?}", second.container);
+    };
+    let (takes, after) = (pace.takes, pace.after);
+    assert!(takes.is_some() && after.is_some(), "as the first making took: {pace:?}");
     server.until(&project, &second, working(ContainerStep::Container));
     drop(looking);
     server.until(&project, &second, running);

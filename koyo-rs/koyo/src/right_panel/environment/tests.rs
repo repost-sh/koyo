@@ -8,13 +8,16 @@ use std::collections::BTreeMap;
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ComposeService, ContainerState, Dependency, Environment, KoyoYml, Nix, Package, Part, Save,
-    SaveFailure, SaveStep, Written,
+    ComposeService, ContainerState, Count, Dependency, Environment, KoyoYml, Nix, Package, Pace,
+    Part, Save, SaveFailure, SaveStep, Written,
 };
 
 use super::shown::{Row, Section, Shown};
 use super::{Agent, Offer, Said, Setup, said, sets_up, to_agent};
 use crate::checklist::{Line, Mark};
+
+/// When the panel's words are read, in seconds since 1970.
+const NOW: u64 = 1_781_000_000;
 
 fn written() -> Written {
     let package = |name: &str, version: Option<&str>| Package {
@@ -101,7 +104,7 @@ fn each_state_says_what_the_panel_says() {
             output,
             offer,
             ..
-        } = said(environment, setup, "monorepo");
+        } = said(environment, setup, "monorepo", NOW);
         (working, checklist, sentence, output.map(str::to_owned), offer)
     };
     let words = |said: &str| Some(said.to_owned());
@@ -138,7 +141,7 @@ fn headings(written: Written) -> Vec<&'static str> {
         written,
         save: Save::Unsaved,
     };
-    match said(&environment, &setup(true), "monorepo").written {
+    match said(&environment, &setup(true), "monorepo", NOW).written {
         Shown::Sections(sections) => sections.iter().map(|section| section.heading).collect(),
         Shown::Nothing(said) => panic!("{said}"),
     }
@@ -181,7 +184,7 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
             named("worker", Some("pnpm worker")),
         ]),
     ];
-    let shown = said(&environment, &setup(false), "monorepo").written;
+    let shown = said(&environment, &setup(false), "monorepo", NOW).written;
     assert_eq!(shown, Shown::Sections(sections), "no start written, so no Start");
 
     let mut unread = written();
@@ -209,7 +212,7 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
             ".koyo/koyo.yml doesn't read: unknown field `build`",
         )]),
     ];
-    let shown = said(&environment, &setup(false), "monorepo").written;
+    let shown = said(&environment, &setup(false), "monorepo", NOW).written;
     assert_eq!(shown, Shown::Sections(sections), "no dependencies, so no Dependencies");
 }
 
@@ -229,7 +232,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         save: Save::Unsaved,
     };
     let needs_nothing = environment(&nothing);
-    let said_of = said(&needs_nothing, &setup(false), "monorepo");
+    let said_of = said(&needs_nothing, &setup(false), "monorepo", NOW);
     let line = "monorepo needs nothing installed or started.".to_owned();
     assert_eq!(said_of.written, Shown::Nothing(line));
     assert_eq!(said_of.offer, Some(Offer::Save));
@@ -243,7 +246,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         heading: "Start",
         rows: vec![Row::Code("pnpm dev")],
     }]);
-    let said_of = said(&start, &setup(false), "monorepo");
+    let said_of = said(&start, &setup(false), "monorepo", NOW);
     assert_eq!(said_of.written, only_start, "Nix with no packages has nothing in it");
 
     let mut serving = environment(&nothing);
@@ -254,7 +257,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         heading: "Processes",
         rows: vec![named("web", Some("pnpm dev"))],
     }]);
-    let said_of = said(&serving, &setup(false), "monorepo");
+    let said_of = said(&serving, &setup(false), "monorepo", NOW);
     assert_eq!(said_of.written, only_processes, "a process is something to run");
 }
 
@@ -272,13 +275,14 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
             output,
             offer,
             ..
-        } = said(&environment, &setup(false), "monorepo");
+        } = said(&environment, &setup(false), "monorepo", NOW);
         (checklist, sentence, output.map(str::to_owned), offer)
     };
     let made = [SaveStep::Environment, SaveStep::Container];
     let saving = Save::Saving {
         done: made.to_vec(),
         step: SaveStep::Install,
+        pace: pace(NOW),
     };
     let lines = vec![
         Line::marked(Mark::Done, "Building the environment"),
@@ -289,12 +293,14 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
     let found = Save::Saving {
         done: Vec::new(),
         step: SaveStep::Container,
+        pace: pace(NOW),
     };
     let container = vec![Line::marked(Mark::Working, "Trying it in a fresh container")];
     assert_eq!(says(found).0, container, "an environment the server has isn't said");
     let saving_on = Save::Saving {
         done: vec![SaveStep::Container, SaveStep::Start],
         step: SaveStep::Branch,
+        pace: pace(NOW),
     };
     let branch = vec![
         Line::marked(Mark::Done, "Trying it in a fresh container"),
@@ -348,6 +354,45 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
     };
     let (_, _, output, offer) = says(silent);
     assert_eq!((output, offer), (None, send), "the project's start failed saying nothing");
+}
+
+/// A step under way since `since`, nothing counted of it, the last times saying nothing.
+fn pace(since: u64) -> Pace {
+    Pace {
+        since,
+        count: None,
+        takes: None,
+        after: None,
+    }
+}
+
+#[test]
+fn the_step_under_way_says_how_long_it_s_taken_what_s_left_and_how_much_is_done() {
+    let saving = |count| Environment {
+        written: written(),
+        save: Save::Saving {
+            done: vec![SaveStep::Container],
+            step: SaveStep::Install,
+            pace: Pace {
+                count,
+                takes: Some(180),
+                after: Some(150),
+                ..pace(NOW)
+            },
+        },
+    };
+    let installing = saving(None);
+    let says = |environment, now| said(environment, &setup(false), "monorepo", now);
+    let tried = Line::marked(Mark::Done, "Trying it in a fresh container");
+    let at = Line::marked(Mark::Working, "Installing");
+    let first = says(&installing, NOW);
+    assert_eq!(first.checklist, [tried.clone(), at.clone()], "its first second");
+    let later = says(&installing, NOW + 102);
+    let left = Some("1m 42s · about 4 min left".to_owned());
+    assert_eq!(later.checklist, [tried, at.beside(left)]);
+    assert_eq!(later.count, None, "install counts nothing");
+    let nix = saving(Some(Count { done: 3, of: 12 }));
+    assert_eq!(says(&nix, NOW + 102).count, Some(Count { done: 3, of: 12 }), "Nix counts");
 }
 
 #[test]

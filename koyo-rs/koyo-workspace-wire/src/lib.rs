@@ -12,7 +12,8 @@
 //! the pool's one list of a project's worktrees, each on the host its current copy is on
 //! (`current`). Cloud on the host, whether it's ready for worktrees in containers, is said and
 //! followed here too (`cloud`), how a worktree's container stands (`container`), and a project's
-//! environment as an agent sets it up, followed and saved (`environment`).
+//! environment as an agent sets it up, followed and saved (`environment`), and how a step of a
+//! container's making or of a save goes as it's under way (`pace`).
 
 pub mod client;
 pub mod cloud;
@@ -21,6 +22,7 @@ pub mod current;
 pub mod environment;
 pub mod model;
 pub mod moves;
+pub mod pace;
 pub mod protocol;
 pub mod words;
 
@@ -40,6 +42,7 @@ pub use moves::{
     Arriving, Asked, Checked, Coming, Copies, Destination, FetchId, Going, MoveId, MoveState,
     Moving, OfferedFile, Operation, Reason, Reception, Sent, Settled, Started,
 };
+pub use pace::{Count, Pace};
 pub use protocol::{
     ClientFrame, Code, DAEMON_VERSION, Failure, Hello, PROTOCOL, Request, ServerFrame, Welcome,
 };

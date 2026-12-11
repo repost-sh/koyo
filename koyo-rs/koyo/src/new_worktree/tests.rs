@@ -23,7 +23,7 @@ use crate::model::{BranchUnit, PaneKind};
 use crate::place::{HostId, Seat};
 use crate::shell::Shell;
 use crate::shell::moves::{Server, servers};
-use crate::test_support::shell_on;
+use crate::test_support::{shell_on, under_way};
 use crate::workspace_service::stand_in::{
     StandIn, checkout, cloud, keeping, listed_by_service, main_checkout, reach_here, until,
 };
@@ -322,6 +322,7 @@ fn a_worktree_in_cloud_takes_the_files_ticked_and_its_chat_opens_once_its_contai
     let made = PathBuf::from("/var/lib/koyo/work/project-fix-login");
     let making = ContainerState::Working {
         step: ContainerStep::Container,
+        pace: under_way(1_781_000_000),
     };
     let listed = vec![main_checkout(&project), fix_login(&made, making)];
     let (in_project, answer_key) = (project.clone(), key.clone());
