@@ -1,9 +1,10 @@
 //! An environment's save in git (`docs/cloud.md` 4.2 step 5): the checkout's `.koyo/` committed
-//! on the commit it has checked out, through an index of Koyo's own, so the person's index,
-//! working tree and `HEAD` stay as they were, and kept under a fetch's ref, which the server's
-//! repository takes it from ([`Repo::take_base_through`]); once it's tried, the branch it's saved
-//! on brought to it, and `.koyo/`'s entries of the checkout's index made the commit's; and the
-//! branch taken into this Mac's repository from the base a fetch kept here, as far as git allows.
+//! on the commit it has checked out, by whom the save says, through an index of Koyo's own, so
+//! the person's index, working tree and `HEAD` stay as they were, and kept under a fetch's ref,
+//! which the server's repository takes it from ([`Repo::take_base_through`]); once it's tried,
+//! the branch it's saved on brought to it, and `.koyo/`'s entries of the checkout's index made
+//! the commit's; and the branch taken into this Mac's repository from the base a fetch kept
+//! here, as far as git allows.
 
 use std::path::Path;
 
@@ -13,7 +14,7 @@ use crate::command::{GitError, Result};
 use crate::hookless::Hookless;
 use crate::pipe::base_ref;
 use crate::snapshot::OwnIndex;
-use crate::{Ref, Repo};
+use crate::{Ref, Repo, Signature};
 
 /// A checkout's `.koyo/` committed for its save ([`Repo::commit_environment`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,14 +28,15 @@ pub struct EnvironmentCommit {
 
 impl Repo {
     /// Commits `.koyo/` as it stands in the checkout `checkout`, the files git ignores left out,
-    /// on the commit it has checked out, saying `message`, as the repository's own `user.name`
-    /// and `user.email`: that commit itself when its `.koyo/` is already so. The commit is on no
-    /// branch, and kept under the ref of the fetch `id` until [`Repo::forget_base`].
+    /// on the commit it has checked out, saying `message`, by `by`, whoever the repository says
+    /// commits: that commit itself when its `.koyo/` is already so. The commit is on no branch,
+    /// and kept under the ref of the fetch `id` until [`Repo::forget_base`].
     pub fn commit_environment(
         &self,
         checkout: &Path,
         message: &str,
         id: &str,
+        by: &Signature,
     ) -> Result<EnvironmentCommit> {
         let hookless = Hookless::read(&self.place, &self.path)?;
         let head = (hookless.git(checkout))
@@ -56,7 +58,7 @@ impl Repo {
         let commit = if tree == tip_tree {
             tip.to_owned()
         } else {
-            let made = (hookless.git(checkout))
+            let made = (by.on(hookless.git(checkout)))
                 .args(["commit-tree", tree, "-p", tip, "-m", message])
                 .read()?;
             made.trim().to_owned()

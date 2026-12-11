@@ -3,9 +3,10 @@
 //! its own, each step said to the environment's followers (`follow`):
 //!
 //! 1. `.koyo/` committed on what the checkout has checked out, in the container's repository,
-//!    through an index of Koyo's own, as the repository's own identity, which this Mac's is, and
-//!    kept under a fetch's ref there, on no branch: the person's index, working tree and `HEAD`
-//!    stay as they were;
+//!    through an index of Koyo's own, by whom the save says, the person as git commits for them
+//!    in the project's checkout on the Mac that asked, whoever the container's repository says
+//!    commits, and kept under a fetch's ref there, on no branch: the person's index, working
+//!    tree and `HEAD` stay as they were;
 //! 2. that commit fetched into the server's repository, under the same ref, from the container's
 //!    own, which `koyo container exec` serves (`worktrees::branches`);
 //! 3. the project's environment for it, made from scratch when it's new, its `install` run once
@@ -35,7 +36,8 @@ use koyo_git::{EnvironmentCommit, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Place;
 use koyo_workspace_control::{
-    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveStep, WorktreeId,
+    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveStep, Signature,
+    WorktreeId,
 };
 use parking_lot::Mutex;
 
@@ -106,24 +108,28 @@ impl EnvironmentReading {
 }
 
 /// A save under way: of the worktree `worktree` of `project`, known by `key`, whose container is
-/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for; and how far it is.
+/// `name`, of the `.koyo/` whose tree was `tree` as it was asked for, its commit by `by`; and how
+/// far it is.
 struct Saving {
     project: PathBuf,
     key: Key,
     worktree: WorktreeId,
     name: String,
     tree: String,
+    by: koyo_git::Signature,
     progress: RefCell<Progress>,
 }
 
 impl Service {
     /// **Save** of the environment the worktree `worktree` of `project` has written in `.koyo/`,
-    /// begun on a thread of its own, `taker` having the host it's for take its branch at the end.
-    /// Refused while its container is made or a save of it runs, and while nothing is written.
+    /// its commit by `by`, begun on a thread of its own, `taker` having the host it's for take
+    /// its branch at the end. Refused while its container is made or a save of it runs, and while
+    /// nothing is written.
     pub(crate) fn save(
         self: &Arc<Self>,
         project: &Path,
         worktree: &WorktreeId,
+        by: Signature,
         taker: Taker,
     ) -> Result<(), Failure> {
         self.listed(project)?;
@@ -159,6 +165,7 @@ impl Service {
             worktree: worktree.clone(),
             name,
             tree,
+            by: wire::signature(by),
             progress: RefCell::new(progress),
         };
         let service = Arc::clone(self);
@@ -277,8 +284,8 @@ impl Service {
         let server = server.map_err(at(SaveStep::Container))?;
         let fetch = FetchId(minted());
         let checkout = self.checkout_of(&saving.name);
-        let committed = (own.commit_environment(Path::new(&checkout), MESSAGE, &fetch.0))
-            .map_err(|error| at(SaveStep::Container)(error.message))?;
+        let committed = own.commit_environment(Path::new(&checkout), MESSAGE, &fetch.0, &saving.by);
+        let committed = committed.map_err(|error| at(SaveStep::Container)(error.message))?;
         let saved = (self.try_environment(saving, &server, &fetch, &committed))
             .and_then(|tree| self.save_branch(saving, &own, &committed, &tree, taker));
         for repository in [&own, &server] {

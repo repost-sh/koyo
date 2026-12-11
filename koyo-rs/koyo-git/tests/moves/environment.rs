@@ -4,6 +4,8 @@
 //! then saved on its branch, the person's work left as it was; and the branch it's saved on, taken
 //! into this Mac's repository as git allows.
 
+use koyo_git::Signature;
+
 use super::*;
 
 #[test]
@@ -43,22 +45,26 @@ fn the_environment_written_is_koyo_s_tree_as_it_stands_whatever_the_person_stage
 fn the_environment_is_committed_on_the_tip_saved_on_its_branch_and_the_person_s_work_stays() {
     let hosts = Hosts::new();
     let checkout = &hosts.worktree;
-    git(checkout, &["config", "user.name", "Ana Lima"]);
-    git(checkout, &["config", "user.email", "ana@example.com"]);
+    git(checkout, &["config", "user.name", ""]);
     write(checkout, ".koyo/koyo.yml", "install: make\n");
     write(checkout, ".koyo/flake.nix", "{ }\n");
     let (tip, before) = (commit(checkout, "HEAD"), status(checkout));
+    let by = Signature {
+        author: ("Ana Lima".into(), "ana@example.com".into()),
+        committer: ("Ana Lima".into(), "ana@work.example".into()),
+    };
 
     let made = (hosts.mini)
-        .commit_environment(checkout, "Add Koyo environment", "e1")
+        .commit_environment(checkout, "Add Koyo environment", "e1", &by)
         .unwrap();
     assert_eq!(made.on, tip);
     assert_eq!(commit(checkout, "refs/koyo/bases/e1"), made.commit);
     assert_eq!(status(checkout), before);
     assert_eq!(commit(checkout, "HEAD"), tip);
     assert_eq!(commit(checkout, &format!("{}^", made.commit)), tip);
-    let said = git(checkout, &["log", "-1", "--format=%an <%ae>%n%s", &made.commit]);
-    assert_eq!(said, "Ana Lima <ana@example.com>\nAdd Koyo environment\n");
+    let said = git(checkout, &["log", "-1", "--format=%an <%ae>%n%cn <%ce>%n%s", &made.commit]);
+    let signed = "Ana Lima <ana@example.com>\nAna Lima <ana@work.example>\nAdd Koyo environment\n";
+    assert_eq!(said, signed);
     let changed = git(checkout, &["diff", "--name-status", &tip, &made.commit]);
     assert_eq!(changed, "A\t.koyo/flake.nix\nA\t.koyo/koyo.yml\n");
 
@@ -72,7 +78,7 @@ fn the_environment_is_committed_on_the_tip_saved_on_its_branch_and_the_person_s_
     assert_eq!(commit(checkout, "HEAD"), made.commit);
     assert_eq!(status(checkout), WORK);
     let again = (hosts.mini)
-        .commit_environment(checkout, "Add Koyo environment", "e2")
+        .commit_environment(checkout, "Add Koyo environment", "e2", &by)
         .unwrap();
     assert_eq!((&again.commit, &again.on), (&made.commit, &made.commit));
 

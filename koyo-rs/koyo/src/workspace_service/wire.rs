@@ -1,9 +1,10 @@
 //! The service's values as the window's model has them, and back: a worktree as its host lists
 //! it, by its id, its checkout as git's (`koyo_git::Worktree`), which the sidebar and every tab go
-//! by, its moves and its container (`place::Listed`); and a branch and a start as git's
-//! (`koyo_git::Ref`, `koyo_git::Start`), which the New Worktree dialog lists and names.
+//! by, its moves and its container (`place::Listed`); a branch and a start as git's
+//! (`koyo_git::Ref`, `koyo_git::Start`), which the New Worktree dialog lists and names; and who
+//! a commit is by as git says it (`koyo_git::Signature`), whom a save's commit is by.
 
-use koyo_workspace_control::{Head, Ref, Start, Worktree};
+use koyo_workspace_control::{Head, Identity, Ref, Signature, Start, Worktree};
 
 use crate::place::Listed;
 
@@ -59,5 +60,14 @@ pub(crate) fn start(start: koyo_git::Start) -> Start {
         koyo_git::Start::Existing(branch) => Start::Existing {
             branch: wire_ref(branch),
         },
+    }
+}
+
+/// Who a commit is by, as git says it, in the wire's form.
+pub(crate) fn signature(by: koyo_git::Signature) -> Signature {
+    let identity = |(name, email)| Identity { name, email };
+    Signature {
+        author: identity(by.author),
+        committer: identity(by.committer),
     }
 }

@@ -33,8 +33,8 @@ pub use environment::{
 };
 pub use model::{
     Added, Bases, Created, CreatedIn, Facts, Followed, Head, Identity, Inspected, Key, Listing,
-    Loss, Offered, Prefix, Project, Projects, Ref, Removed, Sending, Start, Terminal, Worktree,
-    WorktreeId,
+    Loss, Offered, Prefix, Project, Projects, Ref, Removed, Sending, Signature, Start, Terminal,
+    Worktree, WorktreeId,
 };
 pub use moves::{
     Arriving, Asked, Checked, Coming, Copies, Destination, FetchId, Going, MoveId, MoveState,

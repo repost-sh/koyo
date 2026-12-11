@@ -4,7 +4,7 @@ use std::path::Path;
 
 use koyo_workspace_control::{
     Code, Failure, Head, Key, Loss, Moving, OfferedFile, Operation, Prefix, Project, Projects,
-    Reason, Ref, Sent, Start, Worktree,
+    Reason, Ref, Sent, Signature, Start, Worktree,
 };
 
 use crate::record::Record;
@@ -45,6 +45,14 @@ pub fn snapshot(sent: &Sent) -> koyo_git::Snapshot {
         tip: sent.tip.clone(),
         staged: sent.staged.clone(),
         work: sent.work.clone(),
+    }
+}
+
+/// Who a commit is by, as git takes it.
+pub fn signature(by: Signature) -> koyo_git::Signature {
+    koyo_git::Signature {
+        author: (by.author.name, by.author.email),
+        committer: (by.committer.name, by.committer.email),
     }
 }
 

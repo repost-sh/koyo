@@ -7,7 +7,7 @@ use std::path::Path;
 use koyo_gateway_wire::DeviceId;
 
 use super::{Client, ClientError};
-use crate::model::{CreatedIn, Key, Ref, WorktreeId};
+use crate::model::{CreatedIn, Key, Ref, Signature, WorktreeId};
 use crate::protocol::Request;
 
 impl Client {
@@ -44,17 +44,19 @@ impl Client {
     }
 
     /// Saves the environment the checkout of the worktree `worktree` of `project` has, its
-    /// branch then taken by the host `to`: **Save**.
+    /// commit by `by`, its branch then taken by the host `to`: **Save**.
     pub fn save_environment(
         &self,
         project: &Path,
         worktree: &WorktreeId,
         to: DeviceId,
+        by: Signature,
     ) -> Result<(), ClientError> {
         self.call_for_effect(Request::SaveEnvironment {
             project: project.to_owned(),
             worktree: worktree.clone(),
             to,
+            by,
         })
     }
 

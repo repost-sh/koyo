@@ -12,7 +12,7 @@ use crate::environment::{
     ComposeService, Dependency, Environment, FollowedEnvironment, KoyoYml, Nix, Package, Part,
     Save, SaveStep, Written,
 };
-use crate::model::{Key, Ref, WorktreeId};
+use crate::model::{Identity, Key, Ref, Signature, WorktreeId};
 use crate::protocol::{Request, ServerFrame};
 
 fn monorepo() -> Key {
@@ -59,10 +59,22 @@ fn an_environment_is_set_up_saved_and_its_branch_taken_in_these_frames() {
                 project: project.into(),
                 worktree: WorktreeId("4444".into()),
                 to: device,
+                by: Signature {
+                    author: Identity {
+                        name: "Ada".into(),
+                        email: "ada@example.com".into(),
+                    },
+                    committer: Identity {
+                        name: "Ada".into(),
+                        email: "ada@work.example".into(),
+                    },
+                },
             },
         ),
         &json!({"type": "call", "id": 26, "op": "environment.save", "project": project,
-            "worktree": "4444", "to": DEVICE}),
+            "worktree": "4444", "to": DEVICE,
+            "by": {"author": {"name": "Ada", "email": "ada@example.com"},
+                "committer": {"name": "Ada", "email": "ada@work.example"}}}),
     );
     round_trip(
         &call(

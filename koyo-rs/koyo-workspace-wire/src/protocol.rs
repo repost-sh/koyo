@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use crate::cloud::Cloud;
 use crate::environment::FollowedEnvironment;
-use crate::model::{Followed, Key, Loss, Prefix, Projects, Ref, Start, WorktreeId};
+use crate::model::{Followed, Key, Loss, Prefix, Projects, Ref, Signature, Start, WorktreeId};
 use crate::moves::{Coming, FetchId, MoveId};
 
 /// The protocol this crate speaks; a service speaks exactly one, and works with a client of the
@@ -32,7 +32,7 @@ pub const PROTOCOL: u32 = 11;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 35;
+pub const DAEMON_VERSION: u32 = 36;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -213,15 +213,16 @@ pub enum Request {
     },
     /// Saves the environment the checkout of the worktree `worktree` of `project` has in
     /// `.koyo/` (`docs/cloud.md` 4.2 step 5): makes it from scratch, then a container from it,
-    /// where `install` and `start` run; when both succeed, commits `.koyo/` on its branch and
-    /// has the host `to` take that branch (`branches.take`). Its followers hear each step.
-    /// Refused with [`Code::Refused`] while the worktree's making or a save of it runs. Answers
-    /// `{}`.
+    /// where `install` and `start` run; when both succeed, commits `.koyo/` on its branch, by
+    /// `by`, whom git commits as in the project's checkout on the host asking, and has the host
+    /// `to` take that branch (`branches.take`). Its followers hear each step. Refused with
+    /// [`Code::Refused`] while the worktree's making or a save of it runs. Answers `{}`.
     #[serde(rename = "environment.save")]
     SaveEnvironment {
         project: PathBuf,
         worktree: WorktreeId,
         to: DeviceId,
+        by: Signature,
     },
     /// Of an environment saved on the server `from`: fetches its branch `branch` of the project
     /// known by `key` from there into this host's repository of the project, as that branch,

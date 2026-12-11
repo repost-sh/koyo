@@ -2,8 +2,7 @@
 //! agent host's stand-ins: the sheet's words; **Start** making the worktree on
 //! `koyo/environment` with the files ticked; the chat made at once on Claude with full access and
 //! the setup brief, told what to set up only once the container runs; and the Environment panel
-//! beside it, following the environment, saving it to this Mac, and sending a failed save to the
-//! agent.
+//! beside it, following the environment, whose **Save** is `save`'s.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,8 +14,7 @@ use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams};
 use koyo_agent::protocol::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
 use koyo_workspace_control::{
     ContainerState, ContainerStep, CreatedIn, Environment, Followed, FollowedEnvironment, Head,
-    KoyoYml, Listing, Nix, Package, Part, Readiness, Request, Save, SaveStep, Worktree,
-    WorktreeId, Written,
+    KoyoYml, Listing, Nix, Package, Part, Readiness, Request, Save, Worktree, WorktreeId, Written,
 };
 use serde_json::{Value, json};
 
@@ -27,7 +25,7 @@ use super::render::{body, title};
 use super::{SetUp, SetUpSheet, first_message};
 use crate::chat::tests::stand_in::{Reply, StandIn as AgentHost, told};
 use crate::chat::tests::summary;
-use crate::checklist::{Line, Mark};
+use crate::checklist::Line;
 use crate::hosts::Member;
 use crate::model::{BranchUnit, PaneKind};
 use crate::modal;
@@ -42,6 +40,7 @@ use crate::workspace_service::stand_in::{
 
 mod again;
 mod catalog;
+mod save;
 
 /// The id the agent host's stand-in gives the chat it makes.
 const MADE: &str = "0193a2f0-6c1e-7b3a-9f21-00000000e001";
@@ -155,11 +154,13 @@ fn environment(made: &Path, container: ContainerState) -> Worktree {
 }
 
 /// A set-up under way: the window's shell, buildbox's and its agent host's stand-ins, the
-/// project's and the worktree's folders on buildbox, the worktree's id, and the project's name.
+/// project's main checkout on this Mac, the project's and the worktree's folders on buildbox, the
+/// worktree's id, and the project's name.
 struct Rig {
     shell: Entity<Shell>,
     there: StandIn,
     agent: AgentHost,
+    here: PathBuf,
     project: PathBuf,
     made: PathBuf,
     id: WorktreeId,
@@ -322,6 +323,7 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
         shell,
         there,
         agent,
+        here: root,
         project,
         made,
         id,
@@ -407,91 +409,4 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
         tabs.filter(|pane| pane.kind() == PaneKind::Chat).count()
     });
     assert_eq!(chats, 1, "the setup's chat, and no other");
-}
-
-#[gpui_kit::test]
-fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppContext) {
-    let rig = started("set-up-environment-save", false, cx);
-    until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
-    let followed = Request::FollowEnvironment {
-        project: rig.project.clone(),
-        worktree: rig.id.clone(),
-    };
-    until(cx, "the panel follows it", |_| rig.there.asked().contains(&followed));
-    rig.tell(nothing_yet());
-    let made = making(&rig.name);
-    until(cx, "the panel", |cx| rig.said(cx) == Some(made.clone()));
-    rig.container(ContainerState::Running);
-    until(cx, "told once it runs", |_| !rig.agent.of("turns.send").is_empty());
-    let nothing = (None, None, Vec::new(), None, None);
-    until(cx, "nothing written to save", |cx| rig.said(cx) == Some(nothing.clone()));
-    rig.tell(Environment {
-        written: written(),
-        save: Save::Unsaved,
-    });
-    let done = (None, None, Vec::new(), None, Some(Offer::Save));
-    until(cx, "written, the agent done", |cx| rig.said(cx) == Some(done.clone()));
-
-    let panel = rig.panel(cx).unwrap();
-    panel.update(cx, EnvironmentPanel::save);
-    let saved = Request::SaveEnvironment {
-        project: rig.project.clone(),
-        worktree: rig.id.clone(),
-        to: THIS,
-    };
-    until(cx, "saved, to this Mac", |_| rig.there.asked().contains(&saved));
-
-    rig.tell(Environment {
-        written: written(),
-        save: Save::Saving {
-            done: vec![SaveStep::Container],
-            step: SaveStep::Install,
-        },
-    });
-    let step = |mark, words| Line {
-        step: true,
-        ..Line::marked(mark, words)
-    };
-    let saving = (
-        None,
-        None,
-        vec![
-            Line::marked(Mark::Working, "Making the environment from scratch"),
-            step(Mark::Done, "Making the container"),
-            step(Mark::Working, "Installing dependencies"),
-        ],
-        None,
-        None,
-    );
-    until(cx, "being saved", |cx| rig.said(cx) == Some(saving.clone()));
-
-    let output = "ERR_PNPM_NO_LOCKFILE  Cannot install with \"frozen-lockfile\"";
-    rig.tell(Environment {
-        written: written(),
-        save: Save::Failed {
-            done: vec![SaveStep::Container],
-            step: SaveStep::Install,
-            detail: "install exited with 1".into(),
-            output: output.into(),
-        },
-    });
-    let failed = (
-        None,
-        None,
-        vec![
-            Line::marked(Mark::Failed, "Making the environment from scratch"),
-            step(Mark::Done, "Making the container"),
-            step(Mark::Failed, "Installing dependencies"),
-            Line::said("Couldn't make the environment: install failed."),
-        ],
-        Some(output.to_owned()),
-        Some(Offer::SendToAgent),
-    );
-    until(cx, "the save failed", |cx| rig.said(cx) == Some(failed.clone()));
-    panel.update(cx, EnvironmentPanel::send_to_agent);
-    until(cx, "sent to the agent", |_| rig.agent.of("turns.send").len() == 2);
-    let sent = rig.agent.of("turns.send").remove(1);
-    assert_eq!(sent["threadId"], MADE);
-    let text = to_agent("install exited with 1", output);
-    assert_eq!(sent["prompt"]["text"], Value::String(text));
 }

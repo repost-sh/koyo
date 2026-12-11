@@ -194,11 +194,18 @@ pub struct Sending {
     pub identity: Option<Identity>,
 }
 
-/// Who commits: the `user.name` and `user.email` of a repository's git config.
+/// Who commits, or wrote a commit: a name and an address, as git writes them on a commit.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identity {
     pub name: String,
     pub email: String,
+}
+
+/// Who a commit is by: who wrote it and who committed it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub author: Identity,
+    pub committer: Identity,
 }
 
 /// `projects.offered`'s answer: the files git ignores in the project's main checkout that a new

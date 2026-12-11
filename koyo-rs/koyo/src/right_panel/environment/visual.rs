@@ -222,6 +222,7 @@ impl Stage {
                 project: "/var/lib/koyo/projects/monorepo".into(),
                 worktree: WorktreeId("environment".into()),
                 name: "monorepo".into(),
+                here: Some("/Users/me/monorepo".into()),
             },
             environment,
             setup: Setup {

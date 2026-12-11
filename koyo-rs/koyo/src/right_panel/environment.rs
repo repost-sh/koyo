@@ -21,7 +21,7 @@ mod tests;
 #[cfg(feature = "visual-check")]
 pub(crate) mod visual;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription,
@@ -30,16 +30,18 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
     ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveStep, Setting,
+    Signature,
 };
 
 use super::follow::focus_once;
 use super::side::Side;
 use super::{RightPanel, View};
+use crate::blocking::{self, Blocking};
 use crate::checklist::{self, Line, Mark};
-use crate::hosts::Hosts;
+use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
-use crate::workspace_service::{self, on_host};
+use crate::workspace_service::{self, on_host, wire};
 use shown::{Shown, shown};
 
 /// Whether a worktree whose container is `container`, none for a folder, checked out at `head`,
@@ -50,12 +52,14 @@ pub(crate) fn sets_up(container: Option<&ContainerState>, head: &Head) -> bool {
 }
 
 /// The worktree a panel is of: where it is, the project's main checkout on its server, what
-/// it's known by, and the project's name, as a save's steps say it.
+/// it's known by, the project's name, as a save's steps say it, and its main checkout on this
+/// Mac, where git says who a save's commit is by: none when this Mac doesn't hold it.
 pub(crate) struct Place {
     pub seat: Seat,
     pub project: PathBuf,
     pub worktree: WorktreeId,
     pub name: SharedString,
+    pub here: Option<PathBuf>,
 }
 
 /// The chat whose agent sets the environment up, and whether that agent is at work now, as its
@@ -194,6 +198,13 @@ pub(crate) fn to_agent(detail: &str, output: &str) -> String {
     format!("Saving the environment failed: {detail}.\n\n{fence}\n{output}\n{fence}")
 }
 
+/// Whom git commits as in the checkout `here` on this Mac, as the server takes it: refused in
+/// git's words when git can't say who.
+fn signature(here: &Path, _: Blocking<'_>) -> Result<Signature, String> {
+    let by = koyo_git::Signature::of(&koyo_git::Place::Here, here);
+    by.map(wire::signature).map_err(|error| error.message)
+}
+
 pub(crate) struct EnvironmentPanel {
     place: Place,
     /// What the checkout's `.koyo/` holds and its save, as the server last said: none before it
@@ -252,17 +263,29 @@ impl EnvironmentPanel {
         cx.notify();
     }
 
-    /// **Save**: has the server save the environment as it's written, from scratch, its branch
-    /// taken by this Mac. How it goes, the server tells as it follows it.
+    /// **Save**: has the server save the environment as it's written, from scratch, its commit by
+    /// whom git commits as in the project's checkout on this Mac, its branch taken by this Mac.
+    /// Refused before the server's asked, in git's words, when git can't say who that is. How it
+    /// goes, the server tells as it follows it.
     pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(to) = Hosts::global(cx).key_of(&HostId::This) else {
+        let hosts = Hosts::global(cx);
+        let to = hosts.key_of(&HostId::This);
+        let workspace = hosts.get(&self.place.seat.host).and_then(Host::workspace).cloned();
+        let (Some(to), Some(client)) = (to, workspace) else {
             self.failed(workspace_service::unreached());
             cx.notify();
             return;
         };
+        let Some(here) = self.place.here.clone() else {
+            let name = &self.place.name;
+            self.failed(format!("Couldn't save the environment: this Mac doesn't hold {name}."));
+            cx.notify();
+            return;
+        };
         let (project, worktree) = (self.place.project.clone(), self.place.worktree.clone());
-        let saving = on_host(&self.place.seat.host, cx, move |client| {
-            client.save_environment(&project, &worktree, to)
+        let saving = blocking::spawn(cx.background_executor(), move |may| {
+            let by = signature(&here, may)?;
+            (client.save_environment(&project, &worktree, to, by)).map_err(|error| error.to_string())
         });
         self.saving = true;
         self.error = None;
@@ -304,6 +327,12 @@ impl EnvironmentPanel {
     /// What it's of.
     pub(crate) fn place(&self) -> &Place {
         &self.place
+    }
+
+    /// What went wrong last, as it says it.
+    #[cfg(test)]
+    pub(crate) fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     /// Notes that its setup stands as `setup` says now.
@@ -386,6 +415,7 @@ impl Shell {
             project: project.part(&seat.host)?.seat.path.clone(),
             worktree: project.branches[branch].id.clone(),
             name: project.name.clone(),
+            here: project.here().map(|here| here.path.clone()),
         };
         self.reach_chats(&seat.host, cx);
         let panel = cx.new(|cx| EnvironmentPanel::new(place, cx));

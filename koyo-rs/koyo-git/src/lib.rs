@@ -30,6 +30,7 @@ mod refs;
 mod refusal;
 mod relay;
 mod remove;
+mod signature;
 mod snapshot;
 mod worktree;
 
@@ -58,6 +59,7 @@ pub use refs::Ref;
 pub use refusal::{MoveError, Operation, Refusal};
 pub use relay::relay;
 pub use remove::Loss;
+pub use signature::Signature;
 pub use snapshot::Snapshot;
 pub use worktree::{Head, Worktree, git_dir};
 
