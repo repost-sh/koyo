@@ -3,14 +3,18 @@
 //! each size the grid is laid out at, as it goes: a pane dragged resizes the program at every
 //! frame, as a terminal window does. A connection lost leaves the view offline with its VT
 //! thread, which attaches again from where its engine is once the client reaches the daemon
-//! again: at once for the app's own, which it starts, and for a host's once it's back.
+//! again: at once for the app's own, which it starts, and for a host's once it's back. A
+//! terminal whose program ended with the daemon it ran under can't be attached until it's run
+//! again, as whoever ran it may: the view attaches to it afresh once the daemon says so.
 
 use std::sync::Arc;
 
 use futures::StreamExt as _;
+use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{AppContext as _, Context};
 use koyo_term_control::{
-    AttachMode, ClientError, EventKind, Handle, OpenRequest, RequestBody, ResponseBody, Size,
+    AttachMode, ClientError, ErrorCode, EventKind, Handle, OpenRequest, RequestBody,
+    ResponseBody, Size,
 };
 
 use super::{Link, TerminalEvent, TerminalView};
@@ -82,6 +86,7 @@ impl TerminalView {
             Link::Opening
             | Link::Attaching { .. }
             | Link::Offline { .. }
+            | Link::Ended
             | Link::Mismatch(_)
             | Link::Replacing
             | Link::Failed(_) => {}
@@ -156,7 +161,8 @@ impl TerminalView {
     }
 
     /// Attaches at `size`, carrying on with `vt`, the VT thread of the attach before, from
-    /// where its engine is.
+    /// where its engine is. What the daemon says is heard from before the attach is asked, so a
+    /// terminal refused as ended is followed from its answer on (`ended`).
     fn attach(&mut self, size: Size, vt: Option<Vt>, cx: &mut Context<Self>) {
         let Some(handle) = self.handle.clone() else {
             return;
@@ -171,13 +177,14 @@ impl TerminalView {
         self.link = Link::Attaching { vt };
         self.resize.sent = Some(size);
         let client = Arc::clone(&self.client);
+        let heard = (handle.clone(), client.subscribe());
         cx.spawn(async move |this, cx| {
             let attached = cx
                 .background_spawn(async move {
                     client.attach(&handle, size, AttachMode::Control, since)
                 })
                 .await;
-            this.update(cx, |this, cx| this.attached(attached, cx)).ok();
+            this.update(cx, |this, cx| this.attached(attached, heard, cx)).ok();
         })
         .detach();
     }
@@ -185,6 +192,7 @@ impl TerminalView {
     fn attached(
         &mut self,
         attached: Result<koyo_term_session::client::Attachment, ClientError>,
+        heard: (Handle, UnboundedReceiver<Notice>),
         cx: &mut Context<Self>,
     ) {
         let kept = match std::mem::replace(&mut self.link, Link::Waiting) {
@@ -193,6 +201,9 @@ impl TerminalView {
         };
         let attachment = match attached {
             Ok(attachment) => attachment,
+            Err(ClientError::Protocol(error)) if error.code == ErrorCode::Exited => {
+                return self.ended(heard, cx);
+            }
             Err(error) => return self.unlinked(error, kept, "attach", cx),
         };
         self.exited = attachment.record.exit;
@@ -281,7 +292,7 @@ impl TerminalView {
         cx.notify();
         let client = Arc::clone(&self.client);
         let mut notices = client.subscribe();
-        self.reaching = Some(cx.spawn(async move |this, cx| {
+        self.waiting = Some(cx.spawn(async move |this, cx| {
             let reached = cx.background_spawn(async move { client.reach() }).await;
             let again = !matches!(reached, Err(ClientError::Offline(_)))
                 || loop {
@@ -303,11 +314,54 @@ impl TerminalView {
         let Link::Offline { vt } = std::mem::replace(&mut self.link, Link::Waiting) else {
             return;
         };
-        self.reaching = None;
+        self.waiting = None;
         match (&self.handle, self.fill.get()) {
             (Some(_), Some(grid)) => self.attach(size_of(grid), vt, cx),
             (Some(_), None) => {}
             (None, _) => self.link_again(cx),
+        }
+        cx.notify();
+    }
+
+    /// The daemon answered the attach of terminal `handle` saying its program ended with the
+    /// daemon it ran under: the view shows the terminal as it last was, which the terminal's bar
+    /// says ended, until `notices`, heard since before the attach was asked, say the terminal
+    /// opened again, or the connection they came on ended, which may have missed it; then it
+    /// attaches afresh, as the terminal's output starts over when it runs again.
+    fn ended(
+        &mut self,
+        (handle, mut notices): (Handle, UnboundedReceiver<Notice>),
+        cx: &mut Context<Self>,
+    ) {
+        self.link = Link::Ended;
+        cx.notify();
+        self.waiting = Some(cx.spawn(async move |this, cx| {
+            let again = loop {
+                match notices.next().await {
+                    Some(Notice::Event(event))
+                        if event.handle == handle
+                            && matches!(event.kind, EventKind::Opened { .. }) =>
+                    {
+                        break true;
+                    }
+                    Some(Notice::Disconnected) => break true,
+                    Some(_) => {}
+                    None => break false,
+                }
+            };
+            if again {
+                this.update(cx, TerminalView::run_again).ok();
+            }
+        }));
+    }
+
+    /// The terminal that ended with its daemon runs again, or may: the view attaches to it
+    /// afresh, from a snapshot, once its first layout gives the size.
+    fn run_again(&mut self, cx: &mut Context<Self>) {
+        self.waiting = None;
+        self.link = Link::Waiting;
+        if let Some(grid) = self.fill.get() {
+            self.attach(size_of(grid), None, cx);
         }
         cx.notify();
     }

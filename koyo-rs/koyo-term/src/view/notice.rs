@@ -45,6 +45,7 @@ impl TerminalView {
             | Link::Waiting
             | Link::Attaching { .. }
             | Link::Attached { .. }
+            | Link::Ended
             | Link::Mismatch(_) => None,
         }
     }

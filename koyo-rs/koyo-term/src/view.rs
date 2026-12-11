@@ -1,7 +1,8 @@
 //! A terminal as a view (`docs/terminals.md` 7.1): attached once its first layout gives the
 //! size to attach with, fed frames by its VT thread, sized to its bounds as they change, and
 //! detached, never closed, when it goes away: the terminal lives on in the daemon. While the
-//! daemon can't be reached it shows the terminal as it last was, and carries on from there.
+//! daemon can't be reached it shows the terminal as it last was, and carries on from there; so
+//! it does while the terminal's program ended with its daemon, until the terminal runs again.
 
 use std::cell::{Cell as Shared, RefCell};
 use std::rc::Rc;
@@ -141,6 +142,10 @@ pub(crate) enum Link {
     Offline {
         vt: Option<Vt>,
     },
+    /// The terminal's program ended with the daemon it ran under, which keeps the terminal to
+    /// run again by its handle: the view shows it as it last was, and attaches to it afresh once
+    /// the daemon says it runs again.
+    Ended,
     /// The daemon can't serve this client: it speaks another protocol, and one side is
     /// behind; or, with `None`, it's the app's own daemon of another build, which the notice
     /// offers to replace (`docs/terminals.md` 5.1).
@@ -185,8 +190,9 @@ pub struct TerminalView {
     /// it's dragged to last.
     resize: link::Latest<Size>,
     updates: Option<Task<()>>,
-    /// Waits, while the daemon can't be reached, for a connection to attach again over.
-    reaching: Option<Task<()>>,
+    /// Waits for what has the view attach again: a connection to attach over, while the daemon
+    /// can't be reached; its terminal run again, while it ended with its daemon.
+    waiting: Option<Task<()>>,
     /// The title the view last said the terminal has, since it last said it opened.
     told_title: Option<String>,
     seen: bool,
@@ -256,7 +262,7 @@ impl TerminalView {
             focus,
             resize: link::Latest::default(),
             updates: None,
-            reaching: None,
+            waiting: None,
             told_title: None,
             seen: true,
             blink: None,

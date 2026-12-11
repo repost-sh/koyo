@@ -5,8 +5,8 @@ use std::path::Path;
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::{
-    Actor, ActorKind, ClientError, Event, EventKind, Handle, NameFrom, Status, TerminalRecord,
-    TerminalSummary,
+    Actor, ActorKind, ClientError, Event, EventKind, Exit, Handle, NameFrom, Status,
+    TerminalRecord, TerminalSummary,
 };
 
 use crate::hosts::{self, Hosts, Link, Member};
@@ -201,4 +201,81 @@ fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
         shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &event, cx));
     }
     assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["web"]);
+}
+
+/// The tabs of the checkout at `root` on this machine by their titles, in their order, and the
+/// place of the one shown.
+fn row(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<String>, Option<usize>) {
+    cx.read(|cx| {
+        let workspace = &shell.read(cx).workspace;
+        let at = workspace.unit_at(&Seat::here(root));
+        let (project, branch) = at.expect("the checkout is listed");
+        let unit = &workspace.projects[project].branches[branch];
+        let titles = (unit.tabs().iter()).map(|tab| tab.first().title.to_string());
+        (titles.collect(), unit.shown())
+    })
+}
+
+/// A terminal that ended with its daemon is the same terminal once it's run again under its
+/// name, by the same handle, as Koyo runs a Cloud worktree's process again once the daemon is
+/// back: its tab keeps its place and whether it's shown through the restart, and follows it.
+#[gpui_kit::test]
+fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
+    cx: &mut TestAppContext,
+) {
+    let root = repo("restart-keeps-tab", &[("README.md", "hi\n")]);
+    let (_, shell) = shell_with(&[&root], cx);
+    let at = root.to_str().unwrap();
+    let web = |incarnation, exit: Option<Exit>| TerminalSummary {
+        record: TerminalRecord {
+            name: "web".into(),
+            command: vec!["npm".into(), "run".into(), "dev".into()],
+            incarnation,
+            exit,
+            ..terminal_record("term_web", at, Status::Running, "npm run dev")
+        },
+        preview: String::new(),
+    };
+    let zsh = terminal_listed("term_zsh", "zsh", &root);
+    let tabs = shell.update(cx, |shell, cx| {
+        let seat = Seat::here(&root);
+        let tabs: Vec<u64> = [("term_web", "web", true), ("term_zsh", "zsh", false)]
+            .into_iter()
+            .map(|(handle, name, shown)| {
+                let named = (name.into(), NameFrom::Given);
+                let id = shell.terminals.bring_back(HostId::This, Handle(handle.into()), named);
+                shell.workspace.add_terminal_tab(&seat, id, name.into(), shown);
+                id
+            })
+            .collect();
+        let running = Listed::Terminals(vec![web(1, None), zsh.clone()]);
+        shell.listed(HostId::This, running, cx);
+        tabs
+    });
+    let before = row(&shell, &root, cx);
+    assert_eq!(before, (vec!["web".to_owned(), "zsh".to_owned()], Some(0)));
+
+    let restarted = Exit {
+        code: None,
+        signal: None,
+        daemon_restart: true,
+    };
+    shell.update(cx, |shell, cx| {
+        shell.lost_terminals(HostId::This, cx);
+        let back = Listed::Terminals(vec![web(1, Some(restarted)), zsh]);
+        shell.listed(HostId::This, back, cx);
+    });
+    assert_eq!(row(&shell, &root, cx), before, "its tab stays where it was, shown");
+
+    let again = Event {
+        handle: Handle("term_web".into()),
+        kind: EventKind::Opened {
+            terminal: Box::new(web(2, None).record),
+        },
+    };
+    shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &again, cx));
+    assert_eq!(row(&shell, &root, cx), before, "run again, it has the tab it had");
+    let web = Handle("term_web".into());
+    let showing = shell.read_with(cx, |shell, _| shell.terminals.tab_of(HostId::This, &web));
+    assert_eq!(showing, Some(tabs[0]));
 }

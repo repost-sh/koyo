@@ -253,6 +253,46 @@ async fn a_view_that_loses_its_host_carries_on_from_where_it_was(cx: &mut TestAp
     assert!(!view.read_with(cx, |view, _| view.is_offline()));
 }
 
+/// A terminal whose program ended with its host's daemon, as a restart ends it, leaves the view
+/// showing it as it last was, with nothing said over it: the terminal's bar says it ended. Once
+/// the daemon says it runs again, the view attaches to it afresh, as its output starts over.
+#[gpui_kit::test]
+async fn a_view_whose_terminal_ended_with_its_daemon_follows_it_run_again(
+    cx: &mut TestAppContext,
+) {
+    let (host, attaches) = Host::new("hello");
+    let client = TermClient::over(host.connector(), "1.0.0");
+    let view = host_view(Arc::clone(&client), cx);
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None), "the first attach");
+    until(&view, |view| view.text().contains("hello"), cx).await;
+
+    host.set_up(false);
+    host.cut();
+    until(&view, TerminalView::is_offline, cx).await;
+    host.end();
+    host.set_up(true);
+    client.reach().unwrap();
+    cx.run_until_parked();
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(Some(5)), "refused, the program ended");
+    let answered = |view: &TerminalView| {
+        !matches!(
+            view.link,
+            super::Link::Offline { .. } | super::Link::Attaching { .. } | super::Link::Waiting
+        )
+    };
+    until(&view, answered, cx).await;
+    assert_eq!(view.read_with(cx, |view, _| view.notice()), None);
+    assert!(view.read_with(cx, |view, _| view.text().contains("hello")), "as it last was");
+
+    let handle = view.read_with(cx, |view, _| view.handle().cloned()).unwrap();
+    let mut heard = client.subscribe();
+    host.run_again(&handle, "again");
+    heard.next().await.expect("the client hears it opened, as the view does");
+    cx.run_until_parked();
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None), "afresh");
+    until(&view, |view| view.text().contains("again"), cx).await;
+}
+
 /// The notice of a host that can't be reached is a strip above the terminal, which the grid
 /// lies below: what the terminal shows stays in sight, none of it under the notice.
 #[gpui_kit::test]

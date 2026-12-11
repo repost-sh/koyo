@@ -1,9 +1,11 @@
 //! A host's daemon of the tests' own, reached over stream pairs as the gateway hands them
 //! out: it welcomes a hello in this protocol as another build's daemon, refuses one when it's
 //! told to speak another, answers an attach with the terminal's output from where the attach
-//! asks, says what each attach asked for, and can be taken away and brought back. It opens a
-//! terminal by a fresh handle, keeping it until it's closed, and lists those it keeps; told
-//! to, it holds the opens that come until it's told to let them through.
+//! asks, says what each attach asked for, and can be taken away and brought back. Its terminal
+//! can end with it, as a restart ends it, refusing attaches until it runs again, which every
+//! connection is told. It opens a terminal by a fresh handle, keeping it until it's closed, and
+//! lists those it keeps; told to, it holds the opens that come until it's told to let them
+//! through.
 
 use std::io::{self, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
@@ -12,9 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossbeam_channel::{Receiver, Sender};
 use koyo_term_wire::{
-    Account, Actor, Control, Decoder, Handle, Message, NameFrom, Naming, OpenRequest, Outcome,
-    Output, PROTOCOL, ProtocolError, Request, RequestBody, Response, ResponseBody, Size, Speaks,
-    Status, TerminalRecord, TerminalSummary, Welcome,
+    Account, Actor, Control, Decoder, ErrorCode, Event, EventKind, Handle, Message, NameFrom,
+    Naming, OpenRequest, Outcome, Output, PROTOCOL, ProtocolError, Request, RequestBody, Response,
+    ResponseBody, Size, Speaks, Status, TerminalRecord, TerminalSummary, Welcome,
 };
 use parking_lot::{Condvar, Mutex};
 
@@ -34,6 +36,11 @@ struct Shared {
     output: Mutex<Vec<u8>>,
     /// The server's end of every connection made, to take them away.
     streams: Mutex<Vec<UnixStream>>,
+    /// What writes to each connection served, to tell it what the daemon tells every client.
+    writers: Mutex<Vec<Arc<Mutex<UnixStream>>>>,
+    /// Whether the terminal's program ended with the daemon it ran under, so an attach is
+    /// refused until it runs again.
+    ended: AtomicBool,
     /// What each attach asked to start from.
     attaches: Sender<Option<u64>>,
     /// The terminals opened and not closed yet.
@@ -56,6 +63,8 @@ impl Host {
             protocol: Mutex::new(PROTOCOL),
             output: Mutex::new(output.as_bytes().to_vec()),
             streams: Mutex::default(),
+            writers: Mutex::default(),
+            ended: AtomicBool::new(false),
             attaches,
             terminals: Mutex::default(),
             opened: Mutex::default(),
@@ -115,6 +124,27 @@ impl Host {
         self.shared.output.lock().extend_from_slice(more.as_bytes());
     }
 
+    /// The terminal's program ends with the daemon, as a restart ends it: an attach is refused
+    /// as the daemon refuses one, until it runs again.
+    pub fn end(&self) {
+        self.shared.ended.store(true, Ordering::Release);
+    }
+
+    /// The terminal `handle` runs again, as the daemon runs one that ended with it, having
+    /// printed `output`: attaches are answered from now on, and every connection is told it
+    /// opened.
+    pub fn run_again(&self, handle: &Handle, output: &str) {
+        *self.shared.output.lock() = output.as_bytes().to_vec();
+        self.shared.ended.store(false, Ordering::Release);
+        let opened = Message::Event(Event {
+            handle: handle.clone(),
+            kind: EventKind::Opened {
+                terminal: Box::new(record(handle.clone())),
+            },
+        });
+        (self.shared.writers.lock()).retain(|writer| send(writer, &opened).is_ok());
+    }
+
     /// Holds the opens that come from now on, each unanswered, until `let_opens`.
     pub fn hold_opens(&self) {
         *self.shared.holding.lock() = true;
@@ -158,6 +188,7 @@ fn serve(shared: &Arc<Shared>, mut stream: UnixStream) {
         return;
     };
     let writer = Arc::new(Mutex::new(writer));
+    shared.writers.lock().push(Arc::clone(&writer));
     let mut decoder = Decoder::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -246,6 +277,16 @@ fn answer(shared: &Shared, Request { req, body }: Request) -> Vec<Message> {
         _ => return vec![done(req, ResponseBody::Done)],
     };
     let _ = shared.attaches.send(since_offset);
+    if shared.ended.load(Ordering::Acquire) {
+        let ended = ProtocolError::new(
+            ErrorCode::Exited,
+            "the terminal's program ended with the daemon it ran under; open it again with respawn",
+        );
+        return vec![Message::Response(Response {
+            req,
+            outcome: Outcome::Err(ended),
+        })];
+    }
     let offset = since_offset.unwrap_or(0);
     let output = shared.output.lock().clone();
     let from = usize::try_from(offset).map_or(output.len(), |at| at.min(output.len()));

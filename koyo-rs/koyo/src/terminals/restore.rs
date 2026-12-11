@@ -5,11 +5,13 @@
 //!
 //! The window brings its terminal panes back first, where they were (`shell/kept.rs`), each
 //! showing the terminal it showed, by its host and its handle. A list the host gave on the
-//! connection open now then says which of those still run: one that doesn't leaves its pane, and
-//! one the list has that no pane shows, opened while the window was closed, gets a tab after the
-//! others. A host that can't be reached says nothing of them, so its panes stay as they are and
-//! its checkouts wait to be restored until its list lands (`watch.rs`); so do the panes of a host
-//! whose connection ended, until the list it gives once it's back (`docs/remote.md` 6.3).
+//! connection open now then says which of those its daemon still has: one it doesn't leaves its
+//! pane, one that ended keeps it, as the same terminal run again by its handle is the pane's
+//! again, and one running that no pane shows, opened while the window was closed, gets a tab
+//! after the others. A host that can't be reached says nothing of them, so its panes stay as
+//! they are and its checkouts wait to be restored until its list lands (`watch.rs`); so do the
+//! panes of a host whose connection ended, as its daemon restarting ends it, until the list it
+//! gives once it's back (`docs/remote.md` 6.3).
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -152,9 +154,11 @@ impl Shell {
         false
     }
 
-    /// Takes in `host`'s list of `terminals`: those of the `fresh` checkouts no tab shows get
-    /// tabs, and the panes waiting for the list keep the terminals that still run and leave for
-    /// those that don't.
+    /// Takes in `host`'s list of `terminals`: those that run in the `fresh` checkouts no tab
+    /// shows get tabs, as do the person's shells a daemon restart ended, which run again; the
+    /// panes waiting for the list keep the terminals it has, running or ended, and leave for
+    /// those it doesn't. A terminal that ended keeps its tab, which follows it once it's run
+    /// again by the same handle, as whoever ran it before the daemon restarted may run it.
     pub(crate) fn take_terminals(
         &mut self,
         host: HostId,
@@ -176,23 +180,25 @@ impl Shell {
                 self.chat_listed(host, &record);
                 continue;
             }
-            let source = match record.exit {
-                None => Source::Existing {
-                    handle: record.handle.clone(),
-                    name: name.clone(),
-                    name_from: record.name_from,
-                },
+            let shown = Source::Existing {
+                handle: record.handle.clone(),
+                name: name.clone(),
+                name_from: record.name_from,
+            };
+            let (source, new_in) = match record.exit {
+                None => (shown, fresh),
                 Some(exit)
                     if exit.daemon_restart
                         && record.command.is_empty()
                         && record.created_by.kind == ActorKind::Human =>
                 {
-                    Source::Open(Box::new(open_request(&worktree, name.clone())))
+                    let again = Source::Open(Box::new(open_request(&worktree, name.clone())));
+                    (again, fresh)
                 }
-                Some(_) => continue,
+                Some(_) => (shown, &[][..]),
             };
             let handle = Some(&record.handle);
-            self.place_terminal(host, fresh, &worktree, handle, (source, name));
+            self.place_terminal(host, new_in, &worktree, handle, (source, name));
         }
         for ended in self.unlisted_but_chats(host) {
             self.workspace.close_terminal_pane(ended);
