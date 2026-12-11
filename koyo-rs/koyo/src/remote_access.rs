@@ -1,7 +1,9 @@
 //! Remote access as the app keeps it (`docs/remote.md` 7.4, 10.1): whether it's on, and while it
 //! is, the gateway's state as its feed last said it, which Settings → Remote access shows. The
-//! gateway runs either way, and its feed says remote access is off while it's on no network. Every
-//! act on it is `koyo remote`'s own (`koyo_host::remote`), worked off the main thread on this
+//! gateway runs either way, and its feed says remote access is off while it's on no network. A
+//! switch under way stands as where it goes, whatever the feed says meanwhile of the gateway it
+//! replaces, until it's done and remote access is read after it ([`RemoteAccess::switching`]).
+//! Every act on it is `koyo remote`'s own (`koyo_host::remote`), worked off the main thread on this
 //! install's daemons and this user's service manager, so the page and the commands can't say
 //! different things. A device that joined is said once, from two of the feed's snapshots under
 //! the same count of this device's own joins ([`Event::Joined`]): the pool this device's own join
@@ -22,21 +24,20 @@ mod joining;
 pub mod stand_in;
 #[cfg(test)]
 mod tests;
+mod update;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{Receiver, sync_channel};
 
-use futures::StreamExt as _;
-use futures::channel::mpsc::unbounded;
 use gpui_kit::{App, AppContext as _, Context, Entity, EventEmitter, Global, Task};
 use koyo_daemon::harnesses::record::Had;
 use koyo_daemon::service::System;
-use koyo_gateway_control::update::{Outcome, Step};
+use koyo_gateway_control::update::Step;
 use koyo_gateway_control::{
     Admitted, Code, DeviceId, JoinCode, Joined, Listening, Member, Snapshot, Status,
 };
 use koyo_host::daemons::All;
-use koyo_host::remote::{self, Held, NotJoined, Refused, Remote, Running, State};
+use koyo_host::remote::{self, NotJoined, Refused, Remote, Running, State};
 
 use crate::blocking::{self, Blocking};
 use crate::updates;
@@ -95,8 +96,9 @@ pub struct RemoteAccess {
     known: Option<Listing>,
     /// The device each code this Mac's gateway showed admitted, as the feed last said.
     admitted: Vec<Admitted>,
-    /// Whether a switch is under way.
-    switching: bool,
+    /// Where a switch under way goes, on or off, until it's done and remote access read after
+    /// it: none while none is.
+    switching: Option<bool>,
     /// Why the last act failed, until the next.
     said: Option<String>,
     /// The other devices asked to update, until the feed shows each back on this Koyo's wire
@@ -121,7 +123,7 @@ pub fn init(cx: &mut App) {
         shown: Shown::Reading,
         known: None,
         admitted: Vec::new(),
-        switching: false,
+        switching: None,
         said: None,
         updating: HashMap::new(),
         adds: Adds::Reading,
@@ -180,7 +182,9 @@ impl RemoteAccess {
         self.said.as_deref()
     }
 
-    pub fn switching(&self) -> bool {
+    /// Where a switch under way goes, on or off, until it's done and remote access read after
+    /// it: none while none is.
+    pub fn switching(&self) -> Option<bool> {
         self.switching
     }
 
@@ -285,7 +289,8 @@ impl RemoteAccess {
         cx.notify();
     }
 
-    /// Switches remote access on or off, ending the terminals running here if `end_terminals`.
+    /// Switches remote access on or off, ending the terminals running here if `end_terminals`:
+    /// [`switching`](Self::switching) there until it's done and remote access read after it.
     /// Answers the terminals it would end when it wasn't told it may, and did nothing; why it
     /// failed is [`said`](Self::said).
     pub fn switch(
@@ -294,26 +299,29 @@ impl RemoteAccess {
         end_terminals: bool,
         cx: &mut Context<Self>,
     ) -> Task<Option<Vec<Running>>> {
-        self.switching = true;
-        let switching = self.acting(
-            move |remote, may| {
-                if on {
-                    remote.switch_on(end_terminals, may).map(drop)
-                } else {
-                    remote.switch_off(end_terminals, may)
-                }
-            },
-            cx,
-        );
+        self.switching = Some(on);
+        self.said = None;
+        cx.notify();
+        let switching = then_read(cx, move |remote, may| {
+            if on {
+                remote.switch_on(end_terminals, may).map(drop)
+            } else {
+                remote.switch_off(end_terminals, may)
+            }
+        });
         cx.spawn(async move |this, cx| {
-            let ending = switching.await;
-            (this.update(cx, |this, cx| {
-                this.switching = false;
-                cx.notify();
-            }))
-            .ok();
-            ending
+            let switched = switching.await;
+            (this.update(cx, |this, cx| this.switched(switched, cx)))
+                .ok()
+                .flatten()
         })
+    }
+
+    /// The switch under way done, as `switched` says: no longer under way, and remote access
+    /// shown as read after it ([`acted`](Self::acted)).
+    fn switched(&mut self, switched: Acted, cx: &mut Context<Self>) -> Option<Vec<Running>> {
+        self.switching = None;
+        self.acted(switched, cx)
     }
 
     /// A code for a device to join with, shown in the window; why there's none is
@@ -348,65 +356,6 @@ impl RemoteAccess {
         removing.detach();
     }
 
-    /// Asks `member` to update to this Koyo's release, ending what runs there if
-    /// `end_terminals`: where it stands is [`updating`](Self::updating) of it, until the feed
-    /// shows it back on this Koyo's wire number. Answers what it would end when it wasn't told it
-    /// may, and did nothing.
-    pub fn update(
-        &mut self,
-        member: Member,
-        end_terminals: bool,
-        cx: &mut Context<Self>,
-    ) -> Task<Option<Held>> {
-        let device = member.device;
-        self.updating.insert(device, Updating::Asked);
-        cx.notify();
-        let (tell, mut told) = unbounded();
-        let asking = work(cx, move |remote, may| {
-            let artifacts = updates::host_artifacts(may).unwrap_or_default();
-            let mut step = |step| drop(tell.unbounded_send(step));
-            remote.update(&member, artifacts, end_terminals, &mut step, may)
-        });
-        cx.spawn(async move |this, cx| {
-            while let Some(step) = told.next().await {
-                let took = |this: &mut Self, cx: &mut Context<Self>| {
-                    this.updating.insert(device, Updating::Step(step));
-                    cx.notify();
-                };
-                this.update(cx, took).ok();
-            }
-            let updated = asking.await;
-            let ended = this.update(cx, |this, cx| this.updated(device, updated, cx));
-            ended.ok().flatten()
-        })
-    }
-
-    /// `device`, asked to update, `updated` so: what it would end, if that held it.
-    fn updated(
-        &mut self,
-        device: DeviceId,
-        updated: Result<Outcome, String>,
-        cx: &mut Context<Self>,
-    ) -> Option<Held> {
-        let held = match updated {
-            Ok(Outcome::Updated | Outcome::Current) => {
-                self.updating.insert(device, Updating::Reconnecting);
-                None
-            }
-            Ok(Outcome::Held { terminals, chats }) => {
-                self.updating.remove(&device);
-                Some(Held { terminals, chats })
-            }
-            Ok(Outcome::Failed(why)) | Err(why) => {
-                log::warn!("remote access: {device} didn't update: {why}");
-                self.updating.insert(device, Updating::Failed(why));
-                None
-            }
-        };
-        cx.notify();
-        held
-    }
-
     /// Has the gateway keep the Mac awake while it's plugged in, or not.
     pub fn stay_awake(&mut self, on: bool, cx: &mut Context<Self>) {
         let setting = self.acting(move |remote, may| Ok(remote.stay_awake(on, may)?), cx);
@@ -438,8 +387,8 @@ impl RemoteAccess {
         .detach();
     }
 
-    /// Works `act` off the main thread, then reads remote access again: answers the terminals
-    /// it would have ended, if it was refused for them; why it failed otherwise is
+    /// Works `act` off the main thread, then reads remote access again there: answers the
+    /// terminals it would have ended, if it was refused for them; why it failed otherwise is
     /// [`said`](Self::said).
     fn acting(
         &mut self,
@@ -448,15 +397,26 @@ impl RemoteAccess {
     ) -> Task<Option<Vec<Running>>> {
         self.said = None;
         cx.notify();
-        let acting = work(cx, act);
+        let acting = then_read(cx, act);
         cx.spawn(async move |this, cx| {
-            let done = acting.await;
-            let answered = this.update(cx, |this, cx| {
-                this.read(cx);
-                this.refused(done, cx)
-            });
-            answered.ok().flatten()
+            let acted = acting.await;
+            (this.update(cx, |this, cx| this.acted(acted, cx)))
+                .ok()
+                .flatten()
         })
+    }
+
+    /// An act done and remote access read after it, as `acted` says: shown as read, and the
+    /// terminals the act would have ended, if it was refused for them; why it failed otherwise
+    /// said. Where this install's remote access couldn't be worked, neither was done, for the
+    /// same reason.
+    fn acted(&mut self, acted: Acted, cx: &mut Context<Self>) -> Option<Vec<Running>> {
+        let (done, state) = match acted {
+            Ok(acted) => acted,
+            Err(why) => (Err(Refused::Failed(why.clone())), Err(why)),
+        };
+        self.read_as(state, cx);
+        self.refused(done, cx)
     }
 
     /// The terminals `done` would have ended, if it was refused for them; why it failed
@@ -477,6 +437,19 @@ impl RemoteAccess {
             }
         }
     }
+}
+
+/// How an act on remote access went, and remote access as read after it; or why this install's
+/// remote access couldn't be worked.
+type Acted = Result<(Result<(), Refused>, Result<State, String>), String>;
+
+/// Works `act` on this install's remote access off the main thread, then reads there how remote
+/// access stands after it.
+fn then_read(
+    cx: &App,
+    act: impl FnOnce(&Remote<'_, System>, Blocking<'_>) -> Result<(), Refused> + Send + 'static,
+) -> Task<Acted> {
+    work(cx, move |remote, may| Ok((act(remote, may), remote.state(may))))
 }
 
 /// Works `act` on this install's remote access, off the main thread.

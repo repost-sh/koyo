@@ -1,7 +1,7 @@
-//! Settings → Remote access (`docs/remote.md` 10.1): the switch, and while it's on, where the
-//! gateway listens, staying awake while plugged in, and your devices as the gateway's feed says
-//! them, each another's to remove, this Mac's with a code to show (`add_device`) and a pool to
-//! join (`join`). What it shows is `crate::remote_access`'s, and every act is `koyo remote`'s,
+//! Settings → Remote access (`docs/remote.md` 10.1): the switch, which shows where it goes while
+//! it switches, and alone then, beside a spinner; and while it's on, where the gateway listens,
+//! staying awake while plugged in, and your devices as the gateway's feed says them, each
+//! another's to remove, this Mac's with a code to show (`add_device`) and a pool to join (`join`). What it shows is `crate::remote_access`'s, and every act is `koyo remote`'s,
 //! asked first when it would end the terminals running here, as a quit asks. A device that
 //! needs a newer Koyo says so, with Update beside it (7.6), which asks first when the update
 //! would end its terminals or its chats at work (`update`) and shows each step in its row; this
@@ -52,6 +52,9 @@ const GATEWAY_OFF: &str = "Koyo's gateway isn't on the network.";
 const ALONE: &str = "Only this Mac so far.";
 /// What the switch's row says until remote access is read, a spinner turning beside it.
 const CHECKING: &str = "Checking whether it's on";
+/// What it says while remote access switches on, and off, a spinner turning beside it.
+const TURNING_ON: &str = "Turning on";
+const TURNING_OFF: &str = "Turning off";
 /// What Your devices says until the gateway's feed lists them, a spinner turning beside it.
 const LOOKING: &str = "Looking for them";
 
@@ -80,27 +83,31 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
     let access = remote_access(cx);
     let access = access.read(cx);
     let mut sections = vec![switch(access)];
-    if let Shown::On { members, .. } = access.shown() {
+    if let (None, Shown::On { members, .. }) = (access.switching(), access.shown()) {
         sections.push(devices(access, members.as_deref(), cx));
     }
     sections
 }
 
-/// The switch, saying how remote access stands, and staying awake while it's on.
+/// The switch, saying how remote access stands, or where it goes while it switches, and staying
+/// awake while it's on.
 fn switch(access: &RemoteAccess) -> SettingsSection {
     let shown = access.shown();
-    let said = access.said().map_or_else(|| standing(shown), Line::said);
-    let toggle = Toggle::new("remote-access", matches!(shown, Shown::On { .. }), flip)
-        .enabled(!access.switching() && *shown != Shown::Reading);
+    let said = access.said().map_or_else(|| standing(shown, access.switching()), Line::said);
+    let (on, takes) = position(access);
+    let toggle = Toggle::new("remote-access", on, flip).enabled(takes);
     let section = SettingsSection::new("Remote access")
         .row(says(SettingRow::new("Remote access"), said).control(toggle));
-    let Shown::On {
-        status: Status {
-            stay_awake: Some(awake),
+    let (
+        None,
+        Shown::On {
+            status: Status {
+                stay_awake: Some(awake),
+                ..
+            },
             ..
         },
-        ..
-    } = shown
+    ) = (access.switching(), shown)
     else {
         return section;
     };
@@ -110,14 +117,27 @@ fn switch(access: &RemoteAccess) -> SettingsSection {
     section.row(SettingRow::new("Stay awake while plugged in").control(awake))
 }
 
-/// How remote access stands, as the switch's row says it: until it's read, that it checks,
-/// beside a spinner.
-fn standing(shown: &Shown) -> Line {
-    let listening = match shown {
-        Shown::Reading => return Line::marked(Mark::Working, CHECKING),
-        Shown::Off => return Line::said(OFF),
-        Shown::Unknown(why) => return Line::said(why.clone()),
-        Shown::On { status, .. } => &status.listening,
+/// Where the switch shows remote access, on or off, and whether it takes a click: where a switch
+/// under way goes, taking none until it's there; else on while remote access is, taking one once
+/// it's read.
+fn position(access: &RemoteAccess) -> (bool, bool) {
+    let shown = access.shown();
+    match access.switching() {
+        Some(on) => (on, false),
+        None => (matches!(shown, Shown::On { .. }), *shown != Shown::Reading),
+    }
+}
+
+/// How remote access stands, `shown`, as the switch's row says it: while it switches, `switching`,
+/// where it goes, and until it's read, that it checks, each beside a spinner.
+fn standing(shown: &Shown, switching: Option<bool>) -> Line {
+    let listening = match (switching, shown) {
+        (Some(true), _) => return Line::marked(Mark::Working, TURNING_ON),
+        (Some(false), _) => return Line::marked(Mark::Working, TURNING_OFF),
+        (None, Shown::Reading) => return Line::marked(Mark::Working, CHECKING),
+        (None, Shown::Off) => return Line::said(OFF),
+        (None, Shown::Unknown(why)) => return Line::said(why.clone()),
+        (None, Shown::On { status, .. }) => &status.listening,
     };
     Line::said(match listening {
         Listening::At(addresses) => addresses.first().map_or_else(

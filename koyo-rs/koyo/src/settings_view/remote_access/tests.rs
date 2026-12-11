@@ -1,7 +1,7 @@
 use gpui_kit::TestAppContext;
 use koyo_gateway_control::update::{Daemon, Step, Terminal};
 use koyo_gateway_control::{Behind, JoinCode, Snapshot, System};
-use koyo_host::remote::{Held, Running};
+use koyo_host::remote::{Held, Running, State};
 use koyo_workspace_control::{Check, Request, Unready};
 
 use super::super::SettingsPage;
@@ -71,6 +71,43 @@ fn the_page_says_how_remote_access_stands_and_lists_your_devices_as_the_feed_say
         ]
     );
     assert!(cx.read(|cx| SettingsPage::RemoteAccess.matches("needs koyo 1.9", cx)));
+}
+
+#[gpui_kit::test]
+fn while_remote_access_switches_the_row_says_so_and_the_switch_shows_where_it_goes_until_there(
+    cx: &mut TestAppContext,
+) {
+    cx.update(crate::test_support::init);
+    let access = cx.update(|cx| remote_access(cx));
+    let stands = |cx: &mut TestAppContext| {
+        let position = cx.read(|cx| position(remote_access(cx).read(cx)));
+        (said(cx), mark_of("Remote access", cx), position)
+    };
+    let words = |said: &[&str]| said.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
+    let switch = "Remote access:";
+    cx.update(|cx| stand_in::off(&access, cx));
+
+    cx.update(|cx| stand_in::switching(&access, true, cx));
+    let mut no_network = alone();
+    no_network.status.listening = Listening::Off;
+    fed(&no_network, cx);
+    let turning_on = words(&[switch, "Remote access: Turning on"]);
+    assert_eq!(stands(cx), (turning_on, Some(Mark::Working), (true, false)));
+
+    cx.update(|cx| stand_in::switched(&access, State::On(alone().status), cx));
+    let on = "Remote access: On at 100.101.102.103.";
+    let devices = ["Your devices:", "Your devices: Looking for them"];
+    let on = words(&[switch, on, "Stay awake while plugged in", devices[0], devices[1]]);
+    assert_eq!(stands(cx), (on, None, (true, true)));
+
+    cx.update(|cx| stand_in::switching(&access, false, cx));
+    let turning_off = words(&[switch, "Remote access: Turning off"]);
+    assert_eq!(stands(cx), (turning_off, Some(Mark::Working), (false, false)));
+
+    cx.update(|cx| stand_in::switched(&access, State::Off, cx));
+    let off = "Remote access: Reach your other computers' chats and terminals, and this one's from \
+               them, over Tailscale.";
+    assert_eq!(stands(cx), (words(&[switch, off]), None, (false, true)));
 }
 
 #[test]

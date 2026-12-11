@@ -105,3 +105,20 @@ pub fn adds(access: &Entity<RemoteAccess>, adds: super::enrolment::Adds, cx: &mu
         cx.notify();
     });
 }
+
+/// A switch of remote access under way, to `on`.
+#[cfg(test)]
+pub fn switching(access: &Entity<RemoteAccess>, on: bool, cx: &mut App) {
+    access.update(cx, |access, cx| {
+        access.switching = Some(on);
+        cx.notify();
+    });
+}
+
+/// The switch under way done, remote access read after it as `state`.
+#[cfg(test)]
+pub fn switched(access: &Entity<RemoteAccess>, state: State, cx: &mut App) {
+    access.update(cx, |access, cx| {
+        access.switched(Ok((Ok(()), Ok(state))), cx);
+    });
+}

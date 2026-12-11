@@ -4,6 +4,7 @@ use std::rc::Rc;
 use gpui_kit::TestAppContext;
 use koyo_daemon::harnesses::Harness;
 use koyo_daemon::harnesses::record::{self, Bringing};
+use koyo_gateway_control::update::Outcome;
 use koyo_gateway_control::{Behind, Key, kinds};
 use koyo_host::remote::{Held, Refused, Running};
 
