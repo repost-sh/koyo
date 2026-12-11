@@ -3,17 +3,21 @@
 //! Container** in its menu; the chat New Worktree opens on it, which waits for its container to
 //! run and takes no tab the person opened meanwhile; and the chat whose agent sets the project's
 //! environment up in one, which Set Up Environment starts at once and tells what to do once its
-//! container runs (`set_up`, 4.2). The server does each, and the window hears how the container
-//! stands in its listing.
+//! container runs (`set_up`, 4.2). What a chat in one can choose from is asked for once it runs
+//! too, as the provider runs there to answer. The server does each, and the window hears how the
+//! container stands in its listing.
 
-use gpui_kit::{Action, Context, Div, InteractiveElement as _, Window};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use gpui_kit::{Action, Context, Div, Entity, InteractiveElement as _, Window};
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_agent::protocol::model::Prompt;
-use koyo_workspace_control::ContainerState;
 
+use crate::chat::Chats;
 use crate::modal;
 use crate::model::{PaneKind, Tab};
-use crate::place::WorktreeId;
+use crate::place::{HostId, WorktreeId};
 use crate::workspace_service::on_host;
 
 use super::Shell;
@@ -169,7 +173,23 @@ impl Shell {
         let Some((project, branch)) = self.workspace.unit_of(worktree) else {
             return false;
         };
-        let container = &self.workspace.projects[project].branches[branch].container;
-        container.as_ref().is_some_and(|state| *state != ContainerState::Running)
+        self.workspace.projects[project].branches[branch].waits_to_run()
+    }
+
+    /// Tells each host's chats which of its checkouts are in a container that doesn't run yet,
+    /// as the window lists them: what a chat in one can choose from is asked for once it runs,
+    /// as the chat is told what to do then (`Chats::wait_for_containers`).
+    pub(crate) fn tell_chats_what_waits(&mut self, cx: &mut Context<Self>) {
+        let mut waiting: HashMap<HostId, HashSet<PathBuf>> = HashMap::new();
+        let units = self.workspace.projects.iter().flat_map(|project| &project.branches);
+        for unit in units.filter(|unit| unit.waits_to_run()) {
+            waiting.entry(unit.host).or_default().insert(unit.worktree.path.clone());
+        }
+        let hosts: Vec<(HostId, Entity<Chats>)> =
+            (self.chat_tabs.hosts()).map(|(host, chats)| (host, chats.clone())).collect();
+        for (host, chats) in hosts {
+            let waiting = waiting.remove(&host).unwrap_or_default();
+            chats.update(cx, |chats, cx| chats.wait_for_containers(waiting, cx));
+        }
     }
 }

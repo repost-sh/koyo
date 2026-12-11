@@ -69,6 +69,12 @@ impl BranchUnit {
         self.host.is_this().then_some(self.worktree.path.as_path())
     }
 
+    /// Whether it has a container that doesn't run yet, being made or failed: nothing runs in
+    /// its checkout until it does.
+    pub fn waits_to_run(&self) -> bool {
+        self.container.as_ref().is_some_and(|state| *state != ContainerState::Running)
+    }
+
     /// As it is, `host` listing it now as `listed`.
     pub(super) fn reported(self, host: HostId, listed: &Listed) -> Self {
         BranchUnit {

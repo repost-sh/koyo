@@ -136,6 +136,9 @@ pub struct Chats {
     threads: HashMap<ThreadId, WeakEntity<ChatThread>>,
     /// What each checkout a tab shows can choose from, keyed by `(provider, cwd)`.
     catalogs: HashMap<(String, PathBuf), WeakEntity<Catalog>>,
+    /// The checkouts in a container that doesn't run yet, as the window lists them: what their
+    /// chats can choose from is asked once it runs, as nothing runs there before (`catalog.rs`).
+    waiting: HashSet<PathBuf>,
     /// The latest status reported by the host for every registered provider.
     providers: Entity<Vec<ProviderStatus>>,
     connection: Connection,

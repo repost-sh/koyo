@@ -40,6 +40,7 @@ use crate::workspace_service::stand_in::{
 };
 
 mod again;
+mod catalog;
 
 /// The id the agent host's stand-in gives the chat it makes.
 const MADE: &str = "0193a2f0-6c1e-7b3a-9f21-00000000e001";

@@ -77,6 +77,7 @@ impl Chats {
             checkouts: HashMap::new(),
             threads: HashMap::new(),
             catalogs: HashMap::new(),
+            waiting: HashSet::new(),
             providers: cx.new(|_| Vec::new()),
             connection,
             settling: HashMap::new(),

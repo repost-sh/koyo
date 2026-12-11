@@ -1,9 +1,12 @@
 //! What a checkout's chats can choose from (`docs/chat.md` 4.5.9): each provider's catalog for it,
 //! asked for when first needed and refreshed when the host is reached or settings change; the host
-//! answers from what it keeps. Held for as long as a tab shows it, and read as it's drawn, as it
-//! seldom changes.
+//! answers from what it keeps. A checkout in a container that doesn't run yet has it asked for
+//! once the container runs, as its chat is told what to do then (`docs/cloud.md` 4.2): the host
+//! runs the provider there to answer. Held for as long as a tab shows it, and read as it's drawn,
+//! as it seldom changes.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Task, WeakEntity};
@@ -52,7 +55,8 @@ impl Chats {
         statuses.first().map(|status| status.provider.clone())
     }
 
-    /// The catalog for `provider` in the checkout at `cwd`, fetched if not already populated.
+    /// The catalog for `provider` in the checkout at `cwd`, fetched if not already populated: once
+    /// its container runs, for a checkout in one that doesn't yet.
     pub(super) fn catalog(
         &mut self,
         provider: &str,
@@ -70,6 +74,7 @@ impl Chats {
             (held, true)
         };
         if needs_fetch
+            && !self.waiting.contains(cwd)
             && let Some(client) = self
                 .client()
                 .filter(|_| self.connection == Connection::Connected)
@@ -112,18 +117,41 @@ impl Chats {
         self.refresh_open_catalogs(cx);
     }
 
-    /// Refreshes every live catalog held by an open tab without re-querying `providers.status`.
+    /// Refreshes every live catalog held by an open tab without re-querying `providers.status`,
+    /// but those of checkouts whose container doesn't run yet.
     pub(super) fn refresh_open_catalogs(&mut self, cx: &mut Context<Self>) {
         let Some(client) = self.client() else {
             return;
         };
         self.catalogs.retain(|(provider, cwd), held| {
             let held = held.upgrade();
-            if let Some(held) = &held {
+            if let Some(held) = &held
+                && !self.waiting.contains(cwd)
+            {
                 ask_for_catalog(&client, provider, cwd, held.clone(), cx);
             }
             held.is_some()
         });
+    }
+
+    /// The checkouts in a container that doesn't run yet are `waiting` from now on, as the
+    /// window lists them: what a tab holds of one whose container runs now, which nothing asked
+    /// for while it didn't, is asked for now.
+    pub(crate) fn wait_for_containers(&mut self, waiting: HashSet<PathBuf>, cx: &mut Context<Self>) {
+        let runs: Vec<PathBuf> = self.waiting.difference(&waiting).cloned().collect();
+        self.waiting = waiting;
+        let connected = self.connection == Connection::Connected;
+        let Some(client) = self.client().filter(|_| connected) else {
+            return;
+        };
+        for ((provider, cwd), held) in &self.catalogs {
+            let held = held.upgrade().filter(|held| held.read(cx).models.is_empty());
+            if let Some(held) = held
+                && runs.contains(cwd)
+            {
+                ask_for_catalog(&client, provider, cwd, held, cx);
+            }
+        }
     }
 
     /// What a chat in the checkout at `cwd` on `provider` can run with: the catalog a tab showing
