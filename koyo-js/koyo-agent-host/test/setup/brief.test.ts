@@ -28,6 +28,18 @@ describe("the environment setup's brief", () => {
         .toContain("Never start a long-running process in `start`, in the background or not");
       expect(ENVIRONMENT_BRIEF).toContain("`web: npm run dev`");
       expect(ENVIRONMENT_BRIEF).toContain("in a terminal of its own named after it");
-      expect(ENVIRONMENT_BRIEF).toContain("Show that each process answers");
+      expect(ENVIRONMENT_BRIEF).toContain("show that each process works, one at a time");
+      expect(ENVIRONMENT_BRIEF).toContain("then stop it with `kill -- -<that pid>`");
+      expect(ENVIRONMENT_BRIEF).toContain("Never stop a process with `pkill -f` or `killall`");
+    });
+
+  test("sets the environment up once and leaves the project's own failures to the person",
+    () => {
+      expect(ENVIRONMENT_BRIEF)
+        .toContain("you don't fix, debug or explain the project. Do each step below once");
+      expect(ENVIRONMENT_BRIEF).toContain("once each, with no process of yours running");
+      expect(ENVIRONMENT_BRIEF)
+        .toContain("Don't read the project's source to explain it, don't run it again");
+      expect(ENVIRONMENT_BRIEF).toContain("pipe long output through `tail -n 40`");
     });
 });

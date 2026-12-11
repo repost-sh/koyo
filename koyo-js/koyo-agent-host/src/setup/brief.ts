@@ -55,6 +55,10 @@ export const ENVIRONMENT_BRIEF = [
   + "command in the checkout with `bash -lc`, in a terminal of its own named after it, where the "
   + "person sees its output and can stop and restart it. The command stays in the foreground.",
   "",
+  "You set up the environment; you don't fix, debug or explain the project. Do each step below "
+  + "once, in order, and keep what you read short: pipe long output through `tail -n 40` and "
+  + "keep full logs in files under `/tmp`.",
+  "",
   "Prove it the way Koyo will run it, from the checkout:",
   "1. `nix print-dev-env path:$PWD/.koyo > ~/.koyo/environment.sh`. Every login shell loads "
   + "that file, so `bash -lc` now runs inside the environment.",
@@ -63,17 +67,21 @@ export const ENVIRONMENT_BRIEF = [
   "3. `bash -lc 'docker compose -f <each file> up --detach --wait'`, with `services`' files in "
   + "order. It must return, and every service must then be running.",
   "4. `bash -lc '<start>'` the same way. It must return.",
-  "5. Each process's `bash -lc '<command>'` the same way, in the background with its output in a "
-  + "file, as it doesn't return. It must keep running.",
   "After any change to `.koyo/`, start again from step 1.",
   "",
-  "Then, inside the environment:",
-  "- Find the project's lint, type check, tests and build in its manifests, scripts, README and "
-  + "CI configuration, and run each. One that fails for want of something the environment "
-  + "should give is yours to fix in `.koyo/`. One that fails in the project's own code you "
-  + "report, and leave the code alone.",
-  "- Show that each process answers: `curl` a server from here and quote the HTTP status and a "
-  + "line of the body; for one with no port, quote a line of its output that shows it working.",
+  "Then the project's checks, once each, with no process of yours running: find its lint, type "
+  + "check, tests and build in its manifests, scripts, README and CI configuration, and run "
+  + "each once. One that fails for want of something the environment should give (a program, a "
+  + "library, a service, a variable) is yours to fix in `.koyo/`. One that fails in the "
+  + "project's own code (a failing or flaky test, a type error, a lint finding) is the "
+  + "person's: note its name and the first line of its error, and move on. Don't read the "
+  + "project's source to explain it, don't run it again, don't change it.",
+  "",
+  "Last, show that each process works, one at a time: start it with "
+  + "`setsid bash -lc '<command>' > /tmp/<name>.log 2>&1 &` and note `$!`; `curl` a server from "
+  + "here and quote the HTTP status and a line of the body, or, for one with no port, quote a "
+  + "line of its log that shows it working; then stop it with `kill -- -<that pid>`. Never stop "
+  + "a process with `pkill -f` or `killall`: they match your own shell.",
   "",
   "Never run anything against a production system, whatever the `.env` files point at: no "
   + "migrations, seeds or deploys, and not the product either while its settings point there. "
@@ -83,8 +91,9 @@ export const ENVIRONMENT_BRIEF = [
   "",
   "Don't commit, push or switch branches: the person reviews `.koyo/` and saves it.",
   "",
-  "End by saying what you did, what works and what doesn't: each step above with its result, "
-  + "each check with its result, and what each process answered.",
+  "When every step, check and process has run once, end: say what you wrote in `.koyo/`, each "
+  + "step with its result, each check with its result (for a failure in the project's own code, "
+  + "its name and the first line of its error), and what each process answered.",
   "</environment-setup>",
 ].join("\n");
 
