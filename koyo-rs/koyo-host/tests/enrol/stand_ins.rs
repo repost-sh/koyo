@@ -19,6 +19,10 @@ const FIREWALLS: [&str; 3] = ["nft", "ufw", "firewall-cmd"];
 const SYSTEM: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
 /// The user `koyo`'s uid, as the server's user database has it.
 pub const UID: u32 = 999;
+/// The person's own account, the user SSH signs in as, by the name and uid the server's user
+/// database gives it: the server's, never the account of whoever runs the tests, which may be
+/// called `koyo`, as `script/linux` calls its user.
+pub const PERSON: (&str, u32) = ("ada", 1000);
 /// The server's own name, as `uname -n` says it and its gateway names it in the pool.
 pub const NODE: &str = "buildbox.lan";
 
@@ -93,9 +97,9 @@ impl Incus {
 #[derive(Clone, Copy)]
 pub enum User {
     Root,
-    /// The person's own account, which takes `sudo` for what only root may do.
+    /// The person's own account, [`PERSON`], which takes `sudo` for what only root may do.
     Person,
-    /// The person's own account, which `sudo` refuses whatever it's asked.
+    /// The person's own account, [`PERSON`], which `sudo` refuses whatever it's asked.
     Unprivileged,
     /// The user `koyo` itself, which `sudo` refuses as it does [`User::Unprivileged`].
     Koyo,
@@ -250,16 +254,16 @@ fn users(root: &Path, state: State) {
     let stand_in = |name: &str, body: &str| stand_in(&bin, &calls, name, body);
     let kept = kept.display();
     let (uid, name) = match state.user {
-        User::Root => ("echo 0", "echo root"),
-        User::Person | User::Unprivileged => ("exec /usr/bin/id -u", "exec /usr/bin/id -un"),
-        User::Koyo => ("echo 999", "echo koyo"),
+        User::Root => (0, "root"),
+        User::Person | User::Unprivileged => (PERSON.1, PERSON.0),
+        User::Koyo => (UID, "koyo"),
     };
     stand_in(
         "id",
         &format!(
             "case $* in\n\
-             -u) {uid} ;;\n\
-             -un) {name} ;;\n\
+             -u) echo {uid} ;;\n\
+             -un) echo {name} ;;\n\
              '-nG koyo') cat '{kept}/groups'; echo ;;\n\
              *) exit 1 ;;\n\
              esac\n"

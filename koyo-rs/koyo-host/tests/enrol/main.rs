@@ -27,13 +27,12 @@ mod scratch;
 mod stand_ins;
 
 use std::path::Path;
-use std::process::Command;
 
 use koyo_gateway_control::DEFAULT_PORT;
 use koyo_host::enrol::Facts;
 
 use host::Host;
-use stand_ins::{NODE, State, UID, User};
+use stand_ins::{NODE, PERSON, State, UID, User};
 
 /// The shells a server's `sh` may be, of those here.
 const SHELLS: &[&str] = if cfg!(target_os = "macos") {
@@ -49,11 +48,6 @@ const FEED: &str = "https://releases.test/aarch64-apple-darwin/feed.json";
 const ARTIFACTS: &str = "https://releases.test/linux/v0.3.0";
 /// What the script says as it makes the user `koyo`.
 const MAKING: &str = "Making the user koyo, which Koyo runs as on buildbox\n";
-
-fn user() -> String {
-    let id = Command::new("id").arg("-un").output().unwrap();
-    String::from_utf8(id.stdout).unwrap().trim().to_owned()
-}
 
 fn join() -> String {
     format!("koyo remote join 100.101.102.103:{DEFAULT_PORT} 4821 9937")
@@ -239,7 +233,7 @@ fn a_mac_and_a_koyo_of_an_earlier_add_host_each_stop_with_their_sentence_changin
                 false,
                 "buildbox is a Mac. Koyo's cloud runs on Linux servers.".to_owned(),
             ),
-            (State::LINUX, true, earlier_add_host(&user())),
+            (State::LINUX, true, earlier_add_host(PERSON.0)),
             (as_root, true, earlier_add_host("root")),
         ] {
             let mut host = Host::new("stops", shell, state);
