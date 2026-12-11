@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, TestAppContext};
 use koyo_gateway_control::{DeviceId, System};
-use koyo_workspace_control::{ContainerState, ContainerStep, Head, Listing, Request, WorktreeId};
+use koyo_workspace_control::{
+    ContainerState, ContainerStep, Environment, Head, Listing, Request, Save, WorktreeId, Written,
+};
 use serde_json::Value;
 
 use super::row::said;
@@ -15,6 +17,7 @@ use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member};
 use crate::model::{BranchUnit, Pane, PaneKind, Tab};
 use crate::place::HostId;
+use crate::right_panel::environment::{self, Setup};
 use crate::test_support::{draw, shell_on};
 use crate::workspace_service::stand_in::{StandIn, checkout, keeping, main_checkout, until};
 
@@ -61,6 +64,37 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
         said(Mark::Failed, "Couldn't start: start exited with 1."),
         "a later start that failed"
     );
+}
+
+/// The worktree an agent sets its project's environment up in, on `koyo/environment`, says its
+/// container's making as its Environment panel does, at every step.
+#[test]
+fn the_setups_row_says_its_container_being_made_as_its_panel_does() {
+    let worktree = koyo_git::Worktree {
+        path: "/var/lib/koyo/work/monorepo-environment".into(),
+        head: koyo_git::Head::Branch("koyo/environment".into()),
+        is_main: false,
+    };
+    let nothing_yet = Environment {
+        written: Written::default(),
+        save: Save::Unsaved,
+    };
+    let making = Setup {
+        making: true,
+        agent: None,
+    };
+    let panel = environment::said(&nothing_yet, &making, "monorepo").working;
+    let panel = panel.map(|words| Line::marked(Mark::Working, words));
+    for step in [
+        ContainerStep::Environment,
+        ContainerStep::Container,
+        ContainerStep::Install,
+        ContainerStep::Start,
+    ] {
+        let mut unit = BranchUnit::new(WorktreeId("e".into()), HostId::This, worktree.clone());
+        unit.container = Some(ContainerState::Working { step });
+        assert_eq!(said(&unit, "monorepo"), panel, "{step:?}");
+    }
 }
 
 #[gpui_kit::test]

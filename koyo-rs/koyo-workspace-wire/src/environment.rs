@@ -1,7 +1,7 @@
-//! A project's environment as an agent sets it up (`docs/cloud.md` 4.2): the `.koyo/` the
-//! setup's checkout has, as the Environment panel follows it, and its save, from scratch, onto the
-//! branch [`ENVIRONMENT_BRANCH`]. The wire carries the state and the step; each client words them
-//! (`crate::words`).
+//! A project's environment as an agent sets it up (`docs/cloud.md` 4.2): the setup under way,
+//! the `.koyo/` the setup's checkout has, as the Environment panel follows it, and its save, from
+//! scratch, onto the branch [`ENVIRONMENT_BRANCH`]. The wire carries the state and the step; each
+//! client words them (`crate::words`).
 
 use std::path::PathBuf;
 
@@ -132,6 +132,18 @@ pub enum SaveStep {
     Start,
     /// `.koyo/` committed on [`ENVIRONMENT_BRANCH`], kept by the server and taken by this Mac.
     Branch,
+}
+
+/// A setup of a project's environment under way, in its worktree on [`ENVIRONMENT_BRANCH`]:
+/// the worktree's container being made, then the agent setting the environment up at work there.
+/// No call carries it: each client knows it from the worktree's container and the setup's chat,
+/// and words it (`crate::words`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    /// The worktree's container being made, at whichever step.
+    Container,
+    /// The agent at work.
+    Agent,
 }
 
 /// A followed environment changed: the worktree `worktree` of `project` has this now.

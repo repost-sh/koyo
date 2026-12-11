@@ -1,9 +1,22 @@
-//! An environment's save, in the words of the Environment panel (`docs/cloud.md` 6.3): that it's
-//! made from scratch, with each step said as a worktree's row says it (6.1), beside a spinner or
-//! a check, with no "…"; that it's saved; or what failed.
+//! An environment's setup under way, as its worktree's row and the Environment panel both say it
+//! (`docs/cloud.md` 4.2, 6.3); and its save, in the words of the panel: that it's made from
+//! scratch, with each step said as a worktree's row says it (6.1), beside a spinner or a check,
+//! with no "…"; that it's saved; or what failed.
 
 use crate::container::ContainerStep;
-use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveStep};
+use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveStep, Setting};
+
+impl Setting {
+    /// What the setup's worktree's row and its Environment panel say of it, in the project
+    /// `project`, beside a spinner: "Making monorepo's container", "Setting up monorepo's
+    /// environment".
+    pub fn sentence(self, project: &str) -> String {
+        match self {
+            Setting::Container => format!("Making {project}'s container"),
+            Setting::Agent => format!("Setting up {project}'s environment"),
+        }
+    }
+}
 
 impl Save {
     /// What the panel says of it: "Making the environment from scratch", its steps said under it

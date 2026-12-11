@@ -29,7 +29,7 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveStep,
+    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveStep, Setting,
 };
 
 use super::follow::focus_once;
@@ -75,6 +75,20 @@ pub(crate) struct Setup {
     pub agent: Option<Agent>,
 }
 
+impl Setup {
+    /// The setup under way, as the window knows it: its container being made, or else its agent
+    /// at work; none once neither is.
+    pub(crate) fn setting(&self) -> Option<Setting> {
+        if self.making {
+            Some(Setting::Container)
+        } else if self.agent.as_ref().is_some_and(|agent| agent.working) {
+            Some(Setting::Agent)
+        } else {
+            None
+        }
+    }
+}
+
 /// What the panel asks of the window.
 pub(crate) enum EnvironmentEvent {
     /// Say `text` to the agent's chat `thread`, as the person's message.
@@ -100,8 +114,9 @@ impl Offer {
 /// What the panel says of an environment (6.3).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Said<'a> {
-    /// How the setup stands while it's under way, said first, beside a spinner: "Making
-    /// monorepo's container", "Setting up monorepo's environment".
+    /// How the setup stands while it's under way, said first, beside a spinner, as its worktree's
+    /// row says it ([`Setting::sentence`]): "Making monorepo's container", "Setting up monorepo's
+    /// environment".
     pub working: Option<String>,
     /// What's written, each section as soon as it's known.
     pub written: Shown<'a>,
@@ -150,17 +165,15 @@ pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &st
             sentence: environment.save.sentence(),
             ..said
         },
-        Save::Unsaved if setup.making => Said {
-            working: Some(format!("Making {project}'s container")),
-            ..said
-        },
-        Save::Unsaved if setup.agent.as_ref().is_some_and(|agent| agent.working) => Said {
-            working: Some(format!("Setting up {project}'s environment")),
-            ..said
-        },
-        Save::Unsaved => Said {
-            offer: environment.written.tree.as_ref().map(|_| Offer::Save),
-            ..said
+        Save::Unsaved => match setup.setting() {
+            Some(setting) => Said {
+                working: Some(setting.sentence(project)),
+                ..said
+            },
+            None => Said {
+                offer: environment.written.tree.as_ref().map(|_| Offer::Save),
+                ..said
+            },
         },
     }
 }

@@ -1,7 +1,9 @@
 //! A worktree's row while its container is made (`docs/cloud.md` 6.1), under its branch's line, a
 //! line of a checklist (`shell::checklist`): the step under way beside a spinner, "Making
-//! monorepo's environment", "Making the container", "Installing dependencies", "Starting"; the
-//! step that failed beside an X where the spinner turned, its words where they stood, "Couldn't
+//! monorepo's environment", "Making the container", "Installing dependencies", "Starting", or, in
+//! the worktree an agent sets its project's environment up in, its container being made as its
+//! Environment panel says it, "Making monorepo's container", whatever the step (4.2); the step
+//! that failed beside an X where the spinner turned, its words where they stood, "Couldn't
 //! install dependencies", or a later start that did, "Couldn't start: start exited with 1.", with
 //! **Try Again** under them; nothing once it runs.
 
@@ -9,25 +11,33 @@ use gpui_kit::{
     Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use koyo_workspace_control::ContainerState;
+use koyo_workspace_control::{ContainerState, Setting};
 
 use super::TryContainerAgain;
 use crate::checklist::{Line, Mark};
 use crate::model::BranchUnit;
+use crate::right_panel::environment::sets_up;
 use crate::shell::checklist::{self, Scale};
 use crate::theme::Palette;
 
 /// What the row of `unit`, a worktree of the project called `project`, says of its container:
-/// the step under way, beside a spinner, or the step that failed, beside an X, which offers **Try
-/// Again**; nothing while it runs, or it has none.
+/// the step under way, beside a spinner, or for the setup's worktree its container being made;
+/// or the step that failed, beside an X, which offers **Try Again**; nothing while it runs, or it
+/// has none.
 pub(crate) fn said(unit: &BranchUnit, project: &str) -> Option<Line> {
     let container = unit.container.as_ref()?;
-    let mark = match container {
-        ContainerState::Working { .. } => Mark::Working,
-        ContainerState::Failed { .. } => Mark::Failed,
-        ContainerState::Running => return None,
-    };
-    Some(Line::marked(mark, container.sentence(project)?))
+    match container {
+        ContainerState::Working { .. } if sets_up(Some(container), &unit.worktree.head) => {
+            Some(Line::marked(Mark::Working, Setting::Container.sentence(project)))
+        }
+        ContainerState::Working { .. } => {
+            Some(Line::marked(Mark::Working, container.sentence(project)?))
+        }
+        ContainerState::Failed { .. } => {
+            Some(Line::marked(Mark::Failed, container.sentence(project)?))
+        }
+        ContainerState::Running => None,
+    }
 }
 
 /// The lines under the row of `unit`, a worktree of the project called `project` and the `at`th

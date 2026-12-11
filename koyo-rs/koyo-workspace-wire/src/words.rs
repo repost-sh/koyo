@@ -3,8 +3,8 @@
 //! worktree that's moving can't be removed (6.5). The wire carries the reason alone; each client
 //! words it here, naming each host as it calls it: the window this Mac as "this Mac". A host's
 //! readiness for Cloud is worded here too (`cloud`, `docs/cloud.md` 6.6), how a worktree's
-//! container stands on its row (`container`, 6.1), and an environment's save in its panel
-//! (`environment`, 6.3).
+//! container stands on its row (`container`, 6.1), and an environment's setup on its row and in
+//! its panel, and its save in the panel (`environment`, 4.2, 6.3).
 
 mod cloud;
 mod container;
