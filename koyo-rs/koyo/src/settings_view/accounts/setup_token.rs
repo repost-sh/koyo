@@ -188,7 +188,7 @@ impl TokenSheet {
         if self.keeping || self.kept {
             return;
         }
-        let typed = self.token.read(cx).value().trim().to_owned();
+        let typed = self.token.read(cx).value();
         let keeping = (SetupToken::new(&typed, accounts::now()))
             .map_err(|why| SharedString::from(why.to_string()))
             .and_then(|token| self.asks.keep(accounts::accounts(cx).read(cx), &token));

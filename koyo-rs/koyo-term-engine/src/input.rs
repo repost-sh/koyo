@@ -276,15 +276,14 @@ impl Engine {
             .is_ok_and(|selection| selection.is_some())
     }
 
-    /// The selected text, lines unwrapped and trailing blanks trimmed; `None` with nothing
-    /// selected.
+    /// The selected text as Ghostty copies it: a line soft-wrapped over rows joined into one,
+    /// each row's trailing blanks trimmed, and a line break only where a line ended; `None`
+    /// with nothing selected.
     pub fn selection_text(&self) -> Result<Option<String>> {
         let mut buf = vec![0u8; 16 * 1024];
+        let options = || FormatOptions::new().with_unwrap(true).with_trim(true);
         loop {
-            match self
-                .term
-                .format_selection_buf(FormatOptions::new(), &mut buf)
-            {
+            match self.term.format_selection_buf(options(), &mut buf) {
                 Ok(Some(len)) => {
                     return Ok(Some(String::from_utf8_lossy(&buf[..len]).into_owned()));
                 }
@@ -452,5 +451,23 @@ mod tests {
         );
         engine.clear_selection().unwrap();
         assert!(!engine.has_selection());
+    }
+
+    #[test]
+    fn a_wrapped_line_copies_as_one_line_without_its_padding() {
+        let mut engine = Engine::new(Size::cells(10, 3), 1 << 20).unwrap();
+        engine.write(b"0123456789abcde   \r\nnext");
+        engine
+            .select(
+                GridPoint { col: 0, row: 0 },
+                GridPoint { col: 9, row: 2 },
+                SelectUnit::Cell,
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            engine.selection_text().unwrap().as_deref(),
+            Some("0123456789abcde\nnext")
+        );
     }
 }

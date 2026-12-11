@@ -52,8 +52,8 @@ fn an_account_is_the_email_typed_trimmed_in_lower_case_and_names_its_records() {
 }
 
 #[test]
-fn a_token_is_what_setup_token_prints_and_is_never_shown() {
-    let pasted = SetupToken::new("  sk-ant-oat01-AbC_d-9 \n", 1_800_000_000.).unwrap();
+fn a_token_is_what_setup_token_prints_whatever_whitespace_the_paste_carries_and_is_never_shown() {
+    let pasted = SetupToken::new("\t sk-ant-oat01-AbC_d   \r\n -9 \n", 1_800_000_000.).unwrap();
     assert_eq!(pasted.secret(), "sk-ant-oat01-AbC_d-9");
     assert_eq!(pasted.expires_at(), 1_800_000_000. + 365. * 86_400.);
     assert!(!format!("{pasted:?}").contains("sk-ant"));
@@ -61,7 +61,7 @@ fn a_token_is_what_setup_token_prints_and_is_never_shown() {
     for pasted in [
         "sk-ant-api03-key",
         "sk-ant-ort01-refresh",
-        "sk-ant-oat01 two",
+        "sk-ant-oat01-one.two",
         "hello",
     ] {
         assert_eq!(

@@ -122,12 +122,14 @@ impl fmt::Display for TokenRefused {
 }
 
 impl SetupToken {
-    /// What the person pasted, trimmed, as a token given at `given_at`.
+    /// What the person pasted, with every whitespace character in it dropped, as a token given
+    /// at `given_at`. A token has none, while a paste may carry spaces, tabs and line breaks
+    /// anywhere: those of a token wrapped over rows, or the blanks a row ends in.
     ///
     /// # Errors
     /// What was pasted isn't one ([`TokenRefused`]).
     pub fn new(pasted: &str, given_at: f64) -> Result<SetupToken, TokenRefused> {
-        let token = pasted.trim();
+        let token: String = pasted.chars().filter(|c| !c.is_whitespace()).collect();
         if token.is_empty() {
             return Err(TokenRefused::Empty);
         }
@@ -137,10 +139,7 @@ impl SetupToken {
         if !token.starts_with(ACCESS_TOKEN_PREFIX) || !plain || token.len() > TOKEN_MAX {
             return Err(TokenRefused::NotAToken);
         }
-        Ok(SetupToken {
-            token: token.to_owned(),
-            given_at,
-        })
+        Ok(SetupToken { token, given_at })
     }
 
     /// The token itself, for the environment of what a device starts.
