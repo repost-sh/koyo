@@ -21,7 +21,7 @@ use super::output::{block, diff, patch_counts};
 use super::rows::{Drawing, chevron, disclosure, word_button};
 use crate::changes::counts;
 use crate::settings::{Shows, Step, Verbosity};
-use crate::shell::{ellipsized, icon};
+use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
 
 /// How many lines of what a tool gave back show of it until it's opened.
@@ -134,7 +134,7 @@ fn line(drawing: &Drawing, item: &Item, index: usize) -> Div {
         .text_color(color)
         .child(div().flex_shrink_0().child(icon(mark_of(item), 13.)))
         .child(
-            ellipsized(SelectableText::new(
+            cut_to_fit(SelectableText::new(
                 SharedString::from(format!("work-says-{}", item.id)),
                 says,
             ))
@@ -289,7 +289,7 @@ fn preview(drawing: &Drawing, id: &ItemId, output: &str, last: bool, index: usiz
     };
     let more = word_button(
         SharedString::from(format!("more-{id}")),
-        format!("… +{hidden} lines"),
+        format!("{hidden} more lines"),
         p,
     )
     .on_click(drawing.opens(RowId::Item(id.clone()), index));

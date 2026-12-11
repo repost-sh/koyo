@@ -50,7 +50,7 @@ impl Notice {
     }
 
     /// Something under way: a loader, what it is, and a quieter line under it.
-    fn busy(message: String, hint: Option<String>) -> Notice {
+    pub(super) fn busy(message: String, hint: Option<String>) -> Notice {
         Notice {
             busy: true,
             hint,
@@ -101,7 +101,7 @@ impl DeviceView {
         let pick = cx.listener(|this, _: &ClickEvent, _, cx| this.choose_another(cx));
         Notice::new(
             format!("{name} is no longer among Koyo's devices."),
-            vec![Push::new("device-choose", "Choose Another…", Tone::Primary).on_click(pick)],
+            vec![Push::new("device-choose", "Choose Another", Tone::Primary).on_click(pick)],
         )
     }
 
@@ -239,12 +239,12 @@ pub(super) fn missing(cx: &gpui_kit::App) -> Option<String> {
 
 /// The button that opens the setup.
 pub(super) fn set_up() -> Push {
-    Push::new("device-set-up", "Set Up…", Tone::Primary).on_click(|_, window, cx| super::setup::open(window, cx))
+    Push::new("device-set-up", "Set Up", Tone::Primary).on_click(|_, window, cx| super::setup::open(window, cx))
 }
 
 /// The button that opens a real device's setup, at `udid`'s steps.
 fn set_up_device(udid: Option<String>) -> Push {
-    Push::new("device-set-up", "Set Up…", Tone::Primary)
+    Push::new("device-set-up", "Set Up", Tone::Primary)
         .on_click(move |_, window, cx| super::setup::device::open(udid.clone(), window, cx))
 }
 
@@ -306,7 +306,7 @@ pub(super) fn starting(name: &str, step: Step, since: Option<std::time::Instant>
         Step::Booting { first: true } => format!(
             "Starting {name} for the first time. This takes about a minute ({so_far}\u{a0}s so far)."
         ),
-        Step::Booting { first: false } | Step::Picture => format!("Starting {name}…"),
-        Step::Input => "Getting input ready…".into(),
+        Step::Booting { first: false } | Step::Picture => format!("Starting {name}"),
+        Step::Input => "Getting input ready".into(),
     }
 }

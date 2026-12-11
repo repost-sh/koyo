@@ -110,7 +110,7 @@ impl Setup {
         let (mark, stands) = if given {
             (Mark::Done, "Allowed")
         } else if waited {
-            (Mark::Busy, "Waiting for you…")
+            (Mark::Busy, "Waiting for you")
         } else {
             (Mark::Next { dim: false }, "")
         };
@@ -164,7 +164,7 @@ impl Setup {
                  Then, in Screen & System Audio Recording, {settings}. If macOS offers to \
                  quit and reopen it, either answer is fine."
             ),
-            (Step::Starting, _) => "Starting the agent desktop…".to_owned(),
+            (Step::Starting, _) => "Starting the agent desktop".to_owned(),
             (Step::Ready, _) => "The agent desktop is ready. Agents can use it from now on, \
                                  and you can watch them, and take over, in its tab."
                 .to_owned(),

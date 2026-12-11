@@ -22,6 +22,7 @@ use koyo_project::{Kind, Row};
 use super::panel::FilesPanel;
 use super::{file_label, icons};
 use crate::changes::{Mark, Marks};
+use crate::checklist::Line;
 use crate::modal::spinner;
 use crate::projects::{CopyPath, RevealInFinder};
 use crate::right_panel::{
@@ -29,7 +30,8 @@ use crate::right_panel::{
     SelectNext, SelectPrevious, close_button, note, panel_bar,
 };
 use crate::settings::{self, SetPreviewFiles};
-use crate::shell::{ellipsized, icon, icon_button, row, with_menu};
+use crate::shell::checklist::{Scale, inline};
+use crate::shell::{cut_to_fit, icon, icon_button, row, with_menu};
 use crate::theme::{self, Palette, header};
 
 /// A row's height: tighter than the sidebar's, as a tree shows many.
@@ -70,7 +72,12 @@ impl FilesPanel {
     fn header(&self, opened: bool, p: Palette) -> Div {
         panel_bar(IconName::FolderTree, "Files", p)
             .when(opened && !self.scanned, |header| {
-                header.child(div().text_xs().text_color(p.muted).child("Listing…"))
+                let listing = Line::marked(crate::checklist::Mark::Working, "Listing");
+                header.child(div().text_xs().text_color(p.muted).child(inline(
+                    &listing,
+                    Scale::Small,
+                    p,
+                )))
             })
             .when_some(self.unwatched.as_ref(), |header, reason| {
                 let tip = format!("Not following files as they change: {reason}");
@@ -188,7 +195,7 @@ impl FilesPanel {
             .child(file_label(
                 icons::icon(&shown.entry, shown.expanded),
                 14.,
-                ellipsized(SharedString::from(shown.entry.name.clone()))
+                cut_to_fit(SharedString::from(shown.entry.name.clone()))
                     .text_color(colour.unwrap_or(p.text))
                     .when(active, |name| name.font_weight(FontWeight::MEDIUM)),
                 p,

@@ -89,7 +89,8 @@ fn role(role: &str, subrole: &str) -> Option<(&'static str, bool)> {
     })
 }
 
-/// A line's text for `text`: one line, cut to `most` characters, quoted.
+/// A line's text for `text`: one line, cut to `most` characters, quoted, and said to be cut
+/// when it is.
 fn quoted(text: &str, most: usize) -> String {
     let mut clean = String::with_capacity(text.len().min(most * 4));
     let mut space = false;
@@ -109,8 +110,12 @@ fn quoted(text: &str, most: usize) -> String {
         }
     }
     let cut: String = clean.chars().take(most).collect();
-    let more = if cut.len() < clean.len() { "…" } else { "" };
-    format!("\"{cut}{more}\"")
+    let more = if cut.len() < clean.len() {
+        " (cut)"
+    } else {
+        ""
+    };
+    format!("\"{cut}\"{more}")
 }
 
 fn text_of(value: Option<&Obj>) -> Option<String> {
@@ -251,7 +256,7 @@ mod tests {
     fn a_line_quotes_one_line_of_text() {
         assert_eq!(quoted("  Save   as…\n", 20), "\"Save as…\"");
         assert_eq!(quoted("say \"hi\"", 20), "\"say \\\"hi\\\"\"");
-        assert_eq!(quoted("abcdefgh", 4), "\"abcd…\"");
+        assert_eq!(quoted("abcdefgh", 4), "\"abcd\" (cut)");
     }
 
     #[test]

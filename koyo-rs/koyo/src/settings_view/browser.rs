@@ -10,6 +10,7 @@ use super::native_switch::NativeSwitch;
 use crate::browser::profiles::{
     self, AgentPages, DeleteProfile, NewProfile, RenameProfile, SetAgentPages,
 };
+use crate::cut::Cut;
 use crate::files::open_linked_page;
 use crate::place::Key;
 use crate::projects::{display_path, pick_folder};
@@ -45,7 +46,7 @@ fn profiles(cx: &App) -> SettingsSection {
              in alike. Pages opened outside any project use Default.",
         )
         .control(
-            PillButton::new("profile-new", "New Profile…").on_click(|_, window, cx| {
+            PillButton::new("profile-new", "New Profile").on_click(|_, window, cx| {
                 window.dispatch_action(Box::new(NewProfile(None)), cx);
             }),
         );
@@ -69,12 +70,12 @@ fn profiles(cx: &App) -> SettingsSection {
             .flex()
             .gap(px(6.))
             .child(
-                PillButton::new(("profile-rename", index), "Rename…").on_click(
+                PillButton::new(("profile-rename", index), "Rename").on_click(
                     move |_, window, cx| window.dispatch_action(Box::new(rename.clone()), cx),
                 ),
             )
             .child(
-                PillButton::new(("profile-delete", index), "Delete…").on_click(
+                PillButton::new(("profile-delete", index), "Delete").on_click(
                     move |_, window, cx| window.dispatch_action(Box::new(delete.clone()), cx),
                 ),
             );
@@ -188,8 +189,8 @@ fn downloads(cx: &App) -> SettingsSection {
     let folder = (current.downloads_dir.clone()).or_else(dirs::download_dir).unwrap_or_default();
     let location = SettingRow::new("Location")
         .description("Downloads go here, with a number after a name a file here has already.")
-        .control(div().max_w(px(220.)).truncate().text_sm().text_color(p.muted).child(display_path(&folder)))
-        .control(PillButton::new("choose-downloads-dir", "Choose…").on_click(|_, _, cx| {
+        .control(div().max_w(px(220.)).cut().text_sm().text_color(p.muted).child(display_path(&folder)))
+        .control(PillButton::new("choose-downloads-dir", "Choose").on_click(|_, _, cx| {
             let picked = pick_folder("Use Folder", cx);
             cx.spawn(async move |cx| {
                 if let Some(folder) = picked.await {
@@ -225,7 +226,7 @@ fn data() -> SettingsSection {
                  Open pages load again.",
             )
             .control(
-                PillButton::new("clear-browsing-data", "Clear…").on_click(|_, window, cx| {
+                PillButton::new("clear-browsing-data", "Clear").on_click(|_, window, cx| {
                     let answer = window.prompt(
                         PromptLevel::Warning,
                         "Clear browsing data?",

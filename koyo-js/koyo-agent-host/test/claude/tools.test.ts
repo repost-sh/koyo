@@ -3,7 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { PROGRESS_TOOL } from "../../src/progress/prompt";
 import type { Hunk } from "../../src/protocol/model";
 import { change, detail, family, toolStarted } from "../../src/providers/claude/tools";
-import { bounded, boundedPatch, fieldsOf } from "../../src/providers/shared/bounds";
+import {
+  bounded,
+  boundedPatch,
+  fieldsOf,
+  PATCH_CUT,
+  REST_NOT_KEPT,
+} from "../../src/providers/shared/bounds";
 import {
   assistant,
   message,
@@ -98,7 +104,7 @@ describe("what a request shows", () => {
     expect(shown("Bash", { command: long }).length).toBeLessThan(17 * 1024);
     const written = changed("Write", { content: long })?.join("\n") ?? "";
     expect(written.length).toBeLessThan(17 * 1024);
-    expect(written.endsWith("…")).toBe(true);
+    expect(written.endsWith(REST_NOT_KEPT)).toBe(true);
   });
 });
 
@@ -123,7 +129,7 @@ describe("a patch", () => {
     expect(kept[0]?.lines).toEqual(["-one"]);
     expect(kept[1]?.lines).toHaveLength(16);
     expect(kept[1]?.lines.at(-2)).toBe(line);
-    expect(kept[1]?.lines.at(-1)).toBe(" …");
+    expect(kept[1]?.lines.at(-1)).toBe(PATCH_CUT);
   });
 });
 

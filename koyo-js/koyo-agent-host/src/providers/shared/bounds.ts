@@ -7,6 +7,10 @@ import type { ItemBody } from "../provider";
 export const BOUND = 16 * 1024;
 /** The most of any one string of a tool's input an item keeps. */
 const FIELD_BOUND = 4 * 1024;
+/** What a text or a patch says where it was cut and the rest left out. */
+export const REST_NOT_KEPT = "(the rest isn't kept)";
+/** A patch's line where it was cut: a line of context saying so. */
+export const PATCH_CUT = ` ${REST_NOT_KEPT}`;
 
 export type ToolBody = Extract<ItemBody, { kind: "tool" }>;
 /** A tool's input as an item keeps it (`bounded`). */
@@ -56,7 +60,7 @@ export function addedHunk(lines: readonly string[], maxBytes: number = BOUND): H
     const marked = `+${line}`;
     room -= marked.length + 1;
     if (room < 0) {
-      kept.push(" …");
+      kept.push(PATCH_CUT);
       break;
     }
     kept.push(marked);
@@ -70,7 +74,7 @@ export function addedHunk(lines: readonly string[], maxBytes: number = BOUND): H
   };
 }
 
-/** A patch as an item keeps it: whole lines up to `maxBytes`, then `…` where it was cut. */
+/** A patch as an item keeps it: whole lines up to `maxBytes`, then a line saying it was cut. */
 export function boundedPatch(hunks: readonly Hunk[], maxBytes: number = BOUND): Hunk[] {
   const kept: Hunk[] = [];
   let room = maxBytes;
@@ -79,7 +83,7 @@ export function boundedPatch(hunks: readonly Hunk[], maxBytes: number = BOUND): 
     for (const line of hunk.lines) {
       room -= line.length + 1;
       if (room < 0) {
-        return [...kept, { ...hunk, lines: [...lines, " …"] }];
+        return [...kept, { ...hunk, lines: [...lines, PATCH_CUT] }];
       }
       lines.push(line);
     }
@@ -121,14 +125,15 @@ export function approvalTitle(family: ToolFamily, name: string, fallback?: strin
   }
 }
 
-/** The end of `printed`, at most `BOUND` long: what a tool printed last matters most. */
+/** The end of `printed`, at most `BOUND` long, after a line saying the start was cut: what a
+ * tool printed last matters most. */
 export function tail(printed: string): string {
-  return printed.length > BOUND ? `…${printed.slice(-BOUND)}` : printed;
+  return printed.length > BOUND ? `(the start isn't kept)\n${printed.slice(-BOUND)}` : printed;
 }
 
-/** The start of `value`, at most `limit` long. */
+/** The start of `value`, at most `limit` long, then a word that the rest was cut. */
 export function head(value: string, limit: number = BOUND): string {
-  return value.length > limit ? `${value.slice(0, limit)}…` : value;
+  return value.length > limit ? `${value.slice(0, limit)} ${REST_NOT_KEPT}` : value;
 }
 
 /** `input` in the JSON an item keeps: long strings cut, and the whole cut if still too long. */

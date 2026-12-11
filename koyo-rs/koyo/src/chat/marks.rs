@@ -15,7 +15,7 @@ use super::rows::Drawing;
 use super::view::ChatViewEvent;
 use crate::changes::counts;
 use crate::files::relative;
-use crate::shell::{ellipsized, icon};
+use crate::shell::{cut_to_fit, icon};
 
 impl Drawing {
     pub(super) fn compaction(&self, item: &Item) -> AnyElement {
@@ -129,7 +129,7 @@ impl Drawing {
             .text_color(p.muted)
             .cursor_pointer()
             .hover(|row| row.text_color(p.text))
-            .child(ellipsized(shown))
+            .child(cut_to_fit(shown))
             .child(counts(file.added, file.removed, p))
             .on_click(
                 self.on_timeline(move |_, _, cx| cx.emit(ChatViewEvent::OpenFile(path.clone()))),

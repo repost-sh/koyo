@@ -15,6 +15,7 @@ use gpui_kit::{
     ease_out_quint, img, point, px, size,
 };
 
+use crate::cut::Cut;
 use crate::popup::{self, Kind, Opening};
 use crate::theme::{self, Palette};
 
@@ -163,15 +164,9 @@ impl Render for Surface {
     }
 }
 
-/// A card's head: `picture`, and beside it `name` over `under`, which is cut short with an
-/// ellipsis.
+/// A card's head: `picture`, and beside it `name` over `under`, which is cut short to fit.
 fn head(picture: AnyElement, (name, under): (SharedString, SharedString), p: Palette) -> Div {
-    let line = div()
-        .text_xs()
-        .text_color(p.muted)
-        .overflow_hidden()
-        .whitespace_nowrap()
-        .text_ellipsis();
+    let line = div().text_xs().text_color(p.muted).cut();
     div()
         .h(px(PICTURE))
         .flex()
@@ -189,7 +184,7 @@ fn head(picture: AnyElement, (name, under): (SharedString, SharedString), p: Pal
                     div()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .truncate()
+                        .cut()
                         .child(name),
                 )
                 .child(line.child(under)),
@@ -236,7 +231,7 @@ fn space_label(name: &SharedString, p: Palette) -> Div {
         .text_size(px(LABEL_TEXT))
         .font_weight(FontWeight::MEDIUM)
         .child(crate::pane::dot(p.text))
-        .child(div().truncate().text_color(p.text).child(name.clone()))
+        .child(div().cut().text_color(p.text).child(name.clone()))
 }
 
 #[cfg(test)]

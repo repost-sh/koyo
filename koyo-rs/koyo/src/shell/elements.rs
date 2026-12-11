@@ -14,6 +14,7 @@ use gpui_kit::{
 use super::Shell;
 use super::checklist::{self, Scale};
 use crate::checklist::Line;
+use crate::cut::Cut;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::{sized_close_button, tab_button, unsaved_dot};
 use crate::projects::AddProject;
@@ -243,8 +244,9 @@ pub fn project_error(error: SharedString, p: Palette) -> Div {
         .child(error)
 }
 
-pub fn ellipsized(text: impl IntoElement) -> Div {
-    div().min_w_0().truncate().child(text)
+/// `text` on one line, cut where its room ends.
+pub fn cut_to_fit(text: impl IntoElement) -> Div {
+    div().min_w_0().cut().child(text)
 }
 
 /// The size of what a row or a tab says quietly after its title: a branch's "checkout", its
@@ -253,15 +255,15 @@ pub(super) const QUIET: Rems = rems(0.75);
 /// The gap before each of those words, which goes with it as it gives way (`gap_before`).
 pub(super) const QUIET_GAP: Rems = rems(0.5);
 
-/// `word`, keeping its room on its line while what's beside it gives way, and ellipsized only when
-/// it alone is wider than the line.
+/// `word`, keeping its room on its line while what's beside it gives way, and cut only when it
+/// alone is wider than the line.
 pub(super) fn kept(word: Div) -> Div {
     word.flex_shrink_0().max_w_full()
 }
 
 /// `words` as a row or a tab says them quietly after its title, cut short to fit.
 pub(super) fn quiet(words: impl IntoElement, p: Palette) -> Div {
-    ellipsized(words).text_size(QUIET).text_color(p.muted)
+    cut_to_fit(words).text_size(QUIET).text_color(p.muted)
 }
 
 /// How a worktree's host's link stands, `said`, as a row or a tab says it quietly after its

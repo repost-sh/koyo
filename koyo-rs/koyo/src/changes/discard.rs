@@ -86,7 +86,7 @@ impl DiscardDialog {
                 .collect(),
         };
         if list.len() > LISTED {
-            names.push(format!("and {} more…", list.len() - LISTED).into());
+            names.push(format!("and {} more", list.len() - LISTED).into());
         }
         DiscardDialog {
             checkout,

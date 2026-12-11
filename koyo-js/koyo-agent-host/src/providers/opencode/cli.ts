@@ -157,7 +157,7 @@ export default {
       }))
     }
     const own = (session) => !parents.get(session)
-    const subagents = () => [...working].filter((session) => !own(session)).length
+    const subagents = () => Array.from(working).filter((session) => !own(session)).length
     const ended = new AbortController()
     void (async () => {
       for await (const event of ctx.event.subscribe({ signal: ended.signal })) {

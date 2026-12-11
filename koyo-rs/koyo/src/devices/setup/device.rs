@@ -106,7 +106,7 @@ impl DeviceSetup {
         const BACK: &str = "Koyo notices when that's done.";
         let name = self.name(device, cx).unwrap_or_else(|| "the iPhone or iPad".to_owned());
         match step(device) {
-            _ if looking => "Checking…".into(),
+            _ if looking => "Checking".into(),
             Some(Missing::Cable) => format!("Plug {name} into this Mac with a USB cable, and unlock it. {BACK}"),
             Some(Missing::Trust) => format!(
                 "Unlock {name}. When it asks whether to trust this computer, tap Trust and enter its \

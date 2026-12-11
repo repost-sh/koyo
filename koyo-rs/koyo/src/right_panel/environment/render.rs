@@ -16,6 +16,7 @@ use super::shown::{Row, Section, Shown};
 use super::{EnvironmentPanel, Offer, Said};
 use crate::right_panel::{close_button, note, panel_bar};
 use crate::checklist::{Line, Mark};
+use crate::cut::Cut;
 use crate::shell::checklist::{self, Scale, checklist};
 use crate::shell::solid;
 use crate::theme::{self, Palette};
@@ -148,7 +149,7 @@ fn row(row: Row<'_>, p: Palette) -> Div {
             .gap_3()
             .child(div().flex_none().child(name.to_owned()))
             .children(detail.map(|detail| {
-                div().min_w_0().truncate().text_color(p.muted).child(detail)
+                div().min_w_0().cut().text_color(p.muted).child(detail)
             })),
         Row::Code(script) => line.font_family(p.mono).child(script.to_owned()),
         Row::Unread(why) => line.text_color(p.danger).child(why.to_owned()),

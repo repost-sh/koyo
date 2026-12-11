@@ -18,10 +18,11 @@ use koyo_workspace_control::ENVIRONMENT_BRANCH;
 
 use super::cloud::{On, Primary};
 use super::{HEIGHT, NewWorktreeDialog, ON_ROW};
+use crate::cut::Cut;
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::place::HostId;
 use crate::shell::moves::servers;
-use crate::shell::{self, ellipsized, icon};
+use crate::shell::{self, cut_to_fit, icon};
 use crate::workspace_service::{self, display_on};
 use crate::theme;
 use crate::toggle::Toggle;
@@ -176,9 +177,7 @@ impl NewWorktreeDialog {
                 .child(
                     div()
                         .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis_start()
+                        .cut_start()
                         .font_family(p.mono)
                         .child(text),
                 )
@@ -192,15 +191,15 @@ impl NewWorktreeDialog {
             Some(request) if known => line(IconName::GitBranch, request.branch(), p.text),
             _ => {
                 let prefix = (self.project.as_ref()).and_then(|project| project.prefix.as_ref());
-                let prefix = prefix.map_or("…".to_owned(), |prefix| format!("{prefix}/…"));
+                let prefix = prefix.map_or_else(String::new, |prefix| format!("{prefix}/"));
                 line(IconName::GitBranch, prefix, p.muted)
             }
         };
         let folder = (self.on == On::ThisMac).then(|| {
             let folder = match (&request, &made_in) {
                 (Some(_), Some(made_in)) => display_on(&HostId::This, &made_in.join(&slug), cx),
-                (None, Some(made_in)) => format!("{}/…", display_on(&HostId::This, made_in, cx)),
-                (_, None) => "…".to_owned(),
+                (None, Some(made_in)) => format!("{}/", display_on(&HostId::This, made_in, cx)),
+                (_, None) => String::new(),
             };
             line(IconName::Folder, folder, p.muted)
         });
@@ -259,7 +258,7 @@ impl NewWorktreeDialog {
                         cx.notify();
                     }))
                     .child(div().text_color(p.muted).child(icon(name, 13.)))
-                    .child(ellipsized(branch.to_string()).flex_1())
+                    .child(cut_to_fit(branch.to_string()).flex_1())
                     .when(default == Some(branch), |row| {
                         row.child(div().text_xs().text_color(p.muted).child("default"))
                     })

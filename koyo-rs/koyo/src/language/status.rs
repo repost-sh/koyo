@@ -23,6 +23,7 @@ use super::Kind;
 use super::Languages;
 use super::registry::{Registry, with_registry};
 use super::server::{Server, State};
+use crate::cut::Cut;
 use crate::modal::spinner;
 use crate::settings::{Scope, SetLanguageServer};
 use crate::shell::icon;
@@ -207,7 +208,7 @@ impl Shown {
             State::Indexing { done, total, title } if *total > 0 => {
                 format!("{title} {done}/{total}").into()
             }
-            State::Indexing { title, .. } => format!("{title}…").into(),
+            State::Indexing { title, .. } => title.clone(),
             State::Ready => return self.health.clone(),
             State::Failed(_) => "couldn't start".into(),
             State::Crashed(_) if self.restarting => "restarting".into(),
@@ -328,7 +329,7 @@ fn item(index: usize, shown: Shown, project: Option<PathBuf>, p: Palette) -> Any
         .child(mark.flex_none())
         .child(language)
         .when_some(words, |item, words| {
-            item.child(div().text_color(p.muted).truncate().child(words))
+            item.child(div().text_color(p.muted).cut().child(words))
         })
         .into_any_element()
 }

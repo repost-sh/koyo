@@ -134,7 +134,7 @@ fn the_list_shows_each_download_as_it_stands_with_what_can_be_done_to_it(cx: &mu
     click(window, "downloads-button", cx);
     let list = list_up(cx).expect("a press on the button opens the list");
     cx.update(|cx| {
-        let said: Vec<String> = Downloads::listed(cx).iter().map(panel::status).collect();
+        let said: Vec<String> = Downloads::listed(cx).iter().map(|entry| panel::status(entry).words).collect();
         assert_eq!(said, ["512 bytes of 2.0 KB", "2.0 KB · Done", "Failed · The network went away.", "Canceled"]);
     });
     let has = |selector: &'static str, cx: &mut TestAppContext| drawn(list, selector, cx).is_some();
@@ -175,5 +175,5 @@ fn an_agents_download_is_listed_with_its_agent(cx: &mut TestAppContext) {
     asked(1, At::Agent("claude-code:7f3a".into()), cx);
     assert!(drawn(window, "downloads-button", cx).is_some());
     assert_eq!(list_up(cx), None, "an agent's download opens nothing either");
-    cx.update(|cx| assert!(panel::status(&Downloads::listed(cx)[0]).ends_with(" · claude-code:7f3a")));
+    cx.update(|cx| assert!(panel::status(&Downloads::listed(cx)[0]).words.ends_with(" · claude-code:7f3a")));
 }

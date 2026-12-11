@@ -11,11 +11,12 @@ use futures::StreamExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, AsyncApp, Context, Entity, Focusable as _,
-    ScrollStrategy, SharedString, Subscription, Task, UniformListScrollHandle, WeakEntity, Window,
+    ScrollStrategy, Subscription, Task, UniformListScrollHandle, WeakEntity, Window,
 };
 use koyo_project::{Feed, Finder, MOST_FOUND, Project, Results};
 
 use super::render::Row;
+use crate::checklist::Line;
 use crate::checkout::Checkout;
 use crate::files::{At, Place, ROW};
 use crate::list::{page, stepped};
@@ -82,7 +83,7 @@ pub struct GoToFile {
     /// Each row as it's drawn, made the first time it's shown.
     pub(super) rows: Vec<Option<Row>>,
     /// The line under the rows, made when what it says changes.
-    pub(super) status: SharedString,
+    pub(super) status: Line,
     /// Whether the checkout's files are all listed, so what wasn't found isn't there.
     pub(super) listed: bool,
     pub(super) selected: usize,
@@ -123,7 +124,7 @@ impl GoToFile {
             checkout,
             results: Results::default(),
             rows: Vec::new(),
-            status: SharedString::default(),
+            status: Line::said(String::new()),
             listed: false,
             selected: 0,
             scroll: UniformListScrollHandle::new(),

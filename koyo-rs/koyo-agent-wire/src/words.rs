@@ -400,7 +400,7 @@ pub fn work_line(item: &Item, cwd: &str) -> String {
 pub fn live_line(item: Option<&Item>, cwd: &str) -> String {
     match item.map(|item| &item.body) {
         Some(ItemBody::Tool(tool)) => tool_line(tool, ItemStatus::Running, cwd),
-        Some(ItemBody::Reasoning(_)) => "Thinking…".to_owned(),
-        _ => "Working…".to_owned(),
+        Some(ItemBody::Reasoning(_)) => "Thinking".to_owned(),
+        _ => "Working".to_owned(),
     }
 }

@@ -165,7 +165,7 @@ fn nftables_with_input_chains_that_drop_gets_koyos_unit_which_puts_its_rules_fir
             );
             assert_eq!(
                 ran.out,
-                linux_said("Letting Koyo's containers through nftables…\n", true),
+                linux_said("Letting Koyo's containers through nftables\n", true),
                 "{shell}"
             );
             let mut made = as_user(user, &unit);
@@ -222,7 +222,7 @@ fn nftables_with_no_chain_that_drops_gets_koyos_unit_and_keeps_its_chains_as_the
         );
         assert_eq!(
             ran.out,
-            linux_said("Letting Koyo's containers through nftables…\n", true),
+            linux_said("Letting Koyo's containers through nftables\n", true),
             "{shell}"
         );
         assert!(ran.changes_by(&["nft"]).is_empty(), "{shell}: {ran:?}");
@@ -253,7 +253,7 @@ fn ufw_active_allows_dhcp_and_dns_in_on_the_bridge_and_routes_it_both_ways() {
             );
             assert_eq!(
                 ran.out,
-                linux_said("Letting Koyo's containers through ufw…\n", true),
+                linux_said("Letting Koyo's containers through ufw\n", true),
                 "{shell}"
             );
             assert_eq!(ran.changes_by(&["ufw"]), as_user(user, &rules), "{shell}");
@@ -285,7 +285,7 @@ fn firewalld_running_gets_koyos_zone_and_policy_for_good_and_loads_them() {
             );
             assert_eq!(
                 ran.out,
-                linux_said("Letting Koyo's containers through firewalld…\n", true),
+                linux_said("Letting Koyo's containers through firewalld\n", true),
                 "{shell}"
             );
             assert_eq!(
@@ -343,7 +343,7 @@ fn a_firewall_the_script_cant_change_stops_it_with_its_sentence_before_fetching_
             assert_eq!(
                 ran.out,
                 format!(
-                    "Setting up Koyo on buildbox.\nLetting Koyo's containers through {name}…\n"
+                    "Setting up Koyo on buildbox.\nLetting Koyo's containers through {name}\n"
                 ),
                 "{shell}"
             );

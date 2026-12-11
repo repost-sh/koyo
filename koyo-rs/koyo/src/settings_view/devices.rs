@@ -7,6 +7,7 @@ use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{Action, App, ElementId, SharedString};
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection, Status};
+use crate::checklist::{Line, Mark};
 use crate::devices::needs::{Found, Xcode};
 use crate::devices::{self, Devices, Need, Simulator};
 use crate::modal::{self, Confirm, Tone};
@@ -43,14 +44,19 @@ fn id(what: &str, udid: &str) -> ElementId {
 }
 
 fn set_up() -> PillButton {
-    PillButton::new("devices-set-up", "Set Up…").on_click(|_, window, cx| devices::setup::open(window, cx))
+    PillButton::new("devices-set-up", "Set Up").on_click(|_, window, cx| devices::setup::open(window, cx))
+}
+
+/// What a row says while Koyo looks at what this Mac has: beside a spinner.
+fn checking() -> Line {
+    Line::marked(Mark::Working, "Checking")
 }
 
 /// Xcode and the iOS versions simulators run: each says whether it's there.
 fn needs(devices: &Devices) -> SettingsSection {
     let section = SettingsSection::new("Requirements");
     let Some(found) = &devices.found else {
-        return section.row(SettingRow::new("Xcode").description("Checking…"));
+        return section.row(SettingRow::new("Xcode").stands(checking()));
     };
     let (said, status) = match &found.xcode {
         Xcode::Ready(version) if found.components => (format!("Version {version}"), Status::met("Installed")),
@@ -86,10 +92,10 @@ fn simulators(devices: &Devices, running: &[(String, String)], cx: &App) -> Sett
     let section = SettingsSection::new("Koyo's simulators");
     let Some(Ok(listed)) = &devices.simulators else {
         let said = match &devices.simulators {
-            Some(Err(why)) => why.clone(),
-            _ => "Checking…".to_owned(),
+            Some(Err(why)) => Line::said(why.clone()),
+            _ => checking(),
         };
-        return section.row(SettingRow::new("Simulators").description(said));
+        return section.row(SettingRow::new("Simulators").says(said));
     };
     let rows = listed.iter().map(|simulator| {
         let stopping = devices.existing(&simulator.udid).is_some_and(|link| link.read(cx).stopping());
@@ -101,12 +107,13 @@ fn simulators(devices: &Devices, running: &[(String, String)], cx: &App) -> Sett
 
 fn simulator_row(simulator: &Simulator, runs: bool, stopping: bool) -> SettingRow {
     let udid = simulator.udid.clone();
+    let system = &simulator.system;
     let stands = match (stopping, runs) {
-        (true, _) => " · Stopping…",
-        (false, true) => " · Running",
-        (false, false) => "",
+        (true, _) => Line::marked(Mark::Working, format!("{system} · Stopping")),
+        (false, true) => Line::said(format!("{system} · Running")),
+        (false, false) => Line::said(system.clone()),
     };
-    let row = SettingRow::new(simulator.name.clone()).description(format!("{}{stands}", simulator.system));
+    let row = SettingRow::new(simulator.name.clone()).says(stands);
     if stopping {
         return row;
     }
@@ -137,7 +144,7 @@ fn plugged(devices: &Devices) -> SettingsSection {
     let section = SettingsSection::new("iPhones and iPads");
     let set_up = |udid: Option<String>| {
         let id = id("set-up", udid.as_deref().unwrap_or("any"));
-        PillButton::new(id, "Set Up…").on_click(move |_, window, cx| devices::setup::device::open(udid.clone(), window, cx))
+        PillButton::new(id, "Set Up").on_click(move |_, window, cx| devices::setup::device::open(udid.clone(), window, cx))
     };
     let listed = match &devices.connected {
         Some(Ok(listed)) if !listed.is_empty() => listed,
@@ -146,7 +153,7 @@ fn plugged(devices: &Devices) -> SettingsSection {
             return section.row(SettingRow::new("No device connected").description(none).control(set_up(None)));
         }
         Some(Err(why)) => return section.row(SettingRow::new("Connected devices").description(why.clone())),
-        None => return section.row(SettingRow::new("Connected devices").description("Checking…")),
+        None => return section.row(SettingRow::new("Connected devices").stands(checking())),
     };
     section.rows(listed.iter().map(|device| {
         let row = SettingRow::new(device.name.clone());
@@ -163,13 +170,13 @@ fn plugged(devices: &Devices) -> SettingsSection {
 /// A new simulator, of a model the newest system has.
 fn new_one(devices: &Devices) -> SettingRow {
     let said = devices.said.clone().unwrap_or_else(|| {
-        "Uses the newest iOS version installed. Each simulator takes about 2 GB of disk space.".into()
+        Line::said("Uses the newest iOS version installed. Each simulator takes about 2 GB of disk space.")
     });
-    let row = SettingRow::new("New simulator").description(said);
+    let row = SettingRow::new("New simulator").says(said);
     if devices.found.as_ref().is_none_or(|found| found.models.is_empty()) {
         return row;
     }
-    row.control(MenuButton::new("device-new", "New…", |cx| {
+    row.control(MenuButton::new("device-new", "New", |cx| {
         let devices = devices::devices(cx);
         let models = devices.read(cx).found.as_ref().map_or(&[][..], |found| found.models.as_slice());
         devices::setup::models_menu(models, None, |name| Box::new(NewSimulator(name)))

@@ -35,7 +35,7 @@ use super::{asks, subagents};
 use crate::files::{ChatFolders, FileLinks};
 use crate::pane::tab_button;
 use crate::settings::{ChatWidth, Shows, Verbosity};
-use crate::shell::{ellipsized, icon};
+use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
 
 /// The room over the first row.
@@ -328,7 +328,7 @@ impl Drawing {
             .min_w_0()
             .text_sm()
             .text_color(self.p.muted)
-            .child(ellipsized(label))
+            .child(cut_to_fit(label))
             .when_some(elapsed, |row, seconds| {
                 row.child(
                     div()

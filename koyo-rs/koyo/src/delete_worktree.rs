@@ -18,6 +18,7 @@ use gpui_kit::{
 use koyo_workspace_control::{Copies, Inspected, Loss, Removed, Terminal};
 
 use crate::checklist::{Line, Mark};
+use crate::cut::Cut;
 use crate::modal::{self, Button, LINE, SMALL_LINE, Tone, small_line};
 use crate::place::{Seat, WorktreeId};
 use crate::shell::Shell;
@@ -297,7 +298,7 @@ impl DeleteWorktreeDialog {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .truncate()
+                                    .cut()
                                     .font_family(p.mono)
                                     .child(branch.to_owned()),
                             ),
@@ -362,9 +363,7 @@ impl Render for DeleteWorktreeDialog {
             .text_xs()
             .font_family(p.mono)
             .text_color(p.muted)
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis_start()
+            .cut_start()
             .child(display_on(&self.project.host, &self.path, cx));
         let said = self.said().map(|said| {
             let branch = said.loss.head.branch().map(|branch| (branch, &said.loss));

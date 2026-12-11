@@ -24,6 +24,7 @@ use gpui_kit::{
 };
 
 use super::Look;
+use crate::cut::Cut;
 use crate::shell::shown_page::{PageBack, PageForward, PageReload};
 use crate::browser::{BrowserView, Controls};
 use crate::launcher::OpenAddress;
@@ -317,7 +318,7 @@ impl Render for AddressBar {
                             .child(Input::new(&field).appearance(false).small()),
                     )
                 } else {
-                    let bar = (bar.child(div().min_w_0().flex_1().truncate().child(text)))
+                    let bar = (bar.child(div().min_w_0().flex_1().cut().child(text)))
                         .when(*takes_address, |bar| {
                             bar.cursor_text().on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(OpenAddress), cx);

@@ -23,7 +23,7 @@ use crate::model::{Pane, Tab};
 use crate::pane;
 use crate::place::{HostId, Seat};
 use crate::responsive::bar::toggle_button;
-use crate::shell::{Shell, ellipsized};
+use crate::shell::{Shell, cut_to_fit};
 use crate::theme::Palette;
 
 impl Shell {
@@ -115,16 +115,16 @@ impl Shell {
                         .child(words(state.status)),
                 )
                 .when(!state.reason.is_empty(), |bar| {
-                    bar.child(ellipsized(state.reason.clone()))
+                    bar.child(cut_to_fit(state.reason.clone()))
                 })
                 .child(div().flex_1())
                 .when_some(takeover, |bar, from| {
                     bar.child(
-                        ellipsized(format!("You took over from {from}")).text_color(p.modified),
+                        cut_to_fit(format!("You took over from {from}")).text_color(p.modified),
                     )
                 })
                 .when(observers > 0, |bar| {
-                    bar.child(ellipsized(format!("watching: {observers}")))
+                    bar.child(cut_to_fit(format!("watching: {observers}")))
                 })
                 .children(self.responsive_toggle(id, key, cx))
                 .child(

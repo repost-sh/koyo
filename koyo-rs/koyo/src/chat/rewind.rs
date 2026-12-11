@@ -19,8 +19,10 @@ use koyo_agent::protocol::methods::{
 
 use super::Chats;
 use super::composer::ChatComposer;
+use crate::checklist::{Line, Mark};
 use crate::files::file_name;
 use crate::modal::{self, Button, SMALL_LINE, Tone, small_line};
+use crate::shell::checklist::{self, Scale};
 use crate::theme;
 
 const WIDTH: f32 = 400.;
@@ -28,7 +30,7 @@ const GAP: f32 = 8.;
 const TITLE: &str = "Go back to this message?";
 const WHAT_GOES: &str = "It and what came after leave the chat and what Claude knows.";
 const WORDS: &str = "Its words come back to the composer.";
-const LOOKING: &str = "Looking at the files it changed…";
+const LOOKING: &str = "Looking at the files it changed";
 const FILES_STAY: &str = "Files stay as they are.";
 const WHAT_RESTORING_LEAVES: &str = "What commands and subagents changed stays as it is.";
 
@@ -96,15 +98,19 @@ enum Files {
 }
 
 impl Files {
-    /// What it says of them, in one line, or two when there's more to it.
-    fn lines(&self) -> (String, Option<String>) {
+    /// What it says of them, in one line, beside a spinner while it looks, or two when there's
+    /// more to it.
+    fn lines(&self) -> (Line, Option<String>) {
         match self {
-            Files::Looking => (LOOKING.to_owned(), None),
-            Files::Stay => (FILES_STAY.to_owned(), None),
+            Files::Looking => (Line::marked(Mark::Working, LOOKING), None),
+            Files::Stay => (Line::said(FILES_STAY), None),
             Files::Back(FilesBack {
                 blocked: Some(why), ..
-            }) => (FILES_STAY.to_owned(), Some(why.clone())),
-            Files::Back(back) => (restoring(back), Some(WHAT_RESTORING_LEAVES.to_owned())),
+            }) => (Line::said(FILES_STAY), Some(why.clone())),
+            Files::Back(back) => (
+                Line::said(restoring(back)),
+                Some(WHAT_RESTORING_LEAVES.to_owned()),
+            ),
         }
     }
 
@@ -222,7 +228,7 @@ impl Render for GoingBack {
                     .text_color(p.muted)
                     .child(small_line().child(WHAT_GOES))
                     .child(small_line().child(WORDS))
-                    .child(small_line().child(files))
+                    .child(small_line().child(checklist::inline(&files, Scale::Small, p)))
                     .children(more.map(|more| small_line().child(more))),
             )
             .child(

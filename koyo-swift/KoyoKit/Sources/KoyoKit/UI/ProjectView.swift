@@ -60,7 +60,8 @@ struct ProjectView: View {
                 } header: {
                     HStack(spacing: 6) {
                         Text(worktree.head.shown)
-                        Text(Words.onRow(phone.device(worktree.host)))
+                        let host = phone.device(worktree.host)
+                        Standing(words: Words.onRow(host), working: host?.state == .reconnecting)
                             .foregroundStyle(.tertiary)
                     }
                     .accessibilityElement(children: .combine)

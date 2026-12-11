@@ -104,7 +104,7 @@ seen to run (`submission`), whether the wait was met, and what the screen shows.
 the last `nextCursor` for output since then.
 
 A call that names no terminal means the one you last acted on, else the only one in your \
-worktree. Name terminals by `name` or by their `term_…` handle.
+worktree. Name terminals by `name` or by their handle, which starts `term_`.
 
 ## Waiting
 

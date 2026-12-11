@@ -12,7 +12,7 @@ use gpui_kit::{
 use koyo_workspace_control::{Head, Loss};
 
 use crate::modal::{LINE, SMALL_LINE, small_line};
-use crate::shell::{ellipsized, icon};
+use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
 
 /// How many changed files the dialog names before summing up the rest.
@@ -95,7 +95,7 @@ impl Said {
             })
             .children(self.copies.iter().map(|copy| {
                 let line = small_line().gap_2().text_color(p.muted);
-                let line = line.child(icon(IconName::Copy, 12.)).child(ellipsized(copy.clone()));
+                let line = line.child(icon(IconName::Copy, 12.)).child(cut_to_fit(copy.clone()));
                 div().mt(px(8.)).debug_selector(|| "delete-worktree-copies".to_owned()).child(line)
             }))
     }
@@ -172,7 +172,7 @@ impl Said {
             .gap_2()
             .text_color(p.muted)
             .child(icon(IconName::SquareTerminal, 12.))
-            .child(ellipsized(said))
+            .child(cut_to_fit(said))
     }
 }
 

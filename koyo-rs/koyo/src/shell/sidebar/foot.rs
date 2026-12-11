@@ -38,9 +38,9 @@ use crate::theme;
 /// machine alone (`docs/hosts.md` H1).
 pub fn new_commands() -> [(&'static str, Box<dyn Action>); 3] {
     [
-        ("New Worktree…", Box::new(NewWorktree)),
-        ("New Project…", Box::new(AddProject)),
-        ("New Space…", Box::new(NewSpace)),
+        ("New Worktree", Box::new(NewWorktree)),
+        ("New Project", Box::new(AddProject)),
+        ("New Space", Box::new(NewSpace)),
     ]
 }
 

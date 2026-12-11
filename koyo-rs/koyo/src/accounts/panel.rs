@@ -25,6 +25,7 @@ use koyo_accounts::oauth::format_countdown;
 use super::mark::mark;
 use super::model::{Bar, LINE as USED_LINE, Provider, Row, View};
 use super::{Accounts, words};
+use crate::cut::Cut;
 use crate::menu::{self, MenuBody};
 use crate::theme::{self, Palette};
 use crate::wrapped::wrapped_lines;
@@ -220,7 +221,7 @@ fn header(email: SharedString, lit: bool, end: Option<AnyElement>, p: Palette) -
     let email = div()
         .flex_1()
         .min_w_0()
-        .truncate()
+        .cut()
         .text_size(TITLE_SIZE)
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
@@ -326,7 +327,7 @@ fn bar_line(bar: &Bar, now: f64, p: Palette) -> Div {
             div()
                 .w(px(40.))
                 .text_color(p.muted)
-                .truncate()
+                .cut()
                 .child(bar.label.clone()),
         )
         .child(track)

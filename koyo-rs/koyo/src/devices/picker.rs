@@ -30,7 +30,7 @@ impl DeviceView {
             .when(choosing, |list| list.child(div().text_sm().text_color(p.muted).child("Choose a device")));
         list = match (missing, simulators) {
             (Some(missing), _) => list.child(Notice::new(missing, vec![set_up()]).block(p)),
-            (None, None) => list.child(Notice::new("Loading simulators…".into(), Vec::new()).block(p)),
+            (None, None) => list.child(Notice::busy("Loading simulators".into(), None).block(p)),
             (None, Some(Err(why))) => list.child(Notice::new(why, Vec::new()).block(p)),
             (None, Some(Ok(all))) => all.iter().fold(list, |list, simulator| {
                 list.child(self.row(Chosen::from(simulator), &simulator.system, None, p, cx))

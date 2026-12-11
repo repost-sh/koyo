@@ -13,6 +13,7 @@ use gpui_kit::{
     Subscription, TextStyle, Window, div, point, px, size,
 };
 
+use crate::cut::Cut;
 use crate::popup::{self, Kind, Stays};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
@@ -350,7 +351,7 @@ pub fn small_line() -> gpui_kit::Div {
         .flex()
         .items_center()
         .text_xs()
-        .truncate()
+        .cut()
 }
 
 pub fn cancel(id: &'static str) -> Button {

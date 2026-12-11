@@ -76,7 +76,7 @@ fn server(cx: &App) -> SettingsSection {
                 }),
             )
             .control(
-                PillButton::new("mcp-port", "Change…")
+                PillButton::new("mcp-port", "Change")
                     .on_click(|_, window, cx| edit_port(window, cx)),
             ),
     );

@@ -16,6 +16,7 @@ mod checkout;
 mod checkouts;
 mod cli_chat;
 mod control;
+mod cut;
 mod delete_worktree;
 mod devices;
 mod edit_menu;
@@ -194,14 +195,14 @@ fn bar() -> Vec<Menu> {
     let [worktree, project, space] = shell::sidebar::foot::new_commands().map(named);
     let edit = edit_menu::items().into_iter().chain([
         MenuItem::separator(),
-        MenuItem::action("Find in Page…", browser::FindInPage),
+        MenuItem::action("Find in Page", browser::FindInPage),
         MenuItem::action("Find Next", browser::FindNext),
         MenuItem::action("Find Previous", browser::FindPrevious),
     ]);
     vec![
         Menu::new("Koyo").items([
-            MenuItem::action("Check for Updates…", updates::CheckForUpdates),
-            MenuItem::action("Settings…", navigation::OpenSettings),
+            MenuItem::action("Check for Updates", updates::CheckForUpdates),
+            MenuItem::action("Settings", navigation::OpenSettings),
             MenuItem::separator(),
             MenuItem::action("Quit Koyo", quitting::Quit),
         ]),
@@ -214,15 +215,15 @@ fn bar() -> Vec<Menu> {
             project,
             space,
             MenuItem::separator(),
-            MenuItem::action("Go to File…", go_to_file::GoToFile),
-            MenuItem::action("Go to Symbol in File…", symbols::DocumentSymbols),
-            MenuItem::action("Go to Symbol in Workspace…", symbols::WorkspaceSymbols),
+            MenuItem::action("Go to File", go_to_file::GoToFile),
+            MenuItem::action("Go to Symbol in File", symbols::DocumentSymbols),
+            MenuItem::action("Go to Symbol in Workspace", symbols::WorkspaceSymbols),
             MenuItem::action("Save", files::Save),
             MenuItem::separator(),
             MenuItem::action("Close Tab", shell::CloseTab),
             MenuItem::action("Reopen Closed Tab", shell::ReopenClosedTab),
             MenuItem::separator(),
-            MenuItem::action("Print…", browser::Print),
+            MenuItem::action("Print", browser::Print),
         ]),
         Menu::new("Edit").items(edit),
         Menu::new("View").items([
@@ -239,10 +240,10 @@ fn bar() -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Markdown Preview", files::TogglePreview),
             MenuItem::separator(),
-            MenuItem::action("Edit Theme…", shell::EditTheme),
+            MenuItem::action("Edit Theme", shell::EditTheme),
         ]),
         Menu::new("Page").items([
-            MenuItem::action("Open Address…", launcher::OpenAddress),
+            MenuItem::action("Open Address", launcher::OpenAddress),
             MenuItem::separator(),
             MenuItem::action("Back", browser::Back),
             MenuItem::action("Forward", browser::Forward),

@@ -385,7 +385,7 @@ fn command_row(
                 .map(|hint| div().flex_shrink_0().text_color(p.muted).child(hint)),
         )
         .child(
-            shell::ellipsized(row.description.clone())
+            shell::cut_to_fit(row.description.clone())
                 .flex_1()
                 .text_color(p.muted),
         )

@@ -19,7 +19,7 @@ use super::{clickable, commit_dialog, counted, meta, row};
 use crate::checkout::{Checkout, HeadMoved};
 use crate::modal;
 use crate::settings::{self, DetailsItem};
-use crate::shell::ellipsized;
+use crate::shell::cut_to_fit;
 use crate::theme::Palette;
 
 /// How long what's known of the branch stays good.
@@ -275,13 +275,13 @@ fn next_row(view: &ChatView, next: &Next, p: Palette, cx: &Context<ChatView>) ->
         Next::Diverged { ahead, behind } => {
             let says = format!("{ahead} ahead, {behind} behind its upstream");
             return row(IconName::GitBranch, p)
-                .child(ellipsized(says).flex_1())
+                .child(cut_to_fit(says).flex_1())
                 .into_any_element();
         }
     };
     let busy = view.details.git.doing == Some(what);
     let line = row(mark, p)
-        .child(ellipsized(says).flex_1())
+        .child(cut_to_fit(says).flex_1())
         .when(busy, |line| {
             line.child(
                 div()
@@ -298,8 +298,8 @@ fn next_row(view: &ChatView, next: &Next, p: Palette, cx: &Context<ChatView>) ->
 }
 
 fn commit_row(files: usize, p: Palette, cx: &Context<ChatView>) -> impl IntoElement + use<> {
-    let says = format!("Commit {}…", counted(files, "file"));
-    let line = row(IconName::Check, p).child(ellipsized(says).flex_1());
+    let says = format!("Commit {}", counted(files, "file"));
+    let line = row(IconName::Check, p).child(cut_to_fit(says).flex_1());
     clickable(line, "chat-details-commit", p).on_click(
         cx.listener(move |view, _: &ClickEvent, window, cx| commit_files(view, files, window, cx)),
     )
@@ -326,7 +326,7 @@ fn pull_request_row(pull: &PullRequest, p: Palette) -> Stateful<Div> {
     };
     let url = pull.url.clone();
     let line = row(IconName::GitPullRequest, p)
-        .child(ellipsized(format!("#{} {}", pull.number, pull.title)).flex_1())
+        .child(cut_to_fit(format!("#{} {}", pull.number, pull.title)).flex_1())
         .child(meta(word, color));
     clickable(line, "chat-details-pull-request", p)
         .on_click(move |_, window, cx| crate::files::open_linked_page(&url, window, cx))

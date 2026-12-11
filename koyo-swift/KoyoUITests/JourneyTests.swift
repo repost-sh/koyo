@@ -208,7 +208,7 @@ final class JourneyTests: XCTestCase {
         app.buttons["koyo"].tap()
         XCTAssertTrue(row("koyo-macbook").waitForExistence(timeout: wait))
         XCTAssertEqual(try ask("stop"), "stopping")
-        XCTAssertTrue(row("koyo-macbook · Reconnecting…").waitForExistence(timeout: wait))
+        XCTAssertTrue(row("koyo-macbook · Reconnecting").waitForExistence(timeout: wait))
         try shoot("11-host-reconnecting")
         XCTAssertTrue(row("koyo-macbook · Offline").waitForExistence(timeout: wait))
         XCTAssertTrue(app.buttons["New Terminal"].exists, "the worktree of a host that can't be reached left the list")
@@ -248,7 +248,7 @@ final class JourneyTests: XCTestCase {
     }
 
     /// The host set up again, a new key at its address: its worktree's row says so, not that
-    /// it's offline; and Join… in Your devices takes its new code, after which the host's new pool
+    /// it's offline; and Join in Your devices takes its new code, after which the host's new pool
     /// is listed and nothing of the one before, the device that joined it included, and nothing
     /// is said to have joined: this phone joined the pool, not the pool this phone.
     private func setUpAgain(_ look: String) throws {

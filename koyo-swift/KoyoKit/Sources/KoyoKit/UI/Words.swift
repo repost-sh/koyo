@@ -10,12 +10,12 @@ enum Words {
     static let codeRefused = "That code didn't work."
     static let devices = "Your devices"
     static let offline = "Offline"
-    static let reconnecting = "Reconnecting…"
+    static let reconnecting = "Reconnecting"
     static let connected = "Connected"
     static let thisPhone = "This iPhone"
     static let remove = "Remove"
-    /// What opens the scanner from inside a pool, as **Join…** does on the Mac (10.1).
-    static let join = "Join…"
+    /// What opens the scanner from inside a pool, as **Join** does on the Mac (10.1).
+    static let join = "Join"
     static let setUpAgain = "Set up again"
     /// What the question before removing this phone says when no host is connected to tell.
     static let untold = "Your computers can't be told, so they'll list this iPhone until you remove it there."

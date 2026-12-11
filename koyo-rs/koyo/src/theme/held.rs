@@ -11,6 +11,8 @@ use gpui_kit::{
     deferred, div, px,
 };
 
+use crate::cut::Cut;
+
 use super::card::HAIRLINE;
 use super::gray;
 
@@ -94,7 +96,7 @@ pub fn bar(held: Held) -> AnyElement {
         .gap_2()
         .text_color(color)
         .children(glyph.map(|glyph| Icon::new(glyph).size(px(16.)).flex_shrink_0()))
-        .child(div().truncate().child(words));
+        .child(div().cut().child(words));
     let pill = div()
         .h(px(HEIGHT))
         .flex()

@@ -139,7 +139,7 @@ impl PinnedMenu {
                 !self.strayed,
                 Box::new(RepinAtCurrent(key)),
             )
-            .menu("Edit…", Box::new(EditPinned(key)));
+            .menu("Edit", Box::new(EditPinned(key)));
         NativeMenu::new()
             .submenu("Edit Pinned Page", edit)
             .separator()

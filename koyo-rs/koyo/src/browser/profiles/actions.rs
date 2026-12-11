@@ -43,7 +43,7 @@ pub fn menu(project: &Key, cx: &App) -> NativeMenu {
     let pick = |id: &str| -> Box<dyn Action> { Box::new(SetProjectProfile(owned(), id.into())) };
     checked_menu(ids, profiles.of(project), name, pick)
         .separator()
-        .menu("New Profile…", Box::new(NewProfile(Some(owned()))))
+        .menu("New Profile", Box::new(NewProfile(Some(owned()))))
 }
 
 /// Picking a profile for a project, and what agents' pages are signed in as, needs no window.

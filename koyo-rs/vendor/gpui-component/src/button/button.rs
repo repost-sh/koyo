@@ -14,8 +14,8 @@ use crate::{
 use gpui::{
     AnyElement, App, Background, ClickEvent, Corners, Edges, ElementId, FocusHandle, Hsla,
     InteractiveElement, Interactivity, IntoElement, MouseButton, ParentElement, Pixels, RenderOnce,
-    Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder as _, relative, transparent_white,
+    Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, TextOverflow,
+    Window, div, prelude::FluentBuilder as _, relative, transparent_white,
 };
 
 /// Ink of the focus line a filled button draws inside its fill: its own
@@ -811,7 +811,9 @@ impl RenderOnce for Button {
                     div()
                         .min_w_0()
                         .whitespace_nowrap()
-                        .text_ellipsis()
+                        // Koyo: a label too long for its button is cut with no ellipsis, as
+                        // Koyo writes none where a person reads it.
+                        .text_overflow(TextOverflow::Truncate(SharedString::default()))
                         .child(label),
                 )
             })

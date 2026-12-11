@@ -75,14 +75,7 @@ fn label(entry: &Entry) -> String {
     } else {
         entry.title.trim()
     };
-    if name.chars().count() > TITLE_CHARS {
-        format!(
-            "{}…",
-            name.chars().take(TITLE_CHARS - 1).collect::<String>()
-        )
-    } else {
-        name.to_owned()
-    }
+    name.chars().take(TITLE_CHARS).collect()
 }
 
 /// Back or forward in the toolbar, `back` saying which, while it can go that way: a click
@@ -248,7 +241,6 @@ mod tests {
         assert_eq!(label(&shown.entries[1]), "https://example.com/1");
         let long = history(0, &[&"x".repeat(80)]);
         let cut = label(&long.entries[0]);
-        assert_eq!(cut.chars().count(), TITLE_CHARS);
-        assert!(cut.ends_with('…'));
+        assert_eq!(cut, "x".repeat(TITLE_CHARS));
     }
 }

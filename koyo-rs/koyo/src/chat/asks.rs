@@ -26,7 +26,7 @@ use super::rows::Drawing;
 use super::work::tool_mark;
 use crate::files::relative;
 use crate::menu::{self, MenuItem};
-use crate::shell::{ellipsized, glass, icon, icon_button, solid};
+use crate::shell::{cut_to_fit, glass, icon, icon_button, solid};
 use crate::theme::Palette;
 
 actions!(
@@ -72,7 +72,7 @@ pub(super) fn request(
             card(drawing, approval, &request.id.0, asking, index, cx).into_any_element()
         }
         RequestPayload::Approval(approval) => marked(tool_mark(approval.family), p.muted)
-            .child(ellipsized(approval_line(request, approval, &drawing.cwd)))
+            .child(cut_to_fit(approval_line(request, approval, &drawing.cwd)))
             .into_any_element(),
         RequestPayload::Question(asked) => question(drawing, request, asked),
         RequestPayload::Plan { markdown } => {
@@ -109,7 +109,7 @@ fn question(drawing: &Drawing, request: &Request, asked: &Questions) -> AnyEleme
         .children(
             lines
                 .into_iter()
-                .map(|said| marked(IconName::CircleQuestionMark, p.muted).child(ellipsized(said))),
+                .map(|said| marked(IconName::CircleQuestionMark, p.muted).child(cut_to_fit(said))),
         )
         .children(options)
         .into_any_element()
@@ -142,14 +142,9 @@ fn plan(
     )
     .small()
     .on_click(drawing.copies(item));
-    let save = icon_button(
-        ("chat-plan-save", index),
-        IconName::Download,
-        "Save as…",
-        cx,
-    )
-    .small()
-    .on_click(says(drawing, Box::new(SavePlan(request.id.clone()))));
+    let save = icon_button(("chat-plan-save", index), IconName::Download, "Save as", cx)
+        .small()
+        .on_click(says(drawing, Box::new(SavePlan(request.id.clone()))));
     let heading = div()
         .flex()
         .items_center()

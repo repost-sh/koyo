@@ -23,7 +23,9 @@ use super::host::HostStatus;
 use super::view::{BrowserView, Notice};
 use crate::theme::held::{self, Held, Said};
 use crate::responsive::bar::toggle_button;
+use crate::checklist::{Line, Mark};
 use crate::settings;
+use crate::shell::checklist::{self, Scale};
 use crate::shell::{address_bar_menu, icon, icon_button};
 use crate::theme::{self, Palette};
 
@@ -286,15 +288,15 @@ pub(super) fn overlay(
 ) -> Option<AnyElement> {
     let start = view.is_start_page();
     let p = theme::palette(cx);
-    let (message, action): (String, Option<(&str, OnClick)>) = match (&view.notice, status) {
-        (_, HostStatus::Failed(message)) if !start => (message.clone(), None),
+    let (message, action): (Line, Option<(&str, OnClick)>) = match (&view.notice, status) {
+        (_, HostStatus::Failed(message)) if !start => (Line::said(message.clone()), None),
         (Some(Notice::Gone(reason)), _) => {
             let reload = cx.listener(|this, _: &ClickEvent, _, cx| this.go(Go::Reload, cx));
-            (reason.clone(), Some(("Reload", Box::new(reload))))
+            (Line::said(reason.clone()), Some(("Reload", Box::new(reload))))
         }
-        (Some(Notice::Failed(message)), _) => (message.clone(), None),
+        (Some(Notice::Failed(message)), _) => (Line::said(message.clone()), None),
         (None, HostStatus::Starting) if !start && view.starting_long(cx) => {
-            ("Starting the browser…".to_owned(), None)
+            (Line::marked(Mark::Working, "Starting the browser"), None)
         }
         _ => return None,
     };
@@ -313,9 +315,8 @@ pub(super) fn overlay(
                 div()
                     .max_w(px(420.))
                     .text_center()
-                    .text_sm()
                     .text_color(p.muted)
-                    .child(message),
+                    .child(checklist::waited(&message, Scale::Text, p)),
             )
             .children(action.map(|(label, on_click)| {
                 held::button("browser-notice-action", label, (p.raised, p.hover))

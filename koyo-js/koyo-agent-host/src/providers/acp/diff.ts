@@ -1,5 +1,5 @@
 import type { Hunk } from "../../protocol/model";
-import { addedHunk, BOUND, boundedPatch, splitLines } from "../shared/bounds";
+import { addedHunk, BOUND, boundedPatch, PATCH_CUT, splitLines } from "../shared/bounds";
 
 /** Lines of unchanged context kept around edits in synthesized unified hunks. */
 const CONTEXT = 3;
@@ -91,7 +91,7 @@ function deletedHunk(lines: readonly string[], maxBytes: number): Hunk {
     const marked = `-${line}`;
     room -= marked.length + 1;
     if (room < 0) {
-      kept.push(" …");
+      kept.push(PATCH_CUT);
       break;
     }
     kept.push(marked);
@@ -116,7 +116,7 @@ function replacementHunk(
   const push = (marked: string): boolean => {
     room -= marked.length + 1;
     if (room < 0) {
-      kept.push(" …");
+      kept.push(PATCH_CUT);
       return false;
     }
     kept.push(marked);

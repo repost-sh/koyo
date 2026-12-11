@@ -26,7 +26,7 @@ use crate::launcher::NewUnpinnedPage;
 use crate::model::{Loose, SettingsTab};
 use crate::pane::{ROW_GLYPH, row_sized, sized_close_button};
 use crate::shell::{
-    CopyToWorktree, NEW_PAGE, Shell, ellipsized, icon, loose_close, loose_list, loose_row, loose_spot,
+    CopyToWorktree, NEW_PAGE, Shell, cut_to_fit, icon, loose_close, loose_list, loose_row, loose_spot,
     settings_close, settings_row, takes_tabs, title_with_end, with_menu,
 };
 
@@ -56,7 +56,7 @@ pub(super) fn new_tab(look: Look) -> Stateful<Div> {
         .debug_selector(|| "sidebar-new-page".to_owned())
         .text_color(p.muted)
         .child(look.badge(icon(IconName::Plus, TAB_ICON)))
-        .child(ellipsized("New Tab"))
+        .child(cut_to_fit("New Tab"))
         .tooltip(|window, cx| {
             Tooltip::new(NEW_PAGE).action(&NewUnpinnedPage, None).build(window, cx)
         })
@@ -93,7 +93,7 @@ fn settings(active: bool, look: Look, cx: &mut Context<Shell>) -> Stateful<Div> 
         .debug_selector(|| "sidebar-settings-tab-close".to_owned())
         .when(!active, |close| shown_on_hover(close, "sidebar-settings-tab"));
     let title = (div().id("sidebar-settings-tab-title").flex())
-        .child(ellipsized(SettingsTab::TITLE));
+        .child(cut_to_fit(SettingsTab::TITLE));
     let row = sidebar_row("sidebar-settings-tab")
         .group("sidebar-settings-tab")
         .debug_selector(|| "sidebar-settings-tab".to_owned());

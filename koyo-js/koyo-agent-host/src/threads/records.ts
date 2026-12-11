@@ -458,7 +458,7 @@ export function settingsChanged(
 /** The title a chat gets from its first prompt until a better one comes. */
 export function seedTitle(text: string): string {
   const line = text.trim().split("\n", 1).at(0) ?? "";
-  return line.length > SEED_TITLE ? `${line.slice(0, SEED_TITLE - 1).trimEnd()}…` : line;
+  return line.slice(0, SEED_TITLE).trimEnd();
 }
 
 /** The first line of `text` that isn't blank, trimmed. */

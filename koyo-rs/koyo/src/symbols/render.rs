@@ -13,12 +13,14 @@ use gpui_kit::{
 use koyo_lsp::lsp_types::SymbolKind;
 
 use super::view::Symbols;
+use crate::checklist::{Line, Mark};
 use crate::files::ROW;
 use crate::list;
 use crate::list::styled;
 use crate::modal;
 use crate::right_panel::{PageDown, PageUp, SelectNext, SelectPrevious, note};
-use crate::shell::{self, ellipsized};
+use crate::shell::checklist::{self, Scale};
+use crate::shell::{self, cut_to_fit};
 use crate::theme::{self, Palette};
 
 /// Room for a kind's word.
@@ -28,19 +30,24 @@ impl Render for Symbols {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let list = if self.shown.is_empty() {
-            note(p).child(self.note())
+            note(p).child(checklist::waited(&self.note(), Scale::Text, p))
         } else {
             let rows = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
                 range.map(|index| this.row(index, p, cx)).collect()
             });
             list::scrolling("symbols", self.shown.len(), &self.scroll, rows)
         };
-        modal::palette(&self.input, list, self.status(), p)
-            .key_context("Symbols")
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(-1, cx)))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(1, cx)))
+        modal::palette(
+            &self.input,
+            list,
+            checklist::inline(&self.status(), Scale::Small, p),
+            p,
+        )
+        .key_context("Symbols")
+        .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
+        .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
+        .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(-1, cx)))
+        .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(1, cx)))
     }
 }
 
@@ -77,7 +84,7 @@ impl Symbols {
                     .child(styled(&symbol.name, matched, p.accent)),
             )
             .when_some(symbol.detail.clone(), |row, detail| {
-                row.child(ellipsized(detail).min_w_0().text_color(p.muted))
+                row.child(cut_to_fit(detail).min_w_0().text_color(p.muted))
             })
             .child(div().flex_1())
             .when_some(trailing, |row, trailing| {
@@ -92,11 +99,12 @@ impl Symbols {
             .into_any_element()
     }
 
-    /// What the list says when it has no rows.
-    fn note(&self) -> &'static str {
+    /// What the list says when it has no rows: beside a spinner while the symbols are listed.
+    fn note(&self) -> Line {
         if self.asking.is_some() {
-            "Listing…"
-        } else if !self.served {
+            return Line::marked(Mark::Working, "Listing");
+        }
+        Line::said(if !self.served {
             "No language server is running for the checkout. Open one of its files to start one."
         } else if self.root.is_some() && self.query.is_empty() {
             "Type a name to find a symbol of the checkout."
@@ -104,11 +112,11 @@ impl Symbols {
             "This file has no symbols."
         } else {
             "No symbols match."
-        }
+        })
     }
 
-    /// How many symbols are shown, of how many known.
-    fn status(&self) -> SharedString {
+    /// How many symbols are shown, of how many known, beside a spinner while they're listed.
+    fn status(&self) -> Line {
         let (shown, known) = (self.shown.len(), self.known.len());
         let counted = match (shown == known, known) {
             (_, 0) => String::new(),
@@ -116,12 +124,11 @@ impl Symbols {
             (true, _) => format!("{known} symbols"),
             (false, _) => format!("{shown} of {known} symbols match"),
         };
-        let listing = if self.asking.is_some() {
-            " listing…"
-        } else {
-            ""
-        };
-        format!("{counted}{listing}").trim().to_owned().into()
+        match (self.asking.is_some(), counted.is_empty()) {
+            (false, _) => Line::said(counted),
+            (true, true) => Line::marked(Mark::Working, "Listing"),
+            (true, false) => Line::marked(Mark::Working, format!("{counted} · listing")),
+        }
     }
 }
 

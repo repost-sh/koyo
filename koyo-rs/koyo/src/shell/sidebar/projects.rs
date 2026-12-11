@@ -34,7 +34,7 @@ use crate::settings;
 use crate::shell::{containers, moves, update_prompt};
 use crate::theme;
 use crate::shell::{
-    List, Reorder, Shell, add_project_row, ellipsized, icon, icon_button, key_of,
+    List, Reorder, Shell, add_project_row, cut_to_fit, icon, icon_button, key_of,
     on_move, project_error, row_shape, sidebar_menu, with_menu,
 };
 
@@ -53,8 +53,8 @@ struct Shared {
 const CHECKOUT: &str = "checkout";
 
 /// How wide "checkout" is drawn after a main checkout's branch, the gap before it included: in
-/// full, and at least, as the ellipsis it's cut to last. With less room than that it shows
-/// nothing, so it gives its room up.
+/// full, and at least, as its first letter, the last its cut leaves. With less room than that it
+/// shows nothing, so it gives its room up.
 #[derive(Clone, Copy)]
 pub(super) struct Checkout {
     pub(super) full: Pixels,
@@ -77,7 +77,7 @@ impl Checkout {
         };
         Checkout {
             full: width(CHECKOUT),
-            least: width("…"),
+            least: width(&CHECKOUT[..1]),
         }
     }
 }
@@ -252,7 +252,7 @@ fn project_row(
         })
         .text_color(look.p.muted)
         .child(
-            ellipsized(project.name.clone())
+            cut_to_fit(project.name.clone())
                 .debug_selector(move || format!("sidebar-project-name-{project_index}"))
                 .flex_1(),
         )
@@ -371,7 +371,7 @@ fn branch_row(
 /// What the row of `branch`, the `branch_index`th of project `project_index`'s, says after its
 /// glyph, its title leaving off `prefix`: its title, then quietly "checkout" on a main checkout,
 /// its host's name and how the host's link stands. Short of room, "checkout" gives way first,
-/// ellipsized, then gone with the gap before it once it has less room than its ellipsis: the
+/// cut, then gone with the gap before it once it has less room than its first letter: the
 /// words after the title wrap it onto a line of their own, below the row and out of sight, and
 /// its room goes to what's after it (`Checkout`). Then the host's name gives way, then how the
 /// link stands, then the title.
@@ -382,7 +382,7 @@ fn branch_words(
     cx: &App,
 ) -> Div {
     let p = shared.look.p;
-    let title = ellipsized(branch.title(prefix))
+    let title = cut_to_fit(branch.title(prefix))
         .debug_selector(move || format!("sidebar-branch-title-{project_index}-{branch_index}"));
     let host = Hosts::global(cx).on_row(&branch.host);
     let after_name = host.name.is_some().then_some("·");

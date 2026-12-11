@@ -11,7 +11,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::Size;
 use gpui_kit::{AnyElement, Div, IntoElement, ParentElement as _, Styled as _, div, px};
 
-use super::icon;
+use super::{cut_to_fit, icon};
 use crate::checklist::{Line, Mark};
 use crate::modal;
 use crate::theme::Palette;
@@ -89,6 +89,19 @@ pub fn waited(said: &Line, scale: Scale, p: Palette) -> Div {
         Some(_) => line(said, scale, p),
         None => scale.words(div()).child(said.words.clone()),
     }
+}
+
+/// A line, `said`, among words of another size than a checklist's, in their size and colour, cut
+/// to fit: its words beside its mark, `scale`'s size, as a download's state under its name; or,
+/// with no mark, its words alone.
+pub fn inline(said: &Line, scale: Scale, p: Palette) -> Div {
+    let words = cut_to_fit(said.words.clone());
+    let Some(mark) = said.mark else {
+        return words;
+    };
+    (div().min_w_0().flex().items_center().gap(px(GAP)))
+        .child(div().flex_shrink_0().child(self::mark(mark, scale.mark(), p)))
+        .child(words)
 }
 
 /// `words` at `scale`, beside the mark of what they say standing as `mark` says. The mark's room

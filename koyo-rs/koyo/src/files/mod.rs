@@ -148,5 +148,5 @@ pub fn file_row(
         .gap_1p5()
         .rounded(px(5.))
         .child(file_label(icon, 14., name, p).flex_shrink_0())
-        .child(shell::ellipsized(folder).flex_1().text_color(p.muted))
+        .child(shell::cut_to_fit(folder).flex_1().text_color(p.muted))
 }

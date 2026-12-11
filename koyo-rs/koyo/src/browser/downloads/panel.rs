@@ -16,7 +16,10 @@ use gpui_kit::{
 
 use super::{Downloads, Entry, Key, Stage, size as bytes};
 use crate::browser::site::Tones;
+use crate::checklist::{Line, Mark};
+use crate::cut::Cut;
 use crate::menu::{self, MenuBody};
+use crate::shell::checklist::{Scale, inline};
 use crate::shell::icon;
 use crate::theme;
 
@@ -36,12 +39,13 @@ pub(super) fn share(coming: &[&Entry]) -> Option<f32> {
     Some((received as f32 / total as f32).clamp(0., 1.))
 }
 
-/// What a row says under its name.
-pub(super) fn status(entry: &Entry) -> String {
+/// What a row says under its name: beside a spinner while it waits for a place or is saved.
+pub(super) fn status(entry: &Entry) -> Line {
     let by = entry.by.as_ref().map(|agent| format!(" · {agent}")).unwrap_or_default();
+    let working = |words: &str| Line::marked(Mark::Working, format!("{words}{by}"));
     let said = match &entry.stage {
-        Stage::Placing => "Waiting for a place…".to_owned(),
-        Stage::Going if matches!(entry.key, Key::Pdf(_)) => "Saving…".to_owned(),
+        Stage::Placing => return working("Waiting for a place"),
+        Stage::Going if matches!(entry.key, Key::Pdf(_)) => return working("Saving"),
         Stage::Going => match entry.total {
             Some(total) => format!("{} of {}", bytes(entry.received), bytes(total)),
             None => bytes(entry.received),
@@ -51,7 +55,7 @@ pub(super) fn status(entry: &Entry) -> String {
         Stage::Canceled => "Canceled".to_owned(),
         Stage::Failed(reason) => format!("Failed · {reason}"),
     };
-    format!("{said}{by}")
+    Line::said(format!("{said}{by}"))
 }
 
 /// The list, in a menu's window under the button.
@@ -84,8 +88,12 @@ impl DownloadsPanel {
             .flex_1()
             .flex()
             .flex_col()
-            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).truncate().child(entry.name.clone()))
-            .child(div().text_size(px(11.)).text_color(t.muted).truncate().child(status(entry)))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).cut().child(entry.name.clone()))
+            .child(div().text_size(px(11.)).text_color(t.muted).child(inline(
+                &status(entry),
+                Scale::Small,
+                theme::palette(cx),
+            )))
             .children(bar);
         let reveal = path.clone().filter(|_| there).map(|path| {
             Self::side(("download-reveal", index), IconName::Search, "Show in Finder", t).on_click(

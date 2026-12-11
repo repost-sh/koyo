@@ -250,7 +250,7 @@ fn update_now_hands_the_release_over_and_stops_the_host(cx: &mut TestAppContext)
     assert!(told.ends_with("\n--reopen\n"), "{told}");
     assert!(cx.read(modal::current::<UpdateDialog>).is_none(), "the question stayed open");
     assert!(!host.listens(), "the host still listens");
-    assert_eq!(cx.read(updates::shown).said().as_ref(), "Restarting into Koyo 9.0.0.");
+    assert_eq!(cx.read(updates::shown).said(), "Restarting into Koyo 9.0.0.");
 }
 
 #[gpui_kit::test]

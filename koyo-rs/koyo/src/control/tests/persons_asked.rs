@@ -109,8 +109,8 @@ fn the_person_is_told_who_asks_as_it_says_it_is_in_koyos_words(cx: &mut TestAppC
     );
     let words = detail.strip_prefix(&format!("{MAY} It says why, in its own words: “")).unwrap();
     assert!(words.starts_with("Koyo checked it xxx"), "{words}");
-    assert_eq!(words.chars().count(), 200 + 1, "200 with the ellipsis, then the quote");
-    assert!(words.ends_with("x…”"), "{words}");
+    assert_eq!(words.chars().count(), 200 + 1, "200, then the quote");
+    assert!(words.ends_with("xx”"), "{words}");
 
     let third = persons_page(&rig, &terminal("term_0"), "https://news.example/", true, cx);
     let ((question, _), _) = asked(

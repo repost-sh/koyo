@@ -18,7 +18,7 @@ use super::rows::word_button;
 use super::subagents::avatar;
 use super::thread::ChatThread;
 use super::timeline::tick_later;
-use crate::shell::ellipsized;
+use crate::shell::cut_to_fit;
 use crate::theme::{self, Palette};
 
 actions!(chat, [OpenParent]);
@@ -93,7 +93,7 @@ impl SubagentBar {
                     .gap_2()
                     .min_w_0()
                     .text_sm()
-                    .child(ellipsized(title).text_color(p.text))
+                    .child(cut_to_fit(title).text_color(p.text))
                     .children(status.map(|status| {
                         div()
                             .flex_shrink_0()
@@ -102,7 +102,7 @@ impl SubagentBar {
                             .child(status)
                     })),
             )
-            .child(ellipsized(said.join(" · ")).text_xs().text_color(p.muted))
+            .child(cut_to_fit(said.join(" · ")).text_xs().text_color(p.muted))
     }
 }
 

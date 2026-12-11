@@ -145,7 +145,7 @@ fn rows(
     if let Some(page) = page {
         rows.push(Row::Separator);
         rows.push(Row::Item {
-            label: "Save as PDF…".into(),
+            label: "Save as PDF".into(),
             disabled: false,
             checked: None,
             pick: Pick::SavePdf,
@@ -217,17 +217,19 @@ fn is_address(url: &str) -> bool {
         .any(|scheme| url.starts_with(scheme))
 }
 
-/// The selection as the search row names it: one line, at most 32 characters.
+/// The selection as the search row names it: one line, its words while they come to 32
+/// characters at most, or the first 32 of its one long word.
 fn search_text(selection: &str) -> String {
     let line = selection.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 32 {
-        let short: String = line.chars().take(31).collect();
-        let mut short = short.trim_end().to_owned();
-        short.push('…');
-        short
+    let Some((cut, _)) = line.char_indices().nth(32) else {
+        return line;
+    };
+    let words = if line[cut..].starts_with(' ') {
+        &line[..cut]
     } else {
-        line
-    }
+        line[..cut].rsplit_once(' ').map_or(&line[..cut], |(words, _)| words)
+    };
+    words.to_owned()
 }
 
 impl BrowserView {
@@ -479,7 +481,7 @@ mod tests {
         let Some(Row::Item { label, pick, .. }) = menu.first() else {
             panic!("a search row");
         };
-        assert_eq!(label, "Search DuckDuckGo for “the quick brown fox jumps over…”");
+        assert_eq!(label, "Search DuckDuckGo for “the quick brown fox jumps over”");
         let Pick::OpenTab(url) = pick else {
             panic!("it opens the results in a tab: {pick:?}");
         };

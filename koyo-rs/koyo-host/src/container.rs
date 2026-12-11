@@ -70,7 +70,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Asked, String> {
     let usage = || {
         format!(
             "usage: koyo {CONTAINER} {EXEC} [{TERMINAL}] [{PLAIN}] {CWD} <folder> {END} \
-             <program> [<arg>...]"
+             <program> [ARGS]"
         )
     };
     let mut args = args.into_iter();

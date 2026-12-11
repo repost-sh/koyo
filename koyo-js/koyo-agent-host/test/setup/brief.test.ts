@@ -19,4 +19,15 @@ describe("the environment setup's brief", () => {
       expect(ENVIRONMENT_BRIEF)
         .toContain("Leave out a key with nothing to do: no `true`, no comments.");
     });
+
+  test("puts long-running processes in `processes`, never in `start`, and proves each answers",
+    () => {
+      expect(ENVIRONMENT_BRIEF)
+        .toContain("with the keys `services`, `install`, `start` and `processes`, and no others");
+      expect(ENVIRONMENT_BRIEF)
+        .toContain("Never start a long-running process in `start`, in the background or not");
+      expect(ENVIRONMENT_BRIEF).toContain("`web: npm run dev`");
+      expect(ENVIRONMENT_BRIEF).toContain("in a terminal of its own named after it");
+      expect(ENVIRONMENT_BRIEF).toContain("Show that each process answers");
+    });
 });

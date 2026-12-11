@@ -16,7 +16,7 @@ use super::super::ChatView;
 use super::{clickable, row};
 use crate::chat::rows::chevron;
 use crate::chat::subagents::avatar;
-use crate::shell::ellipsized;
+use crate::shell::cut_to_fit;
 use crate::theme::Palette;
 
 /// The subagents working now, then those done with, behind a line.
@@ -105,8 +105,8 @@ fn subagent(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(ellipsized(agent.description.clone()).text_color(p.text))
-                .child(ellipsized(status).text_xs().text_color(color)),
+                .child(cut_to_fit(agent.description.clone()).text_color(p.text))
+                .child(cut_to_fit(status).text_xs().text_color(color)),
         );
     let id = SharedString::from(format!("chat-details-subagent-{}", item.id));
     let thread: Option<ThreadId> = agent.thread_id.clone();

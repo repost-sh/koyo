@@ -16,7 +16,7 @@ use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, Tone};
 use crate::pane::close_button;
 use crate::place::Key;
 use crate::settings::{self, ProjectScript};
-use crate::shell::ellipsized;
+use crate::shell::cut_to_fit;
 use crate::theme::{self, Palette};
 
 const WIDTH: f32 = 420.;
@@ -41,7 +41,7 @@ pub(super) fn section(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Op
         .enumerate()
         .map(|(at, script)| line(&project, &place.folder, at, script, p, cx))
         .collect();
-    let add = row(IconName::Plus, p).child(ellipsized("Add a script…"));
+    let add = row(IconName::Plus, p).child(cut_to_fit("Add a script"));
     let add = clickable(add, "chat-details-add-script", p)
         .on_click(move |_, window, cx| open_adding(project.clone(), window, cx));
     Some(div().flex().flex_col().children(lines).child(add))
@@ -65,7 +65,7 @@ fn line(
         });
     let says = row(IconName::Play, p)
         .group(LINE)
-        .child(ellipsized(script.name.clone()).flex_1())
+        .child(cut_to_fit(script.name.clone()).flex_1())
         .child(remove);
     clickable(says, ("chat-details-script", at), p).on_click(cx.listener(
         move |_, _: &ClickEvent, _, cx| {

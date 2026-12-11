@@ -79,7 +79,7 @@ linux_git() {
 	git --version >/dev/null 2>&1 && return 0
 	manager=$(package_manager) ||
 		fail "Koyo needs git on $host, and there's no package manager here it knows. Install git, then run this again."
-	say "Installing git with $manager…"
+	say "Installing git with $manager"
 	install_packages "$manager" git || fail "Koyo needs git on $host, and $manager didn't install it."
 }
 
@@ -106,7 +106,7 @@ linux_incus() {
 			*) packages="incus $packages" ;;
 			esac
 		fi
-		say "Installing $needed with $manager…"
+		say "Installing $needed with $manager"
 		install_packages "$manager" $packages || fail "Koyo needs $needed on $host, and $manager didn't install it."
 	fi
 	if ! { systemctl is-enabled --quiet lxcfs.service && systemctl is-active --quiet lxcfs.service; }; then
@@ -137,7 +137,7 @@ linux_firewall() {
 firewalld_through() {
 	$as firewall-cmd --zone=koyo --query-interface=koyobr0 >/dev/null 2>&1 &&
 		$as firewall-cmd --policy=koyo-out --query-ingress-zone=koyo >/dev/null 2>&1 && return 0
-	say "Letting Koyo's containers through firewalld…"
+	say "Letting Koyo's containers through firewalld"
 	firewalld_zone | $as install -D -m 644 /dev/stdin /etc/firewalld/zones/koyo.xml &&
 		firewalld_policy | $as install -D -m 644 /dev/stdin /etc/firewalld/policies/koyo-out.xml &&
 		$as firewall-cmd --reload >/dev/null ||
@@ -197,7 +197,7 @@ ufw_through() {
 		'allow in on koyobr0 to any port 53 proto tcp' \
 		'route allow in on koyobr0' 'route allow out on koyobr0'; do
 		printf '%s\n' "$added" | grep -qxF "ufw $rule" && continue
-		[ -n "$said" ] || say "Letting Koyo's containers through ufw…"
+		[ -n "$said" ] || say "Letting Koyo's containers through ufw"
 		said=1
 		$as ufw $rule >/dev/null || fail "$cant"
 	done
@@ -210,7 +210,7 @@ ufw_through() {
 nftables_through() {
 	systemctl is-enabled --quiet koyo-nftables.service &&
 		systemctl is-active --quiet koyo-nftables.service && return 0
-	say "Letting Koyo's containers through nftables…"
+	say "Letting Koyo's containers through nftables"
 	nftables_program | $as install -D -m 755 /dev/stdin /usr/local/lib/koyo/nftables &&
 		nftables_unit | $as install -D -m 644 /dev/stdin /etc/systemd/system/koyo-nftables.service &&
 		$as systemctl daemon-reload &&
@@ -277,7 +277,7 @@ earlier() {
 # user, its home made with it, and bash. Then reads its uid, home and shell.
 koyo_user() {
 	if ! entry=$(getent passwd koyo); then
-		say "Making the user koyo, which Koyo runs as on $host…"
+		say "Making the user koyo, which Koyo runs as on $host"
 		$as useradd --system --user-group --home-dir /var/lib/koyo --create-home --shell /bin/bash koyo ||
 			fail "Koyo couldn't make the user koyo on $host."
 		entry=$(getent passwd koyo)
@@ -335,7 +335,7 @@ incus_running() {
 		$as systemctl enable --now incus.socket || fail "$cant"
 	fi
 	incus_answers 2>/dev/null && return 0
-	say "Restarting Incus, which doesn't answer on $host…"
+	say "Restarting Incus, which doesn't answer on $host"
 	{ $as systemctl restart incus.socket incus.service && incus_answers; } || fail "$cant"
 }
 
@@ -422,7 +422,7 @@ koyo_install() {
 		folder=$versions/$version.partial
 		download=$folder/download.tar.gz
 		mkdir -p "$folder"
-		say "Downloading Koyo $version…"
+		say "Downloading Koyo $version"
 		fetch "$artifacts/koyo-$version-$machine-unknown-linux-gnu.tar.gz" "$bytes" "$download"
 		weighs=$(wc -c <"$download" | tr -d ' ')
 		sum=$(sha256sum "$download")
@@ -452,7 +452,7 @@ fetch_app() {
 		fail "The release's feed isn't Koyo's."
 	fi
 	room "$weighs" "$1"
-	say "Downloading Koyo $latest…"
+	say "Downloading Koyo $latest"
 	fetch "${feed%/*}/Koyo-$latest.dmg" "$weighs" "$work/Koyo.dmg"
 	codesign --verify --strict -R="$requirement" "$work/Koyo.dmg" 2>/dev/null ||
 		fail "The download isn't Koyo's."

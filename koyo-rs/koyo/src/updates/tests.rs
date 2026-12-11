@@ -10,7 +10,7 @@ use super::{TheUpdates, act, check, hand_over_to_reopen};
 #[gpui_kit::test]
 fn a_release_out_at_launch_is_offered(cx: &mut TestAppContext) {
     let koyo = koyo("updates-offered", true, cx);
-    assert_eq!(says(cx), ("quiet", "Checking for updates…".into()));
+    assert_eq!(says(cx), ("quiet", "Checking for updates".into()));
     koyo.announce("9.0.0");
     cx.run_until_parked();
     assert_eq!(
@@ -58,7 +58,7 @@ fn a_check_the_person_asks_for_reads_the_feed_without_waiting_for_the_hour(
 
     koyo.announce("9.0.0");
     cx.update(check);
-    assert_eq!(says(cx), ("quiet", "Checking for updates…".into()));
+    assert_eq!(says(cx), ("quiet", "Checking for updates".into()));
     cx.run_until_parked();
     assert_eq!(says(cx).0, "Update Koyo");
 

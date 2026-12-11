@@ -93,7 +93,7 @@ fn the_list_says_what_the_host_says_until_it_is_cleared(cx: &mut TestAppContext)
     cx.update(|cx| {
         let entry = &Downloads::listed(cx)[0];
         assert_eq!((entry.received, entry.total, &entry.stage), (512, Some(2048), &Stage::Going));
-        assert_eq!(panel::status(entry), "512 bytes of 2.0 KB");
+        assert_eq!(panel::status(entry).words, "512 bytes of 2.0 KB");
     });
     host.says(going(1, &path, 2048, DownloadState::Done), cx);
     let reason = "The network went away.".to_owned();
@@ -139,7 +139,7 @@ fn a_page_an_agent_drives_never_asks_where_its_download_goes(cx: &mut TestAppCon
     cx.update(|cx| {
         let listed = Downloads::listed(cx);
         assert_eq!(listed[0].by.as_deref(), Some("claude-code:7f3a"));
-        assert!(panel::status(&listed[0]).ends_with(" · claude-code:7f3a"));
+        assert!(panel::status(&listed[0]).words.ends_with(" · claude-code:7f3a"));
         assert_eq!(listed[1].stage, Stage::Placing);
     });
 }

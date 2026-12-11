@@ -13,6 +13,8 @@ use gpui_kit::{
 };
 
 use super::diagram::{Card, Diagram, Key, Look};
+use crate::checklist::{Line, Mark};
+use crate::shell::checklist::{self, Scale};
 use crate::shell::icon;
 use crate::theme::Palette;
 
@@ -101,9 +103,12 @@ impl MarkdownPlugin for MermaidPlugin {
                 .h(px(DRAWING - 2. * PADDING))
                 .flex()
                 .items_center()
-                .text_sm()
                 .text_color(p.muted)
-                .child("Drawing the diagram…")
+                .child(checklist::line(
+                    &Line::marked(Mark::Working, "Drawing the diagram"),
+                    Scale::Text,
+                    p,
+                ))
                 .into_any_element(),
             Some(Ok(drawn)) => div()
                 .debug_selector(|| "mermaid-diagram".into())

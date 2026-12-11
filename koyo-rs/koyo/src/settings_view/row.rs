@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use crate::checklist::Line;
+use crate::cut::Cut;
 use crate::shell::checklist::{self, Scale};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
@@ -67,6 +68,15 @@ impl SettingRow {
     pub fn stands(mut self, line: Line) -> Self {
         self.said = Some(Said::Stands(line));
         self
+    }
+
+    /// `line` under its name: beside its mark while it has one, as `stands` draws it, as while
+    /// what it says is under way, and as what the row does once it has none.
+    pub fn says(self, line: Line) -> Self {
+        match line.mark {
+            Some(_) => self.stands(line),
+            None => self.description(line.words),
+        }
     }
 
     /// What it says, as a test or a visual check reads it: its name, and under it its badge, its
@@ -290,7 +300,7 @@ fn text(
         .child(name)
         .children(code.map(|code| {
             div()
-                .truncate()
+                .cut()
                 .font_family(p.mono)
                 .text_xs()
                 .text_color(p.muted)

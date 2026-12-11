@@ -35,9 +35,9 @@ export const ENVIRONMENT_BRIEF = [
   "- `.koyo/compose.yml`, only when the project has no compose file of its own: the services it "
   + "needs running (databases, caches, queues), each the official image at the version the "
   + "project asks for.",
-  "- `.koyo/koyo.yml`, with the keys `services`, `install` and `start`, and no others. Leave out "
-  + "a key with nothing to do: no `true`, no comments. A project that needs nothing has an empty "
-  + "`koyo.yml`.",
+  "- `.koyo/koyo.yml`, with the keys `services`, `install`, `start` and `processes`, and no "
+  + "others. Leave out a key with nothing to do: no `true`, no comments. A project that needs "
+  + "nothing has an empty `koyo.yml`.",
   "  - `services` lists the compose files whose services the project needs, as paths in the "
   + "checkout: the project's own (`compose.yml`, `docker-compose.yml`, wherever it keeps it), "
   + "else `.koyo/compose.yml`. Services come from there, never from nixpkgs. Each time the "
@@ -46,8 +46,14 @@ export const ENVIRONMENT_BRIEF = [
   "  - `install` is a shell script Koyo runs in the checkout with `bash -l`, inside the "
   + "environment, to install the project's dependencies. It runs when a worktree's container is "
   + "made, and again on a home it already ran in, so it must succeed twice in a row.",
-  "  - `start` is one too, run each time the container starts, after the services: it starts "
-  + "what else the project needs running, and returns, leaving it running.",
+  "  - `start` is one too, run each time the container starts, after the services: it prepares "
+  + "what else the project needs, and returns. Never start a long-running process in `start`, in "
+  + "the background or not: that's what `processes` is for.",
+  "  - `processes` names each long-running process the project runs in development (its web "
+  + "server, a worker, a watcher) and gives its command: `web: npm run dev`. A name is lowercase "
+  + "letters, digits and dashes. Each time the container starts, after `start`, Koyo runs each "
+  + "command in the checkout with `bash -lc`, in a terminal of its own named after it, where the "
+  + "person sees its output and can stop and restart it. The command stays in the foreground.",
   "",
   "Prove it the way Koyo will run it, from the checkout:",
   "1. `nix print-dev-env path:$PWD/.koyo > ~/.koyo/environment.sh`. Every login shell loads "
@@ -56,7 +62,9 @@ export const ENVIRONMENT_BRIEF = [
   + "must succeed.",
   "3. `bash -lc 'docker compose -f <each file> up --detach --wait'`, with `services`' files in "
   + "order. It must return, and every service must then be running.",
-  "4. `bash -lc '<start>'` the same way. It must return, and what it starts must then be running.",
+  "4. `bash -lc '<start>'` the same way. It must return.",
+  "5. Each process's `bash -lc '<command>'` the same way, in the background with its output in a "
+  + "file, as it doesn't return. It must keep running.",
   "After any change to `.koyo/`, start again from step 1.",
   "",
   "Then, inside the environment:",
@@ -64,8 +72,8 @@ export const ENVIRONMENT_BRIEF = [
   + "CI configuration, and run each. One that fails for want of something the environment "
   + "should give is yours to fix in `.koyo/`. One that fails in the project's own code you "
   + "report, and leave the code alone.",
-  "- Start the product as its development setup says, and show that it answers: `curl` it from "
-  + "here and quote the HTTP status and a line of the body.",
+  "- Show that each process answers: `curl` a server from here and quote the HTTP status and a "
+  + "line of the body; for one with no port, quote a line of its output that shows it working.",
   "",
   "Never run anything against a production system, whatever the `.env` files point at: no "
   + "migrations, seeds or deploys, and not the product either while its settings point there. "
@@ -76,7 +84,7 @@ export const ENVIRONMENT_BRIEF = [
   "Don't commit, push or switch branches: the person reviews `.koyo/` and saves it.",
   "",
   "End by saying what you did, what works and what doesn't: each step above with its result, "
-  + "each check with its result, and what the product answered.",
+  + "each check with its result, and what each process answered.",
   "</environment-setup>",
 ].join("\n");
 

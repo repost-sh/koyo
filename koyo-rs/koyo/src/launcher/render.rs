@@ -22,11 +22,12 @@ use super::{
     AcceptSuggestion, Kind, NewTab, NextKind, OpenAddress, PreviousChatPlace, PreviousKind,
     RemoveFromHistory,
 };
+use crate::cut::Cut;
 use crate::list::{SelectNext, SelectPrevious, styled};
 use crate::modal;
 use crate::pane::{close_button, tab_button};
 use crate::providers;
-use crate::shell::{self, ellipsized, icon};
+use crate::shell::{self, cut_to_fit, icon};
 use crate::theme::{self, Palette};
 
 /// The size of a row's icon, and the floating field's text and the pane's.
@@ -238,7 +239,7 @@ fn tile(kind: Kind, chosen: bool, p: Palette, cx: &mut Context<Launcher>) -> imp
             }
         })
         .child(icon(kind.icon(), 14.))
-        .child(div().truncate().child(name))
+        .child(div().cut().child(name))
         .on_click(cx.listener(move |this, _, window, cx| this.open_kind(kind, window, cx)))
 }
 
@@ -266,7 +267,7 @@ fn text(row: &Row, p: Palette) -> impl IntoElement {
             .min_w_0()
             .text_color(p.muted)
             .child(" — ")
-            .child(ellipsized(styled(
+            .child(cut_to_fit(styled(
                 &row.detail,
                 &row.detail_matched,
                 p.accent,
@@ -279,7 +280,7 @@ fn text(row: &Row, p: Palette) -> impl IntoElement {
         .items_center()
         .text_sm()
         .child(
-            ellipsized(styled(&row.title, &row.title_matched, p.accent))
+            cut_to_fit(styled(&row.title, &row.title_matched, p.accent))
                 .flex_shrink_0()
                 .max_w_full(),
         )

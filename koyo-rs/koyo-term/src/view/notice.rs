@@ -1,6 +1,9 @@
 //! What the view says over the terminal when it can't show it live: why it failed, that the
 //! daemon can't be reached, or that the daemon can't serve this client, and what's to be done.
 
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Sizable as _, Size};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px,
@@ -34,7 +37,7 @@ impl TerminalView {
     pub fn notice(&self) -> Option<SharedString> {
         match &self.link {
             Link::Failed(message) => Some(message.clone()),
-            Link::Replacing => Some("Restarting the terminals…".into()),
+            Link::Replacing => Some("Restarting the terminals".into()),
             Link::Offline { .. } => Some(self.unreached.clone().unwrap_or_else(|| {
                 "Can't reach the terminals; this one picks up here once they're back.".into()
             })),
@@ -47,17 +50,29 @@ impl TerminalView {
     }
 
     /// The strip that says `message` above the terminal, in the view's flow, so it never covers
-    /// what the terminal shows: the grid takes the room below it.
+    /// what the terminal shows: the grid takes the room below it. While the terminals restart, a
+    /// spinner turns beside it.
     pub(super) fn notice_strip(&self, message: SharedString) -> Div {
         let foreground = crate::paint::hsla(self.look.foreground);
+        let restarting = matches!(self.link, Link::Replacing);
         div()
             .debug_selector(|| "terminal-notice".to_owned())
             .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap_2()
             .px_2()
             .py_1()
             .text_color(foreground)
             .border_b_1()
             .border_color(foreground.opacity(0.2))
+            .when(restarting, |strip| {
+                strip.child(
+                    Spinner::new()
+                        .with_size(Size::Small)
+                        .color(foreground.opacity(0.6)),
+                )
+            })
             .child(message)
     }
 

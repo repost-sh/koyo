@@ -8,6 +8,7 @@ use koyo_desk_wire::link::DesktopState;
 use super::components::{PillButton, SettingRow, SettingsSection, Status};
 use super::native_switch::NativeSwitch;
 use crate::agent_desktop::{self, Desk, Grants, State};
+use crate::checklist::{Line, Mark};
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
     let desk = agent_desktop::desk(cx);
@@ -22,24 +23,23 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
 
 fn on_off(desk: &Desk) -> SettingsSection {
     let stands = match &desk.state {
-        State::Off => "Gives agents a desktop of their own to open and control apps, shown live in a \
-                       Koyo tab. Your pointer, keyboard and current desktop stay yours. While on, \
-                       Koyo adds one desktop in Mission Control, which opens briefly when that \
-                       desktop is created or removed."
-            .to_owned(),
-        State::Starting => "Starting…".to_owned(),
-        State::Running => match &desk.desktop {
-            Some(DesktopState::Ready { .. }) => {
-                "On. It's the last desktop in Mission Control.".to_owned()
-            }
+        State::Off => Line::said(
+            "Gives agents a desktop of their own to open and control apps, shown live in a Koyo \
+             tab. Your pointer, keyboard and current desktop stay yours. While on, Koyo adds one \
+             desktop in Mission Control, which opens briefly when that desktop is created or \
+             removed.",
+        ),
+        State::Starting => Line::marked(Mark::Working, "Starting"),
+        State::Running => Line::said(match &desk.desktop {
+            Some(DesktopState::Ready { .. }) => "On. It's the last desktop in Mission Control.",
             Some(DesktopState::Missing { .. }) | None => {
-                "On, but the desktop isn't ready yet. See what's missing below.".to_owned()
+                "On, but the desktop isn't ready yet. See what's missing below."
             }
-        },
-        State::Failed(why) => why.clone(),
+        }),
+        State::Failed(why) => Line::said(why.clone()),
     };
     let mut row = SettingRow::new("Agent desktop")
-        .description(stands)
+        .says(stands)
         .control(NativeSwitch::new(
             "agent-desktop-on",
             |settings| settings.agent_desktop,
@@ -79,7 +79,7 @@ fn access(grants: Grants) -> SettingsSection {
             SettingRow::new("Set up")
                 .description("Walks you through both permissions, then starts the desktop.")
                 .control(
-                    PillButton::new("agent-desktop-setup", "Set Up…")
+                    PillButton::new("agent-desktop-setup", "Set Up")
                         .on_click(|_, window, cx| agent_desktop::setup::open(window, cx)),
                 ),
         );
@@ -89,11 +89,12 @@ fn access(grants: Grants) -> SettingsSection {
 
 fn desktop(desk: &Desk) -> SettingsSection {
     let stands = match &desk.desktop {
-        Some(DesktopState::Ready { size, .. }) => {
-            format!("Ready. Same size as your display ({:.0} × {:.0}).", size.width, size.height)
-        }
-        Some(DesktopState::Missing { why }) => format!("Not ready: {why}."),
-        None => "Creating…".to_owned(),
+        Some(DesktopState::Ready { size, .. }) => Line::said(format!(
+            "Ready. Same size as your display ({:.0} × {:.0}).",
+            size.width, size.height
+        )),
+        Some(DesktopState::Missing { why }) => Line::said(format!("Not ready: {why}.")),
+        None => Line::marked(Mark::Working, "Creating"),
     };
     let windows = &desk.windows;
     let mut apps: Vec<&str> = windows.iter().map(|window| window.app.as_str()).collect();
@@ -114,7 +115,7 @@ fn desktop(desk: &Desk) -> SettingsSection {
         )
     };
     SettingsSection::new("The desktop").rows([
-        SettingRow::new("Desktop").description(stands),
+        SettingRow::new("Desktop").says(stands),
         SettingRow::new("Apps").description(open),
     ])
 }

@@ -7,6 +7,7 @@ use gpui_kit::{App, Styled as _, px};
 use koyo_host::logs;
 
 use super::components::{PillButton, SettingRow, SettingsSection};
+use crate::checklist::Line;
 use crate::projects::display_path;
 use crate::ring::ring;
 use crate::updates::{self, Shown};
@@ -37,7 +38,15 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
 fn version_row(cx: &App) -> SettingRow {
     let shown = updates::shown(cx);
     let said = format!("{} · {}", env!("CARGO_PKG_VERSION"), shown.said());
-    updating(SettingRow::new("Version").description(said), &shown, cx)
+    let mark = match &shown {
+        Shown::Quiet(line) => line.mark,
+        Shown::Offer { .. } | Shown::Working { .. } => None,
+    };
+    let line = Line {
+        mark,
+        ..Line::said(said)
+    };
+    updating(SettingRow::new("Version").says(line), &shown, cx)
 }
 
 /// `row` with the one click the top bar's pill offers for where the update stands, `shown`, or

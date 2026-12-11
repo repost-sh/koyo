@@ -15,6 +15,9 @@ use koyo_term_control::{ActivityEntry, ActorKind, CommandRecord, ScreenshotEntry
 
 use super::super::header::words;
 use super::{ActivityPanel, PanelTab};
+use crate::checklist::{Line, Mark};
+use crate::cut::Cut;
+use crate::shell::checklist::{Scale, inline};
 use crate::theme::{self, Palette};
 
 impl Render for ActivityPanel {
@@ -207,7 +210,14 @@ impl ActivityPanel {
 
     fn info_rows(&self, p: Palette) -> Vec<AnyElement> {
         let Some(record) = &self.info else {
-            return vec![empty("Reading…", p)];
+            let reading = Line::marked(Mark::Working, "Reading");
+            return vec![
+                div()
+                    .p_3()
+                    .text_color(p.muted)
+                    .child(inline(&reading, Scale::Small, p))
+                    .into_any_element(),
+            ];
         };
         let holder = (record.control.holder.as_ref()).map_or_else(
             || "no one".to_owned(),
@@ -344,12 +354,7 @@ fn command_row(record: &CommandRecord, index: usize, open: bool, p: Palette) -> 
         .child(
             line()
                 .child(div().text_color(p.muted).child(format!("#{}", record.id)))
-                .child(
-                    mono(record.command.clone(), p)
-                        .min_w_0()
-                        .flex_1()
-                        .truncate(),
-                )
+                .child(mono(record.command.clone(), p).min_w_0().flex_1().cut())
                 .child(div().text_color(p.muted).child(by))
                 .child(duration(record.duration_ms))
                 .child(div().w(px(24.)).text_color(tone).child(exit)),

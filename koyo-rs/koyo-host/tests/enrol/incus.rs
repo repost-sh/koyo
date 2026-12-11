@@ -10,7 +10,7 @@ use super::stand_ins::{Incus, Koyo, State, User};
 use super::{SHELLS, linux_said};
 
 /// What the script says as it restarts Incus, which doesn't answer.
-const RESTARTING: &str = "Restarting Incus, which doesn't answer on buildbox…\n";
+const RESTARTING: &str = "Restarting Incus, which doesn't answer on buildbox\n";
 
 #[test]
 fn incus_is_installed_with_each_package_manager_the_script_knows_as_root_and_through_sudo() {
@@ -46,7 +46,7 @@ fn incus_is_installed_with_each_package_manager_the_script_knows_as_root_and_thr
                 );
                 assert_eq!(
                     ran.out,
-                    linux_said(&format!("Installing Incus with {manager}…\n"), true),
+                    linux_said(&format!("Installing Incus with {manager}\n"), true),
                     "{shell}"
                 );
                 let expected: Vec<String> = if matches!(user, User::Root) {
@@ -106,7 +106,7 @@ fn a_server_with_incus_and_without_btrfs_progs_has_it_installed_as_incus_would_b
             );
             assert_eq!(
                 ran.out,
-                linux_said(&format!("Installing btrfs-progs with {manager}…\n"), true),
+                linux_said(&format!("Installing btrfs-progs with {manager}\n"), true),
                 "{shell}"
             );
             assert_eq!(ran.as_root(manager), calls, "{shell}");
@@ -148,7 +148,7 @@ fn a_server_whose_incus_the_script_cant_install_or_start_stops_with_its_sentence
             ),
             (
                 no_rights,
-                "Installing Incus with apt-get…\n",
+                "Installing Incus with apt-get\n",
                 "Koyo needs Incus on buildbox, and apt-get didn't install it.",
             ),
             (
@@ -195,7 +195,7 @@ fn incus_that_doesnt_answer_koyo_is_started_or_restarted_and_a_rerun_changes_not
         for (state, said, calls, switch, asks) in [
             (
                 purged,
-                format!("Installing Incus with apt-get…\n{RESTARTING}"),
+                format!("Installing Incus with apt-get\n{RESTARTING}"),
                 vec![restarted.to_owned()],
                 "runuser -u koyo --",
                 2,

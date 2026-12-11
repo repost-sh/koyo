@@ -85,14 +85,14 @@ impl Asked {
     pub(super) fn placeholder(&self, provider: &str) -> &'static str {
         match self {
             Asked::Nothing => match provider {
-                crate::providers::ANTIGRAVITY => "Ask Antigravity…",
-                crate::providers::GEMINI => "Ask Gemini…",
-                _ => "Ask Claude…",
+                crate::providers::ANTIGRAVITY => "Ask Antigravity",
+                crate::providers::GEMINI => "Ask Gemini",
+                _ => "Ask Claude",
             },
-            Asked::Approval { .. } => "Say what to do instead…",
-            Asked::Question(_) => "Or type your own answer…",
-            Asked::Plan(_) => "Say what to change…",
-            Asked::Message(_) => "Answer here…",
+            Asked::Approval { .. } => "Say what to do instead",
+            Asked::Question(_) => "Or type your own answer",
+            Asked::Plan(_) => "Say what to change",
+            Asked::Message(_) => "Answer here",
         }
     }
 

@@ -146,9 +146,10 @@ impl Operation for BrowserEval {
 
     fn summary(output: &BrowserEvalOutput) -> String {
         let text = output.value.to_string();
-        if text.chars().count() > 80 {
-            let cut: String = text.chars().take(79).collect();
-            format!("Value: {cut}…")
+        let count = text.chars().count();
+        if count > 80 {
+            let cut: String = text.chars().take(80).collect();
+            format!("Value: {cut} and {} more characters", count - 80)
         } else {
             format!("Value: {text}")
         }

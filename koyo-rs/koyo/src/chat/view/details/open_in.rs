@@ -15,7 +15,7 @@ use super::super::ChatView;
 use super::{clickable, control, row};
 use crate::menu::{self, MenuItem};
 use crate::settings;
-use crate::shell::ellipsized;
+use crate::shell::cut_to_fit;
 use crate::theme::Palette;
 
 /// The editors a checkout can open in, as their apps are called, the likeliest first.
@@ -97,7 +97,7 @@ pub(super) fn line(view: &ChatView, p: Palette, cx: &App) -> Option<Div> {
     let opens = row(IconName::SquareArrowOutUpRight, p)
         .flex_1()
         .min_w_0()
-        .child(ellipsized(format!("Open in {editor}")));
+        .child(cut_to_fit(format!("Open in {editor}")));
     let opens = clickable(opens, "chat-details-open-in", p)
         .on_click(move |_, _, cx| open(editor, &folder, cx));
     let others = menu::dropdown(

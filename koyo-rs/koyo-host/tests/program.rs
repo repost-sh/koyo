@@ -65,10 +65,10 @@ fn a_word_that_names_no_command_is_answered_with_the_commands() {
         assert!(!output.status.success(), "{words:?}");
         let usage = if cfg!(target_os = "linux") {
             "usage: koyo <termd | mcp | cli-chat | container | workspace | gateway | harnesses | remote \
-             | install | update> [ARG...]\n"
+             | install | update> [ARGS]\n"
         } else {
             "usage: koyo <termd | mcp | cli-chat | container | workspace | gateway | harnesses | remote> \
-             [ARG...]\n"
+             [ARGS]\n"
         };
         assert_eq!(said(&output), usage, "{words:?}");
     }

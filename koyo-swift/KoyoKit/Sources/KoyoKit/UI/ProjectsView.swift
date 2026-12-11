@@ -103,7 +103,7 @@ struct DevicesView: View {
                     Text(device.name)
                     Spacer()
                     if let state = Words.state(of: device) {
-                        Text(state)
+                        Standing(words: state, working: device.state == .reconnecting)
                             .foregroundStyle(.secondary)
                     }
                 }

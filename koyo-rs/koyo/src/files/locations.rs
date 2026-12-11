@@ -25,7 +25,7 @@ use crate::right_panel::{
     Activate, PageDown, PageUp, SelectFirst, SelectLast, SelectNext, SelectPrevious, note,
     panel_header,
 };
-use crate::shell::{Shell, ellipsized, icon, icon_button, row};
+use crate::shell::{Shell, cut_to_fit, icon, icon_button, row};
 use crate::theme::{self, Palette};
 
 /// How tall the list is, under the editor.
@@ -240,7 +240,7 @@ impl Locations {
             .pr_1p5()
             .text_xs()
             .child(
-                ellipsized(self.found.title.clone())
+                cut_to_fit(self.found.title.clone())
                     .flex_1()
                     .text_color(p.text),
             )
@@ -274,7 +274,7 @@ impl Locations {
             .text_xs()
             .child(icon(file_icon(&name(&file.path)), 13.).text_color(p.muted))
             .child(
-                ellipsized(file.relative.clone())
+                cut_to_fit(file.relative.clone())
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text),
             )
@@ -320,7 +320,7 @@ impl Locations {
                     .text_color(p.muted)
                     .child(SharedString::from((located.line + 1).to_string())),
             )
-            .child(ellipsized(text).flex_1().text_color(p.text))
+            .child(cut_to_fit(text).flex_1().text_color(p.text))
             .when(located.text.is_empty(), |row| {
                 row.child(div().text_color(p.muted).child("(not read)"))
             })

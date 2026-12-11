@@ -35,6 +35,7 @@ pub use standing::Standing;
 pub use view::{Chosen, DeviceEvent, DeviceView, bind_keys};
 
 use crate::blocking;
+use crate::checklist::Line;
 use crate::settings;
 
 pub struct Devices {
@@ -48,8 +49,9 @@ pub struct Devices {
     links: HashMap<String, Entity<Link>>,
     /// Each link, for when it takes or lets go of its simulator: Settings → Devices shows it.
     _watching: Vec<Subscription>,
-    /// What Settings → Devices did last, in a sentence: a device made, or why one wasn't.
-    pub said: Option<String>,
+    /// What Settings → Devices did last, in a sentence: a device being made, beside a spinner,
+    /// made, or why one wasn't.
+    pub said: Option<Line>,
     /// The real devices plugged in, as `devicectl` last listed them; `None` until asked.
     pub connected: Option<Result<Vec<connected::Connected>, String>>,
     /// Whether `devicectl` lists what's plugged in now, and whether another listing follows.

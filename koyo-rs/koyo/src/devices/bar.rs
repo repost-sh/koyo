@@ -13,6 +13,8 @@ use gpui_kit::{
 };
 use koyo_device_wire::Button;
 
+use crate::cut::Cut;
+
 use super::link::Link;
 use super::view::{Chosen, DeviceView};
 
@@ -70,7 +72,7 @@ impl Render for DeviceBar {
         let stands = (div().flex().items_center().gap(px(5.)).flex_shrink_0()).child(crate::pane::dot(dot)).child(words);
         bar.child(stands)
             .child(match awake {
-                Some(said) => div().flex_1().min_w_0().ml_2().truncate().child(said),
+                Some(said) => div().flex_1().min_w_0().ml_2().cut().child(said),
                 None => div().flex_1(),
             })
             .child(

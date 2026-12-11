@@ -48,7 +48,7 @@ const REQUIREMENT: &str = "identifier \"codes.koyo.desktop\" and anchor apple ge
 const FEED: &str = "https://releases.test/aarch64-apple-darwin/feed.json";
 const ARTIFACTS: &str = "https://releases.test/linux/v0.3.0";
 /// What the script says as it makes the user `koyo`.
-const MAKING: &str = "Making the user koyo, which Koyo runs as on buildbox…\n";
+const MAKING: &str = "Making the user koyo, which Koyo runs as on buildbox\n";
 
 fn user() -> String {
     let id = Command::new("id").arg("-un").output().unwrap();
@@ -64,7 +64,7 @@ fn join() -> String {
 fn linux_said(done: &str, fetched: bool) -> String {
     let mut said = format!("Setting up Koyo on buildbox.\n{done}");
     said.push_str(if fetched {
-        "Downloading Koyo 0.3.0…\n"
+        "Downloading Koyo 0.3.0\n"
     } else {
         "Koyo 0.3.0 is on buildbox already.\n"
     });

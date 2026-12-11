@@ -18,7 +18,7 @@ use objc2_core_video::CVPixelBuffer;
 use super::{Switcher, avatar};
 use crate::model::{Spot, Visited, Workspace};
 use crate::pane::unsaved_dot;
-use crate::shell::elements::ellipsized;
+use crate::shell::elements::cut_to_fit;
 use crate::shell::pictures;
 use crate::shell::tab_face::Face;
 use crate::theme::Palette;
@@ -129,7 +129,7 @@ impl Card {
             .text_size(at(TITLE))
             .child(self.face.icon(ICON * scale))
             .child(
-                ellipsized(self.title.clone())
+                cut_to_fit(self.title.clone())
                     .flex_1()
                     .when(self.preview, Styled::italic),
             )

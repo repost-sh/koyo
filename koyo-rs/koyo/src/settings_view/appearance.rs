@@ -44,7 +44,7 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
                                 gradient::update(cx, |glass| *glass = GradientTheme::default());
                             }),
                     )
-                    .control(PillButton::new("edit-glass", "Edit…").on_click(
+                    .control(PillButton::new("edit-glass", "Edit").on_click(
                         |event, window, cx| {
                             picker::open(event.position(), window, cx);
                         },

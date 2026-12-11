@@ -130,11 +130,11 @@ impl Kind {
     pub fn placeholder(self) -> &'static str {
         match self {
             Kind::Browser => "Search or enter address",
-            Kind::Chat => "Ask a new chat…",
-            Kind::Terminal => "Run a command in a new terminal…",
+            Kind::Chat => "Ask a new chat",
+            Kind::Terminal => "Run a command in a new terminal",
             Kind::Desktop => "Open the agent desktop",
             Kind::Device => "Open an iPhone or iPad simulator",
-            Kind::Worktree => "Name a new worktree…",
+            Kind::Worktree => "Name a new worktree",
         }
     }
 

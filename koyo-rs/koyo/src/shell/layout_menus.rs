@@ -2,7 +2,7 @@
 //! empty places opens (`docs/layout.md`, Right-click menus): the sidebar's, the top rail's, the
 //! tab area's, the address bar's and the Changes and Files buttons'. Each picks the layout's
 //! settings from where the person is, a choice applying at once as the Settings row does, and
-//! ends in Settings… (`with_settings`). The theme picker goes on the press that opens any of
+//! ends in Settings (`with_settings`). The theme picker goes on the press that opens any of
 //! them, as every floating window does on a press in the window (`popup::listener`), so none
 //! closes it itself.
 
@@ -30,9 +30,9 @@ pub fn with_menu<E: InteractiveElement>(
     )
 }
 
-/// `menu` with Settings… at its end, after a separator.
+/// `menu` with Settings at its end, after a separator.
 pub fn with_settings(menu: NativeMenu) -> NativeMenu {
-    menu.separator().menu("Settings…", Box::new(OpenSettings))
+    menu.separator().menu("Settings", Box::new(OpenSettings))
 }
 
 /// The menu of the sidebar's empty space, its top row's included: the space shown's own items,
@@ -70,7 +70,7 @@ pub fn tab_area_menu(cx: &App) -> NativeMenu {
 }
 
 /// The menu either address bar opens, the sidebar's or a page's, rather than any menu of what
-/// the bar is in: where the address bar is, checked, then Settings… (`docs/layout.md`).
+/// the bar is in: where the address bar is, checked, then Settings (`docs/layout.md`).
 pub fn address_bar_menu(cx: &App) -> NativeMenu {
     with_settings(settings::get(cx).address_bar.menu())
 }
@@ -82,7 +82,7 @@ pub fn address_bar_menu(cx: &App) -> NativeMenu {
 pub(super) fn layout_items(menu: NativeMenu, cx: &App) -> NativeMenu {
     let settings = settings::get(cx);
     let menu = menu
-        .menu("Edit Theme…", Box::new(EditTheme))
+        .menu("Edit Theme", Box::new(EditTheme))
         .submenu("Appearance", theme::preference(cx).menu())
         .menu("Toggle Sidebar", Box::new(ToggleSidebar))
         .submenu("Tabs", settings.tabs.menu())

@@ -45,7 +45,7 @@ use crate::menu::MenuItem;
 use crate::place::Key;
 use crate::right_panel::ToggleChanges;
 use crate::settings::{self, ChatDetails, DetailsItem, FlipDetailsItem};
-use crate::shell::{ellipsized, icon};
+use crate::shell::{cut_to_fit, icon};
 use crate::theme::{self, Palette};
 
 actions!(chat, [ToggleDetails]);
@@ -300,9 +300,9 @@ fn worktree(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> 
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
     };
-    let branch = row(IconName::GitBranch, p).child(ellipsized(place.branch.clone()));
+    let branch = row(IconName::GitBranch, p).child(cut_to_fit(place.branch.clone()));
     let reveal = clickable(
-        row(IconName::Folder, p).child(ellipsized(called)),
+        row(IconName::Folder, p).child(cut_to_fit(called)),
         "chat-details-folder",
         p,
     )

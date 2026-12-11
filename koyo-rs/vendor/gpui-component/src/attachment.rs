@@ -5,9 +5,9 @@ use gpui::{
     AbsoluteLength, AnyElement, App, Axis, Bounds, ClickEvent, ElementId, Hsla, ImageSource,
     InteractiveElement as _, IntoElement, MouseButton, ObjectFit, ParentElement, Path, PathBuilder,
     Pixels, Refineable as _, RenderOnce, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledImage as _, Window, black,
-    canvas, div, img, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px,
-    relative, rems, white,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledImage as _, TextOverflow,
+    Window, black, canvas, div, img, linear_color_stop, linear_gradient, point,
+    prelude::FluentBuilder as _, px, relative, rems, white,
 };
 use gpui_base::{
     is_mobile,
@@ -1091,7 +1091,11 @@ impl RenderOnce for AttachmentTitle {
         div()
             .max_w_full()
             .min_w_0()
-            .truncate()
+            // Koyo: a title too long for its tile is cut with no ellipsis, as Koyo writes none
+            // where a person reads it.
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_overflow(TextOverflow::Truncate(SharedString::default()))
             .font_medium()
             .map(|this| {
                 if loading {

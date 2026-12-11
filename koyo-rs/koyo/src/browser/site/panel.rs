@@ -16,6 +16,7 @@ use koyo_browser_ipc::{Permission, SiteSetting};
 use super::share;
 use crate::browser::extensions::{self, Shown};
 use crate::browser::view::BrowserView;
+use crate::cut::Cut;
 use crate::menu::{self, MenuBody};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
@@ -307,7 +308,7 @@ impl SitePanel {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).truncate().child(name))
+                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).cut().child(name))
                     .child(div().text_size(px(11.)).text_color(t.muted).child(state)),
             )
             .on_click(move |_, _, cx| {

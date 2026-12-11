@@ -110,15 +110,14 @@ pub struct Config {
     pub release: &'static str,
 }
 
-const USAGE: &str =
-    "usage: koyo mcp [--scopes terminal.read,terminal.write,...] [--client NAME] [--chat]
+const USAGE: &str = "usage: koyo mcp [--scopes SCOPES] [--client NAME] [--chat]
 
 Serves Koyo as an MCP server over stdio: the running app's projects, worktrees, tabs,
 panes, files, browser pages and settings, through its control socket, and the terminals of
 the worktree it runs in. app_launch starts the app when it isn't running.
---scopes  what the client may do in the terminals (default terminal.read,terminal.write,
-          terminal.manage; terminal.destructive also closes terminals whose program still
-          runs). The app decides what the client may do in it.
+--scopes  what the client may do in the terminals, the scopes apart by commas (default
+          terminal.read,terminal.write,terminal.manage; terminal.destructive also closes
+          terminals whose program still runs). The app decides what the client may do in it.
 --client  the name to call the app and the daemon as, instead of the one the MCP client
           gives in initialize
 --chat    serve only the CLI of a chat Koyo runs in a terminal (KOYO_CLI_CHAT is set), and

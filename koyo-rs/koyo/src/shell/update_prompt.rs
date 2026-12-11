@@ -89,7 +89,7 @@ impl Prompt {
                         .size(px(RING))
                         .text_color(p.accent),
                 )
-                .child("Updating…"),
+                .child("Updating"),
         }
     }
 

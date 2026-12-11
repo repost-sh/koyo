@@ -4,13 +4,13 @@
 
 use std::time::Instant;
 
+use gpui_kit::component::Size;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, ClickEvent, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
     KeyBinding, KeyDownEvent, KeyUpEvent, Modifiers, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    ScrollDelta, ScrollEvent, SharedString, Styled as _, Subscription, Task, TouchPhase, Window,
-    div, px,
+    ScrollDelta, ScrollEvent, Styled as _, Subscription, Task, TouchPhase, Window, div, px,
 };
 use koyo_desk_wire::keys::{self, flags};
 use koyo_desk_wire::link::{Button, DesktopState, Input};
@@ -18,8 +18,9 @@ use koyo_desk_wire::link::{Button, DesktopState, Input};
 use super::canvas::Canvas;
 use super::{Desk, State, marks};
 use crate::browser::keys::key_codes;
+use crate::checklist::{Line, Mark};
 use crate::hosted::canvas::Pointed;
-use crate::modal::{Button as Push, Tone};
+use crate::modal::{Button as Push, Tone, wheel};
 use crate::theme;
 
 /// A wheel's click in points, as apps scroll by it.
@@ -296,8 +297,9 @@ impl DeskView {
         }
     }
 
-    /// What is in the way of showing the desktop, and what to do about it.
-    fn notice(&self, cx: &mut Context<Self>) -> Option<(SharedString, Vec<Push>)> {
+    /// What is in the way of showing the desktop, beside a spinner while it starts, and what to
+    /// do about it.
+    fn notice(&self, cx: &mut Context<Self>) -> Option<(Line, Vec<Push>)> {
         let desk = self.desk.read(cx);
         let turn_on = || {
             Push::new("agent-desktop-on", "Turn On", Tone::Primary).on_click(|_, _, cx| {
@@ -310,19 +312,20 @@ impl DeskView {
         let restart = cx.listener(|this, _: &ClickEvent, _, cx| {
             this.desk.update(cx, Desk::restart);
         });
-        let (message, action): (SharedString, Option<Push>) = match (
+        let (message, action): (Line, Option<Push>) = match (
             &desk.state,
             desk.grants,
             &desk.desktop,
         ) {
             (State::Off, _, _) => (
-                "The agent desktop is off. On, agents open and drive apps on a desktop of their \
-                 own, shown here, while you keep working on yours."
-                    .into(),
+                Line::said(
+                    "The agent desktop is off. On, agents open and drive apps on a desktop of \
+                     their own, shown here, while you keep working on yours.",
+                ),
                 Some(turn_on()),
             ),
             (State::Failed(why), _, _) => (
-                why.clone().into(),
+                Line::said(why.clone()),
                 Some(
                     Push::new("agent-desktop-start", "Start Again", Tone::Primary).on_click(start),
                 ),
@@ -336,19 +339,18 @@ impl DeskView {
                     "two permissions"
                 };
                 (
-                    format!(
+                    Line::said(format!(
                         "The agent desktop needs {needs} from macOS before it can work. \
                          Setting it up takes a minute."
-                    )
-                    .into(),
+                    )),
                     Some(
-                        Push::new("agent-desktop-setup", "Set Up…", Tone::Primary)
+                        Push::new("agent-desktop-setup", "Set Up", Tone::Primary)
                             .on_click(|_, window, cx| super::setup::open(window, cx)),
                     ),
                 )
             }
             (State::Running, _, Some(DesktopState::Missing { why })) => (
-                format!("The agent desktop isn't there: {why}.").into(),
+                Line::said(format!("The agent desktop isn't there: {why}.")),
                 Some(
                     Push::new("agent-desktop-restart", "Try Again", Tone::Primary)
                         .on_click(restart),
@@ -356,7 +358,7 @@ impl DeskView {
             ),
             (State::Running, _, Some(DesktopState::Ready { .. })) => return None,
             (State::Starting, _, _) | (State::Running, _, None) => {
-                ("Starting the agent desktop…".into(), None)
+                (Line::marked(Mark::Working, "Starting the agent desktop"), None)
             }
         };
         Some((message, action.into_iter().collect()))
@@ -430,10 +432,14 @@ impl Render for DeskView {
                     .child(
                         div()
                             .max_w(px(460.))
+                            .flex()
+                            .items_center()
+                            .gap_2()
                             .text_center()
                             .text_sm()
                             .text_color(p.muted)
-                            .child(message),
+                            .children(message.mark.map(|_| wheel(Size::Small, p.muted)))
+                            .child(message.words),
                     )
                     .child(div().flex().gap_2().children(action))
             }))

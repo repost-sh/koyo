@@ -20,7 +20,7 @@ use super::super::highlight::{Token, token_colour};
 use super::super::line::{CodeLine, Half, Look, WORDS_TINT, runs};
 use super::super::rows::{Layout, Row};
 use super::{ChangesPanel, LINE_HEIGHT, counts, split_path, status_letter};
-use crate::shell::{ellipsized, icon, icon_button};
+use crate::shell::{cut_to_fit, icon, icon_button};
 use crate::theme::header::Part;
 use crate::theme::{self, Palette};
 
@@ -271,13 +271,13 @@ impl ChangesPanel {
                     )
                     .when_some(renamed_from(&diff.change.status), |path, from| {
                         path.child(
-                            ellipsized(format!("from {from}"))
+                            cut_to_fit(format!("from {from}"))
                                 .text_xs()
                                 .text_color(p.muted),
                         )
                     })
                     .when(!dir.is_empty(), |path| {
-                        path.child(ellipsized(dir.to_owned()).text_xs().text_color(p.muted))
+                        path.child(cut_to_fit(dir.to_owned()).text_xs().text_color(p.muted))
                     }),
             )
             .when(diff.change.staged, |header| {

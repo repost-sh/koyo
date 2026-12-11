@@ -6,6 +6,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::{Div, FontWeight, ParentElement as _, Styled as _, div, px};
 
 use super::spinner;
+use crate::cut::Cut;
 use crate::shell::icon;
 use crate::theme::Palette;
 
@@ -43,7 +44,7 @@ pub fn step(number: usize, mark: Mark, name: &str, why: &str, stands: &str, p: P
                 .flex_1()
                 .min_w_0()
                 .child(div().font_weight(FontWeight::MEDIUM).text_color(named).child(name.to_owned()))
-                .child(div().text_xs().text_color(p.muted).truncate().child(why.to_owned())),
+                .child(div().text_xs().text_color(p.muted).cut().child(why.to_owned())),
         )
         .child(div().flex_none().text_xs().text_color(p.muted).child(stands.to_owned()))
 }

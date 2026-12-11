@@ -10,15 +10,16 @@ use super::installed::Unreleased;
 use super::stage::{Checked, Failure, Stage, Step};
 use super::version::Version;
 use crate::ago::ago;
+use crate::checklist::{Line, Mark};
 
 /// What to show. The top bar shows `Offer` and `Working`; About shows all three. Each says
 /// all there is to know in one text: a line, then what a click does, the failure, or when it
 /// last checked, as a tooltip and About say it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shown {
-    /// Nothing to do: up to date, checking, a failed check, a macOS too old, or a build that
-    /// doesn't update itself.
-    Quiet(SharedString),
+    /// Nothing to do: up to date, checking, beside a spinner, a failed check, a macOS too old,
+    /// or a build that doesn't update itself.
+    Quiet(Line),
     /// One click to make, whose label is `act`: "Update Koyo", "Restart to Update", "Retry
     /// Update". `failed` when the install went wrong, which the views colour.
     Offer {
@@ -35,9 +36,10 @@ pub enum Shown {
 }
 
 impl Shown {
-    pub fn said(&self) -> &SharedString {
+    pub fn said(&self) -> &str {
         match self {
-            Shown::Quiet(said) | Shown::Offer { said, .. } | Shown::Working { said, .. } => said,
+            Shown::Quiet(line) => &line.words,
+            Shown::Offer { said, .. } | Shown::Working { said, .. } => said,
         }
     }
 }
@@ -49,15 +51,12 @@ const MB: u64 = 1_000_000;
 pub(super) fn shown(stage: &Stage, now: SystemTime, macos: Version) -> Shown {
     match stage {
         Stage::Current(checked) => Shown::Quiet(current(checked, now)),
-        Stage::NeedsMacos(release) => Shown::Quiet(
-            format!(
-                "Koyo {} needs macOS {} or later; this Mac has {}.",
-                release.version,
-                release.minimum_macos.as_macos(),
-                macos.as_macos()
-            )
-            .into(),
-        ),
+        Stage::NeedsMacos(release) => Shown::Quiet(Line::said(format!(
+            "Koyo {} needs macOS {} or later; this Mac has {}.",
+            release.version,
+            release.minimum_macos.as_macos(),
+            macos.as_macos()
+        ))),
         Stage::Available(release) => Shown::Offer {
             said: format!(
                 "Koyo {} is available. Koyo downloads it, then restarts to install it.",
@@ -91,21 +90,23 @@ pub(super) fn shown(stage: &Stage, now: SystemTime, macos: Version) -> Shown {
 
 /// What a build that doesn't update itself says of that.
 pub(super) fn unreleased(why: &Unreleased) -> Shown {
-    Shown::Quiet(format!("This build doesn't update itself: {}", why.why()).into())
+    Shown::Quiet(Line::said(format!(
+        "This build doesn't update itself: {}",
+        why.why()
+    )))
 }
 
-fn current(checked: &Checked, now: SystemTime) -> SharedString {
+fn current(checked: &Checked, now: SystemTime) -> Line {
     match checked {
-        Checked::Not => "Checking for updates…".into(),
+        Checked::Not => Line::marked(Mark::Working, "Checking for updates"),
         Checked::At(at) => {
             let seconds = now.duration_since(*at).map_or(0, |since| since.as_secs());
-            format!("Koyo is up to date. Checked {}.", ago(seconds)).into()
+            Line::said(format!("Koyo is up to date. Checked {}.", ago(seconds)))
         }
-        Checked::Failed { why } => format!(
+        Checked::Failed { why } => Line::said(format!(
             "{} Koyo tries again within the hour.",
             sentence(&format!("Couldn't check for updates: {why}"))
-        )
-        .into(),
+        )),
     }
 }
 
@@ -219,7 +220,7 @@ mod tests {
         );
         assert_eq!(
             read(&says(&Stage::Current(Checked::Not))),
-            ("quiet", "Checking for updates…".into())
+            ("quiet", "Checking for updates".into())
         );
         let failed = Checked::Failed {
             why: "curl: (6) Could not resolve host: dl.koyo.codes".into(),
@@ -267,7 +268,7 @@ mod tests {
     fn a_handed_over_release_says_koyo_is_restarting() {
         let shown = says(&Stage::Restarting(version("0.2.0")));
         assert_eq!(read(&shown), ("working", "Restarting into Koyo 0.2.0.".into()));
-        assert_eq!(shown, Shown::Working { said: shown.said().clone(), percent: None });
+        assert_eq!(shown, Shown::Working { said: shown.said().to_owned().into(), percent: None });
     }
 
     #[test]

@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::{
-    App, InteractiveElement as _, ParentElement as _, Styled as _, Window, actions, div, px,
+    App, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, Window,
+    actions, div, px,
 };
 
 use super::components::{MenuButton, PillButton, SettingRow, SettingsSection};
@@ -16,10 +17,13 @@ use super::field_dialog::{self, Field, Kept};
 use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
 use crate::blocking;
+use crate::checklist::Mark;
+use crate::cut::Cut;
 use crate::hosts::{Host, Hosts};
 use crate::place::HostId;
 use crate::projects::pick_folder;
 use crate::settings::{self, BranchPrefix, SetBranchPrefix};
+use crate::shell::checklist::{self, Scale};
 use crate::theme;
 use crate::workspace_service::{self, display_on};
 
@@ -97,9 +101,10 @@ fn worktrees(cx: &App) -> SettingsSection {
     let p = theme::palette(cx);
     let current = settings::get(cx);
     let facts = workspace_service::facts(&HostId::This, cx);
-    let location = facts.map_or("…".to_owned(), |facts| {
-        display_on(&HostId::This, &facts.worktrees_dir, cx)
-    });
+    let location = facts.map_or_else(
+        || checklist::mark(Mark::Working, Scale::Small.mark(), p),
+        |facts| display_on(&HostId::This, &facts.worktrees_dir, cx).into_any_element(),
+    );
     let chosen = facts.is_some_and(|facts| facts.worktrees_dir_chosen);
     SettingsSection::new("Worktrees")
         .row(
@@ -108,13 +113,13 @@ fn worktrees(cx: &App) -> SettingsSection {
                 .control(
                     div()
                         .max_w(px(220.))
-                        .truncate()
+                        .cut()
                         .text_sm()
                         .text_color(p.muted)
                         .child(location),
                 )
                 .control(
-                    PillButton::new("choose-worktrees-dir", "Choose…").on_click(|_, _, cx| {
+                    PillButton::new("choose-worktrees-dir", "Choose").on_click(|_, _, cx| {
                         let picked = pick_folder("Use Folder", cx);
                         cx.spawn(async move |cx| {
                             if let Some(folder) = picked.await {
@@ -225,7 +230,7 @@ fn prefix_menu(current: &BranchPrefix) -> NativeMenu {
             Box::new(SetBranchPrefix(BranchPrefix::GitHubUser)),
         )
         .menu_with_check(
-            "Custom…",
+            "Custom",
             matches!(current, BranchPrefix::Custom(_)),
             Box::new(EditBranchPrefix),
         )

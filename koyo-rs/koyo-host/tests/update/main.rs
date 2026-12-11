@@ -209,8 +209,8 @@ fn an_update_puts_the_release_in_place_and_restarts_the_registered_daemons_the_g
     assert_eq!(ran, Ok(()), "{said}");
     assert_eq!(
         said,
-        "Downloading Koyo 0.2.0…\nDownloaded 100%.\nKoyo 0.2.0 is installed.\nRestarting the \
-         terminal daemon…\nRestarting the workspace service…\nRestarting the gateway…\n"
+        "Downloading Koyo 0.2.0\nDownloaded 100%.\nKoyo 0.2.0 is installed.\nRestarting the \
+         terminal daemon\nRestarting the workspace service\nRestarting the gateway\n"
     );
     assert_eq!(
         host.release.asked(),

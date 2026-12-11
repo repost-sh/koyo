@@ -303,9 +303,10 @@ pub(super) fn pick(rest: &str, cx: &mut gpui_kit::App) -> String {
 
 /// A left drag across the window, as a hand makes it: a press at the first point, a move to
 /// each of the others a pause apart, so what answers a move has its turn before the next, and
-/// a release at the last. `<ms a move> <x> <y> <x> <y> …`, from the window's top left.
+/// a release at the last. `<ms a move> <x> <y> <x> <y> [POINTS]`, more points as `<x> <y>`,
+/// from the window's top left.
 pub(super) async fn drag(rest: &str, cx: &mut gpui_kit::AsyncApp) -> String {
-    const USAGE: &str = "drag <ms> <x> <y> <x> <y> …";
+    const USAGE: &str = "drag <ms> <x> <y> <x> <y> [POINTS]";
     let given: Vec<f64> = rest.split(' ').filter_map(|word| word.parse().ok()).collect();
     let Some((pause, points)) = given.split_first() else {
         return USAGE.into();

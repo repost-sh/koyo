@@ -237,12 +237,12 @@ impl Shell {
 }
 
 /// The menu of the space with id `space`, as its mark's right-click and the sidebar's offer it
-/// (`docs/layout.md`, Space menu and theme): Rename Space… and Delete Space, for that space. The
+/// (`docs/layout.md`, Space menu and theme): Rename Space and Delete Space, for that space. The
 /// last space can't be deleted, and a space has no theme of its own to edit.
 pub fn space_menu(space: u64, cx: &App) -> NativeMenu {
     let last = settings::get(cx).spaces.len() <= 1;
     NativeMenu::new()
-        .menu("Rename Space…", Box::new(RenameSpace(space)))
+        .menu("Rename Space", Box::new(RenameSpace(space)))
         .separator()
         .menu_with_disabled("Delete Space", last, Box::new(DeleteSpace(space)))
 }

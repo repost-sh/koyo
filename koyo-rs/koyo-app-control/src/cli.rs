@@ -222,8 +222,8 @@ pub fn help() -> String {
     let mut text = String::from(
         "Drives the running Koyo window: projects, worktrees, tabs, panes, files, browser\n\
          pages and settings. Each call prints its result as JSON; a failure prints\n\
-         {\"error\": {…}} and exits 1.\n\n\
-         Usage: koyo app <operation> [--json '{…}'] [--request-id ID] [--client NAME]\n\
+         {\"error\": ERROR}, ERROR its code and message, and exits 1.\n\n\
+         Usage: koyo app <operation> [--json OBJECT] [--request-id ID] [--client NAME]\n\
          \x20      koyo app help [<operation>]\n\nOperations:\n",
     );
     for info in infos() {

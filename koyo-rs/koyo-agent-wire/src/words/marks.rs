@@ -14,12 +14,12 @@ pub const UNKNOWN_ITEM: &str = "This takes a newer version of Koyo to show.";
 /// What a request of a kind this build doesn't know says.
 pub const UNKNOWN_REQUEST: &str = "Something this version of Koyo can't show";
 /// What a subagent working says before it says what it's doing.
-pub const WORKING: &str = "Working…";
+pub const WORKING: &str = "Working";
 
 /// A compaction, while it runs and once it's done.
 pub fn compaction_line(compaction: &Compaction, status: ItemStatus) -> String {
     if status == ItemStatus::Running {
-        "Compacting context…".to_owned()
+        "Compacting context".to_owned()
     } else {
         super::compacted(compaction)
     }

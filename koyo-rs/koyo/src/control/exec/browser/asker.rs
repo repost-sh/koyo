@@ -48,7 +48,7 @@ fn plain_alphanumeric(c: char) -> bool {
 }
 
 /// `text` as a prompt may show it: letters and digits of any script, spaces and the
-/// punctuation of [`KEPT`] only, its spaces single, cut to `most` characters with an ellipsis.
+/// punctuation of [`KEPT`] only, its spaces single, cut to its first `most` characters.
 pub(super) fn clean(text: &str, most: usize) -> String {
     let kept: String = (text.chars())
         .filter_map(|c| {
@@ -62,11 +62,8 @@ pub(super) fn clean(text: &str, most: usize) -> String {
         })
         .collect();
     let words = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    if words.chars().count() <= most {
-        return words;
-    }
-    let cut: String = words.chars().take(most.saturating_sub(1)).collect();
-    format!("{}…", cut.trim_end())
+    let cut: String = words.chars().take(most).collect();
+    cut.trim_end().to_owned()
 }
 
 /// The checkout at `(project, branch)`, as a prompt names it: `project/branch`.
@@ -145,7 +142,7 @@ mod tests {
         assert_eq!(clean("Inbox (3) - you@mail.example.com: 50% #1!", 80), "Inbox (3) - you@mail.example.com: 50% #1!");
         assert_eq!(clean("Écrire à Jürgen 日本語 Ελληνικά", 60), "Écrire à Jürgen 日本語 Ελληνικά");
         assert_eq!(clean("ok 🎉 ✓ ★ ©", 60), "ok");
-        assert_eq!(clean("abcdefghij", 5), "abcd…");
+        assert_eq!(clean("abcdefghij", 5), "abcde");
         assert_eq!(clean("ab   cd", 60), "ab cd");
     }
 }

@@ -97,7 +97,7 @@ pub fn move_to_space(project: &Key, cx: &App) -> NativeMenu {
             )
         })
         .separator()
-        .menu("New Space…", Box::new(MoveProjectToNewSpace(owned())))
+        .menu("New Space", Box::new(MoveProjectToNewSpace(owned())))
 }
 
 /// What any project's menu offers, after `menu`'s own items, for `project`, whose main checkout
@@ -110,7 +110,7 @@ pub fn project_items(
     cx: &App,
 ) -> NativeMenu {
     let mut menu = menu.submenu("Set Profile", crate::browser::profiles::menu(project, cx));
-    menu = menu.menu("New Worktree…", Box::new(NewWorktreeIn(project.clone())));
+    menu = menu.menu("New Worktree", Box::new(NewWorktreeIn(project.clone())));
     if let Some(path) = here {
         menu = path_items(menu.separator(), path);
     }
@@ -133,7 +133,7 @@ pub fn worktree_menu(
         None => NativeMenu::new(),
     };
     if terminals {
-        menu = (menu.menu("Stop Terminals…", Box::new(StopTerminals(at.clone())))).separator();
+        menu = (menu.menu("Stop Terminals", Box::new(StopTerminals(at.clone())))).separator();
     }
     if is_main {
         return menu;
@@ -145,7 +145,7 @@ pub fn worktree_menu(
     if let Some(hosts) = move_to {
         menu = menu.submenu("Move to", hosts).separator();
     }
-    menu.menu("Delete Worktree…", Box::new(DeleteWorktree(at.clone())))
+    menu.menu("Delete Worktree", Box::new(DeleteWorktree(at.clone())))
 }
 
 /// What any folder's menu offers.

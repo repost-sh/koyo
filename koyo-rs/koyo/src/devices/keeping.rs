@@ -5,18 +5,19 @@
 use gpui_kit::Context;
 
 use super::{Devices, Link, set_dir, simulators};
+use crate::checklist::{Line, Mark};
 
 impl Devices {
     /// Makes a simulator of `model` on the newest system, saying so on the page.
     pub fn make_new(&mut self, model: String, cx: &mut Context<Self>) {
-        self.said = Some(format!("Creating {model}…"));
+        self.said = Some(Line::marked(Mark::Working, format!("Creating {model}")));
         cx.notify();
         self.make(Some(model), cx, |made, cx| {
             super::devices(cx).update(cx, |devices, cx| {
-                devices.said = Some(match made {
+                devices.said = Some(Line::said(match made {
                     Ok(made) => format!("{} is ready. Open it in a new Device tab.", made.name),
                     Err(why) => why,
-                });
+                }));
                 cx.notify();
             });
         });
@@ -49,7 +50,7 @@ impl Devices {
             let did = did.await;
             let _ = this.update(cx, |this, cx| {
                 if let Err(why) = did {
-                    this.said = Some(format!("Couldn't {doing} {name}: {why}"));
+                    this.said = Some(Line::said(format!("Couldn't {doing} {name}: {why}")));
                 }
                 this.refresh(cx);
             });

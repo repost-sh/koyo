@@ -14,7 +14,7 @@ const NO_GIT: State = State {
 /// What a Linux server's run says when `manager` installs git: the user `koyo` made, git
 /// installed, then the rest as a clean server's run says it.
 fn installing(manager: &str) -> String {
-    linux_said(&format!("{MAKING}Installing git with {manager}…\n"), true)
+    linux_said(&format!("{MAKING}Installing git with {manager}\n"), true)
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn a_server_whose_git_the_script_cant_install_stops_with_its_sentence_before_fet
             ),
             (
                 no_rights,
-                "Installing git with apt-get…\n",
+                "Installing git with apt-get\n",
                 "Koyo needs git on buildbox, and apt-get didn't install it.",
             ),
         ] {

@@ -91,7 +91,7 @@ impl<M: Manager> Update<'_, M> {
             let mut say = |step: Step| {
                 let _ = match step {
                     Step::Downloading { received: 0, .. } => {
-                        writeln!(out, "Downloading Koyo {version}…")
+                        writeln!(out, "Downloading Koyo {version}")
                     }
                     Step::Downloading { received, of } => {
                         let now = (received * 10).checked_div(of).unwrap_or(10);
@@ -102,7 +102,7 @@ impl<M: Manager> Update<'_, M> {
                         writeln!(out, "Downloaded {}%.", now * 10)
                     }
                     Step::Installed => writeln!(out, "Koyo {version} is installed."),
-                    Step::Restarting(daemon) => writeln!(out, "Restarting {}…", All::name(daemon)),
+                    Step::Restarting(daemon) => writeln!(out, "Restarting {}", All::name(daemon)),
                     Step::Checking | Step::Unpacking | Step::Installing => return,
                 };
             };

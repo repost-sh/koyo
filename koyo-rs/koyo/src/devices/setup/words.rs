@@ -30,7 +30,7 @@ pub(super) fn hint(setup: &Setup, step: Step, cx: &App) -> String {
     let name = made.map_or("The device", |link| link.name.as_str());
     let model = || setup.model(cx).unwrap_or_else(|| "an iPhone".into());
     match step {
-        Step::Looking => "Looking at what this Mac has…".into(),
+        Step::Looking => "Looking at what this Mac has".into(),
         Step::Needs(Need::Xcode) => match found.map(|found| &found.xcode) {
             Some(Xcode::Older(version)) => {
                 format!("You have Xcode {version}. Update it in the App Store and open it once. {BACK}")
@@ -64,10 +64,10 @@ pub(super) fn hint(setup: &Setup, step: Step, cx: &App) -> String {
              are. It takes about 2 GB of disk. Choose another below if you like.",
             model = model()
         ),
-        Step::Making => format!("Making {}…", model()),
+        Step::Making => format!("Making {}", model()),
         Step::Starting => match made.map(|link| (link.standing(), link.started_at)) {
             Some((Standing::Starting(Some(at)), since)) => crate::devices::screens::starting(name, at, since),
-            _ => format!("Starting {name}…"),
+            _ => format!("Starting {name}"),
         },
         Step::Ready => format!(
             "{name} is ready, in its tab. Use it there, or ask an agent to with Koyo's device \

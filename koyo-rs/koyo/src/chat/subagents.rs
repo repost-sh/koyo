@@ -15,7 +15,7 @@ use koyo_agent::words::{subagent_detail, subagent_line, subagent_status};
 use super::rows::{Drawing, chevron, disclosure, shimmer};
 use super::timeline::OpenSubagent;
 use crate::providers;
-use crate::shell::ellipsized;
+use crate::shell::cut_to_fit;
 use crate::theme::Palette;
 
 const AVATAR: f32 = 26.;
@@ -158,7 +158,7 @@ fn card(
                 .flex()
                 .flex_col()
                 .child(
-                    ellipsized(agent.description.clone())
+                    cut_to_fit(agent.description.clone())
                         .text_sm()
                         .text_color(p.text),
                 )
@@ -194,7 +194,7 @@ fn detail(item: &Item, agent: &Subagent, moving: bool, p: Palette) -> Option<Div
     } else {
         says.into_any_element()
     };
-    Some(ellipsized(line).text_xs().text_color(p.muted))
+    Some(cut_to_fit(line).text_xs().text_color(p.muted))
 }
 
 /// The provider's mark on a round badge, with a dot that says how the subagent is doing.

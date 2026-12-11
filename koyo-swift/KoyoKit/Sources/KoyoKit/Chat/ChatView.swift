@@ -52,7 +52,7 @@ struct ChatView: View {
         .defaultScrollAnchor(.bottom)
         .safeAreaInset(edge: .top) {
             if let unlinked {
-                Text(unlinked)
+                Standing(words: unlinked, working: phone.device(session.key.host)?.state == .reconnecting)
                     .font(.callout)
                     .banner()
                     .accessibilityIdentifier("chat-link")
@@ -132,9 +132,9 @@ private struct Composer: View {
     /// What the box says while empty, as the Mac's says it for a chat of `provider`.
     private var placeholder: String {
         switch provider {
-        case "antigravity": "Ask Antigravity…"
-        case "gemini": "Ask Gemini…"
-        default: "Ask Claude…"
+        case "antigravity": "Ask Antigravity"
+        case "gemini": "Ask Gemini"
+        default: "Ask Claude"
         }
     }
 

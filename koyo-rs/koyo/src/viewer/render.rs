@@ -18,6 +18,7 @@ use super::canvas::{layout, page_in_sight};
 use super::element::Pages;
 use super::input::{ActualSize, ZoomIn, ZoomOut, ZoomToFit};
 use super::view::{State, Viewer};
+use crate::cut::Cut;
 use crate::modal::spinner;
 use crate::shell::{icon, icon_button};
 use crate::theme::{self, Palette};
@@ -129,7 +130,7 @@ impl Viewer {
             .border_color(p.hairline)
             .text_xs()
             .text_color(p.muted)
-            .child(div().min_w_0().truncate().child(self.facts()))
+            .child(div().min_w_0().cut().child(self.facts()))
             .child(
                 div()
                     .flex()

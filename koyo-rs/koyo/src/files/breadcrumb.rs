@@ -15,8 +15,9 @@ use gpui_kit::{
 
 use super::file_icon;
 use super::file_pane::{FilePane, FilePaneEvent, name};
+use crate::cut::Cut;
 use crate::projects::display_path;
-use crate::shell::{ellipsized, icon};
+use crate::shell::{cut_to_fit, icon};
 use crate::theme::header::Part;
 use crate::theme::{self, Palette};
 use crate::viewer;
@@ -96,14 +97,9 @@ impl FilePane {
                     .child(file)
                     .child(crumb.label)
             } else if crumb.path.is_some() {
-                piece.min_w_0().child(ellipsized(crumb.label))
+                piece.min_w_0().child(cut_to_fit(crumb.label))
             } else {
-                let folder = div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis_start()
-                    .child(crumb.label);
+                let folder = div().min_w_0().cut_start().child(crumb.label);
                 piece.min_w_0().child(folder)
             };
             if let Some(path) = crumb.path {

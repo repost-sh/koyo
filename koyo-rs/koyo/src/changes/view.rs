@@ -39,7 +39,7 @@ use crate::right_panel::{
     SelectNext, SelectPrevious, close_button, note, page, panel_bar,
 };
 use crate::settings;
-use crate::shell::{ellipsized, icon, icon_button, row};
+use crate::shell::{cut_to_fit, icon, icon_button, row};
 use crate::theme::{self, Palette, header};
 
 /// The file list's groups, as Zed shows them grouped by staging: what's staged, then what
@@ -630,7 +630,7 @@ impl ChangesPanel {
                         },
                         12.,
                     ))
-                    .child(ellipsized(name.clone()))
+                    .child(cut_to_fit(name.clone()))
                     .child(div().flex_1())
                     .map(|row| {
                         if group {
@@ -656,9 +656,9 @@ impl ChangesPanel {
                         this.show(file, cx);
                     }))
                     .child(status_letter(&change.status, p))
-                    .child(ellipsized(name.to_owned()))
+                    .child(cut_to_fit(name.to_owned()))
                     .when(!self.tree && !dir.is_empty(), |row| {
-                        row.child(ellipsized(dir.to_owned()).text_xs().text_color(p.muted))
+                        row.child(cut_to_fit(dir.to_owned()).text_xs().text_color(p.muted))
                     })
                     .child(div().flex_1())
                     .child(counts(added, removed, p).group_hover(ENTRY, Styled::invisible))

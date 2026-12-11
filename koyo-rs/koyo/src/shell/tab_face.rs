@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::elements::{ellipsized, gap_before, icon, kept, link_said, pane_close_button};
+use super::elements::{cut_to_fit, gap_before, icon, kept, link_said, pane_close_button};
 use super::tab_list::title_with_end;
 use crate::checklist::Line;
 use crate::files::{FilePane, file_icon};
@@ -89,7 +89,7 @@ impl Face {
     /// known as `{place}-link-{id}` where it's drawn. Short of room, the link gives way before the
     /// title.
     pub fn label(&self, place: &'static str, p: Palette) -> Div {
-        let title = ellipsized(self.title.clone()).when(self.preview, Styled::italic);
+        let title = cut_to_fit(self.title.clone()).when(self.preview, Styled::italic);
         let Some(link) = &self.link else {
             return title;
         };

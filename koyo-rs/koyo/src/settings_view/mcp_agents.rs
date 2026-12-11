@@ -90,7 +90,7 @@ fn menu(current: PageSize) -> NativeMenu {
     if current != PageSize::AGENT && current != PageSize::Fill {
         menu = item(menu, current);
     }
-    let menu = menu.menu_with_check("Other size…", false, Box::new(EditPagesOpenAt));
+    let menu = menu.menu_with_check("Other size", false, Box::new(EditPagesOpenAt));
     item(menu, PageSize::Fill)
 }
 

@@ -129,14 +129,14 @@ struct PhoneTests {
             return
         }
         #expect(devices.map(Words.beside) == [
-            nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil, "Reconnecting…",
+            nil, nil, "Offline", "Needs Koyo 1.9.0 or later", "Needs Koyo 2.0.0 or later", nil, "Reconnecting",
             "Set up again",
         ])
         let host = try #require(devices.first { $0.state == .connected })
         #expect(Words.onRow(host) == host.name)
         #expect(devices.filter { Words.beside($0) != nil }.map { Words.onRow($0) } == [
             "koyo-studio · Offline", "buildbox · Needs Koyo 1.9.0 or later", "koyo-mini · Needs Koyo 2.0.0 or later",
-            "buildbox-2 · Reconnecting…", "koyo-air · Set up again",
+            "buildbox-2 · Reconnecting", "koyo-air · Set up again",
         ])
         #expect(Words.onRow(nil) == "Offline")
         let failures = try JSONDecoder().decode([Outcome].self, from: Fixtures.data("errors.json")).compactMap {

@@ -168,7 +168,7 @@ impl Command {
 /// them.
 pub fn usage() -> String {
     let words: Vec<&str> = Command::ALL.iter().copied().map(Command::word).collect();
-    format!("usage: koyo <{}> [ARG...]", words.join(" | "))
+    format!("usage: koyo <{}> [ARGS]", words.join(" | "))
 }
 
 /// How `koyo mcp` reaches the terminal daemon of the data folder it's run on: through the

@@ -139,9 +139,9 @@ fn a_worktree_on_another_host_has_its_hosts_name_on_its_row(cx: &mut TestAppCont
 /// A row short of room for all it says keeps, in this order, its branch's name, as wide as on
 /// this Mac's row above; how its host's link stands, as wide before a chat's mark as without it;
 /// and its host's name, which tells two main checkouts apart. "checkout" gives way first: cut to
-/// its ellipsis, then gone with the gap before it, its room going to the host's name, so an
+/// its first letter, then gone with the gap before it, its room going to the host's name, so an
 /// offline main checkout, with a chat's mark or without, keeps its host's name, in full or
-/// ellipsized once "checkout" is gone. This Mac's row says "checkout" in full. The host's name
+/// cut once "checkout" is gone. This Mac's row says "checkout" in full. The host's name
 /// grows a letter at a time through every room "checkout" can be left.
 #[gpui_kit::test]
 fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
@@ -186,7 +186,7 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
     assert!(name.right() <= link.left(), "{name:?} before {link:?}");
     let shown = gives_its_room_up(window, (word.least - gap, gap), cx);
     let full = name.size.width == alone.1.size.width;
-    assert!(full || !shown, "{name:?} ellipsized while \"checkout\" shows");
+    assert!(full || !shown, "{name:?} cut while \"checkout\" shows");
 }
 
 /// Whether the member's main checkout's row, the second of the first project's, shows its
@@ -313,12 +313,12 @@ fn new_projects() -> Vec<(String, bool)> {
         .collect()
 }
 
-/// New Project… in the File menu and the +, which list the same: one entry, which picks a folder
+/// New Project in the File menu and the +, which list the same: one entry, which picks a folder
 /// on this Mac, whatever other host the pool has.
 #[gpui_kit::test]
 fn new_project_is_this_macs_alone_whatever_hosts_the_pool_has(cx: &mut TestAppContext) {
     let (_, _shell) = shell_with(&[], cx);
-    let this = [("New Project…".to_owned(), false)];
+    let this = [("New Project".to_owned(), false)];
     assert_eq!(new_projects(), this);
     cx.update(|cx| hosts::set_members(cx, vec![Member::unreachable(key(6), "Studio")]));
     cx.run_until_parked();

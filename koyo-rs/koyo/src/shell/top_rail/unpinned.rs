@@ -17,7 +17,7 @@ use super::{GAP, least, rail_shape, rail_tab, single_page, sliding};
 use crate::model::{Front, Loose, SettingsTab};
 use crate::pane::close_button;
 use crate::shell::{
-    List, Shell, ellipsized, icon, loose_close, loose_list, loose_row, loose_spot,
+    List, Shell, cut_to_fit, icon, loose_close, loose_list, loose_row, loose_spot,
     settings_close, settings_row, takes_tabs,
 };
 use crate::theme::Palette;
@@ -92,6 +92,6 @@ pub(super) fn settings_tab(
         .debug_selector(|| "rail-settings-tab-close".to_owned());
     let tab = rail_tab("rail-settings-tab", shown, p)
         .debug_selector(|| "rail-settings-tab".to_owned());
-    let face = (icon(SettingsTab::ICON, 13.).into_any_element(), ellipsized(SettingsTab::TITLE));
+    let face = (icon(SettingsTab::ICON, 13.).into_any_element(), cut_to_fit(SettingsTab::TITLE));
     Some(settings_row(single_page(tab, face, None, close), cx))
 }

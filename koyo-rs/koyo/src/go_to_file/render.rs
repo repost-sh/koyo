@@ -14,10 +14,12 @@ use gpui_kit::{
 use koyo_project::Results;
 
 use super::view::GoToFile;
+use crate::checklist::{Line, Mark};
 use crate::files::{file_icon, file_row};
 use crate::list::{self, styled};
 use crate::modal;
 use crate::right_panel::{PageDown, PageUp, SelectNext, SelectPrevious, note};
+use crate::shell::checklist::{self, Scale};
 use crate::theme::{self, Palette};
 
 /// A file found, as its row draws it: its icon, its name and its folder, each with the
@@ -66,19 +68,24 @@ impl Render for GoToFile {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let list = if self.results.found.is_empty() {
-            note(p).child(self.note())
+            note(p).child(checklist::waited(&self.note(), Scale::Text, p))
         } else {
             let rows = cx.processor(move |this: &mut Self, range: Range<usize>, _, cx| {
                 range.map(|index| this.row(index, p, cx)).collect()
             });
             list::scrolling("go-to-file", self.results.found.len(), &self.scroll, rows)
         };
-        modal::palette(&self.input, list, self.status.clone(), p)
-            .key_context("GoToFile")
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
-            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(-1, cx)))
-            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(1, cx)))
+        modal::palette(
+            &self.input,
+            list,
+            checklist::inline(&self.status, Scale::Small, p),
+            p,
+        )
+        .key_context("GoToFile")
+        .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
+        .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
+        .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(-1, cx)))
+        .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(1, cx)))
     }
 }
 
@@ -102,21 +109,21 @@ impl GoToFile {
             .into_any_element()
     }
 
-    /// What the list says when it has no rows.
-    fn note(&self) -> &'static str {
+    /// What the list says when it has no rows: beside a spinner while the files are listed.
+    fn note(&self) -> Line {
         let typed = !self.results.query.text.is_empty();
         if typed && self.listed {
-            "No files match."
+            Line::said("No files match.")
         } else if typed || !self.listed {
-            "Listing files…"
+            Line::marked(Mark::Working, "Listing files")
         } else {
-            "This checkout has no files."
+            Line::said("This checkout has no files.")
         }
     }
 
-    /// How many files matched, or how many there are with nothing typed: made when what's
-    /// shown changes, not each frame.
-    pub(super) fn status_line(&self) -> SharedString {
+    /// How many files matched, or how many there are with nothing typed, beside a spinner while
+    /// they're listed: made when what's shown changes, not each frame.
+    pub(super) fn status_line(&self) -> Line {
         let (results, files) = (&self.results, self.results.files);
         let line = (results.query.line).map_or(String::new(), |line| format!(" · line {line}"));
         let counted = if results.query.text.is_empty() {
@@ -124,8 +131,11 @@ impl GoToFile {
         } else {
             format!("{} of {files} files match", results.matched)
         };
-        let listing = if self.listed { "" } else { " · listing…" };
-        format!("{counted}{line}{listing}").into()
+        if self.listed {
+            Line::said(format!("{counted}{line}"))
+        } else {
+            Line::marked(Mark::Working, format!("{counted}{line} · listing"))
+        }
     }
 }
 

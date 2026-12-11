@@ -94,8 +94,8 @@ fn a_tools_line_says_what_it_did_with_paths_from_the_checkout() {
 fn a_line_of_work_says_the_latest_thought_and_the_live_row_only_that_it_thinks() {
     let thinking = done("a", 1, reasoning("First\nThen this\n\n"));
     assert_eq!(work_line(&thinking, "/work"), "Then this");
-    assert_eq!(live_line(Some(&thinking), "/work"), "Thinking…");
-    assert_eq!(live_line(None, "/work"), "Working…");
+    assert_eq!(live_line(Some(&thinking), "/work"), "Thinking");
+    assert_eq!(live_line(None, "/work"), "Working");
     let running = Item {
         status: ItemStatus::Running,
         ..done("c", 1, ItemBody::Tool(tool_of(ToolFamily::Command, "ls")))

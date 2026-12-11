@@ -31,7 +31,7 @@ pub fn run_all(scenarios: &[Scenario], timeout: Duration) -> Result<Vec<(Scenari
     for (i, &scenario) in scenarios.iter().enumerate() {
         let started = Instant::now();
         progress(&format!(
-            "[{}/{}] {} ...",
+            "[{}/{}] {}",
             i + 1,
             scenarios.len(),
             scenario.id()
