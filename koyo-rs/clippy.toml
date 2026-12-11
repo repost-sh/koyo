@@ -27,4 +27,10 @@ disallowed-methods = [
     { path = "std::os::unix::process::CommandExt::groups", reason = "forks the app to start the program" },
     { path = "gpui::App::refresh_windows", reason = "rebuilds every view of every window: notify the entity that changed, or observe the global as settings::observe does" },
     { path = "gpui::AsyncApp::refresh", reason = "rebuilds every view of every window: notify the entity that changed, or observe the global as settings::observe does" },
+    # Each draws an ellipsis where it cuts text short, and Koyo writes none where a person reads
+    # it (AGENTS.md).
+    { path = "gpui::Styled::truncate", reason = "draws an ellipsis where it cuts: cut with koyo's crate::cut::Cut::cut, which leaves no mark" },
+    { path = "gpui::Styled::text_ellipsis", reason = "draws an ellipsis where it cuts: cut with koyo's crate::cut::Cut::cut, which leaves no mark" },
+    { path = "gpui::Styled::text_ellipsis_start", reason = "draws an ellipsis where it cuts: cut with koyo's crate::cut::Cut::cut_start, which leaves no mark" },
+    { path = "gpui::Styled::text_ellipsis_middle", reason = "draws an ellipsis where it cuts: cut with koyo's crate::cut::Cut::cut, which leaves no mark" },
 ]

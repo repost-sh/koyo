@@ -5890,7 +5890,9 @@ name = "koyo-hygiene"
 version = "0.1.0"
 dependencies = [
  "tree-sitter",
+ "tree-sitter-bash",
  "tree-sitter-rust",
+ "tree-sitter-swift",
  "tree-sitter-typescript",
 ]
 

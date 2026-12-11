@@ -26,8 +26,8 @@ fn the_comment_fix_text_names_each_replacement_and_the_fix_command() {
 Koyo's source has no comments. Delete each one and say it where a program checks it:
   what the code does             a clearer name for the function, variable or type
   a condition that must hold     a type that cannot hold the wrong value, or a test named for it
-  why a lint is silenced         #[expect(the_lint, reason = \"...\")]
-  why an unsafe block is sound   // SAFETY: ... directly above the unsafe, the one comment allowed
+  why a lint is silenced         #[expect(the_lint, reason = \"why\")]
+  why an unsafe block is sound   // SAFETY: why, directly above the unsafe, the one comment allowed
 To delete them all: script/cargo run -q -p koyo-hygiene -- --fix
 ";
     assert!(run.stdout.ends_with(expected_tail), "{}", run.stdout);
@@ -82,7 +82,7 @@ fn the_excerpt_is_the_first_line_trimmed_and_cut_near_eighty_characters() {
     assert_eq!(
         run.findings(),
         [
-            format!("case.rs:1:1: comment: //    {}...", "x".repeat(74)),
+            format!("case.rs:1:1: comment: //    {}", "x".repeat(74)),
             "case.rs:3:1: comment: /* first line".to_owned(),
         ]
     );

@@ -33,26 +33,27 @@ pub struct File {
     owns: PathBuf,
 }
 
-/// Each file of the crate at `crate_root` (its root's path in the checkout) the shipped build
-/// compiles, read from the checkout at `root` and handed to `read` with its text and its code,
-/// the shipped build's alone: the module tree walked from the crate root as rustc does, a level
-/// of files at a time, each level's files read in parallel. What `read` makes of each comes
-/// back in that order, the root's first.
+/// Each file of the crates at `crate_roots` (their roots' paths in the checkout) the shipped
+/// build compiles, read from the checkout at `root` and handed to `read` with its text and its
+/// code, the shipped build's alone: each module tree walked from its crate root as rustc does,
+/// a level of files at a time, each level's files read in parallel. What `read` makes of each
+/// comes back in that order, the roots' first.
 pub fn walk<T: Send>(
     root: &Path,
-    crate_root: &str,
+    crate_roots: &[&str],
     read: impl Fn(&File, &str, &Code<'_>) -> T + Sync,
 ) -> Result<Vec<T>, Failure> {
-    let crate_root = PathBuf::from(crate_root);
-    let owns = crate_root
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    let mut level = vec![File {
-        path: crate_root,
-        module: Vec::new(),
-        owns,
-    }];
+    let mut level: Vec<File> = (crate_roots.iter())
+        .map(|crate_root| {
+            let path = PathBuf::from(crate_root);
+            let owns = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            File {
+                path,
+                module: Vec::new(),
+                owns,
+            }
+        })
+        .collect();
     let mut made = Vec::new();
     while !level.is_empty() {
         let outcomes = map_in_order(&level, |file| read_file(root, file, &read))

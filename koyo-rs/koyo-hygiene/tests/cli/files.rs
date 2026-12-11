@@ -119,7 +119,7 @@ fn help_and_unknown_options_are_answered_without_checking_anything() {
     let help = scratch.run(&["--help"]);
     assert_eq!(help.code, 0);
     assert!(
-        help.stdout.starts_with("koyo-hygiene [--fix] [PATH...]"),
+        help.stdout.starts_with("koyo-hygiene [--fix] [PATHS]"),
         "{}",
         help.stdout
     );

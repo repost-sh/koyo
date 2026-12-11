@@ -1,9 +1,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-pub const USAGE: &str = "koyo-hygiene [--fix] [PATH...] | --prune | --stats
+pub const USAGE: &str = "koyo-hygiene [--fix] [PATHS] | --prune | --stats
 
-Holds Koyo's source to three rules. Rust (.rs) and TypeScript (.ts, .tsx) have no plain
+Holds Koyo's source to four rules. Rust (.rs) and TypeScript (.ts, .tsx) have no plain
 comments. No import between the koyo crate's top-level modules closes a new cycle:
 koyo-rs/module-edges.txt lists the edges on a cycle today, and only shrinks. The shipped builds
 of the koyo crate, the browser host and koyo-host read files, probe paths, start and wait on
@@ -12,8 +12,11 @@ that takes one, or in the closure a crate's blocking.rs's spawn, thread, on_quit
 crate root's alone) or in_test lends one to, and Blocking::lent is called in a crate's own
 blocking.rs alone; koyo-host/src/logs/sink.rs may block anywhere. koyo-rs/blocking-debt.txt,
 koyo-rs/blocking-debt-browser-host.txt and koyo-rs/blocking-debt-host.txt list each crate's files
-that still make such calls outside one, with how many each makes, and only shrink.
-With no argument it checks all three, the comments in the koyo-rs/koyo, koyo-rs/koyo-* and
+that still make such calls outside one, with how many each makes, and only shrink. No string a
+person may read has an ellipsis, U+2026 or three dots: the strings of each workspace crate's
+build, tests left out, of the agent host's src and of the phone app's source, and the words of
+the scripts a build carries by include_str!, but for a log line and another program's argument.
+With no argument it checks all four, the comments in the koyo-rs/koyo, koyo-rs/koyo-* and
 koyo-js files git lists.
 A PATH is one file, or a folder searched for those files, whose comments alone are checked.
 --fix deletes every plain comment it can prove is only a comment; // SAFETY: comments stay.

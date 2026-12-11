@@ -64,7 +64,7 @@ fn graph_at_head(root: &Path) -> Result<Graph, Failure> {
     git_on(root, &index, &["read-tree", &here, &files])?;
     let there = format!("--prefix={}/", scratch.name("tree"));
     git_on(root, &index, &["checkout-index", "--all", &there])?;
-    let reads = shipped::walk(&scratch.path("tree"), KOYO, read)
+    let reads = shipped::walk(&scratch.path("tree"), &[KOYO], read)
         .map_err(|failure| Failure::new(format!("HEAD:{}", failure.subject), failure.reason))?;
     Ok(graph(reads))
 }

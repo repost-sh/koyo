@@ -9,8 +9,8 @@ pub static COMMENT: Rule = Rule {
     fix: "Koyo's source has no comments. Delete each one and say it where a program checks it:
   what the code does             a clearer name for the function, variable or type
   a condition that must hold     a type that cannot hold the wrong value, or a test named for it
-  why a lint is silenced         #[expect(the_lint, reason = \"...\")]
-  why an unsafe block is sound   // SAFETY: ... directly above the unsafe, the one comment allowed
+  why a lint is silenced         #[expect(the_lint, reason = \"why\")]
+  why an unsafe block is sound   // SAFETY: why, directly above the unsafe, the one comment allowed
 To delete them all: script/cargo run -q -p koyo-hygiene -- --fix",
 };
 
@@ -49,7 +49,7 @@ koyo/src/blocking.rs lends, and koyo-browser-host/src/blocking.rs) is in scope, 
 main thread isn't handed: in a function that takes one, or in the closure blocking::spawn,
 thread, on_quit or in_test lends one to. Take `may: Blocking<'_>` from the caller if it has one,
 and the callers of yours inherit the rule. Otherwise start the work with
-blocking::spawn(cx.background_executor(), |may| ...), or in the browser host and koyo-host
+blocking::spawn(cx.background_executor(), |may| work(may)), or in the browser host and koyo-host
 blocking::thread, and show what it returns when it lands. A file on its crate's list
 (koyo-rs/blocking-debt.txt, koyo-rs/blocking-debt-browser-host.txt,
 koyo-rs/blocking-debt-host.txt) holds no more such calls outside a Blocking's scope than its line
@@ -86,7 +86,24 @@ line or allows the file fewer calls. Move the calls onto a `Blocking` instead; -
 the line. A file git finds renamed keeps its line by its new path, in place of the old line.",
 };
 
-pub static RULES: [&Rule; 10] = [
+pub static ELLIPSIS: Rule = Rule {
+    name: "ellipsis",
+    fix: "Koyo writes no ellipsis, U+2026 or three dots, where a person reads it, and any string
+a workspace crate's build, the agent host or the phone app holds may get there: the window, a
+chat, where an agent's tool answers show too, or a terminal, as a script's line or a command's
+usage. A log line (the log crate's macros) and another program's argument (arg, args) never do,
+and keep their dots. Say in words what the dots stood for:
+  a menu item or a button   its action alone, as \"Settings\"
+  a placeholder             its words alone, as \"Ask Claude\"
+  work under way            its words beside a spinner; in the koyo crate a checklist line,
+                            Line::marked(Mark::Working, words), or modal::spinner beside them
+  text cut short            what was left out, as \"and 3 more\", or the cut alone
+  a command's usage         words, or syntax with no dots, as \"[ARGS]\"
+Text cut to fit its room is cut with no mark: Clippy's disallowed-methods names the cut to use
+in place of gpui's truncate and text_ellipsis.",
+};
+
+pub static RULES: [&Rule; 11] = [
     &COMMENT,
     &SAFETY,
     &NEW_EDGE,
@@ -97,4 +114,5 @@ pub static RULES: [&Rule; 10] = [
     &FORGED,
     &GONE_CALL,
     &ADDED_CALL,
+    &ELLIPSIS,
 ];

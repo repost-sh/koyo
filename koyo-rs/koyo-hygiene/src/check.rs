@@ -40,10 +40,11 @@ pub fn findings_of(comments: &[Comment], source: &str) -> Vec<Finding> {
         .collect()
 }
 
-fn excerpt(comment: &str) -> String {
-    let first_line = comment.lines().next().unwrap_or_default().trim();
+/// The first line of `text`, trimmed, and cut after its first eighty characters.
+pub fn excerpt(text: &str) -> String {
+    let first_line = text.lines().next().unwrap_or_default().trim();
     match first_line.char_indices().nth(EXCERPT_CHARACTERS) {
-        Some((cut, _)) => format!("{}...", first_line[..cut].trim_end()),
+        Some((cut, _)) => first_line[..cut].trim_end().to_owned(),
         None => first_line.to_owned(),
     }
 }

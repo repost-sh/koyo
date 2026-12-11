@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use crate::blocking::{self, Calls};
 use crate::cli::{Command, Mode, Request, USAGE, parse};
+use crate::ellipsis;
 use crate::failure::Failure;
 use crate::files::{Source, checkout_root, listed_by_git, named};
 use crate::imports::{self, Graph, LIST};
@@ -60,14 +61,16 @@ fn execute(
     let (reports, failures) = match command {
         Command::Everything => {
             let root = checkout_root()?;
-            let (mut reports, mut failures) = process_all(&listed_by_git(&root)?, Mode::Check)?;
-            let checks = match shipped_build(&root) {
+            let sources = listed_by_git(&root)?;
+            let (mut reports, mut failures) = process_all(&sources, Mode::Check)?;
+            let mut checks = match shipped_build(&root) {
                 Ok((graph, calls)) => vec![
                     imports::check(&root, &graph),
                     blocking::check(&root, &calls),
                 ],
                 Err(failure) => vec![Err(failure)],
             };
+            checks.push(ellipsis::check(&root, &sources));
             for check in checks {
                 match check {
                     Ok(found) => reports.extend(found),
@@ -109,15 +112,19 @@ fn execute(
 /// import graph, and its blocking calls, the browser host's, which runs on the app's main
 /// thread too, and koyo-host's, whose `Blocking` the app lends.
 fn shipped_build(root: &Path) -> Result<(Graph, Calls), Failure> {
-    let reads = shipped::walk(root, shipped::KOYO, |file, text, code| {
+    let reads = shipped::walk(root, &[shipped::KOYO], |file, text, code| {
         (
             imports::read(file, text, code),
             blocking::read(file, text, code),
         )
     })?;
     let (imports, mut calls): (Vec<_>, Vec<_>) = reads.into_iter().unzip();
-    calls.extend(shipped::walk(root, shipped::BROWSER_HOST, blocking::read)?);
-    calls.extend(shipped::walk(root, shipped::KOYO_HOST, blocking::read)?);
+    calls.extend(shipped::walk(
+        root,
+        &[shipped::BROWSER_HOST],
+        blocking::read,
+    )?);
+    calls.extend(shipped::walk(root, &[shipped::KOYO_HOST], blocking::read)?);
     Ok((imports::graph(imports), Calls::of(calls)))
 }
 

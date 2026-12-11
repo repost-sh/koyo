@@ -4,7 +4,7 @@ use super::support::{DEBT, calls, with_debt};
 use crate::support::Scratch;
 
 const PRUNE: &str = "script/cargo run -q -p koyo-hygiene -- --prune";
-const SPAWN: &str = "blocking::spawn(cx.background_executor(), |may| ...)";
+const SPAWN: &str = "blocking::spawn(cx.background_executor(), |may| work(may))";
 
 /// `a.rs` reads twice and `b.rs` once, and the list allows each what it holds.
 fn reads(name: &str) -> Scratch {

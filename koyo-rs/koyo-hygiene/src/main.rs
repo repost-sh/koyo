@@ -2,6 +2,7 @@ mod app;
 mod blocking;
 mod check;
 mod cli;
+mod ellipsis;
 mod failure;
 mod files;
 mod fix;
