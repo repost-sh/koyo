@@ -36,6 +36,38 @@ WantedBy=default.target
 }
 
 #[test]
+fn a_unit_after_another_wants_it_and_starts_once_its_daemon_says_it_is_ready() {
+    let terminal = job().notifying();
+    let dir = DaemonDir::new("/data/koyo/workspace", "workspace");
+    let program = Path::new("/opt/koyo/bin/koyo");
+    let workspace = (Job::of(&dir, program, &["workspace"], &[]).unwrap()).after(&terminal);
+    let after = format!("{}.service", terminal.label());
+    assert_eq!(
+        unit(&workspace),
+        format!(
+            r#"[Unit]
+Wants={after}
+After={after}
+
+[Service]
+ExecStart="/opt/koyo/bin/koyo" "workspace" "--dir" "/data/koyo/workspace"
+WorkingDirectory=/data/koyo/workspace
+StandardError=append:/data/koyo/workspace/workspace.log
+Restart=always
+
+[Install]
+WantedBy=default.target
+"#
+        )
+    );
+    assert!(
+        unit(&terminal).starts_with("[Service]\nType=notify\nExecStart="),
+        "{}",
+        unit(&terminal)
+    );
+}
+
+#[test]
 fn registering_writes_the_unit_enables_it_and_restarts_it() {
     let root = scratch("systemd-register");
     let manager = Fake::new(&root, root.join("loaded"), false);

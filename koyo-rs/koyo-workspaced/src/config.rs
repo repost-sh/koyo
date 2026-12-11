@@ -7,7 +7,7 @@ use koyo_workspace_control::WorkspaceDir;
 
 pub const USAGE: &str = "usage: koyo-workspaced --terminals <socket> --agents <socket> \
 --gateway <folder> [--incus <socket>] [--dir <folder>] [--foreground] | koyo-workspaced pipe \
-<socket> <fetch> | koyo-workspaced watch [--recursive <folder>]... [<folder>]... | \
+<socket> <fetch> | koyo-workspaced watch [--recursive] <folder> [ARGS] | \
 koyo-workspaced splice <name>";
 
 /// The command that runs this program as the service: the program, and the words before the

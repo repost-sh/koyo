@@ -38,8 +38,9 @@ koyo-incus = { path = "../koyo-incus" }
 # Where a checkout is, this machine or its container, and Koyo's one way to read or write a
 # file there (docs/cloud.md 3.3): a container's checkouts' records.
 koyo-place = { path = "../koyo-place" }
-# What runs in a worktree, listed and stopped before it's removed, through the host's terminal
-# daemon, which the service only connects to.
+# What runs in a worktree, listed and stopped before it's removed, and a Cloud worktree's
+# processes, run as its container starts, through the host's terminal daemon, which the service
+# only connects to.
 koyo-term-control = { path = "../koyo-term-control" }
 # Koyo's terminal resources, its terminfo and shell integration, which a worktree's container
 # gets a copy of each time it starts (docs/cloud.md 3.3).

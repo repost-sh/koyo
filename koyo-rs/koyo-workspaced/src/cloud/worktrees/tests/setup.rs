@@ -8,6 +8,8 @@
 //! has says only its trial; services that don't come up in the trial fail its start, saying so,
 //! before `start` runs.
 
+use std::collections::BTreeMap;
+
 use koyo_incus::testing::Request;
 use koyo_workspace_control::{
     ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, KoyoYml, Nix, Package, Part, Save,
@@ -193,12 +195,14 @@ fn the_environment_followed_says_what_the_project_has_then_what_the_agent_writes
         server.tell(&format!("{NAME}-watch"), &line);
     };
     fs::create_dir_all(checkout.join(".koyo")).unwrap();
-    fs::write(checkout.join(".koyo/koyo.yml"), "start: make run\n").unwrap();
+    let yml = "start: make run\nprocesses:\n  web: make serve\n";
+    fs::write(checkout.join(".koyo/koyo.yml"), yml).unwrap();
     watched("koyo.yml");
     let started = environment_until(&server, |environment| environment.written.tree.is_some());
     let start = KoyoYml {
         install: None,
         start: Some("make run".into()),
+        processes: BTreeMap::from([("web".into(), "make serve".into())]),
     };
     let only_start = Written {
         tree: started.written.tree.clone(),
@@ -225,7 +229,7 @@ fn the_environment_followed_says_what_the_project_has_then_what_the_agent_writes
         nix,
         dependencies,
         services,
-        yml: Part::Read(KoyoYml { install, start }),
+        yml: Part::Read(KoyoYml { install, start, .. }),
     } = written.written.clone()
     else {
         panic!("koyo.yml didn't read: {written:?}");

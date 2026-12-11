@@ -7,6 +7,7 @@ use std::io::{self, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
+use koyo_daemon::service::Readiness;
 use koyo_daemon::spawn;
 use koyo_term_control::{DAEMON_VERSION, TermDir};
 
@@ -19,8 +20,14 @@ use crate::server::Daemon;
 /// How often the registry is written out when something changed.
 const PERSIST_EVERY: Duration = Duration::from_secs(30);
 
-/// Runs the daemon of `host` in `dir` until it's asked to stop.
-pub fn run(dir: TermDir, foreground: bool, host: Host) -> io::Result<()> {
+/// Runs the daemon of `host` in `dir` until it's asked to stop, saying it's ready once it listens
+/// on its standard output, for a client that started it, and with `readiness`, to a service
+/// manager that started it.
+pub fn run(
+    dir: TermDir,
+    (foreground, readiness): (bool, &Readiness),
+    host: Host,
+) -> io::Result<()> {
     koyo_daemon::logfile::init((!foreground).then(|| dir.log()).as_deref(), "koyo-termd")?;
     log::info!(
         "========== koyo-termd {DAEMON_VERSION} of Koyo {} (ghostty {}) in {} ==========",
@@ -44,6 +51,9 @@ pub fn run(dir: TermDir, foreground: bool, host: Host) -> io::Result<()> {
     let mut stdout = io::stdout();
     let _ = writeln!(stdout, "ready {}", daemon.dir.socket().display());
     let _ = stdout.flush();
+    if let Err(error) = readiness.ready() {
+        log::error!("couldn't tell the service manager it's ready: {error}");
+    }
 
     koyo_daemon::serve(&claimed.listener, &stopping, |stream| {
         let id = daemon.next_client_id();

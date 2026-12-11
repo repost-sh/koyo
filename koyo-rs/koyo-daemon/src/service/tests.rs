@@ -147,3 +147,31 @@ fn a_job_never_registered_is_nothing_to_unregister() {
     assert!(manager.ran().is_empty(), "nothing registered, nothing to do");
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_daemon_tells_the_manager_waiting_to_hear_that_it_is_ready_and_none_waiting_hears_nothing() {
+    use std::os::unix::net::UnixDatagram;
+    let root = scratch("rd");
+    let socket = root.join("n");
+    let manager = UnixDatagram::bind(&socket).unwrap();
+    Readiness::of(Some(socket.into_os_string())).ready().unwrap();
+    let mut said = [0; 64];
+    let read = manager.recv(&mut said).unwrap();
+    assert_eq!(&said[..read], b"READY=1");
+    Readiness::of(None).ready().unwrap();
+    fs::remove_dir_all(&root).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_manager_listening_on_an_abstract_socket_hears_it_too() {
+    use std::os::linux::net::SocketAddrExt as _;
+    use std::os::unix::net::{SocketAddr, UnixDatagram};
+    let name = format!("koyo-ready-{}", std::process::id());
+    let address = SocketAddr::from_abstract_name(name.as_bytes()).unwrap();
+    let manager = UnixDatagram::bind_addr(&address).unwrap();
+    Readiness::of(Some(format!("@{name}").into())).ready().unwrap();
+    let mut said = [0; 64];
+    let read = manager.recv(&mut said).unwrap();
+    assert_eq!(&said[..read], b"READY=1");
+}

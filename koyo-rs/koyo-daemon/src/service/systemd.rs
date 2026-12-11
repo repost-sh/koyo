@@ -34,10 +34,20 @@ pub(super) fn file(manager: &impl Manager, label: &str) -> PathBuf {
     manager.jobs().join(unit_name(label))
 }
 
-/// The unit of `job`.
+/// The unit of `job`: one after other jobs wants them and is ordered after them, and one whose
+/// daemon says when it's ready is of the type that waits for it (`notify`).
 fn unit(job: &Job) -> String {
     let command: Vec<_> = job.command.iter().map(|word| quoted(word, true)).collect();
-    let mut unit = String::from("[Service]\n");
+    let mut unit = String::new();
+    if !job.after.is_empty() {
+        let after: Vec<String> = job.after.iter().map(|label| unit_name(label)).collect();
+        let after = after.join(" ");
+        let _ = write!(unit, "[Unit]\nWants={after}\nAfter={after}\n\n");
+    }
+    unit.push_str("[Service]\n");
+    if job.notifies {
+        unit.push_str("Type=notify\n");
+    }
     let _ = writeln!(unit, "ExecStart={}", command.join(" "));
     let _ = writeln!(unit, "WorkingDirectory={}", job.folder.replace('%', "%%"));
     for (name, value) in &job.environment {

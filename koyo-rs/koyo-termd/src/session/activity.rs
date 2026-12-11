@@ -242,13 +242,13 @@ fn action(input: &HumanInput) -> String {
     }
 }
 
-/// `text` in quotes and escaped, cut to `max` characters.
+/// `text` in quotes and escaped, cut to `max` characters, which says it's cut when it is.
 pub(super) fn quoted(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return format!("{text:?}");
     }
     let cut: String = text.chars().take(max).collect();
-    format!("{cut:?}…")
+    format!("{cut:?} (cut)")
 }
 
 #[cfg(test)]
@@ -268,6 +268,6 @@ mod tests {
         assert_eq!(action(&pressed("enter", 3)), "pressed enter 3 times");
         assert_eq!(command_for(&pressed("ctrl+c", 1)), "press ctrl+c");
         assert_eq!(action(&HumanInput::Raw(14)), "sent 14 raw bytes");
-        assert_eq!(quoted(&"x".repeat(5), 3), "\"xxx\"…");
+        assert_eq!(quoted(&"x".repeat(5), 3), "\"xxx\" (cut)");
     }
 }

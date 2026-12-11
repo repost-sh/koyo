@@ -75,5 +75,7 @@ fn steps(
     (start::run(&container, &checkout, Script::Install))
         .map_err(|failed| (SaveStep::Install, failed))?;
     step(SaveStep::Start);
-    (start::run(&container, &checkout, Script::Start)).map_err(|failed| (SaveStep::Start, failed))
+    (start::run(&container, &checkout, Script::Start))
+        .map(drop)
+        .map_err(|failed| (SaveStep::Start, failed))
 }

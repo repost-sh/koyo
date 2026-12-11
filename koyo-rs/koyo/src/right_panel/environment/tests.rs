@@ -3,6 +3,8 @@
 //! section, or that a project needs nothing; which worktree has it; and what **Send to Agent**
 //! says.
 
+use std::collections::BTreeMap;
+
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
@@ -44,6 +46,10 @@ fn written() -> Written {
         yml: Part::Read(KoyoYml {
             install: Some("pnpm install --frozen-lockfile".into()),
             start: None,
+            processes: BTreeMap::from([
+                ("web".into(), "pnpm dev".into()),
+                ("worker".into(), "pnpm worker".into()),
+            ]),
         }),
     }
 }
@@ -148,8 +154,8 @@ fn while_the_agent_works_each_section_shows_as_soon_as_it_s_known() {
         ..project_s_own()
     };
     assert_eq!(headings(nix), ["Nix", "Dependencies", "Services"], "its flake written too");
-    let install = ["Nix", "Dependencies", "Services", "Install"];
-    assert_eq!(headings(written()), install, "its koyo.yml too");
+    let yml = ["Nix", "Dependencies", "Services", "Install", "Processes"];
+    assert_eq!(headings(written()), yml, "its koyo.yml too");
 }
 
 #[test]
@@ -170,6 +176,10 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
             named("worker", None),
         ]),
         section("Install", vec![Row::Code("pnpm install --frozen-lockfile")]),
+        section("Processes", vec![
+            named("web", Some("pnpm dev")),
+            named("worker", Some("pnpm worker")),
+        ]),
     ];
     let shown = said(&environment, &setup(false), "monorepo").written;
     assert_eq!(shown, Shown::Sections(sections), "no start written, so no Start");
@@ -212,6 +222,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
     nothing.yml = Part::Read(KoyoYml {
         install: None,
         start: None,
+        processes: BTreeMap::new(),
     });
     let environment = |written: &Written| Environment {
         written: written.clone(),
@@ -223,7 +234,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
     assert_eq!(said_of.written, Shown::Nothing(line));
     assert_eq!(said_of.offer, Some(Offer::Save));
 
-    let mut started = nothing;
+    let mut started = nothing.clone();
     if let Part::Read(yml) = &mut started.yml {
         yml.start = Some("pnpm dev".into());
     }
@@ -234,6 +245,17 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
     }]);
     let said_of = said(&start, &setup(false), "monorepo");
     assert_eq!(said_of.written, only_start, "Nix with no packages has nothing in it");
+
+    let mut serving = environment(&nothing);
+    if let Part::Read(yml) = &mut serving.written.yml {
+        yml.processes = BTreeMap::from([("web".into(), "pnpm dev".into())]);
+    }
+    let only_processes = Shown::Sections(vec![Section {
+        heading: "Processes",
+        rows: vec![named("web", Some("pnpm dev"))],
+    }]);
+    let said_of = said(&serving, &setup(false), "monorepo");
+    assert_eq!(said_of.written, only_processes, "a process is something to run");
 }
 
 /// A line of the save's checklist, marked as `mark` says; a step of the save's when `step`.

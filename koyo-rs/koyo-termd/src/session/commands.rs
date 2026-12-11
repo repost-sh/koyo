@@ -117,7 +117,7 @@ impl Session {
         let ended = now_ms();
         let mut output = plain(&running.output);
         if running.dropped > 0 {
-            let _ = write!(output, "… {} more bytes not kept", running.dropped);
+            let _ = write!(output, " and {} more bytes not kept", running.dropped);
         }
         let record = CommandRecord {
             id: running.id,

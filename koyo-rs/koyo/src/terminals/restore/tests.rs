@@ -5,7 +5,8 @@ use std::path::Path;
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::{
-    ClientError, Handle, NameFrom, Status, TerminalRecord, TerminalSummary,
+    Actor, ActorKind, ClientError, Event, EventKind, Handle, NameFrom, Status, TerminalRecord,
+    TerminalSummary,
 };
 
 use crate::hosts::{self, Hosts, Link, Member};
@@ -173,4 +174,31 @@ fn a_terminal_of_no_worktree_gets_no_tab_though_its_folder_is_a_checkout(cx: &mu
         let enrolling = Handle("term_enrolling".into());
         assert_eq!(shell.terminals.tab_of(HostId::This, &enrolling), None);
     });
+}
+
+/// A terminal Koyo opens in a checkout, as a Cloud worktree's process, gets a tab of it while the
+/// window is open, as one an agent opens does; one the person opened elsewhere doesn't.
+#[gpui_kit::test]
+fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
+    let root = repo("koyo-opens", &[("README.md", "hi\n")]);
+    let (_, shell) = shell_with(&[&root], cx);
+    let at = root.to_str().unwrap();
+    let opened = |handle: &str, created_by: Actor| Event {
+        handle: Handle(handle.into()),
+        kind: EventKind::Opened {
+            terminal: Box::new(TerminalRecord {
+                created_by,
+                ..terminal_record(handle, at, Status::Running, "command running")
+            }),
+        },
+    };
+    let person = Actor {
+        kind: ActorKind::Human,
+        id: "human".into(),
+        label: "you".into(),
+    };
+    for event in [opened("web", Actor::system()), opened("elsewhere", person)] {
+        shell.update(cx, |shell, cx| shell.terminal_notice(HostId::This, &event, cx));
+    }
+    assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["web"]);
 }

@@ -4,6 +4,7 @@
 //! terminal under no checkout.
 
 use std::collections::BTreeSet;
+use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use koyo_term_control::{
     Selector,
 };
 
-use super::{Client, DAEMON, StopOnDrop, connect, test_dir, wait_until};
+use super::{Client, DAEMON, StopOnDrop, WAIT, connect, test_dir, wait_until};
 
 #[test]
 fn two_opens_at_once_after_the_shell_get_two_names() {
@@ -146,6 +147,24 @@ fn with_no_shell_set_the_daemon_takes_the_one_the_user_database_names() {
     assert_eq!(terminal.command, [&*named, "-lc", "sleep 30"]);
     let base = Path::new(&*named).file_name().unwrap().to_string_lossy();
     assert_eq!(terminal.name, base);
+}
+
+/// Started by a service manager that waits to hear it's ready, the daemon tells it so once it
+/// listens.
+#[test]
+fn the_daemon_tells_the_manager_that_started_it_once_it_is_ready() {
+    let dir = test_dir("host-ready");
+    let _stop = StopOnDrop(dir.clone());
+    std::fs::create_dir_all(dir.root()).unwrap();
+    let socket = dir.root().parent().unwrap().join("n");
+    let manager = UnixDatagram::bind(&socket).unwrap();
+    manager.set_read_timeout(Some(WAIT)).unwrap();
+    let mut daemon = Command::new(DAEMON);
+    daemon.env("NOTIFY_SOCKET", &socket);
+    koyo_daemon::start(&dir.daemon(), daemon).unwrap();
+    let mut said = [0; 64];
+    let read = manager.recv(&mut said).unwrap();
+    assert_eq!(&said[..read], b"READY=1");
 }
 
 /// A terminal asked for as of no worktree is of none, though its folder is a checkout, and is

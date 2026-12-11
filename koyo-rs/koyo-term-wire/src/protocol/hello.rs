@@ -24,7 +24,7 @@ pub const PROTOCOL: u32 = 6;
 /// The daemon's build, in `Welcome::daemon_version`: the app has its own daemon of another
 /// build restarted for its own (`docs/terminals.md` 5.1); a host's daemon is the host's.
 /// Any change to what the daemon runs bumps it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 17;
+pub const DAEMON_VERSION: u32 = 18;
 
 /// How long either side of the handshake waits for the other's half: the client for the
 /// welcome, the daemon for the hello.
@@ -156,6 +156,9 @@ pub enum ClientKind {
     Mobile,
     /// `koyo-term`, the command-line attach for testing.
     Cli,
+    /// A service of Koyo's own, as the workspace service opening a Cloud worktree's processes:
+    /// what it does is Koyo's, neither the person's nor an agent's.
+    Koyo,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

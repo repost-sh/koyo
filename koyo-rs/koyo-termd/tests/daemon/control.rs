@@ -4,7 +4,7 @@
 //! with the typing around them, and the daemon says a refusal of one as of typing.
 
 use koyo_term_control::{
-    ActorKind, ClientError, ClientKind, Control, ControlChange, Controller, ErrorCode,
+    Actor, ActorKind, ClientError, ClientKind, Control, ControlChange, Controller, ErrorCode,
     ErrorDetails, EventKind, Handle, ProtocolError, RequestBody, ResponseBody,
 };
 
@@ -177,4 +177,15 @@ fn typing_in_a_free_terminal_takes_nothing_but_take_control_does() {
         agent.claim(&handle, true).unwrap_err().code,
         ErrorCode::PersonHasControl
     );
+}
+
+/// A terminal Koyo's own service opens is Koyo's, not the person's or an agent's.
+#[test]
+fn a_terminal_koyo_opens_is_koyo_s() {
+    let dir = test_dir("control-koyo");
+    let _stop = StopOnDrop(dir.clone());
+    let cwd = dir.root().parent().unwrap().to_path_buf();
+    let koyo = connect(&dir, ClientKind::Koyo);
+    let (terminal, _) = koyo.open("web", &cwd, &ECHOER, false);
+    assert_eq!(terminal.created_by, Actor::system());
 }

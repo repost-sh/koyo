@@ -138,7 +138,7 @@ pub fn kept(text: &str) -> String {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    format!("{}… {} more bytes not kept", &text[..end], text.len() - end)
+    format!("{} and {} more bytes not kept", &text[..end], text.len() - end)
 }
 
 #[cfg(test)]
@@ -149,7 +149,7 @@ mod tests {
     fn long_output_is_cut_on_a_character_and_counted() {
         let text = "é".repeat(KEPT_OUTPUT_BYTES);
         let cut = kept(&text);
-        assert!(cut.ends_with(&format!("… {KEPT_OUTPUT_BYTES} more bytes not kept")));
+        assert!(cut.ends_with(&format!(" and {KEPT_OUTPUT_BYTES} more bytes not kept")));
         assert_eq!(kept("short"), "short");
     }
 }

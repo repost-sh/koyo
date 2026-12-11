@@ -2,9 +2,10 @@
 //! order, each a heading over short rows, a name and then, muted, what it is, the way Settings
 //! rows read: Nix, the nixpkgs branch its lock pins and each package with its version;
 //! Dependencies, each package manager with its lockfile; Services, each with its image and
-//! ports; then Install and Start, each its script as written. A section with nothing in it, as
-//! one the agent hasn't written yet or one still being read, doesn't show, and a part that
-//! couldn't be read says why in its place. A project that needs nothing installed or started is said so in one line instead.
+//! ports; then Install and Start, each its script as written; then Processes, each with its
+//! command. A section with nothing in it, as one the agent hasn't written yet or one still being
+//! read, doesn't show, and a part that couldn't be read says why in its place. A project that
+//! needs nothing installed, started or run is said so in one line instead.
 
 use koyo_workspace_control::{ComposeService, KoyoYml, Part, Written};
 
@@ -42,7 +43,10 @@ pub(crate) fn shown<'a>(written: &'a Written, project: &str) -> Shown<'a> {
     }
     let mut sections = vec![nix(written), dependencies(written), services(written)];
     match &written.yml {
-        Part::Read(yml) => sections.extend(scripts(yml)),
+        Part::Read(yml) => {
+            sections.extend(scripts(yml));
+            sections.push(processes(yml));
+        }
         Part::Unwritten | Part::Reading => {}
         Part::Unread { why } => sections.push(section("koyo.yml", vec![Row::Unread(why)])),
     }
@@ -52,7 +56,9 @@ pub(crate) fn shown<'a>(written: &'a Written, project: &str) -> Shown<'a> {
 /// Whether `written` says the project needs nothing: every part read, and none with anything in
 /// it.
 fn needs_nothing(written: &Written) -> bool {
-    let nothing_to_run = |yml: &KoyoYml| yml.install.is_none() && yml.start.is_none();
+    let nothing_to_run = |yml: &KoyoYml| {
+        yml.install.is_none() && yml.start.is_none() && yml.processes.is_empty()
+    };
     matches!(written.nix.nixpkgs, Part::Read(_))
         && empty(&written.nix.packages)
         && empty(&written.dependencies)
@@ -110,6 +116,14 @@ fn scripts(yml: &KoyoYml) -> [Section<'_>; 2] {
         section("Install", script(yml.install.as_deref())),
         section("Start", script(yml.start.as_deref())),
     ]
+}
+
+/// Processes, each with its command.
+fn processes(yml: &KoyoYml) -> Section<'_> {
+    let listed = (yml.processes.iter())
+        .map(|(name, command)| named(name, Some(command.clone())))
+        .collect();
+    section("Processes", listed)
 }
 
 /// A service, then its image and the ports it publishes: "postgres:16 · 5432".

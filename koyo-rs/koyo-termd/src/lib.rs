@@ -26,6 +26,7 @@ use std::process::ExitCode;
 
 pub use plain::skip_escape;
 
+use koyo_daemon::service::Readiness;
 use koyo_place::Places;
 use koyo_term_control::TermDir;
 
@@ -69,7 +70,8 @@ pub fn main(
         // SAFETY: called before the daemon starts any thread, as documented above.
         unsafe { std::env::set_var("GHOSTTY_VT_CACHE_DIR", dir.root().join("cache")) };
     }
-    match listen::run(dir, foreground, host) {
+    let readiness = Readiness::of(std::env::var_os(Readiness::VARIABLE));
+    match listen::run(dir, (foreground, &readiness), host) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log::error!("{error}");

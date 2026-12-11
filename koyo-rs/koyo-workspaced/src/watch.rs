@@ -37,7 +37,7 @@ fn folders(mut args: impl Iterator<Item = String>) -> Result<Vec<(PathBuf, Recur
         folders.push(folder);
     }
     if folders.is_empty() {
-        return Err("usage: watch [--recursive <folder>]... [<folder>]...".to_owned());
+        return Err("usage: watch [--recursive] <folder> [ARGS]".to_owned());
     }
     Ok(folders)
 }

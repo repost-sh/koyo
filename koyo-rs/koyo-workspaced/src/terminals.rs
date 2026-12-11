@@ -1,15 +1,20 @@
-//! The host's terminal daemon, as the service reaches it to say what runs in a worktree and to
-//! stop that before the worktree goes (`docs/remote.md` 7.2): only connected to, at the socket its
-//! command line names, and never started. With no daemon listening there, the host runs no
-//! terminals, and none run in any worktree.
+//! The host's terminal daemon, as the service reaches it to say what runs in a worktree, to stop
+//! that before the worktree goes (`docs/remote.md` 7.2), and to run a Cloud worktree's processes
+//! as its container starts: only connected to, at the socket its command line names, and never
+//! started, as Koyo's own service (`ClientKind::Koyo`), so what it opens is Koyo's. With no daemon
+//! listening there, the host runs no terminals, and none run in any worktree.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use koyo_term_control::{
-    ClientKind, Connection, Hello, RequestBody, ResponseBody, Selector, TerminalRecord,
+    ClientKind, Connection, Hello, Naming, OpenRequest, Place, Program, RequestBody,
+    ResponseBody, Selector, TerminalRecord,
 };
 use koyo_workspace_control::{Code, Failure, Terminal};
+
+/// What a start that has processes to run says when no terminal daemon listens.
+const NOT_RUNNING: &str = "the terminals aren't running";
 
 /// The host's terminal daemon.
 #[derive(Clone, Debug)]
@@ -53,6 +58,35 @@ impl Terminals {
         Ok(())
     }
 
+    /// Runs each of `processes`, by its name, in the worktree at `path`, in a terminal of its own
+    /// called by that name: its command, a line run there by the login shell. A terminal whose
+    /// process runs is left as it is, and one whose process ended runs again. That the terminals
+    /// aren't running, when no daemon listens and there's a process.
+    pub fn run_processes(&self, path: &Path, processes: &[(&str, &str)]) -> Result<(), Failure> {
+        if processes.is_empty() {
+            return Ok(());
+        }
+        let daemon = (self.connect()?).ok_or_else(|| failure(NOT_RUNNING.to_owned()))?;
+        for (name, command) in processes {
+            let open = OpenRequest {
+                respawn: true,
+                ..OpenRequest::new(
+                    Place::worktree(Selector::Path(path.to_owned())),
+                    Naming::Exactly((*name).to_owned()),
+                    Program::Line((*command).to_owned()),
+                )
+            };
+            match daemon.0.request(RequestBody::Open(open)) {
+                Ok(ResponseBody::Opened { .. }) => {}
+                Ok(other) => {
+                    return Err(failure(format!("The terminals answered an open with {other:?}.")));
+                }
+                Err(error) => return Err(failure(format!("Couldn't run {name}: {error}"))),
+            }
+        }
+        Ok(())
+    }
+
     /// A connection to the daemon, or none when no daemon listens on its socket.
     fn connect(&self) -> Result<Option<Daemon>, Failure> {
         let stream = match koyo_daemon::connect(&self.socket) {
@@ -65,7 +99,7 @@ impl Terminals {
                 )));
             }
         };
-        let hello = Hello::new(ClientKind::App, "koyo-workspaced", self.release.clone());
+        let hello = Hello::new(ClientKind::Koyo, "koyo-workspaced", self.release.clone());
         let (inbox, _) = koyo_term_control::client::inbox();
         let (connection, _) = Connection::over(stream, &hello, inbox)
             .map_err(|error| failure(format!("Couldn't reach the terminals: {error}")))?;

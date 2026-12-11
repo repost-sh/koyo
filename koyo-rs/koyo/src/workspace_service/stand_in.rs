@@ -286,7 +286,7 @@ impl StandIn {
     /// Tells every connection a followed worktree's environment is as `followed` says now, as
     /// the service tells those that follow it.
     pub(crate) fn tell_environment(&self, followed: FollowedEnvironment) {
-        self.send(&ServerFrame::Environment(followed));
+        self.send(&ServerFrame::Environment(Box::new(followed)));
     }
 
     /// Ends every connection open now, as a service that went away does.

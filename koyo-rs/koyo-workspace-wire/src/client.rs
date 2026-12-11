@@ -60,7 +60,7 @@ pub enum Notice {
     /// Cloud on the host, which is followed, changed: it is this now.
     Cloud(Cloud),
     /// A followed worktree's environment changed: it is this now.
-    Environment(FollowedEnvironment),
+    Environment(Box<FollowedEnvironment>),
     /// The connection ended: nothing is followed any more until followed again.
     Disconnected,
 }

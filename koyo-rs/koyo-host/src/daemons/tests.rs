@@ -57,6 +57,19 @@ fn the_workspace_service_is_told_its_terminal_daemon_its_agent_host_its_gateway_
 }
 
 #[test]
+fn the_workspace_services_job_starts_once_the_terminal_daemon_says_it_is_ready() {
+    let incus = Path::new("/var/lib/incus/unix.socket");
+    let terminal = Daemon::terminal_of(Path::new(DATA), Path::new(KOYO));
+    let workspace = Daemon::workspace_of(Path::new(DATA), Path::new(KOYO), incus).unwrap();
+    let dir = DaemonDir::new("/data/koyo/term", "daemon");
+    let notifying = job(&dir, KOYO, &["termd"]).notifying();
+    assert_eq!(terminal.job().unwrap(), notifying);
+    let arguments: Vec<&str> = workspace.arguments.iter().map(String::as_str).collect();
+    let after = job(workspace.dir(), KOYO, &arguments).after(&notifying);
+    assert_eq!(workspace.job().unwrap(), after);
+}
+
+#[test]
 fn the_agent_hosts_job_is_the_command_it_starts_with_as_a_service_of_its_data_folder() {
     let host = AgentHost::of(Path::new(DATA), Path::new(HOST), Path::new(KOYO));
     let dir = DaemonDir::new("/data/koyo/agents", "host");

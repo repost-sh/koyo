@@ -1,10 +1,11 @@
 //! A worktree's container made end to end (`docs/cloud.md` 3.5, 6.1, claims 5 and 7: `making`),
-//! kept running (claim 12: `keeping`), its branches kept and its worktree removed (claim 8:
-//! `removal`), a project's environment set up, followed and saved (4.2: `setup`), a worktree
-//! moved into a container of its own from this Mac (3.6, claim 9: `moves_into`), and from one
-//! server to another and back to its parked container (claim 10: `moves_round`, the two joined in
-//! one pool by stand-in gateways: `gateway`), against a stand-in Incus that keeps what it's asked
-//! to make and runs every exec for real here, as the test's user, its files this machine's
+//! kept running (claim 12: `keeping`), its processes each run in a terminal of its own (3.5:
+//! `processes`), its branches kept and its worktree removed (claim 8: `removal`), a project's
+//! environment set up, followed and saved (4.2: `setup`), a worktree moved into a container of
+//! its own from this Mac (3.6, claim 9: `moves_into`), and from one server to another and back to
+//! its parked container (claim 10: `moves_round`, the two joined in one pool by stand-in
+//! gateways: `gateway`), against a stand-in Incus that keeps what it's asked to make and runs
+//! every exec for real here, as the test's user, its files this machine's
 //! (`koyo_incus::testing::Model::here_answering`), so every container shares the test's one
 //! folder: one repository, one home (design 7). This machine is up, so the wait for a container
 //! to be up ends at once. A login shell starts through `setsid`, which macOS lacks, so these run
@@ -30,6 +31,7 @@ mod keeping;
 mod making;
 mod moves_into;
 mod moves_round;
+mod processes;
 mod removal;
 mod setup;
 mod stubs;

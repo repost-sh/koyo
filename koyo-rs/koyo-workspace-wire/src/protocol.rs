@@ -32,7 +32,7 @@ pub const PROTOCOL: u32 = 11;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 33;
+pub const DAEMON_VERSION: u32 = 34;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -396,7 +396,7 @@ pub enum ServerFrame {
     /// Cloud on the host, which the connection follows, changed: it is this now.
     Cloud(Cloud),
     /// A followed worktree's environment changed: it is this now.
-    Environment(FollowedEnvironment),
+    Environment(Box<FollowedEnvironment>),
     /// The fetch joined the connection it goes over ([`ClientFrame::Pack`]), asking for this
     /// `GIT_PROTOCOL`: git's own bytes follow.
     Fetching { protocol: Option<String> },

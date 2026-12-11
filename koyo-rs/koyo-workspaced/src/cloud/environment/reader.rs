@@ -10,9 +10,9 @@
 //! services of the compose files its `.koyo/koyo.yml` (`yml`) names, once it reads, and until
 //! then of the project's own compose file, which the checkout tracks at its root by one of
 //! Compose's default names ([`COMPOSE`]), as `docker compose config` resolves them from a login
-//! shell, as Koyo brings them up (`start::run`); the scripts of its `.koyo/koyo.yml`; and the name
-//! and version of each package the dev shell of `.koyo/flake.nix` takes, as one `nix eval` of it
-//! run plain says them.
+//! shell, as Koyo brings them up (`start::run`); the scripts and processes of its
+//! `.koyo/koyo.yml`; and the name and version of each package the dev shell of `.koyo/flake.nix`
+//! takes, as one `nix eval` of it run plain says them.
 //!
 //! It prints what it read as JSON, a line of it: the packages, which nix takes seconds to
 //! evaluate where the rest takes a fraction of one, said first as being read, so what's cheap is
@@ -138,9 +138,18 @@ pub fn read(
         dependencies: dependencies(checkout),
         services,
         yml: match parsed {
-            Part::Read(yml::KoyoYml { install, start, .. }) => {
-                Part::Read(KoyoYml { install, start })
-            }
+            Part::Read(yml::KoyoYml {
+                install,
+                start,
+                processes,
+                ..
+            }) => Part::Read(KoyoYml {
+                install,
+                start,
+                processes: (processes.into_iter())
+                    .map(|(name, command)| (name.as_str().to_owned(), command))
+                    .collect(),
+            }),
             Part::Unwritten => Part::Unwritten,
             Part::Reading => Part::Reading,
             Part::Unread { why } => Part::Unread { why },

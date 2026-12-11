@@ -14,6 +14,7 @@
 //!   script/cargo run -p koyo --features visual-check -- --visual-check-environment
 //! ```
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -154,7 +155,11 @@ fn filled() -> Written {
         ]),
         yml: Part::Read(KoyoYml {
             install: Some("pnpm install --frozen-lockfile".into()),
-            start: Some("pnpm --filter web dev &".into()),
+            start: Some("pnpm db:migrate".into()),
+            processes: BTreeMap::from([
+                ("web".into(), "pnpm --filter web dev".into()),
+                ("worker".into(), "pnpm --filter worker start".into()),
+            ]),
         }),
     }
 }
@@ -183,6 +188,7 @@ fn nothing() -> Written {
         yml: Part::Read(KoyoYml {
             install: None,
             start: None,
+            processes: BTreeMap::new(),
         }),
     }
 }

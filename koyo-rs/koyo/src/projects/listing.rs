@@ -162,7 +162,7 @@ impl Shell {
                             Ok(())
                         }
                         Some(Notice::Environment(followed)) => {
-                            this.update(cx, |this, cx| this.hear_environment(followed, cx))
+                            this.update(cx, |this, cx| this.hear_environment(*followed, cx))
                         }
                         None => return,
                     };

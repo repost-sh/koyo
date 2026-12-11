@@ -23,6 +23,7 @@ use crate::{APP_ID, DaemonDir, connect, not_running, own_data_dir};
 pub mod fake;
 #[cfg(any(target_os = "macos", test))]
 mod launchd;
+mod ready;
 #[cfg(any(target_os = "linux", test))]
 mod systemd;
 #[cfg(test)]
@@ -35,13 +36,16 @@ use systemd as platform;
 
 #[cfg(target_os = "macos")]
 pub use launchd::{loaded_over_ssh, take_over};
+pub use ready::Readiness;
 
 /// How long a daemon its manager was told to start may take to listen.
 const START_WAIT: Duration = Duration::from_secs(10);
 
 /// What a daemon's job runs: the daemon's own command, told its folder with `--dir` and working
 /// in it as `start` starts it, its stderr in its log, with the environment the registering
-/// process gives it and no other.
+/// process gives it and no other. On Linux a job may start after others, each once its daemon
+/// is ready, which it may say ([`Readiness`]); launchd starts a Mac's jobs in no order, and
+/// hears no readiness.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     label: String,
@@ -50,6 +54,11 @@ pub struct Job {
     folder: String,
     log: String,
     environment: Vec<(String, String)>,
+    /// Whether its daemon tells the manager it's ready once it listens: a job after it waits
+    /// for that, not only for its program to run.
+    notifies: bool,
+    /// The labels of the jobs it starts after, each started with it.
+    after: Vec<String>,
 }
 
 impl Job {
@@ -76,7 +85,25 @@ impl Job {
             folder,
             log: text(dir.log().as_os_str())?,
             environment,
+            notifies: false,
+            after: Vec::new(),
         })
+    }
+
+    /// This job, its daemon telling the manager it's ready once it listens ([`Readiness`]).
+    #[must_use]
+    pub fn notifying(self) -> Job {
+        Job {
+            notifies: true,
+            ..self
+        }
+    }
+
+    /// This job, started after `job` is, once its daemon is ready, and `job` started with it.
+    #[must_use]
+    pub fn after(mut self, job: &Job) -> Job {
+        self.after.push(job.label.clone());
+        self
     }
 
     pub fn label(&self) -> &str {

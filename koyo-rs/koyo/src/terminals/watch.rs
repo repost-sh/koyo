@@ -8,8 +8,9 @@
 //! gone: a host that can't be reached keeps its panes, whose views show their last frame, until
 //! it's back and its list lands (`restore.rs`).
 //!
-//! A terminal an agent opens gets a tab of its checkout, which doesn't take the focus, and a
-//! terminal closed in a daemon takes its tab with it, drawn or not. With no daemon running on
+//! A terminal an agent opens, or Koyo itself, as a Cloud worktree's process, gets a tab of its
+//! checkout, which doesn't take the focus, and a terminal closed in a daemon takes its tab with
+//! it, drawn or not. With no daemon running on
 //! this machine as the list is asked for, the app hears nothing of it until it next asks it
 //! something: a daemon only an agent's `koyo mcp` started runs terminals the window hasn't heard
 //! of, and a caller naming one of them (`control/auth.rs`) has the window take it in and follow
@@ -189,7 +190,9 @@ impl Shell {
 
     pub(super) fn terminal_notice(&mut self, host: HostId, event: &Event, cx: &mut Context<Self>) {
         match &event.kind {
-            EventKind::Opened { terminal } if terminal.created_by.kind == ActorKind::Agent => {
+            EventKind::Opened { terminal }
+                if matches!(terminal.created_by.kind, ActorKind::Agent | ActorKind::System) =>
+            {
                 self.reveal(host, terminal, cx);
             }
             EventKind::Closed => {

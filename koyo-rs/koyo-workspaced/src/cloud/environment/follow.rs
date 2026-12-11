@@ -235,11 +235,11 @@ impl Following {
             .filter(mine)
             .map(|each| (each.subscribers.iter()).filter(|known| to(known)).cloned().collect())
             .unwrap_or_default();
-        let frame = ServerFrame::Environment(FollowedEnvironment {
+        let frame = ServerFrame::Environment(Box::new(FollowedEnvironment {
             project: self.project.clone(),
             worktree: self.worktree.clone(),
             environment,
-        });
+        }));
         let gone: Vec<u64> = (subscribers.iter())
             .filter(|subscriber| subscriber.writer.send(&frame).is_err())
             .map(|subscriber| subscriber.connection)

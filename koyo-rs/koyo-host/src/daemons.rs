@@ -63,6 +63,13 @@ pub struct Daemon {
     started: Vec<String>,
     /// Its data folder, which its job is told.
     data: PathBuf,
+    /// Whether it tells the service manager it's ready once it listens, as the terminal daemon
+    /// does, which the jobs after its own wait for.
+    notifies: bool,
+    /// The daemons its job starts after, each once it's ready: the workspace service's, after
+    /// the terminal daemon's, in which it runs a Cloud worktree's processes as its container
+    /// starts.
+    after: Vec<Daemon>,
 }
 
 impl Daemon {
@@ -79,8 +86,8 @@ impl Daemon {
     }
 
     /// The workspace service of the data folder `data`: `koyo workspace`, told where the
-    /// terminal daemon of the same folder listens, which it reaches to stop what runs in a
-    /// worktree it removes, where its agent host listens, which holds, hands over and forgets
+    /// terminal daemon of the same folder listens, which it reaches to run a Cloud worktree's
+    /// processes and to stop what runs in a worktree it removes, where its agent host listens, which holds, hands over and forgets
     /// the chats of a worktree it moves, the folder of its gateway, through which a worktree it
     /// moves reaches another host, and the socket of this machine's Incus, which it prepares
     /// for Cloud on Linux.
@@ -97,7 +104,10 @@ impl Daemon {
 
     fn terminal_of(data: &Path, koyo: &Path) -> Daemon {
         let dir = TermDir::at(data.join(TERMINAL_FOLDER)).daemon();
-        Daemon::of_koyo(dir, data, koyo, Command::Termd, Vec::new())
+        Daemon {
+            notifies: true,
+            ..Daemon::of_koyo(dir, data, koyo, Command::Termd, Vec::new())
+        }
     }
 
     /// The workspace service of the data folder `data` that Koyo's program `koyo` runs, which
@@ -116,13 +126,10 @@ impl Daemon {
             INCUS.to_owned(),
             text(incus.as_os_str())?.to_owned(),
         ];
-        Ok(Daemon::of_koyo(
-            workspace_dir(data),
-            data,
-            koyo,
-            Command::Workspace,
-            arguments,
-        ))
+        Ok(Daemon {
+            after: vec![Daemon::terminal_of(data, koyo)],
+            ..Daemon::of_koyo(workspace_dir(data), data, koyo, Command::Workspace, arguments)
+        })
     }
 
     fn gateway_of(data: &Path, koyo: &Path) -> io::Result<Daemon> {
@@ -162,6 +169,8 @@ impl Daemon {
                 .collect(),
             started: Vec::new(),
             data: data.to_owned(),
+            notifies: false,
+            after: Vec::new(),
         }
     }
 
@@ -181,11 +190,19 @@ impl Daemon {
     }
 
     /// Its job for this user's service manager (`koyo_daemon::service`): its command, given its
-    /// data folder and nothing of the environment of whoever registers it.
+    /// data folder and nothing of the environment of whoever registers it, saying it's ready
+    /// where it does, after the jobs of the daemons it starts after.
     pub fn job(&self) -> io::Result<Job> {
         let arguments: Vec<&str> = self.arguments.iter().map(String::as_str).collect();
         let environment = [(DATA_FOLDER_VARIABLE, self.data.as_os_str())];
-        Job::of(&self.dir, &self.program, &arguments, &environment)
+        let mut job = Job::of(&self.dir, &self.program, &arguments, &environment)?;
+        if self.notifies {
+            job = job.notifying();
+        }
+        for daemon in &self.after {
+            job = job.after(&daemon.job()?);
+        }
+        Ok(job)
     }
 
     /// Whether this user's service manager keeps it running: its job is registered there.

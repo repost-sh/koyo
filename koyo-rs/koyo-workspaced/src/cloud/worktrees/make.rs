@@ -160,10 +160,12 @@ impl Service {
             Stage::Files => self.koyo_files(making, &self.container(making)?),
             Stage::Develop => start::develop(&self.container(making)?, &checkout),
             Stage::Install => start::run(&self.container(making)?, &checkout, Script::Install)
+                .map(drop)
                 .map_err(|failed| failed.detail),
             Stage::Start => {
-                start::run(&self.container(making)?, &checkout, Script::Start)
+                let yml = start::run(&self.container(making)?, &checkout, Script::Start)
                     .map_err(|failed| failed.detail)?;
+                self.run_processes(&making.name, &yml)?;
                 start::started(&self.cloud.client(WORKTREES), &making.name)
             }
         }

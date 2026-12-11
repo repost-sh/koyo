@@ -5,6 +5,7 @@
 //! beside it, following the environment, saving it to this Mac, and sending a failed save to the
 //! agent.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -228,6 +229,7 @@ fn written() -> Written {
         yml: Part::Read(KoyoYml {
             install: Some("pnpm install --frozen-lockfile".into()),
             start: Some("pnpm db:up".into()),
+            processes: BTreeMap::new(),
         }),
     }
 }

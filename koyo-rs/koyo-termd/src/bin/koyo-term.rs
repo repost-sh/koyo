@@ -40,7 +40,7 @@ type Failure = Box<dyn std::error::Error>;
 
 fn run(args: &[String]) -> Result<(), Failure> {
     let Some((command, rest)) = args.split_first() else {
-        return Err("usage: koyo-term <list|open|attach|close|shutdown> ...".into());
+        return Err("usage: koyo-term <list|open|attach|close|shutdown> [ARGS]".into());
     };
     let dir = TermDir::from_env().ok_or("no data folder: set KOYO_DATA_DIR")?;
     let (inbox, received) = koyo_term_control::client::inbox();

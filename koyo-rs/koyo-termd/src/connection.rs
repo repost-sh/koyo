@@ -274,9 +274,10 @@ fn read_hello(stream: &mut UnixStream) -> io::Result<Bytes> {
 }
 
 /// Who a client is: the app's user and a command line are the person; a relay is the agent
-/// behind it, named by its client name and this connection.
+/// behind it, named by its client name and this connection; a service of Koyo's is Koyo.
 fn actor_for(info: &ClientInfo, id: u32) -> Actor {
     match info.kind {
+        ClientKind::Koyo => Actor::system(),
         ClientKind::App | ClientKind::Mobile | ClientKind::Cli => Actor {
             kind: ActorKind::Human,
             id: "human".into(),

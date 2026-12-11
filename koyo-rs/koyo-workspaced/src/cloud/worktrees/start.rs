@@ -6,8 +6,10 @@
 //!    there reaches the container when it starts again, and never in between;
 //! 3. the checkout's services, the services of the compose files its `services` names, brought
 //!    up and ready (`docker compose -f <each> up --detach --wait`), then its `start`, each run in
-//!    a login shell ([`run`]), then noted on the container as run for the start it last had
-//!    ([`started`]).
+//!    a login shell ([`run`]);
+//! 4. its `processes`, each in a terminal of its own in the worktree, named after it, which the
+//!    host's terminal daemon runs ([`Service::run_processes`]), then noted on the container as
+//!    run for the start it last had ([`started`]).
 //!
 //! `install` runs the same way, once, as the container is made, or, for a container a move made,
 //! at its keeper's first start, while it's due there ([`INSTALL`]). Each later start runs them
@@ -99,26 +101,31 @@ pub fn develop(container: &Container, checkout: &str) -> Result<(), String> {
 /// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
 /// says how to take, in the checkout, in a login shell: for `start`, the services of its
 /// `services` files brought up first, and ready, then each script by bash. Done at once when it
-/// has no such file, and each part the file doesn't name.
-pub fn run(container: &Container, checkout: &str, script: Script) -> Result<(), ScriptFailed> {
+/// has no such file, and each part the file doesn't name. What the file says, the empty one
+/// when there's none.
+pub fn run(
+    container: &Container,
+    checkout: &str,
+    script: Script,
+) -> Result<yml::KoyoYml, ScriptFailed> {
     let Some(bytes) = koyo_yml(container, checkout)? else {
-        return Ok(());
+        return Ok(yml::KoyoYml::default());
     };
     let yml = yml::parse(&bytes)?;
     let source = match script {
-        Script::Install => yml.install,
+        Script::Install => yml.install.as_deref(),
         Script::Start => {
             if !yml.services.is_empty() {
                 let up = compose(&yml.services, &["up", "--detach", "--wait"]);
                 part(container, checkout, "docker compose up", &up)?;
             }
-            yml.start
+            yml.start.as_deref()
         }
     };
-    match source {
-        Some(source) => part(container, checkout, script.name(), &["bash", "-c", &source]),
-        None => Ok(()),
+    if let Some(source) = source {
+        part(container, checkout, script.name(), &["bash", "-c", source])?;
     }
+    Ok(yml)
 }
 
 /// Runs `argv`, the part of a step called `name`, in `container`, in the checkout at `checkout`,
@@ -171,9 +178,9 @@ fn installed(client: &Client, name: &str) -> Result<(), String> {
 impl Service {
     /// Runs what runs each time the container `name` starts, in it: Koyo's files in its home,
     /// the project's environment from its checkout's `.koyo/`, `install` while it's due there,
-    /// then due no more, and its services and `start`, noted as run for this start. `working`
-    /// hears the step the row says as each begins: installing while `install` is due, then
-    /// starting. What failed: that step, and why.
+    /// then due no more, its services and `start`, and its processes, noted as run for this
+    /// start. `working` hears the step the row says as each begins: installing while `install`
+    /// is due, then starting. What failed: that step, and why.
     pub(crate) fn start_sequence(
         &self,
         name: &str,
@@ -200,8 +207,20 @@ impl Service {
             step = ContainerStep::Start;
             working(step);
         }
-        run(&container, &checkout, Script::Start).map_err(|failed| at(step)(failed.detail))?;
+        let yml = (run(&container, &checkout, Script::Start))
+            .map_err(|failed| at(step)(failed.detail))?;
+        self.run_processes(name, &yml).map_err(at(step))?;
         started(&client, name).map_err(at(step))
+    }
+
+    /// Runs the processes `yml` names in the worktree whose container is `name`, each in a
+    /// terminal of its own there: why it couldn't.
+    pub(crate) fn run_processes(&self, name: &str, yml: &yml::KoyoYml) -> Result<(), String> {
+        let processes: Vec<(&str, &str)> = (yml.processes.iter())
+            .map(|(process, command)| (process.as_str(), command.as_str()))
+            .collect();
+        (self.terminals.run_processes(&self.folder_of(name), &processes))
+            .map_err(|failure| failure.message)
     }
 
     /// Writes Koyo's files in `container`'s home, as each start of it does: the terminal's

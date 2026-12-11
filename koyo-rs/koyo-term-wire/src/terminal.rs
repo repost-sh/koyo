@@ -148,7 +148,8 @@ pub struct Pinned {
     pub by: Actor,
 }
 
-/// Who did something: a person at the app, an agent through the MCP, or the daemon itself.
+/// Who did something: a person at the app, an agent through the MCP, or Koyo itself, the daemon
+/// or a service of Koyo's (`ClientKind::Koyo`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Actor {
     pub kind: ActorKind,

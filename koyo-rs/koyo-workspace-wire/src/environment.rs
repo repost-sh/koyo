@@ -3,6 +3,7 @@
 //! scratch, onto the branch [`ENVIRONMENT_BRANCH`]. The wire carries the state and the step; each
 //! client words them (`crate::words`).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -66,11 +67,13 @@ pub struct Dependency {
     pub lockfile: String,
 }
 
-/// The scripts `.koyo/koyo.yml` runs; either may be missing.
+/// The scripts `.koyo/koyo.yml` runs, either of which may be missing, and the processes Koyo
+/// runs, each in a terminal of its own named after it: each one's command, by its name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KoyoYml {
     pub install: Option<String>,
     pub start: Option<String>,
+    pub processes: BTreeMap<String, String>,
 }
 
 /// A service a compose file runs: its name, the image it runs, unless it's built, and the ports

@@ -2,6 +2,8 @@
 //! Environment panel's follow of its `.koyo/` and its save, and the branch it's saved on, taken
 //! by this Mac.
 
+use std::collections::BTreeMap;
+
 use koyo_gateway_wire::DeviceId;
 use serde_json::json;
 
@@ -115,10 +117,11 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
         yml: Part::Read(KoyoYml {
             install: Some("pnpm install".into()),
             start: None,
+            processes: BTreeMap::from([("web".into(), "pnpm dev".into())]),
         }),
     };
     round_trip(
-        &ServerFrame::Environment(FollowedEnvironment {
+        &ServerFrame::Environment(Box::new(FollowedEnvironment {
             project: "/data/workspace/repositories/monorepo.git".into(),
             worktree: WorktreeId("4444".into()),
             environment: Environment {
@@ -128,7 +131,7 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                     step: SaveStep::Install,
                 },
             },
-        }),
+        })),
         &json!({"type": "environment", "project": "/data/workspace/repositories/monorepo.git",
             "worktree": "4444", "environment": {
                 "written": {"tree": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
@@ -139,7 +142,8 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
                         "lockfile": "pnpm-lock.yaml"}]},
                     "services": {"read": [{"name": "db", "image": "postgres:16",
                         "ports": ["5432"]}]},
-                    "yml": {"read": {"install": "pnpm install", "start": null}}},
+                    "yml": {"read": {"install": "pnpm install", "start": null,
+                        "processes": {"web": "pnpm dev"}}}},
                 "save": {"kind": "saving", "done": ["environment", "container"],
                     "step": "install"}}}),
     );
