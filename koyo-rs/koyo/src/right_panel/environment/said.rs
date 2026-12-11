@@ -10,19 +10,32 @@ use super::shown::{Shown, shown};
 use crate::checklist::{Line, Mark};
 
 /// What the panel offers to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Offer {
     Save,
     SendToAgent,
+    /// Merge what's saved into the branch `into` on this Mac.
+    Merge { into: String },
 }
 
 impl Offer {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(&self) -> String {
         match self {
-            Offer::Save => "Save",
-            Offer::SendToAgent => "Send to Agent",
+            Offer::Save => "Save".to_owned(),
+            Offer::SendToAgent => "Send to Agent".to_owned(),
+            Offer::Merge { into } => format!("Merge into {into}"),
         }
     }
+}
+
+/// How merging what's saved into the project's default branch on this Mac stands: the branch,
+/// once git said it, none before or on a Mac that doesn't hold the project; whether the merge is
+/// under way; and whether it's done.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Merge {
+    pub into: Option<String>,
+    pub merging: bool,
+    pub merged: bool,
 }
 
 /// What the panel says of an environment (6.3).
@@ -41,8 +54,10 @@ pub(crate) struct Said<'a> {
     pub checklist: Vec<Line>,
     /// How much of the step under way is done, as its tool counts it, drawn as a bar under it.
     pub count: Option<Count>,
-    /// How it stands otherwise: "Saved on koyo/environment. …".
+    /// How it stands otherwise: "Saved on koyo/environment. …", "Merged into main. …".
     pub sentence: Option<String>,
+    /// What's under way in place of what was offered, said beside a spinner: "Merging".
+    pub doing: Option<String>,
     /// What the part of the project's a save failed at printed last, when it printed anything.
     pub output: Option<&'a str>,
     pub offer: Option<Offer>,
@@ -52,12 +67,14 @@ pub(crate) struct Said<'a> {
 /// since 1970, its `setup` as the window knows it: its container being made, or its agent at
 /// work, and what's known so far; what's written, and **Save** once there's a `.koyo/koyo.yml` to
 /// save; being saved, its steps done and the one under way, how long that's taken and what's
-/// left beside it, and how much of it is done under it where that's counted; saved; or those
-/// steps, the one that failed marked so, and what failed: Koyo's own work, why, alone; or the
-/// project's, its output when it printed any, to send to the agent, which can mend it.
+/// left beside it, and how much of it is done under it where that's counted; saved, and its
+/// `merge` into the project's default branch here offered, under way, or done, pushing it the
+/// person's; or those steps, the one that failed marked so, and what failed: Koyo's own work,
+/// why, alone; or the project's, its output when it printed any, to send to the agent, which can
+/// mend it.
 pub(crate) fn said<'a>(
     environment: &'a Environment,
-    setup: &Setup,
+    (setup, merge): (&Setup, &Merge),
     project: &str,
     now: u64,
 ) -> Said<'a> {
@@ -67,6 +84,7 @@ pub(crate) fn said<'a>(
         checklist: Vec::new(),
         count: None,
         sentence: None,
+        doing: None,
         output: None,
         offer: None,
     };
@@ -96,10 +114,7 @@ pub(crate) fn said<'a>(
                 ..said
             }
         }
-        Save::Saved => Said {
-            sentence: environment.save.sentence(),
-            ..said
-        },
+        Save::Saved => saved(environment, merge, said),
         Save::Unsaved => match setup.setting() {
             Some(setting) => Said {
                 working: Some(setting.sentence(project)),
@@ -109,6 +124,31 @@ pub(crate) fn said<'a>(
                 offer: environment.written.tree.as_ref().map(|_| Offer::Save),
                 ..said
             },
+        },
+    }
+}
+
+/// What the panel says, as `said` does, of `environment`, saved, and its `merge` into the
+/// project's default branch on this Mac: offered once git said the branch, "Merge into main";
+/// under way; or done, "Merged into main. Push main to use it on your other devices.", pushing
+/// it the person's.
+fn saved<'a>(environment: &Environment, merge: &Merge, said: Said<'a>) -> Said<'a> {
+    match (&merge.into, merge.merging, merge.merged) {
+        (Some(into), _, true) => Said {
+            sentence: Some(format!(
+                "Merged into {into}. Push {into} to use it on your other devices."
+            )),
+            ..said
+        },
+        (_, true, false) => Said {
+            sentence: environment.save.sentence(),
+            doing: Some("Merging".to_owned()),
+            ..said
+        },
+        (into, _, _) => Said {
+            sentence: environment.save.sentence(),
+            offer: into.clone().map(|into| Offer::Merge { into }),
+            ..said
         },
     }
 }

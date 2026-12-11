@@ -112,7 +112,8 @@ fn the_setups_row_says_its_container_being_made_as_its_panel_does() {
         making: true,
         agent: None,
     };
-    let panel = environment::said(&nothing_yet, &making, "monorepo", NOW).working;
+    let merge = environment::Merge::default();
+    let panel = environment::said(&nothing_yet, (&making, &merge), "monorepo", NOW).working;
     let panel = panel.map(|words| Line::marked(Mark::Working, words));
     for step in [
         ContainerStep::Environment,

@@ -10,10 +10,12 @@
 //! the person's message. The window tells it whether the worktree's container is being made, as
 //! the server lists it, and its setup's chat: the one its server's agent host lists in the
 //! worktree as made with the setup brief, so a window opened again finds it too. **Save** has the
-//! server save it, this Mac taking its branch. The window hears each change over the server's
+//! server save it, this Mac taking its branch, and then Koyo asks whether to merge it into the
+//! project's default branch here, which it offers until it's merged (`merge`). The window hears each change over the server's
 //! connection (`projects/listing.rs`), and follows each panel again once that connection is back.
 //! How it looks is `render`'s.
 
+mod merge;
 mod render;
 mod said;
 mod shown;
@@ -25,7 +27,8 @@ pub(crate) mod visual;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Task,
+    AnyWindowHandle, AppContext as _, Context, Entity, EventEmitter, FocusHandle, SharedString,
+    Subscription, Task,
 };
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
@@ -42,7 +45,7 @@ use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
 use crate::workspace_service::{self, on_host, wire};
-pub(crate) use said::{Offer, Said, said, to_agent};
+pub(crate) use said::{Merge, Offer, Said, said, to_agent};
 
 /// Whether a worktree whose container is `container`, none for a folder, checked out at `head`,
 /// is one in Cloud an agent sets its project's environment up in: in a container, on
@@ -97,6 +100,9 @@ impl Setup {
 pub(crate) enum EnvironmentEvent {
     /// Say `text` to the agent's chat `thread`, as the person's message.
     SendToAgent { thread: ThreadId, text: String },
+    /// Ask over the window `over` whether to merge what's saved into `into` on this Mac, and
+    /// have the panel merge it if the person says so.
+    AskToMerge { into: String, over: AnyWindowHandle },
 }
 
 /// Whom git commits as in the checkout `here` on this Mac, as the server takes it: refused in
@@ -115,6 +121,10 @@ pub(crate) struct EnvironmentPanel {
     setup: Setup,
     /// Whether **Save** was pressed and the server hasn't answered yet.
     saving: bool,
+    /// The window **Save** was pressed in, over which Koyo asks whether to merge once it's saved.
+    ask_over: Option<AnyWindowHandle>,
+    /// How merging what's saved into the project's default branch on this Mac stands.
+    merge: Merge,
     /// What went wrong last: following it, saving it, or telling the agent.
     error: Option<SharedString>,
     /// The next tick of the time the step of a save under way has taken.
@@ -132,6 +142,8 @@ impl EnvironmentPanel {
             environment: None,
             setup: Setup::default(),
             saving: false,
+            ask_over: None,
+            merge: Merge::default(),
             error: None,
             ticking: None,
             focus: cx.focus_handle(),
@@ -161,17 +173,26 @@ impl EnvironmentPanel {
         .detach();
     }
 
-    /// The server said the environment is `environment` now.
+    /// The server said the environment is `environment` now: saved, what it merges into read,
+    /// and asked whether to merge once a save **Save** was pressed for ends so; or changed since,
+    /// to be merged again once it's saved again.
     pub(crate) fn heard(&mut self, environment: Environment, cx: &mut Context<Self>) {
+        let saved = environment.save == Save::Saved;
         self.environment = Some(environment);
+        if saved {
+            self.saved(cx);
+        } else {
+            self.merge.merged = false;
+        }
         cx.notify();
     }
 
-    /// **Save**: has the server save the environment as it's written, from scratch, its commit by
-    /// whom git commits as in the project's checkout on this Mac, its branch taken by this Mac.
-    /// Refused before the server's asked, in git's words, when git can't say who that is. How it
-    /// goes, the server tells as it follows it.
-    pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
+    /// **Save**, pressed in the window `over`: has the server save the environment as it's
+    /// written, from scratch, its commit by whom git commits as in the project's checkout on this
+    /// Mac, its branch taken by this Mac. Refused before the server's asked, in git's words, when
+    /// git can't say who that is. How it goes, the server tells as it follows it; once it's
+    /// saved, Koyo asks over `over` whether to merge it.
+    pub(crate) fn save(&mut self, over: AnyWindowHandle, cx: &mut Context<Self>) {
         let hosts = Hosts::global(cx);
         let to = hosts.key_of(&HostId::This);
         let workspace = hosts.get(&self.place.seat.host).and_then(Host::workspace).cloned();
@@ -192,6 +213,7 @@ impl EnvironmentPanel {
             (client.save_environment(&project, &worktree, to, by)).map_err(|error| error.to_string())
         });
         self.saving = true;
+        self.ask_over = Some(over);
         self.error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -199,6 +221,7 @@ impl EnvironmentPanel {
             this.update(cx, |this, cx| {
                 this.saving = false;
                 if let Err(error) = saved {
+                    this.ask_over = None;
                     this.failed(format!("Couldn't save the environment: {error}"));
                 }
                 cx.notify();
@@ -257,7 +280,7 @@ impl EnvironmentPanel {
     /// What it says now, once the server said what's written.
     pub(crate) fn said(&self) -> Option<Said<'_>> {
         let environment = self.environment.as_ref()?;
-        Some(said(environment, &self.setup, &self.place.name, Pace::now()))
+        Some(said(environment, (&self.setup, &self.merge), &self.place.name, Pace::now()))
     }
 
     /// Whether a save of it is under way, whose time goes on.

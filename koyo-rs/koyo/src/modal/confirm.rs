@@ -30,9 +30,9 @@ struct Asking {
     then: Option<Then>,
 }
 
-/// What the question open now asks, as a visual check reads it: its title, what it means, and its
-/// buttons.
-#[cfg(feature = "visual-check")]
+/// What the question open now asks, as a test or a visual check reads it: its title, what it
+/// means, and its buttons.
+#[cfg(any(test, feature = "visual-check"))]
 pub fn asked(cx: &App) -> Option<Vec<String>> {
     let asking = super::current::<Asking>(cx)?;
     let confirm = &asking.read(cx).confirm;

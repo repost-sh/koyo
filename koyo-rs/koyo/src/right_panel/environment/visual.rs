@@ -7,7 +7,8 @@
 //! save under way, the steps it took checked and the one it's at turning, a line each, how long
 //! it's taken and what's left beside it, and, building the environment, how much Nix has fetched
 //! as a bar under it; then one that failed, an X on the step that failed, what failed and its
-//! output under it, with **Send to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
+//! output under it, with **Send to Agent**; saved, with **Merge into main**; and merged into main,
+//! its push the person's. Saved as PNGs in `.artifacts/qa/environment/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/environment && mkdir -p $Q/tmp &&
@@ -31,7 +32,7 @@ use koyo_workspace_control::{
     Package, Pace, Part, Save, SaveFailure, SaveStep, WorktreeId, Written,
 };
 
-use super::{Agent, EnvironmentPanel, Place, Setup};
+use super::{Agent, EnvironmentPanel, Merge, Place, Setup};
 use crate::place::Seat;
 use crate::theme::{self, ENVIRONMENT_WIDTH, card::island};
 use crate::visual::{Drawn, Result, out_dir};
@@ -109,21 +110,29 @@ fn panel() -> Result<Vec<PathBuf>> {
         nix: filled().nix,
         ..own()
     };
+    let into = |merged| Merge {
+        into: Some("main".to_owned()),
+        merging: false,
+        merged,
+    };
+    let none = Merge::default;
     let states = [
-        (None, false, "environment-reading.png"),
-        (environment(own(), Save::Unsaved), true, "environment-working.png"),
-        (environment(nix, Save::Unsaved), true, "environment-working-nix.png"),
-        (environment(filled(), Save::Unsaved), false, "environment-filled.png"),
-        (environment(nothing(), Save::Unsaved), false, "environment-nothing.png"),
-        (environment(unread(), Save::Unsaved), false, "environment-unread.png"),
-        (environment(filled(), building), false, "environment-saving-nix.png"),
-        (environment(filled(), saving), false, "environment-saving.png"),
-        (environment(filled(), failed), false, "environment-failed.png"),
+        (None, false, none(), "environment-reading.png"),
+        (environment(own(), Save::Unsaved), true, none(), "environment-working.png"),
+        (environment(nix, Save::Unsaved), true, none(), "environment-working-nix.png"),
+        (environment(filled(), Save::Unsaved), false, none(), "environment-filled.png"),
+        (environment(nothing(), Save::Unsaved), false, none(), "environment-nothing.png"),
+        (environment(unread(), Save::Unsaved), false, none(), "environment-unread.png"),
+        (environment(filled(), building), false, none(), "environment-saving-nix.png"),
+        (environment(filled(), saving), false, none(), "environment-saving.png"),
+        (environment(filled(), failed), false, none(), "environment-failed.png"),
+        (environment(filled(), Save::Saved), false, into(false), "environment-saved.png"),
+        (environment(filled(), Save::Saved), false, into(true), "environment-merged.png"),
     ];
-    for (environment, working, name) in states {
+    for (environment, working, merge, name) in states {
         let window = cx
             .open_offscreen_window(size(px(ENVIRONMENT_WIDTH), px(HEIGHT)), |window, cx| {
-                let stage = cx.new(|cx| Stage::new(environment, working, cx));
+                let stage = cx.new(|cx| Stage::new(environment, (working, merge), cx));
                 cx.new(|cx| Root::new(stage, window, cx))
             })
             .map_err(|error| error.to_string())?;
@@ -231,13 +240,18 @@ fn unread() -> Written {
 
 /// The panel on an island as the right panel holds it, of monorepo's environment set up on
 /// `koyo/environment`, as `environment` says, its container made and its agent at work when
-/// `working`, done otherwise; or, with none, before it has read `.koyo/`.
+/// `working`, done otherwise, its merge into main as `merge` says; or, with none, before it has
+/// read `.koyo/`.
 struct Stage {
     panel: Entity<EnvironmentPanel>,
 }
 
 impl Stage {
-    fn new(environment: Option<Environment>, working: bool, cx: &mut Context<Self>) -> Stage {
+    fn new(
+        environment: Option<Environment>,
+        (working, merge): (bool, Merge),
+        cx: &mut Context<Self>,
+    ) -> Stage {
         let panel = cx.new(|cx| EnvironmentPanel {
             place: Place {
                 seat: Seat::here("/var/lib/koyo/work/monorepo-environment"),
@@ -255,6 +269,8 @@ impl Stage {
                 }),
             },
             saving: false,
+            ask_over: None,
+            merge,
             error: None,
             ticking: None,
             focus: cx.focus_handle(),

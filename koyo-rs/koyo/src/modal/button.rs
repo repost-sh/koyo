@@ -82,8 +82,10 @@ impl RenderOnce for Button {
             Tone::Danger => (p.danger, gpui_kit::white()),
         };
         let named = format!("button-{}", self.id);
+        let selected = named.clone();
         let button = div()
             .id(self.id)
+            .debug_selector(move || selected)
             .h(px(30.))
             .px(px(14.))
             .flex()

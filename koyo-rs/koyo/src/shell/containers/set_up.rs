@@ -5,7 +5,8 @@
 //! and told what to set up, with the person's words, once the container runs. The panel knows it
 //! as the chat its host lists in the worktree with that brief (`setup_agent`), beside whether the
 //! container is being made (`setup`), and has the window say a failed save to it (**Send to
-//! Agent**), and says what couldn't be said.
+//! Agent**), and says what couldn't be said; and once a save ends saved, the window asks whether
+//! to merge it into the project's default branch on this Mac, as the panel asks it to.
 
 use std::convert::Infallible;
 
@@ -14,7 +15,7 @@ use koyo_agent::client::ClientError;
 use koyo_agent::protocol::ids::{MessageId, ThreadId};
 use koyo_agent::protocol::methods::{Catalog, Delivery};
 use koyo_agent::protocol::model::{Brief, Mode, Prompt, Status, Thread};
-use koyo_workspace_control::ContainerState;
+use koyo_workspace_control::{ContainerState, ENVIRONMENT_BRANCH};
 
 use super::Opening;
 use crate::chat::chosen::Settings;
@@ -139,7 +140,13 @@ impl Shell {
         event: &EnvironmentEvent,
         cx: &mut Context<Self>,
     ) {
-        let EnvironmentEvent::SendToAgent { thread, text } = event;
+        let (thread, text) = match event {
+            EnvironmentEvent::SendToAgent { thread, text } => (thread, text),
+            EnvironmentEvent::AskToMerge { into, over } => {
+                ask_to_merge(panel, into, *over, cx);
+                return;
+            }
+        };
         let seat = panel.read(cx).place().seat.clone();
         let prompt = Prompt {
             message_id: MessageId::fresh(),
@@ -173,4 +180,32 @@ impl Shell {
             working: setup.status == Status::Working,
         })
     }
+}
+
+/// Asks over the window `over` whether to merge what `panel`'s environment saved into `into` on
+/// this Mac, once the window's done with what it's doing: **Merge** has `panel` merge it, **Not
+/// now** leaves it to `panel`'s **Merge into main**.
+fn ask_to_merge(
+    panel: &Entity<EnvironmentPanel>,
+    into: &str,
+    over: AnyWindowHandle,
+    cx: &mut Context<Shell>,
+) {
+    let question = modal::Confirm {
+        title: format!("Merge the environment into {into}?"),
+        text: format!(
+            "It merges {ENVIRONMENT_BRANCH} into {into} on this Mac. Pushing {into} stays yours."
+        ),
+        yes: "Merge",
+        no: "Not now",
+        tone: modal::Tone::Primary,
+    };
+    let panel = panel.downgrade();
+    let merge = move |cx: &mut App| {
+        panel.update(cx, EnvironmentPanel::merge).ok();
+    };
+    cx.spawn(async move |_, cx| {
+        (over.update(cx, |_, window, cx| modal::confirm(question, merge, window, cx))).ok();
+    })
+    .detach();
 }

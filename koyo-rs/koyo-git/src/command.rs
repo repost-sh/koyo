@@ -254,6 +254,16 @@ impl Git {
         self.answer(&ended).map(Some)
     }
 
+    /// Runs a query that exits with 1 when its answer is no, as `merge-tree --write-tree` does
+    /// when the merge conflicts: whether it said yes, and what it printed either way.
+    pub(crate) fn answered(mut self) -> Result<(bool, String)> {
+        let ended = self.output()?;
+        if ended.status.code() == Some(1) {
+            return Ok((false, String::from_utf8_lossy(&ended.stdout).into_owned()));
+        }
+        self.answer(&ended).map(|printed| (true, printed))
+    }
+
     /// Runs the command as one end of a connection ([`relay`]): it reads what comes from `input`
     /// and what it prints goes to `output` as it comes, until it has ended and `input` has too.
     pub(crate) fn serve(

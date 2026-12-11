@@ -26,7 +26,7 @@ mod step;
 
 pub use button::{Button, Tone, spinner, wheel};
 pub use confirm::{Confirm, confirm};
-#[cfg(feature = "visual-check")]
+#[cfg(any(test, feature = "visual-check"))]
 pub use confirm::asked;
 pub use step::{Mark, STEP, step};
 

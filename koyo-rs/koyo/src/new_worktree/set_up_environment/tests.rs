@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use gpui_kit::{AppContext as _, Entity, TestAppContext};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 use koyo_agent::protocol::ids::{ThreadId, Time};
 use koyo_agent::protocol::methods::{Catalog, CreateParams, Model, TabParams};
 use koyo_agent::protocol::model::{Effort, Mode, Status, Thread, ThreadSummary, TitleSource};
@@ -40,6 +40,7 @@ use crate::workspace_service::stand_in::{
 
 mod again;
 mod catalog;
+mod merge;
 mod save;
 
 /// The id the agent host's stand-in gives the chat it makes.
@@ -157,6 +158,7 @@ fn environment(made: &Path, container: ContainerState) -> Worktree {
 /// project's main checkout on this Mac, the project's and the worktree's folders on buildbox, the
 /// worktree's id, and the project's name.
 struct Rig {
+    window: AnyWindowHandle,
     shell: Entity<Shell>,
     there: StandIn,
     agent: AgentHost,
@@ -200,6 +202,18 @@ impl Rig {
             worktree: self.id.clone(),
             environment,
         });
+    }
+
+    /// The commit the branch `branch` of this Mac's repository is at; nothing when there's no
+    /// such branch.
+    fn tip(&self, branch: &str) -> String {
+        let full = format!("refs/heads/{branch}");
+        let listed = std::process::Command::new("git")
+            .args(["for-each-ref", "--format=%(objectname)", &full])
+            .current_dir(&self.here)
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&listed.stdout).trim().to_owned()
     }
 
     /// Has buildbox tell the window the worktree's container is `container` now.
@@ -321,6 +335,7 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
     };
     until(cx, "set up on buildbox", |_| there.asked().contains(&asked));
     Rig {
+        window,
         shell,
         there,
         agent,

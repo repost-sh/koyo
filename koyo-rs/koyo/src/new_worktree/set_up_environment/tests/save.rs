@@ -103,7 +103,7 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
 /// git says commits there, its author and committer each as git has them.
 fn saved_by_whom_git_says(rig: &Rig, panel: &Entity<EnvironmentPanel>, cx: &mut TestAppContext) {
     git(&rig.here, &["config", "user.name", ""]);
-    panel.update(cx, EnvironmentPanel::save);
+    panel.update(cx, |panel, cx| panel.save(rig.window, cx));
     let error = |cx: &TestAppContext| panel.read_with(cx, |panel, _| panel.error().map(str::to_owned));
     let unknown = "Couldn't save the environment: Author identity unknown\n";
     until(cx, "refused in git's words", |cx| error(cx).is_some_and(|said| said.starts_with(unknown)));
@@ -112,7 +112,7 @@ fn saved_by_whom_git_says(rig: &Rig, panel: &Entity<EnvironmentPanel>, cx: &mut 
     git(&rig.here, &["config", "user.name", "Ana Lima"]);
     git(&rig.here, &["config", "user.email", "ana@example.com"]);
     git(&rig.here, &["config", "author.email", "ana@home.example"]);
-    panel.update(cx, EnvironmentPanel::save);
+    panel.update(cx, |panel, cx| panel.save(rig.window, cx));
     let identity = |email: &str| Identity {
         name: "Ana Lima".into(),
         email: email.into(),

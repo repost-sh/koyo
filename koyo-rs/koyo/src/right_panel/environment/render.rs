@@ -5,8 +5,9 @@
 //! and a script as compact code; or the one line of a project that needs nothing; then how it
 //! stands, a save's checklist (`shell::checklist`), how long its step under way has taken beside
 //! it, counted a second at a time while the window's seen, and how much of it is done as a bar
-//! under it where that's counted; what failed and the output of the step that did, and **Save**
-//! or **Send to Agent**; what went wrong last under all of it.
+//! under it where that's counted; what failed and the output of the step that did; and **Save**,
+//! **Send to Agent** or **Merge into main**, the merge said beside a spinner in its place while
+//! git merges; what went wrong last under all of it.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -62,6 +63,8 @@ impl EnvironmentPanel {
         let steps = (!said.checklist.is_empty()).then(|| checklist(&said.checklist, p));
         let count = said.count.map(|count| checklist::bar(count.share(), Scale::Text, p));
         let sentence = said.sentence.map(|sentence| div().child(sentence));
+        let doing = (said.doing)
+            .map(|doing| checklist::line(&Line::marked(Mark::Working, doing), Scale::Text, p));
         let output = said.output.map(|output| {
             div()
                 .id("environment-output")
@@ -75,13 +78,14 @@ impl EnvironmentPanel {
                 .child(output.to_owned())
         });
         let offer = said.offer.map(|offer| {
-            let enabled = offer == Offer::SendToAgent || !self.saving;
+            let enabled = offer != Offer::Save || !self.saving;
             solid("environment-offer", enabled, cx)
                 .small()
                 .label(offer.label())
-                .on_click(cx.listener(move |this, _, _, cx| match offer {
-                    Offer::Save => this.save(cx),
+                .on_click(cx.listener(move |this, _, window, cx| match offer {
+                    Offer::Save => this.save(window.window_handle(), cx),
                     Offer::SendToAgent => this.send_to_agent(cx),
+                    Offer::Merge { .. } => this.merge(cx),
                 }))
         });
         div()
@@ -103,6 +107,7 @@ impl EnvironmentPanel {
                     .children(steps)
                     .children(count)
                     .children(sentence)
+                    .children(doing)
                     .children(output)
                     .children(offer.map(|offer| div().flex().child(offer))),
             )

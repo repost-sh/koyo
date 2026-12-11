@@ -26,7 +26,7 @@ use crate::test_support::shell_on;
 
 #[gpui_kit::test]
 fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppContext) {
-    let (_, shell, here) = shell_on("set-up-environment-again", cx);
+    let (window, shell, here) = shell_on("set-up-environment-again", cx);
     let project = PathBuf::from("/var/lib/koyo/projects/monorepo");
     let made = PathBuf::from("/var/lib/koyo/work/monorepo-environment");
     let answer_key = Seat::here(&project).stand_in_key();
@@ -73,6 +73,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
     let unit = at(cx).unwrap();
     shell.update(cx, |shell, cx| shell.toggle_in(unit, View::Environment, cx));
     let rig = Rig {
+        window,
         shell: shell.clone(),
         there,
         agent,

@@ -13,7 +13,7 @@ use koyo_workspace_control::{
 };
 
 use super::shown::{Row, Section, Shown};
-use super::{Agent, Offer, Said, Setup, said, sets_up, to_agent};
+use super::{Agent, Merge, Offer, Said, Setup, said, sets_up, to_agent};
 use crate::checklist::{Line, Mark};
 
 /// When the panel's words are read, in seconds since 1970.
@@ -104,7 +104,7 @@ fn each_state_says_what_the_panel_says() {
             output,
             offer,
             ..
-        } = said(environment, setup, "monorepo", NOW);
+        } = said(environment, (setup, &Merge::default()), "monorepo", NOW);
         (working, checklist, sentence, output.map(str::to_owned), offer)
     };
     let words = |said: &str| Some(said.to_owned());
@@ -141,7 +141,7 @@ fn headings(written: Written) -> Vec<&'static str> {
         written,
         save: Save::Unsaved,
     };
-    match said(&environment, &setup(true), "monorepo", NOW).written {
+    match said(&environment, (&setup(true), &Merge::default()), "monorepo", NOW).written {
         Shown::Sections(sections) => sections.iter().map(|section| section.heading).collect(),
         Shown::Nothing(said) => panic!("{said}"),
     }
@@ -184,7 +184,7 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
             named("worker", Some("pnpm worker")),
         ]),
     ];
-    let shown = said(&environment, &setup(false), "monorepo", NOW).written;
+    let shown = said(&environment, (&setup(false), &Merge::default()), "monorepo", NOW).written;
     assert_eq!(shown, Shown::Sections(sections), "no start written, so no Start");
 
     let mut unread = written();
@@ -212,7 +212,7 @@ fn what_s_written_shows_section_by_section_each_row_a_name_then_what_it_is() {
             ".koyo/koyo.yml doesn't read: unknown field `build`",
         )]),
     ];
-    let shown = said(&environment, &setup(false), "monorepo", NOW).written;
+    let shown = said(&environment, (&setup(false), &Merge::default()), "monorepo", NOW).written;
     assert_eq!(shown, Shown::Sections(sections), "no dependencies, so no Dependencies");
 }
 
@@ -232,7 +232,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         save: Save::Unsaved,
     };
     let needs_nothing = environment(&nothing);
-    let said_of = said(&needs_nothing, &setup(false), "monorepo", NOW);
+    let said_of = said(&needs_nothing, (&setup(false), &Merge::default()), "monorepo", NOW);
     let line = "monorepo needs nothing installed or started.".to_owned();
     assert_eq!(said_of.written, Shown::Nothing(line));
     assert_eq!(said_of.offer, Some(Offer::Save));
@@ -246,7 +246,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         heading: "Start",
         rows: vec![Row::Code("pnpm dev")],
     }]);
-    let said_of = said(&start, &setup(false), "monorepo", NOW);
+    let said_of = said(&start, (&setup(false), &Merge::default()), "monorepo", NOW);
     assert_eq!(said_of.written, only_start, "Nix with no packages has nothing in it");
 
     let mut serving = environment(&nothing);
@@ -257,7 +257,7 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
         heading: "Processes",
         rows: vec![named("web", Some("pnpm dev"))],
     }]);
-    let said_of = said(&serving, &setup(false), "monorepo", NOW);
+    let said_of = said(&serving, (&setup(false), &Merge::default()), "monorepo", NOW);
     assert_eq!(said_of.written, only_processes, "a process is something to run");
 }
 
@@ -275,7 +275,7 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
             output,
             offer,
             ..
-        } = said(&environment, &setup(false), "monorepo", NOW);
+        } = said(&environment, (&setup(false), &Merge::default()), "monorepo", NOW);
         (checklist, sentence, output.map(str::to_owned), offer)
     };
     let made = [SaveStep::Environment, SaveStep::Container];
@@ -325,7 +325,7 @@ fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each(
         Line::said("Couldn't make the environment: install failed."),
     ];
     let send = Some(Offer::SendToAgent);
-    assert_eq!(says(failed), (lines, None, Some(output), send), "the save failed at install");
+    assert_eq!(says(failed), (lines, None, Some(output), send.clone()), "the save failed at install");
 
     let koyo = Save::Failed {
         done: Vec::new(),
@@ -382,7 +382,7 @@ fn the_step_under_way_says_how_long_it_s_taken_what_s_left_and_how_much_is_done(
         },
     };
     let installing = saving(None);
-    let says = |environment, now| said(environment, &setup(false), "monorepo", now);
+    let says = |environment, now| said(environment, (&setup(false), &Merge::default()), "monorepo", now);
     let tried = Line::marked(Mark::Done, "Trying it in a fresh container");
     let at = Line::marked(Mark::Working, "Installing");
     let first = says(&installing, NOW);
@@ -393,6 +393,39 @@ fn the_step_under_way_says_how_long_it_s_taken_what_s_left_and_how_much_is_done(
     assert_eq!(later.count, None, "install counts nothing");
     let nix = saving(Some(Count { done: 3, of: 12 }));
     assert_eq!(says(&nix, NOW + 102).count, Some(Count { done: 3, of: 12 }), "Nix counts");
+}
+
+#[test]
+fn saved_it_offers_to_merge_into_the_default_branch_then_says_merging_then_merged() {
+    let saved = Environment {
+        written: written(),
+        save: Save::Saved,
+    };
+    let says = |merge: Merge| {
+        let Said {
+            sentence,
+            doing,
+            offer,
+            ..
+        } = said(&saved, (&setup(false), &merge), "monorepo", NOW);
+        (sentence, doing, offer)
+    };
+    let saved_on = Some("Saved on koyo/environment. Merge it to use it everywhere.".to_owned());
+    assert_eq!(says(Merge::default()), (saved_on.clone(), None, None), "before git named it");
+    let into = |merging, merged| Merge {
+        into: Some("main".to_owned()),
+        merging,
+        merged,
+    };
+    let offered = Some(Offer::Merge {
+        into: "main".to_owned(),
+    });
+    assert_eq!(says(into(false, false)), (saved_on.clone(), None, offered.clone()));
+    assert_eq!(offered.map(|offer| offer.label()).as_deref(), Some("Merge into main"));
+    let merging = Some("Merging".to_owned());
+    assert_eq!(says(into(true, false)), (saved_on, merging, None), "in the offer's place");
+    let merged = Some("Merged into main. Push main to use it on your other devices.".to_owned());
+    assert_eq!(says(into(false, true)), (merged, None, None));
 }
 
 #[test]
