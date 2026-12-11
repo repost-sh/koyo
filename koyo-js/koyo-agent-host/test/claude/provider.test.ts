@@ -2,26 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  getSessionMessages,
-  type ModelInfo,
-  type RewindFilesResult,
-} from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, type RewindFilesResult } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { reportHere } from "../../src/host";
-import type { Catalog, Model } from "../../src/protocol/methods";
 import { HostError } from "../../src/protocol/wire";
-import {
-  CLAUDE_INSTALL,
-  CLAUDE_NAME,
-  CLAUDE_SIGN_IN,
-  defaultModel,
-  models,
-} from "../../src/providers/claude/catalog";
-import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
-import { DEFAULT_CONFIG } from "../../src/providers/provider";
-import type { Env } from "../../src/providers/shared/environment";
+import { CLAUDE_INSTALL, CLAUDE_NAME, CLAUDE_SIGN_IN } from "../../src/providers/claude/catalog";
+import type { ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import { type Given, NOTHING } from "../../src/providers/shared/given";
 import { failed, success } from "../fixtures/claude/frames";
 import { harnessGiven, nowhere } from "../support/harness";
@@ -29,36 +16,9 @@ import { PLACES } from "../support/places";
 import { turnOf } from "../support/provider";
 import { removeScratch, scratch } from "../support/scratch";
 import { settle, until } from "../support/wait";
-import { ENV, FakeQuery, INITIALIZED, Sink, spec } from "./support";
+import { FakeQuery, INITIALIZED, provider, Sink, spec } from "./support";
 
 afterEach(removeScratch);
-
-/** A provider on fake queries, its `claude` run with what `given` gives, nothing by default. */
-function provider(deps: Partial<ClaudeDeps> = {}): {
-  claude: ClaudeProvider;
-  queries: FakeQuery[];
-} {
-  const queries: FakeQuery[] = [];
-  const given = deps.given ?? ((): Given => NOTHING);
-  const claude = new ClaudeProvider({
-    environment: async () => await Promise.resolve(ENV),
-    given,
-    onHost: false,
-    start: (params) => {
-      const query = new FakeQuery(params);
-      queries.push(query);
-      return query;
-    },
-    harness: harnessGiven("/opt/homebrew/bin/claude", "2.1.317", given),
-    places: PLACES,
-    settings: async () => await Promise.resolve({ mode: "acceptEdits" }),
-    resumable: async () => await Promise.resolve(false),
-    conversation: async () => await Promise.resolve([]),
-    stopMs: 50,
-    ...deps,
-  });
-  return { claude, queries };
-}
 
 describe("Claude's status", () => {
   test("is ready, with the account, once the CLI answers its probe", async () => {
@@ -177,98 +137,6 @@ const signedOut: ClaudeDeps["start"] = (params) => {
   query.initialized = { ...INITIALIZED, account: { tokenSource: "none", apiKeySource: "none" } };
   return query;
 };
-
-describe("the catalog", () => {
-  test("has the CLI's models, the folder's commands, and its settings' default mode", async () => {
-    const { claude } = provider();
-    expect(await claude.catalog("/work/a")).toEqual({
-      models: [{
-        id: "default",
-        name: "Default",
-        label: "Default",
-        runs: null,
-        efforts: ["low", "medium", "high"],
-        fast: true,
-        auto: true,
-      }],
-      commands: [{ name: "compact", description: "Compact the conversation", argumentHint: null }],
-      defaultMode: "accept_edits",
-      defaultModel: null,
-    });
-  });
-
-  test("says the model Claude's settings run, the environment's ahead of `model`", async () => {
-    const settings = { mode: "acceptEdits", model: "opus" } as const;
-    const inEnv = async (): Promise<Env> =>
-      await Promise.resolve({ ...ENV, ANTHROPIC_MODEL: "sonnet" });
-    const catalog = async (deps: Partial<ClaudeDeps>): Promise<Catalog> =>
-      await provider(deps).claude.catalog("/w");
-    const named = await catalog({ settings: async () => await Promise.resolve(settings) });
-    expect(named.defaultModel).toBe("opus");
-    const fromLogin = await catalog({
-      environment: inEnv,
-      settings: async () => await Promise.resolve(settings),
-    });
-    expect(fromLogin.defaultModel).toBe("sonnet");
-    const fromSettings = await catalog({
-      environment: inEnv,
-      settings: async () => await Promise.resolve({ ...settings, envModel: "haiku" }),
-    });
-    expect(fromSettings.defaultModel).toBe("haiku");
-  });
-
-  test("names a listed model for the default, else what the settings say", () => {
-    const row = (id: string, runs: string | null): Model =>
-      ({ id, name: id, label: id, runs, efforts: [], fast: false, auto: false });
-    const listed = [row("default", "claude-fable-5-1"), row("opus", "claude-opus-5-5")];
-    expect(defaultModel(undefined, listed)).toBeNull();
-    expect(defaultModel("", listed)).toBeNull();
-    expect(defaultModel("opus", listed)).toBe("opus");
-    expect(defaultModel("claude-opus-5-5", listed)).toBe("opus");
-    expect(defaultModel("claude-fable-5-1", listed)).toBe("default");
-    expect(defaultModel("claude-mystery", listed)).toBe("claude-mystery");
-    const both = [row("default", "claude-opus-5-5"), row("opus", "claude-opus-5-5")];
-    expect(defaultModel("claude-opus-5-5", both)).toBe("opus");
-  });
-
-  test("has the Default row go by the name of what it runs", () => {
-    const opus = { value: "opus", displayName: "Opus 5.5", description: "", resolvedModel: "o-5" };
-    const row = { value: "default", displayName: "Default (recommended)", description: "" };
-    const labels = (list: ModelInfo[]): string[] => models(list).map((model) => model.label);
-
-    expect(labels([{ ...row, resolvedModel: "o-5" }, opus])).toEqual(["Opus 5.5", "Opus 5.5"]);
-    expect(labels([{ ...row, resolvedModel: "other" }, opus]))
-      .toEqual(["other", "Opus 5.5"]);
-    expect(labels([row, opus])).toEqual(["Default (recommended)", "Opus 5.5"]);
-  });
-
-  test("reports Claude's own default mode, whatever Koyo's settings name", async () => {
-    const { claude } = provider();
-    claude.setConfig({ ...DEFAULT_CONFIG, defaultMode: "auto" });
-    expect((await claude.catalog("/work/a")).defaultMode).toBe("accept_edits");
-  });
-
-  test("starts no probe in a new folder for its models alone", async () => {
-    const { claude, queries } = provider();
-    await claude.catalog("/work/a");
-    expect(await claude.catalog("/work/b", false)).toMatchObject({ commands: [] });
-    expect(queries).toHaveLength(1);
-  });
-
-  test("shares a probe already running for the folder", async () => {
-    const { claude, queries } = provider();
-    const both = [claude.catalog("/work/a"), claude.catalog("/work/a")];
-    await Promise.all(both);
-    expect(queries).toHaveLength(1);
-  });
-
-  test("probes a folder again once the probe before it settled", async () => {
-    const { claude, queries } = provider();
-    await claude.status(true);
-    await claude.status(true);
-    expect(queries).toHaveLength(2);
-  });
-});
 
 describe("a session", () => {
   test("with no claude to run ends saying so", async () => {

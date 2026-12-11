@@ -114,6 +114,18 @@ describe("GeminiCliProvider", () => {
     expect(cat.models.map((model) => model.id)).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
   });
 
+  test("runs in no chat's folder for the models alone, but in the host's own", async () => {
+    const folders: string[] = [];
+    const gemini = makeProvider((_launch, cwd) => {
+      folders.push(cwd);
+      return makeGeminiPeer();
+    });
+    const catalog = await gemini.catalog("/var/lib/koyo/work/shop-environment", false);
+    expect(catalog.models.map((model) => model.id)).toEqual(["gemini-2.5-pro", "gemini-2.5-flash"]);
+    expect(catalog.commands).toEqual([]);
+    expect(folders).toEqual([process.cwd()]);
+  });
+
   test("on a host is missing, and fails a turn, in words that say Koyo doesn't put it there",
     async () => {
       const gemini = makeProvider(() => makeGeminiPeer(), { onHost: true, harness: nowhere });

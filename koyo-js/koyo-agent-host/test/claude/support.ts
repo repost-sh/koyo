@@ -13,6 +13,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import type { ToolRequest } from "../../src/providers/claude/approvals";
+import { type ClaudeDeps, ClaudeProvider } from "../../src/providers/claude/provider";
 import {
   ClaudeSession,
   type Conversation,
@@ -21,7 +22,9 @@ import {
   type Start,
 } from "../../src/providers/claude/session";
 import type { SessionSpec } from "../../src/providers/provider";
+import { type Given, NOTHING } from "../../src/providers/shared/given";
 import { Queue } from "../../src/queue";
+import { harnessGiven } from "../support/harness";
 import { PLACES } from "../support/places";
 import { ENV, Sink, turnOf } from "../support/provider";
 import { settle } from "../support/wait";
@@ -301,4 +304,31 @@ export async function closeBenches(): Promise<void> {
   for (const made of benches.splice(0)) {
     await made.session.close();
   }
+}
+
+/** A provider on fake queries, its `claude` run with what `given` gives, nothing by default. */
+export function provider(deps: Partial<ClaudeDeps> = {}): {
+  claude: ClaudeProvider;
+  queries: FakeQuery[];
+} {
+  const queries: FakeQuery[] = [];
+  const given = deps.given ?? ((): Given => NOTHING);
+  const claude = new ClaudeProvider({
+    environment: async () => await Promise.resolve(ENV),
+    given,
+    onHost: false,
+    start: (params) => {
+      const query = new FakeQuery(params);
+      queries.push(query);
+      return query;
+    },
+    harness: harnessGiven("/opt/homebrew/bin/claude", "2.1.317", given),
+    places: PLACES,
+    settings: async () => await Promise.resolve({ mode: "acceptEdits" }),
+    resumable: async () => await Promise.resolve(false),
+    conversation: async () => await Promise.resolve([]),
+    stopMs: 50,
+    ...deps,
+  });
+  return { claude, queries };
 }

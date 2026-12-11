@@ -220,6 +220,12 @@ export class AcpProvider implements Provider, ChatView {
     }
   }
 
+  /**
+   * What it offers in `cwd`: its models, from its probe there for the folder's commands, or else
+   * from what it said wherever it ran, as without `withCommands` it never runs in `cwd`, which
+   * may be in a container still being made (docs/cloud.md 4.2); its commands, what's known of
+   * them.
+   */
   async catalog(cwd: string, withCommands = true): Promise<Catalog> {
     const cached = this.#catalogs.get(cwd);
     if (cached !== undefined && (!withCommands || this.#commands.has(cwd))) {
@@ -233,7 +239,9 @@ export class AcpProvider implements Provider, ChatView {
     if (this.#probes.isSignedOut(key)) {
       return EMPTY_CATALOG;
     }
-    const outcome = await this.#probe(found, cwd, withCommands && !this.#commands.has(cwd));
+    const outcome = withCommands && !this.#commands.has(cwd)
+      ? await this.#probe(found, cwd, true)
+      : await this.#probe(found, process.cwd(), false);
     if (outcome.kind === "signed_out") {
       return EMPTY_CATALOG;
     }
@@ -242,7 +250,7 @@ export class AcpProvider implements Provider, ChatView {
       legacyModels: outcome.session.models,
     });
     this.#catalogs.set(cwd, body);
-    return { ...body, commands: this.#commands.get(cwd) ?? outcome.commands };
+    return { ...body, commands: this.#commands.get(cwd) ?? [] };
   }
 
   open(spec: SessionSpec, sink: SessionSink): ProviderSession {

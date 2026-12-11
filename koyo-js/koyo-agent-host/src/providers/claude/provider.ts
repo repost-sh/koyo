@@ -3,14 +3,13 @@ import {
   query,
   resolveSettings,
   type RewindFilesResult,
-  type SDKControlInitializeResponse,
 } from "@anthropic-ai/claude-agent-sdk";
 
 import { errorMessage, log } from "../../log";
 import { configIn, type Place, type Places } from "../../place/place";
 import { hasTurns, messageIds } from "../../place/transcripts";
 import type { CliStatus, Launch as CliLaunch } from "../../protocol/cli";
-import type { Catalog, Command } from "../../protocol/methods";
+import type { Catalog } from "../../protocol/methods";
 import { HostError } from "../../protocol/wire";
 import { type CliChat, cliEnv, type ProviderCli, refused } from "../cli";
 import {
@@ -32,15 +31,7 @@ import type { Given } from "../shared/given";
 import type { Harness } from "../shared/harnesses";
 import { koyoCliInstructions } from "../shared/prompts";
 import { type ByWhose, whose } from "../shared/whose";
-import {
-  commands,
-  defaultModel,
-  errorStatus,
-  missingStatus,
-  models,
-  probe,
-  readyStatus,
-} from "./catalog";
+import { defaultModel, errorStatus, missingStatus, models, readyStatus } from "./catalog";
 import {
   claudeAdds,
   claudeArgs,
@@ -52,6 +43,7 @@ import {
 import { claudeConversations } from "./conversations";
 import { once } from "./once";
 import { filesOptions, modeOf, sessionInstructions, titleOptions } from "./options";
+import { ClaudeProbes, type Found } from "./probes";
 import { ClaudeSession, type Launch, type Start } from "./session";
 
 /** What Claude's own settings choose for a folder, of what a chat may leave to them. */
@@ -129,14 +121,6 @@ const DEFAULTS: Omit<ClaudeDeps, keyof FromHost | "resumable" | "conversation"> 
   stopMs: 10_000,
 };
 
-interface Found extends Harness {
-  /**
-   * What the gateway gives, which the CLI's answers about its account follow, read before the
-   * environment: a switch between the two reads is told at the next turn, never missed.
-   */
-  readonly given: Given;
-}
-
 export class ClaudeProvider implements Provider, ChatView {
   /** Its chats run in Koyo's chat view, which it runs itself. */
   readonly chatView: ChatView = this;
@@ -152,12 +136,8 @@ export class ClaudeProvider implements Provider, ChatView {
   readonly #env: Promise<Env>;
   /** Koyo's settings, of which Claude follows where `claude` is and how its own CLI starts. */
   #config: Config = DEFAULT_CONFIG;
-  /** The CLI's initialize answers, by executable, version and what it signs in with. */
-  readonly #inits = new Map<string, Promise<SDKControlInitializeResponse>>();
-  /** The probes running, by the folder each runs in, which another probe there shares. */
-  readonly #probes = new Map<string, Promise<SDKControlInitializeResponse>>();
-  /** The slash commands of each folder Claude ran in. */
-  readonly #commands = new Map<string, Command[]>();
+  /** What the CLI said of itself, and of each folder it ran in. */
+  readonly #probes: ClaudeProbes;
   /** The conversations found to have turns, which they keep: transcripts only grow. */
   readonly #resumable = new Set<string>();
 
@@ -170,6 +150,7 @@ export class ClaudeProvider implements Provider, ChatView {
       ...deps,
     };
     this.#env = this.#deps.environment();
+    this.#probes = new ClaudeProbes(this.#deps.start, this.#deps.places);
     this.conversations = claudeConversations();
   }
 
@@ -237,7 +218,7 @@ export class ClaudeProvider implements Provider, ChatView {
       return missingStatus(this.#deps.onHost);
     }
     try {
-      const init = await this.#init(found, process.cwd(), refresh);
+      const init = await this.#probes.init(found, refresh);
       return readyStatus(found, init, found.given.account, whose(this.#deps.onHost));
     } catch (error) {
       log.warn("Claude's status couldn't be read", error);
@@ -249,7 +230,9 @@ export class ClaudeProvider implements Provider, ChatView {
    * What Claude offers in `cwd`, and the mode and the model a chat that names none runs with
    * there, as Claude's own settings and environment choose them: the CLI takes the model from
    * `ANTHROPIC_MODEL` ahead of the settings' `model`, and the one their `env` sets ahead of the
-   * login shell's. Without `withCommands`, no probe runs in a folder no session ran in.
+   * login shell's. Without `withCommands`, Claude never runs in `cwd`, which may be in a container
+   * still being made (docs/cloud.md 4.2): its models are what the CLI said, wherever it ran, and
+   * its commands what's known of them.
    */
   async catalog(cwd: string, withCommands = true): Promise<Catalog> {
     const [settings, found] = await Promise.all([
@@ -260,15 +243,16 @@ export class ClaudeProvider implements Provider, ChatView {
     if (found === undefined) {
       return { models: [], commands: [], defaultMode, defaultModel: null };
     }
-    const init = this.#commands.has(cwd) || !withCommands
-      ? await this.#init(found, cwd, false)
-      : await this.#probe(found, cwd);
+    const inFolder = withCommands && this.#probes.commands(cwd) === undefined;
+    const init = inFolder
+      ? await this.#probes.probe(found, cwd)
+      : await this.#probes.init(found, false);
     const listed = models(init.models);
     const env = this.#deps.places.of(cwd).environment(found.env);
     const named = settings.envModel ?? env["ANTHROPIC_MODEL"] ?? settings.model;
     return {
       models: listed,
-      commands: this.#commands.get(cwd) ?? [],
+      commands: this.#probes.commands(cwd) ?? [],
       defaultMode,
       defaultModel: defaultModel(named, listed),
     };
@@ -282,7 +266,7 @@ export class ClaudeProvider implements Provider, ChatView {
       given: () => givenText(this.#deps.given()),
       start: this.#deps.start,
       commands: (cwd, list) => {
-        this.#commands.set(cwd, commands(list));
+        this.#probes.told(cwd, list);
       },
       stopMs: this.#deps.stopMs,
       whose: whose(this.#deps.onHost),
@@ -416,47 +400,6 @@ export class ClaudeProvider implements Provider, ChatView {
     }
     return has;
   }
-
-  /** The CLI's initialize answer for `found`, signed in as it says, probing for it once. */
-  async #init(found: Found, cwd: string, refresh: boolean): Promise<SDKControlInitializeResponse> {
-    const known = refresh ? undefined : this.#inits.get(key(found));
-    return await (known ?? this.#probe(found, cwd));
-  }
-
-  /** Probes the CLI in `cwd`, which also tells that folder's slash commands. */
-  async #probe(found: Found, cwd: string): Promise<SDKControlInitializeResponse> {
-    const running = this.#probes.get(cwd);
-    if (running !== undefined) {
-      return await running;
-    }
-    const place = this.#deps.places.of(cwd);
-    const probing = probe(this.#deps.start, place, {
-      executable: found.executable,
-      env: place.environment(found.env),
-      cwd,
-    });
-    this.#probes.set(cwd, probing);
-    this.#inits.set(key(found), probing);
-    try {
-      const init = await probing;
-      this.#commands.set(cwd, commands(init.commands));
-      return init;
-    } catch (error) {
-      this.#inits.delete(key(found));
-      throw error;
-    } finally {
-      this.#probes.delete(cwd);
-    }
-  }
-}
-
-/**
- * What a CLI's initialize answer is kept by: all that decides it, the account it tells included,
- * which the gateway says.
- */
-function key(found: Found): string {
-  const { vars, account } = found.given;
-  return JSON.stringify([found.executable, found.version, vars, account]);
 }
 
 /** The variables a process is given, as a text to tell a change by. */
