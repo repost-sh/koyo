@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use koyo_workspace_control::{
-    Code, Failure, Head, Key, Loss, Moving, OfferedFile, Operation, Prefix, Project, Projects,
-    Reason, Ref, Sent, Signature, Start, Worktree,
+    Code, Failure, Head, Identity, Key, Loss, Moving, OfferedFile, Operation, Prefix, Project,
+    Projects, Reason, Ref, Sent, Signature, Start, Worktree,
 };
 
 use crate::record::Record;
@@ -46,6 +46,12 @@ pub fn snapshot(sent: &Sent) -> koyo_git::Snapshot {
         staged: sent.staged.clone(),
         work: sent.work.clone(),
     }
+}
+
+/// Who commits in `repo` ([`koyo_git::Repo::identity`]), whom a container made from it commits
+/// as.
+pub fn identity(repo: &koyo_git::Repo) -> Option<Identity> {
+    repo.identity().map(|(name, email)| Identity { name, email })
 }
 
 /// Who a commit is by, as git takes it.

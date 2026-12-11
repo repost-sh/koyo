@@ -18,7 +18,7 @@ use std::sync::Arc;
 use koyo_gateway_control::{DeviceId, System};
 use koyo_git::{MoveError, Ref, Repo};
 use koyo_workspace_control::{
-    Checked, Client, ClientError, Coming, Identity, MoveId, MoveState, Reason, Reception, Sent,
+    Checked, Client, ClientError, Coming, MoveId, MoveState, Reason, Reception, Sent,
 };
 
 use super::parked::parked_hosts;
@@ -264,7 +264,7 @@ impl Departure {
         let environment = (self.found.repo.environment_at(&sent.work))
             .map_err(|error| failed(error.message))?
             .is_some();
-        let identity = (self.found.repo.identity()).map(|(name, email)| Identity { name, email });
+        let identity = wire::identity(&self.found.repo);
         Ok(Coming {
             id: leaving.id.clone(),
             name: wire::name(&leaving.project, &key),

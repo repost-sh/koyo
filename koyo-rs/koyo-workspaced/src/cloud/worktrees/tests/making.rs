@@ -1,7 +1,7 @@
 //! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), nothing
 //! run in it until its system says it runs (3.3), its row saying the environment's making only
-//! while it's made, a second of the same `.koyo/` from the same environment, and **Try Again**
-//! after a step failed.
+//! while it's made, its commits as git commits on the Mac it's made from, a second of the same
+//! `.koyo/` from the same environment, and **Try Again** after a step failed.
 
 use koyo_incus::StateChange;
 use koyo_incus::testing::Exec;
@@ -64,6 +64,26 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     assert!(fs::read_dir(home.join(".koyo/terminal/terminfo")).unwrap().count() > 0);
 
     assert_execs(&server, name, &environment);
+}
+
+#[test]
+fn a_container_commits_as_git_commits_on_the_mac_where_no_user_name_is_set() {
+    let server = Server::new("cloud-identity");
+    git(&server.mac, &["config", "--unset", "user.name"]);
+    git(&server.mac, &["config", "author.name", "Ada Lovelace"]);
+    let (project, made) = server.create_from_mac("Fix Login", from_main(), &[]).unwrap();
+    server.until(&project, &made, running);
+
+    let checkout = server.checkout("monorepo-fix-login");
+    let committed = Command::new("git")
+        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args(["commit", "--allow-empty", "--quiet", "-m", "Mine"])
+        .current_dir(&checkout)
+        .output()
+        .unwrap();
+    assert!(committed.status.success(), "{}", String::from_utf8_lossy(&committed.stderr));
+    let said = git(&checkout, &["log", "-1", "--format=%an <%ae>%n%cn <%ce>"]);
+    assert_eq!(said, "Ada Lovelace <ada@example.com>\nAda Lovelace <ada@example.com>\n");
 }
 
 /// The worktree `name`'s container as the making left it, copied from `environment`'s snapshot

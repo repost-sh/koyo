@@ -296,10 +296,7 @@ impl Server {
             sending: Sending {
                 name: "monorepo".to_owned(),
                 origin: None,
-                identity: Some(Identity {
-                    name: "Ada".to_owned(),
-                    email: "ada@example.com".to_owned(),
-                }),
+                identity: crate::wire::identity(&mac),
             },
             fetch: fetch.clone(),
             files: !files.is_empty(),
@@ -392,12 +389,15 @@ fn connect(service: &Arc<Service>) -> (Workspace, Receiver<Notice>) {
     (client, notices)
 }
 
-/// This Mac's repository of the project: its compose file and pnpm's lockfile; its `.koyo/`,
-/// whose services are the compose file's, whose `install` and `start` each wait at their gate,
-/// and whose flake's lock pins `nixos-26.11`; and its ignored `.env` and `.env.production`.
+/// This Mac's repository of the project, where Ada commits: its compose file and pnpm's
+/// lockfile; its `.koyo/`, whose services are the compose file's, whose `install` and `start`
+/// each wait at their gate, and whose flake's lock pins `nixos-26.11`; and its ignored `.env`
+/// and `.env.production`.
 fn mac(root: &Path, gates: &str) -> PathBuf {
     let mac = PathBuf::from(folder(root, "mac"));
     git(&mac, &["init", "--quiet", "-b", "main"]);
+    git(&mac, &["config", "user.name", "Ada"]);
+    git(&mac, &["config", "user.email", "ada@example.com"]);
     let gate = |step: &str| format!("{gates}/\"$(basename \"$PWD\")\"-{step}");
     let yml = format!(
         "services:\n  - compose.yml\ninstall: |\n  echo \"installing $(basename \"$PWD\")\"\n  echo \"$FROM_FLAKE\" > installed\n  if [ -p {install} ]; then read _ < {install}; fi\n  if [ -e {fail}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\nstart: |\n  if [ -p {start} ]; then read _ < {start}; fi\n  if [ -e {failed}-\"$(basename \"$PWD\")\" ]; then exit 1; fi\n  echo started >> started\n",

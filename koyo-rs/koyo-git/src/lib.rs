@@ -238,10 +238,10 @@ impl Repo {
         refs::default_base(origin_head.as_deref(), branches)
     }
 
-    /// Who commits in the repository: the `user.name` and `user.email` its config has, if it has
-    /// both.
+    /// Who commits in the repository: the author's name and address git would write on a commit
+    /// made there now ([`Signature::of`]); none when git can't say who.
     pub fn identity(&self) -> Option<(String, String)> {
-        Some((self.config("user.name")?, self.config("user.email")?))
+        signature::author(&self.place, &self.path).ok()
     }
 
     /// Has the repository commit as `name` and `email`, in its own config.

@@ -28,7 +28,7 @@ use std::sync::Arc;
 
 use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{
-    Code, CreatedIn, Failure, FetchId, Identity, Key, Offered, Ref, Sending, Start, WorktreeId,
+    Code, CreatedIn, Failure, FetchId, Key, Offered, Ref, Sending, Start, WorktreeId,
 };
 
 use super::{pipe, reach};
@@ -288,7 +288,7 @@ impl Service {
             })?;
             repo.carry_sent(&main.path, &fetch.0, files).map_err(wire::git)?;
         }
-        let identity = repo.identity().map(|(name, email)| Identity { name, email });
+        let identity = wire::identity(&repo);
         let id = fetch.0.clone();
         let served = move |repo: &koyo_git::Repo| {
             if let Err(error) = repo.forget_sent(&id) {

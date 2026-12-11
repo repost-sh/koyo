@@ -20,10 +20,9 @@ impl Signature {
     /// environment and its own guesses count as they do for a commit. Refused in git's words
     /// when it can't say who, as a commit there would be.
     pub fn of(place: &Place, dir: &Path) -> Result<Signature> {
-        let said = |var: &str| ident(&Git::at(place, dir).args(["var", var]).read()?);
         Ok(Signature {
-            author: said("GIT_AUTHOR_IDENT")?,
-            committer: said("GIT_COMMITTER_IDENT")?,
+            author: author(place, dir)?,
+            committer: said(place, dir, "GIT_COMMITTER_IDENT")?,
         })
     }
 
@@ -34,6 +33,17 @@ impl Signature {
             .env("GIT_COMMITTER_NAME", &self.committer.0)
             .env("GIT_COMMITTER_EMAIL", &self.committer.1)
     }
+}
+
+/// Who git would write as the author of a commit made in the checkout `dir`, in `place`, now, as
+/// [`Signature::of`] says it: refused in git's words when git can't say who.
+pub(crate) fn author(place: &Place, dir: &Path) -> Result<(String, String)> {
+    said(place, dir, "GIT_AUTHOR_IDENT")
+}
+
+/// Who `git var` says `var`, an ident, is in the checkout `dir`, in `place`.
+fn said(place: &Place, dir: &Path, var: &str) -> Result<(String, String)> {
+    ident(&Git::at(place, dir).args(["var", var]).read()?)
 }
 
 /// The name and address of `line`, who commits as git writes it, `Ana Lima <ana@example.com>
