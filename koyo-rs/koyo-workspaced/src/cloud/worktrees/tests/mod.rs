@@ -21,7 +21,8 @@
 //! `/etc/profile.d` hook does. Each
 //! step the test watches waits at a gate of its own, a FIFO a stub reads a line from, so the
 //! listing is read while that step is under way. Koyo's own program in a container, an agent
-//! host and what a container's own system answers are stubs too (`stubs`).
+//! host and what a container's own system answers are stubs too (`stubs`), but for the program's
+//! reader of a checkout's environment, which is the reader itself, run in the test's process.
 #![cfg(target_os = "linux")]
 
 mod gateway;
@@ -38,8 +39,8 @@ use std::io::BufReader;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Receiver;
@@ -68,7 +69,7 @@ use crate::moves::base::{Sent, set_up};
 use crate::service::{Reach, Service};
 use crate::store::Store;
 use crate::terminals::Terminals;
-use stubs::{agent_host, docker, guest, own_program};
+use stubs::{Reads, agent_host, docker, guest, own_program, reader};
 
 /// The server's name.
 const SERVER: &str = "vmi3823688";
@@ -152,7 +153,11 @@ fn stopped(snapshots: Vec<koyo_incus::testing::Snapshot>) -> Container {
 
 impl Server {
     fn new(name: &str) -> Server {
-        let model = Model::here_answering("6.0.4", Resources { cores: 2 }, guest);
+        let readers = Arc::new(OnceLock::<Reads>::new());
+        let answering = Arc::clone(&readers);
+        let model = Model::here_answering("6.0.4", Resources { cores: 2 }, move |model, exec| {
+            guest(model, exec).or_else(|| answering.get().and_then(|reads| reader(exec, reads)))
+        });
         let standin = Standin::model(name, &model).unwrap();
         let root = standin.socket.with_file_name("server");
         fs::create_dir(&root).unwrap();
@@ -161,6 +166,11 @@ impl Server {
             work: folder(&root, "work"),
             home: folder(&root, "home"),
         };
+        let program = root.join("install").join("current").join("koyo");
+        let kept = PathBuf::from(folder(&root, "reads"));
+        let program = program.display().to_string();
+        let home = PathBuf::from(&layout.home);
+        assert!(readers.set(Reads { program, home, kept }).is_ok());
         let data = PathBuf::from(folder(&root, "data"));
         let gates = folder(&root, "gates");
         let nix = Path::new(&layout.home).join(".nix-profile/bin/nix");

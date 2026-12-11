@@ -3,14 +3,23 @@
 //! environment, what the profiles print on its error output. Nothing signals it, and nothing
 //! ends with it: what it starts and leaves running is the person's, as `start` must return
 //! leaving its services running, and they run on after it. A program whose process group ends
-//! with it, a harness, is [`Container::start`]'s.
+//! with it, a harness, is [`Container::start`]'s. Koyo's own program, run in a container, runs
+//! a program of the person's from the same login shell there ([`login_here`]).
 
 use koyo_incus::IncusError;
 
 use crate::Container;
 use crate::exec::{Exec, Run, command};
-use crate::given::{PROFILE_ASIDE, SH, words};
+use crate::given::{ASIDE, PROFILE_ASIDE, SH, words};
 use crate::recorded::{BASH, LOGIN_PROFILE_ASIDE};
+
+/// The argv that runs `argv` from a login shell where it runs, as [`Container::run_script`] runs
+/// one in a container: what the profiles print goes to the error output, and the program's
+/// output alone to the output.
+pub fn login_here(argv: &[&str]) -> Vec<String> {
+    let login = [BASH, "-l", "-c", LOGIN_PROFILE_ASIDE, "bash"];
+    words(&[&[SH, "-c", ASIDE, "sh"][..], &login[..], argv].concat())
+}
 
 impl Container {
     /// Runs the person's script, `exec`'s program (`bash -c <script>`), from a login shell, its

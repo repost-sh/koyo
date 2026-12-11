@@ -11,19 +11,67 @@
 //! `compose … config` prints a project of the one service `db`. A container's own system
 //! answers what this machine can't ([`guest`]): this machine is up, so the wait for a container
 //! to be up ends at once, once its system said it runs, and asked to say its system runs, a
-//! container says so at once, or, held, fails the ask.
+//! container says so at once, or, held, fails the ask. Koyo's own program's reader of a
+//! checkout's environment is the reader itself, run in this process ([`reader`]).
 
+use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use koyo_incus::testing::{Exec, Model, Program};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
 use super::script;
+use crate::cloud::environment::reader::{self, READ};
 use crate::cloud::tests::{offline, said_it_runs, waits_for_up};
+
+/// Where the reader of a checkout's environment runs, as [`reader`] runs it: Koyo's program in
+/// a container, `koyo`'s home there, and the folder what it printed is kept in.
+pub(super) struct Reads {
+    pub program: String,
+    pub home: PathBuf,
+    pub kept: PathBuf,
+}
+
+/// Koyo's own program's reader of a checkout's environment, `exec` when it runs it as `reads`
+/// says: the reader itself, run in this process, what it printed then printed by the exec once
+/// its first step has run, as the program prints it there, and what it failed with said, as the
+/// program fails.
+pub(super) fn reader(exec: &Exec, reads: &Reads) -> Option<Program> {
+    static KEPT: AtomicU64 = AtomicU64::new(0);
+    let at = exec.argv.iter().position(|word| *word == reads.program)?;
+    let [read, checkout, repository] = &exec.argv[at + 1..] else {
+        return None;
+    };
+    if read != READ {
+        return None;
+    }
+    let mut printed = Vec::new();
+    let place = (Path::new(checkout), Path::new(repository), reads.home.as_path());
+    let ran = reader::read(place, &mut |written| {
+        printed.extend(serde_json::to_vec(written).unwrap());
+        printed.push(b'\n');
+        Ok(())
+    });
+    let kept = reads.kept.join(KEPT.fetch_add(1, Ordering::Relaxed).to_string());
+    fs::write(&kept, printed).unwrap();
+    let kept = kept.display().to_string();
+    let mut argv = exec.argv[..at].to_vec();
+    match ran {
+        Ok(()) => argv.extend(["cat".to_owned(), kept]),
+        Err(why) => argv.extend(["sh", "-c", r#"cat "$0"; echo "$1" >&2; exit 1"#, &kept, &why]
+            .map(str::to_owned)),
+    }
+    Some(Program::Real {
+        argv,
+        environment: exec.environment.clone(),
+        cwd: PathBuf::from(&exec.cwd),
+    })
+}
 
 /// Whether `argv` asks a container's systemd to have its system say it runs again.
 pub(super) fn asks_to_say_ready(argv: &[String]) -> bool {

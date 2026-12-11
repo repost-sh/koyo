@@ -201,7 +201,7 @@ impl Service {
                 output(&self.set_up_environment(&key, base, (from, files))?)
             }
             Request::FollowEnvironment { project, worktree } => {
-                output(&self.follow_environment(&project, &worktree, subscriber.clone())?)
+                done(self.follow_environment(&project, &worktree, subscriber.clone()))
             }
             Request::SaveEnvironment { project, worktree, to } => {
                 done(self.taker(to).and_then(|taker| self.save(&project, &worktree, taker)))

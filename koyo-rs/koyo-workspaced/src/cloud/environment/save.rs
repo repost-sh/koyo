@@ -35,12 +35,12 @@ use koyo_git::{EnvironmentCommit, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Place;
 use koyo_workspace_control::{
-    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveStep, Written,
-    WorktreeId,
+    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveStep, WorktreeId,
 };
 use parking_lot::Mutex;
 
-use super::{Base, Server, ensure, trial, written};
+use super::written::{self, Reading};
+use super::{Base, Server, ensure, trial};
 use crate::cloud::exec::container;
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
 use crate::cloud::worktrees::InContainer;
@@ -84,6 +84,27 @@ struct Progress {
     step: SaveStep,
 }
 
+/// A worktree's environment as it's read: what's written as far as it's read, and its save.
+pub(crate) struct EnvironmentReading {
+    reading: Reading,
+    save: Save,
+}
+
+impl EnvironmentReading {
+    /// All that's known of it now.
+    pub(crate) fn now(&self) -> Environment {
+        Environment {
+            written: self.reading.now().clone(),
+            save: self.save.clone(),
+        }
+    }
+
+    /// Reads on: whether more is known.
+    pub(crate) fn more(&mut self) -> bool {
+        self.reading.more()
+    }
+}
+
 /// A save under way: of the worktree `worktree` of `project`, known by `key`, whose container is
 /// `name`, of the `.koyo/` whose tree was `tree` as it was asked for; and how far it is.
 struct Saving {
@@ -116,10 +137,11 @@ impl Service {
         };
         let key = self.store.lock().key(project).cloned();
         let key = key.ok_or_else(|| not_listed(project))?;
-        let written = self.written(&name).map_err(|error| Failure::new(Code::Internal, error))?;
-        let tree = written.tree.ok_or_else(|| {
+        let reading = self.written(&name).map_err(|error| Failure::new(Code::Internal, error))?;
+        let tree = reading.now().tree.clone().ok_or_else(|| {
             Failure::new(Code::Refused, "Nothing is written in .koyo/koyo.yml yet.")
         })?;
+        drop(reading);
         let progress = Progress {
             done: Vec::new(),
             step: SaveStep::Container,
@@ -151,17 +173,17 @@ impl Service {
         Ok(())
     }
 
-    /// The environment the container `name`, of the worktree `worktree`, has: what's written in
-    /// its checkout's `.koyo/`, nothing yet while it's made, and its save.
+    /// The environment the container `name`, of the worktree `worktree`, has, as it's read:
+    /// what's written in its checkout's `.koyo/`, nothing yet while it's made, and its save.
     pub(crate) fn environment_of(
         &self,
         worktree: &WorktreeId,
         name: &str,
-    ) -> Result<Environment, String> {
+    ) -> Result<EnvironmentReading, String> {
         let making = self.store.lock().makings().iter().any(|making| making.worktree == *worktree);
-        let written = if making { Written::default() } else { self.written(name)? };
+        let reading = if making { Reading::nothing() } else { self.written(name)? };
         let held = self.cloud.saves.held.lock().get(worktree).cloned();
-        let save = match (held, &written.tree) {
+        let save = match (held, &reading.now().tree) {
             (Some(Held::Saving(Progress { done, step })), _) => Save::Saving { done, step },
             (
                 Some(Held::Failed {
@@ -182,14 +204,14 @@ impl Service {
             }
             (_, _) => Save::Unsaved,
         };
-        Ok(Environment { written, save })
+        Ok(EnvironmentReading { reading, save })
     }
 
-    /// What the checkout of the container `name` has written in `.koyo/`.
-    fn written(&self, name: &str) -> Result<Written, String> {
+    /// What the checkout of the container `name` has written in `.koyo/`, as it's read there.
+    fn written(&self, name: &str) -> Result<Reading, String> {
         let layout = &self.cloud.layout;
         let container = container(&self.cloud.client(WORKTREES), layout, name)?;
-        written::written(&container, layout, &self.checkout_of(name))
+        written::read(&container, &self.own, layout, &self.checkout_of(name))
     }
 
     /// Carries `saving` out, then holds how it ended and tells the environment's followers.

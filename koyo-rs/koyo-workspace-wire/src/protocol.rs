@@ -32,7 +32,7 @@ pub const PROTOCOL: u32 = 11;
 /// The service's build, in [`Welcome::daemon`]: the app has its own service of another build
 /// restarted for its own; a host's is the host's. Any change to what the service runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 32;
+pub const DAEMON_VERSION: u32 = 33;
 /// The longest `moves.reception` waits for receiving to end before it answers that it goes
 /// on: well under the client's [`crate::client::REQUEST_TIMEOUT`].
 pub const RECEPTION_WAIT: Duration = Duration::from_secs(30);
@@ -202,9 +202,10 @@ pub enum Request {
         from: DeviceId,
         files: Vec<String>,
     },
-    /// What the checkout of the worktree `worktree` of `project` has in `.koyo/` now, and its
-    /// save, [`crate::Environment`], then a [`ServerFrame::Environment`] each time either
-    /// changes, until the connection ends.
+    /// Follows what the checkout of the worktree `worktree` of `project` has in `.koyo/`, and
+    /// its save: a [`ServerFrame::Environment`] with what it has now, as soon as it's read, the
+    /// cheap parts before the slow, then one each time either changes, until the connection ends.
+    /// Answered `{}`, every state of it said in frames, so they come in order.
     #[serde(rename = "environment.follow")]
     FollowEnvironment {
         project: PathBuf,

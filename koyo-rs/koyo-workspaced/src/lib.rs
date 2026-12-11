@@ -57,8 +57,9 @@ use crate::config::{Config, USAGE};
 
 /// Runs the service with `args` (what follows the program or subcommand name) until it stops,
 /// or, after `pipe`, the pipe a fetch of a move's commits goes through (`moves::pipe`); after
-/// `watch`, the watcher of a worktree's git (`watch`), and after `splice`, the splice of a
-/// harness's synced key (`splice`), in its container.
+/// `watch`, the watcher of a worktree's git (`watch`), after `splice`, the splice of a harness's
+/// synced key (`splice`), and after `environment`, the reader of what its checkout's `.koyo/`
+/// holds (`cloud::environment::reader`), in its container.
 /// `release` is the Koyo release it came with, which it says in every welcome; `own` the
 /// command that runs it. Call it before anything else in the process sets a logger or starts a
 /// thread.
@@ -75,6 +76,9 @@ pub fn main(release: &str, own: Own, args: impl IntoIterator<Item = String>) -> 
     }
     if args.next_if(|first| first == cloud::worktrees::SPLICE).is_some() {
         return ended(splice::main(args));
+    }
+    if args.next_if(|first| first == cloud::environment::reader::READ).is_some() {
+        return ended(cloud::environment::reader::main(args));
     }
     let config = match Config::from_args(release, own, args) {
         Ok(config) => config,

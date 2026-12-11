@@ -1,7 +1,7 @@
 //! Running a program in a container of Koyo's, as `koyo` (`docs/cloud.md` 3.3): Koyo's own
 //! work, run plain and waited on ([`plain`]); the person's scripts, `install` and `start`, and
 //! Compose on the project's compose files, run in a login shell, which loads the project's
-//! environment, and waited on, what they leave running running on ([`login`], [`login_printed`]);
+//! environment, and waited on, what they leave running running on ([`login`]);
 //! a container of either of Koyo's projects reached by its name, and started for Koyo's execs
 //! ([`boot`]).
 
@@ -94,18 +94,6 @@ pub fn login(container: &Container, argv: &[&str], cwd: &str) -> Result<Ran, Str
     })
 }
 
-/// Runs `argv` in a login shell in `container`, in the folder `cwd`, as [`login`] does, its input
-/// empty, to its end: what it printed, or, when it failed, what it said.
-pub fn login_printed(container: &Container, argv: &[&str], cwd: &str) -> Result<Vec<u8>, String> {
-    let argv = owned(argv);
-    let exec = Exec {
-        argv: &argv,
-        cwd,
-        environment: &Config::new(),
-    };
-    printed(container.run_script(&exec), &argv, &[])
-}
-
 /// `run`, a program `argv` started, given `input`, its whole input, to its end: what it printed,
 /// or, when it failed, what it said.
 fn printed(
@@ -129,13 +117,18 @@ fn printed(
     if status == 0 {
         return Ok(printed);
     }
-    let said = tail(&said, TAIL);
-    let program = argv.first().map_or("", String::as_str);
-    Err(if said.is_empty() {
+    Err(failed(argv.first().map_or("", String::as_str), status, &said))
+}
+
+/// Why the program `program` failed, ending as `status` says after saying `said`: its last
+/// words.
+pub(crate) fn failed(program: &str, status: impl std::fmt::Display, said: &[u8]) -> String {
+    let said = tail(said, TAIL);
+    if said.is_empty() {
         format!("{program} exited with {status}")
     } else {
         format!("{program} exited with {status}: {said}")
-    })
+    }
 }
 
 fn owned(argv: &[&str]) -> Vec<String> {

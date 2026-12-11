@@ -45,6 +45,7 @@ use std::path::{Component, Path};
 pub use exec::{Exec, Process, Run};
 pub use koyo_incus::{Client, Config, IncusError, Input, Output, Size, Window};
 pub use recorded::{Piped, Running, Shell, Terminal};
+pub use script::login_here;
 pub use signal::SignalError;
 
 /// The Incus project that holds a server's worktrees' containers, and nothing else (3.2).

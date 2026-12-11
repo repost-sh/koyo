@@ -47,10 +47,7 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
                     user: None,
                 }))
             }
-            Request::FollowEnvironment { .. } => Some(json(Environment {
-                written: written(),
-                save: Save::Unsaved,
-            })),
+            Request::FollowEnvironment { .. } => Some(serde_json::json!({})),
             _ => None,
         }
     });
@@ -84,6 +81,15 @@ fn a_window_opened_again_finds_the_setup_chat_by_its_brief(cx: &mut TestAppConte
         id,
         name: "monorepo".into(),
     };
+    let followed = Request::FollowEnvironment {
+        project: rig.project.clone(),
+        worktree: rig.id.clone(),
+    };
+    until(cx, "the panel follows it", |_| rig.there.asked().contains(&followed));
+    rig.tell(Environment {
+        written: written(),
+        save: Save::Unsaved,
+    });
     let working = setting_up("monorepo");
     until(cx, "its agent at work", |cx| rig.said(cx) == Some(working.clone()));
 

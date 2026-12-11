@@ -12,7 +12,8 @@ use crate::model::WorktreeId;
 /// The branch a project's environment is set up and saved on, on the server and on this Mac.
 pub const ENVIRONMENT_BRANCH: &str = "koyo/environment";
 
-/// `environment.follow`'s answer: what the checkout's `.koyo/` holds now, and its save.
+/// What a followed checkout's `.koyo/` holds, and its save, as each [`FollowedEnvironment`]
+/// says it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Environment {
     pub written: Written,
@@ -81,14 +82,16 @@ pub struct ComposeService {
     pub ports: Vec<String>,
 }
 
-/// A part of what's written, read; not written yet, as a file the agent hasn't written; or why
-/// it couldn't be read, as a file that doesn't parse.
+/// A part of what's written, read; not written yet, as a file the agent hasn't written; there
+/// and still being read, as the packages of a flake while nix evaluates it; or why it couldn't
+/// be read, as a file that doesn't parse.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Part<T> {
     Read(T),
     #[default]
     Unwritten,
+    Reading,
     Unread { why: String },
 }
 

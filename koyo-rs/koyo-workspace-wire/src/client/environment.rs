@@ -7,7 +7,6 @@ use std::path::Path;
 use koyo_gateway_wire::DeviceId;
 
 use super::{Client, ClientError};
-use crate::environment::Environment;
 use crate::model::{CreatedIn, Key, Ref, WorktreeId};
 use crate::protocol::Request;
 
@@ -30,15 +29,15 @@ impl Client {
         })
     }
 
-    /// The environment the checkout of the worktree `worktree` of `project` has now, and
-    /// [`super::Notice::Environment`] each time it or its save changes, for as long as this
-    /// connection lasts.
+    /// Follows the environment the checkout of the worktree `worktree` of `project` has:
+    /// [`super::Notice::Environment`] with what it has now, as soon as it's read, then each time
+    /// it or its save changes, for as long as this connection lasts.
     pub fn follow_environment(
         &self,
         project: &Path,
         worktree: &WorktreeId,
-    ) -> Result<Environment, ClientError> {
-        self.call(Request::FollowEnvironment {
+    ) -> Result<(), ClientError> {
+        self.call_for_effect(Request::FollowEnvironment {
             project: project.to_owned(),
             worktree: worktree.clone(),
         })

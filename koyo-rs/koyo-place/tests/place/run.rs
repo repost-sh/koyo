@@ -2,7 +2,7 @@
 //! container's `koyo`, in its folder, with Koyo's environment and none of it on a command line,
 //! Incus's request carrying none; and the file that gives it, `koyo`'s alone and gone before the
 //! program runs, in a folder of `koyo`'s alone in the home that the exec makes when it isn't
-//! there.
+//! there. And a program run from a login shell where Koyo runs, its output its own.
 
 use std::fs;
 use std::io::Write as _;
@@ -146,4 +146,15 @@ fn a_started_containers_records_folder_is_koyos_alone_and_an_exec_makes_none() {
     assert_eq!(process.wait(), Ok(0));
     assert_eq!(folders(&web), before);
     assert_eq!(records(&web), Vec::<String>::new());
+}
+
+#[test]
+fn a_program_run_from_a_login_shell_here_prints_alone_what_its_profiles_say_going_aside() {
+    let web = web("place-login-here");
+    let home = &web.layout.home;
+    fs::write(format!("{home}/.profile"), "echo loaded\n").unwrap();
+    let argv = koyo_place::login_here(&["printf", "%s", "printed"]);
+    let ran = std::process::Command::new(&argv[0]).args(&argv[1..]).env("HOME", home).output();
+    let ran = ran.unwrap();
+    assert_eq!((ran.stdout, ran.stderr), (b"printed".to_vec(), b"loaded\n".to_vec()));
 }

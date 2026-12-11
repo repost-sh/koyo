@@ -8,6 +8,7 @@
 //! has says only its trial; services that don't come up in the trial fail its start, saying so,
 //! before `start` runs.
 
+use koyo_incus::testing::Request;
 use koyo_workspace_control::{
     ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, KoyoYml, Nix, Package, Part, Save,
     SaveStep, Written,
@@ -64,6 +65,13 @@ fn environment_until(server: &Server, holds: impl Fn(&Environment) -> bool) -> E
             Err(error) => panic!("the environment never got there: {error}"),
         }
     }
+}
+
+/// The id of the tree of the `.koyo/` the worktree being set up has written, as it's sent once
+/// it's read.
+fn written_tree(server: &Server) -> String {
+    let written = environment_until(server, |environment| environment.written.tree.is_some());
+    written.written.tree.unwrap()
 }
 
 /// `git status` in `dir`.
@@ -157,7 +165,8 @@ fn the_environment_followed_says_what_the_project_has_then_what_the_agent_writes
     let server = Server::new("cloud-set-up-follow");
     server.gate(NAME, "watch");
     let (project, made) = set_up(&server);
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let followed = environment_until(&server, |_| true);
     let pnpm = Dependency {
         manager: "pnpm".into(),
         lockfile: "pnpm-lock.yaml".into(),
@@ -201,6 +210,13 @@ fn the_environment_followed_says_what_the_project_has_then_what_the_agent_writes
 
     write_koyo(&server, &checkout);
     watched("flake.nix");
+    let alone = started.written.tree;
+    let cheap = environment_until(&server, |environment| environment.written.tree != alone);
+    let flake = Nix {
+        nixpkgs: Part::Read("nixos-26.11".to_owned()),
+        packages: Part::Reading,
+    };
+    assert_eq!(cheap.written.nix, flake, "what's cheap first, the flake's packages being read");
     let written = environment_until(&server, |environment| {
         matches!(environment.written.nix.packages, Part::Read(_))
     });
@@ -230,6 +246,12 @@ fn the_environment_followed_says_what_the_project_has_then_what_the_agent_writes
     assert_eq!(written.save, Save::Unsaved);
     let written = "?? .koyo/flake.lock\n?? .koyo/flake.nix\n?? .koyo/koyo.yml\n";
     assert_eq!(status(&checkout), written);
+
+    fs::write(checkout.join(".koyo/koyo.yml"), "install: pnpm install\n").unwrap();
+    watched("koyo.yml");
+    let changed = environment_until(&server, |environment| environment.written.tree != tree);
+    let kept = matches!(changed.written.nix.packages, Part::Read(_));
+    assert!(kept, "the packages read last kept while they're read again: {changed:?}");
 }
 
 #[test]
@@ -241,7 +263,8 @@ fn the_environment_followed_while_its_container_is_made_is_read_once_it_runs() {
     };
     let (project, made) = server.set_up_from_mac(main, &[]).unwrap();
     server.until(&project, &made, working(ContainerStep::Start));
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let followed = environment_until(&server, |_| true);
     assert_eq!(followed.written, Written::default(), "nothing is there yet");
 
     server.pass(&format!("{NAME}-start"));
@@ -251,6 +274,36 @@ fn the_environment_followed_while_its_container_is_made_is_read_once_it_runs() {
         lockfile: "pnpm-lock.yaml".into(),
     };
     assert_eq!(read.written.dependencies, Part::Read(vec![pnpm]));
+}
+
+/// The execs the stand-in was asked to run in the container `name` among `asked`, and the files
+/// of its checkout `checkout` it was asked to read.
+fn execs_and_reads(asked: &[Request], name: &str, checkout: &Path) -> (usize, usize) {
+    let asking = |method: &'static str, path: String| {
+        (asked.iter()).filter(move |request| request.method == method && request.path() == path)
+    };
+    let instance = format!("/1.0/instances/{name}");
+    let in_checkout = |request: &&Request| {
+        (request.query("path")).is_some_and(|path| Path::new(&path).starts_with(checkout))
+    };
+    let execs = asking("POST", format!("{instance}/exec")).count();
+    (execs, asking("GET", format!("{instance}/files")).filter(in_checkout).count())
+}
+
+#[test]
+fn one_read_of_the_environment_is_one_exec_in_its_container_and_reads_no_file_of_it() {
+    let server = Server::new("cloud-set-up-read");
+    let (_, made) = set_up(&server);
+    let checkout = server.checkout(NAME);
+    write_koyo(&server, &checkout);
+    server.service.cloud.keepers.stand_aside(NAME);
+    let before = server.standin.requests().len();
+    let mut read = server.service.environment_of(&made.id, NAME).unwrap();
+    while read.more() {}
+    let packages = read.now().written.nix.packages;
+    assert!(matches!(packages, Part::Read(_)), "{packages:?}");
+    let asked = server.standin.requests();
+    assert_eq!(execs_and_reads(&asked[before..], NAME, &checkout), (1, 0));
 }
 
 #[test]
@@ -264,8 +317,8 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     fs::write(checkout.join("README.md"), "monorepo, changed\n").unwrap();
     fs::write(checkout.join("notes.md"), "staged\n").unwrap();
     git(&checkout, &["add", "notes.md"]);
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
-    let tree = followed.written.tree.unwrap();
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let tree = written_tree(&server);
     let environment = snapshot::name("monorepo", &tree);
     server.gate(&environment, "install");
     let trial = format!("{environment}-trial");
@@ -318,8 +371,8 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     server.service.stop();
     server.start_again();
     server.until(&project, &made, running);
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
-    assert_eq!(followed.save, Save::Saved);
+    server.client.follow_environment(&project, &made.id).unwrap();
+    environment_until(&server, |environment| environment.save == Save::Saved);
 }
 
 #[test]
@@ -330,8 +383,8 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
     let base = git(&checkout, &["rev-parse", "HEAD"]).trim().to_owned();
     write_koyo(&server, &checkout);
     let before = status(&checkout);
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
-    let tree = followed.written.tree.unwrap();
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let tree = written_tree(&server);
     let trial = format!("{}-trial", snapshot::name("monorepo", &tree));
     fs::write(server.root.join(format!("fail-install-{trial}")), "").unwrap();
 
@@ -371,8 +424,8 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
 
     fs::write(checkout.join(".koyo/flake.nix"), "{ outputs = _: { }; description = \"x\"; }\n")
         .unwrap();
-    let changed = server.client.follow_environment(&project, &made.id).unwrap();
-    assert_eq!(changed.save, Save::Unsaved);
+    server.client.follow_environment(&project, &made.id).unwrap();
+    environment_until(&server, |environment| environment.save == Save::Unsaved);
 }
 
 #[test]
@@ -380,8 +433,8 @@ fn services_that_don_t_come_up_in_the_trial_fail_its_start_before_start_runs() {
     let server = Server::new("cloud-save-services");
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
-    let trial = format!("{}-trial", snapshot::name("monorepo", &followed.written.tree.unwrap()));
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let trial = format!("{}-trial", snapshot::name("monorepo", &written_tree(&server)));
     fs::write(server.root.join(format!("fail-services-{trial}")), "").unwrap();
 
     let taker: Taker = Box::new(|_, _| Ok(()));
@@ -406,8 +459,8 @@ fn a_save_of_an_environment_the_server_has_never_says_it_s_made() {
     server.until(&main, &docs, running);
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
-    let followed = server.client.follow_environment(&project, &made.id).unwrap();
-    let environment = snapshot::name("monorepo", &followed.written.tree.unwrap());
+    server.client.follow_environment(&project, &made.id).unwrap();
+    let environment = snapshot::name("monorepo", &written_tree(&server));
     let lock = server.service.cloud.environments.lock(&environment);
     let looking = lock.lock();
 

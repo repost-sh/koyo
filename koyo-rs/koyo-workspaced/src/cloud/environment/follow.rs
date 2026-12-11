@@ -1,11 +1,15 @@
 //! Following a worktree's environment (`environment.follow`, `docs/cloud.md` 4.2 step 4): what
 //! its checkout has written in `.koyo/` and its save, as [`Service::environment_of`] reads them,
-//! sent to each connection that follows it each time either changes. Each environment followed
-//! has a thread of its own, woken as its container's making ends (`worktrees::make`), by its
-//! container's keeper as its watcher sees `.koyo/` change (`worktrees::keeper`) and by its save
-//! at each step (`save`), which lets a burst settle, reads the environment again, off the
-//! keeper's thread, and sends it only when it differs from what it sent last, noting in the log
-//! how long each read took and how many followers it reached, or that it was as sent last. It
+//! sent to each connection that follows it as soon as it's read, then each time either changes.
+//! Each environment followed has a thread of its own, the one that sends it, so what a follower
+//! hears comes in the order it was read. It reads the environment as the follow begins, then
+//! again each time it's woken: as a follower joins, which first hears what was sent last; as its
+//! container's making ends (`worktrees::make`); by its container's keeper as its watcher sees
+//! `.koyo/` change (`worktrees::keeper`); and by its save at each step (`save`). It lets a burst
+//! of wakes settle first, reads off the keeper's thread, and sends what's read only when it
+//! differs from what it sent last: the cheap parts as soon as they're read, then the rest, a part
+//! still being read keeping what was read of it last. Each read is noted in the log: how long it
+//! took, and its first part, and how many followers it reached, or that it was as sent last. It
 //! ends when its last follower's connection does.
 
 use std::collections::HashMap;
@@ -16,7 +20,7 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use koyo_workspace_control::{
-    Code, Environment, Failure, FollowedEnvironment, ServerFrame, WorktreeId,
+    Code, Environment, Failure, FollowedEnvironment, Part, ServerFrame, WorktreeId,
 };
 use parking_lot::Mutex;
 
@@ -36,7 +40,16 @@ struct Followed {
     /// Tells this follow from a later one of the same worktree.
     id: u64,
     subscribers: Vec<Subscriber>,
-    wake: Sender<()>,
+    wake: Sender<Wake>,
+}
+
+/// Why a follow's thread is woken.
+#[derive(Clone, Copy)]
+enum Wake {
+    /// The environment may have changed.
+    Changed,
+    /// A connection joined the follow: its id.
+    Joined(u64),
 }
 
 /// An environment's follow's thread: whose it is, its container, and what it sent last.
@@ -46,27 +59,15 @@ struct Following {
     project: PathBuf,
     worktree: WorktreeId,
     name: String,
-    woken: Receiver<()>,
-    last: Environment,
+    woken: Receiver<Wake>,
+    last: Option<Environment>,
 }
 
 impl EnvironmentFollows {
     /// Wakes the follow of the environment of the worktree `worktree`, if it's followed.
     pub fn changed(&self, worktree: &WorktreeId) {
         if let Some(followed) = self.followed.lock().get(worktree) {
-            let _ = followed.wake.send(());
-        }
-    }
-
-    /// Ends the follow of the environment of the worktree `worktree` by the connection
-    /// `connection`.
-    fn unsubscribe(&self, worktree: &WorktreeId, connection: u64) {
-        let mut followed = self.followed.lock();
-        if let Some(each) = followed.get_mut(worktree) {
-            (each.subscribers).retain(|known| known.connection != connection);
-            if each.subscribers.is_empty() {
-                followed.remove(worktree);
-            }
+            let _ = followed.wake.send(Wake::Changed);
         }
     }
 
@@ -81,15 +82,15 @@ impl EnvironmentFollows {
 }
 
 impl Service {
-    /// Follows the environment of the worktree `worktree` of `project` for `subscriber`, and
-    /// says it as it is now: after the follow is armed, so no change between the two goes
-    /// unsent.
+    /// Follows the environment of the worktree `worktree` of `project` for `subscriber`, who
+    /// hears it from the follow's thread: as it's read now, what was sent last first when the
+    /// follow was under way.
     pub(crate) fn follow_environment(
         self: &Arc<Self>,
         project: &Path,
         worktree: &WorktreeId,
         subscriber: Subscriber,
-    ) -> Result<Environment, Failure> {
+    ) -> Result<(), Failure> {
         self.listed(project)?;
         let name = match self.in_container(project, worktree)? {
             Some(InContainer::Made(name)) => name,
@@ -97,29 +98,19 @@ impl Service {
             None => return Err(self.no_container(worktree)),
         };
         let follows = &self.follows.environments;
-        let unread = |error: String| Failure::new(Code::Internal, error);
+        let connection = subscriber.connection;
         let mut followed = follows.followed.lock();
         if let Some(each) = followed.get_mut(worktree) {
-            let connection = subscriber.connection;
             (each.subscribers).retain(|known| known.connection != connection);
             each.subscribers.push(subscriber);
-            drop(followed);
-            return (self.environment_of(worktree, &name))
-                .inspect_err(|_| follows.unsubscribe(worktree, connection))
-                .map_err(unread);
+            let _ = each.wake.send(Wake::Joined(connection));
+            return Ok(());
         }
         let (wake, woken) = crossbeam_channel::unbounded();
         let id = follows.next.fetch_add(1, Ordering::Relaxed);
         let subscribers = vec![subscriber];
         followed.insert(worktree.clone(), Followed { id, subscribers, wake });
         drop(followed);
-        let end = || {
-            let mut followed = follows.followed.lock();
-            if followed.get(worktree).is_some_and(|each| each.id == id) {
-                followed.remove(worktree);
-            }
-        };
-        let now = self.environment_of(worktree, &name).inspect_err(|_| end()).map_err(unread)?;
         let following = Following {
             service: Arc::clone(self),
             id,
@@ -127,16 +118,19 @@ impl Service {
             worktree: worktree.clone(),
             name,
             woken,
-            last: now.clone(),
+            last: None,
         };
         let started = std::thread::Builder::new()
             .name("workspace-environment".into())
             .spawn(move || following.run());
         if let Err(error) = started {
-            end();
+            let mut followed = follows.followed.lock();
+            if followed.get(worktree).is_some_and(|each| each.id == id) {
+                followed.remove(worktree);
+            }
             return Err(Failure::new(Code::Internal, format!("Couldn't follow it: {error}")));
         }
-        Ok(now)
+        Ok(())
     }
 
     /// Tells the followers of the environment of the worktree `worktree` that it may have
@@ -154,33 +148,28 @@ impl Service {
 
 impl Following {
     fn run(mut self) {
-        while self.woken.recv().is_ok() {
-            if !self.settle() {
+        self.read();
+        let mut joined = Vec::new();
+        while let Ok(wake) = self.woken.recv() {
+            joined.clear();
+            note(wake, &mut joined);
+            if !self.settle(&mut joined) {
                 return;
             }
-            let reading = Instant::now();
-            let read = self.service.environment_of(&self.worktree, &self.name);
-            let took = reading.elapsed();
-            match read {
-                Ok(now) if now == self.last => {
-                    log::info!("read the environment of {} in {took:?}: as sent last", self.name);
-                }
-                Ok(now) => {
-                    self.last = now.clone();
-                    let told = self.tell(now);
-                    log::info!("read the environment of {} in {took:?}: sent to {told}", self.name);
-                }
-                Err(error) => log::warn!("couldn't read the environment of {}: {error}", self.name),
+            if let Some(last) = self.last.clone() {
+                self.tell(last, |subscriber| joined.contains(&subscriber.connection));
             }
+            self.read();
         }
     }
 
-    /// Waits for a burst of wakes to end: whether the follow goes on.
-    fn settle(&self) -> bool {
+    /// Waits for a burst of wakes to end, noting each connection that joined meanwhile in
+    /// `joined`: whether the follow goes on.
+    fn settle(&self, joined: &mut Vec<u64>) -> bool {
         let until = Instant::now() + MOST_SETTLE;
         loop {
             match self.woken.recv_timeout(SETTLE) {
-                Ok(()) => {}
+                Ok(wake) => note(wake, joined),
                 Err(RecvTimeoutError::Timeout) => return true,
                 Err(RecvTimeoutError::Disconnected) => return false,
             }
@@ -190,14 +179,61 @@ impl Following {
         }
     }
 
-    /// Sends `environment` to every follower, and lets go of those whose connection is gone:
-    /// how many it reached.
-    fn tell(&self, environment: Environment) -> usize {
+    /// Reads the environment and sends what differs from what was sent last, part by part as
+    /// it's read, then notes in the log how it went.
+    fn read(&mut self) {
+        let began = Instant::now();
+        let mut reading = match self.service.environment_of(&self.worktree, &self.name) {
+            Ok(reading) => reading,
+            Err(error) => {
+                log::warn!("couldn't read the environment of {}: {error}", self.name);
+                return;
+            }
+        };
+        let first = began.elapsed();
+        let mut told = self.offer(reading.now());
+        while reading.more() {
+            told = self.offer(reading.now()).or(told);
+        }
+        let (took, name) = (began.elapsed(), &self.name);
+        match told {
+            Some(told) => log::info!(
+                "read the environment of {name} in {took:?}, its first part in {first:?}: sent to \
+                 {told}"
+            ),
+            None => log::info!(
+                "read the environment of {name} in {took:?}, its first part in {first:?}: as sent \
+                 last"
+            ),
+        }
+    }
+
+    /// Sends `now` to every follower unless it's what was sent last, a part still being read
+    /// keeping what was read of it last: how many followers it reached.
+    fn offer(&mut self, mut now: Environment) -> Option<usize> {
+        if let Some(last) = &self.last {
+            let packages = &last.written.nix.packages;
+            if now.written.nix.packages == Part::Reading
+                && matches!(packages, Part::Read(_) | Part::Unread { .. })
+            {
+                now.written.nix.packages = packages.clone();
+            }
+            if *last == now {
+                return None;
+            }
+        }
+        self.last = Some(now.clone());
+        Some(self.tell(now, |_| true))
+    }
+
+    /// Sends `environment` to the followers `to` picks, and lets go of those whose connection
+    /// is gone: how many it reached.
+    fn tell(&self, environment: Environment, to: impl Fn(&Subscriber) -> bool) -> usize {
         let follows = &self.service.follows.environments;
         let mine = |each: &&mut Followed| each.id == self.id;
-        let subscribers = (follows.followed.lock().get_mut(&self.worktree))
+        let subscribers: Vec<Subscriber> = (follows.followed.lock().get_mut(&self.worktree))
             .filter(mine)
-            .map(|each| each.subscribers.clone())
+            .map(|each| (each.subscribers.iter()).filter(|known| to(known)).cloned().collect())
             .unwrap_or_default();
         let frame = ServerFrame::Environment(FollowedEnvironment {
             project: self.project.clone(),
@@ -219,5 +255,12 @@ impl Following {
             }
         }
         subscribers.len() - gone.len()
+    }
+}
+
+/// Notes the connection `wake` says joined, if it says one did, in `joined`.
+fn note(wake: Wake, joined: &mut Vec<u64>) {
+    if let Wake::Joined(connection) = wake {
+        joined.push(connection);
     }
 }

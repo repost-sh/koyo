@@ -10,12 +10,13 @@
 //! project is installed and started is its `.koyo/koyo.yml` (`yml`).
 //!
 //! As an agent sets the environment up in its worktree's checkout (4.2), what it has written in
-//! `.koyo/` is read (`written`) and followed (`follow`), and **Save** makes the environment from
-//! it from scratch, tries it in a container of its own (`trial`), and saves it on its branch
-//! (`save`).
+//! `.koyo/` is read, in one exec of Koyo's own program in the container (`reader`, `written`),
+//! and followed (`follow`), and **Save** makes the environment from it from scratch, tries it in
+//! a container of its own (`trial`), and saves it on its branch (`save`).
 
 pub mod follow;
 pub mod prune;
+pub mod reader;
 pub mod save;
 pub mod snapshot;
 #[cfg(test)]

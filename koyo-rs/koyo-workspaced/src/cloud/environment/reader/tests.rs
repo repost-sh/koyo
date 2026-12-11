@@ -1,4 +1,4 @@
-//! What's written, as the panel reads it from what nix's lock, git and Compose say.
+//! What the reader makes of what nix's lock, git and Compose say.
 
 use koyo_workspace_control::{ComposeService, Dependency};
 

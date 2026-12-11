@@ -184,7 +184,7 @@ pub(crate) fn to_agent(detail: &str, output: &str) -> String {
 pub(crate) struct EnvironmentPanel {
     place: Place,
     /// What the checkout's `.koyo/` holds and its save, as the server last said: none before it
-    /// answered.
+    /// first did.
     environment: Option<Environment>,
     /// How its setup stands, as the window last told it.
     setup: Setup,
@@ -212,7 +212,8 @@ impl EnvironmentPanel {
         panel
     }
 
-    /// Asks the server for the environment and to tell of each change to it from now on.
+    /// Has the server follow the environment: it tells what it holds as soon as it's read, then
+    /// each change to it from then on (`heard`).
     pub(crate) fn follow(&mut self, cx: &mut Context<Self>) {
         let (project, worktree) = (self.place.project.clone(), self.place.worktree.clone());
         let following = on_host(&self.place.seat.host, cx, move |client| {
@@ -222,10 +223,7 @@ impl EnvironmentPanel {
             let followed = following.await;
             this.update(cx, |this, cx| {
                 match followed {
-                    Ok(environment) => {
-                        this.environment = Some(environment);
-                        this.error = None;
-                    }
+                    Ok(()) => this.error = None,
                     Err(error) => this.failed(format!("Couldn't read the environment: {error}")),
                 }
                 cx.notify();

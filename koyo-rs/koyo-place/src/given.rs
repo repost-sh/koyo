@@ -35,8 +35,16 @@ pub(crate) const SH: &str = "/bin/sh";
 /// The first step, before `$then`: opens the file `$0` on fd 4, removes it, reads it from fd 4
 /// into the shell's environment, and closes fd 4.
 macro_rules! given {
-    ($then:literal) => {
-        concat!(r#"exec 4<"$0" && /bin/rm -- "$0" && . /dev/fd/4 && exec 4<&- && "#, $then)
+    ($($then:tt)+) => {
+        concat!(r#"exec 4<"$0" && /bin/rm -- "$0" && . /dev/fd/4 && exec 4<&- && "#, $($then)+)
+    };
+}
+
+/// A login shell, `"$@"`, its output kept on fd 3 and the error output in its place, so what
+/// the profiles print goes to the error output.
+macro_rules! aside {
+    () => {
+        r#"exec "$@" 3>&1 1>&2"#
     };
 }
 
@@ -51,7 +59,10 @@ pub(crate) const RECORD_PROFILE_ASIDE: &str =
     given!(r#"echo $$ >"$1" && shift && exec "$@" 3>&1 1>&2"#);
 /// The person's scripts: the first step, then the login shell, `"$@"`, its output kept on fd 3
 /// and the error output in its place.
-pub(crate) const PROFILE_ASIDE: &str = given!(r#"exec "$@" 3>&1 1>&2"#);
+pub(crate) const PROFILE_ASIDE: &str = given!(aside!());
+/// A login shell run where Koyo runs, with no first step: `"$@"`, its output kept on fd 3 and
+/// the error output in its place.
+pub(crate) const ASIDE: &str = aside!();
 
 /// What a file the place writes for a command's first step may be read by: `koyo` alone.
 const MODE: u32 = 0o600;

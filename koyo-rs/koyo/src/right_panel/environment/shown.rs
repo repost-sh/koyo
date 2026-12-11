@@ -3,8 +3,8 @@
 //! rows read: Nix, the nixpkgs branch its lock pins and each package with its version;
 //! Dependencies, each package manager with its lockfile; Services, each with its image and
 //! ports; then Install and Start, each its script as written. A section with nothing in it, as
-//! one the agent hasn't written yet, doesn't show, and a part that couldn't be read says why in
-//! its place. A project that needs nothing installed or started is said so in one line instead.
+//! one the agent hasn't written yet or one still being read, doesn't show, and a part that
+//! couldn't be read says why in its place. A project that needs nothing installed or started is said so in one line instead.
 
 use koyo_workspace_control::{ComposeService, KoyoYml, Part, Written};
 
@@ -43,7 +43,7 @@ pub(crate) fn shown<'a>(written: &'a Written, project: &str) -> Shown<'a> {
     let mut sections = vec![nix(written), dependencies(written), services(written)];
     match &written.yml {
         Part::Read(yml) => sections.extend(scripts(yml)),
-        Part::Unwritten => {}
+        Part::Unwritten | Part::Reading => {}
         Part::Unread { why } => sections.push(section("koyo.yml", vec![Row::Unread(why)])),
     }
     Shown::Sections(sections.into_iter().filter(|section| !section.rows.is_empty()).collect())
@@ -65,12 +65,12 @@ fn empty<T>(read: &Part<Vec<T>>) -> bool {
     matches!(read, Part::Read(list) if list.is_empty())
 }
 
-/// The rows of `read`: those `each` makes of it once it's read, none while it's unwritten, or
-/// why it couldn't be read.
+/// The rows of `read`: those `each` makes of it once it's read, none while it's unwritten or
+/// still being read, or why it couldn't be read.
 fn rows<'a, T>(read: &'a Part<T>, each: impl FnOnce(&'a T) -> Vec<Row<'a>>) -> Vec<Row<'a>> {
     match read {
         Part::Read(value) => each(value),
-        Part::Unwritten => Vec::new(),
+        Part::Unwritten | Part::Reading => Vec::new(),
         Part::Unread { why } => vec![Row::Unread(why)],
     }
 }

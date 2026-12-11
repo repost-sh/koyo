@@ -147,6 +147,7 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
         why: "nix eval exited with 1".into(),
     };
     round_trip(&unread, &json!({"unread": {"why": "nix eval exited with 1"}}));
+    round_trip(&Part::<Vec<String>>::Reading, &json!("reading"));
     round_trip(&Save::Saved, &json!({"kind": "saved"}));
     round_trip(
         &Save::Failed {

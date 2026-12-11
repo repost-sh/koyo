@@ -231,6 +231,15 @@ fn written() -> Written {
     }
 }
 
+/// What the server tells of the environment while the worktree's container is made: nothing
+/// written yet.
+fn nothing_yet() -> Environment {
+    Environment {
+        written: Written::default(),
+        save: Save::Unsaved,
+    }
+}
+
 /// What the panel says while the worktree's container, of the project called `name`, is made.
 fn making(name: &str) -> Said {
     (Some(format!("Making {name}'s container")), None, Vec::new(), None, None)
@@ -272,11 +281,7 @@ fn started(name: &str, works: bool, cx: &mut TestAppContext) -> Rig {
                     user: None,
                 }))
             }
-            Request::FollowEnvironment { .. } => Some(json(Environment {
-                written: Written::default(),
-                save: Save::Unsaved,
-            })),
-            Request::SaveEnvironment { .. } => Some(json!({})),
+            Request::FollowEnvironment { .. } | Request::SaveEnvironment { .. } => Some(json!({})),
             _ => None,
         }
     });
@@ -368,6 +373,7 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
         worktree: rig.id.clone(),
     };
     until(cx, "the panel follows it", |_| rig.there.asked().contains(&followed));
+    rig.tell(nothing_yet());
 
     until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
     let made = rig.agent.of("threads.create").remove(0);
@@ -404,6 +410,12 @@ fn start_makes_the_worktree_and_starts_its_briefed_chat_told_once_the_container_
 fn save_saves_to_this_mac_and_send_to_agent_says_what_failed(cx: &mut TestAppContext) {
     let rig = started("set-up-environment-save", false, cx);
     until(cx, "its chat made", |_| !rig.agent.of("threads.create").is_empty());
+    let followed = Request::FollowEnvironment {
+        project: rig.project.clone(),
+        worktree: rig.id.clone(),
+    };
+    until(cx, "the panel follows it", |_| rig.there.asked().contains(&followed));
+    rig.tell(nothing_yet());
     let made = making(&rig.name);
     until(cx, "the panel", |cx| rig.said(cx) == Some(made.clone()));
     rig.container(ContainerState::Running);
