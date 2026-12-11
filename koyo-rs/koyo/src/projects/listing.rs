@@ -5,11 +5,13 @@
 //! longer while it can't be reached and none longer than until it's back (`hosts::Retry`). How each attempt went is told to the hosts registry, which
 //! says how the host's link stands (`docs/remote.md` 10.5). Until the host answers, nothing of its
 //! projects goes: the window holds each on every host it was on (`model::Project::parts`), with
-//! its space and its tabs, until that host lists its projects without it. Cloud on the host
+//! its space and its tabs, until that host lists its projects without it, or leaves the pool, as
+//! a host removed from it does (`Hosts::left_pool`). Cloud on the host
 //! (`docs/cloud.md` 3.1) is followed with them, on the same connection, and kept as the app's
 //! (`workspace_service::cloud`); so is each environment an Environment panel follows (6.3),
 //! followed again once the connection is back.
 
+use std::collections::BTreeSet;
 #[cfg(any(test, feature = "visual-check"))]
 use std::path::Path;
 use std::sync::Arc;
@@ -174,10 +176,19 @@ impl Shell {
         self.projects_followed.insert(host, following);
     }
 
-    /// Stops following the projects of the hosts no longer known, and follows those of a member
-    /// new to the window (`Shell::follow_hosts`).
+    /// Stops following the projects of the hosts no longer known, lets go of what the window
+    /// holds of a host that left the pool, as of one that holds none of its projects now, and
+    /// follows the projects of a member new to the window (`Shell::follow_hosts`).
     pub(crate) fn follow_hosts_projects(&mut self, known: &[HostId], cx: &mut Context<Self>) {
         self.projects_followed.retain(|host, _| host.is_this() || known.contains(host));
+        let left: BTreeSet<HostId> = (self.workspace.projects.iter())
+            .flat_map(model::Project::parts)
+            .map(|part| part.seat.host)
+            .filter(|host| Hosts::global(cx).left_pool(host))
+            .collect();
+        for host in left {
+            self.take_projects(host, Vec::new(), cx);
+        }
         for host in known.iter().filter(|host| !host.is_this()) {
             if !self.projects_followed.contains_key(host) {
                 self.follow_projects_on(*host, cx);

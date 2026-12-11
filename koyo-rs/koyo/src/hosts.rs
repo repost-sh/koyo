@@ -9,7 +9,7 @@
 //! `Through` a member's client made from the connector the member was listed with, typed by the
 //! service's client, which can only connect.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gpui_kit::{App, Global, SharedString};
@@ -252,6 +252,9 @@ pub struct Hosts {
     /// (`docs/hosts.md` 4.2).
     this_key: Option<DeviceId>,
     members: BTreeMap<DeviceId, Host>,
+    /// The keys of the pool's other members that are hosts while the gateway shows the pool:
+    /// none while it shows none, as remote access is off or it can't be reached.
+    pool: Option<BTreeSet<DeviceId>>,
 }
 
 impl Global for Hosts {}
@@ -267,6 +270,7 @@ impl Hosts {
             },
             this_key: None,
             members: BTreeMap::new(),
+            pool: None,
         }
     }
 
@@ -308,6 +312,16 @@ impl Hosts {
         let (key, name) = this.unzip();
         self.this_key = key;
         self.this.name = name.unwrap_or_else(|| THIS.to_owned());
+    }
+
+    /// Whether the host `id` left the pool: a member the gateway doesn't list while it shows the
+    /// pool, as one removed from it is, its records gone with it. None did while the gateway shows
+    /// no pool, as before it first does.
+    pub fn left_pool(&self, id: &HostId) -> bool {
+        match (id, &self.pool) {
+            (HostId::Member(key), Some(pool)) => !pool.contains(key),
+            (HostId::Member(_), None) | (HostId::This, _) => false,
+        }
     }
 
     /// The pool's key of the host `id`: none for this machine while remote access is off.
@@ -459,6 +473,7 @@ pub fn set_members(cx: &mut App, members: Vec<Member>) {
 /// hosts are `members`.
 pub fn follow_pool(cx: &mut App, this: Option<(DeviceId, String)>, members: Vec<Member>) {
     let hosts = cx.global_mut::<Hosts>();
+    hosts.pool = this.is_some().then(|| members.iter().map(|member| member.key).collect());
     hosts.name_this(this);
     hosts.set_members(members);
 }

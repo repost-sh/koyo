@@ -14,7 +14,7 @@
 //! hosts can't be reached shows its worktrees and their tabs as the window last knew them
 //! (`docs/hosts.md` 6.1). The hosts' lists take it from there: a worktree its host no longer
 //! lists goes, with its tabs, and so does a project once every host that held it was heard
-//! without it. The terminals the daemon keeps and the chats the host
+//! without it; a host that left the pool, as one removed from it, takes its worktrees with it. The terminals the daemon keeps and the chats the host
 //! does find their panes where they were, and come back in a tab of their own only where the
 //! window didn't know of them (`terminals/restore.rs`, `chat/tabs.rs`). Nothing of a tab is made
 //! until it's shown.

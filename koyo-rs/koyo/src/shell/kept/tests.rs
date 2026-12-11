@@ -23,6 +23,7 @@ mod collapsed;
 mod kinds;
 mod loose;
 mod pinned;
+mod pool;
 mod quit;
 mod waiting;
 
