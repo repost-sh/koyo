@@ -18,10 +18,18 @@ const TAIL: usize = 2000;
 /// The most of what a script printed and said that its failure keeps: its last 64 KiB.
 const OUTPUT: usize = 64 * 1024;
 
-/// How a script ended: its exit status, and the end of what it printed, then what it said.
+/// How a script ended: its exit status, and the end of what it printed, then what it said; of a
+/// program run plain, the end of what it said.
 pub struct Ran {
     pub status: i32,
     pub output: String,
+}
+
+/// Why a program run plain printed nothing to go on: it couldn't run, as the text says, or it
+/// ran and ended as [`Ran`] says.
+pub enum Unprinted {
+    Unrun(String),
+    Ended(Ran),
 }
 
 /// Starts the container `name` of the project `client` speaks for, laid out as `layout` says,
@@ -58,13 +66,30 @@ pub fn plain_given(
     cwd: &str,
     (environment, input): (&Config, &[u8]),
 ) -> Result<Vec<u8>, String> {
+    let owned = owned(argv);
+    let exec = Exec {
+        argv: &owned,
+        cwd,
+        environment,
+    };
+    printed(container.run(&exec), input).map_err(|unprinted| match unprinted {
+        Unprinted::Unrun(why) => why,
+        Unprinted::Ended(ran) => {
+            failed(argv.first().copied().unwrap_or_default(), ran.status, ran.output.as_bytes())
+        }
+    })
+}
+
+/// Runs `argv` plain in `container`, in the folder `cwd`, its input empty, to its end: what it
+/// printed, or why it printed nothing to go on.
+pub fn plain_ran(container: &Container, argv: &[&str], cwd: &str) -> Result<Vec<u8>, Unprinted> {
     let argv = owned(argv);
     let exec = Exec {
         argv: &argv,
         cwd,
-        environment,
+        environment: &Config::new(),
     };
-    printed(container.run(&exec), &argv, input)
+    printed(container.run(&exec), &[])
 }
 
 /// Runs `argv` in a login shell in `container`, in the folder `cwd`, its input empty, to its end:
@@ -94,30 +119,27 @@ pub fn login(container: &Container, argv: &[&str], cwd: &str) -> Result<Ran, Str
     })
 }
 
-/// `run`, a program `argv` started, given `input`, its whole input, to its end: what it printed,
-/// or, when it failed, what it said.
-fn printed(
-    run: Result<Run, IncusError>,
-    argv: &[String],
-    input: &[u8],
-) -> Result<Vec<u8>, String> {
+/// `run`, a program started, given `input`, its whole input, to its end: what it printed, or why
+/// it printed nothing to go on.
+fn printed(run: Result<Run, IncusError>, input: &[u8]) -> Result<Vec<u8>, Unprinted> {
     let Run {
         mut stdin,
         stdout,
         stderr,
         process,
-    } = run.map_err(|error| error.to_string())?;
+    } = run.map_err(|error| Unprinted::Unrun(error.to_string()))?;
     let (printed, said) = std::thread::scope(|scope| {
         scope.spawn(move || {
             let _ = stdin.write_all(input);
         });
         both(stdout, stderr)
     });
-    let status = process.wait().map_err(|error| error.to_string())?;
+    let status = process.wait().map_err(|error| Unprinted::Unrun(error.to_string()))?;
     if status == 0 {
         return Ok(printed);
     }
-    Err(failed(argv.first().map_or("", String::as_str), status, &said))
+    let output = tail(&said, OUTPUT);
+    Err(Unprinted::Ended(Ran { status, output }))
 }
 
 /// Why the program `program` failed, ending as `status` says after saying `said`: its last

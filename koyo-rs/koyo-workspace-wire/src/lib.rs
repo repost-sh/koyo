@@ -29,7 +29,7 @@ pub use cloud::{Check, Cloud, Pool, Readiness, Step, Unready};
 pub use container::{ContainerState, ContainerStep};
 pub use environment::{
     ComposeService, Dependency, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, KoyoYml, Nix,
-    Package, Part, Save, SaveStep, Setting, Written,
+    Package, Part, Save, SaveFailure, SaveStep, Setting, Written,
 };
 pub use model::{
     Added, Bases, Created, CreatedIn, Facts, Followed, Head, Identity, Inspected, Key, Listing,

@@ -9,7 +9,7 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
     ComposeService, ContainerState, Dependency, Environment, KoyoYml, Nix, Package, Part, Save,
-    SaveStep, Written,
+    SaveFailure, SaveStep, Written,
 };
 
 use super::shown::{Row, Section, Shown};
@@ -309,8 +309,10 @@ fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
     let failed = Save::Failed {
         done: made.to_vec(),
         step: SaveStep::Install,
-        detail: "install exited with 1".to_owned(),
-        output: output.clone(),
+        failure: SaveFailure::Project {
+            detail: "install exited with 1".to_owned(),
+            output: output.clone(),
+        },
     };
     let lines = vec![
         line(Mark::Failed, "Making the environment from scratch", false),
@@ -321,6 +323,35 @@ fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
     ];
     let send = Some(Offer::SendToAgent);
     assert_eq!(says(failed), (lines, None, Some(output), send), "the save failed at install");
+
+    let koyo = Save::Failed {
+        done: Vec::new(),
+        step: SaveStep::Container,
+        failure: SaveFailure::Koyo {
+            why: "unable to auto-detect email address (got 'koyo@store-environment.(none)')"
+                .to_owned(),
+        },
+    };
+    let lines = vec![
+        line(Mark::Failed, "Making the environment from scratch", false),
+        line(Mark::Failed, "Making the container", true),
+        Line::said(
+            "Couldn't make the environment: unable to auto-detect email address (got \
+             'koyo@store-environment.(none)').",
+        ),
+    ];
+    assert_eq!(says(koyo), (lines, None, None, None), "Koyo's own work failed");
+
+    let silent = Save::Failed {
+        done: made.to_vec(),
+        step: SaveStep::Start,
+        failure: SaveFailure::Project {
+            detail: "start exited with 1".to_owned(),
+            output: String::new(),
+        },
+    };
+    let (_, _, output, offer) = says(silent);
+    assert_eq!((output, offer), (None, send), "the project's start failed saying nothing");
 }
 
 #[test]

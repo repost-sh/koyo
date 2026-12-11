@@ -180,7 +180,7 @@ impl Server {
         let gate = format!("{gates}/\"$(basename \"$PWD\")\"-develop");
         let fail = root.join("fail-develop");
         script(&nix, &format!(
-            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[{{\"name\":\"nodejs\",\"version\":\"22.11.0\"}},{{\"name\":\"postgresql\",\"version\":null}}]'; exit 0; fi\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then exit 1; fi\necho 'export FROM_FLAKE=1'\n",
+            "#!/bin/sh\nif [ \"$1\" = eval ]; then echo '[{{\"name\":\"nodejs\",\"version\":\"22.11.0\"}},{{\"name\":\"postgresql\",\"version\":null}}]'; exit 0; fi\nif [ -p {gate} ]; then read _ < {gate}; fi\nif [ -e {fail} ]; then cat {fail} >&2; exit 1; fi\necho 'export FROM_FLAKE=1'\n",
             fail = fail.display(),
         ));
         own_program(&root);

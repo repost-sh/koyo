@@ -158,13 +158,15 @@ impl Service {
             Stage::Checkout => self.check_out(making, &self.container(making)?, &checkout),
             Stage::Carried => self.write_carried(making, &self.container(making)?, &checkout),
             Stage::Files => self.koyo_files(making, &self.container(making)?),
-            Stage::Develop => start::develop(&self.container(making)?, &checkout),
+            Stage::Develop => {
+                start::develop(&self.container(making)?, &checkout).map_err(ScriptFailed::detail)
+            }
             Stage::Install => start::run(&self.container(making)?, &checkout, Script::Install)
                 .map(drop)
-                .map_err(|failed| failed.detail),
+                .map_err(ScriptFailed::detail),
             Stage::Start => {
                 let yml = start::run(&self.container(making)?, &checkout, Script::Start)
-                    .map_err(|failed| failed.detail)?;
+                    .map_err(ScriptFailed::detail)?;
                 self.run_processes(&making.name, &yml)?;
                 start::started(&self.cloud.client(WORKTREES), &making.name)
             }
@@ -207,7 +209,7 @@ impl Service {
             }
         };
         (self.ensure_environment(&repository, project, kept, &asked.tip, &mut missing))
-            .map_err(|failed| failed.detail)
+            .map_err(ScriptFailed::detail)
     }
 
     /// The environment of the commit `tip`, kept as `kept` says in `repository`, the server's

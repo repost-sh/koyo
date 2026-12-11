@@ -10,7 +10,7 @@ use serde_json::json;
 use super::{DEVICE, call, round_trip};
 use crate::environment::{
     ComposeService, Dependency, Environment, FollowedEnvironment, KoyoYml, Nix, Package, Part,
-    Save, SaveStep, Written,
+    Save, SaveFailure, SaveStep, Written,
 };
 use crate::model::{Identity, Key, Ref, Signature, WorktreeId};
 use crate::protocol::{Request, ServerFrame};
@@ -164,16 +164,34 @@ fn an_environment_is_followed_as_it_is_written_and_saved() {
     };
     round_trip(&unread, &json!({"unread": {"why": "nix eval exited with 1"}}));
     round_trip(&Part::<Vec<String>>::Reading, &json!("reading"));
+}
+
+#[test]
+fn a_save_is_saved_or_failed_in_the_project_s_work_or_koyo_s_in_these_frames() {
     round_trip(&Save::Saved, &json!({"kind": "saved"}));
     round_trip(
         &Save::Failed {
             done: vec![SaveStep::Container, SaveStep::Install],
             step: SaveStep::Start,
-            detail: "start exited with 1".into(),
-            output: "pg_ctl: could not start server\n".into(),
+            failure: SaveFailure::Project {
+                detail: "start exited with 1".into(),
+                output: "pg_ctl: could not start server\n".into(),
+            },
         },
         &json!({"kind": "failed", "done": ["container", "install"], "step": "start",
-            "detail": "start exited with 1", "output": "pg_ctl: could not start server\n"}),
+            "failure": {"by": "project", "detail": "start exited with 1",
+                "output": "pg_ctl: could not start server\n"}}),
+    );
+    round_trip(
+        &Save::Failed {
+            done: Vec::new(),
+            step: SaveStep::Branch,
+            failure: SaveFailure::Koyo {
+                why: "cannot lock ref 'refs/heads/koyo/environment'".into(),
+            },
+        },
+        &json!({"kind": "failed", "done": [], "step": "branch",
+            "failure": {"by": "koyo", "why": "cannot lock ref 'refs/heads/koyo/environment'"}}),
     );
     let steps = [
         (SaveStep::Environment, "environment"),

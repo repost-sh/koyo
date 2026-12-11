@@ -109,14 +109,26 @@ pub enum Save {
     Saving { done: Vec<SaveStep>, step: SaveStep },
     /// What's written is what was saved last, on [`ENVIRONMENT_BRANCH`].
     Saved,
-    /// After the steps it took, `done`, `step` failed, as `detail` says, after printing
-    /// `output`, its last part: nothing was committed.
+    /// After the steps it took, `done`, `step` failed, as `failure` says: nothing was committed.
     Failed {
         done: Vec<SaveStep>,
         step: SaveStep,
-        detail: String,
-        output: String,
+        failure: SaveFailure,
     },
+}
+
+/// What failed in a save: Koyo's own work, which the agent can't mend, or the project's, what its
+/// `.koyo/` says to run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "camelCase")]
+pub enum SaveFailure {
+    /// Koyo's own work: a container made or started, `.koyo/` committed, a commit fetched, a
+    /// branch saved. Why, in a line.
+    Koyo { why: String },
+    /// What the checkout's `.koyo/` says to run: its Nix, `install`, its services or `start`.
+    /// Which part, as `detail` says, after printing `output`, its last part, which may be
+    /// nothing.
+    Project { detail: String, output: String },
 }
 
 /// A step of a save worth saying in the panel (6.3).

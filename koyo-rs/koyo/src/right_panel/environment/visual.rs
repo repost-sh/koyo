@@ -27,7 +27,7 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_workspace_control::{
     ComposeService, ContainerState, ContainerStep, Dependency, Environment, KoyoYml, Nix, Package,
-    Part, Save, SaveStep, WorktreeId, Written,
+    Part, Save, SaveFailure, SaveStep, WorktreeId, Written,
 };
 
 use super::{Agent, EnvironmentPanel, Place, Setup};
@@ -88,10 +88,12 @@ fn panel() -> Result<Vec<PathBuf>> {
     let failed = Save::Failed {
         done: made,
         step: SaveStep::Install,
-        detail: "install exited with 1".to_owned(),
-        output: "ERR_PNPM_NO_LOCKFILE  Cannot install with \"frozen-lockfile\" because \
-                 pnpm-lock.yaml is absent"
-            .to_owned(),
+        failure: SaveFailure::Project {
+            detail: "install exited with 1".to_owned(),
+            output: "ERR_PNPM_NO_LOCKFILE  Cannot install with \"frozen-lockfile\" because \
+                     pnpm-lock.yaml is absent"
+                .to_owned(),
+        },
     };
     let mut saved = Vec::new();
     let environment = |written, save| Some(Environment { written, save });

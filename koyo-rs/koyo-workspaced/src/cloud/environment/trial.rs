@@ -70,7 +70,7 @@ fn steps(
         .map_err(|error| at(error.message))?;
     let checkout = format!("{}/{name}", server.layout.work);
     (own.check_out_environment(Path::new(&checkout))).map_err(|error| at(error.message))?;
-    start::develop(&container, &checkout).map_err(at)?;
+    start::develop(&container, &checkout).map_err(|failed| (SaveStep::Container, failed))?;
     step(SaveStep::Install);
     (start::run(&container, &checkout, Script::Install))
         .map_err(|failed| (SaveStep::Install, failed))?;

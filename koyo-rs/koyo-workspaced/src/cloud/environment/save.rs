@@ -36,8 +36,8 @@ use koyo_git::{EnvironmentCommit, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Place;
 use koyo_workspace_control::{
-    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveStep, Signature,
-    WorktreeId,
+    Code, ENVIRONMENT_BRANCH, Environment, Failure, FetchId, Key, Save, SaveFailure, SaveStep,
+    Signature, WorktreeId,
 };
 use parking_lot::Mutex;
 
@@ -70,12 +70,13 @@ pub struct Saves {
 #[derive(Clone, Debug)]
 enum Held {
     Saving(Progress),
-    /// The save of the `.koyo/` whose tree is `tree` failed at `step`, after the steps `done`.
+    /// The save of the `.koyo/` whose tree is `tree` failed at `step`, after the steps `done`, as
+    /// `failure` says.
     Failed {
         tree: String,
         done: Vec<SaveStep>,
         step: SaveStep,
-        failed: ScriptFailed,
+        failure: SaveFailure,
     },
 }
 
@@ -197,14 +198,13 @@ impl Service {
                     tree,
                     done,
                     step,
-                    failed,
+                    failure,
                 }),
                 Some(now),
             ) if *now == tree => Save::Failed {
                 done,
                 step,
-                detail: failed.detail,
-                output: failed.output,
+                failure,
             },
             (_, Some(now)) if saved(&self.cloud.client(WORKTREES), name)?.as_ref() == Some(now) => {
                 Save::Saved
@@ -231,14 +231,14 @@ impl Service {
                 held.remove(&saving.worktree);
             }
             Err((step, failed)) => {
-                log::warn!("saving {} failed at {step:?}: {}", saving.name, failed.detail);
+                log::warn!("saving {} failed at {step:?}: {failed:?}", saving.name);
                 let tree = saving.tree.clone();
                 let done = saving.progress.borrow().done.clone();
                 let failed = Held::Failed {
                     tree,
                     done,
                     step,
-                    failed,
+                    failure: failure(failed),
                 };
                 held.insert(saving.worktree.clone(), failed);
             }
@@ -359,6 +359,21 @@ impl Service {
         note_saved(&self.cloud.client(WORKTREES), &saving.name, tree).map_err(at)?;
         (self.keep_branches(&saving.project, &saving.worktree, &saving.name, false)).map_err(at)?;
         taker(&saving.key, ENVIRONMENT_BRANCH).map_err(at)
+    }
+}
+
+/// How `failed` reads in the panel: the part of the project's that failed and what it printed;
+/// or why Koyo's own work failed, in the line it ended on, where a program says what stopped it
+/// after any advice it gave, the whole of it in the log.
+fn failure(failed: ScriptFailed) -> SaveFailure {
+    match failed {
+        ScriptFailed::Koyo(why) => {
+            let ended = why.lines().map(str::trim).rfind(|line| !line.is_empty());
+            SaveFailure::Koyo {
+                why: ended.unwrap_or_default().to_owned(),
+            }
+        }
+        ScriptFailed::Project { detail, output } => SaveFailure::Project { detail, output },
     }
 }
 

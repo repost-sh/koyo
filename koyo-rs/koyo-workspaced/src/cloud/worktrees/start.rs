@@ -25,7 +25,7 @@ use koyo_workspace_control::ContainerStep;
 use super::setup::{self, environment_file};
 use super::{DUE, INSTALL};
 use crate::cloud::environment::yml;
-use crate::cloud::exec::{container, login, plain};
+use crate::cloud::exec::{Unprinted, container, login, plain, plain_ran};
 use crate::cloud::prepare::WORKTREES;
 use crate::service::Service;
 
@@ -33,19 +33,28 @@ use crate::service::Service;
 /// (`last_used_at`) once `start` has run for that start.
 pub const STARTED: &str = "user.koyo.started";
 
-/// A step that failed: why, and the last of what the script it ran printed, then said; empty for
-/// a step that ran none.
+/// A step that failed: in Koyo's own work, why; or in what the checkout's `.koyo/` says to run,
+/// its Nix, `install`, its services or `start`, which part, as `detail` says, and the last of what
+/// it printed, then said, which may be nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScriptFailed {
-    pub detail: String,
-    pub output: String,
+pub enum ScriptFailed {
+    Koyo(String),
+    Project { detail: String, output: String },
 }
 
 impl From<String> for ScriptFailed {
-    fn from(detail: String) -> Self {
-        ScriptFailed {
-            detail,
-            output: String::new(),
+    fn from(why: String) -> Self {
+        ScriptFailed::Koyo(why)
+    }
+}
+
+impl ScriptFailed {
+    /// Why, as a worktree's row says it: why Koyo's own work failed, or which part of the
+    /// project's did.
+    pub fn detail(self) -> String {
+        match self {
+            ScriptFailed::Koyo(why) => why,
+            ScriptFailed::Project { detail, .. } => detail,
         }
     }
 }
@@ -82,20 +91,29 @@ pub fn compose<'a>(files: &'a [String], command: &[&'a str]) -> Vec<&'a str> {
 /// Makes the project's environment in `container` from the `.koyo/` of its checkout at
 /// `checkout`: `nix print-dev-env` of it as a path, so files not yet committed count, run plain,
 /// or nothing while it has no `.koyo/koyo.yml`; what it printed written beside the environment's
-/// file, then moved over it.
-pub fn develop(container: &Container, checkout: &str) -> Result<(), String> {
+/// file, then moved over it. Nix ending in failure is the project's, with what it said.
+pub fn develop(container: &Container, checkout: &str) -> Result<(), ScriptFailed> {
     let printed = match koyo_yml(container, checkout)? {
         Some(_) => {
             let nix = format!("{}/.nix-profile/bin/nix", container.home());
             let flake = format!("path:{checkout}/.koyo");
-            plain(container, &[&nix, "print-dev-env", &flake], checkout)?
+            plain_ran(container, &[&nix, "print-dev-env", &flake], checkout).map_err(|unprinted| {
+                match unprinted {
+                    Unprinted::Unrun(why) => ScriptFailed::Koyo(why),
+                    Unprinted::Ended(ran) => ScriptFailed::Project {
+                        detail: format!("nix print-dev-env exited with {}", ran.status),
+                        output: ran.output,
+                    },
+                }
+            })?
         }
         None => Vec::new(),
     };
     let file = environment_file(container);
     let beside = format!("{file}.new");
     (container.write(&beside, &printed, 0o644)).map_err(|error| error.to_string())?;
-    plain(container, &["mv", "-f", "--", &beside, &file], "/").map(drop)
+    let moved = plain(container, &["mv", "-f", "--", &beside, &file], "/");
+    moved.map(drop).map_err(ScriptFailed::from)
 }
 
 /// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
@@ -142,7 +160,7 @@ fn part(
         ran.status,
         ran.output
     );
-    Err(ScriptFailed {
+    Err(ScriptFailed::Project {
         detail: format!("{name} exited with {}", ran.status),
         output: ran.output,
     })
@@ -205,15 +223,15 @@ impl Service {
         let container = container(&client, &self.cloud.layout, name).map_err(at(step))?;
         let checkout = self.checkout_of(name);
         self.home_files(&container).map_err(at(step))?;
-        develop(&container, &checkout).map_err(at(step))?;
+        develop(&container, &checkout).map_err(|failed| at(step)(failed.detail()))?;
         if due {
-            run(&container, &checkout, Script::Install).map_err(|failed| at(step)(failed.detail))?;
+            run(&container, &checkout, Script::Install).map_err(|failed| at(step)(failed.detail()))?;
             installed(&client, name).map_err(at(step))?;
             step = ContainerStep::Start;
             working(step);
         }
         let yml = (run(&container, &checkout, Script::Start))
-            .map_err(|failed| at(step)(failed.detail))?;
+            .map_err(|failed| at(step)(failed.detail()))?;
         self.run_processes(name, &yml).map_err(at(step))?;
         started(&client, name).map_err(at(step))
     }

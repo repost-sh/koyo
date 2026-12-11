@@ -29,8 +29,8 @@ use gpui_kit::{
 use koyo_agent::protocol::ids::ThreadId;
 use koyo_git::Head;
 use koyo_workspace_control::{
-    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveStep, Setting,
-    Signature,
+    ContainerState, ENVIRONMENT_BRANCH, Environment, FollowedEnvironment, Save, SaveFailure,
+    SaveStep, Setting, Signature,
 };
 
 use super::follow::focus_once;
@@ -131,7 +131,7 @@ pub(crate) struct Said<'a> {
     pub checklist: Vec<Line>,
     /// How it stands otherwise: "Saved on koyo/environment. …".
     pub sentence: Option<String>,
-    /// What the step a save failed at printed last.
+    /// What the part of the project's a save failed at printed last, when it printed anything.
     pub output: Option<&'a str>,
     pub offer: Option<Offer>,
 }
@@ -139,8 +139,9 @@ pub(crate) struct Said<'a> {
 /// What the panel says of `environment` in the project called `project`, its `setup` as the
 /// window knows it: its container being made, or its agent at work, and what's known so far;
 /// what's written, and **Save** once there's a `.koyo/koyo.yml` to save; being saved, its steps
-/// under way and done; saved; or those steps, the one that failed marked so, what failed and its
-/// output, to send to the agent.
+/// under way and done; saved; or those steps, the one that failed marked so, and what failed:
+/// Koyo's own work, why, alone; or the project's, its output when it printed any, to send to the
+/// agent, which can mend it.
 pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &str) -> Said<'a> {
     let said = Said {
         working: None,
@@ -155,13 +156,20 @@ pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &st
             checklist: saving(Mark::Working, done, *step, project),
             ..said
         },
-        Save::Failed { done, step, output, .. } => {
+        Save::Failed { done, step, failure } => {
             let mut checklist = saving(Mark::Failed, done, *step, project);
             checklist.extend(environment.save.sentence().map(Line::said));
+            let (output, offer) = match failure {
+                SaveFailure::Koyo { .. } => (None, None),
+                SaveFailure::Project { output, .. } => {
+                    let printed = (!output.is_empty()).then_some(output.as_str());
+                    (printed, setup.agent.as_ref().map(|_| Offer::SendToAgent))
+                }
+            };
             Said {
                 checklist,
-                output: Some(output.as_str()),
-                offer: setup.agent.as_ref().map(|_| Offer::SendToAgent),
+                output,
+                offer,
                 ..said
             }
         }
@@ -304,11 +312,18 @@ impl EnvironmentPanel {
         .detach();
     }
 
-    /// **Send to Agent**: asks the window to say what failed, and its output, to the agent.
+    /// **Send to Agent**: asks the window to say what of the project's failed, and its output,
+    /// to the agent.
     pub(crate) fn send_to_agent(&mut self, cx: &mut Context<Self>) {
         let failed = self.environment.as_ref().map(|environment| &environment.save);
-        let (Some(Save::Failed { detail, output, .. }), Some(agent)) = (failed, &self.setup.agent)
+        let Some(Save::Failed {
+            failure: SaveFailure::Project { detail, output },
+            ..
+        }) = failed
         else {
+            return;
+        };
+        let Some(agent) = &self.setup.agent else {
             return;
         };
         let text = to_agent(detail, output);

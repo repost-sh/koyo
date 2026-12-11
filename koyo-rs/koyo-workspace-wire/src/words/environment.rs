@@ -4,7 +4,7 @@
 //! with no "…"; that it's saved; or what failed.
 
 use crate::container::ContainerStep;
-use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveStep, Setting};
+use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveFailure, SaveStep, Setting};
 
 impl Setting {
     /// What the setup's worktree's row and its Environment panel say of it, in the project
@@ -21,8 +21,9 @@ impl Setting {
 impl Save {
     /// What the panel says of it: "Making the environment from scratch", its steps said under it
     /// ([`SaveStep::working`]); "Saved on koyo/environment. Merge it to use it everywhere.";
-    /// "Couldn't make the environment: install failed.", its output shown under it. Nothing while
-    /// it's unsaved, where the panel offers **Save**.
+    /// "Couldn't make the environment: install failed.", the project's output shown under it, or
+    /// why Koyo's own work failed, in its line. Nothing while it's unsaved, where the panel offers
+    /// **Save**.
     pub fn sentence(&self) -> Option<String> {
         match self {
             Save::Unsaved => None,
@@ -30,7 +31,7 @@ impl Save {
             Save::Saved => Some(format!(
                 "Saved on {ENVIRONMENT_BRANCH}. Merge it to use it everywhere."
             )),
-            Save::Failed { step, detail, .. } => Some(step.failed(detail)),
+            Save::Failed { step, failure, .. } => Some(step.failed(failure)),
         }
     }
 
@@ -54,15 +55,20 @@ impl SaveStep {
         }
     }
 
-    /// What failed, from `detail`, as it says it: `install` by its name; the part of the start
-    /// that failed, its services or `start`, and what stopped anything else, as `detail` says.
-    fn failed(self, detail: &str) -> String {
-        match self {
-            SaveStep::Environment | SaveStep::Container | SaveStep::Start => {
-                format!("Couldn't make the environment: {detail}.")
+    /// What failed, as `failure` says, as it says it: the project's `install` by its name; any
+    /// other part of the project's that failed, its Nix, its services or `start`, as its detail
+    /// says; and why Koyo's own work failed.
+    fn failed(self, failure: &SaveFailure) -> String {
+        let why = match failure {
+            SaveFailure::Koyo { why } => why,
+            SaveFailure::Project { detail, .. } => detail,
+        };
+        match (self, failure) {
+            (SaveStep::Install, SaveFailure::Project { .. }) => {
+                "Couldn't make the environment: install failed.".to_owned()
             }
-            SaveStep::Install => "Couldn't make the environment: install failed.".to_owned(),
-            SaveStep::Branch => format!("Couldn't save on {ENVIRONMENT_BRANCH}: {detail}."),
+            (SaveStep::Branch, _) => format!("Couldn't save on {ENVIRONMENT_BRANCH}: {why}."),
+            (_, _) => format!("Couldn't make the environment: {why}."),
         }
     }
 }
@@ -93,36 +99,43 @@ mod tests {
             Save::Saved.sentence().as_deref(),
             Some("Saved on koyo/environment. Merge it to use it everywhere.")
         );
-        let failed = |step, detail: &str| {
-            let output = String::new();
-            let detail = detail.to_owned();
+        let failed = |step, failure| {
             (Save::Failed {
                 done: Vec::new(),
                 step,
-                detail,
-                output,
+                failure,
             })
             .sentence()
         };
+        let project = |detail: &str| SaveFailure::Project {
+            detail: detail.to_owned(),
+            output: String::new(),
+        };
+        let koyo = |why: &str| SaveFailure::Koyo { why: why.to_owned() };
         assert_eq!(
-            failed(SaveStep::Install, "install exited with 1").as_deref(),
+            failed(SaveStep::Install, project("install exited with 1")).as_deref(),
             Some("Couldn't make the environment: install failed.")
         );
         assert_eq!(
-            failed(SaveStep::Start, "docker compose up exited with 1").as_deref(),
+            failed(SaveStep::Start, project("docker compose up exited with 1")).as_deref(),
             Some("Couldn't make the environment: docker compose up exited with 1.")
         );
         assert_eq!(
-            failed(SaveStep::Start, "start exited with 1").as_deref(),
+            failed(SaveStep::Start, project("start exited with 1")).as_deref(),
             Some("Couldn't make the environment: start exited with 1.")
         );
         assert_eq!(
-            failed(SaveStep::Environment, "nix print-dev-env exited with 1").as_deref(),
+            failed(SaveStep::Environment, project("nix print-dev-env exited with 1")).as_deref(),
             Some("Couldn't make the environment: nix print-dev-env exited with 1.")
+        );
+        assert_eq!(
+            failed(SaveStep::Install, koyo(".koyo/koyo.yml can't be read")).as_deref(),
+            Some("Couldn't make the environment: .koyo/koyo.yml can't be read."),
+            "Koyo's own work at install isn't install's failure"
         );
         let moved = "cannot lock ref 'refs/heads/koyo/environment'";
         assert_eq!(
-            failed(SaveStep::Branch, moved).as_deref(),
+            failed(SaveStep::Branch, koyo(moved)).as_deref(),
             Some("Couldn't save on koyo/environment: cannot lock ref 'refs/heads/koyo/environment'.")
         );
     }

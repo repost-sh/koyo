@@ -1,11 +1,13 @@
 //! **Save** (`docs/cloud.md` 4.2 step 5), which makes the environment from scratch, tries it in a
 //! container of its own and saves it on `koyo/environment` in the container's repository and the
 //! server's, its commit by whom the save says, which a second service, as this Mac's, takes,
-//! saying the steps it took as it goes; or says which step failed, after which steps, and its
-//! output, committing nothing; and a save of an environment the server has says only its trial;
-//! services that don't come up in the trial fail its start, saying so, before `start` runs.
+//! saying the steps it took as it goes; or says which step failed, after which steps: the
+//! project's, Nix, `install`, its services or `start`, with its output, committing nothing, or
+//! Koyo's own work, why, in a line; and a save of an environment the server has says only its
+//! trial; services that don't come up in the trial fail its start, saying so, before `start`
+//! runs.
 
-use koyo_workspace_control::{Identity, Signature};
+use koyo_workspace_control::{Identity, SaveFailure, Signature};
 
 use super::*;
 
@@ -118,8 +120,10 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
     let said = Save::Failed {
         done: vec![SaveStep::Environment, SaveStep::Container],
         step: SaveStep::Install,
-        detail: "install exited with 1".to_owned(),
-        output: format!("installing {trial}"),
+        failure: SaveFailure::Project {
+            detail: "install exited with 1".to_owned(),
+            output: format!("installing {trial}"),
+        },
     };
     assert_eq!(failed.save, said);
 
@@ -146,6 +150,62 @@ fn an_install_that_fails_in_the_trial_says_so_with_its_output_and_commits_nothin
 }
 
 #[test]
+fn nix_failing_on_the_written_koyo_says_what_it_said_as_the_project_s_failure() {
+    let server = Server::new("cloud-save-nix");
+    let (project, made) = set_up(&server);
+    write_koyo(&server, &server.checkout(NAME));
+    server.client.follow_environment(&project, &made.id).unwrap();
+    written_tree(&server);
+    let said = "error: flake 'path:/work/.koyo' does not provide attribute 'devShells'";
+    fs::write(server.root.join("fail-develop"), format!("{said}\n")).unwrap();
+
+    let taker: Taker = Box::new(|_, _| Ok(()));
+    server.service.save(&project, &made.id, by(), taker).unwrap();
+    let failed = environment_until(&server, |environment| {
+        matches!(environment.save, Save::Failed { .. })
+    });
+    let nix = Save::Failed {
+        done: Vec::new(),
+        step: SaveStep::Environment,
+        failure: SaveFailure::Project {
+            detail: "nix print-dev-env exited with 1".to_owned(),
+            output: said.to_owned(),
+        },
+    };
+    assert_eq!(failed.save, nix);
+}
+
+#[test]
+fn koyo_s_own_work_failing_says_why_in_a_line() {
+    let server = Server::new("cloud-save-koyo");
+    let mac = mac_service(&server);
+    let (project, made) = set_up(&server);
+    let elsewhere = git(&server.mac, &["commit-tree", "main^{tree}", "-p", "main", "-m", "Mine"]);
+    git(&server.mac, &["branch", ENVIRONMENT_BRANCH, elsewhere.trim()]);
+    write_koyo(&server, &server.checkout(NAME));
+    server.client.follow_environment(&project, &made.id).unwrap();
+    written_tree(&server);
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    server.service.save(&project, &made.id, by(), taken_by(&mac, &project, &asked)).unwrap();
+    let failed = environment_until(&server, |environment| {
+        matches!(environment.save, Save::Failed { .. })
+    });
+    let Save::Failed {
+        step,
+        failure: SaveFailure::Koyo { why },
+        ..
+    } = &failed.save
+    else {
+        panic!("{:?}", failed.save);
+    };
+    assert_eq!(*step, SaveStep::Branch);
+    assert!(why.starts_with("! [rejected]") && why.ends_with("(non-fast-forward)"), "{why}");
+    let sentence = failed.save.sentence().unwrap();
+    assert!(!sentence.contains('\n'), "{sentence}");
+}
+
+#[test]
 fn services_that_don_t_come_up_in_the_trial_fail_its_start_before_start_runs() {
     let server = Server::new("cloud-save-services");
     let (project, made) = set_up(&server);
@@ -162,8 +222,10 @@ fn services_that_don_t_come_up_in_the_trial_fail_its_start_before_start_runs() {
     let said = Save::Failed {
         done: vec![SaveStep::Environment, SaveStep::Container, SaveStep::Install],
         step: SaveStep::Start,
-        detail: "docker compose up exited with 1".to_owned(),
-        output: "Error response from daemon: pull access denied for postgres".to_owned(),
+        failure: SaveFailure::Project {
+            detail: "docker compose up exited with 1".to_owned(),
+            output: "Error response from daemon: pull access denied for postgres".to_owned(),
+        },
     };
     assert_eq!(failed.save, said);
     assert!(!server.checkout(&trial).join("started").exists(), "start ran");

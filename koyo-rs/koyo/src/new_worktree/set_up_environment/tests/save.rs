@@ -2,14 +2,14 @@
 //! its commit by whom git commits as in the project's checkout here, refused in git's words
 //! when git can't say; its steps as the server says them; and a failed save sent to the agent.
 
-use gpui_kit::TestAppContext;
+use gpui_kit::{Entity, TestAppContext};
 use koyo_workspace_control::{
-    ContainerState, Environment, Identity, Request, Save, SaveStep, Signature,
+    ContainerState, Environment, Identity, Request, Save, SaveFailure, SaveStep, Signature,
 };
 use serde_json::Value;
 
 use super::{
-    MADE, Offer, THIS, making, nothing_yet, started, to_agent, until, written,
+    MADE, Offer, Rig, THIS, making, nothing_yet, started, to_agent, until, written,
 };
 use crate::checklist::{Line, Mark};
 use crate::right_panel::environment::EnvironmentPanel;
@@ -39,32 +39,7 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
     until(cx, "written, the agent done", |cx| rig.said(cx) == Some(done.clone()));
 
     let panel = rig.panel(cx).unwrap();
-    git(&rig.here, &["config", "user.name", ""]);
-    panel.update(cx, EnvironmentPanel::save);
-    let error = |cx: &TestAppContext| panel.read_with(cx, |panel, _| panel.error().map(str::to_owned));
-    let unknown = "Couldn't save the environment: Author identity unknown\n";
-    until(cx, "refused in git's words", |cx| error(cx).is_some_and(|said| said.starts_with(unknown)));
-    let asked_to_save = |request: &Request| matches!(request, Request::SaveEnvironment { .. });
-    assert!(!rig.there.asked().iter().any(asked_to_save), "the server isn't asked");
-    git(&rig.here, &["config", "user.name", "Ana Lima"]);
-    git(&rig.here, &["config", "user.email", "ana@example.com"]);
-    git(&rig.here, &["config", "author.email", "ana@home.example"]);
-    panel.update(cx, EnvironmentPanel::save);
-    let identity = |email: &str| Identity {
-        name: "Ana Lima".into(),
-        email: email.into(),
-    };
-    let saved = Request::SaveEnvironment {
-        project: rig.project.clone(),
-        worktree: rig.id.clone(),
-        to: THIS,
-        by: Signature {
-            author: identity("ana@home.example"),
-            committer: identity("ana@example.com"),
-        },
-    };
-    until(cx, "saved, to this Mac, by whom git says", |_| rig.there.asked().contains(&saved));
-    assert_eq!(error(cx), None);
+    saved_by_whom_git_says(&rig, &panel, cx);
 
     rig.tell(Environment {
         written: written(),
@@ -96,8 +71,10 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
         save: Save::Failed {
             done: vec![SaveStep::Container],
             step: SaveStep::Install,
-            detail: "install exited with 1".into(),
-            output: output.into(),
+            failure: SaveFailure::Project {
+                detail: "install exited with 1".into(),
+                output: output.into(),
+            },
         },
     });
     let failed = (
@@ -119,4 +96,36 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
     assert_eq!(sent["threadId"], MADE);
     let text = to_agent("install exited with 1", output);
     assert_eq!(sent["prompt"]["text"], Value::String(text));
+}
+
+/// **Save** on `panel`, of `rig`'s worktree: refused in git's words while git can't say who
+/// commits in the project's checkout here, the server not asked; then saved to this Mac by whom
+/// git says commits there, its author and committer each as git has them.
+fn saved_by_whom_git_says(rig: &Rig, panel: &Entity<EnvironmentPanel>, cx: &mut TestAppContext) {
+    git(&rig.here, &["config", "user.name", ""]);
+    panel.update(cx, EnvironmentPanel::save);
+    let error = |cx: &TestAppContext| panel.read_with(cx, |panel, _| panel.error().map(str::to_owned));
+    let unknown = "Couldn't save the environment: Author identity unknown\n";
+    until(cx, "refused in git's words", |cx| error(cx).is_some_and(|said| said.starts_with(unknown)));
+    let asked_to_save = |request: &Request| matches!(request, Request::SaveEnvironment { .. });
+    assert!(!rig.there.asked().iter().any(asked_to_save), "the server isn't asked");
+    git(&rig.here, &["config", "user.name", "Ana Lima"]);
+    git(&rig.here, &["config", "user.email", "ana@example.com"]);
+    git(&rig.here, &["config", "author.email", "ana@home.example"]);
+    panel.update(cx, EnvironmentPanel::save);
+    let identity = |email: &str| Identity {
+        name: "Ana Lima".into(),
+        email: email.into(),
+    };
+    let saved = Request::SaveEnvironment {
+        project: rig.project.clone(),
+        worktree: rig.id.clone(),
+        to: THIS,
+        by: Signature {
+            author: identity("ana@home.example"),
+            committer: identity("ana@example.com"),
+        },
+    };
+    until(cx, "saved, to this Mac, by whom git says", |_| rig.there.asked().contains(&saved));
+    assert_eq!(error(cx), None);
 }
