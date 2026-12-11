@@ -1,38 +1,41 @@
 //! How a worktree's container stands, in the words of its row (`docs/cloud.md` 6.1): the step of
-//! its making under way, which the row says beside a spinner, with no "…"; or the one that
-//! failed; with the project's name where the step is the project's environment.
+//! its making under way, which the row says beside a spinner, with no "…", as what it does; or
+//! the one that failed. A save's steps that a making takes too are said in these words
+//! (`words::environment`).
 
 use crate::container::{ContainerState, ContainerStep};
 
 impl ContainerState {
-    /// What the row of a worktree of the project `project` says of it: "Making monorepo's
-    /// environment", "Installing dependencies", "Couldn't install dependencies"; nothing once it
-    /// runs.
-    pub fn sentence(&self, project: &str) -> Option<String> {
+    /// What the row of a worktree says of it: "Building the environment", "Installing",
+    /// "Couldn't install dependencies"; nothing once it runs.
+    pub fn sentence(&self) -> Option<String> {
         match self {
-            ContainerState::Working { step } => Some(step.working(project)),
+            ContainerState::Working { step } => Some(step.working()),
             ContainerState::Running => None,
-            ContainerState::Failed { step, detail } => Some(step.failed(project, detail)),
+            ContainerState::Failed { step, detail } => Some(step.failed(detail)),
         }
     }
 }
 
 impl ContainerStep {
     /// The step under way, as the row says it beside its spinner: "Making the container".
-    pub(super) fn working(self, project: &str) -> String {
+    pub(super) fn working(self) -> String {
         match self {
-            ContainerStep::Environment => format!("Making {project}'s environment"),
-            ContainerStep::Container => "Making the container".to_owned(),
-            ContainerStep::Install => "Installing dependencies".to_owned(),
-            ContainerStep::Start => "Starting".to_owned(),
+            ContainerStep::Environment => "Building the environment",
+            ContainerStep::Container => "Making the container",
+            ContainerStep::Install => "Installing",
+            ContainerStep::Services => "Starting services",
+            ContainerStep::Start => "Starting",
         }
+        .to_owned()
     }
 
-    fn failed(self, project: &str, detail: &str) -> String {
+    fn failed(self, detail: &str) -> String {
         match self {
-            ContainerStep::Environment => format!("Couldn't make {project}'s environment"),
+            ContainerStep::Environment => "Couldn't build the environment".to_owned(),
             ContainerStep::Container => "Couldn't make the container".to_owned(),
             ContainerStep::Install => "Couldn't install dependencies".to_owned(),
+            ContainerStep::Services => format!("Couldn't start services: {detail}."),
             ContainerStep::Start => format!("Couldn't start: {detail}."),
         }
     }
@@ -44,31 +47,36 @@ mod tests {
 
     #[test]
     fn each_step_reads_as_the_row_says_it() {
-        let working = |step| ContainerState::Working { step }.sentence("monorepo");
+        let working = |step| ContainerState::Working { step }.sentence();
         assert_eq!(
             working(ContainerStep::Environment).as_deref(),
-            Some("Making monorepo's environment")
+            Some("Building the environment")
         );
         assert_eq!(
             working(ContainerStep::Container).as_deref(),
             Some("Making the container")
         );
+        assert_eq!(working(ContainerStep::Install).as_deref(), Some("Installing"));
         assert_eq!(
-            working(ContainerStep::Install).as_deref(),
-            Some("Installing dependencies")
+            working(ContainerStep::Services).as_deref(),
+            Some("Starting services")
         );
         assert_eq!(working(ContainerStep::Start).as_deref(), Some("Starting"));
-        assert_eq!(ContainerState::Running.sentence("monorepo"), None);
-        let failed = |step| {
-            let detail = format!("{step:?} exited with 1").to_lowercase();
-            ContainerState::Failed { step, detail }.sentence("monorepo")
+        assert_eq!(ContainerState::Running.sentence(), None);
+        let failed = |step, detail: &str| {
+            let detail = detail.to_owned();
+            ContainerState::Failed { step, detail }.sentence()
         };
         assert_eq!(
-            failed(ContainerStep::Install).as_deref(),
+            failed(ContainerStep::Install, "install exited with 1").as_deref(),
             Some("Couldn't install dependencies")
         );
         assert_eq!(
-            failed(ContainerStep::Start).as_deref(),
+            failed(ContainerStep::Services, "docker compose up exited with 1").as_deref(),
+            Some("Couldn't start services: docker compose up exited with 1.")
+        );
+        assert_eq!(
+            failed(ContainerStep::Start, "start exited with 1").as_deref(),
             Some("Couldn't start: start exited with 1.")
         );
     }

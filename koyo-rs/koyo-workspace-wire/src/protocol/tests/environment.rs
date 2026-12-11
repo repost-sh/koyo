@@ -197,6 +197,7 @@ fn a_save_is_saved_or_failed_in_the_project_s_work_or_koyo_s_in_these_frames() {
         (SaveStep::Environment, "environment"),
         (SaveStep::Container, "container"),
         (SaveStep::Install, "install"),
+        (SaveStep::Services, "services"),
         (SaveStep::Start, "start"),
         (SaveStep::Branch, "branch"),
     ];

@@ -48,17 +48,12 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
             step: SaveStep::Install,
         },
     });
-    let step = |mark, words| Line {
-        step: true,
-        ..Line::marked(mark, words)
-    };
     let saving = (
         None,
         None,
         vec![
-            Line::marked(Mark::Working, "Making the environment from scratch"),
-            step(Mark::Done, "Making the container"),
-            step(Mark::Working, "Installing dependencies"),
+            Line::marked(Mark::Done, "Trying it in a fresh container"),
+            Line::marked(Mark::Working, "Installing"),
         ],
         None,
         None,
@@ -81,9 +76,8 @@ fn save_saves_to_this_mac_by_whom_git_says_and_send_to_agent_says_what_failed(cx
         None,
         None,
         vec![
-            Line::marked(Mark::Failed, "Making the environment from scratch"),
-            step(Mark::Done, "Making the container"),
-            step(Mark::Failed, "Installing dependencies"),
+            Line::marked(Mark::Done, "Trying it in a fresh container"),
+            Line::marked(Mark::Failed, "Installing"),
             Line::said("Couldn't make the environment: install failed."),
         ],
         Some(output.to_owned()),

@@ -2,8 +2,9 @@
 //! container of its own in the project `koyo-environments`, copied from the environment just made
 //! and named after it with `-trial`, which no worktree's container is; started; the commit the
 //! environment was made from checked out in its own repository; the project's environment made
-//! from that checkout's `.koyo/` (`start::develop`); then `install` and `start` run in a login
-//! shell. The container goes however that went, and one a trial cut short left goes first.
+//! from that checkout's `.koyo/` (`start::develop`); then `install`, the services and `start`,
+//! each that `.koyo/koyo.yml` names, taken in a login shell, and said as it's taken. The
+//! container goes however that went, and one a trial cut short left goes first.
 
 use std::path::Path;
 
@@ -71,11 +72,15 @@ fn steps(
     let checkout = format!("{}/{name}", server.layout.work);
     (own.check_out_environment(Path::new(&checkout))).map_err(|error| at(error.message))?;
     start::develop(&container, &checkout).map_err(|failed| (SaveStep::Container, failed))?;
-    step(SaveStep::Install);
-    (start::run(&container, &checkout, Script::Install))
-        .map_err(|failed| (SaveStep::Install, failed))?;
-    step(SaveStep::Start);
-    (start::run(&container, &checkout, Script::Start))
-        .map(drop)
-        .map_err(|failed| (SaveStep::Start, failed))
+    let yml = start::written(&container, &checkout).map_err(at)?;
+    let scripts = [
+        (Script::Install, SaveStep::Install),
+        (Script::Services, SaveStep::Services),
+        (Script::Start, SaveStep::Start),
+    ];
+    for (script, said) in scripts.into_iter().filter(|(script, _)| script.named(&yml)) {
+        step(said);
+        (start::take(&container, &checkout, script, &yml)).map_err(|failed| (said, failed))?;
+    }
+    Ok(())
 }

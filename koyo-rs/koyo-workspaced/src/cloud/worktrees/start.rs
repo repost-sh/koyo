@@ -64,15 +64,19 @@ impl ScriptFailed {
 pub enum Script {
     /// `install`.
     Install,
-    /// The services of the `services` files, then `start`.
+    /// The services of the `services` files, brought up and ready.
+    Services,
+    /// `start`.
     Start,
 }
 
 impl Script {
-    fn name(self) -> &'static str {
+    /// Whether `yml` names it: a script, or a compose file for the services.
+    pub fn named(self, yml: &yml::KoyoYml) -> bool {
         match self {
-            Script::Install => "install",
-            Script::Start => "start",
+            Script::Install => yml.install.is_some(),
+            Script::Services => !yml.services.is_empty(),
+            Script::Start => yml.start.is_some(),
         }
     }
 }
@@ -117,29 +121,40 @@ pub fn develop(container: &Container, checkout: &str) -> Result<(), ScriptFailed
 }
 
 /// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
-/// says how to take, in the checkout, in a login shell: for `start`, the services of its
-/// `services` files brought up first, and ready, then each script by bash. Done at once when it
-/// has no such file, and each part the file doesn't name. What the file says ([`written`]).
+/// says how to take, in the checkout, in a login shell ([`take`]). What the file says
+/// ([`written`]).
 pub fn run(
     container: &Container,
     checkout: &str,
     script: Script,
 ) -> Result<yml::KoyoYml, ScriptFailed> {
     let yml = written(container, checkout)?;
-    let source = match script {
-        Script::Install => yml.install.as_deref(),
-        Script::Start => {
-            if !yml.services.is_empty() {
-                let up = compose(&yml.services, &["up", "--detach", "--wait"]);
-                part(container, checkout, "docker compose up", &up)?;
-            }
-            yml.start.as_deref()
+    take(container, checkout, script, &yml)?;
+    Ok(yml)
+}
+
+/// Takes `script` as `yml`, the `.koyo/koyo.yml` of the checkout at `checkout` in `container`,
+/// says, in the checkout, in a login shell: the services of its `services` files brought up and
+/// ready, or a script by bash. Done at once when the file doesn't name it.
+pub fn take(
+    container: &Container,
+    checkout: &str,
+    script: Script,
+    yml: &yml::KoyoYml,
+) -> Result<(), ScriptFailed> {
+    let (name, source) = match script {
+        Script::Install => ("install", yml.install.as_deref()),
+        Script::Start => ("start", yml.start.as_deref()),
+        Script::Services if yml.services.is_empty() => return Ok(()),
+        Script::Services => {
+            let up = compose(&yml.services, &["up", "--detach", "--wait"]);
+            return part(container, checkout, "docker compose up", &up);
         }
     };
-    if let Some(source) = source {
-        part(container, checkout, script.name(), &["bash", "-c", source])?;
+    match source {
+        Some(source) => part(container, checkout, name, &["bash", "-c", source]),
+        None => Ok(()),
     }
-    Ok(yml)
 }
 
 /// Runs `argv`, the part of a step called `name`, in `container`, in the checkout at `checkout`,
@@ -203,7 +218,8 @@ impl Service {
     /// the project's environment from its checkout's `.koyo/`, `install` while it's due there,
     /// then due no more, its services and `start`, and its processes, noted as run for this
     /// start. `working` hears the step the row says as each begins: installing while `install`
-    /// is due, then starting. What failed: that step, and why.
+    /// is due, then starting, its services as they're brought up when it has any. What failed:
+    /// that step, and why.
     pub(crate) fn start_sequence(
         &self,
         name: &str,
@@ -224,14 +240,23 @@ impl Service {
         let checkout = self.checkout_of(name);
         self.home_files(&container).map_err(at(step))?;
         develop(&container, &checkout).map_err(|failed| at(step)(failed.detail()))?;
+        let yml = written(&container, &checkout).map_err(at(step))?;
         if due {
-            run(&container, &checkout, Script::Install).map_err(|failed| at(step)(failed.detail()))?;
+            (take(&container, &checkout, Script::Install, &yml))
+                .map_err(|failed| at(step)(failed.detail()))?;
             installed(&client, name).map_err(at(step))?;
-            step = ContainerStep::Start;
-            working(step);
         }
-        let yml = (run(&container, &checkout, Script::Start))
-            .map_err(|failed| at(step)(failed.detail()))?;
+        for (script, said) in [
+            (Script::Services, ContainerStep::Services),
+            (Script::Start, ContainerStep::Start),
+        ] {
+            if script.named(&yml) && step != said {
+                step = said;
+                working(step);
+            }
+            (take(&container, &checkout, script, &yml))
+                .map_err(|failed| at(step)(failed.detail()))?;
+        }
         self.run_processes(name, &yml).map_err(at(step))?;
         started(&client, name).map_err(at(step))
     }

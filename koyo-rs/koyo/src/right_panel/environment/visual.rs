@@ -4,9 +4,9 @@
 //! over what's known of the project before the agent wrote anything, its dependencies and
 //! services, then with its flake written too; what's written, section by section, with **Save**;
 //! a project that needs nothing, in one line; parts that couldn't be read, each saying why; a
-//! save under way, the steps it took checked and the one it's at turning; then one that failed,
-//! an X on the save and on the step that failed, what failed and its output under them, with
-//! **Send to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
+//! save under way, the steps it took checked and the one it's at turning, a line each; then one
+//! that failed, an X on the step that failed, what failed and its output under it, with **Send
+//! to Agent**. Saved as PNGs in `.artifacts/qa/environment/`:
 //!
 //! ```sh
 //! Q=$PWD/.artifacts/qa/environment && mkdir -p $Q/tmp &&
@@ -71,8 +71,8 @@ fn making() -> Result<PathBuf> {
 }
 
 /// The panel reading `.koyo/`; its agent at work, nothing written yet, then its flake written;
-/// what's written, filled; a project that needs nothing; parts unread; saving, at `start`, its
-/// environment and container made and its dependencies installed; then failed at install, after
+/// what's written, filled; a project that needs nothing; parts unread; saving, at its services,
+/// its environment built, tried in a fresh container and installed; then failed at install, after
 /// its environment and container.
 fn panel() -> Result<Vec<PathBuf>> {
     let out = out_dir(OUT)?;
@@ -83,7 +83,7 @@ fn panel() -> Result<Vec<PathBuf>> {
     let made = vec![SaveStep::Environment, SaveStep::Container];
     let saving = Save::Saving {
         done: [made.as_slice(), &[SaveStep::Install]].concat(),
-        step: SaveStep::Start,
+        step: SaveStep::Services,
     };
     let failed = Save::Failed {
         done: made,

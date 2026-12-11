@@ -92,6 +92,7 @@ fn a_worktree_s_container_is_listed_as_it_stands() {
         }),
         &wire(json!({"kind": "failed", "step": "install", "detail": "install exited with 1"})),
     );
+    round_trip(&ContainerStep::Services, &json!("services"));
     round_trip(&ContainerStep::Start, &json!("start"));
 }
 

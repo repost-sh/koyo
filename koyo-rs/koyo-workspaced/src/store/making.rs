@@ -75,6 +75,8 @@ pub enum Stage {
     Develop,
     /// `install` run.
     Install,
+    /// Its services brought up.
+    Services,
     /// `start` run.
     Start,
 }
@@ -91,7 +93,8 @@ impl Stage {
             Stage::Carried => Some(Stage::Files),
             Stage::Files => Some(Stage::Develop),
             Stage::Develop => Some(Stage::Install),
-            Stage::Install => Some(Stage::Start),
+            Stage::Install => Some(Stage::Services),
+            Stage::Services => Some(Stage::Start),
             Stage::Start => None,
         }
     }
@@ -109,6 +112,7 @@ impl Stage {
             | Stage::Files
             | Stage::Develop => ContainerStep::Container,
             Stage::Install => ContainerStep::Install,
+            Stage::Services => ContainerStep::Services,
             Stage::Start => ContainerStep::Start,
         }
     }

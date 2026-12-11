@@ -1,7 +1,8 @@
 //! An environment's setup under way, as its worktree's row and the Environment panel both say it
-//! (`docs/cloud.md` 4.2, 6.3); and its save, in the words of the panel: that it's made from
-//! scratch, with each step said as a worktree's row says it (6.1), beside a spinner or a check,
-//! with no "…"; that it's saved; or what failed.
+//! (`docs/cloud.md` 4.2, 6.3); and its save, in the words of the panel: each step it takes on a
+//! line of its own, said as what it does, beside a spinner or a check, with no "…", a step a
+//! worktree's making takes too in the words its row says it in (6.1); that it's saved; or what
+//! failed.
 
 use crate::container::ContainerStep;
 use crate::environment::{ENVIRONMENT_BRANCH, Save, SaveFailure, SaveStep, Setting};
@@ -19,38 +20,32 @@ impl Setting {
 }
 
 impl Save {
-    /// What the panel says of it: "Making the environment from scratch", its steps said under it
-    /// ([`SaveStep::working`]); "Saved on koyo/environment. Merge it to use it everywhere.";
-    /// "Couldn't make the environment: install failed.", the project's output shown under it, or
-    /// why Koyo's own work failed, in its line. Nothing while it's unsaved, where the panel offers
-    /// **Save**.
+    /// What the panel says of it under its steps once it's saved or failed: "Saved on
+    /// koyo/environment. Merge it to use it everywhere."; "Couldn't make the environment: install
+    /// failed.", the project's output shown under it, or why Koyo's own work failed, in its
+    /// line. Nothing while it's unsaved, where the panel offers **Save**, or under way, where its
+    /// steps say it ([`SaveStep::working`]).
     pub fn sentence(&self) -> Option<String> {
         match self {
-            Save::Unsaved => None,
-            Save::Saving { .. } => Some(Save::making()),
+            Save::Unsaved | Save::Saving { .. } => None,
             Save::Saved => Some(format!(
                 "Saved on {ENVIRONMENT_BRANCH}. Merge it to use it everywhere."
             )),
             Save::Failed { step, failure, .. } => Some(step.failed(failure)),
         }
     }
-
-    /// A save, as the panel's checklist says it over its steps, under way or failed: "Making the
-    /// environment from scratch".
-    pub fn making() -> String {
-        "Making the environment from scratch".to_owned()
-    }
 }
 
 impl SaveStep {
-    /// The step, in the project `project`'s environment's save, as a worktree's row says its
-    /// container's making: "Installing dependencies".
-    pub fn working(self, project: &str) -> String {
+    /// The step, as the panel says it: what it does, "Trying it in a fresh container",
+    /// "Installing"; a step a worktree's making takes too as its row says it.
+    pub fn working(self) -> String {
         match self {
-            SaveStep::Environment => ContainerStep::Environment.working(project),
-            SaveStep::Container => ContainerStep::Container.working(project),
-            SaveStep::Install => ContainerStep::Install.working(project),
-            SaveStep::Start => ContainerStep::Start.working(project),
+            SaveStep::Environment => ContainerStep::Environment.working(),
+            SaveStep::Container => "Trying it in a fresh container".to_owned(),
+            SaveStep::Install => ContainerStep::Install.working(),
+            SaveStep::Services => ContainerStep::Services.working(),
+            SaveStep::Start => ContainerStep::Start.working(),
             SaveStep::Branch => format!("Saving on {ENVIRONMENT_BRANCH}"),
         }
     }
@@ -84,17 +79,25 @@ mod tests {
             done: vec![SaveStep::Environment, SaveStep::Container],
             step: SaveStep::Install,
         };
-        assert_eq!(
-            saving.sentence().as_deref(),
-            Some("Making the environment from scratch")
-        );
-        let working = |step: SaveStep| step.working("monorepo");
-        assert_eq!(
-            working(SaveStep::Environment),
-            "Making monorepo's environment"
-        );
-        assert_eq!(working(SaveStep::Install), "Installing dependencies");
-        assert_eq!(working(SaveStep::Branch), "Saving on koyo/environment");
+        assert_eq!(saving.sentence(), None, "its steps say it");
+        let said = [
+            SaveStep::Environment,
+            SaveStep::Container,
+            SaveStep::Install,
+            SaveStep::Services,
+            SaveStep::Start,
+            SaveStep::Branch,
+        ]
+        .map(SaveStep::working);
+        let steps = [
+            "Building the environment",
+            "Trying it in a fresh container",
+            "Installing",
+            "Starting services",
+            "Starting",
+            "Saving on koyo/environment",
+        ];
+        assert_eq!(said, steps);
         assert_eq!(
             Save::Saved.sentence().as_deref(),
             Some("Saved on koyo/environment. Merge it to use it everywhere.")
@@ -117,7 +120,7 @@ mod tests {
             Some("Couldn't make the environment: install failed.")
         );
         assert_eq!(
-            failed(SaveStep::Start, project("docker compose up exited with 1")).as_deref(),
+            failed(SaveStep::Services, project("docker compose up exited with 1")).as_deref(),
             Some("Couldn't make the environment: docker compose up exited with 1.")
         );
         assert_eq!(

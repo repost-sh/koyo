@@ -12,7 +12,8 @@
 //! 3. the project's environment for it, made from scratch when it's new, its `install` run once
 //!    (`environment::ensure`), said as the step under way only from the moment it's found
 //!    missing: until then, the container is, which is done only once it's copied and started;
-//! 4. a container copied from it, where `install` and `start` run (`trial`);
+//! 4. a container copied from it, where `install`, the services and `start` run, each that
+//!    `.koyo/koyo.yml` names (`trial`);
 //! 5. the branch brought to the commit, as long as it's still where the commit was made on, and
 //!    `.koyo/`'s entries of the checkout's index made the commit's; the save noted on the
 //!    container (`user.koyo.saved`, its `.koyo/`'s tree); the branch kept in the server's

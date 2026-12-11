@@ -13,7 +13,8 @@
 //! 6. Koyo's files in its home and git's identity (`setup`);
 //! 7. the project's environment made from the checkout's `.koyo/` (`start`);
 //! 8. `install` run;
-//! 9. `start` run, and noted on the container.
+//! 9. its services brought up;
+//! 10. `start` run, and noted on the container.
 //!
 //! Each step that's done when it's taken again, after **Try Again**, is found done or done again
 //! harmlessly. A step that fails is kept with why, and the thread ends. Once the container runs,
@@ -161,9 +162,8 @@ impl Service {
             Stage::Develop => {
                 start::develop(&self.container(making)?, &checkout).map_err(ScriptFailed::detail)
             }
-            Stage::Install => start::run(&self.container(making)?, &checkout, Script::Install)
-                .map(drop)
-                .map_err(ScriptFailed::detail),
+            Stage::Install => self.script(making, &checkout, Script::Install),
+            Stage::Services => self.script(making, &checkout, Script::Services),
             Stage::Start => {
                 let yml = start::run(&self.container(making)?, &checkout, Script::Start)
                     .map_err(ScriptFailed::detail)?;
@@ -171,6 +171,13 @@ impl Service {
                 start::started(&self.cloud.client(WORKTREES), &making.name)
             }
         }
+    }
+
+    /// Takes `script` in `making`'s container, in its checkout at `checkout`: which part failed.
+    fn script(&self, making: &Making, checkout: &str, script: Script) -> Result<(), String> {
+        (start::run(&self.container(making)?, checkout, script))
+            .map(drop)
+            .map_err(ScriptFailed::detail)
     }
 
     /// The step the making of a worktree of the project at `project`, known by `key`, from the

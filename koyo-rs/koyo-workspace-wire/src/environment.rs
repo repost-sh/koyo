@@ -131,19 +131,23 @@ pub enum SaveFailure {
     Project { detail: String, output: String },
 }
 
-/// A step of a save worth saying in the panel (6.3).
+/// A step of a save, each said in the panel on a line of its own (6.3), and only when the save
+/// takes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SaveStep {
-    /// The project's environment made from the checkout's `.koyo/`, from scratch, its install
-    /// run first, when the server has none for it.
+    /// The project's environment built from the checkout's `.koyo/`, its Nix fetched and its
+    /// `install` run once, when the server has none for it.
     Environment,
     /// `.koyo/` committed and the project's environment for it found; then a container copied
     /// from it and started, the checkout made in it, and the project's environment made there.
     Container,
-    /// `install` running there.
+    /// `install` running there, when `.koyo/koyo.yml` has one.
     Install,
-    /// `start` running there.
+    /// The services of the compose files `.koyo/koyo.yml` names brought up there, when it names
+    /// any.
+    Services,
+    /// `start` running there, when `.koyo/koyo.yml` has one.
     Start,
     /// `.koyo/` committed on [`ENVIRONMENT_BRANCH`], kept by the server and taken by this Mac.
     Branch,

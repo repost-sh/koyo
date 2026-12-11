@@ -47,12 +47,14 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
     assert_eq!(row(None), None, "a folder, in no container");
     assert_eq!(
         row(working(ContainerStep::Environment)),
-        said(Mark::Working, "Making monorepo's environment")
+        said(Mark::Working, "Building the environment")
     );
     let container = said(Mark::Working, "Making the container");
     assert_eq!(row(working(ContainerStep::Container)), container);
-    let install = said(Mark::Working, "Installing dependencies");
+    let install = said(Mark::Working, "Installing");
     assert_eq!(row(working(ContainerStep::Install)), install);
+    let services = said(Mark::Working, "Starting services");
+    assert_eq!(row(working(ContainerStep::Services)), services);
     assert_eq!(row(working(ContainerStep::Start)), said(Mark::Working, "Starting"));
     assert_eq!(row(Some(ContainerState::Running)), None, "nothing once it runs");
     assert_eq!(

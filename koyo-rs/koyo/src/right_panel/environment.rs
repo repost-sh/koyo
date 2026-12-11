@@ -4,7 +4,7 @@
 //! (`environment.follow`), section by section, its Nix, dependencies, services, install and start
 //! (`shown`), each as soon as it's known, and how it stands. Its container being made, or its
 //! agent at work, said beside a spinner; done with **Save**, once there's a `.koyo/koyo.yml`;
-//! being saved from scratch, a checklist of the steps it took and the one it's at
+//! being saved, a checklist of the steps it took and the one it's at, a line each
 //! (`crate::checklist`); saved; or that checklist with an X on the step that failed, what failed
 //! and its output under it, and **Send to Agent**, which puts the failure in the setup's chat as
 //! the person's message. The window tells it whether the worktree's container is being made, as
@@ -37,7 +37,7 @@ use super::follow::focus_once;
 use super::side::Side;
 use super::{RightPanel, View};
 use crate::blocking::{self, Blocking};
-use crate::checklist::{self, Line, Mark};
+use crate::checklist::{Line, Mark};
 use crate::hosts::{Host, Hosts};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::shell::Shell;
@@ -124,10 +124,10 @@ pub(crate) struct Said<'a> {
     pub working: Option<String>,
     /// What's written, each section as soon as it's known.
     pub written: Shown<'a>,
-    /// A save under way, or one that failed, and its steps: "Making the environment from
-    /// scratch", and under it "Installing dependencies"; under a failed one, what failed,
-    /// "Couldn't make the environment: install failed.", as the sheet says why a server isn't
-    /// ready.
+    /// A save under way, or one that failed: each step it took checked, a line each, then the
+    /// one it's at beside a spinner, "Installing", or the one that failed beside an X and what
+    /// failed under it, "Couldn't make the environment: install failed.", as the sheet says why
+    /// a server isn't ready.
     pub checklist: Vec<Line>,
     /// How it stands otherwise: "Saved on koyo/environment. …".
     pub sentence: Option<String>,
@@ -153,11 +153,11 @@ pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &st
     };
     match &environment.save {
         Save::Saving { done, step } => Said {
-            checklist: saving(Mark::Working, done, *step, project),
+            checklist: saving(Mark::Working, done, *step),
             ..said
         },
         Save::Failed { done, step, failure } => {
-            let mut checklist = saving(Mark::Failed, done, *step, project);
+            let mut checklist = saving(Mark::Failed, done, *step);
             checklist.extend(environment.save.sentence().map(Line::said));
             let (output, offer) = match failure {
                 SaveFailure::Koyo { .. } => (None, None),
@@ -190,11 +190,11 @@ pub(crate) fn said<'a>(environment: &'a Environment, setup: &Setup, project: &st
     }
 }
 
-/// A save of the project called `project`'s environment, under way or failed as `mark` says,
-/// over its steps: those it took, `done`, then `step`, marked as the save is.
-fn saving(mark: Mark, done: &[SaveStep], step: SaveStep, project: &str) -> Vec<Line> {
-    let done = done.iter().map(|step| step.working(project));
-    checklist::task(Save::making(), mark, done, Some(step.working(project)))
+/// A save's steps, a line each: those it took, `done`, checked, then `step`, marked as `mark`
+/// says, under way or failed.
+fn saving(mark: Mark, done: &[SaveStep], step: SaveStep) -> Vec<Line> {
+    let done = done.iter().map(|done| Line::marked(Mark::Done, done.working()));
+    done.chain([Line::marked(mark, step.working())]).collect()
 }
 
 /// What **Send to Agent** says to the agent of a save that failed as `detail` says, after

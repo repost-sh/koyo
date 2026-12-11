@@ -1,6 +1,6 @@
 //! A worktree's row while its container is made (`docs/cloud.md` 6.1), under its branch's line, a
-//! line of a checklist (`shell::checklist`): the step under way beside a spinner, "Making
-//! monorepo's environment", "Making the container", "Installing dependencies", "Starting", or, in
+//! line of a checklist (`shell::checklist`): the step under way beside a spinner, "Building the
+//! environment", "Making the container", "Installing", "Starting services", "Starting", or, in
 //! the worktree an agent sets its project's environment up in, its container being made as its
 //! Environment panel says it, "Making monorepo's container", whatever the step (4.2); the step
 //! that failed beside an X where the spinner turned, its words where they stood, "Couldn't
@@ -31,10 +31,10 @@ pub(crate) fn said(unit: &BranchUnit, project: &str) -> Option<Line> {
             Some(Line::marked(Mark::Working, Setting::Container.sentence(project)))
         }
         ContainerState::Working { .. } => {
-            Some(Line::marked(Mark::Working, container.sentence(project)?))
+            Some(Line::marked(Mark::Working, container.sentence()?))
         }
         ContainerState::Failed { .. } => {
-            Some(Line::marked(Mark::Failed, container.sentence(project)?))
+            Some(Line::marked(Mark::Failed, container.sentence()?))
         }
         ContainerState::Running => None,
     }

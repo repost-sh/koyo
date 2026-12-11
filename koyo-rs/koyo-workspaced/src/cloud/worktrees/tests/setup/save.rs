@@ -4,8 +4,8 @@
 //! saying the steps it took as it goes; or says which step failed, after which steps: the
 //! project's, Nix, `install`, its services or `start`, with its output, committing nothing, or
 //! Koyo's own work, why, in a line; and a save of an environment the server has says only its
-//! trial; services that don't come up in the trial fail its start, saying so, before `start`
-//! runs.
+//! trial; services that don't come up in the trial fail their own step, saying so, before
+//! `start` runs.
 
 use koyo_workspace_control::{Identity, SaveFailure, Signature};
 
@@ -53,7 +53,12 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     assert_eq!(again.unwrap_err().message, "Its environment is being saved.");
     server.pass(&format!("{environment}-install"));
     let starting = Save::Saving {
-        done: vec![SaveStep::Environment, SaveStep::Container, SaveStep::Install],
+        done: vec![
+            SaveStep::Environment,
+            SaveStep::Container,
+            SaveStep::Install,
+            SaveStep::Services,
+        ],
         step: SaveStep::Start,
     };
     environment_until(&server, |environment| environment.save == starting);
@@ -206,7 +211,7 @@ fn koyo_s_own_work_failing_says_why_in_a_line() {
 }
 
 #[test]
-fn services_that_don_t_come_up_in_the_trial_fail_its_start_before_start_runs() {
+fn services_that_don_t_come_up_in_the_trial_fail_their_step_before_start_runs() {
     let server = Server::new("cloud-save-services");
     let (project, made) = set_up(&server);
     write_koyo(&server, &server.checkout(NAME));
@@ -221,7 +226,7 @@ fn services_that_don_t_come_up_in_the_trial_fail_its_start_before_start_runs() {
     });
     let said = Save::Failed {
         done: vec![SaveStep::Environment, SaveStep::Container, SaveStep::Install],
-        step: SaveStep::Start,
+        step: SaveStep::Services,
         failure: SaveFailure::Project {
             detail: "docker compose up exited with 1".to_owned(),
             output: "Error response from daemon: pull access denied for postgres".to_owned(),

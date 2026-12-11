@@ -258,16 +258,8 @@ fn a_project_that_needs_nothing_says_so_in_one_line_and_offers_save() {
     assert_eq!(said_of.written, only_processes, "a process is something to run");
 }
 
-/// A line of the save's checklist, marked as `mark` says; a step of the save's when `step`.
-fn line(mark: Mark, words: &str, step: bool) -> Line {
-    Line {
-        step,
-        ..Line::marked(mark, words)
-    }
-}
-
 #[test]
-fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
+fn a_save_says_each_step_it_took_and_the_one_it_s_at_or_failed_at_one_line_each() {
     let environment = |save| Environment {
         written: written(),
         save,
@@ -289,21 +281,27 @@ fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
         step: SaveStep::Install,
     };
     let lines = vec![
-        line(Mark::Working, "Making the environment from scratch", false),
-        line(Mark::Done, "Making monorepo's environment", true),
-        line(Mark::Done, "Making the container", true),
-        line(Mark::Working, "Installing dependencies", true),
+        Line::marked(Mark::Done, "Building the environment"),
+        Line::marked(Mark::Done, "Trying it in a fresh container"),
+        Line::marked(Mark::Working, "Installing"),
     ];
     assert_eq!(says(saving), (lines, None, None, None), "being saved, at install");
     let found = Save::Saving {
         done: Vec::new(),
         step: SaveStep::Container,
     };
-    let container = vec![
-        line(Mark::Working, "Making the environment from scratch", false),
-        line(Mark::Working, "Making the container", true),
-    ];
+    let container = vec![Line::marked(Mark::Working, "Trying it in a fresh container")];
     assert_eq!(says(found).0, container, "an environment the server has isn't said");
+    let saving_on = Save::Saving {
+        done: vec![SaveStep::Container, SaveStep::Start],
+        step: SaveStep::Branch,
+    };
+    let branch = vec![
+        Line::marked(Mark::Done, "Trying it in a fresh container"),
+        Line::marked(Mark::Done, "Starting"),
+        Line::marked(Mark::Working, "Saving on koyo/environment"),
+    ];
+    assert_eq!(says(saving_on).0, branch, "a step it needn't take isn't said");
 
     let output = "ERR_PNPM_NO_LOCKFILE".to_owned();
     let failed = Save::Failed {
@@ -315,10 +313,9 @@ fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
         },
     };
     let lines = vec![
-        line(Mark::Failed, "Making the environment from scratch", false),
-        line(Mark::Done, "Making monorepo's environment", true),
-        line(Mark::Done, "Making the container", true),
-        line(Mark::Failed, "Installing dependencies", true),
+        Line::marked(Mark::Done, "Building the environment"),
+        Line::marked(Mark::Done, "Trying it in a fresh container"),
+        Line::marked(Mark::Failed, "Installing"),
         Line::said("Couldn't make the environment: install failed."),
     ];
     let send = Some(Offer::SendToAgent);
@@ -333,8 +330,7 @@ fn a_save_says_the_steps_it_took_and_the_one_it_s_at_or_failed_at() {
         },
     };
     let lines = vec![
-        line(Mark::Failed, "Making the environment from scratch", false),
-        line(Mark::Failed, "Making the container", true),
+        Line::marked(Mark::Failed, "Trying it in a fresh container"),
         Line::said(
             "Couldn't make the environment: unable to auto-detect email address (got \
              'koyo@store-environment.(none)').",

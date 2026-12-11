@@ -28,6 +28,8 @@ pub enum ContainerStep {
     Container,
     /// `install` running.
     Install,
+    /// The services of the compose files `.koyo/koyo.yml` names brought up.
+    Services,
     /// `start` running.
     Start,
 }
