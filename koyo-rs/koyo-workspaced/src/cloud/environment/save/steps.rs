@@ -32,7 +32,7 @@ pub(super) fn pace_of(store: &Store, (project, plan): (&Path, &[SaveStep]), step
         }
     };
     let after: Vec<Timed> = after.iter().copied().map(timed).collect();
-    pace::pace(store, project, (timed(step), &after), since, None)
+    pace::pace(store, project, (timed(step), Some(&after)), since, None)
 }
 
 /// A save's step as it's timed: its container is its trial.
@@ -47,18 +47,17 @@ pub(super) fn timed(step: SaveStep) -> Timed {
     }
 }
 
-/// The steps a save takes after its container's, as `yml`, its `.koyo/koyo.yml`, names them:
-/// `install`, the services and `start`, then the branch.
+/// The steps a save takes after its container's, as `yml`, its `.koyo/koyo.yml`, names them
+/// (`Script::planned`): `install`, the services and `start`, then the branch.
 pub(super) fn plan(yml: &KoyoYml) -> Vec<SaveStep> {
-    let scripts = [
-        (Script::Install, SaveStep::Install),
-        (Script::Services, SaveStep::Services),
-        (Script::Start, SaveStep::Start),
-    ];
-    let named = scripts.into_iter().filter(|(script, _)| script.named(yml));
+    let named = Script::planned(yml).into_iter().map(|script| match script {
+        Script::Install => SaveStep::Install,
+        Script::Services => SaveStep::Services,
+        Script::Start => SaveStep::Start,
+    });
     [SaveStep::Container]
         .into_iter()
-        .chain(named.map(|(_, step)| step))
+        .chain(named)
         .chain([SaveStep::Branch])
         .collect()
 }

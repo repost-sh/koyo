@@ -73,6 +73,13 @@ pub enum Script {
 }
 
 impl Script {
+    /// The steps `yml` names, in the order they're taken: the steps a making and a save plan
+    /// after their container's.
+    pub fn planned(yml: &yml::KoyoYml) -> Vec<Script> {
+        let scripts = [Script::Install, Script::Services, Script::Start];
+        scripts.into_iter().filter(|script| script.named(yml)).collect()
+    }
+
     /// Whether `yml` names it: a script, or a compose file for the services.
     pub fn named(self, yml: &yml::KoyoYml) -> bool {
         match self {

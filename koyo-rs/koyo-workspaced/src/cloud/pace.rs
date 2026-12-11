@@ -9,11 +9,12 @@ use koyo_workspace_control::{Count, Pace};
 use crate::store::{Store, Timed};
 
 /// A step `step` of the project at `project` begun at `since`, its count `count`, the steps
-/// `after` it to be taken after it, as the times `store` keeps say they take.
+/// `after` it to be taken after it, once they're known, as the times `store` keeps say they
+/// take.
 pub fn pace(
     store: &Store,
     project: &Path,
-    (step, after): (Timed, &[Timed]),
+    (step, after): (Timed, Option<&[Timed]>),
     since: u64,
     count: Option<Count>,
 ) -> Pace {
@@ -22,7 +23,7 @@ pub fn pace(
         since,
         count,
         takes: takes(&step),
-        after: after.iter().map(takes).sum(),
+        after: after.and_then(|after| after.iter().map(takes).sum()),
     }
 }
 

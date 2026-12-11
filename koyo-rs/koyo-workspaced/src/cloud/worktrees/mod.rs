@@ -58,7 +58,7 @@ pub(crate) use self::removal::InContainer;
 pub use self::synced::SPLICE;
 use super::prepare::WORKTREES;
 use crate::service::{Service, no_git, stored};
-use crate::store::{Making, minted};
+use crate::store::{Making, Stage, minted};
 use paced::Paces;
 use crate::wire;
 
@@ -205,10 +205,10 @@ impl Service {
     }
 
     /// Begins making the worktree `asked` describes in a container of its own: once its base is
-    /// found to have an environment, unless it's made to set that up, its branch to be free and
-    /// its container named, its making is kept, at the environment's making when the server has
-    /// none for its `.koyo/` yet, and carried out on a thread of its own. The worktree as it's
-    /// listed now.
+    /// found to have an environment, unless it's made to set that up, its steps planned from it
+    /// (`make::plan`), its branch to be free and its container named, its making is kept, at the
+    /// environment's making when the server has none for its `.koyo/` yet, and carried out on a
+    /// thread of its own. The worktree as it's listed now.
     pub(crate) fn make_container(self: &Arc<Self>, asked: Asked) -> Result<Worktree, Failure> {
         let repo = self.open(&asked.project)?;
         let new = self.new_worktree(&asked.name, &asked.start);
@@ -216,14 +216,15 @@ impl Service {
         if slug.is_empty() {
             return Err(Failure::new(Code::Invalid, "Give the worktree a name."));
         }
-        let work = asked.purpose == Purpose::Work;
-        if work && (repo.environment_at(&asked.tip).map_err(wire::git)?).is_none() {
+        let environment = repo.environment_at(&asked.tip).map_err(wire::git)?;
+        if asked.purpose == Purpose::Work && environment.is_none() {
             let base = base_of(&asked.start);
             return Err(Failure::new(
                 Code::Refused,
                 format!("{base} has no .koyo/ environment."),
             ));
         }
+        let plan = make::plan(environment.as_ref())?;
         let branch = new.branch();
         let naming = self.cloud.makings.naming.lock();
         self.branch_free(&asked, &repo, &branch)?;
@@ -245,16 +246,14 @@ impl Service {
             stage,
             failed: None,
         };
-        let listed = self.making_listed(&making);
-        let (project, worktree) = (making.project.clone(), making.worktree.clone());
         self.store
             .lock()
-            .keep_making(making)
+            .keep_making(making.clone())
             .map_err(|error| stored(&error))?;
         drop(naming);
-        self.carry_out(&worktree)?;
-        self.follows.changed(&project);
-        Ok(listed)
+        self.carry_out(&making.worktree, plan)?;
+        self.follows.changed(&making.project);
+        Ok(self.making_listed(&making))
     }
 
     /// A new worktree in a container called `called`, from `start`, its checkout in the work
@@ -314,8 +313,9 @@ impl Service {
         })
     }
 
-    /// Takes the making of the worktree `worktree` of `project` from the step that failed; or,
-    /// for one made whose start failed, runs its start sequence again.
+    /// Takes the making of the worktree `worktree` of `project` from the step that failed, its
+    /// steps planned again from the commit it's made from (`make::plan`); or, for one made whose
+    /// start failed, runs its start sequence again.
     pub(crate) fn try_container_again(
         self: &Arc<Self>,
         project: &Path,
@@ -341,6 +341,8 @@ impl Service {
         if making.failed.is_none() || self.cloud.makings.running.lock().contains(worktree) {
             return Err(Failure::new(Code::Refused, "Its container is being made."));
         }
+        let environment = self.open(project)?.environment_at(&making.tip).map_err(wire::git)?;
+        let plan = make::plan(environment.as_ref())?;
         store
             .keep_making(Making {
                 failed: None,
@@ -348,7 +350,7 @@ impl Service {
             })
             .map_err(|error| stored(&error))?;
         drop(store);
-        self.carry_out(worktree)?;
+        self.carry_out(worktree, plan)?;
         self.follows.changed(project);
         Ok(())
     }
@@ -371,16 +373,19 @@ impl Service {
         Ok(())
     }
 
-    /// Carries out the making of `worktree` on a thread of its own, from its step.
-    fn carry_out(self: &Arc<Self>, worktree: &WorktreeId) -> Result<(), Failure> {
+    /// Carries out the making of `worktree`, whose steps after its container's are `plan`, on a
+    /// thread of its own, from its step.
+    fn carry_out(self: &Arc<Self>, worktree: &WorktreeId, plan: Vec<Stage>) -> Result<(), Failure> {
         self.cloud.makings.running.lock().insert(worktree.clone());
+        self.cloud.makings.paces.planned(worktree, plan.clone());
         let service = Arc::clone(self);
         let id = worktree.clone();
         let started = std::thread::Builder::new()
             .name("workspace-making".into())
-            .spawn(move || make::run(&service, &id));
+            .spawn(move || make::run(&service, &id, &plan));
         started.map(drop).map_err(|error| {
             self.cloud.makings.running.lock().remove(worktree);
+            self.cloud.makings.paces.forget(worktree);
             Failure::new(Code::Internal, format!("Couldn't make the container: {error}"))
         })
     }

@@ -2,12 +2,14 @@
 //! run in it until its system says it runs (3.3), its row saying the environment's making only
 //! while it's made, what Nix counts of its step as it makes the project's environment there, and
 //! for a second making how long its steps take as the first's took, its commits as git commits on the Mac it's made from, a second of the same
-//! `.koyo/` from the same environment, and **Try Again** after a step failed.
+//! `.koyo/` from the same environment, the steps its `.koyo/koyo.yml` names alone taken, timed and
+//! reckoned in what's left, and **Try Again** after a step failed.
 
 use koyo_incus::StateChange;
 use koyo_incus::testing::Exec;
 
 use super::*;
+use crate::store::Timed;
 
 #[test]
 fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
@@ -228,6 +230,30 @@ fn a_second_worktree_of_the_same_koyo_reuses_its_environment_and_not_its_branch(
     let mut heads: Vec<&Head> = listed.iter().map(|worktree| &worktree.head).collect();
     heads.sort_by_key(|head| format!("{head:?}"));
     assert_eq!(heads, [&Head::Branch("docs".into()), &Head::Branch("fix-login".into())]);
+}
+
+#[test]
+fn a_making_takes_and_times_only_the_steps_its_koyo_yml_names() {
+    let server = Server::new("cloud-making-planned");
+    fs::write(server.mac.join(".koyo/koyo.yml"), "").unwrap();
+    git(&server.mac, &["commit", "--quiet", "--all", "-m", "nothing to install or start"]);
+    let name = "monorepo-fix-login";
+    server.gate(name, "develop");
+
+    let (project, made) = server.create_from_mac("Fix Login", from_main(), &[]).unwrap();
+    let developing = server.until(&project, &made, counted(ContainerStep::Container));
+    let Some(ContainerState::Working { pace, .. }) = developing.container else {
+        panic!("{:?}", developing.container);
+    };
+    assert_eq!(pace.after, Some(0), "no step is planned after the container's");
+    server.release(name, "develop");
+    server.until(&project, &made, running);
+
+    let store = server.service.store.lock();
+    assert!(store.takes(&project, Timed::Container).is_some());
+    for step in [Timed::Install, Timed::Services, Timed::Start] {
+        assert_eq!(store.takes(&project, step), None, "{step:?} isn't one of its steps");
+    }
 }
 
 #[test]

@@ -14,7 +14,13 @@
 //! 7. the project's environment made from the checkout's `.koyo/` (`start`);
 //! 8. `install` run;
 //! 9. its services brought up;
-//! 10. `start` run, and noted on the container.
+//! 10. `start` run.
+//!
+//! Of the last three, it takes those the `.koyo/koyo.yml` of the commit it's made from names
+//! ([`plan`]), read in the server's repository as the making's asked for and each time it's
+//! tried again, so its row says, its times note and what's left of it reckons those alone; once
+//! its last step is taken, the processes the file names run and its start is noted on its
+//! container.
 //!
 //! Each step that's done when it's taken again, after **Try Again**, is found done or done again
 //! harmlessly. A step that fails is kept with why, and the thread ends. Once the container runs,
@@ -29,7 +35,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use koyo_git::{Kept, Repo};
+use koyo_git::{Environment, Kept, Repo};
 use koyo_incus::{Config, NewInstance, Source};
 use koyo_place::Container;
 use koyo_workspace_control::{Code, Count, Failure, Key, WorktreeId};
@@ -41,7 +47,7 @@ use super::setup;
 use super::start::{self, Script, ScriptFailed};
 use super::{AUTOSTART, CALLED, DUE, INSTALL, PROJECT_KEY, WORKTREE_ID, key_value};
 use crate::cloud::base::SNAPSHOT;
-use crate::cloud::environment::{self, Base, prune, snapshot};
+use crate::cloud::environment::{self, Base, prune, snapshot, yml};
 use crate::cloud::exec::container;
 use crate::cloud::objects::PROFILE;
 use crate::cloud::prepare::{ENVIRONMENTS, WORKTREES};
@@ -68,11 +74,30 @@ pub(crate) struct Copied<'a> {
     pub install: bool,
 }
 
-/// Carries out the making of `worktree` from its step, until it's done or a step fails. The
-/// project's followers hear how it ended once it's no longer carried out, so a step that failed
-/// can be taken again, or its making removed, as soon as it's said; and the followers of its
-/// environment, which is read from its checkout once its container runs.
-pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
+/// The steps a making of a commit whose environment is `environment` takes after its
+/// container's, in order, as its `.koyo/koyo.yml` names them (`Script::planned`): none for a
+/// commit with none. Why the file doesn't read, when it doesn't.
+pub(super) fn plan(environment: Option<&Environment>) -> Result<Vec<Stage>, Failure> {
+    let yml = match environment {
+        Some(environment) => yml::parse(&environment.yml).map_err(|why| {
+            Failure::new(Code::Refused, format!("Its .koyo/koyo.yml doesn't read: {why}"))
+        })?,
+        None => yml::KoyoYml::default(),
+    };
+    let staged = |script| match script {
+        Script::Install => Stage::Install,
+        Script::Services => Stage::Services,
+        Script::Start => Stage::Start,
+    };
+    Ok(Script::planned(&yml).into_iter().map(staged).collect())
+}
+
+/// Carries out the making of `worktree` from its step, its steps after its container's `plan`,
+/// until it's done or a step fails. The project's followers hear how it ended once it's no longer
+/// carried out, so a step that failed can be taken again, or its making removed, as soon as it's
+/// said; and the followers of its environment, which is read from its checkout once its container
+/// runs.
+pub fn run(service: &Arc<Service>, worktree: &WorktreeId, plan: &[Stage]) {
     let mut project = None;
     loop {
         let making = (service.store.lock().makings().iter())
@@ -83,8 +108,8 @@ pub fn run(service: &Arc<Service>, worktree: &WorktreeId) {
         };
         project = Some(making.project.clone());
         log::info!("making {}: {:?}", making.name, making.stage);
-        let taken = service.take(&mut making);
-        let next = making.stage.next();
+        let taken = service.take(&mut making, plan);
+        let next = making.stage.next(plan);
         if taken.is_ok() && next.is_none_or(|next| next.said() != making.stage.said()) {
             service.making_took(&making);
         }
@@ -151,9 +176,19 @@ impl Service {
         prune::prune(&environments, &self.cloud.environments, SystemTime::now());
     }
 
-    /// Takes `making`'s step.
-    fn take(&self, making: &mut Making) -> Result<(), String> {
+    /// Takes `making`'s step, its steps after its container's `plan`, and ends it when that step
+    /// is its last ([`Service::made_ready`]).
+    fn take(&self, making: &mut Making, plan: &[Stage]) -> Result<(), String> {
         let checkout = self.checkout_of(&making.name);
+        self.take_step(making, &checkout)?;
+        match making.stage.next(plan) {
+            Some(_) => Ok(()),
+            None => self.made_ready(making, &checkout),
+        }
+    }
+
+    /// Takes `making`'s step alone, in its checkout at `checkout`.
+    fn take_step(&self, making: &mut Making, checkout: &str) -> Result<(), String> {
         match making.stage {
             Stage::Environment | Stage::Snapshot => {
                 making.environment = Some(self.environment(making)?);
@@ -161,23 +196,18 @@ impl Service {
             }
             Stage::Copy => self.copy(making),
             Stage::Boot => self.boot(&making.name),
-            Stage::Checkout => self.check_out(making, &self.container(making)?, &checkout),
-            Stage::Carried => self.write_carried(making, &self.container(making)?, &checkout),
+            Stage::Checkout => self.check_out(making, &self.container(making)?, checkout),
+            Stage::Carried => self.write_carried(making, &self.container(making)?, checkout),
             Stage::Files => self.koyo_files(making, &self.container(making)?),
             Stage::Develop => {
                 let step = making.stage.said();
                 let heard = |count| self.making_counted(making, step, count);
-                (start::develop(&self.container(making)?, &checkout, &heard))
+                (start::develop(&self.container(making)?, checkout, &heard))
                     .map_err(ScriptFailed::detail)
             }
-            Stage::Install => self.script(making, &checkout, Script::Install),
-            Stage::Services => self.script(making, &checkout, Script::Services),
-            Stage::Start => {
-                let yml = start::run(&self.container(making)?, &checkout, Script::Start)
-                    .map_err(ScriptFailed::detail)?;
-                self.run_processes(&making.name, &yml)?;
-                start::started(&self.cloud.client(WORKTREES), &making.name)
-            }
+            Stage::Install => self.script(making, checkout, Script::Install),
+            Stage::Services => self.script(making, checkout, Script::Services),
+            Stage::Start => self.script(making, checkout, Script::Start),
         }
     }
 
@@ -186,6 +216,14 @@ impl Service {
         (start::run(&self.container(making)?, checkout, script))
             .map(drop)
             .map_err(ScriptFailed::detail)
+    }
+
+    /// Ends `making`, its last step taken, in its checkout at `checkout`: the processes its
+    /// `.koyo/koyo.yml` names run, and its start noted on its container.
+    fn made_ready(&self, making: &Making, checkout: &str) -> Result<(), String> {
+        let yml = start::written(&self.container(making)?, checkout)?;
+        self.run_processes(&making.name, &yml)?;
+        start::started(&self.cloud.client(WORKTREES), &making.name)
     }
 
     /// The step the making of a worktree of the project at `project`, known by `key`, from the

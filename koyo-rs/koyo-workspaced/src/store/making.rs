@@ -73,18 +73,19 @@ pub enum Stage {
     Files,
     /// The project's environment made from the checkout's `.koyo/`.
     Develop,
-    /// `install` run.
+    /// `install` run, when its `.koyo/koyo.yml` names it.
     Install,
-    /// Its services brought up.
+    /// Its services brought up, when its `.koyo/koyo.yml` names any.
     Services,
-    /// `start` run.
+    /// `start` run, when its `.koyo/koyo.yml` names it.
     Start,
 }
 
 impl Stage {
-    /// The step taken after this one; none after the last. The copy follows the environment,
-    /// found or made.
-    pub fn next(self) -> Option<Stage> {
+    /// The step taken after this one by a making whose steps after its container's are `plan`,
+    /// in order, as its `.koyo/koyo.yml` names them; none after the last. The copy follows the
+    /// environment, found or made.
+    pub fn next(self, plan: &[Stage]) -> Option<Stage> {
         match self {
             Stage::Environment | Stage::Snapshot => Some(Stage::Copy),
             Stage::Copy => Some(Stage::Boot),
@@ -92,10 +93,9 @@ impl Stage {
             Stage::Checkout => Some(Stage::Carried),
             Stage::Carried => Some(Stage::Files),
             Stage::Files => Some(Stage::Develop),
-            Stage::Develop => Some(Stage::Install),
-            Stage::Install => Some(Stage::Services),
-            Stage::Services => Some(Stage::Start),
-            Stage::Start => None,
+            Stage::Develop | Stage::Install | Stage::Services | Stage::Start => {
+                plan.iter().copied().find(|planned| *planned > self)
+            }
         }
     }
 
