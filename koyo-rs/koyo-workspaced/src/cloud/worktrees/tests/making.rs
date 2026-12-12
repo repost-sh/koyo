@@ -1,6 +1,7 @@
 //! A worktree's container made step by step (`docs/cloud.md` 3.5, 6.1, claims 5 and 7), nothing
 //! run in it until its system says it runs (3.3), its row saying the environment's making only
-//! while it's made, what Nix counts of its step as it makes the project's environment there, and
+//! while it's made, what Nix counts of its step as it makes the project's environment there and
+//! what Compose counts as it pulls the services' images, and
 //! for a second making how long its steps take as the first's took, its commits as git commits on the Mac it's made from, a second of the same
 //! `.koyo/` from the same environment, the steps its `.koyo/koyo.yml` names alone taken, timed and
 //! reckoned in what's left, and **Try Again** after a step failed.
@@ -18,7 +19,7 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     let tree = git(&server.mac, &["rev-parse", "HEAD:.koyo"]);
     let environment = snapshot::name("monorepo", tree.trim());
     server.gate(&environment, "install");
-    for step in ["develop", "install", "start"] {
+    for step in ["develop", "install", "services", "start"] {
         server.gate(name, step);
     }
 
@@ -29,10 +30,12 @@ fn a_worktree_s_container_is_made_step_by_step_with_the_ticked_files_alone() {
     server.until(&project, &made, working(ContainerStep::Environment));
     server.release(&environment, "install");
     server.until(&project, &made, working(ContainerStep::Container));
-    server.until(&project, &made, counted(ContainerStep::Container));
+    server.until(&project, &made, counted(ContainerStep::Container, COUNTED));
     server.release(name, "develop");
     server.until(&project, &made, working(ContainerStep::Install));
     server.release(name, "install");
+    server.until(&project, &made, counted(ContainerStep::Services, PULLED));
+    server.release(name, "services");
     server.until(&project, &made, working(ContainerStep::Start));
     server.release(name, "start");
     let listed = server.until(&project, &made, running);
@@ -241,7 +244,7 @@ fn a_making_takes_and_times_only_the_steps_its_koyo_yml_names() {
     server.gate(name, "develop");
 
     let (project, made) = server.create_from_mac("Fix Login", from_main(), &[]).unwrap();
-    let developing = server.until(&project, &made, counted(ContainerStep::Container));
+    let developing = server.until(&project, &made, counted(ContainerStep::Container, COUNTED));
     let Some(ContainerState::Working { pace, .. }) = developing.container else {
         panic!("{:?}", developing.container);
     };

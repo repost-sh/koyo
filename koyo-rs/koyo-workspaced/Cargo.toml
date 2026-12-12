@@ -14,6 +14,9 @@ name = "koyo-workspaced"
 path = "src/main.rs"
 
 [dependencies]
+# What a build printed, which Docker's builder passes through Compose's JSON in base64: the
+# version the app already uses.
+base64 = "0.22"
 # A followed project's wake-ups; the version the terminals use.
 crossbeam-channel = "0.5"
 # The user's home folder: the version the app already uses.

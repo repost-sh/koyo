@@ -25,7 +25,8 @@ pub struct Pace {
 }
 
 /// How much of a step is done, as its tool counts it: `done` of `of`, Nix's paths fetched and
-/// built of all it said it would.
+/// built of all it said it would, or the bytes of its images' layers Compose has pulled of all it
+/// will.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Count {
     pub done: u64,

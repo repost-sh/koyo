@@ -257,7 +257,7 @@ fn services_that_don_t_come_up_in_the_trial_fail_their_step_before_start_runs() 
         step: SaveStep::Services,
         failure: SaveFailure::Project {
             detail: "docker compose up exited with 1".to_owned(),
-            output: "Error response from daemon: pull access denied for postgres".to_owned(),
+            output: "Error response from daemon: pull access denied for koyo-fixture/absent, repository does not exist or may require 'docker login'".to_owned(),
         },
     };
     assert_eq!(failed.save, said);

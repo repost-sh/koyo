@@ -211,9 +211,12 @@ impl Service {
         }
     }
 
-    /// Takes `script` in `making`'s container, in its checkout at `checkout`: which part failed.
+    /// Takes `script` in `making`'s container, in its checkout at `checkout`, what the tool at
+    /// work counts of it said as its step's: which part failed.
     fn script(&self, making: &Making, checkout: &str, script: Script) -> Result<(), String> {
-        (start::run(&self.container(making)?, checkout, script))
+        let step = making.stage.said();
+        let heard = |count| self.making_counted(making, step, count);
+        (start::run(&self.container(making)?, checkout, script, &heard))
             .map(drop)
             .map_err(ScriptFailed::detail)
     }

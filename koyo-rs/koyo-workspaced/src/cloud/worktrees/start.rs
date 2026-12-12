@@ -5,8 +5,8 @@
 //! 2. the project's environment made from the checkout's own `.koyo/` ([`develop`]), so a change
 //!    there reaches the container when it starts again, and never in between;
 //! 3. the checkout's services, the services of the compose files its `services` names, brought
-//!    up and ready (`docker compose -f <each> up --detach --wait`), then its `start`, each run in
-//!    a login shell ([`run`]);
+//!    up and ready (`docker compose -f <each> --progress json up --detach --wait`), what Compose
+//!    says read as it goes (`compose`), then its `start`, each run in a login shell ([`run`]);
 //! 4. its `processes`, each in a terminal of its own in the worktree, named after it, which the
 //!    host's terminal daemon runs ([`Service::run_processes`]), then noted on the container as
 //!    run for the start it last had ([`started`]).
@@ -24,8 +24,9 @@ use koyo_workspace_control::{ContainerStep, Count};
 
 use super::setup::{self, environment_file};
 use super::{DUE, INSTALL};
+use crate::cloud::compose;
 use crate::cloud::environment::yml;
-use crate::cloud::exec::{container, login, plain, plain_heard};
+use crate::cloud::exec::{OUTPUT, container, login, login_heard, plain, plain_heard, tail};
 use crate::cloud::nix;
 use crate::cloud::pace::Counting;
 use crate::cloud::prepare::WORKTREES;
@@ -151,39 +152,68 @@ fn print_dev_env(
 }
 
 /// Takes `script`, the step the `.koyo/koyo.yml` of the checkout at `checkout` in `container`
-/// says how to take, in the checkout, in a login shell ([`take`]). What the file says
-/// ([`written`]).
+/// says how to take, in the checkout, in a login shell, what the tool at work counts of it heard
+/// by `heard` ([`take`]). What the file says ([`written`]).
 pub fn run(
     container: &Container,
     checkout: &str,
     script: Script,
+    heard: &dyn Fn(Option<Count>),
 ) -> Result<yml::KoyoYml, ScriptFailed> {
     let yml = written(container, checkout)?;
-    take(container, checkout, script, &yml)?;
+    take(container, checkout, script, &yml, heard)?;
     Ok(yml)
 }
 
 /// Takes `script` as `yml`, the `.koyo/koyo.yml` of the checkout at `checkout` in `container`,
 /// says, in the checkout, in a login shell: the services of its `services` files brought up and
-/// ready, or a script by bash. Done at once when the file doesn't name it.
+/// ready, what Compose counts as it pulls their images heard by `heard` ([`services`]), or a
+/// script by bash. Done at once when the file doesn't name it.
 pub fn take(
     container: &Container,
     checkout: &str,
     script: Script,
     yml: &yml::KoyoYml,
+    heard: &dyn Fn(Option<Count>),
 ) -> Result<(), ScriptFailed> {
     let (name, source) = match script {
         Script::Install => ("install", yml.install.as_deref()),
         Script::Start => ("start", yml.start.as_deref()),
         Script::Services if yml.services.is_empty() => return Ok(()),
-        Script::Services => {
-            let up = compose(&yml.services, &["up", "--detach", "--wait"]);
-            return part(container, checkout, "docker compose up", &up);
-        }
+        Script::Services => return services(container, checkout, &yml.services, heard),
     };
     match source {
         Some(source) => part(container, checkout, name, &["bash", "-c", source]),
         None => Ok(()),
+    }
+}
+
+/// Brings up the services of the compose files `files` of the checkout at `checkout` in
+/// `container`, and readies them, in a login shell, Compose saying how it goes as JSON: how many
+/// bytes its pulls have fetched of all they will heard by `heard` as that changes (`compose`),
+/// and that nothing's counted once it's done. Compose ending in failure is the project's, with the
+/// last of what it said.
+fn services(
+    container: &Container,
+    checkout: &str,
+    files: &[String],
+    heard: &dyn Fn(Option<Count>),
+) -> Result<(), ScriptFailed> {
+    let up = compose(files, &["--progress", "json", "up", "--detach", "--wait"]);
+    let mut log = compose::Log::default();
+    let mut counting = Counting::to(heard);
+    let ran = login_heard(container, &up, checkout, &mut |line| {
+        if let Some(count) = log.read(line) {
+            counting.counted(count);
+        }
+    });
+    counting.done();
+    match ran.map_err(ScriptFailed::Koyo)? {
+        0 => Ok(()),
+        status => {
+            let said = tail(log.said().as_bytes(), OUTPUT);
+            Err(failed_part(container, "docker compose up", status, said))
+        }
     }
 }
 
@@ -199,16 +229,17 @@ fn part(
     if ran.status == 0 {
         return Ok(());
     }
-    log::warn!(
-        "{name} in {} exited with {}: {}",
-        container.name(),
-        ran.status,
-        ran.output
-    );
-    Err(ScriptFailed::Project {
-        detail: format!("{name} exited with {}", ran.status),
-        output: ran.output,
-    })
+    Err(failed_part(container, name, ran.status, ran.output))
+}
+
+/// The part of a step called `name`, which ended in `container` as `status` says after it printed
+/// and said `output`, failed: as the log notes it, and as the project's.
+fn failed_part(container: &Container, name: &str, status: i32, output: String) -> ScriptFailed {
+    log::warn!("{name} in {} exited with {status}: {output}", container.name());
+    ScriptFailed::Project {
+        detail: format!("{name} exited with {status}"),
+        output,
+    }
 }
 
 /// What the `.koyo/koyo.yml` of the checkout at `checkout` in `container` says, the empty file's
@@ -273,7 +304,7 @@ impl Service {
         develop(&container, &checkout, &heard).map_err(|failed| at(step)(failed.detail()))?;
         let yml = written(&container, &checkout).map_err(at(step))?;
         if due {
-            (take(&container, &checkout, Script::Install, &yml))
+            (take(&container, &checkout, Script::Install, &yml, &heard))
                 .map_err(|failed| at(step)(failed.detail()))?;
             installed(&client, name).map_err(at(step))?;
         }
@@ -285,7 +316,7 @@ impl Service {
                 step = said;
                 working(step);
             }
-            (take(&container, &checkout, script, &yml))
+            (take(&container, &checkout, script, &yml, &heard))
                 .map_err(|failed| at(step)(failed.detail()))?;
         }
         self.run_processes(name, &yml).map_err(at(step))?;

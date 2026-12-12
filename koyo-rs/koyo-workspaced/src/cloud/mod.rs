@@ -13,6 +13,7 @@
 
 mod base;
 mod check;
+mod compose;
 pub mod environment;
 mod exec;
 mod nix;

@@ -124,7 +124,7 @@ fn make_steps(
         .map_err(|error| error.message)?;
     setup::profile(&container, server.data)?;
     start::develop(&container, &checkout, heard)?;
-    start::run(&container, &checkout, Script::Install)?;
+    start::run(&container, &checkout, Script::Install, heard)?;
     own.remove_environment_checkout(Path::new(&checkout))
         .map_err(|error| error.message)?;
     own.settle_environment(base.kept).map_err(|error| error.message)?;

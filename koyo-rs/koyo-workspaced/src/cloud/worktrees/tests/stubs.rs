@@ -6,9 +6,12 @@
 //! Mac's repository, as the connection of a move's fetch does, or, in a pool, hands the fetch to
 //! the test to join (`gateway`). A stand-in agent host has no chats to hold or hand over, and
 //! keeps the folders whose chats it's asked to forget ([`agent_host`]). Docker's CLI in a
-//! container ([`docker`]): `compose … up` notes `services` in the folder it's run in, as `start`
-//! notes `started`, or fails, saying so, while the test has left a `fail-services-<folder>` file;
-//! `compose … config` prints a project of the one service `db`. A container's own system
+//! container ([`docker`]): `compose … up` says on its log what Compose 5.8.1 said with
+//! `--progress json` pulling a layer, 1,279,187 of its 1,785,759 bytes downloaded
+//! ([`COMPOSE_PULLING`]), waits at its gate, then notes `services` in the folder it's run in, as
+//! `start` notes `started`; or, while the test has left a `fail-services-<folder>` file, says what
+//! Compose said of a pull Docker Hub denied, and fails ([`COMPOSE_DENIED`]); `compose … config`
+//! prints a project of the one service `db`. A container's own system
 //! answers what this machine can't ([`guest`]): this machine is up, so the wait for a container
 //! to be up ends at once, once its system said it runs, and asked to say its system runs, a
 //! container says so at once, or, held, fails the ask. Koyo's own program's reader of a
@@ -129,9 +132,33 @@ esac
 "#));
 }
 
+/// What Compose 5.8.1 said with `--progress json`, on Debian 13's Docker 26.1.5, as it began
+/// pulling `nginx:1.27-alpine`, up to a layer of 1,785,759 bytes with 1,279,187 downloaded.
+const COMPOSE_PULLING: &str = r#"{"id":"Image nginx:1.27-alpine","status":"Working","text":"Pulling"}
+{"id":"c60e446e49a0","parent_id":"Image nginx:1.27-alpine","status":"Working","text":"Pulling fs layer","details":"0B"}
+{"id":"c60e446e49a0","parent_id":"Image nginx:1.27-alpine","status":"Working","text":"Downloading","details":"1.279MB","current":1279187,"total":1785759,"percent":71}
+"#;
+/// What it said next, the layer pulled and the image with it.
+const COMPOSE_PULLED: &str = r#"{"id":"c60e446e49a0","parent_id":"Image nginx:1.27-alpine","status":"Done","text":"Download complete","details":"0B","percent":100}
+{"id":"c60e446e49a0","parent_id":"Image nginx:1.27-alpine","status":"Done","text":"Pull complete","details":"0B","percent":100}
+{"id":"Image nginx:1.27-alpine","status":"Done","text":"Pulled"}
+"#;
+/// What Compose 5.8.1 said with `--progress json` of an image Docker Hub denied it.
+const COMPOSE_DENIED: &str = r#"{"id":"Image koyo-fixture/absent:1","status":"Working","text":"Pulling"}
+{"id":"Image koyo-fixture/absent:1","status":"Error","text":"Error","details":"pull access denied for koyo-fixture/absent, repository does not exist or may require 'docker login'"}
+{"error":true,"message":"Error response from daemon: pull access denied for koyo-fixture/absent, repository does not exist or may require 'docker login'"}
+"#;
+
 /// Docker's CLI, as a container's login shell finds it, in `root`'s `bin`, as the module's
-/// documentation says.
+/// documentation says, what it says as Compose kept beside it.
 pub(super) fn docker(root: &Path) {
+    for (said, lines) in [
+        ("pulling", COMPOSE_PULLING),
+        ("pulled", COMPOSE_PULLED),
+        ("denied", COMPOSE_DENIED),
+    ] {
+        fs::write(root.join(format!("compose-{said}")), lines).unwrap();
+    }
     let root = root.display();
     script(Path::new(&format!("{root}/bin/docker")), &format!(r#"#!/bin/sh
 case " $* " in
@@ -141,9 +168,13 @@ case " $* " in
   echo "{{\"name\":\"monorepo\",\"services\":{{\"db\":$db}}}}";;
 *" up "*)
   if [ -e "{root}/fail-services-$(basename "$PWD")" ]; then
-    echo "Error response from daemon: pull access denied for postgres" >&2
+    cat "{root}/compose-denied" >&2
     exit 1
   fi
+  cat "{root}/compose-pulling" >&2
+  gate="{root}/gates/$(basename "$PWD")-services"
+  if [ -p "$gate" ]; then read _ < "$gate"; fi
+  cat "{root}/compose-pulled" >&2
   echo services >> started;;
 esac
 "#));

@@ -17,9 +17,10 @@
 //! a real container has: `nix` in the home's profile, which prints `export FROM_FLAKE=1`, saying
 //! on its log as Nix's JSON does that it's copied 1 of 4 paths, then all 4, or, to `nix eval`,
 //! the name and version of two packages; `docker`, on the login shell's `PATH` as the
-//! base's is on every one's, whose `compose … up` notes `services` where `start` notes `started`,
-//! or fails while the test says so, and whose `compose … config` prints a project of one service
-//! (`stubs::docker`); and the home's `.profile`, which loads Koyo's profile as the base's
+//! base's is on every one's, whose `compose … up` says on its log as Compose's JSON does that
+//! it's pulled 1,279,187 of a layer's 1,785,759 bytes, then notes `services` where `start` notes
+//! `started`, or fails while the test says so, and whose `compose … config` prints a project of
+//! one service (`stubs::docker`); and the home's `.profile`, which loads Koyo's profile as the base's
 //! `/etc/profile.d` hook does. Each
 //! step the test watches waits at a gate of its own, a FIFO a stub reads a line from, so the
 //! listing is read while that step is under way. Koyo's own program in a container, an agent
@@ -92,6 +93,9 @@ echo '@nix {"action":"result","id":2,"type":105,"fields":[1,4,1,0]}' >&2
 "#;
 /// What that comes to.
 const COUNTED: Count = Count { done: 1, of: 4 };
+/// What the stub of `docker compose up` says it's pulled before its gate comes to
+/// (`stubs::COMPOSE_PULLING`).
+const PULLED: Count = Count { done: 1_279_187, of: 1_785_759 };
 
 /// The lock of this Mac's flake: nixpkgs at `nixos-26.11`.
 const FLAKE_LOCK: &str = r#"{"nodes": {"nixpkgs": {"locked": {"owner": "NixOS", "repo": "nixpkgs",
@@ -448,12 +452,12 @@ fn working(step: ContainerStep) -> impl Fn(&Worktree) -> bool {
     }
 }
 
-/// Whether a worktree's container is made at `step`, Nix having counted what the stub says it
-/// has before its gate ([`COUNTED`]).
-fn counted(step: ContainerStep) -> impl Fn(&Worktree) -> bool {
+/// Whether a worktree's container is made at `step`, the tool at work having counted `count`,
+/// what its stub says it has before its gate: Nix's [`COUNTED`], Compose's [`PULLED`].
+fn counted(step: ContainerStep, count: Count) -> impl Fn(&Worktree) -> bool {
     move |worktree| match worktree.container {
         Some(ContainerState::Working { step: at, pace }) => {
-            at == step && pace.count == Some(COUNTED)
+            at == step && pace.count == Some(count)
         }
         _ => false,
     }

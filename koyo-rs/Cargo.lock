@@ -6122,6 +6122,7 @@ dependencies = [
 name = "koyo-workspaced"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "crossbeam-channel",
  "dirs 6.0.0",
  "koyo-agent-wire",

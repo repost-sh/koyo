@@ -87,10 +87,30 @@ mod tests {
     use super::RECIPE;
 
     #[test]
-    fn the_base_runs_docker_and_compose_its_socket_koyo_s_group() {
+    fn the_base_runs_debian_s_docker_its_socket_koyo_s_group_with_compose_and_buildx_pinned() {
         let lines: Vec<&str> = RECIPE.lines().collect();
         let has = |line: &str| lines.contains(&line);
-        assert!(has("apt-get install --yes docker.io docker-compose"));
+        assert!(has("apt-get install --yes docker.io docker-buildx-"), "Debian's engine alone");
+        let sums = [
+            "  compose=x86_64 compose_sum=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359",
+            "  buildx=amd64 buildx_sum=903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4",
+            "  compose=aarch64 compose_sum=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce",
+            "  buildx=arm64 buildx_sum=05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8",
+        ];
+        assert!(sums.iter().all(|sum| has(sum)), "each release's own hash for each processor");
+        let fetched = [
+            ("docker-compose", "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-$compose", "compose_sum"),
+            ("docker-buildx", "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-$buildx", "buildx_sum"),
+        ];
+        for (plugin, url, sum) in fetched {
+            let file = format!("/tmp/{plugin}");
+            let curl = "curl --fail --silent --show-error --location --output";
+            assert!(has(&format!("{curl} {file} \"{url}\"")), "{plugin} fetched");
+            let check = format!("echo \"${sum}  {file}\" | sha256sum --check --quiet >&2");
+            assert!(has(&check), "{plugin} checked, a mismatch saying so where the build says why");
+            let plugins = "/usr/local/lib/docker/cli-plugins";
+            assert!(has(&format!("install -D --mode=0755 {file} {plugins}/{plugin}")));
+        }
         assert!(has("systemctl enable docker.service docker.socket"));
         let drop_in = "/etc/systemd/system/docker.socket.d/koyo.conf";
         assert!(has(&format!("printf '%s\\n' '[Socket]' 'SocketGroup=koyo' >{drop_in}")));

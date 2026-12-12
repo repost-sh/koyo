@@ -1,9 +1,10 @@
 //! How the step each making under way is at goes (`docs/cloud.md` 6.1): since when, by this
-//! server's clock, from the moment the making is first said or found at it; what Nix counted of
-//! it, as it makes the project's environment; and how long it and the steps after it take, as the
-//! project's last makings and saves say (`store::timings`), the steps after it those the making
-//! planned (`make::plan`). A step's time is noted as the making moves on from it; one that failed
-//! begins again when it's tried again.
+//! server's clock, from the moment the making is first said or found at it; what the tool at work
+//! counted of it, Nix as it makes the project's environment, Compose as it pulls the services'
+//! images; and how long it and the steps after it take, as the project's last makings and saves
+//! say (`store::timings`), the steps after it those the making planned (`make::plan`). A step's
+//! time is noted as the making moves on from it; one that failed begins again when it's tried
+//! again.
 
 use std::collections::HashMap;
 
@@ -22,7 +23,7 @@ pub struct Paces {
     plans: Mutex<HashMap<WorktreeId, Vec<Stage>>>,
 }
 
-/// A making's step under way: which, since when, and what Nix counted of it.
+/// A making's step under way: which, since when, and what the tool at work counted of it.
 #[derive(Clone, Copy, Debug)]
 struct Under {
     step: ContainerStep,
@@ -49,7 +50,7 @@ impl Paces {
         *at
     }
 
-    /// Notes that Nix counted `count` of the making of `worktree` at `step`.
+    /// Notes that the tool at work counted `count` of the making of `worktree` at `step`.
     fn counted(&self, worktree: &WorktreeId, step: ContainerStep, count: Option<Count>) {
         self.at(worktree, step);
         if let Some(at) = self.under.lock().get_mut(worktree) {
@@ -121,7 +122,7 @@ impl Service {
         }
     }
 
-    /// Says Nix counted `count` of `making`'s step under way, `step`.
+    /// Says the tool at work counted `count` of `making`'s step under way, `step`.
     pub(super) fn making_counted(&self, making: &Making, step: ContainerStep, count: Option<Count>) {
         (self.cloud.makings.paces).counted(&making.worktree, step, count);
         self.follows.changed(&making.project);

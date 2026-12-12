@@ -10,16 +10,41 @@
 # without nesting, and the container is already what isolates a worktree's builds (12,
 # unverified).
 #
-# Docker and Compose are Debian's, installed as they were tried in a container of the profile
-# koyo, and Docker starts with each container, so a project's services run as the images its
-# compose files name. Its socket is koyo's group's: every process Koyo starts in a container is
-# an Incus exec as koyo's uid and gid, which carries no other group, so koyo in the group docker
-# would reach nothing.
+# Docker is Debian's, installed as it was tried in a container of the profile koyo, and starts
+# with each container, so a project's services run as the images its compose files name. Its
+# socket is koyo's group's: every process Koyo starts in a container is an Incus exec as koyo's
+# uid and gid, which carries no other group, so koyo in the group docker would reach nothing.
+#
+# Compose and buildx are Docker's own releases, the docker command's plugins for every user, in
+# place of Debian's, each checked against the hash its release publishes for the container's
+# processor, a mismatch saying which file: Debian 13's Compose 2.26 says nothing of its progress a
+# program can read, where Compose's --progress json says how many bytes of each layer a pull has
+# fetched of all it will (docs/cloud.md 6.1); and Compose 5 builds a service's image through
+# buildx 0.17 or later, which Debian's 0.13 isn't.
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install --yes --no-install-recommends ca-certificates curl git locales sudo xz-utils
-apt-get install --yes docker.io docker-compose
+apt-get install --yes docker.io docker-buildx-
+case $(dpkg --print-architecture) in
+amd64)
+  compose=x86_64 compose_sum=cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+  buildx=amd64 buildx_sum=903090816da68f8bc1a2ff5346dd163a5adacfce4548d003c75df42cd47a9bf4
+  ;;
+arm64)
+  compose=aarch64 compose_sum=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce
+  buildx=arm64 buildx_sum=05c88e0f9152825e609a1cdb391faf14d5f94d23d071eaecb87bae69d98da8b8
+  ;;
+esac
+curl --fail --silent --show-error --location --output /tmp/docker-compose "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-$compose"
+echo "$compose_sum  /tmp/docker-compose" | sha256sum --check --quiet >&2
+curl --fail --silent --show-error --location --output /tmp/docker-buildx "https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-$buildx"
+echo "$buildx_sum  /tmp/docker-buildx" | sha256sum --check --quiet >&2
+install -D --mode=0755 /tmp/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+install -D --mode=0755 /tmp/docker-buildx /usr/local/lib/docker/cli-plugins/docker-buildx
+rm /tmp/docker-compose /tmp/docker-buildx
+docker compose version
+docker buildx version
 sed -i 's/^# *\(en_US.UTF-8 UTF-8\)$/\1/' /etc/locale.gen
 locale-gen
 update-locale LANG=en_US.UTF-8

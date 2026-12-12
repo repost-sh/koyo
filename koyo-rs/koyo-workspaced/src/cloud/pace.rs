@@ -1,6 +1,6 @@
 //! How a step of a making or a save goes as it's under way (`docs/cloud.md` 6.1, 6.3): when it
-//! began, by this server's clock, what the tool at work counted of it (`nix`), and how long it and
-//! the steps after it take, as the project's last times say (`store::timings`).
+//! began, by this server's clock, what the tool at work counted of it (`nix`, `compose`), and how
+//! long it and the steps after it take, as the project's last times say (`store::timings`).
 
 use std::path::Path;
 
@@ -28,8 +28,9 @@ pub fn pace(
 }
 
 /// What a tool counts, passed on each time it changes: Nix's paths, a few a second at most, and
-/// never what it says of each one's bytes; the followers of a making or a save are sent each
-/// burst of changes once it settles (`follow`).
+/// never what it says of each one's bytes; or the bytes Compose's pulls fetch, as often as Docker
+/// says them; the followers of a making or a save are sent each burst of changes once it settles,
+/// or half a second into one that goes on (`follow`).
 pub struct Counting<'a> {
     heard: &'a dyn Fn(Option<Count>),
     told: Option<Count>,

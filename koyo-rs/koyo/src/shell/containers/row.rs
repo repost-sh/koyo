@@ -4,10 +4,10 @@
 //! worktree an agent sets its project's environment up in, its container being made as its
 //! Environment panel says it, "Making monorepo's container", whatever the step (4.2); how long the
 //! step has taken and what's left beside it, "1m 42s · about 4 min left", and how much of it is
-//! done as a bar under it where Nix counts that; the step that failed beside an X where the
-//! spinner turned, its words where they stood, "Couldn't install dependencies", or a later start
-//! that did, "Couldn't start: start exited with 1.", with **Try Again** under them; nothing once
-//! it runs.
+//! done as a bar under it where the tool at work counts that; the step that failed beside an X
+//! where the spinner turned, its words where they stood, "Couldn't install dependencies", or a
+//! later start that did, "Couldn't start: start exited with 1.", with **Try Again** under them;
+//! nothing once it runs.
 
 use gpui_kit::{
     Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,

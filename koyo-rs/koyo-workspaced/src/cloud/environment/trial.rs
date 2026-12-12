@@ -27,8 +27,8 @@ const TRIAL: &str = "-trial";
 
 /// Tries the environment `environment` of the project whose repository on the server is
 /// `repository`, saying each step after the container's with `step` as it's taken, the one before
-/// it done, and what Nix counts as it makes the project's environment there with `heard`: the
-/// step that failed, and how.
+/// it done, and with `heard` what Nix counts as it makes the project's environment there and
+/// Compose as it pulls the services' images: the step that failed, and how.
 pub fn trial(
     server: &Server<'_>,
     repository: &Path,
@@ -83,7 +83,8 @@ fn steps(
     ];
     for (script, said) in scripts.into_iter().filter(|(script, _)| script.named(&yml)) {
         step(said);
-        (start::take(&container, &checkout, script, &yml)).map_err(|failed| (said, failed))?;
+        (start::take(&container, &checkout, script, &yml, heard))
+            .map_err(|failed| (said, failed))?;
     }
     Ok(())
 }
