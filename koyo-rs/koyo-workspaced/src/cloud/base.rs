@@ -116,4 +116,15 @@ mod tests {
         assert!(has(&format!("printf '%s\\n' '[Socket]' 'SocketGroup=koyo' >{drop_in}")));
         assert!(!RECIPE.contains("usermod"), "koyo's execs carry no group but its own");
     }
+
+    #[test]
+    fn every_download_the_base_checks_says_a_mismatch_where_its_build_says_why() {
+        let checks: Vec<&str> = (RECIPE.lines())
+            .filter(|line| line.contains("sha256sum --check"))
+            .collect();
+        assert_eq!(checks.len(), 3, "Compose, buildx and the Nix installer: {checks:?}");
+        for check in checks {
+            assert!(check.ends_with(" >&2"), "its FAILED line on stderr: {check}");
+        }
+    }
 }

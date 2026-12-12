@@ -64,7 +64,7 @@ mkdir -p /etc/nix
 printf '%s\n' 'experimental-features = nix-command flakes' 'sandbox = false' >/etc/nix/nix.conf
 install --directory --mode=0755 --owner=koyo --group=koyo /nix
 su --login koyo --command 'curl --fail --silent --show-error --location --output /tmp/install-nix https://releases.nixos.org/nix/nix-2.36.0/install'
-echo '8388dfd4d3c3a0c2dc79f764d453eafcc244255f47c93c1958f4775af22f0353  /tmp/install-nix' | sha256sum --check --quiet
+echo '8388dfd4d3c3a0c2dc79f764d453eafcc244255f47c93c1958f4775af22f0353  /tmp/install-nix' | sha256sum --check --quiet >&2
 su --login koyo --command 'sh /tmp/install-nix --no-daemon --no-channel-add'
 rm /tmp/install-nix
 su --login koyo --command 'nix --version'
