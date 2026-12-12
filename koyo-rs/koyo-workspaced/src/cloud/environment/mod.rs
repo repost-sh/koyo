@@ -33,7 +33,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use koyo_git::{GitError, Kept, Repo};
 use koyo_incus::{Client, Config};
 use koyo_place::Layout;
-use koyo_workspace_control::Count;
 use parking_lot::Mutex;
 
 use crate::cloud::worktrees::start::ScriptFailed;
@@ -77,13 +76,13 @@ pub struct Base<'a> {
 /// and noted used: its container's name. One is made at a time for each `.koyo/`; a base with no
 /// `.koyo/koyo.yml` has the project's empty one. `missing` is told once, as it's found missing:
 /// before this waits for another making of it, or, when it went while this waited, before this
-/// makes it; and `heard` what Nix counts as this makes it.
+/// makes it.
 pub fn ensure(
     environments: &Environments,
     server: &Server<'_>,
     base: &Base<'_>,
     project: &str,
-    (missing, heard): (&mut dyn FnMut(), &dyn Fn(Option<Count>)),
+    missing: &mut dyn FnMut(),
 ) -> Result<String, ScriptFailed> {
     let name = of(base.repository, base.tip, project).map_err(|error| error.message)?;
     let found = snapshot::exists(&server.client, &name)?;
@@ -96,7 +95,7 @@ pub fn ensure(
         if found {
             missing();
         }
-        snapshot::make(server, base, &name, heard)?;
+        snapshot::make(server, base, &name)?;
     }
     used(&server.client, &name, SystemTime::now())?;
     Ok(name)

@@ -1,10 +1,9 @@
 //! How the step each making under way is at goes (`docs/cloud.md` 6.1): since when, by this
 //! server's clock, from the moment the making is first said or found at it; what the tool at work
-//! counted of it, Nix as it makes the project's environment, Compose as it pulls the services'
-//! images; and how long it and the steps after it take, as the project's last makings and saves
-//! say (`store::timings`), the steps after it those the making planned (`make::plan`). A step's
-//! time is noted as the making moves on from it; one that failed begins again when it's tried
-//! again.
+//! counted of it, Compose as it pulls the services' images; and how long it and the steps after it
+//! take, as the project's last makings and saves say (`store::timings`), the steps after it those
+//! the making planned (`make::plan`). A step's time is noted as the making moves on from it; one
+//! that failed begins again when it's tried again.
 
 use std::collections::HashMap;
 

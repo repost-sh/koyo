@@ -1,8 +1,8 @@
 //! **Save** (`docs/cloud.md` 4.2 step 5), which makes the environment from scratch, tries it in a
 //! container of its own and saves it on `koyo/environment` in the container's repository and the
 //! server's, its commit by whom the save says, which a second service, as this Mac's, takes,
-//! saying the steps it took as it goes, since when the one under way began and what Nix counted
-//! of it, and noting how long each took; or says which step failed, after which steps: the
+//! saying the steps it took as it goes, since when the one under way began, nothing counted of
+//! what Nix fetches, and noting how long each took; or says which step failed, after which steps: the
 //! project's, Nix, `install`, its services or `start`, with its output, committing nothing, or
 //! Koyo's own work, why, in a line; and a save of an environment the server has says only its
 //! trial; services that don't come up in the trial fail their own step, saying so, before
@@ -53,23 +53,21 @@ fn save_commits_koyo_alone_keeps_its_branch_on_the_server_and_this_mac_takes_it(
     let asked = Arc::new(Mutex::new(Vec::new()));
     let before = Pace::now();
     server.service.save(&project, &made.id, by(), taken_by(&mac, &project, &asked)).unwrap();
-    let counting = environment_until(&server, |environment| match environment.save {
-        Save::Saving { step, pace, .. } => {
-            step == SaveStep::Environment && pace.count == Some(COUNTED)
-        }
-        _ => false,
+    let at_work = server.hold(&format!("{environment}-develop"));
+    let building = environment_until(&server, |environment| {
+        matches!(environment.save, Save::Saving { step: SaveStep::Environment, .. })
     });
-    let Save::Saving { done, pace, .. } = counting.save else {
-        panic!("{:?}", counting.save);
+    let Save::Saving { done, pace, .. } = building.save else {
+        panic!("{:?}", building.save);
     };
     assert!(done.is_empty());
+    assert_eq!(pace.count, None, "Nix has said it's to copy 4 paths and copied 1");
     assert!(pace.since >= before && pace.since <= Pace::now(), "{pace:?}");
     assert!(pace.takes.is_some(), "as the setup's making built the empty environment");
     assert_eq!(pace.after, None, "no save tried an environment before");
     let again = server.service.save(&project, &made.id, by(), taken_by(&mac, &project, &asked));
     assert_eq!(again.unwrap_err().message, "Its environment is being saved.");
-    server.pass(&format!("{environment}-develop"));
-    environment_until(&server, |environment| at(&environment.save, &[], SaveStep::Environment));
+    drop(at_work);
     server.pass(&format!("{environment}-install"));
     let took = [
         SaveStep::Environment,

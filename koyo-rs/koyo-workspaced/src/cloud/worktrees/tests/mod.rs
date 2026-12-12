@@ -85,14 +85,12 @@ const SECRET: &str = "SECRET=tick-me-4471";
 /// What the unticked `.env.production` holds, which never leaves this Mac.
 const PRODUCTION: &str = "DATABASE=prod-never-9823";
 /// What the stub of `nix print-dev-env` says on its log, as `--log-format internal-json` does,
-/// before its gate: it's to copy 4 paths, and has copied 1.
+/// before its gate: it's to copy 4 paths, and has copied 1, which nothing counts.
 const NIX_COUNTING: &str = r#"echo '@nix {"action":"start","id":1,"level":0,"type":102,"text":""}' >&2
 echo '@nix {"action":"result","id":1,"type":106,"fields":[103,4]}' >&2
 echo '@nix {"action":"start","id":2,"level":4,"type":103,"text":""}' >&2
 echo '@nix {"action":"result","id":2,"type":105,"fields":[1,4,1,0]}' >&2
 "#;
-/// What that comes to.
-const COUNTED: Count = Count { done: 1, of: 4 };
 /// What the stub of `docker compose up` says it's pulled before its gate comes to
 /// (`stubs::COMPOSE_PULLING`).
 const PULLED: Count = Count { done: 1_279_187, of: 1_785_759 };
@@ -245,6 +243,15 @@ impl Server {
     /// The checkout of the worktree whose container is `name`.
     fn checkout(&self, name: &str) -> PathBuf {
         Path::new(&self.layout.work).join(name)
+    }
+
+    /// Holds what comes to the gate `gate` there, once it has come: it goes on once what's
+    /// returned is dropped.
+    fn hold(&self, gate: &str) -> fs::File {
+        let gate = self.root.join("gates").join(gate);
+        let (opened, open) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || opened.send(fs::OpenOptions::new().write(true).open(gate)));
+        open.recv_timeout(WAIT).expect("nothing came to the gate").unwrap()
     }
 
     /// Writes `line` into the gate `gate`, once what reads it there opened it.
@@ -453,7 +460,7 @@ fn working(step: ContainerStep) -> impl Fn(&Worktree) -> bool {
 }
 
 /// Whether a worktree's container is made at `step`, the tool at work having counted `count`,
-/// what its stub says it has before its gate: Nix's [`COUNTED`], Compose's [`PULLED`].
+/// what its stub says it has before its gate: Compose's [`PULLED`].
 fn counted(step: ContainerStep, count: Count) -> impl Fn(&Worktree) -> bool {
     move |worktree| match worktree.container {
         Some(ContainerState::Working { step: at, pace }) => {

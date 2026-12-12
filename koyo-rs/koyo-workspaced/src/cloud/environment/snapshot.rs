@@ -26,7 +26,6 @@ use std::time::Duration;
 use koyo_git::Repo;
 use koyo_incus::{Client, NewInstance, Source, StateChange};
 use koyo_place::Place;
-use koyo_workspace_control::Count;
 
 use super::{Base, Server};
 use crate::cloud::base::{self, SNAPSHOT};
@@ -65,15 +64,9 @@ pub fn exists(client: &Client, name: &str) -> Result<bool, String> {
 }
 
 /// Makes the environment `name` of `base`, its container removed when a step fails: what
-/// `install` printed when it was that. `heard` hears what Nix counts as it makes the project's
-/// environment there.
-pub fn make(
-    server: &Server<'_>,
-    base: &Base<'_>,
-    name: &str,
-    heard: &dyn Fn(Option<Count>),
-) -> Result<(), ScriptFailed> {
-    let made = make_steps(server, base, name, heard);
+/// `install` printed when it was that.
+pub fn make(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), ScriptFailed> {
+    let made = make_steps(server, base, name);
     if made.is_err()
         && let Err(error) = run::remove(&server.client, name)
     {
@@ -82,12 +75,7 @@ pub fn make(
     made
 }
 
-fn make_steps(
-    server: &Server<'_>,
-    base: &Base<'_>,
-    name: &str,
-    heard: &dyn Fn(Option<Count>),
-) -> Result<(), ScriptFailed> {
+fn make_steps(server: &Server<'_>, base: &Base<'_>, name: &str) -> Result<(), ScriptFailed> {
     let client = &server.client;
     let incus = |error: koyo_incus::IncusError| error.to_string();
     run::remove(client, name).map_err(incus)?;
@@ -123,8 +111,9 @@ fn make_steps(
     own.check_out_environment(Path::new(&checkout))
         .map_err(|error| error.message)?;
     setup::profile(&container, server.data)?;
-    start::develop(&container, &checkout, heard)?;
-    start::run(&container, &checkout, Script::Install, heard)?;
+    start::develop(&container, &checkout)?;
+    let unheard = |_| {};
+    start::run(&container, &checkout, Script::Install, &unheard)?;
     own.remove_environment_checkout(Path::new(&checkout))
         .map_err(|error| error.message)?;
     own.settle_environment(base.kept).map_err(|error| error.message)?;

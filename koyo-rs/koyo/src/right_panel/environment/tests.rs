@@ -368,11 +368,11 @@ fn pace(since: u64) -> Pace {
 
 #[test]
 fn the_step_under_way_says_how_long_it_s_taken_what_s_left_and_how_much_is_done() {
-    let saving = |count| Environment {
+    let saving = |step, count| Environment {
         written: written(),
         save: Save::Saving {
             done: vec![SaveStep::Container],
-            step: SaveStep::Install,
+            step,
             pace: Pace {
                 count,
                 takes: Some(180),
@@ -381,7 +381,7 @@ fn the_step_under_way_says_how_long_it_s_taken_what_s_left_and_how_much_is_done(
             },
         },
     };
-    let installing = saving(None);
+    let installing = saving(SaveStep::Install, None);
     let says = |environment, now| said(environment, (&setup(false), &Merge::default()), "monorepo", now);
     let tried = Line::marked(Mark::Done, "Trying it in a fresh container");
     let at = Line::marked(Mark::Working, "Installing");
@@ -391,8 +391,9 @@ fn the_step_under_way_says_how_long_it_s_taken_what_s_left_and_how_much_is_done(
     let left = Some("1m 42s · about 4 min left".to_owned());
     assert_eq!(later.checklist, [tried, at.beside(left)]);
     assert_eq!(later.count, None, "install counts nothing");
-    let nix = saving(Some(Count { done: 3, of: 12 }));
-    assert_eq!(says(&nix, NOW + 102).count, Some(Count { done: 3, of: 12 }), "Nix counts");
+    let pulled = Count { done: 1_279_187, of: 1_785_759 };
+    let pulling = saving(SaveStep::Services, Some(pulled));
+    assert_eq!(says(&pulling, NOW + 102).count, Some(pulled), "Compose counts");
 }
 
 #[test]

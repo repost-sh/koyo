@@ -5,7 +5,7 @@
 //! services, then with its flake written too; what's written, section by section, with **Save**;
 //! a project that needs nothing, in one line; parts that couldn't be read, each saying why; a
 //! save under way, the steps it took checked and the one it's at turning, a line each, how long
-//! it's taken and what's left under it, and, building the environment, how much Nix has fetched
+//! it's taken and what's left under it, and, starting its services, how much Compose has pulled
 //! as a bar under that; then one that failed, an X on the step that failed, what failed and its
 //! output under it, with **Send to Agent**; saved, with **Merge into main**; and merged into main,
 //! its push the person's. Saved as PNGs in `.artifacts/qa/environment/`:
@@ -39,6 +39,8 @@ use crate::visual::{Drawn, Result, out_dir};
 
 /// Where the pictures go, relative to the checkout.
 const OUT: &str = ".artifacts/qa/environment";
+/// The bytes Compose has pulled of all it will, as its services start.
+const PULLED: Count = Count { done: 1_279_187, of: 1_785_759 };
 /// How high the panel is drawn.
 const HEIGHT: f32 = 900.;
 
@@ -54,8 +56,8 @@ fn draw() -> Result<Vec<String>> {
         .collect())
 }
 
-/// This checkout's row in the sidebar while its container is made, at the container, Nix
-/// counting what it fetches, how long it's taken and what's left under it.
+/// This checkout's row in the sidebar while its container is made, at its services, Compose
+/// counting what it pulls, how long it's taken and what's left under it.
 fn making() -> Result<PathBuf> {
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
     let shell = drawn.shell.clone();
@@ -63,8 +65,8 @@ fn making() -> Result<PathBuf> {
         shell.update(cx, |shell, cx| {
             if let Some(unit) = shell.workspace.branch_mut() {
                 unit.container = Some(ContainerState::Working {
-                    step: ContainerStep::Container,
-                    pace: paced(Some(Count { done: 37, of: 112 })),
+                    step: ContainerStep::Services,
+                    pace: paced(Some(PULLED)),
                 });
             }
             cx.notify();
@@ -87,12 +89,12 @@ fn panel() -> Result<Vec<PathBuf>> {
     let saving = Save::Saving {
         done: [made.as_slice(), &[SaveStep::Install]].concat(),
         step: SaveStep::Services,
-        pace: paced(None),
+        pace: paced(Some(PULLED)),
     };
     let building = Save::Saving {
         done: Vec::new(),
         step: SaveStep::Environment,
-        pace: paced(Some(Count { done: 37, of: 112 })),
+        pace: paced(None),
     };
     let failed = Save::Failed {
         done: made,
@@ -123,7 +125,7 @@ fn panel() -> Result<Vec<PathBuf>> {
         (environment(filled(), Save::Unsaved), false, none(), "environment-filled.png"),
         (environment(nothing(), Save::Unsaved), false, none(), "environment-nothing.png"),
         (environment(unread(), Save::Unsaved), false, none(), "environment-unread.png"),
-        (environment(filled(), building), false, none(), "environment-saving-nix.png"),
+        (environment(filled(), building), false, none(), "environment-building.png"),
         (environment(filled(), saving), false, none(), "environment-saving.png"),
         (environment(filled(), failed), false, none(), "environment-failed.png"),
         (environment(filled(), Save::Saved), false, into(false), "environment-saved.png"),
@@ -148,7 +150,7 @@ fn panel() -> Result<Vec<PathBuf>> {
 }
 
 /// A step under way for 1m 42s of the 3 minutes it took the last times, 2m 30s of steps after
-/// it, `count` of it done as Nix counts it.
+/// it, `count` of it done as Compose counts it.
 fn paced(count: Option<Count>) -> Pace {
     Pace {
         since: Pace::now() - 102,

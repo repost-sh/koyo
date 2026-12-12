@@ -396,7 +396,7 @@ impl Service {
             step = SaveStep::Environment;
             self.making_environment(saving);
         };
-        let found = ensure(&self.cloud.environments, &environments, &base, &project, (&mut missing, &heard));
+        let found = ensure(&self.cloud.environments, &environments, &base, &project, &mut missing);
         let environment = found.map_err(|failed| (step, failed))?;
         if step == SaveStep::Environment {
             self.took(saving, SaveStep::Container);

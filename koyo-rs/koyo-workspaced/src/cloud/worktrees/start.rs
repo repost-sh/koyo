@@ -105,16 +105,10 @@ pub fn compose<'a>(files: &'a [String], command: &[&'a str]) -> Vec<&'a str> {
 /// Makes the project's environment in `container` from the `.koyo/` of its checkout at
 /// `checkout`: `nix print-dev-env` of it as a path, so files not yet committed count, run plain,
 /// or nothing while it has no `.koyo/koyo.yml`; what it printed written beside the environment's
-/// file, then moved over it. `heard` hears how many paths Nix has fetched and built of all it
-/// said it would, as that changes (`nix`), and that nothing's counted once it's done. Nix ending
-/// in failure is the project's, with what it said.
-pub fn develop(
-    container: &Container,
-    checkout: &str,
-    heard: &dyn Fn(Option<Count>),
-) -> Result<(), ScriptFailed> {
+/// file, then moved over it. Nix ending in failure is the project's, with what it said (`nix`).
+pub fn develop(container: &Container, checkout: &str) -> Result<(), ScriptFailed> {
     let printed = match koyo_yml(container, checkout)? {
-        Some(_) => print_dev_env(container, checkout, heard)?,
+        Some(_) => print_dev_env(container, checkout)?,
         None => Vec::new(),
     };
     let file = environment_file(container);
@@ -124,24 +118,13 @@ pub fn develop(
     moved.map(drop).map_err(ScriptFailed::from)
 }
 
-/// What `nix print-dev-env` prints of the `.koyo/` of the checkout at `checkout` in `container`,
-/// what it counts heard by `heard` as it runs.
-fn print_dev_env(
-    container: &Container,
-    checkout: &str,
-    heard: &dyn Fn(Option<Count>),
-) -> Result<Vec<u8>, ScriptFailed> {
+/// What `nix print-dev-env` prints of the `.koyo/` of the checkout at `checkout` in `container`.
+fn print_dev_env(container: &Container, checkout: &str) -> Result<Vec<u8>, ScriptFailed> {
     let nix = format!("{}/.nix-profile/bin/nix", container.home());
     let flake = format!("path:{checkout}/.koyo");
     let argv = [&nix, "print-dev-env", "--log-format", "internal-json", &flake];
     let mut log = nix::Log::default();
-    let mut counting = Counting::to(heard);
-    let ran = plain_heard(container, &argv, checkout, &mut |line| {
-        if let Some(count) = log.read(line) {
-            counting.counted(count);
-        }
-    });
-    counting.done();
+    let ran = plain_heard(container, &argv, checkout, &mut |line| log.read(line));
     match ran.map_err(ScriptFailed::Koyo)? {
         (0, printed) => Ok(printed),
         (status, _) => Err(ScriptFailed::Project {
@@ -301,7 +284,7 @@ impl Service {
         let checkout = self.checkout_of(name);
         self.home_files(&container).map_err(at(step))?;
         let heard = |_| {};
-        develop(&container, &checkout, &heard).map_err(|failed| at(step)(failed.detail()))?;
+        develop(&container, &checkout).map_err(|failed| at(step)(failed.detail()))?;
         let yml = written(&container, &checkout).map_err(at(step))?;
         if due {
             (take(&container, &checkout, Script::Install, &yml, &heard))

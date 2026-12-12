@@ -27,8 +27,8 @@ const TRIAL: &str = "-trial";
 
 /// Tries the environment `environment` of the project whose repository on the server is
 /// `repository`, saying each step after the container's with `step` as it's taken, the one before
-/// it done, and with `heard` what Nix counts as it makes the project's environment there and
-/// Compose as it pulls the services' images: the step that failed, and how.
+/// it done, and with `heard` what Compose counts as it pulls the services' images: the step that
+/// failed, and how.
 pub fn trial(
     server: &Server<'_>,
     repository: &Path,
@@ -74,7 +74,7 @@ fn steps(
         .map_err(|error| at(error.message))?;
     let checkout = format!("{}/{name}", server.layout.work);
     (own.check_out_environment(Path::new(&checkout))).map_err(|error| at(error.message))?;
-    start::develop(&container, &checkout, heard).map_err(|failed| (SaveStep::Container, failed))?;
+    start::develop(&container, &checkout).map_err(|failed| (SaveStep::Container, failed))?;
     let yml = start::written(&container, &checkout).map_err(at)?;
     let scripts = [
         (Script::Install, SaveStep::Install),
