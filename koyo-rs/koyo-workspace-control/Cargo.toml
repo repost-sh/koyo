@@ -11,6 +11,7 @@ description = "The workspace service's local half: its folder and the app's own 
 koyo-daemon = { path = "../koyo-daemon" }
 # What every client speaks to the service, re-exported whole.
 koyo-workspace-wire = { path = "../koyo-workspace-wire" }
+log = "0.4"
 
 [lints]
 workspace = true

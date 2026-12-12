@@ -1,11 +1,14 @@
 //! The app's own workspace service: the one in its data folder, which the app starts when none
-//! runs and stops for its own build's to start in its place. Only this type starts or stops
-//! it; a host's is reached over a connection alone (`Client::over`).
+//! runs and stops for its own build's to start in its place, whether the one met says it is
+//! another build's or speaks another protocol (`OwnWorkspace::make_current`). Only this type
+//! starts or stops it; a host's is reached over a connection alone (`Client::over`).
 
 use std::io;
 use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::sync::Arc;
+
+use koyo_workspace_wire::{Client, ClientError, DAEMON_VERSION};
 
 use crate::paths::WorkspaceDir;
 
@@ -42,6 +45,27 @@ impl OwnWorkspace {
     pub fn connector(&self) -> impl Fn() -> io::Result<UnixStream> + Send + Sync + 'static {
         let own = self.clone();
         move || own.connect()
+    }
+
+    /// Has it answer `client`, which reaches it, as this build's: met running as another
+    /// build's, it's stopped, and the client's next call starts this one's. One that speaks
+    /// another protocol is another build's too, as the terminal daemon's is
+    /// (`koyo_term_control::OwnDaemon::connection`): it refuses the hello, and outlives the app
+    /// an update replaced.
+    pub fn make_current(&self, client: &Client) -> Result<(), ClientError> {
+        match client.welcome() {
+            Ok(welcome) if welcome.daemon == DAEMON_VERSION => return Ok(()),
+            Ok(welcome) => log::info!(
+                "the workspace service runs as build {}, this Koyo's is {DAEMON_VERSION}: restarting it",
+                welcome.daemon
+            ),
+            Err(ClientError::Behind(_)) => {
+                log::info!("the workspace service speaks another protocol: restarting it");
+            }
+            Err(error) => return Err(error),
+        }
+        client.disconnect();
+        self.stop().map_err(ClientError::Io)
     }
 
     /// Stops it so another build's can start in its place, through the pid its lock holds: its

@@ -6101,6 +6101,7 @@ version = "0.1.0"
 dependencies = [
  "koyo-daemon",
  "koyo-workspace-wire",
+ "log",
 ]
 
 [[package]]

@@ -20,7 +20,7 @@ use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui_kit::{App, Global, Task};
 use koyo_host::daemons::Daemon;
 use koyo_workspace_control::{
-    Client, ClientError, Cloud, DAEMON_VERSION, Facts, Notice, OwnWorkspace, WorkspaceDir,
+    Client, ClientError, Cloud, Facts, Notice, OwnWorkspace, WorkspaceDir,
 };
 
 use crate::blocking::{self, Blocking};
@@ -129,22 +129,14 @@ pub(crate) fn hold(projects: Vec<(Key, String)>, cx: &mut App) {
 }
 
 /// Has the own service `own`, which `client` reaches, answer as this build's: met running as
-/// another build's, it's stopped, and the client's next call starts this one's.
+/// another build's, or speaking another protocol, it's stopped, and the client's next call
+/// starts this one's (`OwnWorkspace::make_current`).
 pub(crate) fn make_current(
     client: &Client,
     own: &OwnWorkspace,
     _: Blocking<'_>,
 ) -> Result<(), ClientError> {
-    let welcome = client.welcome()?;
-    if welcome.daemon == DAEMON_VERSION {
-        return Ok(());
-    }
-    log::info!(
-        "the workspace service runs as build {}, this Koyo's is {DAEMON_VERSION}: restarting it",
-        welcome.daemon
-    );
-    client.disconnect();
-    own.stop().map_err(ClientError::Io)
+    own.make_current(client)
 }
 
 /// What this machine's service, `workspace` with the client that reaches it, names its projects
