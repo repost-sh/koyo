@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::super::confirm::Question;
 use super::super::{Caller, policy};
-use super::select::{self, TabAt};
+use crate::control::seen::resolve::{self, TabAt};
 use super::{Exec, info, open, output};
 use crate::control::seen::try_update_shell;
 use crate::model::{Pane, Tab};
@@ -29,7 +29,7 @@ pub(crate) fn list(
         let units = if input.all == Some(true) {
             every_unit(shell)
         } else {
-            vec![select::worktree(
+            vec![resolve::worktree(
                 caller,
                 &shell.workspace,
                 input.worktree.as_deref(),
@@ -139,7 +139,7 @@ pub(crate) fn open(
     let shown = policy::shows(input.select, cx);
     let beside = input.place == Some(Place::Beside);
     let pane = try_update_shell(cx, |shell, window, cx| {
-        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        let at = resolve::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
         open::open_on(shell, caller, at, &spec, (beside, shown), window, cx)
     })?;
     Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
@@ -159,10 +159,10 @@ pub(crate) fn select(
     try_update_shell(cx, |shell, window, cx| {
         let workspace = &shell.workspace;
         let ((project, branch, tab), pane) = match target {
-            TabTarget::Pane(pane) => (select::pane(workspace, pane)?, pane),
+            TabTarget::Pane(pane) => (resolve::pane(workspace, pane)?, pane),
             TabTarget::Index { worktree, index } => {
                 let (project, branch) =
-                    select::worktree(caller, workspace, worktree.as_deref(), None)?;
+                    resolve::worktree(caller, workspace, worktree.as_deref(), None)?;
                 let unit = &workspace.projects[project].branches[branch];
                 let tab = usize::try_from(index).unwrap_or(usize::MAX);
                 let pane = (unit.tabs().get(tab))
@@ -186,7 +186,7 @@ pub(crate) fn select(
 /// Moves the tab holding a pane to an index of its strip, the last when past it, and shows it.
 pub(crate) fn move_to(input: &TabMoveInput, cx: &mut App) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, _, cx| {
-        let (project, branch, from) = select::pane(&shell.workspace, input.pane)?;
+        let (project, branch, from) = resolve::pane(&shell.workspace, input.pane)?;
         let Some(unit) = shell.workspace.unit_mut(project, branch) else {
             return Err(ControlError::not_found("The pane's worktree went away."));
         };
@@ -208,7 +208,7 @@ fn to_ask(
     window: &Window,
     cx: &App,
 ) -> Result<(TabAt, ToAsk), ControlError> {
-    let at = select::pane(&shell.workspace, pane)?;
+    let at = resolve::pane(&shell.workspace, pane)?;
     let tab = shell
         .workspace
         .tab(at)

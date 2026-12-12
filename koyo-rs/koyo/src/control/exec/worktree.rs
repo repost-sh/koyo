@@ -18,7 +18,8 @@ use serde_json::Value;
 
 use super::super::confirm::Question;
 use super::super::{Caller, policy};
-use super::{Exec, info, output, select};
+use super::{Exec, info, output};
+use crate::control::seen::resolve;
 use crate::control::seen::{main_shell, try_update_shell, update_shell, window_closed};
 use crate::place::{Seat, WorktreeId};
 use crate::shell::Shell;
@@ -41,8 +42,8 @@ fn project(caller: &Caller, selector: Option<&str>, cx: &App) -> Result<Project,
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let workspace = &shell.read(cx).workspace;
     let at = match selector {
-        Some(selector) => select::project(workspace, selector)?,
-        None => select::worktree(caller, workspace, None, None)?.0,
+        Some(selector) => resolve::project(workspace, selector)?,
+        None => resolve::worktree(caller, workspace, None, None)?.0,
     };
     let project = &workspace.projects[at];
     let seat = project.first_part().seat.clone();
@@ -145,7 +146,7 @@ pub(crate) fn select(
 ) -> Result<Value, ControlError> {
     let selected = try_update_shell(cx, |shell, window, cx| {
         let workspace = &mut shell.workspace;
-        let (project, branch) = select::worktree(
+        let (project, branch) = resolve::worktree(
             caller,
             workspace,
             Some(&input.worktree),
@@ -177,7 +178,7 @@ fn doomed(caller: &Caller, input: &WorktreeDeleteInput, cx: &App) -> Result<Doom
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let shell = shell.read(cx);
     let (project, branch) =
-        select::worktree(caller, &shell.workspace, Some(&input.worktree), None)?;
+        resolve::worktree(caller, &shell.workspace, Some(&input.worktree), None)?;
     let project = &shell.workspace.projects[project];
     let unit = &project.branches[branch];
     if unit.is_main() {

@@ -13,7 +13,7 @@ use crate::blocking::Blocking;
 use koyo_git::Head;
 
 use super::super::Caller;
-use super::info;
+use crate::control::exec::info;
 use crate::model::{BranchUnit, Spot, Workspace};
 
 /// Where a tab is, as `(project, branch, tab)`.

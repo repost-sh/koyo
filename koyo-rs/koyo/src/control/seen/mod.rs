@@ -5,6 +5,7 @@
 //! serves the rest of Koyo.
 
 mod mac;
+pub(super) mod resolve;
 
 use gpui_kit::base::Root;
 use gpui_kit::{AnyWindowHandle, App, Context, Entity, Window};

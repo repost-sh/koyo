@@ -12,7 +12,7 @@ use koyo_agent::protocol::ids::ThreadId;
 use koyo_term_control::Handle;
 
 use super::super::Caller;
-use super::super::select::{self, containing};
+use crate::control::seen::resolve::{self, containing};
 use crate::shell::Shell;
 
 /// The most characters of a name a prompt shows.
@@ -121,7 +121,7 @@ pub(super) fn worktree(caller: &Caller, shell: &Shell, cx: &App) -> Option<(usiz
     } else {
         None
     };
-    known.or_else(|| select::worktree(caller, workspace, Some("current"), None).ok())
+    known.or_else(|| resolve::worktree(caller, workspace, Some("current"), None).ok())
 }
 
 #[cfg(test)]

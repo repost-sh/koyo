@@ -11,7 +11,8 @@ use koyo_app_control::ops::file::{
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use super::{Exec, info, open, output, select};
+use super::{Exec, info, open, output};
+use crate::control::seen::resolve;
 use crate::control::seen::try_update_shell;
 use crate::files::FileEditor;
 use crate::model::{BranchUnit, Tab};
@@ -22,7 +23,7 @@ use crate::model::{BranchUnit, Tab};
 pub(crate) fn open(caller: &Caller, input: &FileOpenInput, cx: &mut App) -> Exec {
     let shown = policy::shows(input.select, cx);
     let opened = try_update_shell(cx, |shell, window, cx| {
-        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        let at = resolve::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
         if input.line.is_none() && input.column.is_some() {
             return Err(ControlError::invalid_input("`column` needs a `line`."));
         }
@@ -67,7 +68,7 @@ pub(crate) fn save(input: &FileSaveInput, cx: &mut App) -> Result<Exec, ControlE
     let unsaved = try_update_shell(cx, |shell, _, cx| {
         let panes: Vec<_> = match target {
             SaveTarget::Pane(id) => {
-                let at = select::pane(&shell.workspace, id)?;
+                let at = resolve::pane(&shell.workspace, id)?;
                 let pane = (shell.workspace.tab(at))
                     .and_then(|tab| tab.panes().into_iter().find(|pane| pane.id == id))
                     .ok_or_else(|| ControlError::not_found(format!("No pane {id} is open.")))?;
@@ -123,7 +124,7 @@ pub(crate) fn changes_open(
 ) -> Result<Value, ControlError> {
     let shown = policy::shows(input.select, cx);
     try_update_shell(cx, |shell, window, cx| {
-        let at = select::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
+        let at = resolve::worktree(caller, &shell.workspace, input.worktree.as_deref(), None)?;
         let pane = open::on_checkout(
             shell,
             at,

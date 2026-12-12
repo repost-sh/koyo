@@ -8,7 +8,8 @@ use koyo_app_control::ops::shared::Edge;
 use serde_json::Value;
 
 use super::super::{Caller, policy};
-use super::{Exec, info, open, output, select};
+use super::{Exec, info, open, output};
+use crate::control::seen::resolve;
 use crate::control::seen::try_update_shell;
 use crate::model::{self, SPLIT_MIN, Tab};
 
@@ -37,10 +38,10 @@ pub(crate) fn split(
     let made_by = matches!(source, SplitSource::New(_)).then(|| caller.clone());
     let shown = policy::shows(input.select, cx);
     let pane = try_update_shell(cx, |shell, window, cx| {
-        let (project, branch, _) = select::pane(&shell.workspace, target)?;
+        let (project, branch, _) = resolve::pane(&shell.workspace, target)?;
         match source {
             SplitSource::Move(moved) => {
-                let (moved_project, moved_branch, _) = select::pane(&shell.workspace, moved)?;
+                let (moved_project, moved_branch, _) = resolve::pane(&shell.workspace, moved)?;
                 if (moved_project, moved_branch) != (project, branch) {
                     return Err(ControlError::invalid_input(
                         "The pane moved must be on the same worktree as the pane split.",
@@ -55,7 +56,7 @@ pub(crate) fn split(
         }
     })?;
     Ok(Exec::Ready(try_update_shell(cx, |shell, window, cx| {
-            let (project, branch, _) = select::pane(&shell.workspace, target)?;
+            let (project, branch, _) = resolve::pane(&shell.workspace, target)?;
             let unit = (shell.workspace.unit_mut(project, branch))
                 .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
             if unit.tab_with(pane).is_none() {
@@ -81,7 +82,7 @@ pub(crate) fn split(
 /// Shows the tab holding a pane and gives the pane the keyboard.
 pub(crate) fn focus(pane: u64, cx: &mut App) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, window, cx| {
-        select::pane(&shell.workspace, pane)?;
+        resolve::pane(&shell.workspace, pane)?;
         shell.focus_pane(pane, crate::keyboard::Intent::PaneFocus, window, cx);
         output(&info::place(shell, pane)?)
     })
@@ -97,7 +98,7 @@ pub(crate) fn resize(input: &PaneResizeInput, cx: &mut App) -> Result<Value, Con
     #[expect(clippy::cast_possible_truncation, reason = "a share between 0 and 1")]
     let ratio = (input.ratio as f32).clamp(SPLIT_MIN, 1. - SPLIT_MIN);
     try_update_shell(cx, |shell, _, cx| {
-        let at = select::pane(&shell.workspace, input.pane)?;
+        let at = resolve::pane(&shell.workspace, input.pane)?;
         let tab = (shell.workspace.tab_mut(at))
             .ok_or_else(|| ControlError::not_found("The pane's tab went away."))?;
         if !give(tab, input.pane, ratio) {
@@ -132,7 +133,7 @@ fn give(tab: &mut Tab, id: u64, ratio: f32) -> bool {
 /// tab's only pane stays where it is.
 pub(crate) fn detach(pane: u64, cx: &mut App) -> Result<Value, ControlError> {
     try_update_shell(cx, |shell, _, cx| {
-        let (project, branch, at) = select::pane(&shell.workspace, pane)?;
+        let (project, branch, at) = resolve::pane(&shell.workspace, pane)?;
         let unit = (shell.workspace.unit_mut(project, branch))
             .ok_or_else(|| ControlError::not_found("The pane's worktree went away."))?;
         if matches!(unit.tabs()[at], Tab::Split(_)) {

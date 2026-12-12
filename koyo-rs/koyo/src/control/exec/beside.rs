@@ -8,7 +8,7 @@ use gpui_kit::{Context, Window};
 use koyo_term_control::Handle;
 
 use super::super::Caller;
-use super::select::{self, TabAt};
+use crate::control::seen::resolve::{self, TabAt};
 use crate::shell::{Place, Shell};
 
 /// The tab `caller` runs in: its chat's, or its terminal's, when a tab shows it.
@@ -29,7 +29,7 @@ fn place(shell: &Shell, caller: &Caller) -> Option<((usize, usize), Option<usize
         return Some(((project, branch), Some(tab)));
     }
     let workspace = &shell.workspace;
-    let (project, branch) = select::worktree(caller, workspace, None, None).ok()?;
+    let (project, branch) = resolve::worktree(caller, workspace, None, None).ok()?;
     Some(((project, branch), workspace.projects[project].branches[branch].shown()))
 }
 
@@ -47,7 +47,7 @@ pub(crate) fn tab(
     let after = place(shell, caller);
     let pane = opening(shell, Place::After(after), cx)?;
     if shown {
-        let (project, branch, tab) = select::pane(&shell.workspace, pane).ok()?;
+        let (project, branch, tab) = resolve::pane(&shell.workspace, pane).ok()?;
         shell.workspace.select_tab(project, branch, tab);
         shell.follow_selection(window, cx);
         cx.notify();

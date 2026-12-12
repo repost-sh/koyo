@@ -7,7 +7,7 @@ use koyo_app_control::ops::shared::{
 };
 use koyo_git::Head;
 
-use super::select::{self, TabAt};
+use crate::control::seen::resolve::{self, TabAt};
 use crate::model::{BranchUnit, Content, Editor, EditorFile, Pane, Project, SplitAxis, Tab};
 use crate::shell::Shell;
 
@@ -140,7 +140,7 @@ pub(crate) fn tree(tab: &Tab) -> PaneTree {
 
 /// Where pane `id` is: its tab's index and its checkout.
 pub(crate) fn place(shell: &Shell, id: u64) -> Result<PanePlace, ControlError> {
-    let (project, branch, tab) = select::pane(&shell.workspace, id)?;
+    let (project, branch, tab) = resolve::pane(&shell.workspace, id)?;
     Ok(place_at(shell, id, (project, branch, tab)))
 }
 

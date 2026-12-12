@@ -18,7 +18,7 @@ use koyo_app_control::ops::browser::BrowserUploadInput;
 use koyo_browser_ipc::FileMode;
 use koyo_term_control::Handle;
 
-use super::super::select::holding;
+use crate::control::seen::resolve::holding;
 use super::super::{Caller, Exec, output};
 use super::acts::on_page;
 use super::frames::{Named, set_files};

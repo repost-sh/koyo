@@ -23,7 +23,8 @@ use serde_json::Value;
 
 use self::choices::Asked;
 use super::super::{Caller, policy};
-use super::{Exec, info, output, select};
+use super::{Exec, info, output};
+use crate::control::seen::resolve;
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
 use crate::chat::start::{Unstarted, start};
@@ -105,9 +106,9 @@ pub(crate) fn choices(
 const ASK_CHOICES: &str = "ask the agent what this worktree's chats can run with";
 
 /// The checkout of the worktree `selector` names.
-/// The worktree `selector` names, as `select::worktree` picks it: its host, and its folder there.
+/// The worktree `selector` names, as `resolve::worktree` picks it: its host, and its folder there.
 fn worktree_seat(caller: &Caller, shell: &Shell, selector: Option<&str>) -> Result<Seat, ControlError> {
-    let (project, branch) = select::worktree(caller, &shell.workspace, selector, None)?;
+    let (project, branch) = resolve::worktree(caller, &shell.workspace, selector, None)?;
     Ok(shell.workspace.projects[project].branches[branch].seat())
 }
 

@@ -15,7 +15,8 @@ use super::super::{Caller, policy};
 use crate::control::seen::{main_shell, try_update_shell, update_shell, window_closed};
 use crate::place::Key;
 use crate::shell::Shell;
-use super::{Exec, info, output, select};
+use super::{Exec, info, output};
+use crate::control::seen::resolve;
 
 /// Every project, with its worktrees.
 pub(crate) fn list(cx: &mut App) -> Result<Value, ControlError> {
@@ -58,7 +59,7 @@ pub(crate) fn add(
 /// Selects the project `selector` names.
 pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError> {
     let key = try_update_shell(cx, |shell, window, cx| {
-        let at = select::project(&shell.workspace, selector)?;
+        let at = resolve::project(&shell.workspace, selector)?;
         shell.workspace.show_project(at);
         shell.follow_selection(window, cx);
         cx.notify();
@@ -71,7 +72,7 @@ pub(crate) fn select(selector: &str, cx: &mut App) -> Result<Value, ControlError
 /// its files stay.
 pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError> {
     let (path, removing) = try_update_shell(cx, |shell, _, cx| {
-        let at = select::project(&shell.workspace, selector)?;
+        let at = resolve::project(&shell.workspace, selector)?;
         let project = &shell.workspace.projects[at];
         let (key, path) = (project.key.clone(), info::project_path(project));
         let removing = shell.remove_project(&key, cx);
@@ -87,7 +88,7 @@ pub(crate) fn remove(selector: &str, cx: &mut App) -> Result<Exec, ControlError>
 /// Moves the project `input` names to its place `to` in the sidebar, the last when past it.
 pub(crate) fn move_to(input: &ProjectMoveInput, cx: &mut App) -> Result<Value, ControlError> {
     let paths = try_update_shell(cx, |shell, _, cx| {
-        let from = select::project(&shell.workspace, &input.project)?;
+        let from = resolve::project(&shell.workspace, &input.project)?;
         let workspace = &mut shell.workspace;
         let selected = workspace.project().map(|project| project.key.clone());
         let to = usize::try_from(input.to)
