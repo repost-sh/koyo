@@ -324,6 +324,10 @@ impl Drop for Client {
 /// Says `hello` on `stream` and reads the service's answer through `reader`, the same
 /// connection: its welcome, or which side is behind, waiting no longer than [`HELLO_TIMEOUT`].
 /// How every connection to the service opens, a client's and a fetch's pipe alike.
+///
+/// The wait is lifted for a welcome alone, the one answer the connection goes on after: a
+/// service that says anything else hangs up, and a Mac refuses to set anything on a socket
+/// whose other end is gone, which would stand in the place of what the service said.
 pub fn greet(
     mut stream: &mut dyn Stream,
     reader: &mut impl BufRead,
@@ -332,10 +336,11 @@ pub fn greet(
     let hello = ClientFrame::Hello(hello.clone());
     write_frame(&mut stream, &hello, MAX_CLIENT_FRAME)?;
     stream.set_read_timeout(Some(HELLO_TIMEOUT))?;
-    let answer = read_frame(reader, MAX_SERVER_FRAME)?;
-    stream.set_read_timeout(None)?;
-    match answer {
-        Some(ServerFrame::Welcome(welcome)) => Ok(welcome),
+    match read_frame(reader, MAX_SERVER_FRAME)? {
+        Some(ServerFrame::Welcome(welcome)) => {
+            stream.set_read_timeout(None)?;
+            Ok(welcome)
+        }
         Some(ServerFrame::Behind { behind, .. }) => Err(ClientError::Behind(behind)),
         Some(ServerFrame::Error { error, .. }) => Err(ClientError::Failed(error)),
         None => Err(ClientError::Closed),

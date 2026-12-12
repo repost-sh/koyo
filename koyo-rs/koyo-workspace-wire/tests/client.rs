@@ -96,8 +96,11 @@ fn calling<T: Send + 'static>(
     std::thread::spawn(move || call(&client))
 }
 
+/// A service of another protocol says which side is behind and hangs up, and the client hears
+/// what it said: lifting the hello's timeout on a connection the service already left is an
+/// I/O error on a Mac, which stood in its place.
 #[test]
-fn a_service_ahead_says_which_side_needs_which_release() {
+fn a_service_ahead_says_which_side_needs_which_release_and_hangs_up() {
     let (fake, client) = Fake::new();
     let welcome = calling(&client, Client::welcome);
     let mut service = fake.next();
@@ -107,10 +110,11 @@ fn a_service_ahead_says_which_side_needs_which_release() {
         needs: "2.0.0".into(),
     };
     service.send(&ServerFrame::Behind {
-        protocol: 2,
+        protocol: PROTOCOL + 1,
         release: "2.0.0".into(),
         behind: behind.clone(),
     });
+    drop(service);
     match welcome.join().unwrap() {
         Err(ClientError::Behind(told)) => assert_eq!(told, behind),
         other => panic!("not told who is behind: {other:?}"),
