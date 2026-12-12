@@ -5,6 +5,8 @@
 use std::collections::{HashMap, VecDeque};
 
 use koyo_app_control::{Command, ControlError};
+
+use super::CallerKey;
 use serde_json::Value;
 
 /// How many receipts each client keeps.
@@ -32,14 +34,14 @@ pub(crate) enum Lookup {
 /// Every client's receipts, oldest first.
 #[derive(Default)]
 pub(crate) struct Receipts {
-    clients: HashMap<String, VecDeque<Receipt>>,
+    clients: HashMap<CallerKey, VecDeque<Receipt>>,
 }
 
 impl Receipts {
     /// Looks up `request_id` among `client`'s receipts for `command`, keeping a running
     /// receipt for a call not made before.
-    pub fn begin(&mut self, client: &str, request_id: &str, command: &Command) -> Lookup {
-        let receipts = self.clients.entry(client.to_owned()).or_default();
+    pub fn begin(&mut self, client: &CallerKey, request_id: &str, command: &Command) -> Lookup {
+        let receipts = self.clients.entry(client.clone()).or_default();
         if let Some(receipt) = receipts
             .iter()
             .find(|receipt| receipt.request_id == request_id)
@@ -72,7 +74,12 @@ impl Receipts {
 
     /// Notes how `client`'s call `request_id` ended: its receipt keeps `result`, or goes when
     /// the call should be made again rather than repeated.
-    pub fn finish(&mut self, client: &str, request_id: &str, result: &Result<Value, ControlError>) {
+    pub fn finish(
+        &mut self,
+        client: &CallerKey,
+        request_id: &str,
+        result: &Result<Value, ControlError>,
+    ) {
         let Some(receipts) = self.clients.get_mut(client) else {
             return;
         };
@@ -113,6 +120,10 @@ mod tests {
 
     use super::*;
 
+    fn client(name: &str) -> CallerKey {
+        CallerKey::Client(name.into())
+    }
+
     fn select(project: &str) -> Command {
         Command::ProjectSelect(ProjectInput {
             project: project.into(),
@@ -122,27 +133,27 @@ mod tests {
     #[test]
     fn a_repeat_gets_the_first_result_and_other_input_conflicts() {
         let mut receipts = Receipts::default();
-        assert_eq!(receipts.begin("a", "r1", &select("x")), Lookup::New);
-        let running = receipts.begin("a", "r1", &select("x"));
+        assert_eq!(receipts.begin(&client("a"), "r1", &select("x")), Lookup::New);
+        let running = receipts.begin(&client("a"), "r1", &select("x"));
         assert!(matches!(running, Lookup::Conflict(error) if error.retryable));
-        receipts.finish("a", "r1", &Ok(Value::from(1)));
+        receipts.finish(&client("a"), "r1", &Ok(Value::from(1)));
         assert_eq!(
-            receipts.begin("a", "r1", &select("x")),
+            receipts.begin(&client("a"), "r1", &select("x")),
             Lookup::Replay(Ok(Value::from(1)))
         );
         assert!(matches!(
-            receipts.begin("a", "r1", &select("y")),
+            receipts.begin(&client("a"), "r1", &select("y")),
             Lookup::Conflict(error) if !error.retryable
         ));
-        assert_eq!(receipts.begin("b", "r1", &select("y")), Lookup::New);
+        assert_eq!(receipts.begin(&client("b"), "r1", &select("y")), Lookup::New);
     }
 
     #[test]
     fn a_declined_call_keeps_no_receipt() {
         let mut receipts = Receipts::default();
-        assert_eq!(receipts.begin("a", "r1", &select("x")), Lookup::New);
-        receipts.finish("a", "r1", &Err(ControlError::user_declined("no")));
-        assert_eq!(receipts.begin("a", "r1", &select("y")), Lookup::New);
+        assert_eq!(receipts.begin(&client("a"), "r1", &select("x")), Lookup::New);
+        receipts.finish(&client("a"), "r1", &Err(ControlError::user_declined("no")));
+        assert_eq!(receipts.begin(&client("a"), "r1", &select("y")), Lookup::New);
     }
 
     #[test]
@@ -150,12 +161,12 @@ mod tests {
         let mut receipts = Receipts::default();
         for n in 0..=KEPT {
             let id = format!("r{n}");
-            assert_eq!(receipts.begin("a", &id, &select("x")), Lookup::New);
-            receipts.finish("a", &id, &Ok(Value::Null));
+            assert_eq!(receipts.begin(&client("a"), &id, &select("x")), Lookup::New);
+            receipts.finish(&client("a"), &id, &Ok(Value::Null));
         }
-        assert_eq!(receipts.begin("a", "r0", &select("y")), Lookup::New);
+        assert_eq!(receipts.begin(&client("a"), "r0", &select("y")), Lookup::New);
         assert_eq!(
-            receipts.begin("a", "r2", &select("x")),
+            receipts.begin(&client("a"), "r2", &select("x")),
             Lookup::Replay(Ok(Value::Null))
         );
     }

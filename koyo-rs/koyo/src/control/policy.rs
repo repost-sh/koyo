@@ -9,7 +9,7 @@ use gpui_kit::App;
 use koyo_app_control::Scope;
 use serde::{Deserialize, Serialize};
 
-use super::Control;
+use super::{CallerKey, Control};
 use super::activity::{ActivityEntry, ActivityKind, Decision, now_ms};
 use crate::settings;
 
@@ -186,7 +186,7 @@ pub fn allow_denied(name: &str, cx: &mut App) {
         let control = Control::get_mut(cx);
         control.denied.remove(name);
         let kind = ActivityKind::Approval(Decision::Allowed);
-        control.activity.record(name.to_owned(), kind);
+        control.activity.record(CallerKey::Client(name.to_owned()), kind);
     }
 }
 

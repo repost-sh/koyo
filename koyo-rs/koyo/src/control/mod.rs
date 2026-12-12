@@ -36,7 +36,7 @@ use koyo_app_control::{CONFIRM_TIMEOUT, ControlError, Endpoint, Hello, Scope, To
 
 #[cfg(test)]
 pub(crate) use activity::{ActivityEntry, ActivityKind, Decision};
-pub(crate) use caller::Caller;
+pub(crate) use caller::{Caller, CallerKey};
 pub(crate) use exec::main_shell;
 pub use http::state as http_state;
 #[cfg(test)]
@@ -122,7 +122,7 @@ pub(crate) struct Control {
     /// Clients the person denied lately, with the denial's number.
     denied: HashMap<String, u64>,
     /// Calls waiting on the person's confirmation, one per client.
-    confirmations: HashMap<String, confirm::Waiting>,
+    confirmations: HashMap<CallerKey, confirm::Waiting>,
     receipts: receipts::Receipts,
     activity: activity::Activity,
     hub: topics::Hub,

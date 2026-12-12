@@ -8,7 +8,7 @@ use koyo_app_control::{ErrorCode, Scope, Topic};
 use serde_json::json;
 
 use super::{
-    CONFIRM, activity, allow, call, controlled, external, op, read_shell, send, slot, taken,
+    CONFIRM, activity, allow, call, chat, controlled, external, op, read_shell, send, slot, taken,
     terminal,
 };
 use crate::control::topics::BATCH;
@@ -215,6 +215,33 @@ fn a_repeat_with_the_same_request_id_answers_the_first_result(cx: &mut TestAppCo
         ["tab_open", "tab_open"],
         "the first call and the conflict"
     );
+}
+
+/// A client that calls itself `chat:<id>` is a client, never that chat: neither the chat's
+/// receipts nor the page it acted on last are the client's.
+#[gpui_kit::test]
+fn a_client_named_as_a_chat_shares_nothing_with_it(cx: &mut TestAppContext) {
+    let root = repo("control-named-chat", &[("README.md", "hi\n")]);
+    let rig = controlled("control-named-chat", &[&root], cx);
+    select(&rig.shell, &root, cx);
+    let agent = chat("c1");
+    let posing = external("chat:c1");
+    allow("chat:c1", &[Scope::Read, Scope::Navigate, Scope::Browser], cx);
+
+    let open = op("tab_open", json!({ "kind": "chat" }));
+    let first = send(&agent, Some("open-1"), open.clone(), cx);
+    cx.run_until_parked();
+    let first = taken(&first).unwrap().unwrap();
+    let second = send(&posing, Some("open-1"), open, cx);
+    cx.run_until_parked();
+    assert_ne!(taken(&second).unwrap().unwrap(), first, "a call of its own");
+
+    let page = |select: bool| json!({ "kind": "browser", "url": "https://example.com/", "select": select });
+    let shown = call(&agent, "tab_open", page(true), cx).unwrap()["pane"].clone();
+    let last = call(&agent, "tab_open", page(false), cx).unwrap()["pane"].clone();
+    assert_ne!(shown, last);
+    let claimed = call(&posing, "browser_claim", json!({}), cx).unwrap();
+    assert_eq!(claimed["pane"], shown, "the shown page, not the chat's last");
 }
 
 #[gpui_kit::test]

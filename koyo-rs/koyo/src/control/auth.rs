@@ -15,7 +15,7 @@ use koyo_term_control::{ClientError, Handle, RequestBody, ResponseBody, Terminal
 use super::activity::{ActivityKind, Decision};
 use super::confirm::answered;
 use super::exec::main_shell;
-use super::{Answer, Caller, Control, Welcome, gate, policy};
+use super::{Answer, Caller, CallerKey, Control, Welcome, gate, policy};
 use crate::settings;
 
 /// How long the prompt allowing a client waits for an answer.
@@ -249,7 +249,7 @@ fn decide(name: &str, number: u64, decision: Decision, cx: &mut App) {
     };
     control
         .activity
-        .record(name.to_owned(), ActivityKind::Approval(decision));
+        .record(CallerKey::Client(name.to_owned()), ActivityKind::Approval(decision));
     let refusal = match decision {
         Decision::Allowed => {
             policy::approve(name, cx);

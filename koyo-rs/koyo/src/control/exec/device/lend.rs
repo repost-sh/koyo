@@ -11,7 +11,7 @@ use koyo_app_control::ControlError;
 use crate::browser::control::Actor;
 use crate::control::activity::ActivityKind;
 use crate::control::exec::{main_shell, window_closed};
-use crate::control::{Caller, Control, confirm};
+use crate::control::{Caller, CallerKey, Control, confirm};
 use crate::devices::{self, Chosen};
 
 /// A real device's name and kind, when `udid` is one: plugged in, or open in a tab.
@@ -56,7 +56,7 @@ pub(super) fn usable(caller: &Caller, udid: &str, cx: &mut App) -> Result<(), Co
         )));
     }
     match lends.asking(udid) {
-        None => ask(&agent, udid, &name, kind, cx)?,
+        None => ask(&agent, caller.key(), udid, &name, kind, cx)?,
         Some(asked) if *asked != agent => {
             return Err(ControlError::device_needs_person(format!(
                 "Koyo is asking the person, in its window, whether another agent may use their {kind} “{name}”. \
@@ -71,9 +71,9 @@ pub(super) fn usable(caller: &Caller, udid: &str, cx: &mut App) -> Result<(), Co
     )))
 }
 
-/// Puts the sheet up for `agent` and `udid`, and lends or refuses by the person's click. It
-/// stays until answered: there's no taking one down.
-fn ask(agent: &Actor, udid: &str, name: &str, kind: &str, cx: &mut App) -> Result<(), ControlError> {
+/// Puts the sheet up for `agent`, the caller `key` names, and `udid`, and lends or refuses by
+/// the person's click. It stays until answered: there's no taking one down.
+fn ask(agent: &Actor, key: CallerKey, udid: &str, name: &str, kind: &str, cx: &mut App) -> Result<(), ControlError> {
     let (window, _) = main_shell(cx).ok_or_else(window_closed)?;
     let question = format!("Let “{}” use your {kind} “{name}”?", agent.label);
     let detail = format!(
@@ -95,7 +95,7 @@ fn ask(agent: &Actor, udid: &str, name: &str, kind: &str, cx: &mut App) -> Resul
                 question,
                 decision,
             };
-            Control::get_mut(cx).activity.record(agent.id.clone(), kind);
+            Control::get_mut(cx).activity.record(key, kind);
             let now = cx.background_executor().now();
             registry.update(cx, |registry, cx| {
                 registry.lends.asked(&udid);

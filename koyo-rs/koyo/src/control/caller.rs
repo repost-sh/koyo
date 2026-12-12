@@ -1,12 +1,38 @@
 //! Who calls: the client a hello names, and where it runs, as it says.
 
+use std::fmt;
 use std::path::PathBuf;
 
 use koyo_app_control::{ClientInfo, Hello};
 
-/// The kinds of agent Koyo runs, as `Caller::key` names them: `chat:<id>`, `terminal:<handle>`.
+/// The kinds of agent Koyo runs, as `CallerKey` says them: `chat:<id>`, `terminal:<handle>`.
 const CHAT: &str = "chat";
 const TERMINAL: &str = "terminal";
+
+/// Who a caller is to what Koyo keeps for it: its receipts, the confirmation it waits on, the
+/// person's consents and the page and device it acted on last, and the activity log. A
+/// client's name never equals a chat's or a terminal's key, whatever it says.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CallerKey {
+    /// A Koyo chat's agent, by the chat's id.
+    Chat(String),
+    /// An agent in a Koyo terminal, by the terminal's handle.
+    Terminal(String),
+    /// Any other client, by the name it said hello with.
+    Client(String),
+}
+
+impl fmt::Display for CallerKey {
+    /// As the activity log and a lease's holder say it: `chat:<id>`, `terminal:<handle>`, or
+    /// the client's name.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CallerKey::Chat(id) => write!(f, "{CHAT}:{id}"),
+            CallerKey::Terminal(handle) => write!(f, "{TERMINAL}:{handle}"),
+            CallerKey::Client(name) => f.write_str(name),
+        }
+    }
+}
 
 /// A client that said hello, as it said it: self-reported, so it names the caller in
 /// prompts and the activity log, and picks its defaults, but proves nothing.
@@ -60,8 +86,8 @@ impl Caller {
         self.chat.is_some() || self.in_cli_chat
     }
 
-    /// Whether an external client's `name` would pass for an agent Koyo runs, as `key` names
-    /// them.
+    /// Whether an external client's `name` would read as an agent Koyo runs, as the person's
+    /// prompts and the activity log say them.
     pub fn agent_name(name: &str) -> bool {
         [CHAT, TERMINAL].into_iter().any(|kind| {
             name.strip_prefix(kind)
@@ -69,13 +95,14 @@ impl Caller {
         })
     }
 
-    /// What receipts, prompts and the activity log know the caller by: `chat:<id>` for a
-    /// chat's agent, `terminal:<handle>` for an agent in a terminal, else the client's name.
-    pub fn key(&self) -> String {
-        self.agent().map_or_else(
-            || self.client.name.clone(),
-            |(kind, id)| format!("{kind}:{id}"),
-        )
+    /// What Koyo keeps the caller's receipts, consents and log under: its chat for a chat's
+    /// agent, its terminal for an agent in a terminal, else its client's name.
+    pub fn key(&self) -> CallerKey {
+        match (&self.chat, &self.terminal) {
+            (Some(id), _) => CallerKey::Chat(id.clone()),
+            (None, Some(handle)) => CallerKey::Terminal(handle.clone()),
+            (None, None) => CallerKey::Client(self.client.name.clone()),
+        }
     }
 
     /// Whether it calls from outside Koyo's terminals and chats, so the policy decides for it.
@@ -95,7 +122,7 @@ impl Caller {
     /// The agent it is, as the lease of a page or of the agent desktop knows it.
     pub fn actor(&self) -> crate::browser::control::Actor {
         crate::browser::control::Actor {
-            id: self.key(),
+            id: self.key().to_string(),
             label: self.label(),
         }
     }

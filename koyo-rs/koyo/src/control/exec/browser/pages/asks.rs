@@ -10,17 +10,18 @@ use gpui_kit::{App, Global};
 use koyo_app_control::{ControlError, ErrorCode};
 
 use super::super::super::Caller;
+use crate::control::CallerKey;
 
 /// How long a client the person turned down for a page isn't let ask about it again.
 pub(crate) const DECLINED_FOR: Duration = Duration::from_mins(10);
 /// How long anyone else waits to ask about a page after the person turned a request for it down.
 pub(crate) const OTHERS_WAIT: Duration = Duration::from_mins(1);
 
-/// A client as a refusal remembers it: by the name it gives, and by its connection, so a new
-/// name on the same connection is remembered too.
+/// A client as a refusal remembers it: by its key, and by its connection, so a new name on the
+/// same connection is remembered too.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Asker {
-    Named(String),
+    Named(CallerKey),
     Connected(u64),
 }
 

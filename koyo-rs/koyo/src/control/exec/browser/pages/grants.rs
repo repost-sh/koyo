@@ -15,6 +15,7 @@ use koyo_app_control::Scope;
 
 use super::super::super::super::gate;
 use super::super::super::Caller;
+use crate::control::CallerKey;
 use super::asks;
 use crate::browser::agent::Actor;
 use crate::browser::BrowserView;
@@ -26,7 +27,7 @@ use crate::shell::Shell;
 pub(crate) const IDLE: Duration = Duration::from_mins(10);
 
 /// A client's consent for one page, by the client's key and the page's pane.
-pub(super) type Key = (String, u64);
+pub(super) type Key = (CallerKey, u64);
 
 /// Which page a consent is for: the page itself, so a pane that shows another later has none;
 /// where it is, so a page moved or pinned again has none; and a pinned page's address.
@@ -116,9 +117,10 @@ pub(super) fn current(
 
 /// The grant covering the lease an agent holds of `view` in pane `pane` now, if one does.
 fn covering<'a>(pane: u64, view: &Entity<BrowserView>, cx: &'a App) -> Option<&'a Grant> {
-    let (actor, _) = view.read(cx).agent_lease()?;
     let grants = &cx.try_global::<Consents>()?.grants;
-    (grants.get(&(actor.id.clone(), pane))).filter(|grant| on_lease(grant, view, cx))
+    (grants.iter())
+        .find(|((_, at), grant)| *at == pane && on_lease(grant, view, cx))
+        .map(|(_, grant)| grant)
 }
 
 /// Whether a grant covers the lease an agent holds of `view` in pane `pane` now.

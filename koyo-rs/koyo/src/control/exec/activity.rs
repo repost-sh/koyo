@@ -36,7 +36,7 @@ pub(crate) fn list(
 fn entry(entry: &ActivityEntry) -> op::ActivityEntry {
     let mut listed = op::ActivityEntry {
         at: entry.at,
-        client: entry.client.clone(),
+        client: entry.client.to_string(),
         kind: op::ActivityKind::Call,
         operation: None,
         summary: None,
