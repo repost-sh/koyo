@@ -36,7 +36,7 @@ mod user;
 pub use app::{APP_ID, FORMER_APP_ID, app_folder, data_dir, own_data_dir};
 pub use claim::{Claimed, claim, same_user};
 pub use serve::{Stopper, Stopping, Woken, serve, stopper};
-pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address};
+pub use socket::{SOCKET_PATH_MAX, bind, connect, socket_address, way_from_here};
 pub use thread::spawn;
 pub use user::{user_name, user_shell};
 

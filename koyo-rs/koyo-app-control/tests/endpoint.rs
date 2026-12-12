@@ -11,13 +11,17 @@ use std::path::{Path, PathBuf};
 use koyo_app_control::transport::{BindError, Connection, Listener};
 use koyo_app_control::{Endpoint, ErrorCode, FALLBACK_SOCKET_FILE, MAX_SOCKET_PATH, fallback_dir};
 
-/// A fresh, empty folder of the build's own (`target/tmp`).
+/// A fresh, empty folder in the workspace's `target/tmp`, by the way there from the test's
+/// working directory, its package (`koyo_daemon::way_from_here`): the same few bytes whatever
+/// folder the checkout is in, so each case's paths are as long as it means them to be.
 #[cfg(test)]
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ep-{name}"));
+    let dir = Path::new(env!("KOYO_TARGET_DIR"))
+        .join("tmp")
+        .join(format!("ep-{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    dir
+    koyo_daemon::way_from_here(&dir).unwrap()
 }
 
 #[cfg(test)]

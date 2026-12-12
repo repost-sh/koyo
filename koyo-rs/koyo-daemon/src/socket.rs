@@ -18,13 +18,18 @@ pub fn socket_address(path: &Path) -> PathBuf {
     if path.as_os_str().len() <= SOCKET_PATH_MAX {
         return path.to_path_buf();
     }
-    let from_here = std::env::current_dir()
-        .ok()
-        .and_then(|here| way(&here, &physical(path)));
-    match from_here {
+    match way_from_here(path) {
         Some(way) if way.as_os_str().len() <= SOCKET_PATH_MAX => way,
         _ => path.to_path_buf(),
     }
+}
+
+/// The way from the working directory to `path`, which the system takes the same as `path`: up
+/// to where they part, then down, `path` resolved as far as it exists. None when the working
+/// directory can't be read, or `path` resolved so isn't absolute or still has a `..` in it.
+pub fn way_from_here(path: &Path) -> Option<PathBuf> {
+    let here = std::env::current_dir().ok()?;
+    way(&here, &physical(path))
 }
 
 /// Connects to the socket at `path`, however deep its folder.
