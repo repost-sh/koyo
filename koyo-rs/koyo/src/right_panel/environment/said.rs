@@ -67,7 +67,7 @@ pub(crate) struct Said<'a> {
 /// since 1970, its `setup` as the window knows it: its container being made, or its agent at
 /// work, and what's known so far; what's written, and **Save** once there's a `.koyo/koyo.yml` to
 /// save; being saved, its steps done and the one under way, how long that's taken and what's
-/// left beside it, and how much of it is done under it where that's counted; saved, and its
+/// left with it, and how much of it is done where that's counted; saved, and its
 /// `merge` into the project's default branch here offered, under way, or done, pushing it the
 /// person's; or those steps, the one that failed marked so, and what failed: Koyo's own work,
 /// why, alone; or the project's, its output when it printed any, to send to the agent, which can

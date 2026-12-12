@@ -5,8 +5,8 @@
 //! services, then with its flake written too; what's written, section by section, with **Save**;
 //! a project that needs nothing, in one line; parts that couldn't be read, each saying why; a
 //! save under way, the steps it took checked and the one it's at turning, a line each, how long
-//! it's taken and what's left beside it, and, building the environment, how much Nix has fetched
-//! as a bar under it; then one that failed, an X on the step that failed, what failed and its
+//! it's taken and what's left under it, and, building the environment, how much Nix has fetched
+//! as a bar under that; then one that failed, an X on the step that failed, what failed and its
 //! output under it, with **Send to Agent**; saved, with **Merge into main**; and merged into main,
 //! its push the person's. Saved as PNGs in `.artifacts/qa/environment/`:
 //!
@@ -55,7 +55,7 @@ fn draw() -> Result<Vec<String>> {
 }
 
 /// This checkout's row in the sidebar while its container is made, at the container, Nix
-/// counting what it fetches, how long it's taken and what's left beside it.
+/// counting what it fetches, how long it's taken and what's left under it.
 fn making() -> Result<PathBuf> {
     let mut drawn = Drawn::open_on_checkout(OUT, &[])?;
     let shell = drawn.shell.clone();

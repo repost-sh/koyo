@@ -1,7 +1,7 @@
 //! A checklist as Koyo draws one (`crate::checklist`): each line's mark beside its words, level
-//! with their first line, what's said beside the words after them, quieter, or under them where
-//! the line hasn't the room, and how much of what a line says is done as a bar under it where
-//! that's counted: a spinner while what it says is under way (`modal::wheel`), a check
+//! with their first line, what's said of how it goes under the words, quieter, on a line of its
+//! own, and how much of what a line says is done as a bar under it where that's counted: a
+//! spinner while what it says is under way (`modal::wheel`), a check
 //! once it's done, an X where it failed, the three the same size. A step's mark is under the
 //! words of the line it's a step of; a line said as it is, with no mark, starts where a marked
 //! line's words do, so a line's words keep their place as its mark comes, changes or goes; a line
@@ -20,8 +20,6 @@ use crate::theme::Palette;
 
 /// Between a mark and its words.
 const GAP: f32 = 8.;
-/// Between a line's words and what's said beside them.
-const ASIDE: f32 = 6.;
 /// How thick a bar of how much is done is, and the room over and under it.
 const BAR: f32 = 3.;
 /// Between a checklist's lines.
@@ -87,15 +85,16 @@ pub fn line(said: &Line, scale: Scale, p: Palette) -> Div {
     }
 }
 
-/// A line's words, and what's said beside them, quieter, or under them where the line hasn't the
-/// room.
+/// A line's words, and under them what's said of how it goes, quieter, on a line of its own cut
+/// to fit, so the line keeps its height as that changes from second to second, as a step's time
+/// does while it counts.
 fn words(said: &Line, p: Palette) -> AnyElement {
     let Some(aside) = &said.aside else {
         return said.words.clone().into_any_element();
     };
-    (div().flex().flex_wrap().gap_x(px(ASIDE)))
+    (div().flex().flex_col())
         .child(said.words.clone())
-        .child(div().text_color(p.muted).child(aside.clone()))
+        .child(cut_to_fit(aside.clone()).text_color(p.muted))
         .into_any_element()
 }
 

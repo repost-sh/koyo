@@ -3,8 +3,8 @@
 //! environment", "Making the container", "Installing", "Starting services", "Starting", or, in the
 //! worktree an agent sets its project's environment up in, its container being made as its
 //! Environment panel says it, "Making monorepo's container", whatever the step (4.2); how long the
-//! step has taken and what's left beside it, "1m 42s · about 4 min left", and how much of it is
-//! done as a bar under it where the tool at work counts that; the step that failed beside an X
+//! step has taken and what's left under it, "1m 42s · about 4 min left", and how much of it is
+//! done as a bar under that where the tool at work counts it; the step that failed beside an X
 //! where the spinner turned, its words where they stood, "Couldn't install dependencies", or a
 //! later start that did, "Couldn't start: start exited with 1.", with **Try Again** under them;
 //! nothing once it runs.
@@ -25,7 +25,7 @@ use crate::theme::Palette;
 
 /// What the row of `unit`, a worktree of the project called `project`, says of its container at
 /// `now`, in seconds since 1970: the step under way, beside a spinner, how long it's taken and
-/// what's left beside it, or for the setup's worktree its container being made; or the step that
+/// what's left with it, or for the setup's worktree its container being made; or the step that
 /// failed, beside an X, which offers **Try Again**; nothing while it runs, or it has none.
 pub(crate) fn said(unit: &BranchUnit, project: &str, now: u64) -> Option<Line> {
     let container = unit.container.as_ref()?;

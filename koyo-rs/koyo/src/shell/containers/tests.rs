@@ -18,11 +18,11 @@ use super::{Opening, RestartContainer, TryContainerAgain};
 use crate::checklist::{Line, Mark};
 use crate::hosts::{self, Member, Pool};
 use crate::model::{BranchUnit, Pane, PaneKind, Tab};
-use crate::place::HostId;
+use crate::place::{HostId, Seat};
 use crate::right_panel::environment::{self, Setup};
 use crate::shell::Shell;
 use crate::test_support::{
-    PROMPT, click, draw, keyboard_in, press_prompt, shell_on, shell_on_chat, under_way,
+    PROMPT, click, draw, drawn, keyboard_in, press_prompt, shell_on, shell_on_chat, under_way,
 };
 use crate::workspace_service::stand_in::{StandIn, checkout, keeping, main_checkout, until};
 
@@ -79,7 +79,7 @@ fn the_row_marks_the_step_under_way_with_a_spinner_and_the_step_that_failed_with
 }
 
 #[test]
-fn the_step_under_way_says_how_long_it_s_taken_and_what_s_left_beside_it() {
+fn the_step_under_way_says_how_long_it_s_taken_and_what_s_left() {
     let worktree = koyo_git::Worktree {
         path: "/var/lib/koyo/work/monorepo-fix-login".into(),
         head: koyo_git::Head::Branch("fix-login".into()),
@@ -97,6 +97,46 @@ fn the_step_under_way_says_how_long_it_s_taken_and_what_s_left_beside_it() {
     assert_eq!(said(&unit, "monorepo", NOW), Some(installing.clone()), "its first second");
     let left = Some("1m 42s · about 4 min left".to_owned());
     assert_eq!(said(&unit, "monorepo", NOW + 102), Some(installing.beside(left)));
+}
+
+/// A step's line keeps its height while its time counts, at the sidebar's width as Koyo starts:
+/// the time and what's left go on a line of their own under the step's words, however long they
+/// are, where in CL-B-03 "22s" dropped under "Building the environment" and "27s" came back
+/// beside it.
+#[gpui_kit::test]
+fn a_steps_line_keeps_its_height_while_its_time_counts(cx: &mut TestAppContext) {
+    let (window, shell, root) = shell_on("containers-line-height", cx);
+    let at = shell.read_with(cx, |shell, _| shell.workspace.unit_at(&Seat::here(&root)));
+    let (project, branch) = at.expect("the checkout's row");
+    let height = |step, pace, cx: &mut TestAppContext| {
+        shell.update(cx, |shell, cx| {
+            let unit = shell.workspace.branch_mut().expect("the checkout is selected");
+            unit.container = Some(ContainerState::Working { step, pace });
+            cx.notify();
+        });
+        let line = drawn(window, format!("sidebar-container-{project}-{branch}"), cx);
+        line.expect("the step's line").size.height
+    };
+    let now = Pace::now();
+    for step in [
+        ContainerStep::Environment,
+        ContainerStep::Container,
+        ContainerStep::Install,
+        ContainerStep::Services,
+        ContainerStep::Start,
+    ] {
+        let first = height(step, under_way(now - 1), cx);
+        for took in (2..=12).chain(55..=75).chain([599, 600, 3_599, 3_600]) {
+            let pace = under_way(now - took);
+            assert_eq!(height(step, pace, cx), first, "{step:?}, {took}s in");
+            let left = Pace {
+                takes: Some(180),
+                after: Some(150),
+                ..pace
+            };
+            assert_eq!(height(step, left, cx), first, "{step:?}, {took}s in, with what's left");
+        }
+    }
 }
 
 /// The worktree an agent sets its project's environment up in, on `koyo/environment`, says its

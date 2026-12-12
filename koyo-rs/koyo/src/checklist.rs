@@ -1,12 +1,12 @@
 //! What a checklist says (`docs/cloud.md` 6.3, 6.6): a line for each thing under way, done or
 //! failed, marked as it stands, each step of one on a line of its own under it, with how it goes
-//! said beside it, quieter; and lines said as they are, with no mark, as why it failed. Nothing here draws: `shell::checklist` does.
+//! said with it, quieter; and lines said as they are, with no mark, as why it failed. Nothing here draws: `shell::checklist` does.
 
 /// A line of a checklist.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub words: String,
-    /// What's said beside its words, quieter: how a step under way goes, "1m 42s · about 4 min
+    /// What's said with its words, quieter: how a step under way goes, "1m 42s · about 4 min
     /// left".
     pub aside: Option<String>,
     /// How what it says stands; none for a line said as it is, as why something failed.
@@ -49,7 +49,7 @@ impl Line {
 }
 
 impl Line {
-    /// The line with `aside` said beside its words, when there's one.
+    /// The line with `aside` said with its words, when there's one.
     pub fn beside(self, aside: Option<String>) -> Line {
         Line { aside, ..self }
     }
