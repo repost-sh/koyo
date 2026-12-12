@@ -132,8 +132,7 @@ pub fn button(
     label: &'static str,
     (fill, hover): (Hsla, Hsla),
 ) -> gpui_kit::Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .px_2()
         .py(px(3.))
         .rounded_full()

@@ -137,7 +137,8 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
             let (sign, split_end) = signs(shell, tab, p, cx);
             tab_row(row, (at, tab, link.as_ref()), list, split_end, p, cx, |row, face, cx| {
                 let close = ("rail-tab-close", tab_index);
-                let close = tab_close_button(close, at, (face.dirty, CLOSE), p, cx);
+                let close = tab_close_button(close, at, (face.dirty, CLOSE), p, cx)
+                    .debug_selector(move || format!("rail-tab-close-{tab_index}"));
                 single_page(row, (face.icon(13.), face.label("rail-tab", p)), sign, close)
             })
         })

@@ -129,8 +129,7 @@ impl Setup {
             return line;
         }
         line.child(
-            div()
-                .id("agent-desktop-setup-reveal")
+            crate::button::bare("agent-desktop-setup-reveal")
                 .cursor_pointer()
                 .text_color(p.muted)
                 .hover(gpui_kit::Styled::underline)

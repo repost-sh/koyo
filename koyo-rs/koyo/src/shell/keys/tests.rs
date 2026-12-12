@@ -12,6 +12,7 @@ use crate::test_support::{
     draw, keyboard_at_window, open_page, press_prompt, repo, select, shell_with,
 };
 
+mod buttons;
 mod kinds;
 
 /// A shell over a checkout of its own, selected.

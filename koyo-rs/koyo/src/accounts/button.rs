@@ -102,8 +102,7 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
     let now = super::now();
     let active = gauged(view);
     let tip = tooltip_text(&active, now);
-    let base = div()
-        .id("accounts-button")
+    let base = crate::button::bare("accounts-button")
         .debug_selector(|| "accounts-button".to_owned())
         .h(px(24.))
         .flex()

@@ -746,8 +746,7 @@ fn pad_button(
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let center = PAD / 2. + (index as f32 - 1.) * BUTTON_SPACING;
     let hover = colors.hover;
-    div()
-        .id(id)
+    crate::button::bare(id)
         .absolute()
         .left(px(center - BUTTON / 2.))
         .top(px(row - BUTTON / 2.))
@@ -772,8 +771,7 @@ fn arrow(
     colors: &Colors,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
     let hover = colors.hover;
-    div()
-        .id(id)
+    crate::button::bare(id)
         .absolute()
         .left(px(center - ARROW / 2.))
         .size(px(ARROW))
@@ -817,8 +815,7 @@ fn swatch(id: (usize, usize), swatch: Swatch) -> gpui_kit::Stateful<gpui_kit::Di
             face.child(backdrop::swatch(colors, Corners::all(px(SWATCH / 2.))))
         }
     };
-    div()
-        .id(ElementId::from(("swatch", id.0 * 16 + id.1)))
+    crate::button::bare(ElementId::from(("swatch", id.0 * 16 + id.1)))
         .group(group)
         .relative()
         .size(px(SWATCH))

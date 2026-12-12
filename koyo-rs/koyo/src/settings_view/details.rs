@@ -121,8 +121,7 @@ impl RenderOnce for Segmented {
             .bg(p.sunken)
             .text_sm()
             .children(segments.map(|(at, (name, chosen, pick))| {
-                div()
-                    .id(ElementId::NamedInteger(id.clone(), at as u64))
+                crate::button::bare(ElementId::NamedInteger(id.clone(), at as u64))
                     .h_full()
                     .px(px(10.))
                     .flex()
@@ -320,8 +319,7 @@ pub fn chips(
             .text_xs()
             .child(word.clone())
             .child(
-                div()
-                    .id(ElementId::NamedInteger(id.clone(), at as u64))
+                crate::button::bare(ElementId::NamedInteger(id.clone(), at as u64))
                     .debug_selector(|| format!("{id}-{at}"))
                     .size(px(16.))
                     .flex()

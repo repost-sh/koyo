@@ -313,7 +313,7 @@ fn text(
 /// as `open` keeps.
 fn chevron(id: &SharedString, open: Entity<bool>, is_open: bool, p: Palette) -> Stateful<Div> {
     let glyph = if is_open { IconName::ChevronDown } else { IconName::ChevronRight };
-    let chevron = div().id(ElementId::Name(format!("{id}-opens").into()));
+    let chevron = crate::button::bare(ElementId::Name(format!("{id}-opens").into()));
     #[cfg(feature = "visual-check")]
     let chevron = {
         use gpui_kit::base::ElementExt as _;

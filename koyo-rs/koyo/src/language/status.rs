@@ -309,8 +309,7 @@ fn item(index: usize, shown: Shown, project: Option<PathBuf>, p: Palette) -> Any
     } else {
         div().child(icon(glyph, 13.).when_some(colour, Styled::text_color))
     };
-    div()
-        .id(("language-server", index))
+    crate::button::bare(("language-server", index))
         .h_full()
         .px_1p5()
         .flex()

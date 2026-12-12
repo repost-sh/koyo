@@ -368,8 +368,7 @@ impl ChatView {
         }
         let queued = composer.map_or(0, ChatComposer::queued);
         let p = theme::palette(cx);
-        let pill = div()
-            .id("chat-scroll-to-end")
+        let pill = crate::button::bare("chat-scroll-to-end")
             .relative()
             .flex()
             .items_center()

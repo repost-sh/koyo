@@ -8,6 +8,7 @@ mod bottom;
 mod browser;
 #[cfg(test)]
 mod budget;
+mod button;
 mod changes;
 mod chat;
 mod chat_backdrop;

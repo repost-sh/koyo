@@ -83,8 +83,7 @@ impl RenderOnce for Button {
         };
         let named = format!("button-{}", self.id);
         let selected = named.clone();
-        let button = div()
-            .id(self.id)
+        let button = crate::button::bare(self.id)
             .debug_selector(move || selected)
             .h(px(30.))
             .px(px(14.))

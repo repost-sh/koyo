@@ -150,8 +150,7 @@ impl Render for DeleteSpace {
                 count => format!("Its {count} projects:"),
             };
             let choice = |id: &'static str, picked: bool| {
-                div()
-                    .id(id)
+                crate::button::bare(id)
                     .min_h(px(CHOICE))
                     .flex()
                     .items_center()

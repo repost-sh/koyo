@@ -66,8 +66,7 @@ pub fn button(id: impl Into<ElementId>, glyph: IconName, lit: bool, p: Palette) 
 
 /// What a button is drawn in, round and lit as `button` says, without what it shows.
 pub fn frame(id: impl Into<ElementId>, lit: bool, p: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .relative()
         .size(px(BUTTON))
         .flex_shrink_0()

@@ -68,8 +68,7 @@ fn pinned_extensions(view: &BrowserView, p: Palette, cx: &mut Context<BrowserVie
         let (pressed, asked, held) = (shown.id.clone(), shown.clone(), shown.id.clone());
         let drawn = Rc::new(Cell::new(Bounds::default()));
         let measured = drawn.clone();
-        div()
-            .id(("browser-extension", index))
+        crate::button::bare(("browser-extension", index))
             .debug_selector(move || format!("browser-extension-{index}"))
             .size(px(28.))
             .flex_shrink_0()

@@ -89,8 +89,7 @@ fn segment(
     let name = mode.label();
     let width = place(mode).1;
     let on = mode == shown;
-    div()
-        .id(id)
+    crate::button::bare(id)
         .relative()
         .flex()
         .items_center()

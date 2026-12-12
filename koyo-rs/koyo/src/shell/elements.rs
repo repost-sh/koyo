@@ -107,15 +107,12 @@ pub fn solid(id: impl Into<ElementId>, enabled: bool, cx: &App) -> Button {
 }
 
 /// A button that's its words alone, `label` in the accent and underlined under the pointer, as a
-/// worktree's row offers **Try Again** under what it says. A press on it leaves the keyboard
-/// where it was, as one on any button does (`shell::keys`).
+/// worktree's row offers **Try Again** under what it says.
 pub fn text_button(id: impl Into<ElementId>, label: &'static str, p: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .text_color(p.accent)
         .cursor_pointer()
         .hover(Styled::underline)
-        .on_any_mouse_down(|_, window, _| window.prevent_default())
         .child(label)
 }
 

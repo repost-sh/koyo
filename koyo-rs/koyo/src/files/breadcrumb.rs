@@ -83,8 +83,12 @@ impl FilePane {
             if index > 0 {
                 bar = bar.child(icon(IconName::ChevronRight, 12.).flex_shrink_0());
             }
-            let piece = div()
-                .id(("crumb", index))
+            let piece = if crumb.path.is_some() {
+                crate::button::bare(("crumb", index))
+            } else {
+                div().id(("crumb", index))
+            };
+            let piece = piece
                 .flex()
                 .items_center()
                 .gap_1()
@@ -127,8 +131,7 @@ impl FilePane {
     fn text_or_drawing(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let text = self.shows_text();
         let face = |id: &'static str, label: &'static str, picked: bool| {
-            div()
-                .id(id)
+            crate::button::bare(id)
                 .px_1p5()
                 .rounded(px(4.))
                 .when(picked, |face| face.bg(p.selected).text_color(p.text))

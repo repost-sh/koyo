@@ -46,8 +46,7 @@ pub fn row_sized(button: Stateful<Div>) -> Stateful<Div> {
 
 /// A small square button in a tab, lit when hovered, without what's drawn in it.
 pub fn tab_button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .size(px(18.))
         .flex_shrink_0()
         .flex()

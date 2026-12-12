@@ -84,8 +84,7 @@ impl ChatComposer {
             p.muted
         };
         let line = SharedString::from(context_line(held, room));
-        let shown = div()
-            .id("chat-context-ring")
+        let shown = crate::button::bare("chat-context-ring")
             .flex_shrink_0()
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(line.clone()).build(window, cx))

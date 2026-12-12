@@ -228,6 +228,7 @@ impl Drawing {
 
     pub(super) fn show_more(&self, id: RowId, index: usize, open: bool) -> impl IntoElement {
         show_more(("chat-show-more", index), open, self.p)
+            .debug_selector(move || format!("chat-show-more-{index}"))
             .pt_1()
             .on_click(self.opens(id, index))
     }
@@ -260,7 +261,9 @@ impl Drawing {
 
     /// A small button that copies what item `id` says, as it says it then.
     pub(super) fn copy_button(&self, id: &ItemId) -> impl IntoElement {
-        tab_button(SharedString::from(format!("copy-{id}")), self.p)
+        let name = format!("copy-{id}");
+        tab_button(SharedString::from(name.clone()), self.p)
+            .debug_selector(move || name)
             .cursor_pointer()
             .child(icon(self.copy_mark(id), 12.))
             .on_click(self.copies(id))
@@ -415,8 +418,7 @@ pub(super) fn word_button(
     says: impl Into<SharedString>,
     p: Palette,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .text_xs()
         .text_color(p.muted)
         .cursor_pointer()

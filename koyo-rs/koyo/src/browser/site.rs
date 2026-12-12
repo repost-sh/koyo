@@ -184,8 +184,7 @@ pub fn shown(page: &BrowserView, hovered: f32, cx: &App) -> f32 {
 
 /// A button in the address field.
 fn button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .size(px(22.))
         .flex()
         .items_center()

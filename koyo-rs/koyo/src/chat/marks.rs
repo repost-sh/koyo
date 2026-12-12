@@ -74,8 +74,7 @@ impl Drawing {
                 .gap_1()
                 .child(div().min_w_0().child(text))
                 .child(
-                    div()
-                        .id(id)
+                    crate::button::bare(id)
                         .text_xs()
                         .text_color(p.accent)
                         .underline()

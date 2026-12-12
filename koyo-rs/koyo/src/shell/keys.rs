@@ -7,9 +7,9 @@
 //! window, and the prompt has it once they press in it, or in a chat they've just opened to
 //! type in (`Shell::keys_to_new_tab`). It leaves a pane when they press anything that takes
 //! no keyboard, as the window's root takes it then (the chat's background, the sidebar, the
-//! glass; a button leaves it where it was), and when what had it stops being shown, as
-//! another space, project or worktree shown instead does (`on_focus_lost` in `Shell::new`).
-//! At the window, the window's own keys work and nothing is typed into.
+//! glass; a button leaves it where it was, `crate::button`), and when what had it stops being
+//! shown, as another space, project or worktree shown instead does (`on_focus_lost` in
+//! `Shell::new`). At the window, the window's own keys work and nothing is typed into.
 //!
 //! What the person asks for is told to the keyboard's holder as it's asked, with what they
 //! asked (`docs/keyboard.md`): the holder moves `AppKit`'s first responder into a page or out

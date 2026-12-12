@@ -123,8 +123,7 @@ impl Render for DownloadsButton {
         let p = theme::palette(cx);
         let coming: Vec<&Entry> = listed.iter().filter(|entry| !entry.stage.ended()).collect();
         let open = self.trigger.is_open(cx);
-        let face = div()
-            .id("downloads-button")
+        let face = crate::button::bare("downloads-button")
             .debug_selector(|| "downloads-button".to_owned())
             .size(px(SIZE))
             .flex()

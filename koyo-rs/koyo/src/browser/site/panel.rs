@@ -171,8 +171,7 @@ impl SitePanel {
         ];
         let row = div().h(px(ACTION)).flex().gap(px(8.));
         row.children(acts.map(|(id, mark, says, act)| {
-            div()
-                .id(id)
+            crate::button::bare(id)
                 .debug_selector(move || id.to_owned())
                 .h_full()
                 .flex_1()
@@ -220,8 +219,7 @@ impl SitePanel {
 
     /// A button of the extensions' row.
     fn extension_button(id: (&'static str, usize), t: Tones) -> Stateful<Div> {
-        div()
-            .id(id)
+        crate::button::bare(id)
             .size(px(EXTENSION))
             .flex_shrink_0()
             .flex()

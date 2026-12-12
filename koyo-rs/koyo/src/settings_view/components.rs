@@ -316,8 +316,7 @@ impl RenderOnce for MenuButton {
 }
 
 fn pill(id: ElementId, disabled: bool, p: Palette) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .h(px(26.))
         .px(px(10.))
         .flex()

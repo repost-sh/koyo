@@ -101,8 +101,7 @@ impl Viewer {
     fn bar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let open = matches!(self.state, State::Open);
         let path = self.path.clone();
-        let zoom = div()
-            .id("viewer-zoom")
+        let zoom = crate::button::bare("viewer-zoom")
             .px_1()
             .min_w(px(42.))
             .flex()

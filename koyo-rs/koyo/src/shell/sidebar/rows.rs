@@ -113,7 +113,8 @@ fn tab_row_of(
         let mark = says.map(|sign| at_end(sign.in_column(), "sidebar-tab"));
         let hidden = !face.dirty && (!active || mark.is_some());
         let shown = !hidden || mark.is_some();
-        let close = tab_close_button(close, at, (face.dirty, ROW_GLYPH), p, cx);
+        let close = tab_close_button(close, at, (face.dirty, ROW_GLYPH), p, cx)
+            .debug_selector(move || format!("sidebar-tab-close-{tab_index}"));
         let close = row_sized(close).when(hidden, |close| shown_on_hover(close, "sidebar-tab"));
         let icon = look.badge(face.icon(TAB_ICON)).debug_selector(move || {
             format!("tab-icon-{project_index}-{branch_index}-{tab_index}")

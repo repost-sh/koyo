@@ -214,8 +214,7 @@ fn menu_chip(
     p: Palette,
     menu: impl Fn() -> NativeMenu + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .h(px(22.))
         .px_2()
         .flex_shrink_0()

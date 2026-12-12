@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Bounds, Entity, MouseButton, MouseDownEvent, div, px};
+use gpui_kit::{AnyElement, App, Bounds, Entity, MouseButton, MouseDownEvent, px};
 
 use super::icon;
 use crate::browser::BrowserView;
@@ -28,8 +28,7 @@ pub fn icons(view: &Entity<BrowserView>, cx: &App) -> Vec<AnyElement> {
         let measured = drawn.clone();
         let (acts, asks, downs) = (view.clone(), view.clone(), view.clone());
         let held = pressed.clone();
-        div()
-            .id(("pinned-extension", index))
+        crate::button::bare(("pinned-extension", index))
             .debug_selector(move || format!("pinned-extension-{index}"))
             .size(px(icon::BUTTON))
             .flex_shrink_0()

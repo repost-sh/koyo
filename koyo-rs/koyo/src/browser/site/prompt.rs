@@ -77,8 +77,7 @@ impl Prompt {
         } else {
             ("site-prompt-not-now", "Not Now")
         };
-        div()
-            .id(id)
+        crate::button::bare(id)
             .debug_selector(move || id.to_owned())
             .h(px(BUTTON))
             .flex_1()

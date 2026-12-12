@@ -128,8 +128,7 @@ impl Shell {
                 })
                 .children(self.responsive_toggle(id, key, cx))
                 .child(
-                    div()
-                        .id(("terminal-activity", key))
+                    crate::button::bare(("terminal-activity", key))
                         .flex_shrink_0()
                         .px_1p5()
                         .rounded(px(4.))
@@ -203,9 +202,8 @@ fn stop_button(
     p: Palette,
     cx: &mut Context<Shell>,
 ) -> Stateful<Div> {
-    div()
+    crate::button::bare(("terminal-stop", key))
         .flex_shrink_0()
-        .id(("terminal-stop", key))
         .px_1p5()
         .rounded(px(4.))
         .text_color(p.text)

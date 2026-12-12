@@ -433,8 +433,7 @@ fn tool(
     on: bool,
     p: Palette,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
+    crate::button::bare(id)
         .px_1p5()
         .py_0p5()
         .rounded(px(4.))

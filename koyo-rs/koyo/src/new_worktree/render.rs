@@ -378,8 +378,7 @@ fn pill(
     p: theme::Palette,
 ) -> Stateful<gpui_kit::Div> {
     let named = name.to_owned();
-    let pill = div()
-        .id(id)
+    let pill = crate::button::bare(id)
         .debug_selector(move || format!("{}-{named}", id.0))
         .h(px(26.))
         .px(px(10.))

@@ -136,8 +136,7 @@ impl DownloadsPanel {
 
     fn side(id: (&'static str, usize), mark: IconName, says: &'static str, t: Tones) -> Stateful<Div> {
         let (name, at) = id;
-        div()
-            .id(id)
+        crate::button::bare(id)
             .debug_selector(move || format!("{name}-{at}"))
             .size(px(24.))
             .flex_shrink_0()
@@ -201,8 +200,7 @@ impl Render for DownloadsPanel {
         let rows: Vec<Stateful<Div>> =
             (shown.iter()).map(|(index, entry)| Self::row(*index, entry, t, cx)).collect();
         let clear = ended.then(|| {
-            div()
-                .id("downloads-clear")
+            crate::button::bare("downloads-clear")
                 .debug_selector(|| "downloads-clear".to_owned())
                 .px(px(8.))
                 .py(px(2.))

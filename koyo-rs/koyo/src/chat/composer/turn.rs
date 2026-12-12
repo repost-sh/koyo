@@ -288,8 +288,7 @@ impl ChatComposer {
         p: Palette,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let button = div()
-            .id("chat-send")
+        let button = crate::button::bare("chat-send")
             .relative()
             .size(px(28.))
             .flex_shrink_0()

@@ -96,8 +96,7 @@ impl Prompt {
     /// The pill: what the prompt does, round, all there is to say under the pointer.
     fn pill(self, p: Palette) -> AnyElement {
         let said = self.said.clone();
-        let shape = div()
-            .id("update-pill")
+        let shape = crate::button::bare("update-pill")
             .debug_selector(|| "update-pill".to_owned())
             .h(px(PILL))
             .px(px(9.))
@@ -124,8 +123,7 @@ impl Prompt {
             .bg(p.hover)
             .text_color(p.text)
             .child(self.title);
-        let button = div()
-            .id("update-card-button")
+        let button = crate::button::bare("update-card-button")
             .debug_selector(|| "update-card-button".to_owned())
             .h(px(BUTTON))
             .flex()

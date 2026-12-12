@@ -96,8 +96,7 @@ fn reload_hint(p: Palette, cx: &mut Context<BrowserView>) -> Div {
         .text_color(p.muted)
         .child("Some sites switch only once the page loads again.")
         .child(
-            div()
-                .id("browser-responsive-reload")
+            crate::button::bare("browser-responsive-reload")
                 .text_color(p.accent)
                 .cursor_pointer()
                 .child("Reload")
